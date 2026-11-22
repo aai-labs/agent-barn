@@ -228,6 +228,13 @@ _Avoid_: runtime
 An Agent-owned configured relationship to one bot, application, account, or endpoint on a Platform. An Agent may have one active Communication Connection per Platform; retired Connections preserve history and may be replaced.
 _Avoid_: channel, integration, platform config
 
+**Chat Grant**:
+Short-lived authority for an Agent to act for the Member whose chat message it is answering, issued only for a Member's recent message and rechecked against their current Membership on every use.
+_Avoid_: delegated token, user impersonation
+
+**Chat Origin**:
+The conversation a piece of work was started from in chat (Connection, location and thread), kept so the Agent can report back there.
+
 **Agent Barn Telegram**:
 The Platform through which Agents use one Telegram bot owned by Agent Barn and shared by every Organization, instead of a bot the Organization brings to the `telegram` Platform. Its Connections hold no credentials. People reach an Agent on it only after Telegram Account Linking, and only in private chats.
 _Avoid_: shared Telegram, Agent Barn bot Connection

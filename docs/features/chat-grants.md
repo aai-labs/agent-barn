@@ -1,0 +1,53 @@
+# Chat grants
+
+Why: [ADR](../adr/2026-11-23-agents-act-for-their-chatting-member.md). An Agent's own key never carries a person's authority. A **Chat Grant** lets the turn that
+answers a Member's chat message act for that Member, and for nobody else. Features that let a
+person drive platform work from chat, starting with [workflows from an Agent's chat](agent-workflows.md#workflows-from-an-agents-chat),
+build on it.
+
+## Issuing
+
+The Agent asks for a grant with its ingest key:
+
+`POST /ingest/v1/agents/{agent_id}/chat-grants` with `{"session_key": "..."}`
+
+The session key is the runtime session the Communications adapter names for a conversation,
+`[prefix]connection:{connection_id}:{location}:{thread}`; any prefix before `connection:` is
+ignored. The rest is the conversation's ordering key.
+
+A grant is issued only when all of these hold:
+
+- the newest inbound message in that conversation was **claimed by this Agent's runtime** within
+  the last 30 minutes (a message still waiting for the runtime grants nothing);
+- the conversation is on **Web Chat**, whose sender is the platform User the conversation is
+  named after (other platforms do not identify a platform User yet);
+- that User is a Member of the Agent's Organization and still holds `agent.update` on the Agent.
+
+The response carries the grant, its expiry (15 minutes) and the Member's name. Otherwise the
+request is a 403; a wrong Agent key is a 401.
+
+## Using
+
+Agent-facing routes that act for a person depend on `chatting_member`
+(`api/domains/chat_grants/contract.py`): the Agent's key in `Authorization` and the grant in
+`X-Agentbarn-Chat-Grant`. Each use checks the grant's signature, expiry and Agent, then rebuilds the
+Member from current state: the User must exist, their security stamp must match the one the grant
+was issued with (a password change or session reset ends it), and they must still be a Member
+holding `agent.update` on the Agent. The resulting `CurrentUserContext`:
+
+- has credential class `CHAT_GRANT`, which platform administration routes refuse;
+- holds only the Agent's Organization, never the Member's other Organizations;
+- goes through the same services and Permission checks as the Member's own requests.
+
+A grant is a signed token of its own type; `/api/v1` does not accept it as a sign-in token.
+The route also yields the conversation (`ChatOrigin`), so work started from chat can report back
+there.
+
+## Limits
+
+- The whole Agent remains the runtime trust boundary. A grant is not a per-session secret: any
+  session of the Agent can ask for one for a conversation where a Member messaged it recently.
+  The 30-minute message window and 15-minute grant lifetime bound how long a Member's message
+  lends their authority.
+- Agent Barn Telegram is not covered yet: its messages reach the runtime through the bot's
+  webhook rather than Communications deliveries. Slack and other channels have no platform User.

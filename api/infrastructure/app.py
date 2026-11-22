@@ -9,6 +9,8 @@ from api.domains.agents.microsoft_identity import MicrosoftAppTokens, MicrosoftI
 from api.domains.agents.repository import AgentRepository
 from api.domains.analytics.event_handlers import ProductAnalyticsHandler
 from api.domains.artifacts.storage import ArtifactStorage
+from api.domains.chat_grants.contract import ChatGrantVerifier
+from api.domains.chat_grants.service import ChatGrantService
 from api.domains.communications.plugins.agentbarn_telegram import AgentBarnTelegramPlatformPlugin
 from api.domains.communications.plugins.discord import DiscordPlatformPlugin
 from api.domains.communications.plugins.email import EmailPlatformPlugin
@@ -65,6 +67,11 @@ class AppModule(Module):
     @singleton
     def provide_artifact_storage(self, storage: S3ArtifactStorage) -> ArtifactStorage:
         return storage
+
+    @provider
+    @singleton
+    def provide_chat_grant_verifier(self, service: ChatGrantService) -> ChatGrantVerifier:
+        return service
 
     @provider
     @singleton
