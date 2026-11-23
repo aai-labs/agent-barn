@@ -181,8 +181,9 @@ Member it is chatting with. These routes are served by the Ingest app under
 `/ingest/v1/agents/{agent_id}` and authenticated by the Agent's ingest key, like
 [Agent Tasks](agent-tasks.md). The key alone is not enough: every call also needs
 the `X-Agentbarn-Chat-Grant` header, a [chat grant](chat-grants.md) for the Member
-whose Web Chat message the Agent is answering. Without a grant the call is 403;
-a wrong key is 401. Channels with no platform User, such as Slack, get nothing.
+whose Web Chat or Slack message the Agent is answering (a Slack user must be a
+[Slack Link](slack-links.md)ed Member). Without a grant the call is 403; a wrong key
+is 401. Channels with no platform User, such as Discord, get nothing.
 
 Each call acts with that Member's own authority through the same services as the
 product routes under [Ownership and authority](#ownership-and-authority), checked

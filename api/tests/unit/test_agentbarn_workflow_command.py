@@ -75,8 +75,10 @@ class _Platform:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
-    def run(self, *args: str, stdin: str = "", session: str | None = _SESSION) -> subprocess.CompletedProcess:
-        env = {"AGENT_ID": _AGENT, "INGEST_URL": self.url, "INGEST_API_KEY": "ingest-key"}
+    def run(
+        self, *args: str, stdin: str = "", session: str | None = _SESSION, extra: dict | None = None
+    ) -> subprocess.CompletedProcess:
+        env = {"AGENT_ID": _AGENT, "INGEST_URL": self.url, "INGEST_API_KEY": "ingest-key", **(extra or {})}
         if session is not None:
             env["AGENTBARN_SESSION_KEY"] = session
         return subprocess.run(
@@ -175,3 +177,22 @@ def test_a_plan_that_cannot_become_a_draft_is_refused(plan: dict, message: str) 
     module = _module()
     with pytest.raises(module.Refused, match=message):
         module.draft_from(plan)
+
+
+def test_a_slack_turn_asks_for_its_grant_by_channel_person_and_thread(platform: _Platform) -> None:
+    slack = {"AGENTBARN_SLACK_CHANNEL": "C123", "AGENTBARN_SLACK_USER": "U42", "AGENTBARN_SLACK_THREAD_TS": "1.2"}
+    result = platform.run("list", session=None, extra=slack)
+    assert_that(result.returncode, equal_to(0), result.stderr)
+    assert_that(
+        platform.calls[0]["body"], equal_to({"slack": {"channel_id": "C123", "user_id": "U42", "thread_ts": "1.2"}})
+    )
+
+
+def test_link_slack_reports_where_the_code_message_is_and_needs_no_grant(platform: _Platform) -> None:
+    result = platform.run("link-slack", "--channel=D1", "--ts=1779.0001", session=None)
+    assert_that(result.returncode, equal_to(0), result.stderr)
+    [call] = platform.calls
+    assert_that(
+        call, has_entries(path=f"/agents/{_AGENT}/slack-links", body={"channel_id": "D1", "message_ts": "1779.0001"})
+    )
+    assert_that(call["grant"], equal_to(None))

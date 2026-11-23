@@ -137,6 +137,17 @@ class SlackClient:
             raise SlackFetchError(f"users.info error: {body.get('error', 'unknown_error')}")
         return body["user"]
 
+    def recent_messages(self, channel_id: str, oldest: str, thread_ts: str | None = None) -> list[dict]:
+        """Messages posted since `oldest` (a Slack timestamp), in a thread when one is named."""
+        window = {"channel": channel_id, "oldest": oldest, "limit": 200}
+        if thread_ts:
+            body = self._get("conversations.replies", {**window, "ts": thread_ts})
+        else:
+            body = self._get("conversations.history", window)
+        if not body.get("ok"):
+            raise SlackFetchError(f"conversation read error: {body.get('error', 'unknown_error')}")
+        return list(body.get("messages") or [])
+
     def get_message(self, channel_id: str, ts: str, thread_ts: str | None = None) -> dict | None:
         """The one message at this timestamp, as Slack holds it; None when there is no such message.
 

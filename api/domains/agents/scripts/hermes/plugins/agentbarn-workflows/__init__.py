@@ -7,11 +7,16 @@ Member who wrote there moments ago. Hermes binds an API-server turn's tools to i
 Communications adapter records which conversation each run belongs to and the tool looks it up.
 """
 
+import asyncio
 import json
+import logging
 import os
 import re
 import subprocess
+import threading
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 _TOOL = "agentbarn_workflow"
 _ACTIONS = ["list", "show", "create", "start", "runs", "run"]
@@ -21,9 +26,12 @@ _RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 _CONVERSATION = "connection:"
 _IDENTITY_NAMES = ("AGENT_ID", "INGEST_URL", "INGEST_API_KEY")
 _NO_CONVERSATION = (
-    "Workflows can only be managed for a person who asked in Agent Barn Web Chat. "
+    "Workflows can only be managed for a person who asked in Agent Barn Web Chat or in Slack. "
     "Ask them to make the request there, or to use the Workflows page in the dashboard."
 )
+# A direct message that is only a Slack link code ("K7QM-3XPA", optionally after "link").
+_LINK_CODE = re.compile(r"\s*(?:link\s+)?[A-HJ-NP-Z2-9]{4}-?[A-HJ-NP-Z2-9]{4}\s*", re.IGNORECASE)
+_LINK_TIMEOUT_SECONDS = 60
 
 _SCHEMA = {
     "name": _TOOL,
@@ -97,8 +105,22 @@ def _session_env(name: str) -> str:
     return get_session_env(name, "")
 
 
-def _conversation() -> str:
-    """The runtime session key of the conversation this turn answers, or "" when it has none."""
+def _conversation() -> dict[str, str]:
+    """How the workflow command names the conversation this turn answers; empty when it has none.
+
+    A Slack turn names the Slack channel, thread and person, which Agent Barn checks with Slack.
+    A Web Chat turn names its runtime session key.
+    """
+    if _session_env("HERMES_SESSION_PLATFORM") == "slack":
+        channel, user = _session_env("HERMES_SESSION_CHAT_ID"), _session_env("HERMES_SESSION_USER_ID")
+        if not (channel and user):
+            return {}
+        thread = _session_env("HERMES_SESSION_THREAD_ID")
+        return {
+            "AGENTBARN_SLACK_CHANNEL": channel,
+            "AGENTBARN_SLACK_USER": user,
+            **({"AGENTBARN_SLACK_THREAD_TS": thread} if thread else {}),
+        }
     run_id = _session_env("HERMES_SESSION_KEY")
     if _RUN_ID.fullmatch(run_id or ""):
         try:
@@ -106,13 +128,13 @@ def _conversation() -> str:
         except OSError:
             recorded = ""
         if _CONVERSATION in recorded:
-            return recorded
+            return {"AGENTBARN_SESSION_KEY": recorded}
     # A turn the adapter did not start, or one that has not been compacted, may name it directly.
     for name in ("HERMES_SESSION_KEY", "HERMES_SESSION_CHAT_ID", "HERMES_SESSION_ID"):
         value = _session_env(name)
         if _CONVERSATION in value:
-            return value
-    return ""
+            return {"AGENTBARN_SESSION_KEY": value}
+    return {}
 
 
 def _argv(args: dict) -> tuple[list[str], str] | str:
@@ -166,18 +188,25 @@ def _argv(args: dict) -> tuple[list[str], str] | str:
     return "action must be one of: " + ", ".join(_ACTIONS) + "."
 
 
-def _run(argv: list[str], stdin: str, conversation: str) -> tuple[bool, str]:
+def _run(
+    argv: list[str], stdin: str, conversation: dict[str, str], timeout: float = _COMMAND_TIMEOUT_SECONDS
+) -> tuple[bool, str]:
     try:
         completed = subprocess.run(
             [os.environ.get("AGENTBARN_WORKFLOW_COMMAND") or "/usr/local/bin/agentbarn-workflow", *argv],
             input=stdin,
             capture_output=True,
             text=True,
-            timeout=_COMMAND_TIMEOUT_SECONDS,
+            timeout=timeout,
             env={
-                **{name: value for name, value in os.environ.items() if name not in _IDENTITY_NAMES},
+                **{
+                    name: value
+                    for name, value in os.environ.items()
+                    if name not in _IDENTITY_NAMES
+                    and not name.startswith(("AGENTBARN_SLACK_", "AGENTBARN_SESSION_KEY"))
+                },
                 **_identity(),
-                "AGENTBARN_SESSION_KEY": conversation,
+                **conversation,
             },
             check=False,
         )
@@ -205,6 +234,49 @@ def _handle_tool(args: dict, **_) -> str:
         return json.dumps({"result": output})
 
 
+def _link_and_reply(adapter, loop, chat_id: str, ts: str, thread: str | None) -> None:
+    """Link the sender of a link code, then tell them in the same conversation how it went."""
+    argv = ["link-slack", f"--channel={chat_id}", f"--ts={ts}", *([f"--thread-ts={thread}"] if thread else [])]
+    ok, output = _run(argv, "", {}, timeout=_LINK_TIMEOUT_SECONDS)
+    try:
+        reply = json.loads(output).get("message") if ok else None
+    except (ValueError, AttributeError):
+        reply = None
+    reply = reply or "Agent Barn could not link your Slack account just now. Try again shortly."
+    try:
+        send = adapter.send(chat_id=chat_id, content=reply, metadata={"thread_id": thread} if thread else None)
+        asyncio.run_coroutine_threadsafe(send, loop).result(timeout=_LINK_TIMEOUT_SECONDS)
+    except Exception:
+        logger.exception("agentbarn-workflows could not answer a Slack link code")
+
+
+def _on_pre_gateway_dispatch(event=None, gateway=None, **_):
+    """A Slack direct message that is only a link code links its sender and never reaches the model."""
+    source = getattr(event, "source", None)
+    platform = getattr(getattr(source, "platform", None), "value", None)
+    if platform != "slack" or getattr(source, "chat_type", None) != "dm":
+        return None
+    text = getattr(event, "text", None)
+    ts = getattr(event, "message_id", None)
+    chat_id = getattr(source, "chat_id", None)
+    if not isinstance(text, str) or not _LINK_CODE.fullmatch(text) or not ts or not chat_id:
+        return None
+    adapter = (getattr(gateway, "adapters", None) or {}).get(getattr(source, "platform", None))
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if adapter is None or loop is None:
+        return None
+    thread = getattr(source, "thread_id", None)
+    threading.Thread(
+        target=_link_and_reply,
+        args=(adapter, loop, str(chat_id), str(ts), str(thread) if thread else None),
+        daemon=True,
+    ).start()
+    return {"action": "skip", "reason": "agentbarn slack link code"}
+
+
 def register(ctx):
     identity = _identity()
     if not (identity.get("AGENT_ID") and identity.get("INGEST_URL") and identity.get("INGEST_API_KEY")):
@@ -217,3 +289,4 @@ def register(ctx):
         description=_SCHEMA["description"],
         emoji="🔁",
     )
+    ctx.register_hook("pre_gateway_dispatch", _on_pre_gateway_dispatch)

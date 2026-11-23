@@ -36,8 +36,10 @@ WORKFLOW_TOOL_INSTRUCTIONS = """
 People can ask you to set up, run and follow Agent Barn workflows: saved, repeatable
 procedures of steps, some run by an Agent and some (Approval steps) waiting for a person.
 Use the `agentbarn_workflow` tool. You act with the authority of the person you are chatting
-with, so it only works in Agent Barn Web Chat; elsewhere, tell them to ask there or use the
-Workflows page in the dashboard.
+with, so it works in Agent Barn Web Chat and in Slack for people who linked their Slack account
+(Account → Slack in Agent Barn; many are linked automatically by email). If the tool says they
+are not linked, pass that on. Elsewhere, tell them to ask there or use the Workflows page in the
+dashboard.
 
 - To create one, agree on the steps with the person first. Show them the name, each step's
   goal (for an Approval step: what the person deciding should check) and the inputs, and

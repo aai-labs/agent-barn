@@ -22,7 +22,7 @@ from api.core.config import Config
 from api.domains.agents.models import Agent
 from api.domains.auth.models import CurrentUserContext
 from api.domains.communications.models import CommunicationConnection
-from api.domains.communications.plugins.slack import SlackPlatformPlugin
+from api.domains.communications.plugins.slack import SlackPlatformPlugin, SlackSettings
 from api.domains.communications.repository import CommunicationConnectionRepository
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
@@ -135,6 +135,39 @@ class SlackLinkService:
             if link is not None:
                 return SlackLinkResult(linked=True, message=_LINKED.format(name=self._member_name(link.membership_id)))
         return SlackLinkResult(linked=False, message=_NO_CODE)
+
+    def recent_message(
+        self, agent: Agent, channel_id: str, user_id: str, thread_ts: str | None, since: datetime
+    ) -> tuple[CommunicationConnection, dict] | None:
+        """The newest message this Slack user wrote in this conversation since a moment, as Slack has it.
+
+        Only a conversation this Agent's app may work in counts: the Connection's DM and channel
+        rules apply here too, as the runtime applies them.
+        """
+        connection, client = self._slack(agent)
+        settings = SlackSettings.model_validate(connection.settings)
+        if not self._allowed(settings, channel_id, user_id):
+            return None
+        try:
+            messages = client.recent_messages(channel_id, f"{since.timestamp():.6f}", thread_ts)
+        except SlackFetchError:
+            return None
+        own = [
+            item
+            for item in messages
+            if item.get("user") == user_id and not item.get("bot_id") and not item.get("subtype") and item.get("ts")
+        ]
+        if not own:
+            return None
+        return connection, max(own, key=lambda item: float(item["ts"]))
+
+    @staticmethod
+    def _allowed(settings: SlackSettings, channel_id: str, user_id: str) -> bool:
+        if channel_id.startswith("D"):
+            return settings.dm_policy == "open" or (
+                settings.dm_policy == "allowlist" and user_id in settings.dm_user_ids
+            )
+        return settings.group_policy == "open" or channel_id in settings.channel_ids
 
     def member_for(self, agent: Agent, slack_user_id: str) -> OrganizationUser | None:
         """The Member a Slack user of this Agent's workspace is: by their link, or else by a verified email.

@@ -20,7 +20,13 @@ _ENV = {
 _CONVERSATION = "connection:conn-1:user-1:thread-a"
 # Echoes what it was given, so the test sees the argv, stdin and conversation the command received.
 _ECHO = """import json, os, sys
-print(json.dumps({"argv": sys.argv[1:], "stdin": sys.stdin.read(), "session": os.environ.get("AGENTBARN_SESSION_KEY")}))
+print(json.dumps({
+    "argv": sys.argv[1:],
+    "stdin": sys.stdin.read(),
+    "session": os.environ.get("AGENTBARN_SESSION_KEY"),
+    "slack": [os.environ.get(name) for name in ("AGENTBARN_SLACK_CHANNEL", "AGENTBARN_SLACK_USER", "AGENTBARN_SLACK_THREAD_TS")],
+    "message": "Linked. In this Slack workspace you are now Ada in Agent Barn.",
+}))
 """
 
 
@@ -96,3 +102,64 @@ def test_a_turn_without_a_conversation_is_refused_before_the_command_runs(tmp_pa
 def test_incomplete_calls_are_refused(tmp_path: Path, args: dict, message: str) -> None:
     plugin = _Plugin(tmp_path, {"HERMES_SESSION_CHAT_ID": _CONVERSATION})
     assert_that(plugin.tool(**args)["error"], contains_string(message))
+
+
+def test_a_slack_turn_names_its_channel_thread_and_person(tmp_path: Path) -> None:
+    plugin = _Plugin(
+        tmp_path,
+        {
+            "HERMES_SESSION_PLATFORM": "slack",
+            "HERMES_SESSION_CHAT_ID": "C123",
+            "HERMES_SESSION_USER_ID": "U42",
+            "HERMES_SESSION_THREAD_ID": "1779269814.824809",
+            "HERMES_SESSION_KEY": "agent:main:slack:group:C123:1779269814.824809",
+        },
+    )
+    result = plugin.tool(action="runs")
+    assert_that(result, has_entries(session=None, slack=["C123", "U42", "1779269814.824809"]))
+
+
+class _Platform:
+    """Stands in for Hermes's Platform enum: a hashable value."""
+
+    def __init__(self, value: str) -> None:
+        self.value = value
+
+
+def _event(text: str, chat_type: str = "dm", platform: str = "slack"):
+    source = types.SimpleNamespace(platform=_Platform(platform), chat_type=chat_type, chat_id="D777", thread_id=None)
+    return types.SimpleNamespace(source=source, text=text, message_id="1779000000.000100")
+
+
+def test_a_slack_dm_that_is_only_a_link_code_links_its_sender_and_never_reaches_the_model(tmp_path: Path) -> None:
+    import asyncio
+
+    plugin = _Plugin(tmp_path, {})
+    hook = plugin.ctx.register_hook.call_args_list[-1].args[1]
+    sent: list[tuple[str, str]] = []
+
+    class Adapter:
+        async def send(self, chat_id, content, metadata=None):
+            sent.append((chat_id, content))
+
+    async def dispatch(text: str, **event_args):
+        event = _event(text, **event_args)
+        gateway = types.SimpleNamespace(adapters={event.source.platform: Adapter()})
+        with patch.dict(os.environ, plugin.env, clear=True):
+            result = hook(event=event, gateway=gateway)
+            for _ in range(100):
+                if sent or result is None:
+                    break
+                await asyncio.sleep(0.05)
+        return result
+
+    async def scenario():
+        assert_that(await dispatch("link k7qm-3xpa"), has_entries(action="skip"))
+        assert_that(sent, equal_to([("D777", "Linked. In this Slack workspace you are now Ada in Agent Barn.")]))
+        sent.clear()
+        assert_that(await dispatch("please run the weekly report"), equal_to(None))
+        assert_that(await dispatch("K7QM-3XPA", chat_type="group"), equal_to(None))
+        assert_that(await dispatch("K7QM-3XPA", platform="telegram"), equal_to(None))
+        assert_that(sent, equal_to([]))
+
+    asyncio.run(scenario())

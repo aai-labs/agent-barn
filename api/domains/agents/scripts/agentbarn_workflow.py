@@ -20,7 +20,7 @@ GRANT_HEADER = "X-Agentbarn-Chat-Grant"
 UNCONFIRMED = "Agent Barn workflows are unavailable right now, so nothing was confirmed. Try again shortly."
 NOT_CONFIGURED = "Agent Barn workflows are not configured for this Agent. Restart this Agent."
 NO_CONVERSATION = (
-    "Workflows can only be managed for a person who asked in Agent Barn Web Chat. "
+    "Workflows can only be managed for a person who asked in Agent Barn Web Chat or in Slack. "
     "Ask them to make the request there, or to use the Workflows page in the dashboard."
 )
 STEP_TYPES = ("agent", "approval")
@@ -213,12 +213,28 @@ def main() -> int:
     runs.add_argument("--page", type=int, default=1)
     run = commands.add_parser("run", help="Show one run: its state, steps, result and run page link.")
     run.add_argument("run_id")
+    link = commands.add_parser(
+        "link-slack", help="Link the Slack user who sent a link code to this Agent's Slack bot, by that message."
+    )
+    link.add_argument("--channel", required=True)
+    link.add_argument("--ts", required=True)
+    link.add_argument("--thread-ts")
     args = parser.parse_args()
 
     agent_id = os.environ.get("AGENT_ID", "")
     base = os.environ.get("INGEST_URL", "").rstrip("/")
     key = os.environ.get("INGEST_API_KEY", "")
     session_key = os.environ.get("AGENTBARN_SESSION_KEY", "")
+    # A Slack turn names its conversation and person instead of a session key.
+    slack = {
+        name: value
+        for name, value in (
+            ("channel_id", os.environ.get("AGENTBARN_SLACK_CHANNEL", "")),
+            ("user_id", os.environ.get("AGENTBARN_SLACK_USER", "")),
+            ("thread_ts", os.environ.get("AGENTBARN_SLACK_THREAD_TS", "")),
+        )
+        if value
+    }
     parts = urlsplit(base)
     if (
         not agent_id
@@ -230,8 +246,6 @@ def main() -> int:
         or parts.fragment
     ):
         return fail(NOT_CONFIGURED)
-    if not session_key:
-        return fail(NO_CONVERSATION)
     agent_url = f"{base}/agents/{quote(agent_id, safe='')}"
     auth = {"Authorization": "Bearer " + key}
 
@@ -242,7 +256,24 @@ def main() -> int:
         data = None if payload is None else json.dumps(payload).encode()
         return urllib.request.Request(target, data=data, headers=headers, method=method)
 
-    ok, granted = fetch(request(f"{agent_url}/chat-grants", "POST", {"session_key": session_key}))
+    if args.command == "link-slack":
+        # Agent Barn reads the message from Slack itself; only where it is is sent.
+        message = {"channel_id": args.channel, "message_ts": args.ts}
+        if args.thread_ts:
+            message["thread_ts"] = args.thread_ts
+        ok, linked = fetch(request(f"{agent_url}/slack-links", "POST", message))
+        if not ok:
+            return fail(linked)
+        print(json.dumps(linked))
+        return 0
+
+    if slack.get("channel_id") and slack.get("user_id"):
+        conversation = {"slack": slack}
+    elif session_key:
+        conversation = {"session_key": session_key}
+    else:
+        return fail(NO_CONVERSATION)
+    ok, granted = fetch(request(f"{agent_url}/chat-grants", "POST", conversation))
     if not ok:
         return fail(f"{granted.rstrip('.')}. {NO_CONVERSATION}" if granted != UNCONFIRMED else granted)
     grant = granted.get("grant") if isinstance(granted, dict) else None

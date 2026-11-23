@@ -60,12 +60,22 @@ class FakeSlack:
     def get_message(self, channel_id: str, ts: str, thread_ts: str | None = None) -> dict | None:
         return self.messages.get((channel_id, ts))
 
+    def recent_messages(self, channel_id: str, oldest: str, thread_ts: str | None = None) -> list[dict]:
+        return [
+            message
+            for (channel, ts), message in self.messages.items()
+            if channel == channel_id and float(ts) >= float(oldest)
+        ]
+
     def person(self, user_id: str, email: str | None = None, **extra) -> None:
         profile = {"display_name": f"name-{user_id}", **({"email": email} if email else {})}
         self.users[user_id] = {"id": user_id, "team_id": TEAM, "profile": profile, **extra}
 
-    def says(self, user_id: str, text: str, channel: str = "D1", **extra) -> str:
-        ts = f"1779{len(self.messages):06d}.000100"
+    def says(self, user_id: str, text: str, channel: str = "D1", at: datetime | None = None, **extra) -> str:
+        if at is not None:
+            ts = f"{at.timestamp():.6f}"
+        else:
+            ts = f"1779{len(self.messages):06d}.000100"
         self.messages[(channel, ts)] = {"ts": ts, "user": user_id, "text": text, **extra}
         return ts
 
@@ -94,6 +104,7 @@ def a_slack_agent(context) -> None:
         credentials_encrypted=encrypt_token(
             json.dumps({"bot_token": "xoxb-1", "app_token": "xapp-1"}), TEST_ENCRYPTION_KEY
         ),
+        settings={"dm_policy": "open", "group_policy": "allowlist", "channel_ids": ["C1"]},
     )
     context.injector.get(PostgresRepositoryDelegate).save(connection)
     context.connection = connection
@@ -337,3 +348,89 @@ def test_the_migrated_tables_match_their_models() -> None:
             differences = compare_metadata(MigrationContext.configure(connection), SQLModel.metadata)
         relevant = [diff for diff in differences if "slack_link" in repr(diff) or "external_workspace_id" in repr(diff)]
         assert_that(relevant, equal_to([]))
+
+
+# --- chat grants from Slack -------------------------------------------------------------------------------------
+
+
+def grant_for(context, channel: str, user: str, thread_ts: str | None = None):
+    slack = {"channel_id": channel, "user_id": user, **({"thread_ts": thread_ts} if thread_ts else {})}
+    return context.ingest_client.post(
+        f"/ingest/v1/agents/{context.agent.id}/chat-grants",
+        headers={"Authorization": f"Bearer {INGEST_KEY}"},
+        json={"slack": slack},
+    )
+
+
+def _link(context, user: str = "U1") -> None:
+    context.slack.person(user)
+    assert_that(spend(context, context.slack.says(user, new_code(context))).json()["linked"], is_(True))
+
+
+def test_a_linked_slack_user_who_just_wrote_gets_a_grant_for_their_conversation() -> None:
+    from api.domains.chat_grants.service import ChatGrantService
+
+    with given(GIVEN) as context:
+        _link(context)
+        context.slack.says("U1", "run the weekly report", at=datetime.now(UTC))
+        with when("the Agent asks with the ids its runtime uses, lowercased"):
+            response = grant_for(context, "d1", "u1")
+        with then("it acts for the linked Member, in that DM"):
+            assert_that(response.status_code, equal_to(200), response.text)
+            member = context.injector.get(ChatGrantService).verify(context.agent, response.json()["grant"])
+            assert_that(member.context.user.id, equal_to(context.user.id))
+            assert_that(
+                (member.origin.connection_id, member.origin.location, member.origin.thread),
+                equal_to((context.connection.id, "D1", None)),
+            )
+
+
+def test_in_a_channel_the_news_goes_to_the_thread_of_the_message() -> None:
+    from api.domains.chat_grants.service import ChatGrantService
+
+    with given(GIVEN) as context:
+        _link(context)
+        ts = context.slack.says("U1", "start it", channel="C1", at=datetime.now(UTC))
+        response = grant_for(context, "C1", "U1")
+        member = context.injector.get(ChatGrantService).verify(context.agent, response.json()["grant"])
+        assert_that((member.origin.location, member.origin.thread), equal_to(("C1", ts)))
+
+
+@pytest.mark.parametrize(
+    ("channel", "user", "message", "reason"),
+    [
+        ("C9", "U1", {}, "a channel the Connection does not allow"),
+        ("D1", "U1", {"bot_id": "B1"}, "a bot's message"),
+        ("D1", "U1", {"minutes_ago": 31}, "a message older than the window"),
+        ("D1", "U2", {}, "a message by someone else"),
+    ],
+)
+def test_no_grant_without_the_person_s_own_recent_message_where_the_agent_may_work(
+    channel: str, user: str, message: dict, reason: str
+) -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        minutes_ago = message.pop("minutes_ago", 0)
+        context.slack.says(
+            "U1", "hello", channel=channel, at=datetime.now(UTC) - timedelta(minutes=minutes_ago), **message
+        )
+        assert_that(grant_for(context, channel, user).status_code, equal_to(403), reason)
+
+
+def test_an_unlinked_slack_user_is_told_how_to_link() -> None:
+    with given(GIVEN) as context:
+        context.slack.person("U5")
+        context.slack.says("U5", "run it", at=datetime.now(UTC))
+        response = grant_for(context, "D1", "U5")
+        assert_that(response.status_code, equal_to(403))
+        assert_that(response.text, contains_string("Account → Slack"))
+
+
+def test_a_matching_verified_email_links_and_grants_on_the_first_message() -> None:
+    with given(GIVEN) as context:
+        _verify_email(context)
+        context.slack.person("U7", email=context.user.email)
+        context.slack.says("U7", "run it", at=datetime.now(UTC))
+        assert_that(grant_for(context, "D1", "U7").status_code, equal_to(200))
+        [link] = active_links(context)
+        assert_that(link.method, equal_to("EMAIL"))

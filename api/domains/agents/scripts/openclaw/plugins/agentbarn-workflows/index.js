@@ -3,8 +3,11 @@
 // Registers an `agentbarn_workflow` tool that runs the in-pod `agentbarn-workflow` command, so the
 // command stays the one client of the workflow routes. The command needs the conversation the turn
 // belongs to: it asks Agent Barn for a chat grant for that conversation, which is issued only for a
-// Member who wrote there moments ago. OpenClaw builds the tool for each run with the run's session
-// key, which carries the Communications conversation, and the plugin hands it to the command.
+// Member who wrote there moments ago. OpenClaw builds the tool for each run: a Web Chat run's session
+// key carries the Communications conversation, and a Slack run carries the Slack channel, thread and
+// the person it answers, which Agent Barn checks with Slack itself.
+//
+// A Slack direct message that is only a Slack link code links its sender instead of reaching the model.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { join as joinPath } from "node:path";
@@ -18,11 +21,18 @@ const ACTIONS = ["list", "show", "create", "start", "runs", "run"];
 const RUN_STATUSES = ["active", "settled"];
 // A Communications conversation's session key names its Connection; others cannot carry a Member's authority.
 const CONVERSATION = "connection:";
+const SLACK = "slack";
+// Inherited conversation names never reach the command; each call names its own.
+const CONVERSATION_ENV = /^AGENTBARN_(SESSION_KEY$|SLACK_)/;
 const COMMAND_TIMEOUT_MS = 150_000;
 const NO_CONVERSATION =
-  "Workflows can only be managed for a person who asked in Agent Barn Web Chat. " +
+  "Workflows can only be managed for a person who asked in Agent Barn Web Chat or in Slack. " +
   "Ask them to make the request there, or to use the Workflows page in the dashboard.";
 const UNAVAILABLE = "Agent Barn workflows are unavailable right now, so nothing was confirmed.";
+// A direct message that is only a Slack link code ("K7QM-3XPA", optionally after "link").
+const LINK_CODE = /^\s*(?:link\s+)?[A-HJ-NP-Z2-9]{4}-?[A-HJ-NP-Z2-9]{4}\s*$/i;
+const LINK_TIMEOUT_MS = 60_000;
+const LINK_FAILED = "Agent Barn could not link your Slack account just now. Try again shortly.";
 
 const PARAMETERS = {
   type: "object",
@@ -86,7 +96,12 @@ function identity(agent) {
   return values;
 }
 
-function run(agent, argv, stdin, sessionKey) {
+function commandEnv(own, conversation) {
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !CONVERSATION_ENV.test(name)));
+  return { ...inherited, ...own, ...conversation };
+}
+
+function run(agent, argv, stdin, conversation, timeoutMs = COMMAND_TIMEOUT_MS) {
   return new Promise((resolve) => {
     const own = identity(agent);
     if (own === null) {
@@ -99,14 +114,14 @@ function run(agent, argv, stdin, sessionKey) {
     try {
       child = spawn(command(), argv, {
         cwd: workspace(agent),
-        env: { ...process.env, ...own, AGENTBARN_SESSION_KEY: sessionKey },
+        env: commandEnv(own, conversation),
       });
     } catch {
       resolve({ ok: false, output: UNAVAILABLE });
       return;
     }
     // Our own timer rather than spawn's, which is left running when the command never starts.
-    const timer = setTimeout(() => child.kill(), COMMAND_TIMEOUT_MS);
+    const timer = setTimeout(() => child.kill(), timeoutMs);
     const settle = (result) => {
       clearTimeout(timer);
       resolve(result);
@@ -173,19 +188,82 @@ function argvFor(params) {
 
 const textResult = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }], details: value });
 
+const text = (value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
+
+// How the command names the conversation this run answers; null when it has none. A Slack run
+// names its channel, thread and the person it answers, from the inbound turn OpenClaw built it for.
+function conversationOf(ctx) {
+  const delivery = isObject(ctx?.deliveryContext) ? ctx.deliveryContext : {};
+  if ((ctx?.messageChannel ?? delivery.channel) === SLACK) {
+    const channel = text(ctx.nativeChannelId);
+    const user = text(ctx.requesterSenderId);
+    if (!channel || !user) return null;
+    const thread = text(delivery.threadId);
+    return {
+      AGENTBARN_SLACK_CHANNEL: channel,
+      AGENTBARN_SLACK_USER: user,
+      ...(thread ? { AGENTBARN_SLACK_THREAD_TS: thread } : {}),
+    };
+  }
+  const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
+  return sessionKey.includes(CONVERSATION) ? { AGENTBARN_SESSION_KEY: sessionKey } : null;
+}
+
 async function executeTool(ctx, params) {
   const built = argvFor(isObject(params) ? params : {});
   if (typeof built === "string") return textResult({ error: built });
-  const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
-  if (!sessionKey.includes(CONVERSATION)) return textResult({ error: NO_CONVERSATION });
+  const conversation = conversationOf(ctx);
+  if (!conversation) return textResult({ error: NO_CONVERSATION });
   const [argv, stdin] = built;
-  const { ok, output } = await run(agentOf(ctx), argv, stdin, sessionKey);
+  const { ok, output } = await run(agentOf(ctx), argv, stdin, conversation);
   if (!ok) return textResult({ error: output });
   try {
     return textResult(JSON.parse(output));
   } catch {
     return textResult({ result: output });
   }
+}
+
+// The Slack direct message a dispatch answers, when its whole text is a link code.
+function linkCodeMessage(event) {
+  const message = event?.ctx;
+  if (event?.isTailDispatch || event?.suppressUserDelivery || event?.sendPolicy === "deny" || !isObject(message)) {
+    return null;
+  }
+  const platform = text(message.OriginatingChannel ?? message.Surface ?? message.Provider).toLowerCase();
+  if (platform !== SLACK || message.ChatType !== "direct") return null;
+  const body = message.CommandBody ?? message.RawBody ?? message.BodyForCommands;
+  const channel = text(message.NativeChannelId);
+  const ts = text(message.MessageSid);
+  if (typeof body !== "string" || !LINK_CODE.test(body) || !channel || !ts) return null;
+  return {
+    agent: agentOf({ agentId: message.AgentId, sessionKey: event.sessionKey ?? message.SessionKey }),
+    channel,
+    ts,
+    thread: text(message.MessageThreadId ?? message.TransportThreadId),
+  };
+}
+
+// Link the sender of a link code and tell them how it went, instead of dispatching it to the model.
+async function onReplyDispatch(event, ctx) {
+  const found = linkCodeMessage(event);
+  const dispatcher = ctx?.dispatcher;
+  if (!found || typeof dispatcher?.sendFinalReply !== "function" || typeof dispatcher.getQueuedCounts !== "function") {
+    return undefined;
+  }
+  const argv = ["link-slack", `--channel=${found.channel}`, `--ts=${found.ts}`];
+  if (found.thread) argv.push(`--thread-ts=${found.thread}`);
+  const { ok, output } = await run(found.agent, argv, "", {}, LINK_TIMEOUT_MS);
+  let reply = null;
+  try {
+    reply = ok ? JSON.parse(output)?.message : null;
+  } catch {
+    reply = null;
+  }
+  const queuedFinal = dispatcher.sendFinalReply({ text: typeof reply === "string" && reply ? reply : LINK_FAILED });
+  ctx.recordProcessed?.("completed", { reason: "agentbarn slack link code" });
+  ctx.markIdle?.("message_completed");
+  return { handled: true, queuedFinal, counts: dispatcher.getQueuedCounts() };
 }
 
 export default {
@@ -207,5 +285,10 @@ export default {
       parameters: PARAMETERS,
       execute: (_toolCallId, params) => executeTool(ctx, params),
     }), { name: TOOL });
+    // reply_dispatch, not before_dispatch: only it carries the Slack channel id of a direct message.
+    // Only a pod with native Slack registers it, since any such hook stops OpenClaw retrying a chat turn
+    // that a gateway restart interrupted.
+    const native = (process.env.AGENTBARN_NATIVE_CHANNELS || "").split(",");
+    if (native.includes(SLACK)) api.on("reply_dispatch", onReplyDispatch);
   },
 };

@@ -21,11 +21,12 @@ from api.domains.agents.models import Agent
 from api.domains.auth.models import CredentialClass, CurrentUserContext
 from api.domains.auth.service import JWT_ENCODING_ALGORITHM
 from api.domains.chat_grants.contract import ChatGrantRejected, ChatOrigin, ChattingMember
-from api.domains.chat_grants.models import ChatGrantRead, ChatGrantRequest
+from api.domains.chat_grants.models import ChatGrantRead, ChatGrantRequest, SlackConversation
 from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
 from api.domains.communications.models import NormalizedCommunicationEnvelope
 from api.domains.communications.plugins.web import WebPlatformPlugin
 from api.domains.rbac.catalog import PermissionKey
+from api.domains.slack_links.service import SlackLinkService
 from api.domains.users.organization_users.repository import OrganizationUserRepository
 from api.domains.users.repository import UserRepository
 
@@ -47,14 +48,42 @@ class ChatGrantService:
     users: UserRepository
     memberships: OrganizationUserRepository
     authorization: AgentAuthorization
+    slack_links: SlackLinkService
 
     def issue(self, agent: Agent, request: ChatGrantRequest, now: datetime | None = None) -> ChatGrantRead:
         now = now or datetime.now(UTC)
-        ordering_key = self._ordering_key(request.session_key)
+        if request.slack is not None:
+            user_id, origin, anchor = self._slack_member(agent, request.slack, now)
+        else:
+            assert request.session_key is not None
+            user_id, origin, anchor = self._web_chat_member(agent, request.session_key, now)
+        context = self._context(agent, user_id)
+        expires_at = now + GRANT_LIFETIME
+        grant = jwt.encode(
+            {
+                "token_type": TOKEN_TYPE,
+                "agent_id": str(agent.id),
+                "user_id": str(user_id),
+                "stamp": context.user.security_stamp,
+                "connection_id": str(origin.connection_id),
+                "location": origin.location,
+                "thread": origin.thread,
+                # The message the grant rests on: a delivery id, or a Slack message's timestamp.
+                "delivery_id": anchor,
+                "iat": int(now.timestamp()),
+                "exp": int(expires_at.timestamp()),
+                "jti": uuid.uuid4().hex,
+            },
+            self.config.secret_signing_key,
+            algorithm=JWT_ENCODING_ALGORITHM,
+        )
+        user = context.user
+        return ChatGrantRead(grant=grant, expires_at=expires_at, member_name=user.full_name or user.email)
+
+    def _web_chat_member(self, agent: Agent, session_key: str, now: datetime) -> tuple[UUID, ChatOrigin, str]:
         found = self.deliveries.latest_claimed_inbound(
             agent_id=agent.id,
-            ordering_key=ordering_key,
-            # Only Web Chat names its sender by their platform User today.
+            ordering_key=self._ordering_key(session_key),
             platform_key=WebPlatformPlugin.key,
             since=now - MESSAGE_WINDOW,
         )
@@ -67,27 +96,27 @@ class ChatGrantService:
         # disagrees is not a Member's own message.
         if user_id is None or envelope.location.id != str(user_id):
             raise ChatGrantRejected(_NO_MEMBER)
-        context = self._context(agent, user_id)
-        expires_at = now + GRANT_LIFETIME
-        grant = jwt.encode(
-            {
-                "token_type": TOKEN_TYPE,
-                "agent_id": str(agent.id),
-                "user_id": str(user_id),
-                "stamp": context.user.security_stamp,
-                "connection_id": str(connection.id),
-                "location": envelope.location.id,
-                "thread": envelope.location.thread_id,
-                "delivery_id": str(delivery.id),
-                "iat": int(now.timestamp()),
-                "exp": int(expires_at.timestamp()),
-                "jti": uuid.uuid4().hex,
-            },
-            self.config.secret_signing_key,
-            algorithm=JWT_ENCODING_ALGORITHM,
-        )
-        user = context.user
-        return ChatGrantRead(grant=grant, expires_at=expires_at, member_name=user.full_name or user.email)
+        origin = ChatOrigin(connection.id, envelope.location.id, envelope.location.thread_id)
+        return user_id, origin, str(delivery.id)
+
+    def _slack_member(self, agent: Agent, slack: SlackConversation, now: datetime) -> tuple[UUID, ChatOrigin, str]:
+        """The linked Member who wrote in this Slack conversation moments ago, as Slack itself reports."""
+        # Some runtimes lowercase Slack's ids in their session keys; Slack's own are uppercase.
+        channel_id, slack_user_id = slack.channel_id.upper(), slack.user_id.upper()
+        found = self.slack_links.recent_message(agent, channel_id, slack_user_id, slack.thread_ts, now - MESSAGE_WINDOW)
+        if found is None:
+            raise ChatGrantRejected(_NO_MEMBER)
+        connection, message = found
+        membership = self.slack_links.member_for(agent, slack_user_id)
+        if membership is None or membership.user_id is None:
+            raise ChatGrantRejected(
+                "This Slack user is not linked to a Member of this Agent's Organization. They can link their "
+                f"Slack account under Account → Slack in Agent Barn: {self.config.web_app_url.rstrip('/')}"
+                "/dashboard/account"
+            )
+        # In a DM a top-level message has no thread; in a channel the news of its work goes in its thread.
+        thread = slack.thread_ts or (None if channel_id.startswith("D") else message["ts"])
+        return membership.user_id, ChatOrigin(connection.id, channel_id, thread), message["ts"]
 
     def verify(self, agent: Agent, grant: str) -> ChattingMember:
         try:

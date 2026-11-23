@@ -9,7 +9,10 @@ build on it.
 
 The Agent asks for a grant with its ingest key:
 
-`POST /ingest/v1/agents/{agent_id}/chat-grants` with `{"session_key": "..."}`
+`POST /ingest/v1/agents/{agent_id}/chat-grants` with either `{"session_key": "..."}` (Web Chat)
+or `{"slack": {"channel_id", "user_id", "thread_ts"?}}` (Slack), never both.
+
+### Web Chat
 
 The session key is the runtime session the Communications adapter names for a conversation,
 `[prefix]connection:{connection_id}:{location}:{thread}`; any prefix before `connection:` is
@@ -23,10 +26,28 @@ A grant is issued only when all of these hold:
   named after (other platforms do not identify a platform User yet);
 - that User is a Member of the Agent's Organization and still holds `agent.update` on the Agent.
 
+### Slack
+
+Agent Barn never receives Slack's events, so it checks the conversation with Slack itself, using
+the Agent's Slack Connection bot token. A grant is issued only when all of these hold:
+
+- the Connection's own rules allow the conversation: a DM (`D…`) needs Direct messages Open, or
+  Allowlist with that user listed; a channel needs Channel access Open, or the channel listed;
+- Slack's history of the conversation (the thread when one is named) holds a message by that
+  Slack user from the last 30 minutes that is their own (no `bot_id`, no `subtype`);
+- the Slack user is a [Slack Link](slack-links.md)ed Member, or is linked now by a verified
+  email match; otherwise the 403 tells them where to link;
+- that Member still holds `agent.update` on the Agent.
+
+Channel and user ids are compared uppercased, since some runtimes lowercase them. The grant's
+origin is the Slack Connection and channel; its thread is the named thread, or in a channel the
+message's own timestamp, so news of the work goes into the thread under it.
+
 The response carries the grant, its expiry (15 minutes) and the Member's name. Otherwise the
 request is a 403; a wrong Agent key is a 401.
 
-The runtime tool that asks (`agentbarn-workflow`) is given the session key by its plugin; see
+The runtime tool that asks (`agentbarn-workflow`) is given the session key, or the Slack channel,
+user and thread, by its plugin; see
 [Workflows from an Agent's chat](agent-workflows.md#workflows-from-an-agents-chat).
 
 ## Using

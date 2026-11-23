@@ -50,6 +50,13 @@ A Member who is not matched (or wants another Slack user) links with a code:
    spent and the message's author is linked to the code's Member. The response says what to
    tell the person (`linked`, `message`).
 
+## Link codes in Slack
+
+The runtimes catch a link code before the model sees it. A Slack direct message whose whole text
+is a code (`K7QM-3XPA`, optionally after `link`) is dropped from dispatch; the plugin runs
+`agentbarn-workflow link-slack` with the message's channel and timestamp and replies in the DM
+with what Agent Barn answered. Codes sent in channels are not caught.
+
 ## Managing links
 
 `GET /api/v1/organizations/{organization_id}/slack-links` lists the signed-in Member's own

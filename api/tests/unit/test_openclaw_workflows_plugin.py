@@ -37,20 +37,33 @@ _PLUGIN_PATH = "/home/node/.openclaw/local-plugins/agentbarn-workflows"
 _PARENT_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 _BOT_ID = "0000000b-0000-4000-8000-00000000000b"
 _CONVERSATION = "agent:main:connection:11111111-2222-3333-4444-555555555555:room-1:root"
-_NO_CONVERSATION = "Workflows can only be managed for a person who asked in Agent Barn Web Chat."
-_IDENTITY_NAMES = ("AGENT_ID", "INGEST_URL", "INGEST_API_KEY", "AGENTBARN_SESSION_KEY")
+_NO_CONVERSATION = "Workflows can only be managed for a person who asked in Agent Barn Web Chat or in Slack."
+_LINKED = "Linked: you are Ada Lovelace in Agent Barn."
+_ENV_NAMES = (
+    "AGENT_ID",
+    "INGEST_URL",
+    "INGEST_API_KEY",
+    "AGENTBARN_SESSION_KEY",
+    "AGENTBARN_SLACK_CHANNEL",
+    "AGENTBARN_SLACK_USER",
+    "AGENTBARN_SLACK_THREAD_TS",
+)
 # Stands in for agentbarn-workflow: logs each call, prints a JSON answer, fails when told to.
 _FAKE_COMMAND = f"""
 import json, os, sys
 stdin = sys.stdin.read()
 with open(os.environ["FAKE_WORKFLOW_LOG"], "a") as log:
-    env = {{name: os.environ.get(name) for name in {_IDENTITY_NAMES!r}}}
+    env = {{name: os.environ[name] for name in {_ENV_NAMES!r} if name in os.environ}}
     log.write(json.dumps({{"argv": sys.argv[1:], "stdin": stdin, "cwd": os.getcwd(), "env": env}}) + "\\n")
 if os.environ.get("FAKE_WORKFLOW_FAIL"):
     print("Workflow not found", file=sys.stderr)
     raise SystemExit(1)
-print(json.dumps({{"run_page_url": "https://barn/runs/1"}}))
+if sys.argv[1:2] == ["link-slack"]:
+    print(json.dumps({{"linked": True, "message": {_LINKED!r}}}))
+else:
+    print(json.dumps({{"run_page_url": "https://barn/runs/1"}}))
 """
+_IDENTITY = {"AGENT_ID": _PARENT_ID, "INGEST_URL": "http://localhost:8001/ingest/v1", "INGEST_API_KEY": "test-key-123"}
 
 
 def _drive(tmp_path: Path, steps: list[dict], **env: str) -> dict:
@@ -102,7 +115,7 @@ def _output(result: dict) -> dict:
 # --- the plugin ---
 
 
-def test_the_plugin_registers_only_the_workflow_tool(tmp_path: Path):
+def test_the_plugin_registers_only_the_workflow_tool_without_native_slack(tmp_path: Path):
     driven = _drive(tmp_path, [])
 
     assert_that(driven["hooks"], equal_to([]))
@@ -116,10 +129,18 @@ def test_the_plugin_registers_only_the_workflow_tool(tmp_path: Path):
     assert_that(tool["description"], contains_string("run_page_url"))
 
 
+def test_with_native_slack_the_plugin_also_catches_link_codes(tmp_path: Path):
+    driven = _drive(tmp_path, [], AGENTBARN_NATIVE_CHANNELS="teams,slack")
+
+    assert_that(driven["hooks"], equal_to(["reply_dispatch"]))
+    assert_that([tool["name"] for tool in driven["tools"]], equal_to(["agentbarn_workflow"]))
+
+
 def test_the_plugin_registers_nothing_without_the_agents_identity(tmp_path: Path):
-    driven = _drive(tmp_path, [], INGEST_API_KEY="")
+    driven = _drive(tmp_path, [], INGEST_API_KEY="", AGENTBARN_NATIVE_CHANNELS="slack")
 
     assert_that(driven["tools"], equal_to([]))
+    assert_that(driven["hooks"], equal_to([]))
 
 
 def test_the_manifest_names_the_plugin_and_its_tool():
@@ -175,20 +196,79 @@ def test_the_command_acts_in_the_conversation_the_tool_was_built_for(tmp_path: P
     _drive(tmp_path, [_step(action="list")])
 
     [call] = _calls(tmp_path)
+    assert_that(call["env"], equal_to({**_IDENTITY, "AGENTBARN_SESSION_KEY": _CONVERSATION}))
+
+
+def test_a_conversation_the_gateway_inherited_is_never_passed_on(tmp_path: Path):
+    inherited = {
+        "AGENTBARN_SESSION_KEY": "agent:main:connection:other",
+        "AGENTBARN_SLACK_CHANNEL": "C9",
+        "AGENTBARN_SLACK_USER": "U9",
+        "AGENTBARN_SLACK_THREAD_TS": "1.1",
+    }
+
+    _drive(tmp_path, [_step(action="list")], **inherited)
+
+    [call] = _calls(tmp_path)
+    assert_that(call["env"], equal_to({**_IDENTITY, "AGENTBARN_SESSION_KEY": _CONVERSATION}))
+
+
+def _slack_ctx(channel: str | None = "C0123ABCD", user: str | None = "U0456EFGH", thread: str | None = "1700.000100"):
+    """The tool context OpenClaw builds for a run answering a Slack message."""
+    delivery = {"channel": "slack", "to": f"channel:{channel}", **({"threadId": thread} if thread else {})}
+    ctx = {
+        "sessionKey": "agent:main:slack:channel:c0123abcd:thread:1700.000100",
+        "messageChannel": "slack",
+        "deliveryContext": delivery,
+    }
+    if channel:
+        ctx["nativeChannelId"] = channel
+    if user:
+        ctx["requesterSenderId"] = user
+    return ctx
+
+
+def test_a_slack_run_names_its_channel_thread_and_person_instead_of_a_session_key(tmp_path: Path):
+    _drive(tmp_path, [{"params": {"action": "list"}, "ctx": _slack_ctx()}])
+
+    [call] = _calls(tmp_path)
     assert_that(
         call["env"],
         equal_to(
             {
-                "AGENT_ID": _PARENT_ID,
-                "INGEST_URL": "http://localhost:8001/ingest/v1",
-                "INGEST_API_KEY": "test-key-123",
-                "AGENTBARN_SESSION_KEY": _CONVERSATION,
+                **_IDENTITY,
+                "AGENTBARN_SLACK_CHANNEL": "C0123ABCD",
+                "AGENTBARN_SLACK_USER": "U0456EFGH",
+                "AGENTBARN_SLACK_THREAD_TS": "1700.000100",
             }
         ),
     )
 
 
-@pytest.mark.parametrize("session_key", [None, "", "agent:main:boot", "agent:main:workflow-attempt-1"])
+def test_a_slack_direct_message_outside_a_thread_names_no_thread(tmp_path: Path):
+    ctx = {**_slack_ctx(channel="D0789IJKL", thread=None), "sessionKey": "agent:main:slack:direct:u0456efgh"}
+
+    _drive(tmp_path, [{"params": {"action": "list"}, "ctx": ctx}])
+
+    [call] = _calls(tmp_path)
+    assert_that(
+        call["env"],
+        equal_to({**_IDENTITY, "AGENTBARN_SLACK_CHANNEL": "D0789IJKL", "AGENTBARN_SLACK_USER": "U0456EFGH"}),
+    )
+
+
+@pytest.mark.parametrize("ctx", [_slack_ctx(user=None), _slack_ctx(channel=None)], ids=["no person", "no channel"])
+def test_a_slack_run_without_the_person_it_answers_is_refused(tmp_path: Path, ctx: dict):
+    [result] = _drive(tmp_path, [{"params": {"action": "list"}, "ctx": ctx}])["results"]
+
+    assert_that(_output(result)["error"], contains_string(_NO_CONVERSATION))
+    assert_that(_calls(tmp_path), equal_to([]))
+
+
+@pytest.mark.parametrize(
+    "session_key",
+    [None, "", "agent:main:boot", "agent:main:workflow-attempt-1", "agent:main:slack:channel:c1:thread:1700.1"],
+)
 def test_a_run_outside_a_conversation_is_refused_without_running_the_command(tmp_path: Path, session_key):
     [result] = _drive(tmp_path, [_step(session_key, action="list")])["results"]
 
@@ -261,6 +341,16 @@ def test_a_bots_tool_runs_the_command_as_that_bot_in_its_own_workspace(tmp_path:
     assert_that(os.path.realpath(call["cwd"]), equal_to(os.path.realpath(workspace)))
 
 
+def test_a_bots_slack_run_acts_as_that_bot(tmp_path: Path):
+    pod = _bot_pod(tmp_path)
+    ctx = {**_slack_ctx(), "agentId": _BOT_ID, "sessionKey": f"agent:{_BOT_ID}:slack:channel:c0123abcd"}
+
+    _drive(tmp_path, [{"params": {"action": "list"}, "ctx": ctx}], BOT_SECRET_ROOT=pod)
+
+    [call] = _calls(tmp_path)
+    assert_that(call["env"], has_entries(AGENT_ID=_BOT_ID, AGENTBARN_SLACK_USER="U0456EFGH"))
+
+
 def test_a_bot_without_its_own_identity_does_not_act_as_the_parent(tmp_path: Path):
     session = f"agent:{_BOT_ID}:connection:11111111-2222-3333-4444-555555555555:room-1:root"
 
@@ -269,6 +359,118 @@ def test_a_bot_without_its_own_identity_does_not_act_as_the_parent(tmp_path: Pat
     )["results"]
 
     assert_that(_output(result)["error"], contains_string("unavailable"))
+    assert_that(_calls(tmp_path), equal_to([]))
+
+
+# --- Slack link codes ---
+
+
+def _dispatch(text: str, session_key: str = "agent:main:slack:direct:u0456efgh", **fields) -> dict:
+    """A reply_dispatch step for an inbound Slack message, a direct message unless told otherwise."""
+    message = {
+        "Provider": "slack",
+        "Surface": "slack",
+        "OriginatingChannel": "slack",
+        "ChatType": "direct",
+        "NativeChannelId": "D0789IJKL",
+        "MessageSid": "1700.000200",
+        "SenderId": "U0456EFGH",
+        "RawBody": text,
+        "CommandBody": text,
+        "BodyForCommands": text,
+        "SessionKey": session_key,
+        **fields,
+    }
+    return {
+        "hook": "reply_dispatch",
+        "event": {"ctx": message, "sessionKey": session_key, "sendPolicy": "allow", "inboundAudio": False},
+    }
+
+
+def _link_codes(tmp_path: Path, step: dict, **env: str) -> dict:
+    [result] = _drive(tmp_path, [step], AGENTBARN_NATIVE_CHANNELS="slack", **env)["results"]
+    return result
+
+
+@pytest.mark.parametrize("text", ["K7QM-3XPA", "  k7qm3xpa ", "link K7QM-3XPA", "LINK k7qm-3xpa\n"])
+def test_a_direct_message_that_is_only_a_link_code_links_its_sender_and_never_reaches_the_model(
+    tmp_path: Path, text: str
+):
+    result = _link_codes(tmp_path, _dispatch(text))
+
+    [call] = _calls(tmp_path)
+    assert_that(call["argv"], equal_to(["link-slack", "--channel=D0789IJKL", "--ts=1700.000200"]))
+    assert_that(call["env"], equal_to(_IDENTITY))
+    assert_that(result["sent"], equal_to([{"text": _LINKED}]))
+    assert_that(
+        result["returned"],
+        equal_to({"handled": True, "queuedFinal": True, "counts": {"tool": 0, "block": 0, "final": 1}}),
+    )
+    assert_that(result["processed"], equal_to([["completed", {"reason": "agentbarn slack link code"}]]))
+    assert_that(result["idle"], equal_to(["message_completed"]))
+
+
+@pytest.mark.parametrize("field", ["MessageThreadId", "TransportThreadId"])
+def test_a_link_code_in_a_direct_message_thread_names_its_thread(tmp_path: Path, field: str):
+    _link_codes(tmp_path, _dispatch("K7QM-3XPA", **{field: "1700.000100"}))
+
+    [call] = _calls(tmp_path)
+    assert_that(
+        call["argv"],
+        equal_to(["link-slack", "--channel=D0789IJKL", "--ts=1700.000200", "--thread-ts=1700.000100"]),
+    )
+
+
+def test_a_link_code_for_a_bot_is_linked_as_that_bot(tmp_path: Path):
+    pod = _bot_pod(tmp_path)
+
+    _link_codes(tmp_path, _dispatch("K7QM-3XPA", session_key=f"agent:{_BOT_ID}:slack:direct:u1"), BOT_SECRET_ROOT=pod)
+
+    [call] = _calls(tmp_path)
+    assert_that(call["env"]["AGENT_ID"], equal_to(_BOT_ID))
+
+
+def test_a_link_code_agent_barn_refused_is_still_answered_and_kept_from_the_model(tmp_path: Path):
+    result = _link_codes(tmp_path, _dispatch("K7QM-3XPA"), FAKE_WORKFLOW_FAIL="1")
+
+    assert_that(
+        result["sent"],
+        equal_to([{"text": "Agent Barn could not link your Slack account just now. Try again shortly."}]),
+    )
+    assert_that(result["returned"], has_entries(handled=True))
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        _dispatch("hello, can you start the onboarding workflow?"),
+        _dispatch("my code is K7QM-3XPA"),
+        _dispatch("K7QM-3XPA-1"),
+        _dispatch("K7QM-3XP0"),
+        _dispatch("K7QM-3XPA", ChatType="channel", NativeChannelId="C0123ABCD"),
+        _dispatch("K7QM-3XPA", ChatType="group", NativeChannelId="G0123ABCD"),
+        _dispatch("K7QM-3XPA", Provider="msteams", Surface="msteams", OriginatingChannel="msteams"),
+        _dispatch("K7QM-3XPA", NativeChannelId=None),
+        {**_dispatch("K7QM-3XPA"), "event": {**_dispatch("K7QM-3XPA")["event"], "isTailDispatch": True}},
+        {**_dispatch("K7QM-3XPA"), "event": {**_dispatch("K7QM-3XPA")["event"], "suppressUserDelivery": True}},
+    ],
+    ids=[
+        "a question",
+        "a code inside a sentence",
+        "a longer code",
+        "a character codes never use",
+        "a channel",
+        "a group",
+        "another platform",
+        "no channel id",
+        "a tail dispatch",
+        "delivery suppressed",
+    ],
+)
+def test_other_messages_are_left_to_the_model(tmp_path: Path, step: dict):
+    result = _link_codes(tmp_path, step)
+
+    assert_that(result, equal_to({"returned": None, "sent": [], "processed": [], "idle": []}))
     assert_that(_calls(tmp_path), equal_to([]))
 
 
