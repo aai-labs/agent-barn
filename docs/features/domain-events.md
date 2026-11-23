@@ -376,6 +376,11 @@ workflow operator pass handles missed events, expired attempts and retention. Ru
 the event payload. These are workflow wakeup facts, not Security Audit or product
 analytics projections. See the [workflow feature](agent-workflows.md#wf02-execution-and-outputs).
 
+The `workflow.chat_news` handler of the same event posts news of a run started
+from an Agent's chat back into that Web Chat thread; see [Workflows from an Agent's
+chat](agent-workflows.md#workflows-from-an-agents-chat). It reads the run through
+the starting Membership's own scope and posts each piece of news once.
+
 ## Personal API Key security events
 
 Platform-scoped `api_key.created` and `api_key.revoked` events record account credential lifecycle with a User actor and User subject. Their payloads contain only the User ID, key record ID, access mode, and safe display fields. The API Key repository commits each key mutation and outbox/delivery rows in one transaction; the Security Audit projection persists the resulting record.

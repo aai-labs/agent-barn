@@ -153,6 +153,13 @@ class WorkflowRunRepository:
             version = session.get(WorkflowVersion, run.version_id) if run else None
             return (run, version) if run and version else None
 
+    def chat_origin(self, run_id: UUID) -> WorkflowRunChatOrigin | None:
+        """Where a run started from an Agent's chat came from; None for any other run."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            return session.exec(
+                select(WorkflowRunChatOrigin).where(col(WorkflowRunChatOrigin.run_id) == run_id)
+            ).one_or_none()
+
     def progress(self, run: WorkflowRun) -> tuple[dict[int, dict[str, Any]], AttemptRead | None]:
         """Step results and wall-clock timing plus the running step's live attempt.
 

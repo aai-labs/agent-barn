@@ -212,8 +212,21 @@ row per run: the Communication Connection, the location and thread the message
 came from, and the chatting Member's Membership. Runs started anywhere else have
 none. PostgreSQL requires the Connection to belong to the run's Agent and the
 Membership to its Organization, and keeps the row unchanged afterwards; removing
-the Connection or the Membership only clears that reference. The origin is where
-later news of the run is meant to go back to; no message is sent from it yet.
+the Connection or the Membership only clears that reference.
+
+The thread a run came from hears its news. The `workflow.chat_news` handler of
+`workflow.run.changed` posts a message from the Agent into that Web Chat thread
+when the run starts waiting for a person (an Approval step round, with what to
+check, or a command to approve) and when it ends: finished, with the last Agent
+step's summary (up to 1,500 characters), rejected, failed, blocked or cancelled.
+Each message carries the run page link. It is the platform's text, not a model
+turn, so the Agent's own session does not see it. Nothing is posted for starting,
+which the Agent already reported. Each piece of news is posted once per run (one
+per Approval step round, one per command request, one per ending), however often
+the event is delivered. It is posted only while the Member who started the run
+still holds `agent.update` on the Agent, read through that Membership's own scope,
+and while the origin Connection is still the Agent's Web Chat Connection; otherwise
+the news is dropped.
 
 In the pod, `/usr/local/bin/agentbarn-workflow` (`api/domains/agents/scripts/agentbarn_workflow.py`)
 is the one client of these routes: `list`, `show`, `create` (a plan on standard input, with step
