@@ -26,6 +26,9 @@ A grant is issued only when all of these hold:
 The response carries the grant, its expiry (15 minutes) and the Member's name. Otherwise the
 request is a 403; a wrong Agent key is a 401.
 
+The runtime tool that asks (`agentbarn-workflow`) is given the session key by its plugin; see
+[Workflows from an Agent's chat](agent-workflows.md#workflows-from-an-agents-chat).
+
 ## Using
 
 Agent-facing routes that act for a person depend on `chatting_member`

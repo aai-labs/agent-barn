@@ -67,7 +67,7 @@ def test_gateway_config_is_headless_and_keeps_telemetry() -> None:
     config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000")
 
     assert config["display"]["platforms"] == {}
-    assert config["plugins"]["enabled"] == ["telemetry-push", "agentbarn-tasks"]
+    assert config["plugins"]["enabled"] == ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows"]
     assert "slack" not in config
     assert "telegram" not in config
     assert "discord" not in config
@@ -79,6 +79,7 @@ def test_native_slack_config_enables_the_observer_and_ignores_unknown_dms() -> N
     assert config["plugins"]["enabled"] == [
         "telemetry-push",
         "agentbarn-tasks",
+        "agentbarn-workflows",
         "agentbarn-observer",
         "agentbarn-slack-access",
     ]
@@ -165,7 +166,12 @@ def test_native_slack_env_maps_connection_policy() -> None:
 def test_native_discord_config_enables_observer_and_maps_verbose_mode() -> None:
     config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000", native_discord=True)
 
-    assert config["plugins"]["enabled"] == ["telemetry-push", "agentbarn-tasks", "agentbarn-observer"]
+    assert config["plugins"]["enabled"] == [
+        "telemetry-push",
+        "agentbarn-tasks",
+        "agentbarn-workflows",
+        "agentbarn-observer",
+    ]
     assert config["discord"] == {"require_mention": True, "thread_require_mention": True}
     assert config["display"]["platforms"]["discord"]["tool_progress"] == "off"
 
@@ -228,7 +234,12 @@ def test_native_telegram_config_ignores_unknown_dms() -> None:
         "litellm/gpt-5", "http://litellm:4000", telegram_settings={"group_policy": "open"}
     )
 
-    assert config["plugins"]["enabled"] == ["telemetry-push", "agentbarn-tasks", "agentbarn-observer"]
+    assert config["plugins"]["enabled"] == [
+        "telemetry-push",
+        "agentbarn-tasks",
+        "agentbarn-workflows",
+        "agentbarn-observer",
+    ]
     assert config["telegram"] == {"unauthorized_dm_behavior": "ignore"}
     assert config["display"]["platforms"]["telegram"]["tool_progress"] == "off"
 
@@ -573,7 +584,12 @@ _AGENTBARN_TELEGRAM = AgentBarnTelegramRuntime(
 def test_agentbarn_telegram_points_hermes_at_the_proxy_and_closes_groups() -> None:
     config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000", agentbarn_telegram=_AGENTBARN_TELEGRAM)
 
-    assert config["plugins"]["enabled"] == ["telemetry-push", "agentbarn-tasks", "agentbarn-observer"]
+    assert config["plugins"]["enabled"] == [
+        "telemetry-push",
+        "agentbarn-tasks",
+        "agentbarn-workflows",
+        "agentbarn-observer",
+    ]
     assert config["platforms"]["telegram"]["extra"] == {
         "base_url": "http://communications:8002/communications/v1/telegram/c0ffee/bot",
         "base_file_url": "http://communications:8002/communications/v1/telegram/c0ffee/file/bot",

@@ -201,7 +201,8 @@ apply as they do for the Member on the web.
 Run reads here are a smaller shape than the product read: state, reason, each
 step's state and summary, the final summary and files, `awaiting_decision` and
 `waiting_for` (`command_approval` or `approval_step`), `started_from_chat`, and
-`run_page_path`, `/dashboard/{organization_id}/workflows?workflowRun={run_id}`.
+`run_page_path`, `/dashboard/{organization_id}/workflows?workflowRun={run_id}`, with
+`run_page_url` the same page under the configured `WEB_APP_URL`.
 They carry no `allowed_actions`, approval commands or inputs. Nothing is decided
 from chat: there are no cancel, re-run or decision routes, and when a run waits
 the Agent can only say so and give the run page.
@@ -213,6 +214,19 @@ none. PostgreSQL requires the Connection to belong to the run's Agent and the
 Membership to its Organization, and keeps the row unchanged afterwards; removing
 the Connection or the Membership only clears that reference. The origin is where
 later news of the run is meant to go back to; no message is sent from it yet.
+
+In the pod, `/usr/local/bin/agentbarn-workflow` (`api/domains/agents/scripts/agentbarn_workflow.py`)
+is the one client of these routes: `list`, `show`, `create` (a plan on standard input, with step
+names, ids and input keys filled in as the editor does), `start` (inputs on standard input; the
+latest version unless one is named) and `runs`/`run`. Each call first asks for a chat grant for
+the conversation in `AGENTBARN_SESSION_KEY`. The `agentbarn_workflow` tool of the Hermes and
+OpenClaw `agentbarn-workflows` plugins sets that variable for the turn's conversation and runs the
+command; `AGENTS.md` tells the Agent to confirm a new workflow and a run's inputs with the person
+first, and to send them to `run_page_url` for any decision. OpenClaw names the conversation to
+its tools. Hermes binds an API-server turn's tools to its run id instead, so the Communications
+adapter records each run's conversation under `AGENTBARN_RUN_SESSIONS_DIR` (default
+`/tmp/agentbarn-run-sessions`) while it runs; the file names the conversation and holds no
+credential.
 
 ## Platform authoring setting
 

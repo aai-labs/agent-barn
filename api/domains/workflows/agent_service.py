@@ -13,6 +13,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from injector import inject, singleton
 
+from api.core.config import Config
 from api.domains.auth.models import CurrentUserContext
 from api.domains.chat_grants.contract import ChattingMember
 from api.domains.workflows.models import AgentWorkflowCreate, WorkflowCreate, WorkflowRead, WorkflowSummaryRead
@@ -43,6 +44,7 @@ class AgentWorkflowService:
     workflows: WorkflowService
     runs: WorkflowRunService
     repository: WorkflowRunRepository
+    config: Config
 
     @staticmethod
     def _context(member: ChattingMember) -> CurrentUserContext:
@@ -145,5 +147,6 @@ class AgentWorkflowService:
             awaiting_decision=waiting_for is not None,
             waiting_for=waiting_for,
             run_page_path=run_page_path(member.agent.organization_id, run.id),
+            run_page_url=self.config.web_app_url.rstrip("/") + run_page_path(member.agent.organization_id, run.id),
             started_from_chat=from_chat,
         )

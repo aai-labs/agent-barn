@@ -397,4 +397,6 @@ class AgentWorkflowRunRead(DTO):
     waiting_for: Literal["command_approval", "approval_step"] | None
     # Where a person sees the run and makes any decision it waits for.
     run_page_path: str
+    # The same page as a full link, to share in chat.
+    run_page_url: str
     started_from_chat: bool

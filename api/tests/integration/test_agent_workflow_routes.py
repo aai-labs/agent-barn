@@ -272,6 +272,7 @@ def test_a_run_started_from_chat_runs_as_this_agent_and_records_where_it_came_fr
                 (run["agent_id"], run["title"], run["state"], run["started_from_chat"], run["awaiting_decision"]),
                 equal_to((str(context.agent.id), "Week 12", "QUEUED", True, False)),
             )
+            assert_that(run["run_page_url"].endswith(run["run_page_path"]), is_(True))
             assert_that(
                 run["run_page_path"],
                 equal_to(f"/dashboard/{context.organization.id}/workflows?workflowRun={run['id']}"),
