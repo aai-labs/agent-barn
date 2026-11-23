@@ -1,6 +1,7 @@
 """Durable WF02 execution records. Each attempt runs as a new session in the Agent chosen for the run,
 except one continuing a late approval decision, which resumes its step's session."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -96,6 +97,33 @@ class WorkflowRun(BaseModel, table=True):
     rerun_of_run_id: UUID | None = SqlField(
         default=None, foreign_key="workflow_run.id", ondelete="SET NULL", index=True
     )
+
+
+@dataclass(frozen=True)
+class ChatStart:
+    """The chat message a run is started from, and the Member who sent it."""
+
+    connection_id: UUID
+    location: str
+    thread: str | None
+    membership_id: UUID
+
+
+class WorkflowRunChatOrigin(BaseModel, table=True):
+    """Where a run started from an Agent's chat came from, so news of it can go back there.
+
+    Runs started anywhere else have none. The connection belongs to the run's Agent and the Membership
+    to its Organization; PostgreSQL checks both on insert and keeps the origin from changing."""
+
+    __tablename__: str = "workflow_run_chat_origin"
+    run_id: UUID = SqlField(foreign_key="workflow_run.id", ondelete="CASCADE", unique=True)
+    connection_id: UUID | None = SqlField(
+        default=None, foreign_key="communication_connection.id", ondelete="SET NULL", index=True
+    )
+    location: str
+    thread: str | None = None
+    # The chatting Member who started the run.
+    membership_id: UUID | None = SqlField(default=None, foreign_key="user_organization.id", ondelete="SET NULL")
 
 
 class WorkflowAttempt(BaseModel, table=True):
@@ -324,3 +352,49 @@ class WorkflowRunRead(DTO):
     step_approval: StepApprovalRead | None = None
     # Every Approval step round of the run, oldest first; only present on the single-run read.
     step_approvals: list[StepApprovalRead] = Field(default_factory=list)
+
+
+class AgentWorkflowRunCreate(StrictDTO):
+    """A run an Agent starts for the Member it is chatting with. It always runs as that Agent, so the
+    body names no Agent."""
+
+    workflow_id: UUID
+    version_id: UUID
+    title: Name | None = None
+    client_request_id: UUID
+    inputs: dict[str, InputValue] = Field(default_factory=dict, max_length=30)
+
+
+class AgentWorkflowStepRead(DTO):
+    id: UUID
+    name: str
+    type: Literal["agent", "approval"]
+    state: str
+    # The step's reported result once it has completed.
+    summary: str | None = None
+
+
+class AgentWorkflowRunRead(DTO):
+    """What an Agent may tell the Member about a run: its progress and result, and whether it waits for a
+    person. Decisions are made on the run page, never from chat."""
+
+    id: UUID
+    workflow_id: UUID
+    version_id: UUID
+    version_number: int
+    name: str
+    title: str | None
+    agent_id: UUID
+    state: RunState
+    reason: str | None
+    steps: list[AgentWorkflowStepRead]
+    final_summary: str | None
+    final_artifacts: list[dict[str, Any]]
+    created_at: datetime
+    settled_at: datetime | None
+    awaiting_decision: bool
+    # A command the run's step asked to run, or an Approval step; null while nothing waits for a person.
+    waiting_for: Literal["command_approval", "approval_step"] | None
+    # Where a person sees the run and makes any decision it waits for.
+    run_page_path: str
+    started_from_chat: bool

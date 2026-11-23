@@ -35,11 +35,13 @@ from api.domains.workflows.run_models import (
     AttemptFailure,
     AttemptRead,
     AttemptResult,
+    ChatStart,
     WorkflowApprovalRequest,
     WorkflowAttempt,
     WorkflowCheckpoint,
     WorkflowHistory,
     WorkflowRun,
+    WorkflowRunChatOrigin,
     WorkflowRunCreate,
     WorkflowStepApproval,
 )
@@ -117,6 +119,15 @@ class WorkflowRunRepository:
                     select(Workflow.id).where(
                         col(Workflow.id).in_(set(workflow_ids)), col(Workflow.archived_at).is_not(None)
                     )
+                )
+            )
+
+    def started_from_chat(self, run_ids: Iterable[UUID]) -> set[UUID]:
+        """The runs among these, already authorized, that were started from an Agent's chat."""
+        with Session(self.delegate.engine) as session:
+            return set(
+                session.exec(
+                    select(WorkflowRunChatOrigin.run_id).where(col(WorkflowRunChatOrigin.run_id).in_(set(run_ids)))
                 )
             )
 
@@ -305,6 +316,7 @@ class WorkflowRunRepository:
         membership_id: UUID,
         runtime: str,
         rerun_of_run_id: UUID | None = None,
+        chat_start: ChatStart | None = None,
     ) -> tuple[WorkflowRun, list[UUID]]:
         request_hash = start_hash(payload, user_id, rerun_of_run_id)
         workflow_id, agent_id = payload.workflow_id, payload.agent_id
@@ -376,6 +388,16 @@ class WorkflowRunRepository:
                 raise WorkflowConflict("Workflow file inputs exceed the file-reference context limit")
             session.add(run)
             session.flush()
+            if chat_start is not None:
+                session.add(
+                    WorkflowRunChatOrigin(
+                        run_id=run.id,
+                        connection_id=chat_start.connection_id,
+                        location=chat_start.location,
+                        thread=chat_start.thread,
+                        membership_id=chat_start.membership_id,
+                    )
+                )
             delivery_ids = (
                 self._event(
                     session,

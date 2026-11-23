@@ -128,8 +128,10 @@ adapter, background completion, polling state, generation record or model config
 
 ## API
 
-Base: `/api/v1/organizations/{organization_id}`. No workflow route is nested
-under an Agent; the Agent that runs a run is a field of the run. The earlier
+Base: `/api/v1/organizations/{organization_id}`. No product workflow route is
+nested under an Agent; the Agent that runs a run is a field of the run. (The
+Agent-authenticated routes under [Workflows from an Agent's chat](#workflows-from-an-agents-chat)
+are served by the Ingest app.) The earlier
 `/agents/{agent_id}/workflow-capabilities`, `/agents/{agent_id}/workflows…` and
 `/agents/{agent_id}/workflow-runs…` routes are removed.
 
@@ -171,6 +173,46 @@ Run reads carry `agent_id`, `agent_name` and `agent_archived`, the optional
 the pinned version. `status=active` selects runs that have not settled;
 `status=settled` selects Succeeded, Failed, Cancelled and Rejected runs. Run behavior is
 described under WF02 below.
+
+## Workflows from an Agent's chat
+
+An Agent can list, read and create workflows and start and follow runs for the
+Member it is chatting with. These routes are served by the Ingest app under
+`/ingest/v1/agents/{agent_id}` and authenticated by the Agent's ingest key, like
+[Agent Tasks](agent-tasks.md). The key alone is not enough: every call also needs
+the `X-Agentbarn-Chat-Grant` header, a [chat grant](chat-grants.md) for the Member
+whose Web Chat message the Agent is answering. Without a grant the call is 403;
+a wrong key is 401. Channels with no platform User, such as Slack, get nothing.
+
+Each call acts with that Member's own authority through the same services as the
+product routes under [Ownership and authority](#ownership-and-authority), checked
+again on every call: Membership, the authoring gate, the Tier and Agent Access all
+apply as they do for the Member on the web.
+
+| Route | Behavior |
+| --- | --- |
+| `GET /workflows` | The Organization's workflow summaries, as `GET /workflows` above. Unarchived only unless `archived=true` |
+| `POST /workflows` | `{draft}`; 201. The Member is the creator and the Agent being chatted with is the default Agent. A body naming any other field, such as `default_agent_id`, is 422 |
+| `GET /workflows/{id}` | The latest version, with its steps and inputs, so the Agent can collect inputs |
+| `POST /workflow-runs` | `{workflow_id, version_id, client_request_id, title?, inputs}`; 202. Always runs as the Agent being chatted with: the body names no Agent, and one that does is 422. Needs the Member's `agent.update` on that Agent. Retries with the same `client_request_id` return the same run, as on the web |
+| `GET /workflow-runs` | This Agent's runs the Member can read, newest first. Filters: `workflow_id`, `awaiting_decision=true`, `status=active\|settled` |
+| `GET /workflow-runs/{run_id}` | One run of this Agent; a run of another Agent is 404 |
+
+Run reads here are a smaller shape than the product read: state, reason, each
+step's state and summary, the final summary and files, `awaiting_decision` and
+`waiting_for` (`command_approval` or `approval_step`), `started_from_chat`, and
+`run_page_path`, `/dashboard/{organization_id}/workflows?workflowRun={run_id}`.
+They carry no `allowed_actions`, approval commands or inputs. Nothing is decided
+from chat: there are no cancel, re-run or decision routes, and when a run waits
+the Agent can only say so and give the run page.
+
+A run started this way records its chat origin in `workflow_run_chat_origin`, one
+row per run: the Communication Connection, the location and thread the message
+came from, and the chatting Member's Membership. Runs started anywhere else have
+none. PostgreSQL requires the Connection to belong to the run's Agent and the
+Membership to its Organization, and keeps the row unchanged afterwards; removing
+the Connection or the Membership only clears that reference. The origin is where
+later news of the run is meant to go back to; no message is sent from it yet.
 
 ## Platform authoring setting
 
@@ -359,6 +401,9 @@ specification together. Execution pins an immutable saved version and validates
 actual run inputs; what a step may do is governed by the configuration of the
 Agent chosen for the run. Migration `e4b439a1c7d2` moves ownership to the
 Organization; see [Organization ownership migration](#organization-ownership-migration-af-439).
+Migration `8f8ee3274532` after `b7e2c41d9a63` adds `workflow_run_chat_origin`
+([Workflows from an Agent's chat](#workflows-from-an-agents-chat)); its downgrade
+drops the table and keeps the runs.
 
 Command approvals are delivered by [Workflow approvals](#workflow-approvals-af-390);
 notifications, provider adapters and fanout belong to later AF-387 slices. No release version bump accompanies WF02.

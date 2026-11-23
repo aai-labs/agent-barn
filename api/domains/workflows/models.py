@@ -153,6 +153,12 @@ class WorkflowCreate(StrictDTO):
     default_agent_id: UUID | None = None
 
 
+class AgentWorkflowCreate(StrictDTO):
+    """A workflow an Agent saves for the Member it is chatting with; that Agent becomes its default Agent."""
+
+    draft: WorkflowDraft
+
+
 class WorkflowUpdate(StrictDTO):
     expected_revision: int = Field(ge=1)
     default_agent_id: UUID | None
