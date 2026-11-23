@@ -86,6 +86,18 @@ class SlackLinkRepository:
                 )
             ).one_or_none()
 
+    def link_of_member(self, organization_id: UUID, team_id: str, membership_id: UUID) -> SlackLink | None:
+        """The Member's active link in this workspace, if they have one."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            return session.exec(
+                select(SlackLink).where(
+                    col(SlackLink.organization_id) == organization_id,
+                    col(SlackLink.slack_team_id) == team_id,
+                    col(SlackLink.membership_id) == membership_id,
+                    col(SlackLink.unlinked_at).is_(None),
+                )
+            ).one_or_none()
+
     def membership(self, membership_id: UUID) -> OrganizationUser | None:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             return session.get(OrganizationUser, membership_id)

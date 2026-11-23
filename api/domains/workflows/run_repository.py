@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from injector import inject, singleton
+from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, col, select
 from sqlmodel.sql.expression import SelectOfScalar
 
@@ -41,6 +42,7 @@ from api.domains.workflows.run_models import (
     WorkflowCheckpoint,
     WorkflowHistory,
     WorkflowRun,
+    WorkflowRunChatNews,
     WorkflowRunChatOrigin,
     WorkflowRunCreate,
     WorkflowStepApproval,
@@ -159,6 +161,28 @@ class WorkflowRunRepository:
             return session.exec(
                 select(WorkflowRunChatOrigin).where(col(WorkflowRunChatOrigin.run_id) == run_id)
             ).one_or_none()
+
+    def claim_chat_news(self, run_id: UUID, key: str) -> bool:
+        """Marks a piece of the run's news as posted; False when it already was."""
+        with Session(self.delegate.engine) as session:
+            claimed = session.exec(
+                insert(WorkflowRunChatNews)
+                .values(id=uuid4(), run_id=run_id, key=key, created_at=sa.func.now(), updated_at=sa.func.now())
+                .on_conflict_do_nothing(constraint="uq_workflow_run_chat_news_key")
+                .returning(col(WorkflowRunChatNews.id))
+            ).first()
+            session.commit()
+            return claimed is not None
+
+    def release_chat_news(self, run_id: UUID, key: str) -> None:
+        """Undoes a claim whose news could not be posted, so a retry posts it."""
+        with Session(self.delegate.engine) as session:
+            session.exec(
+                sa.delete(WorkflowRunChatNews).where(
+                    col(WorkflowRunChatNews.run_id) == run_id, col(WorkflowRunChatNews.key) == key
+                )
+            )
+            session.commit()
 
     def progress(self, run: WorkflowRun) -> tuple[dict[int, dict[str, Any]], AttemptRead | None]:
         """Step results and wall-clock timing plus the running step's live attempt.

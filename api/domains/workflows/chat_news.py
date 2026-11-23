@@ -1,13 +1,15 @@
 """News of a run started from an Agent's chat, posted back into that chat.
 
-When such a run starts waiting for a person, or ends, the Agent's Web Chat thread it came from
-gets a short message with the run page link. The message is the platform's, not a model turn.
-It is posted only while the Member who started the run still holds `agent.update` on the Agent
-and the conversation's Web Chat Connection is still the Agent's, and each piece of news is
-posted once however often the run's event is delivered.
+When such a run starts waiting for a person, or ends, the Web Chat thread or Slack conversation
+it came from gets a short message with the run page link. The message is the platform's, not a
+model turn. It is posted only while the Member who started the run still holds `agent.update` on
+the Agent and the conversation's Connection is still the Agent's (in Slack, also while the Member
+is still linked there and the Connection still allows the conversation), and each piece of news
+is posted once however often the run's event is delivered.
 """
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any, ClassVar
 from uuid import UUID
@@ -16,15 +18,17 @@ from injector import inject, singleton
 
 from api.core.config import Config
 from api.domains.agents.authorization import AgentAuthorization
+from api.domains.communications.models import CommunicationConnection
 from api.domains.communications.plugins.web import WebPlatformPlugin
 from api.domains.communications.repository import CommunicationConnectionRepository
 from api.domains.events.catalog import WORKFLOW_CHAT_NEWS_HANDLER, WORKFLOW_RUN_CHANGED
 from api.domains.events.handlers import EventDeliveryContext, SupportedEvent
 from api.domains.events.models import DomainEventEnvelope
 from api.domains.rbac.catalog import PermissionKey
+from api.domains.slack_links.service import SlackLinkService, SlackMemberConversation
 from api.domains.web_chat.repository import WebChatRepository
 from api.domains.workflows.models import WorkflowVersion, is_approval
-from api.domains.workflows.run_models import WorkflowRun
+from api.domains.workflows.run_models import WorkflowRun, WorkflowRunChatOrigin
 from api.domains.workflows.run_repository import WorkflowRunRepository
 from api.infrastructure.communication_signals import (
     CommunicationSignal,
@@ -51,6 +55,12 @@ def run_page_url(config: Config, organization_id: UUID, run_id: UUID) -> str:
 def _short(text: str, limit: int) -> str:
     text = text.strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def slack_text(text: str) -> str:
+    """News as Slack mrkdwn: Slack's three control characters escaped and **bold** as *bold*."""
+    escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return re.sub(r"\*\*(.+?)\*\*", r"*\1*", escaped)
 
 
 def news_of(
@@ -116,6 +126,7 @@ class WorkflowChatNewsHandler:
     authorization: AgentAuthorization
     connections: CommunicationConnectionRepository
     web_chat: WebChatRepository
+    slack_links: SlackLinkService
     signals: CommunicationSignalBus
     config: Config
     name: ClassVar[str] = WORKFLOW_CHAT_NEWS_HANDLER
@@ -130,25 +141,40 @@ class WorkflowChatNewsHandler:
         # scope reads the run, so a Member who lost access finds nothing and nothing is posted.
         scope = self.authorization.membership_scope(origin.membership_id, PermissionKey.AGENT_UPDATE)
         found = self.runs.get(run_id, scope) if scope is not None else None
-        if found is None:
+        if scope is None or found is None:
             return
         run, version = found
-        connection = self.connections.get_active_by_platform_key(run.agent_id, WebPlatformPlugin.key)
-        if connection is None or connection.id != origin.connection_id:
+        web = self.connections.get_active_by_platform_key(run.agent_id, WebPlatformPlugin.key)
+        if web is not None and web.id == origin.connection_id:
+            news = self._news(run, version, web.organization_id)
+            if news is not None:
+                self._post_to_web_chat(run, web, origin, news)
             return
+        slack = self.slack_links.member_conversation(
+            run.agent_id, origin.connection_id, origin.membership_id, origin.location
+        )
+        if slack is None:
+            return
+        news = self._news(run, version, scope.organization_id)
+        if news is not None:
+            self._post_to_slack(run, origin, slack, news)
+
+    def _news(self, run: WorkflowRun, version: WorkflowVersion, organization_id: UUID) -> RunNews | None:
         waiting = self.runs.step_approvals([run.id], waiting_only=True)
         request = self.runs.current_approval(run) if not waiting else None
         records, _ = self.runs.progress(run) if run.state == "SUCCEEDED" else ({}, None)
-        news = news_of(
+        return news_of(
             run,
             version,
             records,
             (str(waiting[-1].id), waiting[-1].step_index) if waiting else None,
             (str(request.id), request.state) if request is not None else None,
-            run_page_url(self.config, connection.organization_id, run.id),
+            run_page_url(self.config, organization_id, run.id),
         )
-        if news is None:
-            return
+
+    def _post_to_web_chat(
+        self, run: WorkflowRun, connection: CommunicationConnection, origin: WorkflowRunChatOrigin, news: RunNews
+    ) -> None:
         posted = self.web_chat.post_agent_message(
             agent_id=run.agent_id,
             connection_id=connection.id,
@@ -163,3 +189,18 @@ class WorkflowChatNewsHandler:
             except Exception:
                 # The message is stored; an open chat shows it on its next refresh.
                 logger.warning("Could not signal Web Chat about news of run %s", run.id)
+
+    def _post_to_slack(
+        self, run: WorkflowRun, origin: WorkflowRunChatOrigin, slack: SlackMemberConversation, news: RunNews
+    ) -> None:
+        # Slack keeps no message of ours to deduplicate against, so the news is claimed first and
+        # the claim undone when Slack does not take it, letting the delivery's retry post it.
+        if not self.runs.claim_chat_news(run.id, news.key):
+            return
+        # In a channel the person is named, since the thread may hold others too.
+        mention = "" if origin.location.startswith("D") else f"<@{slack.slack_user_id}> "
+        try:
+            slack.client.post_message(origin.location, mention + slack_text(news.text), origin.thread)
+        except Exception:
+            self.runs.release_chat_news(run.id, news.key)
+            raise

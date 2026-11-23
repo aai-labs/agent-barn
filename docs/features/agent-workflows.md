@@ -215,19 +215,32 @@ none. PostgreSQL requires the Connection to belong to the run's Agent and the
 Membership to its Organization, and keeps the row unchanged afterwards; removing
 the Connection or the Membership only clears that reference.
 
-The thread a run came from hears its news. The `workflow.chat_news` handler of
-`workflow.run.changed` posts a message from the Agent into that Web Chat thread
-when the run starts waiting for a person (an Approval step round, with what to
-check, or a command to approve) and when it ends: finished, with the last Agent
-step's summary (up to 1,500 characters), rejected, failed, blocked or cancelled.
-Each message carries the run page link. It is the platform's text, not a model
-turn, so the Agent's own session does not see it. Nothing is posted for starting,
-which the Agent already reported. Each piece of news is posted once per run (one
-per Approval step round, one per command request, one per ending), however often
-the event is delivered. It is posted only while the Member who started the run
-still holds `agent.update` on the Agent, read through that Membership's own scope,
-and while the origin Connection is still the Agent's Web Chat Connection; otherwise
-the news is dropped.
+The conversation a run came from hears its news. The `workflow.chat_news` handler
+of `workflow.run.changed` posts a message from the Agent into that Web Chat thread
+or Slack conversation when the run starts waiting for a person (an Approval step
+round, with what to check, or a command to approve) and when it ends: finished,
+with the last Agent step's summary (up to 1,500 characters), rejected, failed,
+blocked or cancelled. Each message carries the run page link. It is the platform's
+text, not a model turn, so the Agent's own session does not see it. Nothing is
+posted for starting, which the Agent already reported. Each piece of news is posted
+once per run (one per Approval step round, one per command request, one per
+ending), however often the event is delivered. It is posted only while the Member
+who started the run still holds `agent.update` on the Agent, read through that
+Membership's own scope, and while the origin Connection is still the Agent's Web
+Chat or Slack Connection; otherwise the news is dropped.
+
+- **Web Chat:** the message is stored as the thread's own Agent message, keyed by
+  run and news, and an open chat is woken.
+- **Slack:** the Agent's Slack app posts it with `chat.postMessage` and the
+  Connection's bot token, into the thread the run came from (in a DM without a
+  thread, into the DM). In a channel it starts by mentioning the Member's linked
+  Slack user. Markdown bold becomes Slack's, and `&`, `<` and `>` are escaped. It
+  is posted only while the Connection still has the workspace it had, the Member is
+  still [linked](slack-links.md) there, and the Connection's DM and channel rules
+  still allow the conversation. Slack keeps no message of ours to check against, so
+  each piece of news is claimed in `workflow_run_chat_news` (unique per run and
+  key) before posting; when Slack refuses the post, the claim is undone and the
+  delivery fails, so its retry posts it.
 
 In the pod, `/usr/local/bin/agentbarn-workflow` (`api/domains/agents/scripts/agentbarn_workflow.py`)
 is the one client of these routes: `list`, `show`, `create` (a plan on standard input, with step

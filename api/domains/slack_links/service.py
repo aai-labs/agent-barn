@@ -58,6 +58,14 @@ def _new_code() -> str:
     return f"{raw[:4]}-{raw[4:]}"
 
 
+@dataclass(frozen=True)
+class SlackMemberConversation:
+    """A linked Member's Slack conversation with an Agent's app, ready to write to."""
+
+    client: SlackClient
+    slack_user_id: str
+
+
 @singleton
 class SlackClients:
     """Builds the Slack Web API client for a Connection's tokens; tests replace it."""
@@ -206,16 +214,41 @@ class SlackLinkService:
         )
         return membership
 
+    def member_conversation(
+        self, agent_id: UUID, connection_id: UUID, membership_id: UUID, channel_id: str
+    ) -> SlackMemberConversation | None:
+        """Where the Agent may still write to a Member about their work, in a conversation they started.
+
+        Only while the conversation's Connection is still the Agent's Slack Connection, in the same
+        workspace, the Member is still linked there, and the Connection's DM and channel rules
+        still allow the conversation.
+        """
+        connection = self.connections.get_active_by_platform_key(agent_id, SlackPlatformPlugin.key)
+        # The workspace is forgotten when the credentials change: the new app may be in another one.
+        if connection is None or connection.id != connection_id or not connection.external_workspace_id:
+            return None
+        link = self.repository.link_of_member(
+            connection.organization_id, connection.external_workspace_id, membership_id
+        )
+        if link is None or not self._allowed(
+            SlackSettings.model_validate(connection.settings), channel_id, link.slack_user_id
+        ):
+            return None
+        return SlackMemberConversation(self._client(connection), link.slack_user_id)
+
     # --- Slack ----------------------------------------------------------------------------------
 
     def _slack(self, agent: Agent) -> tuple[CommunicationConnection, SlackClient]:
         connection = self.connections.get_active_by_platform_key(agent.id, SlackPlatformPlugin.key)
         if connection is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "This Agent has no Slack connection")
+        return connection, self._client(connection)
+
+    def _client(self, connection: CommunicationConnection) -> SlackClient:
         credentials = json.loads(
             decrypt_token(connection.credentials_encrypted, self.config.agent_token_encryption_key)
         )
-        return connection, self.clients.for_tokens(credentials["bot_token"], credentials.get("app_token"))
+        return self.clients.for_tokens(credentials["bot_token"], credentials.get("app_token"))
 
     def _team_id(self, connection: CommunicationConnection, client: SlackClient) -> str:
         """The workspace the Connection's app is installed in: kept once Slack has said it."""

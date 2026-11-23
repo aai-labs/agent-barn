@@ -61,4 +61,6 @@ with what Agent Barn answered. Codes sent in channels are not caught.
 
 `GET /api/v1/organizations/{organization_id}/slack-links` lists the signed-in Member's own
 active links, and `DELETE …/slack-links/{link_id}` ends one of them (404 for anyone else's). Both
-need Membership of the Organization; another Organization is 403.
+need Membership of the Organization; another Organization is 403. Ending a link also stops the
+[news of workflow runs](agent-workflows.md#workflows-from-an-agents-chat) the Member started in
+that workspace.

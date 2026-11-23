@@ -126,6 +126,17 @@ class WorkflowRunChatOrigin(BaseModel, table=True):
     membership_id: UUID | None = SqlField(default=None, foreign_key="user_organization.id", ondelete="SET NULL")
 
 
+class WorkflowRunChatNews(BaseModel, table=True):
+    """A piece of news about a run already posted to a chat that keeps no message of its own (Slack).
+
+    Claimed before posting, so each piece goes out once however often the run's event arrives."""
+
+    __tablename__: str = "workflow_run_chat_news"
+    __table_args__ = (sa.UniqueConstraint("run_id", "key", name="uq_workflow_run_chat_news_key"),)
+    run_id: UUID = SqlField(foreign_key="workflow_run.id", ondelete="CASCADE")
+    key: str = SqlField(max_length=128)
+
+
 class WorkflowAttempt(BaseModel, table=True):
     __tablename__: str = "workflow_attempt"
     __table_args__ = (

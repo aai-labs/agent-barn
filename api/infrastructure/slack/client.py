@@ -162,6 +162,19 @@ class SlackClient:
             raise SlackFetchError(f"conversation read error: {body.get('error', 'unknown_error')}")
         return next((item for item in body.get("messages") or [] if item.get("ts") == ts), None)
 
+    def post_message(self, channel_id: str, text: str, thread_ts: str | None = None) -> str:
+        """Posts `text` (Slack mrkdwn) as the bot, in a thread when one is named; returns the message's ts."""
+        payload: dict = {"channel": channel_id, "text": text, "unfurl_links": False, "unfurl_media": False}
+        if thread_ts:
+            payload["thread_ts"] = thread_ts
+        try:
+            body = self._post("chat.postMessage", payload)
+        except Exception as exc:
+            raise SlackFetchError(f"chat.postMessage request failed: {exc}") from exc
+        if not body.get("ok") or not body.get("ts"):
+            raise SlackFetchError(f"chat.postMessage error: {body.get('error', 'unknown_error')}")
+        return str(body["ts"])
+
     def get_conversation(self, channel_id: str) -> dict:
         body = self._get("conversations.info", {"channel": channel_id})
         if not body.get("ok") or not body.get("channel"):

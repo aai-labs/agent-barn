@@ -1,11 +1,17 @@
-"""News of a run started from an Agent's chat is posted back into that Web Chat thread."""
+"""News of a run started from an Agent's chat is posted back into that Web Chat thread or Slack conversation."""
 
+import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
-from hamcrest import assert_that, contains_string, equal_to, has_length
-from sqlmodel import Session, col, delete, select
+import pytest
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from hamcrest import assert_that, contains_string, equal_to, has_length, is_not, starts_with
+from sqlmodel import Session, SQLModel, col, delete, select, update
 
+from api.domains.communications.models import CommunicationConnection
 from api.domains.communications.plugins.web import WebPlatformPlugin
 from api.domains.communications.repository import CommunicationConnectionRepository
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
@@ -13,14 +19,19 @@ from api.domains.events.catalog import WORKFLOW_CHAT_NEWS_HANDLER
 from api.domains.events.models import EventDelivery, EventDeliveryStatus
 from api.domains.events.processor import EventDeliveryProcessor
 from api.domains.events.repository import OutboxMessageRepository
+from api.domains.slack_links.models import SlackLink, SlackLinkMethod
+from api.domains.slack_links.service import SlackLinkService
 from api.domains.users.organization_users.models import OrganizationUser
 from api.domains.workflows.chat_news import WorkflowChatNewsHandler
 from api.domains.workflows.run_models import WorkflowRunChatOrigin
+from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
+from api.infrastructure.slack.errors import SlackFetchError
 from api.tests.core.givenpy import given, then, when
 from api.tests.integration.test_workflow_approval_steps import DRAFT, PUBLISH, REVIEW, _complete, _decide, _run, _saved
 from api.tests.integration.test_workflow_runs import _RUN_GIVEN, start
 from api.tests.integration.test_workflows import auth, base
+from api.tests.steps.agent import TEST_ENCRYPTION_KEY
 
 THREAD = "thread-news"
 
@@ -198,3 +209,158 @@ def test_an_approval_step_named_after_its_goal_is_not_repeated() -> None:
         deliver_news(context)
         [waiting] = news(context)
         assert_that(waiting, contains_string("at step 2, “Check the tone”.\n\nDecide on the run page"))
+
+
+# --- news in Slack ---------------------------------------------------------------------------------------------
+
+SLACK_USER = "U0ALICE"
+SLACK_THREAD = "1779000001.000100"
+
+
+def a_linked_slack_member(context) -> None:
+    """The Agent has a Slack app in a workspace where the Member is linked."""
+    from api.tests.integration.test_slack_links import TEAM, FakeSlack, _Clients
+
+    connection = CommunicationConnection(
+        organization_id=context.agent.organization_id,
+        agent_id=context.agent.id,
+        platform_key="slack",
+        display_name="Slack",
+        credentials_encrypted=encrypt_token(json.dumps({"bot_token": "xoxb-1"}), TEST_ENCRYPTION_KEY),
+        settings={"dm_policy": "open", "group_policy": "allowlist", "channel_ids": ["C1"]},
+        external_workspace_id=TEAM,
+    )
+    delegate = context.injector.get(PostgresRepositoryDelegate)
+    delegate.save(connection)
+    delegate.save(
+        SlackLink(
+            organization_id=context.agent.organization_id,
+            membership_id=context.organization_user.id,
+            slack_team_id=TEAM,
+            slack_user_id=SLACK_USER,
+            method=SlackLinkMethod.CODE,
+        )
+    )
+    context.slack_connection = connection
+    context.slack = FakeSlack()
+    context.injector.get(SlackLinkService).clients = _Clients(context.slack)
+
+
+SLACK_GIVEN = [*GIVEN, a_linked_slack_member]
+
+
+def started_from_slack(context, *steps: dict, channel: str = "C1", thread: str | None = SLACK_THREAD) -> str:
+    response, _, _ = start(context, _saved(context, *steps))
+    assert_that(response.status_code, equal_to(202), response.text)
+    run_id = response.json()["id"]
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        session.add(
+            WorkflowRunChatOrigin(
+                run_id=UUID(run_id),
+                connection_id=context.slack_connection.id,
+                location=channel,
+                thread=thread,
+                membership_id=context.organization_user.id,
+            )
+        )
+        session.commit()
+    return run_id
+
+
+def test_a_run_started_in_a_slack_channel_hears_back_in_its_thread() -> None:
+    with given(SLACK_GIVEN) as context:
+        run_id = started_from_slack(context, DRAFT, REVIEW, PUBLISH)
+        _complete(context, run_id, "First draft")
+        deliver_news(context)
+        with then("the person who asked is named in the thread, in Slack's own formatting"):
+            [(channel, thread, waiting)] = context.slack.posted
+            assert_that((channel, thread), equal_to(("C1", SLACK_THREAD)))
+            assert_that(waiting, starts_with(f"<@{SLACK_USER}> *"))
+            assert_that(waiting, contains_string("waiting for your decision at step 2, “Review the draft”"))
+            assert_that(waiting, contains_string(f"/workflows?workflowRun={run_id}"))
+            assert_that(waiting, is_not(contains_string("**")))
+
+        with when("it is approved and finishes"):
+            approval = _run(context, run_id)["step_approval"]
+            assert_that(_decide(context, run_id, approval["id"], "approve").status_code, equal_to(200))
+            _complete(context, run_id, "Published <the> report & more.")
+            deliver_news(context)
+        with then("the result follows, with Slack's control characters escaped"):
+            assert_that(context.slack.posted, has_length(2))
+            assert_that(context.slack.posted[-1][2], contains_string("Published &lt;the&gt; report &amp; more."))
+        with then("no Web Chat message is written for it"):
+            assert_that(news(context), has_length(0))
+
+
+def test_a_direct_message_gets_news_without_a_mention_or_thread() -> None:
+    with given(SLACK_GIVEN) as context:
+        run_id = started_from_slack(context, DRAFT, REVIEW, channel="D1", thread=None)
+        _complete(context, run_id, "First draft")
+        deliver_news(context)
+        [(channel, thread, text)] = context.slack.posted
+        assert_that((channel, thread), equal_to(("D1", None)))
+        assert_that(text, starts_with("*"))
+
+
+def test_slack_news_is_posted_once_and_again_after_slack_refused_it() -> None:
+    with given(SLACK_GIVEN) as context:
+        run_id = started_from_slack(context, DRAFT, REVIEW)
+        _complete(context, run_id, "First draft")
+        handler = context.injector.get(WorkflowChatNewsHandler)
+        event = SimpleNamespace(payload={"run_id": run_id, "revision": 1, "state": "AWAITING_APPROVAL"})
+        with when("Slack refuses the first post"):
+            context.slack.post_error = "ratelimited"
+            with pytest.raises(SlackFetchError):
+                handler.handle(event, None)  # type: ignore[arg-type]
+        with then("nothing was posted and the news is still owed"):
+            assert_that(context.slack.posted, has_length(0))
+        with when("the event is delivered again, several times"):
+            context.slack.post_error = None
+            for _ in range(3):
+                handler.handle(event, None)  # type: ignore[arg-type]
+        with then("it is posted once"):
+            assert_that(context.slack.posted, has_length(1))
+
+
+def test_slack_hears_nothing_once_the_member_unlinked_or_the_channel_is_no_longer_allowed() -> None:
+    with given(SLACK_GIVEN) as context:
+        delegate = context.injector.get(PostgresRepositoryDelegate)
+        with when("the Member unlinks before the run waits"):
+            run_id = started_from_slack(context, DRAFT, REVIEW)
+            with Session(delegate.engine) as session:
+                session.exec(update(SlackLink).values(unlinked_at=datetime.now(UTC)))
+                session.commit()
+            _complete(context, run_id, "First draft")
+            deliver_news(context)
+        with then("nothing is posted"):
+            assert_that(context.slack.posted, has_length(0))
+
+        with when("they link again, but the channel was taken off the app's allowlist"):
+            delegate.save(
+                SlackLink(
+                    organization_id=context.agent.organization_id,
+                    membership_id=context.organization_user.id,
+                    slack_team_id=context.slack_connection.external_workspace_id,
+                    slack_user_id=SLACK_USER,
+                    method=SlackLinkMethod.CODE,
+                )
+            )
+            with Session(delegate.engine) as session:
+                session.exec(
+                    update(CommunicationConnection)
+                    .where(col(CommunicationConnection.id) == context.slack_connection.id)
+                    .values(settings={"dm_policy": "open", "group_policy": "allowlist", "channel_ids": []})
+                )
+                session.commit()
+            other = started_from_slack(context, DRAFT, REVIEW)
+            _complete(context, other, "First draft")
+            deliver_news(context)
+        with then("still nothing"):
+            assert_that(context.slack.posted, has_length(0))
+
+
+def test_the_chat_news_table_matches_its_model() -> None:
+    with given(GIVEN) as context:
+        with context.injector.get(PostgresRepositoryDelegate).engine.connect() as connection:
+            differences = compare_metadata(MigrationContext.configure(connection), SQLModel.metadata)
+        assert_that([diff for diff in differences if "workflow_run_chat_news" in repr(diff)], equal_to([]))

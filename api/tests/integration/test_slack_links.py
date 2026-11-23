@@ -47,6 +47,9 @@ class FakeSlack:
         self.users: dict[str, dict] = {}
         self.messages: dict[tuple[str, str], dict] = {}
         self.workspace_calls = 0
+        # What the bot posted: (channel, thread_ts, text); a set error makes posting fail.
+        self.posted: list[tuple[str, str | None, str]] = []
+        self.post_error: str | None = None
 
     def get_workspace(self) -> dict:
         self.workspace_calls += 1
@@ -66,6 +69,12 @@ class FakeSlack:
             for (channel, ts), message in self.messages.items()
             if channel == channel_id and float(ts) >= float(oldest)
         ]
+
+    def post_message(self, channel_id: str, text: str, thread_ts: str | None = None) -> str:
+        if self.post_error:
+            raise SlackFetchError(f"chat.postMessage error: {self.post_error}")
+        self.posted.append((channel_id, thread_ts, text))
+        return f"1790{len(self.posted):06d}.000100"
 
     def person(self, user_id: str, email: str | None = None, **extra) -> None:
         profile = {"display_name": f"name-{user_id}", **({"email": email} if email else {})}
