@@ -14,6 +14,7 @@ from api.domains.agent_tasks.agent_routes import agent_task_router
 from api.domains.chat_grants.agent_routes import agent_chat_grant_router
 from api.domains.file_sync.ingest_routes import file_sync_ingest_router
 from api.domains.ingest.routes import ingest_router
+from api.domains.slack_links.agent_routes import agent_slack_link_router
 from api.domains.workflows.agent_routes import agent_workflow_router
 
 
@@ -27,6 +28,7 @@ def create_ingest_app(injector: Injector | None = None):
     subapi.include_router(ingest_router)
     subapi.include_router(agent_task_router)
     subapi.include_router(agent_chat_grant_router)
+    subapi.include_router(agent_slack_link_router)
     subapi.include_router(file_sync_ingest_router)
     subapi.include_router(agent_workflow_router)
 

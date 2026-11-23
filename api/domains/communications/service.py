@@ -341,6 +341,8 @@ class CommunicationsService:
         connection.settings = validated.settings
         connection.credentials_encrypted = self._encrypt_credentials(validated.credentials)
         connection.external_identity = validated.external_identity
+        # New credentials may belong to another workspace; it is learned again when needed.
+        connection.external_workspace_id = None
         connection.credential_fingerprint = validated.credential_fingerprint
         connection.credential_scope_key = validated.credential_scope_key
         connection.observed_status = ConnectionObservedStatus.PENDING if connection.enabled else None

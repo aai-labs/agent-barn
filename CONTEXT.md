@@ -239,6 +239,10 @@ The conversation a piece of work was started from in chat (Connection, location 
 The Platform through which Agents use one Telegram bot owned by Agent Barn and shared by every Organization, instead of a bot the Organization brings to the `telegram` Platform. Its Connections hold no credentials. People reach an Agent on it only after Telegram Account Linking, and only in private chats.
 _Avoid_: shared Telegram, Agent Barn bot Connection
 
+**Slack Link**:
+Which Member of an Organization a Slack user is, in one Slack workspace, so the Organization's Agents in that workspace can act for them. Made automatically when the Slack email is the Member's verified email, or by sending a one-time code from Agent Barn to an Agent in Slack.
+_Avoid_: Slack account linking, Slack identity
+
 **Telegram Account Linking**:
 Tying one person's Telegram account to one Agent's Agent Barn Telegram Connection, by opening a single-use link that a Member with `agent.update` issued and pressing Start. The link acts on that Member's authority and ends when they lose it. A Telegram account is linked to at most one Agent at a time; linking another ends the previous link, and that Agent keeps its own messages and files in the chat.
 _Avoid_: pairing, Telegram login

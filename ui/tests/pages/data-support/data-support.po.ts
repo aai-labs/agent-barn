@@ -20,6 +20,7 @@ import { PlatformTemplateDataSupport } from "./platform-template-data-support.po
 import { PlaybookDataSupport } from "./playbook-data-support.po";
 import { ResourceUsageDataSupport } from "./resource-usage-data-support.po";
 import { SkillDataSupport } from "./skill-data-support.po";
+import { SlackLinkDataSupport } from "./slack-link-data-support.po";
 import { SyncProviderDataSupport } from "./sync-provider-data-support.po";
 import { TaskDataSupport } from "./task-data-support.po";
 import { UserDataSupport } from "./user-data-support.po";
@@ -32,6 +33,7 @@ export class DataSupport {
   public agentWebhooks: AgentWebhookDataSupport;
   public communicationConnections: CommunicationConnectionDataSupport;
   public skills: SkillDataSupport;
+  public slackLinks: SlackLinkDataSupport;
   public onboarding: OnboardingDataSupport;
   public organizations: OrganizationDataSupport;
   public costs: CostDataSupport;
@@ -57,6 +59,7 @@ export class DataSupport {
     this.agentWebhooks = new AgentWebhookDataSupport(page);
     this.communicationConnections = new CommunicationConnectionDataSupport(page);
     this.skills = new SkillDataSupport(page);
+    this.slackLinks = new SlackLinkDataSupport(page);
     this.onboarding = new OnboardingDataSupport(page);
     this.organizations = new OrganizationDataSupport(page);
     this.costs = new CostDataSupport(page);

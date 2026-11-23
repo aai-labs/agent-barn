@@ -119,6 +119,38 @@ class SlackClient:
         except Exception:
             return {}
 
+    def get_workspace(self) -> dict:
+        """The workspace this bot token belongs to: team_id, team (its name) and enterprise_id."""
+        body = self._post("auth.test", {})
+        if not body.get("ok") or not body.get("team_id"):
+            raise SlackFetchError(f"auth.test error: {body.get('error', 'unknown_error')}")
+        return {
+            "team_id": body["team_id"],
+            "team": body.get("team", ""),
+            "enterprise_id": body.get("enterprise_id") or None,
+        }
+
+    def get_user(self, user_id: str) -> dict:
+        """One user's profile (users.info); the email is present only with users:read.email."""
+        body = self._get("users.info", {"user": user_id})
+        if not body.get("ok") or not isinstance(body.get("user"), dict):
+            raise SlackFetchError(f"users.info error: {body.get('error', 'unknown_error')}")
+        return body["user"]
+
+    def get_message(self, channel_id: str, ts: str, thread_ts: str | None = None) -> dict | None:
+        """The one message at this timestamp, as Slack holds it; None when there is no such message.
+
+        A reply inside a thread is only listed by conversations.replies, under its thread.
+        """
+        window = {"channel": channel_id, "latest": ts, "oldest": ts, "inclusive": "true", "limit": 1}
+        if thread_ts and thread_ts != ts:
+            body = self._get("conversations.replies", {**window, "ts": thread_ts})
+        else:
+            body = self._get("conversations.history", window)
+        if not body.get("ok"):
+            raise SlackFetchError(f"conversation read error: {body.get('error', 'unknown_error')}")
+        return next((item for item in body.get("messages") or [] if item.get("ts") == ts), None)
+
     def get_conversation(self, channel_id: str) -> dict:
         body = self._get("conversations.info", {"channel": channel_id})
         if not body.get("ok") or not body.get("channel"):

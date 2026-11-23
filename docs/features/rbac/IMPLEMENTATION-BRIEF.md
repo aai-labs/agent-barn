@@ -167,6 +167,8 @@ Agent Barn Telegram traffic has no user Membership either. Two callers reach it:
 
 These paths are not the background work described below: product users trigger them, so they keep explicit authority checks against the linking Membership rather than running unscoped.
 
+Slack Links ([Slack Links](../slack-links.md)) say which Member a Slack user is. A Member reads, issues codes for and ends only their own links (`organization.read` in the Organization; another Member's link is 404). The Agent-facing spend route is authenticated by the ingest key, which fixes the Agent and Organization; the Slack user is never taken from the request but read from Slack with the Agent's own Slack Connection token, and the Member comes from the spent code. An email match links only to the one Member of the Agent's Organization with that verified email. A link carries no Permission: an Agent acting for a linked Member still goes through a chat grant and its checks.
+
 Chat grant traffic is Agent traffic that acts for a person. An Agent acts for a person only through a Chat Grant ([Chat grants](../chat-grants.md)); its ingest key alone never carries a Member's authority.
 
 - **Issuing** (`POST /ingest/v1/agents/{agent_id}/chat-grants`) is authenticated by the Agent's ingest key, which fixes the Agent and its Organization. The Member is not chosen by the caller: it is the sender of the newest Web Chat message in the named conversation that this Agent's runtime claimed in the last 30 minutes, and the conversation must be the one named after that User. The Member must still hold `agent.update` on the Agent, checked with `AgentAuthorization.membership_has_permission`.
