@@ -249,7 +249,8 @@ latest version unless one is named) and `runs`/`run`. Each call first asks for a
 the conversation in `AGENTBARN_SESSION_KEY`. The `agentbarn_workflow` tool of the Hermes and
 OpenClaw `agentbarn-workflows` plugins sets that variable for the turn's conversation and runs the
 command; `AGENTS.md` tells the Agent to confirm a new workflow and a run's inputs with the person
-first, and to send them to `run_page_url` for any decision. OpenClaw names the conversation to
+first (only a clear yes to what it just showed counts; a question or an unclear reply makes it
+show the plan again and ask), and to send them to `run_page_url` for any decision. OpenClaw names the conversation to
 its tools. Hermes binds an API-server turn's tools to its run id instead, so the Communications
 adapter records each run's conversation under `AGENTBARN_RUN_SESSIONS_DIR` (default
 `/tmp/agentbarn-run-sessions`) while it runs; the file names the conversation and holds no
