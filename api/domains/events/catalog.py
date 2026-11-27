@@ -105,6 +105,8 @@ AGENT_LLM_BUDGET_CHANGED = "agent.llm_budget.changed"
 AGENT_ANOMALY_OVERRIDE_CHANGED = "agent.anomaly_override.changed"
 AGENT_ANOMALY_ACKNOWLEDGED = "agent.anomaly.acknowledged"
 AGENT_ANOMALY_RESOLVED = "agent.anomaly.resolved"
+AGENT_QUARANTINED = "agent.quarantined"
+AGENT_QUARANTINE_RELEASED = "agent.quarantine_released"
 AGENT_LLM_BUDGET_THRESHOLD_REACHED = "agent.llm_budget.threshold_reached"
 AGENT_LLM_BUDGET_EXHAUSTED = "agent.llm_budget.exhausted"
 ORGANIZATION_MCP_SERVER_CREATED = "organization.mcp_server.created"
@@ -760,6 +762,30 @@ class AgentAnomalyResolvedPayload(AgentAnomalyAcknowledgedPayload):
     outcome: str
 
 
+class AgentQuarantinedPayload(BaseModel):
+    """An Agent stopped for critical unusual activity until it is released."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    anomaly_id: UUID
+    actor_display: str
+    subject_display: str
+
+
+class AgentQuarantineReleasedPayload(BaseModel):
+    """An Owner or Admin released a quarantined Agent; it stays stopped until started."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    anomaly_id: UUID | None
+    actor_display: str
+    subject_display: str
+
+
 class AgentAnomalyOverrideChangedPayload(BaseModel):
     """An Agent's sensitivity and hard caps before and after; a None cap is no cap.
 
@@ -1199,6 +1225,8 @@ def build_default_event_registry() -> DomainEventRegistry:
         (AGENT_ANOMALY_OVERRIDE_CHANGED, AgentAnomalyOverrideChangedPayload),
         (AGENT_ANOMALY_ACKNOWLEDGED, AgentAnomalyAcknowledgedPayload),
         (AGENT_ANOMALY_RESOLVED, AgentAnomalyResolvedPayload),
+        (AGENT_QUARANTINED, AgentQuarantinedPayload),
+        (AGENT_QUARANTINE_RELEASED, AgentQuarantineReleasedPayload),
         (ORGANIZATION_VALUE_SETTINGS_CHANGED, OrganizationValueSettingsChangedPayload),
         (ORGANIZATION_LLM_BUDGET_CHANGED, OrganizationLlmBudgetChangedPayload),
         (AGENT_LLM_BUDGET_CHANGED, AgentLlmBudgetChangedPayload),
