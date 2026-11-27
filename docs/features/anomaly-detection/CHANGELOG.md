@@ -12,10 +12,11 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
   - the scheduled statistics-only check: rates against each Agent's own last 14 days, first use of tools, integrations, actions and hosts, and hard caps on model tokens and calls;
   - Anomaly records; each new one is classified once by the decision model (kind, severity, how likely it is really unusual), billed to its Agent, and stays `STATISTICS_ONLY` if that call fails (AF-459);
   - the per-Agent override, and the Agent's Unusual activity tab for Owners and Admins, which shows each item's classification;
-  - email alerts to Owners and Admins about newly flagged activity of `MEDIUM` severity or above that is not probably fine, or that could not be classified, unless the Organization has turned the emails off (AF-464).
+  - email alerts to Owners and Admins about newly flagged activity of `MEDIUM` severity or above that is not probably fine, or that could not be classified, unless the Organization has turned the emails off (AF-464);
+  - acknowledging and resolving flagged activity with notes and an outcome, the Organization-wide Unusual activity page, and quarantining an Agent for critical activity until it is released (AF-465).
 - In transition: nothing.
-- Next: acknowledge and resolve, and quarantine on critical (AF-465).
-- Later: acknowledge and resolve, an Organization-wide Anomalies page, and quarantine (AF-465).
+- Next: nothing planned in the epic.
+- Later: off-hours signals; confirmed Anomalies feeding back into the baseline.
 - Blockers: none.
 
 ## Changes
@@ -23,6 +24,12 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 ### 2026-12-01 — AF-464 (overlapping checks)
 
 - Fixed: a check overlapping another of the same Agent, such as a manual pass alongside the scheduled one, could give up on the first check's classification and send its alert as not classified before the answer came back. One check of an Agent now runs at a time (`AnomalyRepository.checking`); one that finds another under way skips the Agent.
+
+### 2026-11-27 — AF-465
+
+- Delivered: Owners and Admins acknowledge and resolve flagged activity, each with an optional note, a resolution saying whether it was expected or a problem; each item shows who did it, when, and the notes. An Organization-wide Unusual activity page lists every Agent's items, starting with what needs review, filtered by status, severity and Agent. An item classified `CRITICAL` and not probably fine stops its Agent, which can't start until an Owner or Admin resolves the critical activity and releases it; the alert email says so. Same for Hermes and OpenClaw.
+- Changed: `agent_anomaly` review columns and `ix_agent_anomaly_organization_started` (migration `fb090be5dbcb`); `agent.quarantined_at` and `quarantined_by_anomaly_id` (migration `0e7a4c9bfd8d`); routes `…/anomalies/{id}/acknowledge`, `…/resolve`, `GET /organizations/{id}/anomalies` and `…/quarantine/release`; audit Events `agent.anomaly.acknowledged`, `agent.anomaly.resolved`, `agent.quarantined`, `agent.quarantine_released`; `AnomalyQuarantineHandler` on `agent.anomaly.flagged`; `AgentService.quarantine`, `release_quarantine` and `live_agent_names`; `Agent.held` for the start refusal, the Bot skip and the stop path; `AgentQuarantined` (`409` `AGENT_QUARANTINED`).
+- Follow-up: feed `resolution_outcome` into the baseline (leave out `PROBLEM`); quarantine on unclassified over-cap activity if wanted.
 
 ### 2026-11-25 — AF-464
 
