@@ -35,6 +35,7 @@ import {
   parseCap,
 } from "../utils";
 import { ReviewActions, ReviewHistory } from "./anomaly-review";
+import { QuarantineBanner } from "./quarantine-banner";
 
 const DESTINATIONS_NOTE = "Destinations are the web addresses seen in tool calls.";
 
@@ -375,6 +376,7 @@ export function AgentAnomaliesTab({ agent }: { agent: Agent }) {
   const { normal } = useAgentNormalBehaviour(agent.id);
   return (
     <div className="flex flex-col gap-6">
+      <QuarantineBanner agent={agent} canRelease={normal?.canManage ?? false} />
       <FlaggedActivity agent={agent} detectionEnabled={normal?.detectionEnabled} canReview={normal?.canManage ?? false} />
       <NormalBehaviourSection agent={agent} />
     </div>

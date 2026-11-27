@@ -94,9 +94,22 @@ export class AnomalyDataSupport {
     normal = mockNormalBehaviour(),
     agentId = MOCK_AGENT_ID,
     organizationId = TEST_ORG_ID,
-  }: { anomalies?: Json[]; normal?: Json; agentId?: string; organizationId?: string } = {}): Promise<AnomalyMock> {
+    refuseRelease,
+  }: {
+    anomalies?: Json[];
+    normal?: Json;
+    agentId?: string;
+    organizationId?: string;
+    /** Answer a release with this 409 reason instead of releasing. */
+    refuseRelease?: string;
+  } = {}): Promise<AnomalyMock> {
     const mock: AnomalyMock = { requests: [] };
     const base = `**/api/v1/organizations/${organizationId}/agents/${agentId}`;
+    await this.page.route(`${base}/quarantine/release`, async (route) => {
+      mock.requests.push({ method: "POST", url: new URL(route.request().url()), body: null });
+      if (refuseRelease) return json(route, 409, { detail: refuseRelease });
+      return route.fulfill({ status: 204 });
+    });
     let current = normal;
     await this.page.route(`${base}/anomalies**`, async (route) => {
       const url = new URL(route.request().url());

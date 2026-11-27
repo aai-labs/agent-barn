@@ -21,6 +21,8 @@ import {
   type ResolutionOutcome,
   type ReviewStatus,
 } from "../schemas";
+import { agentsKey } from "@/features/agents/utils";
+
 import { anomaliesKey } from "../utils";
 
 export const ANOMALY_PAGE_SIZE = 50;
@@ -162,4 +164,20 @@ export function useOrganizationAnomalies(filters: OrganizationAnomalyFilters) {
     loadMore: query.fetchNextPage,
     isLoadingMore: query.isFetchingNextPage,
   };
+}
+
+/** Let a quarantined Agent start again; the API refuses while its critical activity is unresolved. */
+export function useReleaseQuarantine(agentId: string) {
+  const orgApiBase = useOrganizationApiBase();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async () => {
+      await api.post(`${orgApiBase}/agents/${agentId}/quarantine/release`, {});
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: agentsKey.detail(agentId) });
+      void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
+    },
+  });
 }

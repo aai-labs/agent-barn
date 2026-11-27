@@ -21,18 +21,28 @@ function contextWithRole(role: string) {
 
 async function openTab(
   page: Page,
-  { role = "OWNER", anomalies = [], normal }: { role?: string; anomalies?: Json[]; normal?: Json } = {},
+  {
+    role = "OWNER",
+    anomalies = [],
+    normal,
+    agent = {},
+    refuseRelease,
+  }: { role?: string; anomalies?: Json[]; normal?: Json; agent?: Json; refuseRelease?: string } = {},
 ) {
   const data = new DataSupport(page);
   await data.auth.interceptRefreshRequest();
   await data.users.interceptGetUserContextRequest({ userContext: contextWithRole(role) });
   await data.users.interceptGetOrganizationsRequest();
   await data.agents.interceptGetAgentRequest({
-    body: { ...mockAgent, name: "Sally", allowed_actions: mockAgentAllowedActions },
+    body: { ...mockAgent, name: "Sally", allowed_actions: mockAgentAllowedActions, ...agent },
   });
   await data.agents.interceptGetAgentHealthRequest();
   await data.agents.interceptGetConversationChannelsRequest();
-  const mock = await data.anomalies.interceptAgent({ anomalies, normal: normal ?? mockNormalBehaviour() });
+  const mock = await data.anomalies.interceptAgent({
+    anomalies,
+    normal: normal ?? mockNormalBehaviour(),
+    refuseRelease,
+  });
   const anomaliesPage = new AgentAnomaliesPage(page);
   await anomaliesPage.goto();
   return { mock, anomaliesPage };
@@ -278,6 +288,59 @@ test.describe("Agent · Unusual activity · Review", () => {
 
     await expect(anomaliesPage.anomalies().first()).toContainText("Tool calls per hour");
     await expect(anomaliesPage.anomalies().first().getByRole("button")).toHaveCount(0);
+  });
+});
+
+test.describe("Agent · Unusual activity · Quarantine", () => {
+  const QUARANTINED = { status: "STOPPED", quarantined_at: "2026-11-27T09:00:00Z" };
+
+  test("a quarantined Agent can't be started from its page, and says why", async ({ page }) => {
+    await openTab(page, { agent: QUARANTINED });
+
+    const lifecycle = page.getByTestId("agent-lifecycle-menu");
+    await expect(lifecycle.getByRole("button", { name: "Stopped for unusual activity" })).toBeDisabled();
+    await expect(lifecycle.getByRole("button", { name: "Start" })).toHaveCount(0);
+  });
+
+  test("an Owner releases a quarantined Agent from its Unusual activity tab", async ({ page }) => {
+    const { mock } = await openTab(page, { agent: QUARANTINED });
+    const banner = page.getByRole("region", { name: "Stopped for unusual activity" });
+    await expect(banner).toContainText("critical unusual activity");
+    await expect(banner).toContainText("Resolve");
+
+    await banner.getByRole("button", { name: "Release" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Release" }).click();
+
+    await expect
+      .poll(() => mock.requests.filter((request) => request.url.pathname.endsWith("/quarantine/release")).length)
+      .toBe(1);
+  });
+
+  test("a release refused while the critical activity is unresolved says so", async ({ page }) => {
+    await openTab(page, {
+      agent: QUARANTINED,
+      refuseRelease: "Resolve the critical activity before releasing this agent.",
+    });
+
+    await page.getByRole("region", { name: "Stopped for unusual activity" }).getByRole("button", { name: "Release" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Release" }).click();
+
+    await expect(page.getByRole("dialog")).toContainText("Resolve the critical activity before releasing this agent.");
+  });
+
+  test("without the right to release, the banner offers no release", async ({ page }) => {
+    await openTab(page, { agent: QUARANTINED, normal: mockNormalBehaviour({ can_manage: false }) });
+
+    const banner = page.getByRole("region", { name: "Stopped for unusual activity" });
+    await expect(banner).toBeVisible();
+    await expect(banner.getByRole("button", { name: "Release" })).toHaveCount(0);
+  });
+
+  test("an Agent that isn't quarantined shows no banner", async ({ page }) => {
+    await openTab(page);
+
+    await expect(page.getByRole("region", { name: "Flagged activity" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Stopped for unusual activity" })).toHaveCount(0);
   });
 });
 
