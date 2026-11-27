@@ -5,7 +5,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field as SqlField
 
@@ -165,6 +165,19 @@ class AgentAnomalyState(BaseModel, table=True):
     )
 
 
+class ResolutionOutcome(StrEnum):
+    """What an Owner or Admin found when they resolved flagged activity."""
+
+    # Ordinary for the Agent after all: it may stay part of what it learns as normal.
+    EXPECTED = "EXPECTED"
+    # Something was wrong: a later baseline should leave it out.
+    PROBLEM = "PROBLEM"
+
+
+# What a review note can hold.
+MAX_REVIEW_NOTE = 2000
+
+
 class AgentAnomaly(BaseModel, table=True):
     """Something an Agent did that was unusual for it.
 
@@ -191,6 +204,13 @@ class AgentAnomaly(BaseModel, table=True):
         ),
         sa.Index("ix_agent_anomaly_agent_started", "agent_id", "started_at"),
         sa.Index("ix_agent_anomaly_check_id", "check_id"),
+        sa.CheckConstraint(
+            _check_in("resolution_outcome", ResolutionOutcome), name="check_agent_anomaly_resolution_outcome"
+        ),
+        # Resolved means resolved with an outcome, and an outcome means resolved.
+        sa.CheckConstraint(
+            "(resolved_at IS NULL) = (resolution_outcome IS NULL)", name="check_agent_anomaly_resolution_complete"
+        ),
     )
 
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
@@ -218,6 +238,21 @@ class AgentAnomaly(BaseModel, table=True):
     classification_attempted_at: datetime | None = SqlField(
         default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
     )
+    # An Owner's or Admin's review. The name is kept as it was, so the history still
+    # reads after the person leaves (their id is then cleared).
+    acknowledged_at: datetime | None = SqlField(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
+    acknowledged_by_user_id: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+    acknowledged_by_display: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+    acknowledgement_note: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+    resolved_at: datetime | None = SqlField(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
+    resolved_by_user_id: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+    resolved_by_display: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+    resolution_outcome: str | None = SqlField(default=None, nullable=True, max_length=16)
+    resolution_note: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
 
 
 class AnomalyDetectionSettingsRead(PydanticBaseModel):
@@ -252,6 +287,36 @@ class AnomalyClassificationRead(PydanticBaseModel):
     unusual_probability: float | None
 
 
+class AnomalyAcknowledgementRead(PydanticBaseModel):
+    by: str | None
+    at: datetime
+    note: str | None
+
+
+class AnomalyResolutionRead(AnomalyAcknowledgementRead):
+    outcome: ResolutionOutcome
+
+
+def _note(value: str | None) -> str | None:
+    stripped = (value or "").strip()
+    return stripped or None
+
+
+class AnomalyAcknowledge(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str | None = Field(default=None, max_length=MAX_REVIEW_NOTE)
+
+    @field_validator("note")
+    @classmethod
+    def _blank_is_none(cls, value: str | None) -> str | None:
+        return _note(value)
+
+
+class AnomalyResolve(AnomalyAcknowledge):
+    outcome: ResolutionOutcome
+
+
 class AgentAnomalyRead(PydanticBaseModel):
     id: UUID
     signal: AnomalySignal
@@ -265,6 +330,8 @@ class AgentAnomalyRead(PydanticBaseModel):
     classification_state: ClassificationState
     # None until the Anomaly is classified.
     classification: AnomalyClassificationRead | None
+    acknowledgement: AnomalyAcknowledgementRead | None
+    resolution: AnomalyResolutionRead | None
 
 
 class AgentAnomalyOverrideRead(PydanticBaseModel):

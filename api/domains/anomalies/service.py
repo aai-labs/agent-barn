@@ -42,12 +42,17 @@ from api.domains.anomalies.models import (
     AgentAnomalyOverrideUpdate,
     AgentAnomalyRead,
     AgentNormalBehaviourRead,
+    AnomalyAcknowledge,
+    AnomalyAcknowledgementRead,
     AnomalyClassificationRead,
     AnomalyDetectionSettingsRead,
     AnomalyDetectionSettingsUpdate,
+    AnomalyResolutionRead,
+    AnomalyResolve,
     AnomalySignal,
     ClassificationState,
     RateBaselineRead,
+    ResolutionOutcome,
     SeenKind,
 )
 from api.domains.anomalies.repository import (
@@ -55,6 +60,7 @@ from api.domains.anomalies.repository import (
     AnomalyRepository,
     AnomalySettingsRepository,
     OverrideValues,
+    Review,
     SeenUse,
 )
 from api.domains.auth.models import CurrentUserContext
@@ -74,6 +80,7 @@ logger = logging.getLogger(__name__)
 
 READ_DENIED_DETAIL = "You don't have permission to view unusual activity in this organization."
 MANAGE_DENIED_DETAIL = "You don't have permission to change how unusual activity is detected."
+REVIEW_DENIED_DETAIL = "You don't have permission to review unusual activity in this organization."
 
 
 def override_read(override: AgentAnomalyOverride | None) -> AgentAnomalyOverrideRead:
@@ -113,6 +120,23 @@ def anomaly_read(anomaly: AgentAnomaly) -> AgentAnomalyRead:
         ended_at=anomaly.ended_at,
         classification_state=ClassificationState(anomaly.classification_state),
         classification=classification,
+        acknowledgement=(
+            AnomalyAcknowledgementRead(
+                by=anomaly.acknowledged_by_display, at=anomaly.acknowledged_at, note=anomaly.acknowledgement_note
+            )
+            if anomaly.acknowledged_at is not None
+            else None
+        ),
+        resolution=(
+            AnomalyResolutionRead(
+                by=anomaly.resolved_by_display,
+                at=anomaly.resolved_at,
+                note=anomaly.resolution_note,
+                outcome=ResolutionOutcome(anomaly.resolution_outcome),
+            )
+            if anomaly.resolved_at is not None and anomaly.resolution_outcome is not None
+            else None
+        ),
     )
 
 
@@ -658,6 +682,35 @@ class AnomalyService:
             total=total,
             items=[anomaly_read(item) for item in items],
         )
+
+    def acknowledge(
+        self, agent_id: UUID, anomaly_id: UUID, data: AnomalyAcknowledge, context: CurrentUserContext
+    ) -> AgentAnomalyRead:
+        agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_MANAGE, REVIEW_DENIED_DETAIL)
+        anomaly, delivery_ids = self.settings_repository.acknowledge_with_event(
+            agent.id,
+            anomaly_id,
+            Review(user_id=context.user.id, note=data.note),
+            actor=self._actor(context, agent.organization_id),
+            subject_display=agent.name,
+        )
+        self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
+        return anomaly_read(anomaly)
+
+    def resolve(
+        self, agent_id: UUID, anomaly_id: UUID, data: AnomalyResolve, context: CurrentUserContext
+    ) -> AgentAnomalyRead:
+        agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_MANAGE, REVIEW_DENIED_DETAIL)
+        anomaly, delivery_ids = self.settings_repository.resolve_with_event(
+            agent.id,
+            anomaly_id,
+            Review(user_id=context.user.id, note=data.note),
+            data.outcome,
+            actor=self._actor(context, agent.organization_id),
+            subject_display=agent.name,
+        )
+        self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
+        return anomaly_read(anomaly)
 
     def normal_behaviour(self, agent_id: UUID, context: CurrentUserContext) -> AgentNormalBehaviourRead:
         """What the check currently counts as normal for the Agent, worked out now

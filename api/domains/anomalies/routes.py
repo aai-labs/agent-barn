@@ -9,8 +9,10 @@ from api.domains.anomalies.models import (
     AgentAnomalyOverrideUpdate,
     AgentAnomalyRead,
     AgentNormalBehaviourRead,
+    AnomalyAcknowledge,
     AnomalyDetectionSettingsRead,
     AnomalyDetectionSettingsUpdate,
+    AnomalyResolve,
 )
 from api.domains.anomalies.service import AnomalyService
 from api.domains.auth.models import CurrentUserContext
@@ -62,6 +64,30 @@ def list_anomalies(
 ):
     """What was unusual about the Agent's activity, most recent first."""
     return service.list_anomalies(agent_id, context, Pagination(page=page, size=page_size))
+
+
+@anomalies_router.post("/agents/{agent_id}/anomalies/{anomaly_id}/acknowledge", response_model=AgentAnomalyRead)
+def acknowledge_anomaly(
+    agent_id: UUID,
+    anomaly_id: UUID,
+    data: AnomalyAcknowledge,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AnomalyService, Injected(AnomalyService)],
+):
+    """Say someone is looking at the flagged activity, with an optional note."""
+    return service.acknowledge(agent_id, anomaly_id, data, context)
+
+
+@anomalies_router.post("/agents/{agent_id}/anomalies/{anomaly_id}/resolve", response_model=AgentAnomalyRead)
+def resolve_anomaly(
+    agent_id: UUID,
+    anomaly_id: UUID,
+    data: AnomalyResolve,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AnomalyService, Injected(AnomalyService)],
+):
+    """Close the flagged activity as expected or a problem, with an optional note."""
+    return service.resolve(agent_id, anomaly_id, data, context)
 
 
 @anomalies_router.get("/agents/{agent_id}/normal-behaviour", response_model=AgentNormalBehaviourRead)

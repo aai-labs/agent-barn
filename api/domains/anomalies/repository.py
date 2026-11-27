@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, col, select
 
 from api.domains.anomalies.detection import Verdict
+from api.domains.anomalies.exceptions import AnomalyAlreadyReviewed, AnomalyNotFound
 from api.domains.anomalies.models import (
     AgentActivitySeen,
     AgentAnomaly,
@@ -21,6 +22,7 @@ from api.domains.anomalies.models import (
     AnomalySignal,
     ClassificationState,
     OrganizationAnomalySettings,
+    ResolutionOutcome,
     SeenKind,
 )
 from api.domains.events import (
@@ -31,8 +33,10 @@ from api.domains.events import (
     SubjectIdentityType,
 )
 from api.domains.events.catalog import (
+    AGENT_ANOMALY_ACKNOWLEDGED,
     AGENT_ANOMALY_FLAGGED,
     AGENT_ANOMALY_OVERRIDE_CHANGED,
+    AGENT_ANOMALY_RESOLVED,
     EVENT_REGISTRY,
     ORGANIZATION_ANOMALY_ALERTS_CHANGED,
     ORGANIZATION_ANOMALY_DETECTION_CHANGED,
@@ -47,6 +51,14 @@ class OverrideValues:
     sensitivity: str
     max_llm_tokens_per_hour: int | None
     max_llm_calls_per_hour: int | None
+
+
+@dataclass(frozen=True)
+class Review:
+    """Who reviewed flagged activity, by user id, and what they noted."""
+
+    user_id: UUID
+    note: str | None
 
 
 @dataclass(frozen=True)
@@ -172,6 +184,104 @@ class AnomalySettingsRepository:
                 )
             )
         session.flush()
+
+    def acknowledge_with_event(
+        self, agent_id: UUID, anomaly_id: UUID, review: Review, *, actor: Actor, subject_display: str
+    ) -> tuple[AgentAnomaly, list[UUID]]:
+        """Acknowledge an Agent's Anomaly and stage its audit Event, atomically. Refused once
+        it is acknowledged or resolved, so a review is never overwritten."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            anomaly = self._locked_anomaly(session, agent_id, anomaly_id)
+            if anomaly.resolved_at is not None:
+                raise AnomalyAlreadyReviewed("This activity is already resolved.")
+            if anomaly.acknowledged_at is not None:
+                raise AnomalyAlreadyReviewed("This activity is already acknowledged.")
+            anomaly.acknowledged_at = datetime.now(UTC)
+            anomaly.acknowledged_by_user_id = review.user_id
+            anomaly.acknowledged_by_display = actor.display
+            anomaly.acknowledgement_note = review.note
+            delivery_ids = self._stage_review(
+                session, AGENT_ANOMALY_ACKNOWLEDGED, anomaly, review, actor=actor, subject_display=subject_display
+            )
+            session.commit()
+            return anomaly, delivery_ids
+
+    def resolve_with_event(
+        self,
+        agent_id: UUID,
+        anomaly_id: UUID,
+        review: Review,
+        outcome: ResolutionOutcome,
+        *,
+        actor: Actor,
+        subject_display: str,
+    ) -> tuple[AgentAnomaly, list[UUID]]:
+        """Resolve an Agent's Anomaly and stage its audit Event, atomically. Refused once it
+        is resolved; it need not have been acknowledged first."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            anomaly = self._locked_anomaly(session, agent_id, anomaly_id)
+            if anomaly.resolved_at is not None:
+                raise AnomalyAlreadyReviewed("This activity is already resolved.")
+            anomaly.resolved_at = datetime.now(UTC)
+            anomaly.resolved_by_user_id = review.user_id
+            anomaly.resolved_by_display = actor.display
+            anomaly.resolution_outcome = outcome.value
+            anomaly.resolution_note = review.note
+            delivery_ids = self._stage_review(
+                session,
+                AGENT_ANOMALY_RESOLVED,
+                anomaly,
+                review,
+                actor=actor,
+                subject_display=subject_display,
+                outcome=outcome.value,
+            )
+            session.commit()
+            return anomaly, delivery_ids
+
+    @staticmethod
+    def _locked_anomaly(session: Session, agent_id: UUID, anomaly_id: UUID) -> AgentAnomaly:
+        anomaly = session.exec(
+            select(AgentAnomaly)
+            .where(col(AgentAnomaly.id) == anomaly_id, col(AgentAnomaly.agent_id) == agent_id)
+            .with_for_update()
+        ).first()
+        if anomaly is None:
+            raise AnomalyNotFound()
+        return anomaly
+
+    def _stage_review(
+        self,
+        session: Session,
+        event_name: str,
+        anomaly: AgentAnomaly,
+        review: Review,
+        *,
+        actor: Actor,
+        subject_display: str,
+        **extra: str,
+    ) -> list[UUID]:
+        session.add(anomaly)
+        session.flush()
+        return self._stage(
+            session,
+            event_name,
+            organization_id=anomaly.organization_id,
+            actor=actor,
+            subject=SubjectIdentity(
+                type=SubjectIdentityType.AGENT, id=anomaly.agent_id, organization_id=anomaly.organization_id
+            ),
+            payload={
+                "organization_id": anomaly.organization_id,
+                "agent_id": anomaly.agent_id,
+                "anomaly_id": anomaly.id,
+                "signal": anomaly.signal,
+                "note": review.note,
+                "actor_display": actor.display,
+                "subject_display": subject_display,
+                **extra,
+            },
+        )
 
     def get_override(self, agent_id: UUID) -> AgentAnomalyOverride | None:
         with Session(self.delegate.engine) as session:

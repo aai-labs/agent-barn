@@ -103,6 +103,8 @@ ORGANIZATION_SUBSCRIPTION_RENEWED = "organization.subscription.renewed"
 ORGANIZATION_SUBSCRIPTION_ENDED = "organization.subscription.ended"
 AGENT_LLM_BUDGET_CHANGED = "agent.llm_budget.changed"
 AGENT_ANOMALY_OVERRIDE_CHANGED = "agent.anomaly_override.changed"
+AGENT_ANOMALY_ACKNOWLEDGED = "agent.anomaly.acknowledged"
+AGENT_ANOMALY_RESOLVED = "agent.anomaly.resolved"
 AGENT_LLM_BUDGET_THRESHOLD_REACHED = "agent.llm_budget.threshold_reached"
 AGENT_LLM_BUDGET_EXHAUSTED = "agent.llm_budget.exhausted"
 ORGANIZATION_MCP_SERVER_CREATED = "organization.mcp_server.created"
@@ -738,6 +740,26 @@ class OrganizationAnomalyAlertsChangedPayload(BaseModel):
     subject_display: str
 
 
+class AgentAnomalyAcknowledgedPayload(BaseModel):
+    """An Owner or Admin acknowledged an Agent's flagged activity."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    anomaly_id: UUID
+    signal: str
+    note: str | None
+    actor_display: str
+    subject_display: str
+
+
+class AgentAnomalyResolvedPayload(AgentAnomalyAcknowledgedPayload):
+    """An Owner or Admin resolved an Agent's flagged activity as expected or a problem."""
+
+    outcome: str
+
+
 class AgentAnomalyOverrideChangedPayload(BaseModel):
     """An Agent's sensitivity and hard caps before and after; a None cap is no cap.
 
@@ -1175,6 +1197,8 @@ def build_default_event_registry() -> DomainEventRegistry:
         (ORGANIZATION_ANOMALY_DETECTION_CHANGED, OrganizationAnomalyDetectionChangedPayload),
         (ORGANIZATION_ANOMALY_ALERTS_CHANGED, OrganizationAnomalyAlertsChangedPayload),
         (AGENT_ANOMALY_OVERRIDE_CHANGED, AgentAnomalyOverrideChangedPayload),
+        (AGENT_ANOMALY_ACKNOWLEDGED, AgentAnomalyAcknowledgedPayload),
+        (AGENT_ANOMALY_RESOLVED, AgentAnomalyResolvedPayload),
         (ORGANIZATION_VALUE_SETTINGS_CHANGED, OrganizationValueSettingsChangedPayload),
         (ORGANIZATION_LLM_BUDGET_CHANGED, OrganizationLlmBudgetChangedPayload),
         (AGENT_LLM_BUDGET_CHANGED, AgentLlmBudgetChangedPayload),
