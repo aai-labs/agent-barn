@@ -207,6 +207,80 @@ test.describe("Agent · Unusual activity", () => {
   });
 });
 
+test.describe("Agent · Unusual activity · Review", () => {
+  test("an Owner acknowledges an item with a note, and the item says who and what they noted", async ({ page }) => {
+    const anomaly = mockAnomaly();
+    const { mock, anomaliesPage } = await openTab(page, { anomalies: [anomaly] });
+    const item = anomaliesPage.anomalies().first();
+
+    await item.getByRole("button", { name: "Acknowledge" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Note" }).fill("Looking into the loop");
+    await dialog.getByRole("button", { name: "Acknowledge" }).click();
+
+    expect(mock.requests.find((request) => request.method === "POST")?.body).toEqual({
+      note: "Looking into the loop",
+    });
+    await expect(item).toContainText("Acknowledged by Test User");
+    await expect(item).toContainText("Looking into the loop");
+    await expect(item.getByRole("button", { name: "Acknowledge" })).toHaveCount(0);
+    await expect(item.getByRole("button", { name: "Resolve" })).toBeVisible();
+  });
+
+  test("an Owner resolves an item as a problem, and it can no longer be reviewed", async ({ page }) => {
+    const { mock, anomaliesPage } = await openTab(page, { anomalies: [mockAnomaly()] });
+    const item = anomaliesPage.anomalies().first();
+
+    await item.getByRole("button", { name: "Resolve" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "A problem" }).check();
+    await dialog.getByRole("textbox", { name: "Note" }).fill("Rotated the leaked key");
+    await dialog.getByRole("button", { name: "Resolve" }).click();
+
+    expect(mock.requests.find((request) => request.method === "POST")?.body).toEqual({
+      outcome: "PROBLEM",
+      note: "Rotated the leaked key",
+    });
+    await expect(item).toContainText("Resolved as a problem by Test User");
+    await expect(item).toContainText("Rotated the leaked key");
+    await expect(item.getByRole("button", { name: /Acknowledge|Resolve/ })).toHaveCount(0);
+  });
+
+  test("resolving needs an outcome before it can be confirmed", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, { anomalies: [mockAnomaly()] });
+
+    await anomaliesPage.anomalies().first().getByRole("button", { name: "Resolve" }).click();
+
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Resolve" })).toBeDisabled();
+  });
+
+  test("an item reviewed earlier shows its whole history", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, {
+      anomalies: [
+        mockAnomaly({
+          acknowledgement: { by: "Ada Admin", at: "2026-11-26T09:00:00Z", note: "On it" },
+          resolution: { by: "Owen Owner", at: "2026-11-26T11:00:00Z", note: null, outcome: "EXPECTED" },
+        }),
+      ],
+    });
+
+    const item = anomaliesPage.anomalies().first();
+    await expect(item).toContainText("Acknowledged by Ada Admin");
+    await expect(item).toContainText("On it");
+    await expect(item).toContainText("Resolved as expected by Owen Owner");
+  });
+
+  test("without the right to review, no review actions are offered", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, {
+      anomalies: [mockAnomaly()],
+      normal: mockNormalBehaviour({ can_manage: false }),
+    });
+
+    await expect(anomaliesPage.anomalies().first()).toContainText("Tool calls per hour");
+    await expect(anomaliesPage.anomalies().first().getByRole("button")).toHaveCount(0);
+  });
+});
+
 test.describe("Settings · Unusual activity", () => {
   async function openSettings(
     page: Page,

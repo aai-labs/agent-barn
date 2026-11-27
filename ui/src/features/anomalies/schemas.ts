@@ -55,6 +55,20 @@ export const AnomalyClassificationSchema = z.object({
 });
 export type AnomalyClassification = z.infer<typeof AnomalyClassificationSchema>;
 
+export const ResolutionOutcomeSchema = z.enum(["EXPECTED", "PROBLEM"]);
+export type ResolutionOutcome = z.infer<typeof ResolutionOutcomeSchema>;
+
+/** Who acknowledged an item, when, and their note. `by` is null for a removed account. */
+export const AnomalyAcknowledgementSchema = z.object({
+  by: z.string().nullable(),
+  at: z.string(),
+  note: z.string().nullable(),
+});
+export type AnomalyAcknowledgement = z.infer<typeof AnomalyAcknowledgementSchema>;
+
+export const AnomalyResolutionSchema = AnomalyAcknowledgementSchema.extend({ outcome: ResolutionOutcomeSchema });
+export type AnomalyResolution = z.infer<typeof AnomalyResolutionSchema>;
+
 export const AnomalySchema = z.object({
   id: z.string(),
   signal: AnomalySignalSchema,
@@ -69,6 +83,8 @@ export const AnomalySchema = z.object({
   endedAt: z.string().nullable(),
   classificationState: z.enum(["STATISTICS_ONLY", "CLASSIFIED"]),
   classification: AnomalyClassificationSchema.nullable(),
+  acknowledgement: AnomalyAcknowledgementSchema.nullable(),
+  resolution: AnomalyResolutionSchema.nullable(),
 });
 export type Anomaly = z.infer<typeof AnomalySchema>;
 

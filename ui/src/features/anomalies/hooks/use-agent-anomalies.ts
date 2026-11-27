@@ -9,10 +9,13 @@ import { useOrganizationContext } from "@/features/organizations/providers/organ
 import {
   AnomalyOverrideSchema,
   AnomalyPageSchema,
+  AnomalySchema,
   NormalBehaviourSchema,
+  type Anomaly,
   type AnomalyOverride,
   type AnomalyPage,
   type NormalBehaviour,
+  type ResolutionOutcome,
 } from "../schemas";
 import { anomaliesKey } from "../utils";
 
@@ -86,6 +89,31 @@ export function useUpdateAnomalyOverride(agentId: string) {
     onSuccess: () => {
       // Sensitivity moves every threshold the Normal behaviour section shows.
       void queryClient.invalidateQueries({ queryKey: anomaliesKey.agent(organizationId, agentId) });
+    },
+  });
+}
+
+export type AnomalyReview =
+  | { action: "acknowledge"; note: string | null }
+  | { action: "resolve"; outcome: ResolutionOutcome; note: string | null };
+
+/** Acknowledge or resolve one of an Agent's flagged items. */
+export function useReviewAnomaly(agentId: string, anomalyId: string) {
+  const orgApiBase = useOrganizationApiBase();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ action, ...body }: AnomalyReview) => {
+      const response = await api.post<Anomaly>(
+        `${orgApiBase}/agents/${agentId}/anomalies/${anomalyId}/${action}`,
+        body,
+        { schema: AnomalySchema },
+      );
+      return response.data;
+    },
+    onSuccess: () => {
+      // The item shows in the Agent's tab and in the Organization's list.
+      void queryClient.invalidateQueries({ queryKey: anomaliesKey.all });
     },
   });
 }

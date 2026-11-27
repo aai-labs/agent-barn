@@ -34,6 +34,7 @@ import {
   isProbablyFine,
   parseCap,
 } from "../utils";
+import { ReviewActions, ReviewHistory } from "./anomaly-review";
 
 const DESTINATIONS_NOTE = "Destinations are the web addresses seen in tool calls.";
 
@@ -45,7 +46,18 @@ function Muted({ children }: { children: React.ReactNode }) {
   );
 }
 
-function AnomalyRow({ anomaly }: { anomaly: Anomaly }) {
+export function AnomalyRow({
+  anomaly,
+  agentId,
+  canReview,
+  agentLink,
+}: {
+  anomaly: Anomaly;
+  agentId: string;
+  canReview: boolean;
+  /** Shown where items of several Agents are listed together. */
+  agentLink?: React.ReactNode;
+}) {
   const firstUse = isFirstUse(anomaly.signal);
   const ongoing = anomaly.endedAt === null;
   return (
@@ -60,7 +72,13 @@ function AnomalyRow({ anomaly }: { anomaly: Anomaly }) {
           </span>
         )}
         {!firstUse && <Badge variant={ongoing ? "warn" : "neutral"}>{ongoing ? "Ongoing" : "Ended"}</Badge>}
+        {anomaly.resolution ? (
+          <Badge variant="ok">Resolved</Badge>
+        ) : (
+          anomaly.acknowledgement && <Badge variant="neutral">Acknowledged</Badge>
+        )}
       </div>
+      {agentLink}
       {anomaly.classification && (
         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.84rem]" style={{ color: "var(--ink-2)" }}>
           <span>{CATEGORY_LABELS[anomaly.classification.category]}</span>
@@ -86,11 +104,21 @@ function AnomalyRow({ anomaly }: { anomaly: Anomaly }) {
               .filter(Boolean)
               .join(" · ")}
       </div>
+      <ReviewHistory anomaly={anomaly} />
+      {canReview && <ReviewActions anomaly={anomaly} agentId={agentId} />}
     </li>
   );
 }
 
-function FlaggedActivity({ agent, detectionEnabled }: { agent: Agent; detectionEnabled: boolean | undefined }) {
+function FlaggedActivity({
+  agent,
+  detectionEnabled,
+  canReview,
+}: {
+  agent: Agent;
+  detectionEnabled: boolean | undefined;
+  canReview: boolean;
+}) {
   const { anomalies, isLoading, error, refetch, hasMore, loadMore, isLoadingMore } = useAgentAnomalies(agent.id);
   return (
     <section className="af-card overflow-hidden" aria-label="Flagged activity">
@@ -124,7 +152,7 @@ function FlaggedActivity({ agent, detectionEnabled }: { agent: Agent; detectionE
         <>
           <ul className="m-0 list-none p-0">
             {anomalies.map((anomaly) => (
-              <AnomalyRow key={anomaly.id} anomaly={anomaly} />
+              <AnomalyRow key={anomaly.id} anomaly={anomaly} agentId={agent.id} canReview={canReview} />
             ))}
           </ul>
           {hasMore && (
@@ -347,7 +375,7 @@ export function AgentAnomaliesTab({ agent }: { agent: Agent }) {
   const { normal } = useAgentNormalBehaviour(agent.id);
   return (
     <div className="flex flex-col gap-6">
-      <FlaggedActivity agent={agent} detectionEnabled={normal?.detectionEnabled} />
+      <FlaggedActivity agent={agent} detectionEnabled={normal?.detectionEnabled} canReview={normal?.canManage ?? false} />
       <NormalBehaviourSection agent={agent} />
     </div>
   );

@@ -19,6 +19,8 @@ export function mockAnomaly(overrides: Json = {}): Json {
     ended_at: null,
     classification_state: "STATISTICS_ONLY",
     classification: null,
+    acknowledgement: null,
+    resolution: null,
     ...overrides,
   };
 }
@@ -40,6 +42,19 @@ export function mockNormalBehaviour(overrides: Json = {}): Json {
     can_manage: true,
     ...overrides,
   };
+}
+
+/** A review the mock API records: the item's acknowledgement or resolution, by "Test User". */
+function review(anomalies: Json[], url: URL, body: Json): Json {
+  const [, id, action] = url.pathname.match(/anomalies\/([^/]+)\/(acknowledge|resolve)$/) ?? [];
+  const index = anomalies.findIndex((anomaly) => anomaly.id === id);
+  const decided = { by: "Test User", at: "2026-11-27T10:00:00Z", note: body.note ?? null };
+  const updated =
+    action === "resolve"
+      ? { ...anomalies[index], resolution: { ...decided, outcome: body.outcome } }
+      : { ...anomalies[index], acknowledgement: decided };
+  anomalies[index] = updated;
+  return updated;
 }
 
 function json(route: Route, status: number, body: unknown) {
@@ -85,6 +100,11 @@ export class AnomalyDataSupport {
     let current = normal;
     await this.page.route(`${base}/anomalies**`, async (route) => {
       const url = new URL(route.request().url());
+      if (route.request().method() === "POST") {
+        const body = (route.request().postDataJSON() ?? {}) as Json;
+        mock.requests.push({ method: "POST", url, body });
+        return json(route, 200, review(anomalies, url, body));
+      }
       mock.requests.push({ method: route.request().method(), url, body: null });
       const page = Number(url.searchParams.get("page") ?? 1);
       const pageSize = Number(url.searchParams.get("page_size") ?? 50);
