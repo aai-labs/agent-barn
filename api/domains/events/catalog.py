@@ -120,6 +120,7 @@ ORGANIZATION_LLM_BUDGET_EMAIL_HANDLER = "organization.llm_budget_email.notificat
 ORGANIZATION_TRIAL_EXPIRY_HANDLER = "organization.trial_expiry.projection"
 AGENT_LLM_BUDGET_EMAIL_HANDLER = "agent.llm_budget_email.notification"
 AGENT_ANOMALY_ALERT_EMAIL_HANDLER = "agent.anomaly_alert_email.notification"
+AGENT_ANOMALY_QUARANTINE_HANDLER = "agent.anomaly_quarantine.action"
 PRODUCT_ANALYTICS_HANDLER = "product_analytics.posthog"
 WORKFLOW_RUN_CHANGED = "workflow.run.changed"
 WORKFLOW_CONTROLLER_HANDLER = "workflow.controller"
@@ -1373,7 +1374,7 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_name=AGENT_ANOMALY_FLAGGED,
             schema_version=1,
             payload_model=AgentAnomalyFlaggedPayload,
-            handler_names=(AGENT_ANOMALY_ALERT_EMAIL_HANDLER,),
+            handler_names=(AGENT_ANOMALY_ALERT_EMAIL_HANDLER, AGENT_ANOMALY_QUARANTINE_HANDLER),
             event_scope=EventScope.ORGANIZATION,
         )
     )

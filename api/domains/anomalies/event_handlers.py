@@ -8,9 +8,13 @@ from injector import inject
 
 from api.core.config import Config
 from api.domains.agents.service import AgentService
-from api.domains.anomalies.alerts import AlertDecision, alert_decision, describe
+from api.domains.anomalies.alerts import AlertDecision, alert_decision, describe, quarantines
 from api.domains.anomalies.repository import AnomalyRepository, AnomalySettingsRepository
-from api.domains.events.catalog import AGENT_ANOMALY_ALERT_EMAIL_HANDLER, AGENT_ANOMALY_FLAGGED
+from api.domains.events.catalog import (
+    AGENT_ANOMALY_ALERT_EMAIL_HANDLER,
+    AGENT_ANOMALY_FLAGGED,
+    AGENT_ANOMALY_QUARANTINE_HANDLER,
+)
 from api.domains.events.handlers import (
     EventDeliveryContext,
     RetryableEventHandlerError,
@@ -80,6 +84,13 @@ class AnomalyAlertEmailHandler:
         # Whoever `anomaly.read` reaches, not a fixed pair of roles.
         reason = f"You received this because you can review unusual activity in {organization_name}."
         link = f"{self.config.web_app_url}/dashboard/{organization_id}/agents/{agent_id}?tab=unusual-activity"
+        # The quarantine handler stops it from the same Event, so say so here.
+        stopping = (
+            f"{agent_name} is being stopped and can't start again until an owner or admin resolves "
+            "this and releases it."
+            if any(quarantines(anomaly) for anomaly, _ in decisions)
+            else None
+        )
 
         # A retry re-runs the handler from scratch; skip anyone already emailed for
         # this delivery rather than emailing them twice.
@@ -99,6 +110,7 @@ class AnomalyAlertEmailHandler:
                     items=items,
                     link=link,
                     reason=reason,
+                    stopping=stopping,
                 )
             except RetryableEmailSendingException:
                 retryable.append(email)
@@ -117,3 +129,32 @@ class AnomalyAlertEmailHandler:
             raise RetryableEventHandlerError(f"{len(retryable)} unusual activity alert(s) failed transiently")
         if terminal:
             raise TerminalEventHandlerError(f"{len(terminal)} unusual activity alert(s) cannot be delivered")
+
+
+@inject
+@dataclass
+class AnomalyQuarantineHandler:
+    """Stops an Agent a check flagged critical activity for, until an Owner or Admin
+    resolves it and releases it (`alerts.quarantines`).
+
+    Like the alert email it reads the Anomalies when it runs, and waits while one may still
+    be classified. The Agent is quarantined once, for the first critical item; a stop that
+    another lifecycle operation is in the way of is retried.
+    """
+
+    repository: AnomalyRepository
+    agent_service: AgentService
+
+    name: ClassVar[str] = AGENT_ANOMALY_QUARANTINE_HANDLER
+    supported_events: ClassVar[Sequence[SupportedEvent]] = (SupportedEvent(AGENT_ANOMALY_FLAGGED, 1),)
+
+    def handle(self, event: DomainEventEnvelope, context: EventDeliveryContext) -> None:
+        anomalies = self.repository.get_anomalies([UUID(str(item)) for item in event.payload["anomaly_ids"]])
+        now = datetime.now(UTC)
+        if any(alert_decision(anomaly, now) is AlertDecision.WAIT for anomaly in anomalies):
+            raise RetryableEventHandlerError("Flagged activity may still be being classified")
+        critical = next((anomaly for anomaly in anomalies if quarantines(anomaly)), None)
+        if critical is None:
+            return
+        if not self.agent_service.quarantine(critical.agent_id, critical.id):
+            raise RetryableEventHandlerError("The Agent is busy; it is stopped on the next attempt")

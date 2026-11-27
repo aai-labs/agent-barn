@@ -552,6 +552,14 @@ class AnomalyRepository:
             )
             session.commit()
 
+    def unresolved_anomalies(self, agent_id: UUID) -> list[AgentAnomaly]:
+        """An Agent's Anomalies no Owner or Admin has resolved yet."""
+        with Session(self.delegate.engine) as session:
+            query = select(AgentAnomaly).where(
+                col(AgentAnomaly.agent_id) == agent_id, col(AgentAnomaly.resolved_at).is_(None)
+            )
+            return list(session.exec(query).all())
+
     def get_anomalies(self, anomaly_ids: Collection[UUID]) -> list[AgentAnomaly]:
         """The given Anomalies, oldest first."""
         with Session(self.delegate.engine) as session:

@@ -11,6 +11,7 @@ from injector import inject, singleton
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent
 from api.domains.agents.service import AgentService
+from api.domains.anomalies.alerts import quarantines
 from api.domains.anomalies.classification import (
     MAX_ITEMS_PER_DECISION,
     AgentContext,
@@ -34,6 +35,7 @@ from api.domains.anomalies.detection import (
     rate_baseline,
     rate_threshold,
 )
+from api.domains.anomalies.exceptions import QuarantineNotReleasable
 from api.domains.anomalies.models import (
     NEW_SIGNAL_BY_KIND,
     AgentAnomaly,
@@ -749,6 +751,21 @@ class AnomalyService:
         )
         self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
         return anomaly_read(anomaly)
+
+    def release_quarantine(self, agent_id: UUID, context: CurrentUserContext) -> None:
+        """Let a quarantined Agent start again, once its critical activity is resolved. It
+        stays stopped until someone starts it. Owners and Admins only: an Agent's own Editor
+        can start and stop it, but not this."""
+        agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_MANAGE, REVIEW_DENIED_DETAIL)
+        if agent.quarantined_at is None:
+            raise QuarantineNotReleasable("This agent isn't stopped for unusual activity.")
+        if any(quarantines(anomaly) for anomaly in self.anomaly_repository.unresolved_anomalies(agent.id)):
+            raise QuarantineNotReleasable("Resolve the critical activity before releasing this agent.")
+        self.agent_service.release_quarantine(
+            agent.id,
+            resolve_actor_identity(context, agent.organization_id),
+            actor_display=context.user.full_name or context.user.email,
+        )
 
     def normal_behaviour(self, agent_id: UUID, context: CurrentUserContext) -> AgentNormalBehaviourRead:
         """What the check currently counts as normal for the Agent, worked out now

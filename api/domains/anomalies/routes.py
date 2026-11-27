@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from fastapi_injector import Injected
 
 from api.domains.anomalies.models import (
@@ -113,6 +113,17 @@ def resolve_anomaly(
 ):
     """Close the flagged activity as expected or a problem, with an optional note."""
     return service.resolve(agent_id, anomaly_id, data, context)
+
+
+@anomalies_router.post("/agents/{agent_id}/quarantine/release", status_code=status.HTTP_204_NO_CONTENT)
+def release_quarantine(
+    agent_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AnomalyService, Injected(AnomalyService)],
+):
+    """Let an Agent stopped for critical unusual activity start again, once that activity is
+    resolved. It stays stopped until someone starts it."""
+    service.release_quarantine(agent_id, context)
 
 
 @anomalies_router.get("/agents/{agent_id}/normal-behaviour", response_model=AgentNormalBehaviourRead)
