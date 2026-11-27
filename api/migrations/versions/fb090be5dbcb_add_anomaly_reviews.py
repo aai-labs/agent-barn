@@ -6,7 +6,8 @@ Create Date: 2026-11-27
 
 Owners and Admins acknowledge and resolve Anomalies with a note; a resolution says
 whether the activity was expected or a problem. Who did it is kept by id and by the
-name they had, so the history still reads once they leave.
+name they had, so the history still reads once they leave. The Organization's list of
+all its Agents' flagged activity reads by Organization, newest first.
 """
 
 from collections.abc import Sequence
@@ -46,9 +47,11 @@ def upgrade() -> None:
         "agent_anomaly",
         "(resolved_at IS NULL) = (resolution_outcome IS NULL)",
     )
+    op.create_index("ix_agent_anomaly_organization_started", "agent_anomaly", ["organization_id", "started_at"])
 
 
 def downgrade() -> None:
+    op.drop_index("ix_agent_anomaly_organization_started", table_name="agent_anomaly")
     op.drop_constraint("check_agent_anomaly_resolution_complete", "agent_anomaly", type_="check")
     op.drop_constraint("check_agent_anomaly_resolution_outcome", "agent_anomaly", type_="check")
     for column in (

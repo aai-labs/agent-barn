@@ -13,6 +13,9 @@ from api.domains.anomalies.models import (
     AnomalyDetectionSettingsRead,
     AnomalyDetectionSettingsUpdate,
     AnomalyResolve,
+    OrganizationAnomalyRead,
+    ReviewStatus,
+    SeverityLevel,
 )
 from api.domains.anomalies.service import AnomalyService
 from api.domains.auth.models import CurrentUserContext
@@ -64,6 +67,28 @@ def list_anomalies(
 ):
     """What was unusual about the Agent's activity, most recent first."""
     return service.list_anomalies(agent_id, context, Pagination(page=page, size=page_size))
+
+
+@anomalies_router.get("/anomalies", response_model=PaginatedItems[OrganizationAnomalyRead])
+def list_organization_anomalies(
+    organization_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AnomalyService, Injected(AnomalyService)],
+    agent_id: UUID | None = None,
+    status: Annotated[list[ReviewStatus] | None, Query()] = None,
+    severity: SeverityLevel | None = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=200)] = 50,
+):
+    """Every Agent's flagged activity, most recent first; `status` may repeat."""
+    return service.list_organization_anomalies(
+        organization_id,
+        context,
+        Pagination(page=page, size=page_size),
+        agent_id=agent_id,
+        statuses=status or (),
+        severity=severity,
+    )
 
 
 @anomalies_router.post("/agents/{agent_id}/anomalies/{anomaly_id}/acknowledge", response_model=AgentAnomalyRead)

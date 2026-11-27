@@ -1,6 +1,6 @@
 import logging
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import batched
@@ -51,9 +51,12 @@ from api.domains.anomalies.models import (
     AnomalyResolve,
     AnomalySignal,
     ClassificationState,
+    OrganizationAnomalyRead,
     RateBaselineRead,
     ResolutionOutcome,
+    ReviewStatus,
     SeenKind,
+    SeverityLevel,
 )
 from api.domains.anomalies.repository import (
     Actor,
@@ -632,6 +635,7 @@ class AnomalyService:
     agent_authorization: AgentAuthorization
     organization_lookup: OrganizationLookupService
     event_delivery_dispatcher: EventDeliveryDispatcher
+    agent_service: AgentService
 
     def get_settings(self, organization_id: UUID, context: CurrentUserContext) -> AnomalyDetectionSettingsRead:
         self.permission_policy.require(context, organization_id, PermissionKey.ANOMALY_READ, detail=READ_DENIED_DETAIL)
@@ -681,6 +685,40 @@ class AnomalyService:
             page_size=pagination.size,
             total=total,
             items=[anomaly_read(item) for item in items],
+        )
+
+    def list_organization_anomalies(
+        self,
+        organization_id: UUID,
+        context: CurrentUserContext,
+        pagination: Pagination,
+        *,
+        agent_id: UUID | None = None,
+        statuses: Collection[ReviewStatus] = (),
+        severity: SeverityLevel | None = None,
+    ) -> PaginatedItems[OrganizationAnomalyRead]:
+        """Every live Agent's flagged activity, for those who may see the Organization's
+        unusual activity (who see all its Agents)."""
+        self.permission_policy.require(context, organization_id, PermissionKey.ANOMALY_READ, detail=READ_DENIED_DETAIL)
+        names = self.agent_service.live_agent_names(organization_id)
+        if agent_id is None:
+            agent_ids = list(names)
+        else:
+            # Another Organization's or a deleted Agent's id narrows to nothing.
+            agent_ids = [agent_id] if agent_id in names else []
+        items, total = self.anomaly_repository.list_organization_anomalies(
+            organization_id, agent_ids, statuses, severity, pagination
+        )
+        return PaginatedItems(
+            page=pagination.page,
+            page_size=pagination.size,
+            total=total,
+            items=[
+                OrganizationAnomalyRead(
+                    **anomaly_read(item).model_dump(), agent_id=item.agent_id, agent_name=names[item.agent_id]
+                )
+                for item in items
+            ],
         )
 
     def acknowledge(

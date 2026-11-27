@@ -432,6 +432,15 @@ class AgentRepository:
             )
             return list(session.exec(query).all())
 
+    def find_live_names_by_org(self, org_id: UUID) -> dict[UUID, str]:
+        """Names of an Organization's non-deleted Agents, by id. Unscoped: the caller
+        checks the Organization Permission."""
+        with Session(self.delegate.engine) as session:
+            query = select(col(Agent.id), col(Agent.name)).where(
+                col(Agent.organization_id) == org_id, col(Agent.deleted_at).is_(None)
+            )
+            return dict(session.exec(query).all())
+
     def count_active_by_org(self, org_id: UUID) -> int:
         with Session(self.delegate.engine) as session:
             count_query = (

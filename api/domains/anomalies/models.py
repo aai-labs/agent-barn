@@ -174,6 +174,23 @@ class ResolutionOutcome(StrEnum):
     PROBLEM = "PROBLEM"
 
 
+class ReviewStatus(StrEnum):
+    """Where flagged activity stands with Owners and Admins."""
+
+    NEW = "NEW"
+    ACKNOWLEDGED = "ACKNOWLEDGED"
+    RESOLVED = "RESOLVED"
+
+
+class SeverityLevel(StrEnum):
+    """`classification.SEVERITY_LEVELS`, in order: the level a severity score rounds to."""
+
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+
 # What a review note can hold.
 MAX_REVIEW_NOTE = 2000
 
@@ -204,6 +221,8 @@ class AgentAnomaly(BaseModel, table=True):
         ),
         sa.Index("ix_agent_anomaly_agent_started", "agent_id", "started_at"),
         sa.Index("ix_agent_anomaly_check_id", "check_id"),
+        # The Organization's list of all its Agents' flagged activity.
+        sa.Index("ix_agent_anomaly_organization_started", "organization_id", "started_at"),
         sa.CheckConstraint(
             _check_in("resolution_outcome", ResolutionOutcome), name="check_agent_anomaly_resolution_outcome"
         ),
@@ -332,6 +351,13 @@ class AgentAnomalyRead(PydanticBaseModel):
     classification: AnomalyClassificationRead | None
     acknowledgement: AnomalyAcknowledgementRead | None
     resolution: AnomalyResolutionRead | None
+
+
+class OrganizationAnomalyRead(AgentAnomalyRead):
+    """An item in the Organization's list, which mixes its Agents."""
+
+    agent_id: UUID
+    agent_name: str
 
 
 class AgentAnomalyOverrideRead(PydanticBaseModel):

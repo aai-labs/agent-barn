@@ -4258,6 +4258,12 @@ class AgentService:
         anomaly check): no caller and no authorization scope."""
         return self.repository.find_live_ids_by_org(organization_id)
 
+    def live_agent_names(self, organization_id: UUID) -> dict[UUID, str]:
+        """An Organization's non-deleted Agents' names, by id. No authorization scope: for
+        a caller that already holds an Organization-wide Permission (the Organization's
+        unusual activity list)."""
+        return self.repository.find_live_names_by_org(organization_id)
+
     def agent_name(self, agent_id: UUID) -> str | None:
         """An Agent's name, or None once it is deleted. Background work only (the
         unusual activity alert): no caller and no authorization scope."""

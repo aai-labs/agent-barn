@@ -23,7 +23,9 @@ from api.domains.anomalies.models import (
     ClassificationState,
     OrganizationAnomalySettings,
     ResolutionOutcome,
+    ReviewStatus,
     SeenKind,
+    SeverityLevel,
 )
 from api.domains.events import (
     ActorIdentity,
@@ -51,6 +53,29 @@ class OverrideValues:
     sensitivity: str
     max_llm_tokens_per_hour: int | None
     max_llm_calls_per_hour: int | None
+
+
+_REVIEW_STATUS_CONDITIONS = {
+    ReviewStatus.NEW: sa.and_(col(AgentAnomaly.acknowledged_at).is_(None), col(AgentAnomaly.resolved_at).is_(None)),
+    ReviewStatus.ACKNOWLEDGED: sa.and_(
+        col(AgentAnomaly.acknowledged_at).is_not(None), col(AgentAnomaly.resolved_at).is_(None)
+    ),
+    ReviewStatus.RESOLVED: col(AgentAnomaly.resolved_at).is_not(None),
+}
+
+
+def _severity_conditions(level: SeverityLevel) -> list:
+    """Classified, with a score that rounds to `level` (as `severity_level` rounds it)."""
+    index = list(SeverityLevel).index(level)
+    conditions = [
+        col(AgentAnomaly.classification_state) == ClassificationState.CLASSIFIED.value,
+        col(AgentAnomaly.classification_severity).is_not(None),
+    ]
+    if index > 0:
+        conditions.append(col(AgentAnomaly.classification_severity) >= index - 0.5)
+    if index < len(SeverityLevel) - 1:
+        conditions.append(col(AgentAnomaly.classification_severity) < index + 0.5)
+    return conditions
 
 
 @dataclass(frozen=True)
@@ -467,6 +492,36 @@ class AnomalyRepository:
             items = session.exec(
                 select(AgentAnomaly)
                 .where(col(AgentAnomaly.agent_id) == agent_id)
+                .order_by(col(AgentAnomaly.started_at).desc(), col(AgentAnomaly.id).desc())
+                .offset((pagination.page - 1) * pagination.size)
+                .limit(pagination.size)
+            ).all()
+            return list(items), int(total)
+
+    def list_organization_anomalies(
+        self,
+        organization_id: UUID,
+        agent_ids: Collection[UUID],
+        statuses: Collection[ReviewStatus],
+        severity: SeverityLevel | None,
+        pagination: Pagination,
+    ) -> tuple[list[AgentAnomaly], int]:
+        """The Anomalies of the given Agents of an Organization, most recently started
+        first, narrowed by review status (any of them; all when empty) and severity. The
+        caller has already authorized the Organization and chosen the Agents."""
+        conditions = [
+            col(AgentAnomaly.organization_id) == organization_id,
+            col(AgentAnomaly.agent_id).in_(list(agent_ids)),
+        ]
+        if statuses:
+            conditions.append(sa.or_(*[_REVIEW_STATUS_CONDITIONS[status] for status in statuses]))
+        if severity is not None:
+            conditions += _severity_conditions(severity)
+        with Session(self.delegate.engine) as session:
+            total = session.exec(select(sa.func.count()).select_from(AgentAnomaly).where(*conditions)).one()
+            items = session.exec(
+                select(AgentAnomaly)
+                .where(*conditions)
                 .order_by(col(AgentAnomaly.started_at).desc(), col(AgentAnomaly.id).desc())
                 .offset((pagination.page - 1) * pagination.size)
                 .limit(pagination.size)
