@@ -15,7 +15,11 @@ import {
   type AnomalyOverride,
   type AnomalyPage,
   type NormalBehaviour,
+  OrganizationAnomalyPageSchema,
+  type AnomalySeverity,
+  type OrganizationAnomalyPage,
   type ResolutionOutcome,
+  type ReviewStatus,
 } from "../schemas";
 import { anomaliesKey } from "../utils";
 
@@ -116,4 +120,46 @@ export function useReviewAnomaly(agentId: string, anomalyId: string) {
       void queryClient.invalidateQueries({ queryKey: anomaliesKey.all });
     },
   });
+}
+
+export interface OrganizationAnomalyFilters {
+  agentId: string | null;
+  /** Any of these; every item when empty. */
+  statuses: readonly ReviewStatus[];
+  severity: AnomalySeverity | null;
+}
+
+/** Every Agent's flagged activity in the active Organization, most recent first. */
+export function useOrganizationAnomalies(filters: OrganizationAnomalyFilters) {
+  const orgApiBase = useOrganizationApiBase();
+  const { selectedOrganization } = useOrganizationContext();
+  const organizationId = selectedOrganization?.id ?? "";
+
+  const query = useInfiniteQuery({
+    queryKey: anomaliesKey.organization(organizationId, filters),
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams({ page: String(pageParam), page_size: String(ANOMALY_PAGE_SIZE) });
+      if (filters.agentId) params.set("agent_id", filters.agentId);
+      if (filters.severity) params.set("severity", filters.severity);
+      for (const status of filters.statuses) params.append("status", status);
+      const response = await api.get<OrganizationAnomalyPage>(`${orgApiBase}/anomalies?${params}`, {
+        schema: OrganizationAnomalyPageSchema,
+      });
+      return response.data;
+    },
+    getNextPageParam: (lastPage) =>
+      lastPage.page * lastPage.pageSize < lastPage.total ? lastPage.page + 1 : undefined,
+    enabled: Boolean(organizationId),
+  });
+
+  return {
+    anomalies: query.data?.pages.flatMap((page) => page.items),
+    isLoading: query.isPending,
+    error: query.error,
+    refetch: query.refetch,
+    hasMore: query.hasNextPage,
+    loadMore: query.fetchNextPage,
+    isLoadingMore: query.isFetchingNextPage,
+  };
 }

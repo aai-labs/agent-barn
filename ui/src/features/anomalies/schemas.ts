@@ -96,6 +96,16 @@ export const AnomalyPageSchema = z.object({
 });
 export type AnomalyPage = z.infer<typeof AnomalyPageSchema>;
 
+export const ReviewStatusSchema = z.enum(["NEW", "ACKNOWLEDGED", "RESOLVED"]);
+export type ReviewStatus = z.infer<typeof ReviewStatusSchema>;
+
+/** An item in the Organization's list, which mixes its Agents. */
+export const OrganizationAnomalySchema = AnomalySchema.extend({ agentId: z.string(), agentName: z.string() });
+export type OrganizationAnomaly = z.infer<typeof OrganizationAnomalySchema>;
+
+export const OrganizationAnomalyPageSchema = AnomalyPageSchema.extend({ items: z.array(OrganizationAnomalySchema) });
+export type OrganizationAnomalyPage = z.infer<typeof OrganizationAnomalyPageSchema>;
+
 export const AnomalyOverrideSchema = z.object({
   sensitivity: SensitivitySchema,
   maxLlmTokensPerHour: z.number().nullable(),

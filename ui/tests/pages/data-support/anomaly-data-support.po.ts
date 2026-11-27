@@ -123,4 +123,31 @@ export class AnomalyDataSupport {
     });
     return mock;
   }
+
+  /** The Organization's list of every Agent's flagged items, and reviews made from it. */
+  async interceptOrganization({
+    anomalies = [],
+    organizationId = TEST_ORG_ID,
+  }: { anomalies?: Json[]; organizationId?: string } = {}): Promise<AnomalyMock> {
+    const mock: AnomalyMock = { requests: [] };
+    const listPath = `/api/v1/organizations/${organizationId}/anomalies`;
+    await this.page.route(
+      (url) => url.pathname === listPath,
+      async (route) => {
+        const url = new URL(route.request().url());
+        mock.requests.push({ method: "GET", url, body: null });
+        const page = Number(url.searchParams.get("page") ?? 1);
+        const pageSize = Number(url.searchParams.get("page_size") ?? 50);
+        const items = anomalies.slice((page - 1) * pageSize, page * pageSize);
+        return json(route, 200, { page, page_size: pageSize, total: anomalies.length, items });
+      },
+    );
+    await this.page.route(/\/agents\/[^/]+\/anomalies\/[^/]+\/(acknowledge|resolve)$/, async (route) => {
+      const url = new URL(route.request().url());
+      const body = (route.request().postDataJSON() ?? {}) as Json;
+      mock.requests.push({ method: "POST", url, body });
+      return json(route, 200, review(anomalies, url, body));
+    });
+    return mock;
+  }
 }
