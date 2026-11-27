@@ -43,6 +43,7 @@ from api.domains.tiers.usage_policy import TierUsagePolicy
 from api.domains.usage.guard import UsageGuard
 from api.domains.usage.plans import OrganizationPlans, TrialTermsEditor
 from api.domains.workflows.chat_news import WorkflowChatNewsHandler
+from api.domains.workflows.approval_notices import ApprovalNoticeHandler
 from api.domains.workflows.controller import WorkflowControllerHandler
 from api.infrastructure.clock import Clock
 from api.infrastructure.communication_signals import CommunicationSignalBus
@@ -147,6 +148,7 @@ class AppModule(Module):
         product_analytics_handler: ProductAnalyticsHandler,
         workflow_controller_handler: WorkflowControllerHandler,
         workflow_chat_news_handler: WorkflowChatNewsHandler,
+        approval_notice_handler: ApprovalNoticeHandler,
     ) -> EventHandlerRegistry:
         return EventHandlerRegistry(
             [
@@ -158,6 +160,7 @@ class AppModule(Module):
                 product_analytics_handler,
                 workflow_controller_handler,
                 workflow_chat_news_handler,
+                approval_notice_handler,
             ]
         )
 
