@@ -86,9 +86,7 @@ class Review:
     classification: Classification
 
 
-def review_request(
-    items: Sequence[ReviewItem], role: AgentRole | None
-) -> tuple[dict[str, Any], dict[str, Question]]:
+def review_request(items: Sequence[ReviewItem], role: AgentRole | None) -> tuple[dict[str, Any], dict[str, Question]]:
     """The state and questions for one review of `items`, which go in the order they
     happened. Raises ValueError for none, or more than one review can take."""
     if not 1 <= len(items) <= MAX_ITEMS_PER_REVIEW:
