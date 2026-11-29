@@ -228,7 +228,7 @@ def read_classifications(
 ) -> dict[UUID, Classification]:
     """Each Anomaly's classification from the answers to `classification_request`'s
     questions. Raises TypeError for answers of the wrong type."""
-    return {anomaly.id: _classification(_ref(index), answers) for index, anomaly in enumerate(anomalies)}
+    return {anomaly.id: read_classification(_ref(index), answers) for index, anomaly in enumerate(anomalies)}
 
 
 def severity_level(score: float) -> str:
@@ -248,9 +248,7 @@ def _cleaned(text: str, withheld: re.Pattern[str] | None) -> str:
     # split one into pieces that no longer look like what they are.
     text = _URL.sub("[link]", text)
     text = _EMAIL.sub("[email]", text)
-    text = _KNOWN_SECRET.sub("[secret]", text)
-    text = _BEARER.sub(r"\1 [secret]", text)
-    text = _LONG_TOKEN.sub(_secret_if_mixed, text)
+    text = mask_secrets(text)
     if withheld is not None:
         text = withheld.sub("[link]", text)
     text = _IPV4.sub("[link]", text)
@@ -258,6 +256,15 @@ def _cleaned(text: str, withheld: re.Pattern[str] | None) -> str:
     text = _HOST.sub(_link_unless_file, text)
     text = _NUMBER.sub(_number_if_identifying, text)
     return " ".join(text.split())
+
+
+def mask_secrets(text: str) -> str:
+    """`text` with anything shaped like a secret replaced by `[secret]`: `sk-` and
+    similar keys, GitHub and Slack tokens, JWTs, AWS key ids, `Bearer` values, and long
+    runs mixing letters and digits. Everything else is left as it was. Linear time."""
+    text = _KNOWN_SECRET.sub("[secret]", text)
+    text = _BEARER.sub(r"\1 [secret]", text)
+    return _LONG_TOKEN.sub(_secret_if_mixed, text)
 
 
 def _secret_if_mixed(match: re.Match[str]) -> str:
@@ -360,7 +367,9 @@ def _ratio(value: float, base: float | None) -> float | None:
     return value / base
 
 
-def _classification(ref: str, answers: Mapping[str, Answer]) -> Classification:
+def read_classification(ref: str, answers: Mapping[str, Answer]) -> Classification:
+    """One item's classification from its `<ref>_unusual`, `_category` and `_severity`
+    answers. Raises TypeError for answers of the wrong type."""
     unusual = answers[f"{ref}_unusual"]
     category = answers[f"{ref}_category"]
     severity = answers[f"{ref}_severity"]
