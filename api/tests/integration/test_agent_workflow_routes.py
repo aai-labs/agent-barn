@@ -30,7 +30,7 @@ from api.domains.workflows.run_models import WorkflowRunChatOrigin
 from api.infrastructure.crypto import encrypt_token
 from api.ingest_app import create_ingest_app
 from api.tests.core.givenpy import given, then, when
-from api.tests.helpers.workflows import draft, set_authoring
+from api.tests.helpers.workflows import draft
 from api.tests.integration.test_organization_workflow_runs import grant, second_agent
 from api.tests.integration.test_workflow_approval_steps import DRAFT, REVIEW, _waiting_run
 from api.tests.integration.test_workflow_runs import _RUN_GIVEN, start
@@ -255,13 +255,6 @@ def test_a_workflow_created_from_chat_belongs_to_the_member_and_defaults_to_this
                 json={"draft": draft(), "default_agent_id": str(other.id)},
             )
             assert_that(rejected.status_code, equal_to(422))
-
-        with then("the authoring gate applies as on the web"):
-            set_authoring(context, False)
-            gated = context.ingest_client.post(
-                url(context, "/workflows"), headers=chat_headers(context, context.member.id), json={"draft": draft()}
-            )
-            assert_that(gated.status_code, equal_to(409))
 
 
 # --- runs ---

@@ -185,7 +185,7 @@ is 401. Channels with no platform User, such as Discord, get nothing.
 
 Each call acts with that Member's own authority through the same services as the
 product routes under [Ownership and authority](#ownership-and-authority), checked
-again on every call: Membership, the authoring gate, the Tier and Agent Access all
+again on every call: Membership, the Tier and Agent Access all
 apply as they do for the Member on the web.
 
 | Route | Behavior |
