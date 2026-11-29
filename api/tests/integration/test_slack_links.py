@@ -1,4 +1,4 @@
-"""Slack Links: a Slack user is linked to a Member by a code they send, or by a verified email."""
+"""Slack Links: a Slack user is linked to a Member through `/agentbarn link`, or by a verified email."""
 
 import json
 import re
@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from hamcrest import assert_that, contains_string, equal_to, has_length, is_, none, not_none
+from hamcrest import assert_that, contains_string, equal_to, has_entries, has_length, is_not, none
 from injector import InstanceProvider
 from sqlmodel import Session, SQLModel, col, delete, select, update
 from starlette.testclient import TestClient
@@ -16,7 +16,7 @@ from starlette.testclient import TestClient
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.communications.models import CommunicationConnection
-from api.domains.slack_links.models import SlackLink, SlackLinkCode
+from api.domains.slack_links.models import SlackLink, SlackLinkRequest
 from api.domains.slack_links.service import SlackClients, SlackLinkService
 from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
@@ -50,6 +50,9 @@ class FakeSlack:
         # What the bot posted: (channel, thread_ts, text); a set error makes posting fail.
         self.posted: list[tuple[str, str | None, str]] = []
         self.post_error: str | None = None
+        self.blocks: list[list[dict] | None] = []
+        # A set error makes opening a direct message fail.
+        self.dm_error: str | None = None
 
     def get_workspace(self) -> dict:
         self.workspace_calls += 1
@@ -70,11 +73,19 @@ class FakeSlack:
             if channel == channel_id and float(ts) >= float(oldest)
         ]
 
-    def post_message(self, channel_id: str, text: str, thread_ts: str | None = None) -> str:
+    def post_message(
+        self, channel_id: str, text: str, thread_ts: str | None = None, blocks: list[dict] | None = None
+    ) -> str:
         if self.post_error:
             raise SlackFetchError(f"chat.postMessage error: {self.post_error}")
         self.posted.append((channel_id, thread_ts, text))
+        self.blocks.append(blocks)
         return f"1790{len(self.posted):06d}.000100"
+
+    def open_dm(self, user_id: str) -> str:
+        if self.dm_error:
+            raise SlackFetchError(f"conversations.open error: {self.dm_error}")
+        return f"D{user_id}"
 
     def person(self, user_id: str, email: str | None = None, **extra) -> None:
         profile = {"display_name": f"name-{user_id}", **({"email": email} if email else {})}
@@ -143,19 +154,31 @@ def auth(context) -> dict:
     return {"Authorization": f"Bearer {context.access_token}"}
 
 
-def new_code(context) -> str:
-    response = context.client.post(links_url(context) + "/codes", headers=auth(context))
-    assert_that(response.status_code, equal_to(201), response.text)
-    return response.json()["code"]
-
-
-def spend(context, ts: str, channel: str = "D1", thread_ts: str | None = None):
-    body = {"channel_id": channel, "message_ts": ts, **({"thread_ts": thread_ts} if thread_ts else {})}
+def ask(context, user: str = "U1", **extra):
+    """The Agent's runtime reports that this Slack user typed `/agentbarn link`."""
     return context.ingest_client.post(
-        f"/ingest/v1/agents/{context.agent.id}/slack-links",
+        f"/ingest/v1/agents/{context.agent.id}/slack-links/requests",
         headers={"Authorization": f"Bearer {INGEST_KEY}"},
-        json=body,
+        json={"user_id": user, **extra},
     )
+
+
+def sent_token(context) -> str:
+    """The secret of the link Agent Barn last sent in Slack."""
+    _, _, text = context.slack.posted[-1]
+    match = re.search(r"/slack-link#([A-Za-z0-9_-]+)\|", text)
+    assert match is not None, text
+    return match.group(1)
+
+
+def lookup(context, token: str, organization_id=None):
+    url = f"/api/v1/organizations/{organization_id or context.organization.id}/slack-links/requests/lookup"
+    return context.client.post(url, headers=auth(context), json={"token": token})
+
+
+def confirm(context, token: str, organization_id=None):
+    url = f"/api/v1/organizations/{organization_id or context.organization.id}/slack-links"
+    return context.client.post(url, headers=auth(context), json={"token": token})
 
 
 def active_links(context) -> list[SlackLink]:
@@ -167,73 +190,94 @@ def service(context) -> SlackLinkService:
     return context.injector.get(SlackLinkService)
 
 
-# --- codes ------------------------------------------------------------------------------------------------------
+# --- /agentbarn link ------------------------------------------------------------------------------------------
 
 
-def test_a_code_sent_to_the_agent_links_the_slack_user_who_sent_it() -> None:
+def test_the_command_sends_that_slack_user_a_link_and_opening_it_links_them() -> None:
     with given(GIVEN) as context:
-        code = new_code(context)
-        assert_that(re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", code), not_none())
         context.slack.person("U1")
-        ts = context.slack.says("U1", f"link {code.lower().replace('-', '')}")
-        with when("the Agent reports the message"):
-            response = spend(context, ts)
-        with then("Agent Barn read it from Slack and linked that Slack user to the Member"):
+        with when("U1 types /agentbarn link to the Agent's app"):
+            response = ask(context)
+        with then("Agent Barn itself sends the link into U1's direct messages and says so"):
             assert_that(response.status_code, equal_to(200), response.text)
-            assert_that(response.json()["linked"], is_(True))
+            assert_that(response.json()["message"], contains_string("direct messages"))
+            [(channel, thread, text)] = context.slack.posted
+            assert_that((channel, thread), equal_to(("DU1", None)))
+            assert_that(text, contains_string(f"/dashboard/{context.organization.id}/slack-link#"))
+            assert_that(active_links(context), has_length(0))
+        token = sent_token(context)
+        with then("the signed-in Member sees who the link would make them before confirming"):
+            shown = lookup(context, token)
+            assert_that(shown.status_code, equal_to(200), shown.text)
+            assert_that(
+                shown.json(),
+                has_entries(slack_user_id="U1", slack_user_name="name-U1", slack_team_id=TEAM, slack_team_name="Acme"),
+            )
+            assert_that(active_links(context), has_length(0))
+        with when("they confirm"):
+            linked = confirm(context, token)
+        with then("U1 is linked to the Member who opened it"):
+            assert_that(linked.status_code, equal_to(201), linked.text)
+            assert_that(linked.json(), has_entries(slack_user_id="U1", method="COMMAND"))
             [link] = active_links(context)
             assert_that(
-                (link.slack_team_id, link.slack_user_id, link.membership_id, link.method, link.slack_team_name),
-                equal_to((TEAM, "U1", context.organization_user.id, "CODE", "Acme")),
+                (link.slack_team_id, link.slack_user_id, link.membership_id, link.method),
+                equal_to((TEAM, "U1", context.organization_user.id, "COMMAND")),
             )
-        with then("the code is spent and the workspace is remembered on the Connection"):
-            assert_that(spend(context, ts).json()["linked"], is_(False))
+        with then("the link works once, and the workspace is remembered on the Connection"):
+            assert_that(confirm(context, token).status_code, equal_to(404))
+            assert_that(lookup(context, token).json()["detail"], contains_string("/agentbarn link"))
             with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
                 stored = session.get(CommunicationConnection, context.connection.id)
                 assert stored is not None
                 assert_that(stored.external_workspace_id, equal_to(TEAM))
+                [request] = session.exec(select(SlackLinkRequest)).all()
+                # Only the link's hash is stored.
+                assert_that(request.token_hash, is_not(equal_to(token)))
 
 
-@pytest.mark.parametrize(
-    ("extra", "text"),
-    [
-        ({"bot_id": "B1"}, "{code}"),
-        ({"subtype": "message_changed"}, "{code}"),
-        ({}, "no code here"),
-    ],
-)
-def test_only_a_person_s_own_message_holding_the_code_links(extra: dict, text: str) -> None:
+@pytest.mark.parametrize("extra", [{"is_bot": True}, {"is_app_user": True}, {"deleted": True}])
+def test_only_a_person_s_own_slack_account_gets_a_link(extra: dict) -> None:
     with given(GIVEN) as context:
-        code = new_code(context)
+        context.slack.person("U1", **extra)
+        assert_that(ask(context).json()["message"], contains_string("Only a person"))
+        assert_that(context.slack.posted, has_length(0))
+
+
+def test_a_slack_user_slack_does_not_know_gets_no_link() -> None:
+    with given(GIVEN) as context:
+        assert_that(ask(context, "U404").json()["message"], contains_string("could not reach Slack"))
+        assert_that(context.slack.posted, has_length(0))
+
+
+@pytest.mark.parametrize("failure", ["dm_error", "post_error"])
+def test_when_slack_will_not_take_the_direct_message_the_person_is_told(failure: str) -> None:
+    with given(GIVEN) as context:
         context.slack.person("U1")
-        ts = context.slack.says("U1", text.format(code=code), **extra)
-        assert_that(spend(context, ts).json()["linked"], is_(False))
-        assert_that(active_links(context), has_length(0))
+        setattr(context.slack, failure, "cannot_dm_bot")
+        assert_that(ask(context).json()["message"], contains_string("could not send you a direct message"))
 
 
-def test_a_message_slack_does_not_have_links_nothing() -> None:
+def test_an_expired_or_replaced_link_does_not_link() -> None:
     with given(GIVEN) as context:
-        new_code(context)
-        assert_that(spend(context, "1779000099.000100").json()["linked"], is_(False))
-
-
-def test_an_expired_or_replaced_code_does_not_link() -> None:
-    with given(GIVEN) as context:
-        replaced = new_code(context)
-        current = new_code(context)
         context.slack.person("U1")
-        assert_that(spend(context, context.slack.says("U1", replaced)).json()["linked"], is_(False))
+        ask(context)
+        replaced = sent_token(context)
+        ask(context)
+        current = sent_token(context)
+        assert_that(confirm(context, replaced).status_code, equal_to(404))
         with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
-            session.exec(update(SlackLinkCode).values(expires_at=datetime.now(UTC) - timedelta(seconds=1)))
+            session.exec(update(SlackLinkRequest).values(expires_at=datetime.now(UTC) - timedelta(seconds=1)))
             session.commit()
-        assert_that(spend(context, context.slack.says("U1", current)).json()["linked"], is_(False))
+        assert_that(lookup(context, current).status_code, equal_to(404))
+        assert_that(confirm(context, current).status_code, equal_to(404))
+        assert_that(active_links(context), has_length(0))
 
 
 def test_relinking_ends_the_earlier_link_of_the_slack_user_and_of_the_member() -> None:
     with given(GIVEN) as context:
         for user in ("U1", "U2"):
-            context.slack.person(user)
-            assert_that(spend(context, context.slack.says(user, new_code(context))).json()["linked"], is_(True))
+            _link(context, user)
         [link] = active_links(context)
         assert_that(link.slack_user_id, equal_to("U2"))
 
@@ -241,11 +285,22 @@ def test_relinking_ends_the_earlier_link_of_the_slack_user_and_of_the_member() -
 def test_a_wrong_agent_key_is_refused() -> None:
     with given(GIVEN) as context:
         response = context.ingest_client.post(
-            f"/ingest/v1/agents/{context.agent.id}/slack-links",
+            f"/ingest/v1/agents/{context.agent.id}/slack-links/requests",
             headers={"Authorization": "Bearer wrong"},
-            json={"channel_id": "D1", "message_ts": "1779000000.000100"},
+            json={"user_id": "U1"},
         )
         assert_that(response.status_code, equal_to(401))
+
+
+@pytest.mark.parametrize("body", [{"user_id": "U1", "channel_id": "D1"}, {"user_id": "u1"}, {"user_id": "C1"}])
+def test_the_runtime_names_only_who_typed_the_command(body: dict) -> None:
+    with given(GIVEN) as context:
+        response = context.ingest_client.post(
+            f"/ingest/v1/agents/{context.agent.id}/slack-links/requests",
+            headers={"Authorization": f"Bearer {INGEST_KEY}"},
+            json=body,
+        )
+        assert_that(response.status_code, equal_to(422))
 
 
 # --- the Member's own links -----------------------------------------------------------------------------------
@@ -253,10 +308,9 @@ def test_a_wrong_agent_key_is_refused() -> None:
 
 def test_a_member_lists_and_unlinks_only_their_own_links() -> None:
     with given(GIVEN) as context:
-        context.slack.person("U1")
-        spend(context, context.slack.says("U1", new_code(context)))
+        _link(context)
         listed = context.client.get(links_url(context), headers=auth(context)).json()
-        assert_that([(item["slack_user_id"], item["method"]) for item in listed], equal_to([("U1", "CODE")]))
+        assert_that([(item["slack_user_id"], item["method"]) for item in listed], equal_to([("U1", "COMMAND")]))
         assert_that(
             context.client.delete(links_url(context) + f"/{uuid4()}", headers=auth(context)).status_code,
             equal_to(404),
@@ -270,15 +324,20 @@ def test_a_member_lists_and_unlinks_only_their_own_links() -> None:
 
 def test_another_organization_is_forbidden() -> None:
     with given(GIVEN) as context:
-        url = f"/api/v1/organizations/{uuid4()}/slack-links"
+        other = uuid4()
+        url = f"/api/v1/organizations/{other}/slack-links"
         assert_that(context.client.get(url, headers=auth(context)).status_code, equal_to(403))
-        assert_that(context.client.post(url + "/codes", headers=auth(context)).status_code, equal_to(403))
+        context.slack.person("U1")
+        ask(context)
+        with then("a link sent for this Organization does nothing in another"):
+            assert_that(lookup(context, sent_token(context), other).status_code, equal_to(403))
+            assert_that(confirm(context, sent_token(context), other).status_code, equal_to(403))
+            assert_that(active_links(context), has_length(0))
 
 
 def test_leaving_the_organization_removes_the_link() -> None:
     with given(GIVEN) as context:
-        context.slack.person("U1")
-        spend(context, context.slack.says("U1", new_code(context)))
+        _link(context)
         with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
             session.exec(delete(OrganizationUser).where(col(OrganizationUser.id) == context.organization_user.id))
             session.commit()
@@ -340,17 +399,6 @@ def test_an_unverified_or_unknown_email_is_not_matched() -> None:
             assert_that(service(context).member_for(context.agent, user), none())
 
 
-def test_a_link_code_message_is_reported_by_channel_and_timestamp_only() -> None:
-    with given(GIVEN) as context:
-        response = context.ingest_client.post(
-            f"/ingest/v1/agents/{context.agent.id}/slack-links",
-            headers={"Authorization": f"Bearer {INGEST_KEY}"},
-            json={"channel_id": "D1", "message_ts": "1779000000.000100", "user_id": "U1"},
-        )
-        assert_that(response.status_code, equal_to(422))
-        assert_that(response.text, contains_string("user_id"))
-
-
 def test_the_migrated_tables_match_their_models() -> None:
     with given(GIVEN) as context:
         with context.injector.get(PostgresRepositoryDelegate).engine.connect() as connection:
@@ -373,7 +421,8 @@ def grant_for(context, channel: str, user: str, thread_ts: str | None = None):
 
 def _link(context, user: str = "U1") -> None:
     context.slack.person(user)
-    assert_that(spend(context, context.slack.says(user, new_code(context))).json()["linked"], is_(True))
+    ask(context, user)
+    assert_that(confirm(context, sent_token(context)).status_code, equal_to(201))
 
 
 def test_a_linked_slack_user_who_just_wrote_gets_a_grant_for_their_conversation() -> None:
@@ -403,6 +452,8 @@ def test_in_a_channel_the_news_goes_to_the_thread_of_the_message() -> None:
         response = grant_for(context, "C1", "U1")
         member = context.injector.get(ChatGrantService).verify(context.agent, response.json()["grant"])
         assert_that((member.origin.location, member.origin.thread), equal_to(("C1", ts)))
+        # The grant names the message it rests on, so a decision can be read from that very message.
+        assert_that(member.message_id, equal_to(ts))
 
 
 @pytest.mark.parametrize(
@@ -432,7 +483,7 @@ def test_an_unlinked_slack_user_is_told_how_to_link() -> None:
         context.slack.says("U5", "run it", at=datetime.now(UTC))
         response = grant_for(context, "D1", "U5")
         assert_that(response.status_code, equal_to(403))
-        assert_that(response.text, contains_string("Account → Slack"))
+        assert_that(response.text, contains_string("/agentbarn link"))
 
 
 def test_a_matching_verified_email_links_and_grants_on_the_first_message() -> None:

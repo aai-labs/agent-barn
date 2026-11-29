@@ -251,6 +251,14 @@ class WorkflowRead(DTO):
     execution_available: bool = False
 
 
+class AgentWorkflowRead(WorkflowRead):
+    """A workflow as an Agent reads it for the Member it is chatting with, with the page to share."""
+
+    # /dashboard/{organization_id}/workflows?workflow={id}, and that page under WEB_APP_URL.
+    page_path: str
+    page_url: str
+
+
 class WorkflowCapabilitiesRead(DTO):
     authoring: bool
     execution: bool = False

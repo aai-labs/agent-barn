@@ -12,8 +12,8 @@ from fastapi_injector import Injected
 
 from api.domains.chat_grants.contract import ChattingMember, chatting_member
 from api.domains.workflows.agent_service import AgentWorkflowService
-from api.domains.workflows.models import AgentWorkflowCreate, WorkflowRead, WorkflowSummaryRead
-from api.domains.workflows.run_models import AgentWorkflowRunCreate, AgentWorkflowRunRead
+from api.domains.workflows.models import AgentWorkflowCreate, AgentWorkflowRead, WorkflowSummaryRead
+from api.domains.workflows.run_models import AgentStepDecisionCreate, AgentWorkflowRunCreate, AgentWorkflowRunRead
 from api.infrastructure.shared.models import PaginatedItems
 
 agent_workflow_router = APIRouter(prefix="/agents", tags=["agent-workflows"])
@@ -28,12 +28,14 @@ def list_workflows(member: Member, service: Service, page: Page = 1, page_size: 
     return service.list_workflows(member, page, page_size, archived)
 
 
-@agent_workflow_router.post("/{agent_id}/workflows", response_model=WorkflowRead, status_code=status.HTTP_201_CREATED)
+@agent_workflow_router.post(
+    "/{agent_id}/workflows", response_model=AgentWorkflowRead, status_code=status.HTTP_201_CREATED
+)
 def create_workflow(member: Member, payload: AgentWorkflowCreate, service: Service):
     return service.create_workflow(member, payload)
 
 
-@agent_workflow_router.get("/{agent_id}/workflows/{workflow_id}", response_model=WorkflowRead)
+@agent_workflow_router.get("/{agent_id}/workflows/{workflow_id}", response_model=AgentWorkflowRead)
 def get_workflow(member: Member, workflow_id: UUID, service: Service):
     return service.get_workflow(member, workflow_id)
 
@@ -61,3 +63,9 @@ def list_runs(
 @agent_workflow_router.get("/{agent_id}/workflow-runs/{run_id}", response_model=AgentWorkflowRunRead)
 def get_run(member: Member, run_id: UUID, service: Service):
     return service.get_run(member, run_id)
+
+
+@agent_workflow_router.post("/{agent_id}/workflow-runs/{run_id}/decision", response_model=AgentWorkflowRunRead)
+def decide(member: Member, run_id: UUID, payload: AgentStepDecisionCreate, service: Service):
+    """A decision a linked Member gave in their own Slack reply; Agent Barn reads that reply itself."""
+    return service.decide(member, run_id, payload)

@@ -22,7 +22,7 @@ from api.domains.events.repository import OutboxMessageRepository
 from api.domains.slack_links.models import SlackLink, SlackLinkMethod
 from api.domains.slack_links.service import SlackLinkService
 from api.domains.users.organization_users.models import OrganizationUser
-from api.domains.workflows.chat_news import WorkflowChatNewsHandler
+from api.domains.workflows.chat_news import WorkflowChatNewsHandler, news_of
 from api.domains.workflows.run_models import WorkflowRunChatOrigin
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -132,6 +132,18 @@ def test_the_chat_hears_when_a_run_waits_for_a_decision_and_when_it_finishes() -
             assert_that(news(context), has_length(2))
 
 
+@pytest.mark.parametrize(
+    ("title", "named"),
+    [(None, "**Weekly report**"), ("Weekly report", "**Weekly report**"), ("May", "**May** (Weekly report)")],
+)
+def test_a_run_is_named_by_its_title_and_its_workflow_but_never_twice(title, named) -> None:
+    run = SimpleNamespace(title=title, state="CANCELLED")
+    version = SimpleNamespace(snapshot={"name": "Weekly report", "steps": []})
+    said = news_of(run, version, {}, None, None, "https://app/run")  # ty: ignore[invalid-argument-type]
+    assert said is not None
+    assert_that(said.text, starts_with(f"{named} was cancelled."))
+
+
 def test_each_piece_of_news_is_posted_once_however_often_the_event_arrives() -> None:
     with given(GIVEN) as context:
         run_id = started_from_chat(context, DRAFT, REVIEW)
@@ -238,7 +250,7 @@ def a_linked_slack_member(context) -> None:
             membership_id=context.organization_user.id,
             slack_team_id=TEAM,
             slack_user_id=SLACK_USER,
-            method=SlackLinkMethod.CODE,
+            method=SlackLinkMethod.COMMAND,
         )
     )
     context.slack_connection = connection
@@ -279,14 +291,23 @@ def test_a_run_started_in_a_slack_channel_hears_back_in_its_thread() -> None:
             assert_that(waiting, contains_string("waiting for your decision at step 2, “Review the draft”"))
             assert_that(waiting, contains_string(f"/workflows?workflowRun={run_id}"))
             assert_that(waiting, is_not(contains_string("**")))
+        with then("it offers the run page and the replies that decide there"):
+            assert_that(
+                waiting, contains_string("Or reply here with `approve` · `changes` <what to fix> · `reject` <why>.")
+            )
+            [section, actions] = context.slack.blocks[0]
+            assert_that(section["text"]["text"], equal_to(waiting))
+            [button] = actions["elements"]
+            assert_that(button["url"], contains_string(f"/workflows?workflowRun={run_id}"))
 
         with when("it is approved and finishes"):
             approval = _run(context, run_id)["step_approval"]
             assert_that(_decide(context, run_id, approval["id"], "approve").status_code, equal_to(200))
             _complete(context, run_id, "Published <the> report & more.")
             deliver_news(context)
-        with then("the result follows, with Slack's control characters escaped"):
+        with then("the result follows, with Slack's control characters escaped and nothing to reply"):
             assert_that(context.slack.posted, has_length(2))
+            assert_that(context.slack.blocks[-1], equal_to(None))
             assert_that(context.slack.posted[-1][2], contains_string("Published &lt;the&gt; report &amp; more."))
         with then("no Web Chat message is written for it"):
             assert_that(news(context), has_length(0))
@@ -342,7 +363,7 @@ def test_slack_hears_nothing_once_the_member_unlinked_or_the_channel_is_no_longe
                     membership_id=context.organization_user.id,
                     slack_team_id=context.slack_connection.external_workspace_id,
                     slack_user_id=SLACK_USER,
-                    method=SlackLinkMethod.CODE,
+                    method=SlackLinkMethod.COMMAND,
                 )
             )
             with Session(delegate.engine) as session:

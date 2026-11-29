@@ -6,7 +6,7 @@ Member's own authority, and a run always runs as the Agent being chatted with.
 
 from uuid import UUID, uuid4
 
-from hamcrest import assert_that, equal_to, has_entries, is_
+from hamcrest import assert_that, ends_with, equal_to, has_entries, is_
 from injector import InstanceProvider
 from sqlmodel import Session, select
 from starlette.testclient import TestClient
@@ -237,6 +237,15 @@ def test_a_workflow_created_from_chat_belongs_to_the_member_and_defaults_to_this
             )
             assert_that(response.json()["default_agent_id"], equal_to(str(context.agent.id)))
             assert_that(response.json()["allowed_actions"], equal_to(["save_version", "archive"]))
+
+        with then("it carries the page to share, which reading it again gives too"):
+            created = response.json()
+            path = f"/dashboard/{context.organization.id}/workflows?workflow={created['id']}"
+            assert_that(created, has_entries(page_path=path, page_url=ends_with(path)))
+            read = context.ingest_client.get(
+                url(context, f"/workflows/{created['id']}"), headers=chat_headers(context, context.member.id)
+            )
+            assert_that(read.json(), has_entries(page_path=path, page_url=ends_with(path)))
 
         with then("a body naming another default Agent is rejected"):
             other = second_agent(context)

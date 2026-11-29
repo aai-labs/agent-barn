@@ -27,7 +27,7 @@ from api.domains.events.models import DomainEventEnvelope
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.slack_links.service import SlackLinkService, SlackMemberConversation
 from api.domains.web_chat.repository import WebChatRepository
-from api.domains.workflows.models import WorkflowVersion, is_approval
+from api.domains.workflows.models import WorkflowVersion, allowed_decisions, is_approval
 from api.domains.workflows.run_models import WorkflowRun, WorkflowRunChatOrigin
 from api.domains.workflows.run_repository import WorkflowRunRepository
 from api.infrastructure.communication_signals import (
@@ -46,6 +46,9 @@ class RunNews:
     # Posted once per key and run: one message per waiting decision and per ending.
     key: str
     text: str
+    # At an Approval step, what the person may decide; in Slack they can decide by replying.
+    decisions: tuple[str, ...] = ()
+    link: str = ""
 
 
 def run_page_url(config: Config, organization_id: UUID, run_id: UUID) -> str:
@@ -55,6 +58,26 @@ def run_page_url(config: Config, organization_id: UUID, run_id: UUID) -> str:
 def _short(text: str, limit: int) -> str:
     text = text.strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+_REPLIES = {"approve": "`approve`", "request_changes": "`changes` <what to fix>", "reject": "`reject` <why>"}
+
+
+def slack_message(news: RunNews) -> tuple[str, list[dict] | None]:
+    """News as a Slack message: its text and, at an Approval step, blocks offering the run page and
+    the replies that decide there."""
+    text = slack_text(news.text)
+    if not news.decisions:
+        return text, None
+    replies = " · ".join(_REPLIES[decision] for decision in news.decisions if decision in _REPLIES)
+    text = f"{text}\n\nOr reply here with {replies}."
+    return text, [
+        {"type": "section", "text": {"type": "mrkdwn", "text": text}},
+        {
+            "type": "actions",
+            "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Open run page"}, "url": news.link}],
+        },
+    ]
 
 
 def slack_text(text: str) -> str:
@@ -78,7 +101,8 @@ def news_of(
     """
     steps = version.snapshot["steps"]
     name = version.snapshot["name"]
-    title = f"**{run.title}** ({name})" if run.title else f"**{name}**"
+    # A run titled after its workflow names it once.
+    title = f"**{run.title}** ({name})" if run.title and run.title.strip() != name else f"**{name}**"
     if waiting_step_round is not None:
         round_id, index = waiting_step_round
         step = steps[index]
@@ -87,6 +111,8 @@ def news_of(
         check = f": {_short(goal, 300)}" if goal != step["name"] else "."
         return RunNews(
             key=f"approval-step:{round_id}",
+            decisions=tuple(allowed_decisions(step)),
+            link=link,
             text=(
                 f"{title} is waiting for your decision at step {index + 1}, “{step['name']}”{check}"
                 f"\n\nDecide on the run page: {link}"
@@ -199,8 +225,11 @@ class WorkflowChatNewsHandler:
             return
         # In a channel the person is named, since the thread may hold others too.
         mention = "" if origin.location.startswith("D") else f"<@{slack.slack_user_id}> "
+        text, blocks = slack_message(news)
+        if blocks is not None:
+            blocks[0]["text"]["text"] = mention + text
         try:
-            slack.client.post_message(origin.location, mention + slack_text(news.text), origin.thread)
+            slack.client.post_message(origin.location, mention + text, origin.thread, blocks)
         except Exception:
             self.runs.release_chat_news(run.id, news.key)
             raise

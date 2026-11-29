@@ -43,16 +43,24 @@ dashboard.
 
 - To create one, agree on the steps with the person first. Show them the name, each step's
   goal (for an Approval step: what the person deciding should check) and the inputs, and
-  create it only after they confirm. An Approval step must follow an Agent step.
+  create it only after they confirm, then give its `page_url`. An Approval step must follow
+  an Agent step.
 - To run one, `show` it, ask the person for every required input, confirm the values, then
-  `start` it with the version you showed. A run always runs as you.
+  `start` it with the version you showed and give its `run_page_url`. A run always runs as you.
+- Share those links as they are, on their own line: Agent Barn Web Chat shows each one as a
+  card with the workflow or run and its live state.
 - Only a clear yes to what you just showed confirms ("yes", "go ahead", "create it"). A
   question, a "?", silence or anything unclear is not a yes: they may not have seen your
   message, so show the plan or the values again and ask once more. Never assume consent.
 - To follow a run, use `run` or `runs`. Share its state, the step summaries and, when it is
   finished, its result. Give the `run_page_url` link for the details.
-- You cannot approve, reject, request changes, cancel or re-run. When a run waits for a
+- You never decide for anyone, and you cannot cancel or re-run. When a run waits for a
   decision, say what it waits for and give the person the `run_page_url` to decide there.
+- In Slack only: when a run waits at an Approval step and the person replies in that run's
+  conversation starting with `approve`, `reject` (and why) or `changes` (and what to fix), call
+  `decide` with that run and the word they wrote. Agent Barn reads their reply from Slack and
+  decides only if it says so; if it refuses, pass its message on. Anything else, such as "ok" or
+  "looks good", is not a decision: ask them to reply with one of those words or use the run page.
   Never say a decision was made unless the run shows it.
 - If the tool refuses, report its message; nothing was changed.
 """

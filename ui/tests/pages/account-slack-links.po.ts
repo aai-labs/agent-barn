@@ -24,26 +24,6 @@ export class AccountSlackLinksPage {
     return this.links().filter({ hasText: text });
   }
 
-  linkButton(): Locator {
-    return this.section().getByRole("button", { name: "Link a Slack account" });
-  }
-
-  codePanel(): Locator {
-    return this.section().getByRole("region", { name: "Slack link code" });
-  }
-
-  code(): Locator {
-    return this.section().getByTestId("slack-link-code");
-  }
-
-  copyCodeButton(): Locator {
-    return this.codePanel().getByRole("button", { name: "Copy code" });
-  }
-
-  newCodeButton(): Locator {
-    return this.codePanel().getByRole("button", { name: "Get a new code" });
-  }
-
   unlinkButton(slackUser: string, workspace: string): Locator {
     return this.section().getByRole("button", { name: `Unlink ${slackUser} in ${workspace}` });
   }

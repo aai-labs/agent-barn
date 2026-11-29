@@ -162,11 +162,17 @@ class SlackClient:
             raise SlackFetchError(f"conversation read error: {body.get('error', 'unknown_error')}")
         return next((item for item in body.get("messages") or [] if item.get("ts") == ts), None)
 
-    def post_message(self, channel_id: str, text: str, thread_ts: str | None = None) -> str:
-        """Posts `text` (Slack mrkdwn) as the bot, in a thread when one is named; returns the message's ts."""
+    def post_message(
+        self, channel_id: str, text: str, thread_ts: str | None = None, blocks: list[dict] | None = None
+    ) -> str:
+        """Posts `text` (Slack mrkdwn) as the bot, in a thread when one is named; returns the message's ts.
+
+        With `blocks`, Slack shows those and keeps `text` for notifications."""
         payload: dict = {"channel": channel_id, "text": text, "unfurl_links": False, "unfurl_media": False}
         if thread_ts:
             payload["thread_ts"] = thread_ts
+        if blocks:
+            payload["blocks"] = blocks
         try:
             body = self._post("chat.postMessage", payload)
         except Exception as exc:

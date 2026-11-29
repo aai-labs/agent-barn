@@ -7,7 +7,8 @@
 // key carries the Communications conversation, and a Slack run carries the Slack channel, thread and
 // the person it answers, which Agent Barn checks with Slack itself.
 //
-// A Slack direct message that is only a Slack link code links its sender instead of reaching the model.
+// With native Slack it also adds `/agentbarn link`, which has Agent Barn send the Slack user who typed it
+// a link to link their Slack account; the reply goes to that person only.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { join as joinPath } from "node:path";
@@ -17,7 +18,7 @@ const MAIN_AGENT = "main";
 const SECRET_ROOT = process.env.BOT_SECRET_ROOT || "/run/agentbarn/bots";
 const AGENT_NAME = /^[A-Za-z0-9-]+$/;
 const IDENTITY_NAMES = ["AGENT_ID", "INGEST_URL", "INGEST_API_KEY", "ARTIFACT_URL", "ARTIFACT_API_KEY", "ARTIFACT_MAX_BYTES"];
-const ACTIONS = ["list", "show", "create", "start", "runs", "run"];
+const ACTIONS = ["list", "show", "create", "start", "runs", "run", "decide"];
 const RUN_STATUSES = ["active", "settled"];
 // A Communications conversation's session key names its Connection; others cannot carry a Member's authority.
 const CONVERSATION = "connection:";
@@ -29,10 +30,13 @@ const NO_CONVERSATION =
   "Workflows can only be managed for a person who asked in Agent Barn Web Chat or in Slack. " +
   "Ask them to make the request there, or to use the Workflows page in the dashboard.";
 const UNAVAILABLE = "Agent Barn workflows are unavailable right now, so nothing was confirmed.";
-// A direct message that is only a Slack link code ("K7QM-3XPA", optionally after "link").
-const LINK_CODE = /^\s*(?:link\s+)?[A-HJ-NP-Z2-9]{4}-?[A-HJ-NP-Z2-9]{4}\s*$/i;
+const COMMAND_NAME = "agentbarn";
+const SLACK_USER = /^[UW][A-Z0-9]{1,63}$/;
 const LINK_TIMEOUT_MS = 60_000;
 const LINK_FAILED = "Agent Barn could not link your Slack account just now. Try again shortly.";
+const COMMAND_HELP =
+  "Type `/agentbarn link` to link your Slack account to Agent Barn, so its Agents here can act for you.";
+const SLACK_ONLY = "`/agentbarn` works in Slack.";
 
 const PARAMETERS = {
   type: "object",
@@ -56,7 +60,12 @@ const PARAMETERS = {
         "['approve','request_changes','reject']}], inputs?: [{description, type?: 'text'|'number'|'boolean'|'file', " +
         "required?}]}. An Approval step's goal is what the person deciding should check, and it must follow an Agent step.",
     },
-    run_id: { type: "string", description: "The run's id, for run." },
+    run_id: { type: "string", description: "The run's id, for run and decide." },
+    decision: {
+      type: "string",
+      enum: ["approve", "changes", "reject"],
+      description: "For decide: what the person's own reply says.",
+    },
     archived: { type: "boolean", description: "For list: archived workflows instead." },
     waiting: { type: "boolean", description: "For runs: only runs waiting for a person's decision." },
     status: { type: "string", enum: RUN_STATUSES, description: "For runs: a filter." },
@@ -183,6 +192,12 @@ function argvFor(params) {
     if (!params.run_id) return "run needs a run_id.";
     return [["run", String(params.run_id)], ""];
   }
+  if (action === "decide") {
+    if (!params.run_id || !["approve", "changes", "reject"].includes(params.decision)) {
+      return "decide needs a run_id and a decision: approve, changes or reject.";
+    }
+    return [["decide", String(params.run_id), `--decision=${params.decision}`], ""];
+  }
   return `action must be one of: ${ACTIONS.join(", ")}.`;
 }
 
@@ -224,46 +239,26 @@ async function executeTool(ctx, params) {
   }
 }
 
-// The Slack direct message a dispatch answers, when its whole text is a link code.
-function linkCodeMessage(event) {
-  const message = event?.ctx;
-  if (event?.isTailDispatch || event?.suppressUserDelivery || event?.sendPolicy === "deny" || !isObject(message)) {
-    return null;
-  }
-  const platform = text(message.OriginatingChannel ?? message.Surface ?? message.Provider).toLowerCase();
-  if (platform !== SLACK || message.ChatType !== "direct") return null;
-  const body = message.CommandBody ?? message.RawBody ?? message.BodyForCommands;
-  const channel = text(message.NativeChannelId);
-  const ts = text(message.MessageSid);
-  if (typeof body !== "string" || !LINK_CODE.test(body) || !channel || !ts) return null;
-  return {
-    agent: agentOf({ agentId: message.AgentId, sessionKey: event.sessionKey ?? message.SessionKey }),
-    channel,
-    ts,
-    thread: text(message.MessageThreadId ?? message.TransportThreadId),
-  };
+// The Slack user who typed a command, from OpenClaw's channel-scoped sender id (`U123` or `slack:U123`).
+function slackUser(ctx) {
+  if (text(ctx?.channel).toLowerCase() !== SLACK) return null;
+  const user = text(ctx?.senderId ?? ctx?.from).split(":").pop().toUpperCase();
+  return SLACK_USER.test(user) ? user : null;
 }
 
-// Link the sender of a link code and tell them how it went, instead of dispatching it to the model.
-async function onReplyDispatch(event, ctx) {
-  const found = linkCodeMessage(event);
-  const dispatcher = ctx?.dispatcher;
-  if (!found || typeof dispatcher?.sendFinalReply !== "function" || typeof dispatcher.getQueuedCounts !== "function") {
-    return undefined;
-  }
-  const argv = ["link-slack", `--channel=${found.channel}`, `--ts=${found.ts}`];
-  if (found.thread) argv.push(`--thread-ts=${found.thread}`);
-  const { ok, output } = await run(found.agent, argv, "", {}, LINK_TIMEOUT_MS);
+// `/agentbarn link`: Agent Barn sends the Slack user who typed it a link, in their own direct messages.
+async function agentbarnCommand(ctx) {
+  const user = slackUser(ctx);
+  if (!user) return { text: SLACK_ONLY };
+  if (text(ctx?.args).split(/\s+/).filter(Boolean).join(" ") !== "link") return { text: COMMAND_HELP };
+  const { ok, output } = await run(agentOf(ctx), ["link-slack", `--user=${user}`], "", {}, LINK_TIMEOUT_MS);
   let reply = null;
   try {
     reply = ok ? JSON.parse(output)?.message : null;
   } catch {
     reply = null;
   }
-  const queuedFinal = dispatcher.sendFinalReply({ text: typeof reply === "string" && reply ? reply : LINK_FAILED });
-  ctx.recordProcessed?.("completed", { reason: "agentbarn slack link code" });
-  ctx.markIdle?.("message_completed");
-  return { handled: true, queuedFinal, counts: dispatcher.getQueuedCounts() };
+  return { text: typeof reply === "string" && reply ? reply : LINK_FAILED };
 }
 
 export default {
@@ -280,15 +275,22 @@ export default {
       description:
         "Manage Agent Barn workflows for the person you are chatting with, with their authority: `list` and " +
         "`show` workflows, `create` one they confirmed, `start` a run as you with the inputs they gave, and follow " +
-        "runs with `runs` and `run`. You cannot approve, reject, request changes, cancel or re-run: give the " +
-        "person the run's `run_page_url` to decide there.",
+        "runs with `runs` and `run`. In Slack, when the person replies to a run waiting at an Approval step with " +
+        "approve, reject or changes, `decide` passes that on; Agent Barn reads their reply itself. You cannot " +
+        "decide on your own, cancel or re-run: otherwise give the person the run's `run_page_url`.",
       parameters: PARAMETERS,
       execute: (_toolCallId, params) => executeTool(ctx, params),
     }), { name: TOOL });
-    // reply_dispatch, not before_dispatch: only it carries the Slack channel id of a direct message.
-    // Only a pod with native Slack registers it, since any such hook stops OpenClaw retrying a chat turn
-    // that a gateway restart interrupted.
+    // Slack delivers the command over the app's socket, so only a pod running the Slack app itself gets it.
     const native = (process.env.AGENTBARN_NATIVE_CHANNELS || "").split(",");
-    if (native.includes(SLACK)) api.on("reply_dispatch", onReplyDispatch);
+    if (native.includes(SLACK)) {
+      api.registerCommand({
+        name: COMMAND_NAME,
+        description: "Link your Slack account to Agent Barn",
+        channels: [SLACK],
+        acceptsArgs: true,
+        handler: agentbarnCommand,
+      });
+    }
   },
 };

@@ -36,7 +36,7 @@ the Agent's Slack Connection bot token. A grant is issued only when all of these
 - Slack's history of the conversation (the thread when one is named) holds a message by that
   Slack user from the last 30 minutes that is their own (no `bot_id`, no `subtype`);
 - the Slack user is a [Slack Link](slack-links.md)ed Member, or is linked now by a verified
-  email match; otherwise the 403 tells them where to link;
+  email match; otherwise the 403 tells them to type `/agentbarn link`;
 - that Member still holds `agent.update` on the Agent.
 
 Channel and user ids are compared uppercased, since some runtimes lowercase them. The grant's
@@ -65,7 +65,9 @@ holding `agent.update` on the Agent. The resulting `CurrentUserContext`:
 
 A grant is a signed token of its own type; `/api/v1` does not accept it as a sign-in token.
 The route also yields the conversation (`ChatOrigin`), so work started from chat can report back
-there.
+there, and the message the grant rests on (`message_id`: a Web Chat delivery id or a Slack
+message's timestamp), so a route can read what that message said, as
+[decisions in Slack](agent-workflows.md#decisions-in-slack) do.
 
 ## Limits
 

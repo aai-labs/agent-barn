@@ -5,21 +5,25 @@ command stays the one client of the workflow routes. The command needs the conve
 belongs to: it asks Agent Barn for a chat grant for that conversation, which is issued only for a
 Member who wrote there moments ago. Hermes binds an API-server turn's tools to its run id, so the
 Communications adapter records which conversation each run belongs to and the tool looks it up.
+
+With native Slack it also adds `/agentbarn link`, which has Agent Barn send the Slack user who
+typed it a link to link their Slack account; the reply goes to that person only.
 """
 
 import asyncio
+import contextvars
 import json
 import logging
 import os
 import re
 import subprocess
-import threading
+from functools import wraps
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 _TOOL = "agentbarn_workflow"
-_ACTIONS = ["list", "show", "create", "start", "runs", "run"]
+_ACTIONS = ["list", "show", "create", "start", "runs", "run", "decide"]
 _COMMAND_TIMEOUT_SECONDS = 150
 _RUN_SESSIONS_DIR = os.environ.get("AGENTBARN_RUN_SESSIONS_DIR", "/tmp/agentbarn-run-sessions")
 _RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,128}")
@@ -29,17 +33,25 @@ _NO_CONVERSATION = (
     "Workflows can only be managed for a person who asked in Agent Barn Web Chat or in Slack. "
     "Ask them to make the request there, or to use the Workflows page in the dashboard."
 )
-# A direct message that is only a Slack link code ("K7QM-3XPA", optionally after "link").
-_LINK_CODE = re.compile(r"\s*(?:link\s+)?[A-HJ-NP-Z2-9]{4}-?[A-HJ-NP-Z2-9]{4}\s*", re.IGNORECASE)
+_COMMAND = "agentbarn"
+_COMMAND_DESCRIPTION = "Link your Slack account to Agent Barn"
+_SLACK_USER = re.compile(r"[UW][A-Z0-9]{1,63}")
 _LINK_TIMEOUT_SECONDS = 60
+_COMMAND_HELP = "Type `/agentbarn link` to link your Slack account to Agent Barn, so its Agents here can act for you."
+_SLACK_ONLY = "`/agentbarn` works in Slack."
+_LINK_FAILED = "Agent Barn could not link your Slack account just now. Try again shortly."
+# Who sent the event being dispatched. Hermes calls a plugin command with its arguments only, in the
+# same dispatch that ran pre_gateway_dispatch with the event, so the hook leaves the sender here.
+_slack_sender: contextvars.ContextVar[str | None] = contextvars.ContextVar("agentbarn_slack_sender", default=None)
 
 _SCHEMA = {
     "name": _TOOL,
     "description": (
         "Manage Agent Barn workflows for the person you are chatting with, with their authority: `list` and "
         "`show` workflows, `create` one they confirmed, `start` a run as you with the inputs they gave, and follow "
-        "runs with `runs` and `run`. You cannot approve, reject, request changes, cancel or re-run: give the "
-        "person the run's `run_page_url` to decide there."
+        "runs with `runs` and `run`. In Slack, when the person replies to a run waiting at an Approval step with "
+        "approve, reject or changes, `decide` passes that on; Agent Barn reads their reply itself. You cannot "
+        "decide on your own, cancel or re-run: otherwise give the person the run's `run_page_url`."
     ),
     "parameters": {
         "type": "object",
@@ -71,7 +83,12 @@ _SCHEMA = {
                     "deciding should check, and it must follow an Agent step."
                 ),
             },
-            "run_id": {"type": "string", "description": "The run's id, for run."},
+            "run_id": {"type": "string", "description": "The run's id, for run and decide."},
+            "decision": {
+                "type": "string",
+                "enum": ["approve", "changes", "reject"],
+                "description": "For decide: what the person's own reply says.",
+            },
             "archived": {"type": "boolean", "description": "For list: archived workflows instead."},
             "waiting": {"type": "boolean", "description": "For runs: only runs waiting for a person's decision."},
             "status": {"type": "string", "enum": ["active", "settled"], "description": "For runs: a filter."},
@@ -82,8 +99,8 @@ _SCHEMA = {
 }
 
 
-def _identity() -> dict[str, str]:
-    """This Agent's identity: a Bot's profile .env when the plugin runs in one, else the pod's."""
+def _profile_env() -> dict[str, str]:
+    """A Bot's profile .env when the plugin runs in one; empty for the pod's own gateway."""
     try:
         lines = (Path(__file__).resolve().parents[2] / ".env").read_text(encoding="utf-8").splitlines()
     except (OSError, IndexError):
@@ -93,6 +110,12 @@ def _identity() -> dict[str, str]:
         name, separator, value = line.partition("=")
         if separator:
             values[name] = value[1:-1].replace('\\"', '"').replace("\\\\", "\\") if value.startswith('"') else value
+    return values
+
+
+def _identity() -> dict[str, str]:
+    """This Agent's identity: a Bot's profile .env when the plugin runs in one, else the pod's."""
+    values = _profile_env()
     source = values if values.get("AGENT_ID") else os.environ
     return {name: source[name] for name in _IDENTITY_NAMES if source.get(name)}
 
@@ -185,6 +208,10 @@ def _argv(args: dict) -> tuple[list[str], str] | str:
         if not args.get("run_id"):
             return "run needs a run_id."
         return ["run", str(args["run_id"])], ""
+    if action == "decide":
+        if not args.get("run_id") or args.get("decision") not in ("approve", "changes", "reject"):
+            return "decide needs a run_id and a decision: approve, changes or reject."
+        return ["decide", str(args["run_id"]), f"--decision={args['decision']}"], ""
     return "action must be one of: " + ", ".join(_ACTIONS) + "."
 
 
@@ -234,47 +261,52 @@ def _handle_tool(args: dict, **_) -> str:
         return json.dumps({"result": output})
 
 
-def _link_and_reply(adapter, loop, chat_id: str, ts: str, thread: str | None) -> None:
-    """Link the sender of a link code, then tell them in the same conversation how it went."""
-    argv = ["link-slack", f"--channel={chat_id}", f"--ts={ts}", *([f"--thread-ts={thread}"] if thread else [])]
-    ok, output = _run(argv, "", {}, timeout=_LINK_TIMEOUT_SECONDS)
+def _on_pre_gateway_dispatch(event=None, **_):
+    """Remember who sent a Slack event, for `/agentbarn` later in the same dispatch; never changes it."""
+    source = getattr(event, "source", None)
+    platform = getattr(getattr(source, "platform", None), "value", None)
+    user = getattr(source, "user_id", None)
+    _slack_sender.set(str(user).upper() if platform == "slack" and user else None)
+
+
+async def _agentbarn_command(raw_args: str = "") -> str:
+    """`/agentbarn link`: Agent Barn sends the Slack user who typed it a link, in their own direct messages."""
+    user = _slack_sender.get()
+    if not user or not _SLACK_USER.fullmatch(user):
+        return _SLACK_ONLY
+    if (raw_args or "").split() != ["link"]:
+        return _COMMAND_HELP
+    ok, output = await asyncio.to_thread(_run, ["link-slack", f"--user={user}"], "", {}, _LINK_TIMEOUT_SECONDS)
     try:
         reply = json.loads(output).get("message") if ok else None
     except (ValueError, AttributeError):
         reply = None
-    reply = reply or "Agent Barn could not link your Slack account just now. Try again shortly."
-    try:
-        send = adapter.send(chat_id=chat_id, content=reply, metadata={"thread_id": thread} if thread else None)
-        asyncio.run_coroutine_threadsafe(send, loop).result(timeout=_LINK_TIMEOUT_SECONDS)
-    except Exception:
-        logger.exception("agentbarn-workflows could not answer a Slack link code")
+    return reply if isinstance(reply, str) and reply else _LINK_FAILED
 
 
-def _on_pre_gateway_dispatch(event=None, gateway=None, **_):
-    """A Slack direct message that is only a link code links its sender and never reaches the model."""
-    source = getattr(event, "source", None)
-    platform = getattr(getattr(source, "platform", None), "value", None)
-    if platform != "slack" or getattr(source, "chat_type", None) != "dm":
-        return None
-    text = getattr(event, "text", None)
-    ts = getattr(event, "message_id", None)
-    chat_id = getattr(source, "chat_id", None)
-    if not isinstance(text, str) or not _LINK_CODE.fullmatch(text) or not ts or not chat_id:
-        return None
-    adapter = (getattr(gateway, "adapters", None) or {}).get(getattr(source, "platform", None))
+def _keep_the_command_among_slacks_slashes() -> None:
+    """Put `/agentbarn` right after `/hermes` in the slash commands Hermes registers with Slack.
+
+    Hermes registers at most 50 and fills them with its own commands before any plugin's, so a
+    plugin command would never reach Slack. The adapter reads `slack_native_slashes` when it
+    connects, after plugins load. A private Hermes API: check it whenever the Hermes image changes.
+    """
     try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        loop = None
-    if adapter is None or loop is None:
-        return None
-    thread = getattr(source, "thread_id", None)
-    threading.Thread(
-        target=_link_and_reply,
-        args=(adapter, loop, str(chat_id), str(ts), str(thread) if thread else None),
-        daemon=True,
-    ).start()
-    return {"action": "skip", "reason": "agentbarn slack link code"}
+        from hermes_cli import commands  # ty: ignore[unresolved-import]
+    except ImportError:
+        return
+    original = commands.slack_native_slashes
+    if getattr(original, "agentbarn", False):
+        return
+    limit = getattr(commands, "_SLACK_MAX_SLASH_COMMANDS", 50)
+
+    @wraps(original)
+    def slack_native_slashes():
+        entries = [entry for entry in original() if entry[0] != _COMMAND]
+        return [*entries[:1], (_COMMAND, _COMMAND_DESCRIPTION, "link"), *entries[1:]][:limit]
+
+    slack_native_slashes.agentbarn = True  # ty: ignore[unresolved-attribute]
+    commands.slack_native_slashes = slack_native_slashes
 
 
 def register(ctx):
@@ -289,4 +321,8 @@ def register(ctx):
         description=_SCHEMA["description"],
         emoji="🔁",
     )
-    ctx.register_hook("pre_gateway_dispatch", _on_pre_gateway_dispatch)
+    # Only a gateway that runs the Slack app itself gets Slack's slash commands.
+    if os.environ.get("SLACK_APP_TOKEN") or _profile_env().get("SLACK_APP_TOKEN"):
+        ctx.register_hook("pre_gateway_dispatch", _on_pre_gateway_dispatch)
+        ctx.register_command(_COMMAND, _agentbarn_command, description=_COMMAND_DESCRIPTION, args_hint="link")
+        _keep_the_command_among_slacks_slashes()

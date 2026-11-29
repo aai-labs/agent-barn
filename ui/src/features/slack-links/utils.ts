@@ -1,25 +1,24 @@
-import type { SlackLink, SlackLinkMethod } from "./schemas";
+import type { SlackLink, SlackLinkMethod, SlackLinkRequest } from "./schemas";
+
+/** What a person types to any of the Organization's Agents in Slack to link their Slack account. */
+export const SLACK_LINK_COMMAND = "/agentbarn link";
 
 const linkedDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
-export function slackWorkspaceLabel(link: SlackLink): string {
+type SlackNames = Pick<SlackLink | SlackLinkRequest, "slackTeamId" | "slackTeamName" | "slackUserId" | "slackUserName">;
+
+export function slackWorkspaceLabel(link: SlackNames): string {
   return link.slackTeamName || link.slackTeamId;
 }
 
-export function slackUserLabel(link: SlackLink): string {
+export function slackUserLabel(link: SlackNames): string {
   return link.slackUserName || link.slackUserId;
 }
 
 export function slackLinkMethodLabel(method: SlackLinkMethod): string {
-  return method === "EMAIL" ? "Linked by email" : "Linked with a code";
+  return method === "EMAIL" ? "Linked by email" : `Linked with ${SLACK_LINK_COMMAND}`;
 }
 
 export function formatLinkedDate(value: string): string {
   return linkedDateFormatter.format(new Date(value));
-}
-
-/** Seconds as m:ss, such as 9:05. */
-export function formatCountdown(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
 }

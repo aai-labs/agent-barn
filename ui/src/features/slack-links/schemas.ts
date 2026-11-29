@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const SlackLinkMethodSchema = z.enum(["EMAIL", "CODE"]);
+export const SlackLinkMethodSchema = z.enum(["EMAIL", "COMMAND"]);
 
 /** One of the signed-in Member's Slack users, linked to their Membership in one Organization. */
 export const SlackLinkSchema = z.object({
@@ -15,12 +15,15 @@ export const SlackLinkSchema = z.object({
 
 export const SlackLinkListSchema = z.array(SlackLinkSchema);
 
-/** A one-time code the Member sends to one of the Organization's Agents in Slack. */
-export const SlackLinkCodeSchema = z.object({
-  code: z.string(),
+/** The Slack user a link Agent Barn sent in Slack would make the signed-in Member. */
+export const SlackLinkRequestSchema = z.object({
+  slackTeamId: z.string(),
+  slackTeamName: z.string().nullable(),
+  slackUserId: z.string(),
+  slackUserName: z.string().nullable(),
   expiresAt: z.string(),
 });
 
 export type SlackLinkMethod = z.infer<typeof SlackLinkMethodSchema>;
 export type SlackLink = z.infer<typeof SlackLinkSchema>;
-export type SlackLinkCode = z.infer<typeof SlackLinkCodeSchema>;
+export type SlackLinkRequest = z.infer<typeof SlackLinkRequestSchema>;

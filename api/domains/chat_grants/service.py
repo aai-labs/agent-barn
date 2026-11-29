@@ -26,7 +26,7 @@ from api.domains.communications.delivery_repository import CommunicationDelivery
 from api.domains.communications.models import NormalizedCommunicationEnvelope
 from api.domains.communications.plugins.web import WebPlatformPlugin
 from api.domains.rbac.catalog import PermissionKey
-from api.domains.slack_links.service import SlackLinkService
+from api.domains.slack_links.service import LINK_COMMAND, SlackLinkService
 from api.domains.users.organization_users.repository import OrganizationUserRepository
 from api.domains.users.repository import UserRepository
 
@@ -111,8 +111,7 @@ class ChatGrantService:
         if membership is None or membership.user_id is None:
             raise ChatGrantRejected(
                 "This Slack user is not linked to a Member of this Agent's Organization. They can link their "
-                f"Slack account under Account → Slack in Agent Barn: {self.config.web_app_url.rstrip('/')}"
-                "/dashboard/account"
+                f"Slack account by typing {LINK_COMMAND} here in Slack."
             )
         # In a DM a top-level message has no thread; in a channel the news of its work goes in its thread.
         thread = slack.thread_ts or (None if channel_id.startswith("D") else message["ts"])
@@ -142,6 +141,7 @@ class ChatGrantService:
                 location=claims["location"],
                 thread=thread if isinstance(thread, str) else None,
             ),
+            message_id=claims["delivery_id"] if isinstance(claims.get("delivery_id"), str) else None,
         )
 
     def _context(self, agent: Agent, user_id: UUID) -> CurrentUserContext:

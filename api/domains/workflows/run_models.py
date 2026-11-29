@@ -365,6 +365,13 @@ class WorkflowRunRead(DTO):
     step_approvals: list[StepApprovalRead] = Field(default_factory=list)
 
 
+class AgentStepDecisionCreate(StrictDTO):
+    """A decision at a run's Approval step that a person gave in Slack. Agent Barn reads it from their
+    own reply there; the Agent only names which decision it understood."""
+
+    decision: Literal["approve", "request_changes", "reject"]
+
+
 class AgentWorkflowRunCreate(StrictDTO):
     """A run an Agent starts for the Member it is chatting with. It always runs as that Agent, so the
     body names no Agent."""
@@ -387,7 +394,7 @@ class AgentWorkflowStepRead(DTO):
 
 class AgentWorkflowRunRead(DTO):
     """What an Agent may tell the Member about a run: its progress and result, and whether it waits for a
-    person. Decisions are made on the run page, never from chat."""
+    person. The Agent never decides; a linked Member's own reply in Slack can, otherwise the run page."""
 
     id: UUID
     workflow_id: UUID

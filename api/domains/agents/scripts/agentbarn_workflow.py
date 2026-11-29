@@ -185,7 +185,8 @@ def draft_from(plan: Any) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Manage workflows for the Member you are chatting with: list, show, create, start, follow runs."
+        description="Manage workflows for the Member you are chatting with: list, show, create, start, follow "
+        "runs, and pass on a decision they replied in Slack."
     )
     commands = parser.add_subparsers(dest="command", required=True)
     listing = commands.add_parser("list", help="List the Organization's workflows.")
@@ -213,12 +214,18 @@ def main() -> int:
     runs.add_argument("--page", type=int, default=1)
     run = commands.add_parser("run", help="Show one run: its state, steps, result and run page link.")
     run.add_argument("run_id")
-    link = commands.add_parser(
-        "link-slack", help="Link the Slack user who sent a link code to this Agent's Slack bot, by that message."
+    decide = commands.add_parser(
+        "decide",
+        help="Pass on the decision the person just replied in Slack at a run's waiting Approval step. "
+        "Agent Barn reads their reply from Slack and takes the decision only if it says so.",
     )
-    link.add_argument("--channel", required=True)
-    link.add_argument("--ts", required=True)
-    link.add_argument("--thread-ts")
+    decide.add_argument("run_id")
+    decide.add_argument("--decision", required=True, choices=("approve", "changes", "reject"))
+    link = commands.add_parser(
+        "link-slack",
+        help="After `/agentbarn link` in Slack: Agent Barn sends that Slack user a link to link their account.",
+    )
+    link.add_argument("--user", required=True, help="The Slack user who typed the command.")
     args = parser.parse_args()
 
     agent_id = os.environ.get("AGENT_ID", "")
@@ -257,14 +264,11 @@ def main() -> int:
         return urllib.request.Request(target, data=data, headers=headers, method=method)
 
     if args.command == "link-slack":
-        # Agent Barn reads the message from Slack itself; only where it is is sent.
-        message = {"channel_id": args.channel, "message_ts": args.ts}
-        if args.thread_ts:
-            message["thread_ts"] = args.thread_ts
-        ok, linked = fetch(request(f"{agent_url}/slack-links", "POST", message))
+        # Agent Barn sends the link to that Slack user itself, so naming someone else only reaches them.
+        ok, reply = fetch(request(f"{agent_url}/slack-links/requests", "POST", {"user_id": args.user}))
         if not ok:
-            return fail(linked)
-        print(json.dumps(linked))
+            return fail(reply)
+        print(json.dumps(reply))
         return 0
 
     if slack.get("channel_id") and slack.get("user_id"):
@@ -342,6 +346,9 @@ def main() -> int:
         return done(call("/workflow-runs", query=query))
     if args.command == "run":
         return done(call(f"/workflow-runs/{quote(args.run_id, safe='')}"))
+    if args.command == "decide":
+        decision = "request_changes" if args.decision == "changes" else args.decision
+        return done(call(f"/workflow-runs/{quote(args.run_id, safe='')}/decision", "POST", {"decision": decision}))
     return fail("Unknown command.")
 
 

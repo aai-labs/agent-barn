@@ -8,16 +8,14 @@ import { ApiError } from "@/shared/api/error/errors";
 
 import { useSlackLinksActions } from "../hooks/use-slack-links-actions";
 import { useSlackLinks } from "../hooks/use-slack-links-query";
-import type { SlackLink, SlackLinkCode } from "../schemas";
-import { formatLinkedDate, slackLinkMethodLabel, slackUserLabel, slackWorkspaceLabel } from "../utils";
-import { SlackLinkCodePanel } from "./slack-link-code-panel";
-
-type PendingCode = {
-  organizationId: string;
-  linkCode: SlackLinkCode;
-  /** The links that existed when the code was issued; a new one means the code was used. */
-  knownLinkIds: string[];
-};
+import type { SlackLink } from "../schemas";
+import {
+  SLACK_LINK_COMMAND,
+  formatLinkedDate,
+  slackLinkMethodLabel,
+  slackUserLabel,
+  slackWorkspaceLabel,
+} from "../utils";
 
 function errorMessage(cause: unknown, fallback: string) {
   return cause instanceof Error && cause.message ? cause.message : fallback;
@@ -28,29 +26,13 @@ export function SlackLinksSection() {
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? null;
   const { slackLinks, isLoadingSlackLinks, error, refetch } = useSlackLinks(organizationId);
-  const { issueCode, unlink } = useSlackLinksActions(organizationId);
-  const [pending, setPending] = useState<PendingCode | null>(null);
+  const { unlink } = useSlackLinksActions(organizationId);
   const [unlinking, setUnlinking] = useState<SlackLink | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   if (!selectedOrganization || !organizationId) return null;
 
-  const pendingHere = pending?.organizationId === organizationId ? pending : null;
-  const codeUsed = Boolean(
-    pendingHere && slackLinks?.some((link) => !pendingHere.knownLinkIds.includes(link.id)),
-  );
-  const showCode = pendingHere !== null && !codeUsed;
   const forbidden = error instanceof ApiError && error.status === 403;
-
-  function getCode() {
-    if (!organizationId) return;
-    setMessage(null);
-    issueCode.mutate(undefined, {
-      onSuccess: (linkCode) =>
-        setPending({ organizationId, linkCode, knownLinkIds: (slackLinks ?? []).map((link) => link.id) }),
-      onError: (cause) => setMessage(errorMessage(cause, "Could not get a code. Try again.")),
-    });
-  }
 
   async function confirmUnlink() {
     if (!unlinking) return;
@@ -74,30 +56,11 @@ export function SlackLinksSection() {
         Agent Barn email.
       </p>
 
-      {forbidden ? null : showCode && pendingHere ? (
-        <SlackLinkCodePanel
-          key={pendingHere.linkCode.code}
-          organizationId={organizationId}
-          linkCode={pendingHere.linkCode}
-          isIssuing={issueCode.isPending}
-          onNewCode={getCode}
-          onCancel={() => setPending(null)}
-        />
-      ) : (
-        <div className="flex flex-wrap items-center gap-3 mb-5">
-          <button
-            type="button"
-            className="af-btn af-btn-primary"
-            disabled={issueCode.isPending}
-            onClick={getCode}
-          >
-            {issueCode.isPending ? "Getting a code…" : "Link a Slack account"}
-          </button>
-          {codeUsed && (
-            <span role="status" className="text-sm" style={{ color: "var(--ok, var(--ink-2))" }}>
-              Slack account linked.
-            </span>
-          )}
+      {forbidden ? null : (
+        <div className="rounded-lg p-4 mb-5 text-sm" style={{ background: "var(--bg-soft)", color: "var(--ink-2)" }}>
+          To link another Slack account, type <code className="font-mono font-semibold">{SLACK_LINK_COMMAND}</code> to
+          any of {selectedOrganization.name}&apos;s Agents in Slack. Agent Barn sends you a link in your direct
+          messages with that Agent; open it here, signed in, to finish.
         </div>
       )}
 

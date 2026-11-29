@@ -1137,6 +1137,22 @@ class WorkflowRunRepository:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             return list(session.exec(query.order_by(col(WorkflowStepApproval.created_at))))
 
+    def waiting_in_conversation(self, connection_id: UUID, location: str) -> list[UUID]:
+        """Runs started from this chat conversation that wait at an Approval step. Not authorized:
+        callers only use it to tell whether a reply there is ambiguous."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            return list(
+                session.exec(
+                    select(WorkflowRunChatOrigin.run_id)
+                    .join(WorkflowStepApproval, col(WorkflowStepApproval.run_id) == col(WorkflowRunChatOrigin.run_id))
+                    .where(
+                        col(WorkflowRunChatOrigin.connection_id) == connection_id,
+                        col(WorkflowRunChatOrigin.location) == location,
+                        col(WorkflowStepApproval.state) == "WAITING",
+                    )
+                )
+            )
+
     def current_approval(self, run: WorkflowRun) -> WorkflowApprovalRequest | None:
         """The latest request of the run's current step. Callers must already have authorized the run."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:

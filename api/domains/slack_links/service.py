@@ -1,15 +1,15 @@
 """Slack Links: who a Slack user is in Agent Barn, so an Agent in Slack can act for them.
 
 Agent Barn never receives Slack's events itself: each Agent's Slack app runs in its pod. What
-links a Slack user to a Member is therefore checked with Slack directly, using the Slack
-Connection's own bot token: a link code is only spent from a message Slack says that user
-wrote, and an email match uses the profile Slack returns for that user.
+links a Slack user to a Member is therefore settled with Slack directly, using the Slack
+Connection's own bot token: after `/agentbarn link`, Agent Barn itself sends the link into that
+Slack user's direct messages with the app, so only they get it, and an email match uses the
+profile Slack returns for that user.
 """
 
 import hashlib
 import json
 import logging
-import re
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -27,11 +27,12 @@ from api.domains.communications.repository import CommunicationConnectionReposit
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
 from api.domains.slack_links.models import (
-    SlackLinkCodeMessage,
-    SlackLinkCodeRead,
+    SlackCommandReply,
+    SlackLinkCommand,
     SlackLinkMethod,
     SlackLinkRead,
-    SlackLinkResult,
+    SlackLinkRequestRead,
+    SlackLinkToken,
 )
 from api.domains.slack_links.repository import SlackIdentity, SlackLinkRepository
 from api.domains.users.organization_users.models import OrganizationUser
@@ -40,22 +41,28 @@ from api.infrastructure.slack.client import SlackClient, SlackFetchError
 
 logger = logging.getLogger(__name__)
 
-CODE_LIFETIME = timedelta(minutes=10)
-# Unambiguous characters only, shown as two groups of four: "K7QM-3XPA".
-_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-_CODE = re.compile(r"\b([A-HJ-NP-Z2-9]{4})-?([A-HJ-NP-Z2-9]{4})\b")
-_LINKED = "Linked. In this Slack workspace you are now {name} in Agent Barn."
-_NO_CODE = "That code is not valid or has expired. Get a new one under Account → Slack in Agent Barn."
-_UNREADABLE = "Agent Barn could not read that message from Slack, so nothing was linked. Try again shortly."
+LINK_LIFETIME = timedelta(minutes=10)
+LINK_COMMAND = "/agentbarn link"
+_SENT = (
+    "Agent Barn sent you a link in your direct messages with this app. Open it within 10 minutes, signed in "
+    "to Agent Barn, to link your Slack account."
+)
+_DM = (
+    "Link your Slack account to Agent Barn so its Agents here can act for you: <{url}|Open Agent Barn to "
+    "confirm>. The link works once, for 10 minutes. Don't share it: whoever opens it while signed in becomes "
+    "you for these Agents."
+)
+_NOT_A_PERSON = "Only a person's own Slack account can be linked to Agent Barn."
+_UNREACHABLE = "Agent Barn could not reach Slack just now, so nothing was sent. Try again shortly."
+_NO_DM = (
+    "Agent Barn could not send you a direct message from this app, so nothing was sent. Check that the app "
+    "can message you, then try again."
+)
+_GONE = f"This link has expired or was already used. Type {LINK_COMMAND} in Slack for a new one."
 
 
-def hash_code(code: str) -> str:
-    return hashlib.sha256(code.replace("-", "").upper().encode()).hexdigest()
-
-
-def _new_code() -> str:
-    raw = "".join(secrets.choice(_ALPHABET) for _ in range(8))
-    return f"{raw[:4]}-{raw[4:]}"
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -64,6 +71,12 @@ class SlackMemberConversation:
 
     client: SlackClient
     slack_user_id: str
+
+
+@dataclass(frozen=True)
+class SlackMemberMessage:
+    ts: str
+    text: str
 
 
 @singleton
@@ -93,18 +106,28 @@ class SlackLinkService:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "You don't have permission for this organization.")
         return membership
 
-    def issue_code(self, organization_id: UUID, context: CurrentUserContext) -> SlackLinkCodeRead:
+    def read_request(
+        self, organization_id: UUID, data: SlackLinkToken, context: CurrentUserContext
+    ) -> SlackLinkRequestRead:
+        """The Slack user a link from Slack would make the signed-in Member, before they confirm."""
+        self._membership(organization_id, context)
+        request = self.repository.pending_request(organization_id, hash_token(data.token), datetime.now(UTC))
+        if request is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, _GONE)
+        return SlackLinkRequestRead.model_validate(request, from_attributes=True)
+
+    def confirm(self, organization_id: UUID, data: SlackLinkToken, context: CurrentUserContext) -> SlackLinkRead:
+        """Link the signed-in Member to the Slack user Agent Barn sent this link to."""
         membership = self._membership(organization_id, context)
-        now = datetime.now(UTC)
-        code = _new_code()
-        saved = self.repository.create_code(
+        link = self.repository.spend_request(
             organization_id=organization_id,
+            token_hash=hash_token(data.token),
             membership_id=membership.id,
-            code_hash=hash_code(code),
-            expires_at=now + CODE_LIFETIME,
-            now=now,
+            now=datetime.now(UTC),
         )
-        return SlackLinkCodeRead(code=code, expires_at=saved.expires_at)
+        if link is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, _GONE)
+        return SlackLinkRead.model_validate(link, from_attributes=True)
 
     def list_links(self, organization_id: UUID, context: CurrentUserContext) -> list[SlackLinkRead]:
         membership = self._membership(organization_id, context)
@@ -119,30 +142,41 @@ class SlackLinkService:
 
     # --- the Agent's side -----------------------------------------------------------------------
 
-    def spend_code(self, agent: Agent, message: SlackLinkCodeMessage) -> SlackLinkResult:
-        """Link the Slack user who sent a link code to this Agent's bot, as Slack reports the message."""
+    def request_link(self, agent: Agent, command: SlackLinkCommand) -> SlackCommandReply:
+        """Send the Slack user who typed `/agentbarn link` a one-time link, into their own direct messages.
+
+        The Agent's runtime only names who typed it. Agent Barn sends the link itself, so it reaches
+        that Slack user and nobody else, whoever the runtime names.
+        """
         connection, client = self._slack(agent)
         try:
-            found = client.get_message(message.channel_id, message.message_ts, message.thread_ts)
+            user = client.get_user(command.user_id)
         except SlackFetchError:
-            return SlackLinkResult(linked=False, message=_UNREADABLE)
-        # Only a person's own message: a bot, an app or an edit by someone else cannot carry a code.
-        if not found or found.get("bot_id") or found.get("subtype") or not isinstance(found.get("user"), str):
-            return SlackLinkResult(linked=False, message=_NO_CODE)
-        codes = [f"{first}-{second}" for first, second in _CODE.findall(str(found.get("text") or "").upper())]
-        if not codes:
-            return SlackLinkResult(linked=False, message=_NO_CODE)
-        identity = self._identity(connection, client, found["user"])
-        if identity is None:
-            return SlackLinkResult(linked=False, message=_UNREADABLE)
+            return SlackCommandReply(message=_UNREACHABLE)
+        if user.get("deleted") or user.get("is_bot") or user.get("is_app_user"):
+            return SlackCommandReply(message=_NOT_A_PERSON)
+        try:
+            team_id = self._team_id(connection, client)
+        except HTTPException:
+            return SlackCommandReply(message=_UNREACHABLE)
+        identity = SlackIdentity(team_id, self._team_name(client), command.user_id, self._user_name(user))
+        token = secrets.token_urlsafe(32)
         now = datetime.now(UTC)
-        for code in codes:
-            link = self.repository.spend_code(
-                organization_id=agent.organization_id, code_hash=hash_code(code), identity=identity, now=now
-            )
-            if link is not None:
-                return SlackLinkResult(linked=True, message=_LINKED.format(name=self._member_name(link.membership_id)))
-        return SlackLinkResult(linked=False, message=_NO_CODE)
+        self.repository.create_request(
+            organization_id=agent.organization_id,
+            identity=identity,
+            token_hash=hash_token(token),
+            expires_at=now + LINK_LIFETIME,
+            now=now,
+        )
+        # The secret rides in the fragment, which browsers never send to a server.
+        url = f"{self.config.web_app_url.rstrip('/')}/dashboard/{agent.organization_id}/slack-link#{token}"
+        try:
+            client.post_message(client.open_dm(command.user_id), _DM.format(url=url))
+        except Exception:
+            logger.warning("Could not send a Slack link to a user of Agent %s", agent.id, exc_info=True)
+            return SlackCommandReply(message=_NO_DM)
+        return SlackCommandReply(message=_SENT)
 
     def recent_message(
         self, agent: Agent, channel_id: str, user_id: str, thread_ts: str | None, since: datetime
@@ -181,7 +215,7 @@ class SlackLinkService:
         """The Member a Slack user of this Agent's workspace is: by their link, or else by a verified email.
 
         An email match is linked from then on. Guests, other workspaces' users (Slack Connect),
-        bots and deactivated users are never matched by email; they can still link with a code.
+        bots and deactivated users are never matched by email; they can still link with `/agentbarn link`.
         """
         connection, client = self._slack(agent)
         team_id = self._team_id(connection, client)
@@ -236,6 +270,32 @@ class SlackLinkService:
             return None
         return SlackMemberConversation(self._client(connection), link.slack_user_id)
 
+    def member_message(
+        self, agent_id: UUID, connection_id: UUID, membership_id: UUID, channel_id: str, ts: str, thread_ts: str | None
+    ) -> SlackMemberMessage | None:
+        """A message the Member wrote in a Slack conversation with the Agent's app, as Slack holds it.
+
+        None unless the conversation is still the Member's ([`member_conversation`]) and Slack
+        returns that message as the linked Slack user's own (no bot, no subtype such as an edit by
+        someone else).
+        """
+        conversation = self.member_conversation(agent_id, connection_id, membership_id, channel_id)
+        if conversation is None:
+            return None
+        try:
+            found = conversation.client.get_message(channel_id, ts, thread_ts)
+        except SlackFetchError:
+            return None
+        if (
+            not found
+            or found.get("user") != conversation.slack_user_id
+            or found.get("bot_id")
+            or found.get("subtype")
+            or not found.get("ts")
+        ):
+            return None
+        return SlackMemberMessage(ts=str(found["ts"]), text=str(found.get("text") or ""))
+
     # --- Slack ----------------------------------------------------------------------------------
 
     def _slack(self, agent: Agent) -> tuple[CommunicationConnection, SlackClient]:
@@ -268,22 +328,8 @@ class SlackLinkService:
         except SlackFetchError:
             return None
 
-    def _identity(self, connection: CommunicationConnection, client: SlackClient, user_id: str) -> SlackIdentity | None:
-        try:
-            team_id = self._team_id(connection, client)
-        except HTTPException:
-            return None
-        try:
-            name = self._user_name(client.get_user(user_id))
-        except SlackFetchError:
-            name = None
-        return SlackIdentity(team_id, self._team_name(client), user_id, name)
-
     @staticmethod
     def _user_name(user: dict) -> str | None:
         profile = user.get("profile") or {}
         name = profile.get("display_name") or profile.get("real_name") or user.get("name")
         return str(name)[:255] if name else None
-
-    def _member_name(self, membership_id: UUID) -> str:
-        return self.repository.member_name(membership_id) or "your Member"

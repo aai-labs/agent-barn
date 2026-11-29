@@ -25,7 +25,7 @@ async function signIn(page: Page, userContext?: unknown) {
 test.describe("Account Slack links", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("lists links made by email and with a code", async ({ page }) => {
+  test("lists links made by email and with /agentbarn link", async ({ page }) => {
     const data = await signIn(page);
     await data.slackLinks.interceptSlackLinkRequests({ links: mockSlackLinksOfBothMethods });
     const account = new AccountSlackLinksPage(page);
@@ -40,7 +40,7 @@ test.describe("Account Slack links", () => {
     await expect(account.link("Grace Hopper")).toContainText("Linked by email");
     // Without names the link falls back to the Slack ids.
     await expect(account.link("U02GRACE")).toContainText("in T02LABS");
-    await expect(account.link("U02GRACE")).toContainText("Linked with a code");
+    await expect(account.link("U02GRACE")).toContainText("Linked with /agentbarn link");
   });
 
   test("shows the empty state", async ({ page }) => {
@@ -51,80 +51,11 @@ test.describe("Account Slack links", () => {
     await account.goto();
 
     await expect(account.section().getByText("No Slack accounts linked yet.")).toBeVisible();
-    await expect(account.linkButton()).toBeVisible();
-  });
-
-  test("issues a code to send in Slack, copies it and replaces it", async ({ page, context }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    const data = await signIn(page);
-    const slack = await data.slackLinks.interceptSlackLinkRequests();
-    const account = new AccountSlackLinksPage(page);
-    await account.goto();
-
-    await account.linkButton().click();
-
-    await expect(account.code()).toHaveText("K7QM-3XPA");
-    await expect(account.codePanel()).toContainText(
-      "Send this code in a direct message to any of this Organization's Agents in Slack.",
+    // Linking starts in Slack: the page says what to type there.
+    await expect(account.section()).toContainText(
+      "To link another Slack account, type /agentbarn link to any of AAI Labs's Agents in Slack.",
     );
-    await expect(account.codePanel()).toContainText(/Expires in (10:00|9:\d\d)/);
-    await account.copyCodeButton().click();
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("K7QM-3XPA");
-
-    await account.newCodeButton().click();
-    await expect(account.code()).toHaveText("R2DN-8WLT");
-    expect(slack.issuedCodes()).toBe(2);
-  });
-
-  test("hides the code once the Member's message in Slack links them", async ({ page }) => {
-    const data = await signIn(page);
-    const slack = await data.slackLinks.interceptSlackLinkRequests({ links: [mockSlackLink()] });
-    const account = new AccountSlackLinksPage(page);
-    await account.goto();
-    await expect(account.links()).toHaveCount(1);
-
-    await account.linkButton().click();
-    await expect(account.code()).toBeVisible();
-    const requestsWhileWaiting = slack.listRequests();
-    slack.addLink(
-      mockSlackLink({
-        id: NEW_SLACK_LINK_ID,
-        slack_team_id: "T03BETA",
-        slack_team_name: "Beta Workspace",
-        slack_user_name: "grace",
-        method: "CODE",
-      }),
-    );
-
-    await expect(account.links()).toHaveCount(2, { timeout: 10_000 });
-    expect(slack.listRequests()).toBeGreaterThan(requestsWhileWaiting);
-    await expect(account.codePanel()).toHaveCount(0);
-    await expect(account.section().getByRole("status")).toHaveText("Slack account linked.");
-    await expect(account.link("Beta Workspace")).toContainText("Linked with a code");
-
-    // Polling stops with the code.
-    const requestsAfterLink = slack.listRequests();
-    await page.waitForTimeout(4_000);
-    expect(slack.listRequests()).toBe(requestsAfterLink);
-  });
-
-  test("stops waiting when the code expires and offers a new one", async ({ page }) => {
-    const data = await signIn(page);
-    const slack = await data.slackLinks.interceptSlackLinkRequests({ codeLifetimeMs: 2_000 });
-    const account = new AccountSlackLinksPage(page);
-    await account.goto();
-
-    await account.linkButton().click();
-    await expect(account.code()).toBeVisible();
-    await expect(account.codePanel()).toContainText("This code expired.", { timeout: 10_000 });
-    await expect(account.code()).toHaveCount(0);
-
-    const requestsAfterExpiry = slack.listRequests();
-    await page.waitForTimeout(4_000);
-    expect(slack.listRequests()).toBe(requestsAfterExpiry);
-
-    await account.newCodeButton().click();
-    await expect(account.code()).toHaveText("R2DN-8WLT");
+    await expect(account.section().getByRole("button", { name: /link/i })).toHaveCount(0);
   });
 
   test("unlinks after confirmation", async ({ page }) => {
@@ -179,7 +110,7 @@ test.describe("Account Slack links", () => {
     await expect(account.section().getByRole("alert")).toContainText("You are not a Member of this Organization", {
       timeout: 10_000,
     });
-    await expect(account.linkButton()).toHaveCount(0);
+    await expect(account.section()).not.toContainText("/agentbarn link");
   });
 
   test("follows the Organization the Member last worked in", async ({ page }) => {
@@ -198,7 +129,7 @@ test.describe("Account Slack links", () => {
       ],
     });
     await data.slackLinks.interceptSlackLinkRequests({ organizationId: TEST_ORG_ID, links: [mockSlackLink()] });
-    const second = await data.slackLinks.interceptSlackLinkRequests({
+    await data.slackLinks.interceptSlackLinkRequests({
       organizationId: SECOND_ORG_ID,
       links: [mockSlackLink({ id: NEW_SLACK_LINK_ID, slack_team_name: "Beta Workspace", slack_user_name: "grace.b" })],
     });
@@ -213,9 +144,6 @@ test.describe("Account Slack links", () => {
     await expect(account.links()).toHaveCount(1);
     await expect(account.link("grace.b")).toContainText("in Beta Workspace");
     await expect(account.section()).not.toContainText("Acme Corp");
-
-    await account.linkButton().click();
-    await expect(account.code()).toBeVisible();
-    expect(second.issuedCodes()).toBe(1);
+    await expect(account.section()).toContainText("any of Beta Studio's Agents in Slack");
   });
 });

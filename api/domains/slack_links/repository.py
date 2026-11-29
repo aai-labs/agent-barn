@@ -7,7 +7,7 @@ from injector import inject, singleton
 from sqlmodel import Session, col, select, update
 
 from api.domains.communications.models import CommunicationConnection
-from api.domains.slack_links.models import SlackLink, SlackLinkCode, SlackLinkMethod
+from api.domains.slack_links.models import SlackLink, SlackLinkMethod, SlackLinkRequest
 from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -27,28 +27,46 @@ class SlackIdentity:
 class SlackLinkRepository:
     delegate: PostgresRepositoryDelegate
 
-    def create_code(
-        self, *, organization_id: UUID, membership_id: UUID, code_hash: str, expires_at: datetime, now: datetime
-    ) -> SlackLinkCode:
-        """A new code for the Member; their earlier unused codes stop working."""
+    def create_request(
+        self, *, organization_id: UUID, identity: SlackIdentity, token_hash: str, expires_at: datetime, now: datetime
+    ) -> SlackLinkRequest:
+        """A new link for the Slack user; the earlier unused links sent to them stop working."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             session.exec(
-                update(SlackLinkCode)
+                update(SlackLinkRequest)
                 .where(
-                    col(SlackLinkCode.membership_id) == membership_id,
-                    col(SlackLinkCode.consumed_at).is_(None),
+                    col(SlackLinkRequest.organization_id) == organization_id,
+                    col(SlackLinkRequest.slack_team_id) == identity.team_id,
+                    col(SlackLinkRequest.slack_user_id) == identity.user_id,
+                    col(SlackLinkRequest.consumed_at).is_(None),
+                    col(SlackLinkRequest.expires_at) > now,
                 )
                 .values(expires_at=now)
             )
-            code = SlackLinkCode(
+            request = SlackLinkRequest(
                 organization_id=organization_id,
-                membership_id=membership_id,
-                code_hash=code_hash,
+                slack_team_id=identity.team_id,
+                slack_team_name=identity.team_name,
+                slack_user_id=identity.user_id,
+                slack_user_name=identity.user_name,
+                token_hash=token_hash,
                 expires_at=expires_at,
             )
-            session.add(code)
+            session.add(request)
             session.commit()
-            return code
+            return request
+
+    def pending_request(self, organization_id: UUID, token_hash: str, now: datetime) -> SlackLinkRequest | None:
+        """The Organization's unused, unexpired link with this hash."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            return session.exec(
+                select(SlackLinkRequest).where(
+                    col(SlackLinkRequest.token_hash) == token_hash,
+                    col(SlackLinkRequest.organization_id) == organization_id,
+                    col(SlackLinkRequest.consumed_at).is_(None),
+                    col(SlackLinkRequest.expires_at) > now,
+                )
+            ).one_or_none()
 
     def links_of(self, membership_id: UUID) -> list[SlackLink]:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
@@ -102,15 +120,6 @@ class SlackLinkRepository:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             return session.get(OrganizationUser, membership_id)
 
-    def member_name(self, membership_id: UUID) -> str | None:
-        with Session(self.delegate.engine) as session:
-            user = session.exec(
-                select(User)
-                .join(OrganizationUser, col(OrganizationUser.user_id) == col(User.id))
-                .where(col(OrganizationUser.id) == membership_id)
-            ).one_or_none()
-            return (user.full_name or user.email) if user else None
-
     def member_with_verified_email(self, organization_id: UUID, email: str) -> OrganizationUser | None:
         """The Organization's Membership of the User whose verified email this is, if exactly one."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
@@ -140,25 +149,28 @@ class SlackLinkRepository:
             session.commit()
             return link
 
-    def spend_code(
-        self, *, organization_id: UUID, code_hash: str, identity: SlackIdentity, now: datetime
+    def spend_request(
+        self, *, organization_id: UUID, token_hash: str, membership_id: UUID, now: datetime
     ) -> SlackLink | None:
-        """Link the Slack user to the code's Member, once, while the code is unexpired."""
+        """Link the Member to the Slack user the link was sent to, once, while the link is unexpired."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
-            code = session.exec(
-                select(SlackLinkCode)
+            request = session.exec(
+                select(SlackLinkRequest)
                 .where(
-                    col(SlackLinkCode.code_hash) == code_hash,
-                    col(SlackLinkCode.organization_id) == organization_id,
+                    col(SlackLinkRequest.token_hash) == token_hash,
+                    col(SlackLinkRequest.organization_id) == organization_id,
                 )
                 .with_for_update()
             ).one_or_none()
-            if code is None or code.consumed_at is not None or code.expires_at <= now:
+            if request is None or request.consumed_at is not None or request.expires_at <= now:
                 return None
-            link = self._link(session, organization_id, code.membership_id, identity, SlackLinkMethod.CODE, now)
-            code.consumed_at = now
-            code.link_id = link.id
-            session.add(code)
+            identity = SlackIdentity(
+                request.slack_team_id, request.slack_team_name, request.slack_user_id, request.slack_user_name
+            )
+            link = self._link(session, organization_id, membership_id, identity, SlackLinkMethod.COMMAND, now)
+            request.consumed_at = now
+            request.link_id = link.id
+            session.add(request)
             session.commit()
             return link
 

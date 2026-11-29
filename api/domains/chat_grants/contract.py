@@ -34,6 +34,8 @@ class ChattingMember:
     # The Member's own context in the Agent's Organization, built from current state.
     context: CurrentUserContext
     origin: ChatOrigin
+    # The message the grant rests on: a Web Chat delivery id, or a Slack message's timestamp.
+    message_id: str | None = None
 
 
 class ChatGrantRejected(Exception):

@@ -1,6 +1,6 @@
 # Slack users are linked to Members per workspace, by email or by code
 
-Status: Accepted
+Status: Superseded in part by [Slack users link with a command, and Agent Barn sends the link to them](2026-11-25-slack-users-link-with-a-command-and-a-link-sent-to-them.md)
 Date: 2026-11-23
 Origin: [AF-470](https://aai-labs.atlassian.net/browse/AF-470)
 

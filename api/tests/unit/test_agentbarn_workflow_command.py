@@ -188,11 +188,20 @@ def test_a_slack_turn_asks_for_its_grant_by_channel_person_and_thread(platform: 
     )
 
 
-def test_link_slack_reports_where_the_code_message_is_and_needs_no_grant(platform: _Platform) -> None:
-    result = platform.run("link-slack", "--channel=D1", "--ts=1779.0001", session=None)
+def test_link_slack_names_who_typed_the_command_and_needs_no_grant(platform: _Platform) -> None:
+    result = platform.run("link-slack", "--user=U42", session=None)
     assert_that(result.returncode, equal_to(0), result.stderr)
     [call] = platform.calls
-    assert_that(
-        call, has_entries(path=f"/agents/{_AGENT}/slack-links", body={"channel_id": "D1", "message_ts": "1779.0001"})
-    )
+    assert_that(call, has_entries(path=f"/agents/{_AGENT}/slack-links/requests", body={"user_id": "U42"}))
     assert_that(call["grant"], equal_to(None))
+
+
+def test_decide_passes_on_the_decision_word_for_agent_barn_to_check(platform: _Platform) -> None:
+    result = platform.run("decide", "run-1", "--decision=changes")
+    assert_that(result.returncode, equal_to(0), result.stderr)
+    [_, call] = platform.calls
+    assert_that(
+        call,
+        has_entries(path=f"/agents/{_AGENT}/workflow-runs/run-1/decision", body={"decision": "request_changes"}),
+    )
+    assert_that(call["grant"], equal_to("grant-1"))
