@@ -12,6 +12,7 @@ import { ShareIcon } from "@/components/icons";
 import { AppErrorState } from "@/components/app-error-state";
 import { AgentCostsPanel } from "@/features/costs/components/agent-costs-panel";
 import { AgentResourceUsageTab } from "@/features/resource-usage/components/agent-resource-usage-tab";
+import { AgentAnomaliesTab } from "@/features/anomalies/components/agent-anomalies-tab";
 import { AgentAvatar } from "./agent-avatar";
 import { AgentLifecycleMenu } from "./agent-lifecycle-menu";
 import { AgentMetaBadges } from "./agent-meta-badges";
@@ -25,7 +26,6 @@ import { ActivityTab } from "./activity-tab";
 import { AgentMemoryTab } from "@/features/agent-memory/components/agent-memory-tab";
 import { AgentFiles } from "@/features/artifacts/components/agent-files";
 import { AgentWorkflowRuns } from "@/features/workflows/components/agent-workflow-runs";
-import { useWorkflowCapabilities } from "@/features/workflows/hooks/use-workflows";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-role";
 import { AgentPlaybooksTab } from "@/features/playbooks/components/agent-playbooks-tab";
@@ -53,11 +53,8 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
   const { agent, pod } = usePodAgent(loadedAgent);
   const canReadActivity = canAgent(agent, "activity.read");
   const { role } = useActiveOrgRole();
-  const workflowCapabilities = useWorkflowCapabilities(canAgent(agent, "agent.read"));
   const tierAllowsWorkflows = useTierEntitlements().hasFeature("workflows");
-  const tabs = visibleAgentPageTabs(agent, role, {
-    workflowAuthoring: workflowCapabilities.data?.authoring === true,
-  });
+  const tabs = visibleAgentPageTabs(agent, role);
   const canExtractPlaybooks = tabs.includes("playbooks");
   // The desktop path bar carries the Agent's lifecycle and Share actions; the page's own
   // copies wait for this check so the two never coexist.
@@ -238,6 +235,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
                 }}
               />
             )}
+            {resolvedTab === "unusual-activity" && <AgentAnomaliesTab key={agent.id} agent={agent} />}
             {resolvedTab === "about" && <AboutTab agent={agent} />}
             </div>
           </>
