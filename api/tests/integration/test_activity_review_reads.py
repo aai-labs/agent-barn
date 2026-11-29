@@ -139,7 +139,9 @@ def test_at_most_the_oldest_tool_calls_asked_for_are_read():
     with given(_given()) as context:
         _save(context, *(_tool_call(context.agent, seconds, f"call {seconds}") for seconds in (30, 10, 20)))
 
-        assert_that([call.arguments["command"] for call in _tool_calls(context, limit=2)], equal_to(["call 10", "call 20"]))
+        assert_that(
+            [call.arguments["command"] for call in _tool_calls(context, limit=2)], equal_to(["call 10", "call 20"])
+        )
 
 
 def test_messages_stored_in_the_window_are_read_both_ways_oldest_first():

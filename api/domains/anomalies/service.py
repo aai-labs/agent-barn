@@ -4,6 +4,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import batched
+from typing import Protocol
 from uuid import UUID
 
 from injector import inject, singleton
@@ -11,6 +12,15 @@ from injector import inject, singleton
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent
 from api.domains.agents.service import AgentService
+from api.domains.anomalies.activity_review import (
+    MAX_ITEMS_PER_REVIEW,
+    ReviewItem,
+    excerpt,
+    is_worth_recording,
+    read_reviews,
+    review_request,
+)
+from api.domains.anomalies.activity_review import Review as ActivityReview
 from api.domains.anomalies.alerts import quarantines
 from api.domains.anomalies.classification import (
     MAX_ITEMS_PER_DECISION,
@@ -38,6 +48,7 @@ from api.domains.anomalies.detection import (
 from api.domains.anomalies.exceptions import QuarantineNotReleasable
 from api.domains.anomalies.models import (
     NEW_SIGNAL_BY_KIND,
+    ActivityKind,
     AgentAnomaly,
     AgentAnomalyOverride,
     AgentAnomalyOverrideRead,
@@ -617,6 +628,193 @@ def _summarise(
         for kind, subject in first
     ]
     return uses, counts
+
+
+# The review reads rows a little after they are stored, as the check does, so a row
+# committed late is not passed by. Ingest commits within moments.
+REVIEW_STORAGE_LAG = timedelta(seconds=30)
+# How much of one Agent's activity one run reviews; the rest waits for the next run, a
+# minute later, so a busy Agent cannot hold up the others.
+REVIEW_TOOL_CALLS_PER_RUN = 40
+REVIEW_MESSAGES_PER_RUN = 20
+# A review that has failed this long moves past what it could not review, so a spent
+# budget or an outage does not leave it behind for good.
+REVIEW_GIVE_UP = timedelta(hours=1)
+
+
+@inject
+@singleton
+@dataclass
+class ActivityReviewService:
+    """The decision model's review of every opted-in Agent's activity, run every minute.
+
+    Each run reads an Agent's tool calls and messages stored since its cursors, asks the
+    model about them in order, and records what it finds concerning as RISKY_ACTIVITY,
+    flagged like the check's findings so it alerts and, when CRITICAL, quarantines.
+
+    Background work. It takes Organizations and Agents from persisted rows and reads
+    other domains only through their services.
+    """
+
+    repository: AnomalyRepository
+    agent_service: AgentService
+    tool_call_service: ToolCallService
+    conversation_service: ConversationService
+    decision_service: DecisionService
+    event_delivery_dispatcher: EventDeliveryDispatcher
+
+    def run_reviews(self, now: datetime | None = None) -> CheckSummary:
+        until = (now or datetime.now(UTC)) - REVIEW_STORAGE_LAG
+        organizations = self.repository.enabled_organization_ids()
+        agents = failures = 0
+        for organization_id in organizations:
+            for agent_id in self.agent_service.live_agent_ids(organization_id):
+                agents += 1
+                try:
+                    self._review_agent(organization_id, agent_id, until)
+                except Exception:
+                    failures += 1
+                    logger.exception("Activity review failed for agent %s", agent_id)
+        return CheckSummary(organizations=len(organizations), agents=agents, failures=failures)
+
+    def _review_agent(self, organization_id: UUID, agent_id: UUID, until: datetime) -> None:
+        """Review what is new, then record it in one transaction, and only if detection
+        has not been turned off (or off and on again) meanwhile. An Agent's first review
+        starts from `until`: what it did before is not reviewed."""
+        version = self.repository.detection_version(organization_id)
+        if version is None:
+            return
+        state = self.repository.get_state(agent_id)
+        tool_calls_after = state.tool_calls_reviewed_through if state is not None else None
+        messages_after = state.messages_reviewed_through if state is not None else None
+        if tool_calls_after is None or messages_after is None:
+            self._record(organization_id, agent_id, version, [], tool_calls_after or until, messages_after or until)
+            return
+        calls, tool_calls_through = _taken(
+            self.tool_call_service.tool_calls_for_review(
+                agent_id, after=tool_calls_after, until=until, limit=REVIEW_TOOL_CALLS_PER_RUN + 1
+            ),
+            REVIEW_TOOL_CALLS_PER_RUN,
+            until,
+        )
+        messages, messages_through = _taken(
+            self.conversation_service.messages_for_review(
+                agent_id, after=messages_after, until=until, limit=REVIEW_MESSAGES_PER_RUN + 1
+            ),
+            REVIEW_MESSAGES_PER_RUN,
+            until,
+        )
+        items = sorted(
+            [*(_tool_call_item(call) for call in calls), *(_message_item(message) for message in messages)],
+            key=lambda item: item.occurred_at,
+        )
+        try:
+            reviews = self._reviews(agent_id, items)
+        except DecisionError as error:
+            behind = until - min(tool_calls_after, messages_after)
+            if behind <= REVIEW_GIVE_UP:
+                logger.warning("Activity review failed for agent %s: %s", agent_id, error.failure.value)
+                return
+            logger.warning(
+                "Activity review failed for agent %s for over %s (%s); moving past %d items unreviewed",
+                agent_id,
+                REVIEW_GIVE_UP,
+                error.failure.value,
+                len(items),
+            )
+            reviews = []
+        recorded = [review for review in reviews if is_worth_recording(review.classification)]
+        self._record(organization_id, agent_id, version, recorded, tool_calls_through, messages_through)
+
+    def _reviews(self, agent_id: UUID, items: list[ReviewItem]) -> list[ActivityReview]:
+        """Every item's review, a decision at a time, billed to the Agent."""
+        if not items:
+            return []
+        role = self.agent_service.agent_role(agent_id)
+        agent_role = AgentRole(name=role[0], description=role[1]) if role is not None else None
+        reviews: list[ActivityReview] = []
+        for batch in batched(items, MAX_ITEMS_PER_REVIEW):
+            state, questions = review_request(batch, agent_role)
+            result = self.decision_service.decide(agent_id, state, questions)
+            reviews.extend(read_reviews(batch, result.answers))
+        return reviews
+
+    def _record(
+        self,
+        organization_id: UUID,
+        agent_id: UUID,
+        version: datetime,
+        reviews: list[ActivityReview],
+        tool_calls_through: datetime,
+        messages_through: datetime,
+    ) -> None:
+        deliveries: list[UUID] = []
+        with self.repository.check_writes(organization_id, agent_id, version) as writes:
+            if writes is None:
+                logger.info("Detection changed while agent %s was reviewed; nothing was recorded", agent_id)
+                return
+            started = [
+                writes.record_risky_activity(
+                    kind=review.item.kind,
+                    activity_id=review.item.id,
+                    at=review.item.occurred_at,
+                    subject=review.item.tool_name,
+                    excerpt=excerpt(review.item),
+                    category=review.classification.category,
+                    severity=review.classification.severity,
+                    details=review.classification.details,
+                )
+                for review in reviews
+            ]
+            if started:
+                deliveries = writes.record_flagged(started)
+            writes.save_review_state(
+                tool_calls_reviewed_through=tool_calls_through, messages_reviewed_through=messages_through
+            )
+        self.event_delivery_dispatcher.enqueue_immediate(deliveries)
+
+
+class _Stored(Protocol):
+    @property
+    def stored_at(self) -> datetime: ...
+
+
+def _taken[T: _Stored](rows: list[T], limit: int, until: datetime) -> tuple[list[T], datetime]:
+    """The rows one run reviews, from a read of up to `limit` + 1, and how far that
+    reads. When there are more than `limit`, the run stops at `limit`, but not part way
+    through rows stored at the same moment: those wait for the next run, unless they are
+    all of them."""
+    if len(rows) <= limit:
+        return rows, until
+    kept = rows[:limit]
+    if rows[limit].stored_at == kept[-1].stored_at:
+        kept = [row for row in kept if row.stored_at < kept[-1].stored_at] or kept
+    return kept, kept[-1].stored_at
+
+
+def _tool_call_item(call) -> ReviewItem:
+    return ReviewItem(
+        kind=ActivityKind.TOOL_CALL,
+        id=call.id,
+        occurred_at=call.occurred_at,
+        tool_name=call.tool_name,
+        arguments=call.arguments,
+        result=call.result,
+        text=None,
+    )
+
+
+def _message_item(message) -> ReviewItem:
+    outbound = message.direction.value == "OUTBOUND"
+    return ReviewItem(
+        kind=ActivityKind.OUTBOUND_MESSAGE if outbound else ActivityKind.INBOUND_MESSAGE,
+        id=message.id,
+        occurred_at=message.occurred_at,
+        tool_name=None,
+        arguments=None,
+        result=None,
+        text=message.content,
+    )
 
 
 @inject

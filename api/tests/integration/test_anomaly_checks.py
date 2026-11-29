@@ -442,6 +442,24 @@ def test_the_first_check_learns_what_the_agent_already_uses_without_flagging_it(
         assert_that(_anomalies(context), empty())
 
 
+def test_an_agent_the_activity_review_reached_first_is_still_learned_on_its_first_check():
+    with given([*_ENABLED, usual_activity()]) as context:
+        _save(
+            context,
+            AgentAnomalyState(
+                organization_id=context.organization.id,
+                agent_id=context.agent.id,
+                tool_calls_reviewed_through=NOW,
+                messages_reviewed_through=NOW,
+            ),
+        )
+        _save(context, _tool_call(context.agent, _in_last_hour()))
+
+        _check(context)
+
+        assert_that(_anomalies(context), empty())
+
+
 def _learned_then(context, rows: list) -> CheckSummary:
     """A first check learns the Agent's history; `rows` arrive before the next one."""
     _check(context)

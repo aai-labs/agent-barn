@@ -143,8 +143,9 @@ def test_each_item_is_asked_whether_it_is_concerning_what_kind_and_how_severe():
 
     assert_that(questions, has_length(6))
     assert_that(questions["a2_unusual"], instance_of(YesNoQuestion))
-    assert_that(questions["a2_category"], instance_of(ChoiceQuestion))
-    assert_that(questions["a2_category"].options, equal_to(REVIEW_CATEGORIES))
+    category = questions["a2_category"]
+    assert isinstance(category, ChoiceQuestion)
+    assert_that(category.options, equal_to(REVIEW_CATEGORIES))
     assert_that(questions["a2_severity"], instance_of(ScoreQuestion))
 
 
