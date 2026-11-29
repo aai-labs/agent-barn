@@ -17,6 +17,7 @@ from api.domains.conversations.models import (
     ConversationsFilter,
     ConversationType,
     MessageDirection,
+    ReviewedMessage,
 )
 from api.domains.platform_admin.models import StatsGranularity
 from api.domains.rbac.policy import AuthorizationScope
@@ -148,6 +149,33 @@ class ConversationRepository:
                 .limit(limit)
             ).all()
         return [(occurred_at, content) for occurred_at, content in rows]
+
+    def stored_for_review(
+        self, agent_id: UUID, *, after: datetime, until: datetime, limit: int
+    ) -> list[ReviewedMessage]:
+        """At most `limit` messages stored in (`after`, `until`], oldest stored first.
+        The window is a minute or so, so `ix_agent_chat_message_created_at` keeps it short."""
+        with Session(self.delegate.engine) as session:
+            rows = session.exec(
+                select(AgentChatMessage)
+                .where(
+                    col(AgentChatMessage.agent_id) == agent_id,
+                    col(AgentChatMessage.created_at) > after,
+                    col(AgentChatMessage.created_at) <= until,
+                )
+                .order_by(col(AgentChatMessage.created_at), col(AgentChatMessage.id))
+                .limit(limit)
+            ).all()
+        return [
+            ReviewedMessage(
+                id=row.id,
+                stored_at=row.created_at,
+                occurred_at=row.occurred_at,
+                direction=row.direction,
+                content=row.content,
+            )
+            for row in rows
+        ]
 
     def upsert_messages(self, messages: list[AgentChatMessage]) -> None:
         if not messages:
