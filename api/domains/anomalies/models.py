@@ -29,6 +29,16 @@ class AnomalySignal(StrEnum):
     NEW_INTEGRATION = "NEW_INTEGRATION"
     NEW_INTEGRATION_ACTION = "NEW_INTEGRATION_ACTION"
     NEW_DESTINATION = "NEW_DESTINATION"
+    # One tool call or message the decision model found concerning on review.
+    RISKY_ACTIVITY = "RISKY_ACTIVITY"
+
+
+class ActivityKind(StrEnum):
+    """What a reviewed piece of activity is."""
+
+    TOOL_CALL = "TOOL_CALL"
+    INBOUND_MESSAGE = "INBOUND_MESSAGE"
+    OUTBOUND_MESSAGE = "OUTBOUND_MESSAGE"
 
 
 class SeenKind(StrEnum):
@@ -178,6 +188,13 @@ class AgentAnomalyState(BaseModel, table=True):
     business_actions_read_through: datetime | None = SqlField(
         default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
     )
+    # How far the activity review has read, by `created_at` like the cursors above.
+    tool_calls_reviewed_through: datetime | None = SqlField(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
+    messages_reviewed_through: datetime | None = SqlField(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
 
 
 class ResolutionOutcome(StrEnum):
@@ -245,6 +262,16 @@ class AgentAnomaly(BaseModel, table=True):
         sa.CheckConstraint(
             "(resolved_at IS NULL) = (resolution_outcome IS NULL)", name="check_agent_anomaly_resolution_complete"
         ),
+        sa.CheckConstraint(_check_in("activity_kind", ActivityKind), name="check_agent_anomaly_activity_kind"),
+        # Risky activity always says which tool call or message it was; nothing else does.
+        sa.CheckConstraint(
+            f"(signal = '{AnomalySignal.RISKY_ACTIVITY.value}') = (activity_kind IS NOT NULL)",
+            name="check_agent_anomaly_activity_named",
+        ),
+        sa.CheckConstraint(
+            "(activity_kind IS NULL) = (activity_id IS NULL) AND (activity_id IS NULL) = (activity_excerpt IS NULL)",
+            name="check_agent_anomaly_activity_complete",
+        ),
     )
 
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
@@ -287,6 +314,12 @@ class AgentAnomaly(BaseModel, table=True):
     resolved_by_display: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
     resolution_outcome: str | None = SqlField(default=None, nullable=True, max_length=16)
     resolution_note: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+    # For RISKY_ACTIVITY: the tool call or message, and what it said with secrets masked,
+    # so the item still reads after the tool call or message is gone. No foreign key: it
+    # is one of two tables.
+    activity_kind: str | None = SqlField(default=None, nullable=True, max_length=32)
+    activity_id: UUID | None = SqlField(default=None, nullable=True)
+    activity_excerpt: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
 
 
 class PlatformAnomalySettingsRead(PydanticBaseModel):
