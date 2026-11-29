@@ -16,6 +16,7 @@ from api.domains.platform_admin.models import StatsGranularity
 from api.domains.rbac.policy import AuthorizationScope
 from api.domains.tool_calls.models import (
     HourlyToolActivity,
+    ReviewedToolCall,
     StoredToolCall,
     ToolCall,
     ToolCallFilter,
@@ -24,6 +25,9 @@ from api.domains.tool_calls.models import (
 )
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.infrastructure.shared.models import PaginatedItems, Pagination
+
+# How long before the review's cursor a tool call may have happened and still be read.
+REVIEW_LOOKBACK = datetime.timedelta(days=1)
 
 
 @inject
@@ -256,6 +260,41 @@ class ToolCallRepository:
         return [
             StoredToolCall(stored_at=stored, occurred_at=occurred, tool_name=name, arguments=arguments or {})
             for stored, occurred, name, arguments in rows
+        ]
+
+    def stored_for_review(
+        self, agent_id: UUID, *, after: datetime.datetime, until: datetime.datetime, limit: int
+    ) -> list[ReviewedToolCall]:
+        """At most `limit` tool calls stored in (`after`, `until`], oldest stored first, in
+        full. Only calls that happened within `REVIEW_LOOKBACK` of `after` are read, which
+        keeps the read on `ix_tool_call_agent_occurred`; a call stored a day after it ran
+        is a backfill, not something the Agent just did. Unscoped: only the scheduled
+        activity review calls this, and no router reaches it.
+        """
+        query = (
+            select(ToolCall)
+            .where(
+                col(ToolCall.agent_id) == agent_id,
+                col(ToolCall.occurred_at) >= after - REVIEW_LOOKBACK,
+                col(ToolCall.created_at) > after,
+                col(ToolCall.created_at) <= until,
+            )
+            .order_by(col(ToolCall.created_at), col(ToolCall.id))
+            .limit(limit)
+        )
+        with self.get_session() as session:
+            rows = session.exec(query).all()
+        return [
+            ReviewedToolCall(
+                id=row.id,
+                stored_at=row.created_at,
+                occurred_at=row.occurred_at,
+                tool_name=row.tool_name,
+                arguments=row.arguments or {},
+                result=row.result,
+                status=row.status,
+            )
+            for row in rows
         ]
 
     def get_session(self) -> Session:
