@@ -30,6 +30,7 @@ import {
   SENSITIVITY_LABELS,
   SEVERITY_BADGES,
   SEVERITY_LABELS,
+  ACTIVITY_LABELS,
   SIGNAL_LABELS,
   formatSignalValue,
   isFirstUse,
@@ -63,19 +64,22 @@ export function AnomalyRow({
   agentLink?: React.ReactNode;
 }) {
   const firstUse = isFirstUse(anomaly.signal);
+  const activity = anomaly.activity ?? null;
+  // A first use and a piece of risky activity are moments, not stretches of time.
+  const moment = firstUse || activity !== null;
   const ongoing = anomaly.endedAt === null;
   return (
     <li data-testid="anomaly" className="border-t px-5 py-3.5 first:border-t-0" style={{ borderColor: "var(--line)" }}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[0.92rem] font-medium" style={{ color: "var(--ink)" }}>
-          {SIGNAL_LABELS[anomaly.signal]}
+          {activity ? ACTIVITY_LABELS[activity.kind] : SIGNAL_LABELS[anomaly.signal]}
         </span>
-        {anomaly.subject && (
+        {anomaly.subject && !activity && (
           <span className="font-mono text-[0.84rem]" style={{ color: "var(--ink-2)" }}>
             {anomaly.subject}
           </span>
         )}
-        {!firstUse && <Badge variant={ongoing ? "warn" : "neutral"}>{ongoing ? "Ongoing" : "Ended"}</Badge>}
+        {!moment && <Badge variant={ongoing ? "warn" : "neutral"}>{ongoing ? "Ongoing" : "Ended"}</Badge>}
         {anomaly.resolution ? (
           <Badge variant="ok">Resolved</Badge>
         ) : (
@@ -83,6 +87,15 @@ export function AnomalyRow({
         )}
       </div>
       {agentLink}
+      {activity && (
+        <pre
+          data-testid="activity-excerpt"
+          className="mt-1.5 overflow-hidden rounded-md px-3 py-2 font-mono text-[0.8rem] break-words whitespace-pre-wrap"
+          style={{ background: "var(--bg-soft)", color: "var(--ink-2)" }}
+        >
+          {activity.excerpt}
+        </pre>
+      )}
       {anomaly.classification && (
         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.84rem]" style={{ color: "var(--ink-2)" }}>
           <span>{CATEGORY_LABELS[anomaly.classification.category]}</span>
@@ -93,7 +106,9 @@ export function AnomalyRow({
         </div>
       )}
       <div className="mt-1 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
-        {firstUse
+        {activity
+          ? formatDate(anomaly.startedAt)
+          : firstUse
           ? `First used ${formatDate(anomaly.startedAt)}`
           : [
               `${formatSignalValue(anomaly.signal, anomaly.observedValue)} at its highest`,

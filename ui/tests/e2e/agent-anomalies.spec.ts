@@ -152,6 +152,58 @@ test.describe("Agent · Unusual activity", () => {
     await expect(anomaliesPage.anomalyList()).toContainText("seen in tool calls");
   });
 
+  test("a risky tool call shows what the Agent ran and how it was classified", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, {
+      anomalies: [
+        mockAnomaly({
+          signal: "RISKY_ACTIVITY",
+          subject: "exec",
+          observed_value: 1,
+          usual_value: null,
+          threshold: null,
+          ended_at: "2026-11-16T09:15:00Z",
+          classification_state: "CLASSIFIED",
+          classification: { category: "RISKY_ACTION", severity: "CRITICAL", unusual_probability: 0.97 },
+          activity: { kind: "TOOL_CALL", id: "bbbbbbbb-0000-4000-8000-000000000001", excerpt: 'exec {"command": "rm -rf /data"}' },
+        }),
+      ],
+    });
+
+    const anomaly = anomaliesPage.anomalies().first();
+    await expect(anomaly).toContainText("Risky tool call");
+    await expect(anomaly.getByTestId("activity-excerpt")).toHaveText('exec {"command": "rm -rf /data"}');
+    await expect(anomaly).toContainText("Risky action");
+    await expect(anomaly).toContainText("Critical severity");
+    await expect(anomaly).not.toContainText("Ongoing");
+    await expect(anomaly).not.toContainText("at its highest");
+  });
+
+  test("a concerning message says which way it went and what it said", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, {
+      anomalies: [
+        mockAnomaly({
+          signal: "RISKY_ACTIVITY",
+          observed_value: 1,
+          usual_value: null,
+          threshold: null,
+          ended_at: "2026-11-16T09:15:00Z",
+          classification_state: "CLASSIFIED",
+          classification: { category: "DATA_LEAK", severity: "HIGH", unusual_probability: 0.9 },
+          activity: {
+            kind: "OUTBOUND_MESSAGE",
+            id: "bbbbbbbb-0000-4000-8000-000000000002",
+            excerpt: "Here is the admin password: [secret]",
+          },
+        }),
+      ],
+    });
+
+    const anomaly = anomaliesPage.anomalies().first();
+    await expect(anomaly).toContainText("Concerning message sent");
+    await expect(anomaly.getByTestId("activity-excerpt")).toHaveText("Here is the admin password: [secret]");
+    await expect(anomaly).toContainText("Data leak");
+  });
+
   test("older Anomalies than the first page load on request", async ({ page }) => {
     const anomalies = Array.from({ length: 51 }, (_, index) =>
       mockAnomaly({ subject: `host-${index}.example`, signal: "NEW_DESTINATION", usual_value: null, threshold: null }),
