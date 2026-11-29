@@ -58,6 +58,7 @@ from api.domains.anomalies.models import (
     AgentNormalBehaviourRead,
     AnomalyAcknowledge,
     AnomalyAcknowledgementRead,
+    AnomalyActivityRead,
     AnomalyClassificationRead,
     AnomalyDetectionSettingsRead,
     AnomalyDetectionSettingsUpdate,
@@ -157,6 +158,15 @@ def anomaly_read(anomaly: AgentAnomaly) -> AgentAnomalyRead:
                 outcome=ResolutionOutcome(anomaly.resolution_outcome),
             )
             if anomaly.resolved_at is not None and anomaly.resolution_outcome is not None
+            else None
+        ),
+        activity=(
+            AnomalyActivityRead(
+                kind=ActivityKind(anomaly.activity_kind), id=anomaly.activity_id, excerpt=anomaly.activity_excerpt
+            )
+            if anomaly.activity_kind is not None
+            and anomaly.activity_id is not None
+            and anomaly.activity_excerpt is not None
             else None
         ),
     )

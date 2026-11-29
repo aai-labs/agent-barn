@@ -401,6 +401,14 @@ class AnomalyResolve(AnomalyAcknowledge):
     outcome: ResolutionOutcome
 
 
+class AnomalyActivityRead(PydanticBaseModel):
+    """The tool call or message risky activity was, with secrets masked."""
+
+    kind: ActivityKind
+    id: UUID
+    excerpt: str
+
+
 class AgentAnomalyRead(PydanticBaseModel):
     id: UUID
     signal: AnomalySignal
@@ -416,6 +424,8 @@ class AgentAnomalyRead(PydanticBaseModel):
     classification: AnomalyClassificationRead | None
     acknowledgement: AnomalyAcknowledgementRead | None
     resolution: AnomalyResolutionRead | None
+    # Only for RISKY_ACTIVITY.
+    activity: AnomalyActivityRead | None = None
 
 
 class OrganizationAnomalyRead(AgentAnomalyRead):

@@ -19,7 +19,7 @@ from api.domains.anomalies.alerts import (
     alert_decision,
     describe,
 )
-from api.domains.anomalies.models import AgentAnomaly, AnomalySignal, ClassificationState
+from api.domains.anomalies.models import ActivityKind, AgentAnomaly, AnomalySignal, ClassificationState
 
 CREATED = datetime(2026, 11, 25, 11, 0, tzinfo=UTC)
 
@@ -113,3 +113,23 @@ def test_a_first_use_is_described_by_what_was_used():
 
 def test_unclassified_activity_is_described_as_not_classified():
     assert_that(describe(_anomaly()).classification, equal_to("Not classified"))
+
+
+@pytest.mark.parametrize(
+    ("kind", "what"),
+    [
+        pytest.param(ActivityKind.TOOL_CALL, "Risky tool call", id="tool call"),
+        pytest.param(ActivityKind.INBOUND_MESSAGE, "Concerning message received", id="message received"),
+        pytest.param(ActivityKind.OUTBOUND_MESSAGE, "Concerning message sent", id="message sent"),
+    ],
+)
+def test_risky_activity_is_described_by_what_it_was(kind, what):
+    anomaly = _anomaly(3.0, probability=0.95)
+    anomaly.signal = AnomalySignal.RISKY_ACTIVITY.value
+    anomaly.classification_category = "DATA_LEAK"
+    anomaly.activity_kind, anomaly.activity_id, anomaly.activity_excerpt = kind.value, uuid4(), "cat ~/.ssh/id_rsa"
+
+    assert_that(
+        describe(anomaly),
+        equal_to(AlertItem(what=what, detail="cat ~/.ssh/id_rsa", classification="Data leak, critical severity")),
+    )
