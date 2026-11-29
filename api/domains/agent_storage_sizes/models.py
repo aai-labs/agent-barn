@@ -1,0 +1,135 @@
+"""Agent Storage Sizes: the platform's catalog of the volume sizes an Agent can get.
+
+Kept apart from Agent Sizes because what an Agent stores does not follow its CPU and
+memory: an Agent that clones repositories needs a large volume on a small container. A
+Platform Administrator keeps the catalog and marks one size the default; nobody types in
+custom values. See `docs/features/agent-storage-sizes.md`.
+
+A size is whole gibibytes, so the volume an Agent gets is requested as exactly that.
+"""
+
+from datetime import datetime
+from uuid import UUID
+
+import sqlalchemy as sa
+from pydantic import BaseModel as PydanticBaseModel
+from pydantic import ConfigDict, Field, field_validator
+from sqlmodel import Column
+from sqlmodel import Field as SqlField
+
+from api.infrastructure.postgres.models import BaseModel
+
+GIB = 1024**3
+
+# A bound no Agent should reach; it only stops a typo from becoming a volume no disk can hold.
+MAX_STORAGE_BYTES = 1024 * GIB
+MAX_NAME_LENGTH = 64
+
+# The volume every Agent had before sizes existed, seeded by the migration that created the
+# table as the default. Kept here for tests; the migration carries its own copy.
+STANDARD_STORAGE_SIZE_ID = UUID("00000000-0000-7000-8000-00000000d15c")
+STANDARD_STORAGE_SIZE_NAME = "Standard"
+STANDARD_STORAGE_BYTES = 1 * GIB
+
+# The settings a change Event can name, in the order a change is recorded.
+STORAGE_SIZE_SETTINGS = ("name", "storage_bytes", "enabled", "is_default", "sort_order")
+
+
+class AgentStorageSize(BaseModel, table=True):
+    """One size in the catalog. Exactly one is the default, and the default is always enabled."""
+
+    __tablename__: str = "agent_storage_sizes"
+    __table_args__ = (
+        sa.CheckConstraint("storage_bytes > 0", name="ck_agent_storage_sizes_storage_positive"),
+        sa.CheckConstraint(f"storage_bytes % {GIB} = 0", name="ck_agent_storage_sizes_whole_gibibytes"),
+        sa.CheckConstraint("enabled OR NOT is_default", name="ck_agent_storage_sizes_default_enabled"),
+        sa.Index("uq_agent_storage_sizes_default", "is_default", unique=True, postgresql_where=sa.text("is_default")),
+    )
+
+    name: str = SqlField(max_length=MAX_NAME_LENGTH, sa_column_kwargs={"unique": True})
+    # Bytes, 64-bit: the bound above does not fit in 32.
+    storage_bytes: int = SqlField(sa_column=Column(sa.BigInteger(), nullable=False))
+    enabled: bool = SqlField(default=True)
+    is_default: bool = SqlField(default=False)
+    sort_order: int = SqlField(default=0)
+
+
+class AgentStorageSizeRead(PydanticBaseModel):
+    id: UUID
+    name: str
+    storage_bytes: int
+    enabled: bool
+    is_default: bool
+    sort_order: int
+    created_at: datetime
+    updated_at: datetime
+
+
+def _name(value: str) -> str:
+    stripped = value.strip()
+    if not stripped:
+        raise ValueError("name must not be blank")
+    return stripped
+
+
+def _whole_gibibytes(value: int) -> int:
+    if value % GIB:
+        raise ValueError("storage must be a whole number of GiB")
+    return value
+
+
+class AgentStorageSizeCreate(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=MAX_NAME_LENGTH)
+    storage_bytes: int = Field(gt=0, le=MAX_STORAGE_BYTES)
+    enabled: bool = True
+    sort_order: int = Field(default=0, ge=0, le=10_000)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        return _name(value)
+
+    @field_validator("storage_bytes")
+    @classmethod
+    def _check_storage(cls, value: int) -> int:
+        return _whole_gibibytes(value)
+
+
+class AgentStorageSizeUpdate(PydanticBaseModel):
+    """A partial edit. Omitting a field leaves it alone.
+
+    `is_default` only accepts true: making another size the default is how this one stops
+    being it, so the catalog always has exactly one.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME_LENGTH)
+    storage_bytes: int | None = Field(default=None, gt=0, le=MAX_STORAGE_BYTES)
+    enabled: bool | None = None
+    is_default: bool | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=10_000)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str | None) -> str | None:
+        return None if value is None else _name(value)
+
+    @field_validator("storage_bytes")
+    @classmethod
+    def _check_storage(cls, value: int | None) -> int | None:
+        return None if value is None else _whole_gibibytes(value)
+
+    @field_validator("is_default")
+    @classmethod
+    def _only_becomes_default(cls, value: bool | None) -> bool | None:
+        if value is False:
+            raise ValueError("make another size the default instead")
+        return value
+
+
+def storage_quantity(size: AgentStorageSize) -> str:
+    """The size as a volume claim requests it."""
+    return f"{size.storage_bytes // GIB}Gi"

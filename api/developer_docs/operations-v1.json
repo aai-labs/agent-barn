@@ -146,6 +146,11 @@
   ],
   [
     "DELETE",
+    "/platform/agent-storage-sizes/{size_id}",
+    "delete_agent_storage_size_platform_agent_storage_sizes__size_id__delete"
+  ],
+  [
+    "DELETE",
     "/platform/settings/llm-providers/{slug}",
     "delete_connection_platform_settings_llm_providers__slug__delete"
   ],
@@ -926,6 +931,11 @@
   ],
   [
     "GET",
+    "/platform/agent-storage-sizes",
+    "list_agent_storage_sizes_platform_agent_storage_sizes_get"
+  ],
+  [
+    "GET",
     "/platform/agents",
     "list_platform_agents_platform_agents_get"
   ],
@@ -1273,6 +1283,11 @@
     "PATCH",
     "/platform/agent-sizes/{size_id}",
     "update_agent_size_platform_agent_sizes__size_id__patch"
+  ],
+  [
+    "PATCH",
+    "/platform/agent-storage-sizes/{size_id}",
+    "update_agent_storage_size_platform_agent_storage_sizes__size_id__patch"
   ],
   [
     "PATCH",
@@ -1823,6 +1838,11 @@
     "POST",
     "/platform/agent-sizes",
     "create_agent_size_platform_agent_sizes_post"
+  ],
+  [
+    "POST",
+    "/platform/agent-storage-sizes",
+    "create_agent_storage_size_platform_agent_storage_sizes_post"
   ],
   [
     "POST",

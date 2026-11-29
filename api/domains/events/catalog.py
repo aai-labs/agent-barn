@@ -72,6 +72,9 @@ PLATFORM_RESOURCE_LIMITS_CHANGED = "platform.resource_limits.changed"
 PLATFORM_AGENT_SIZE_CREATED = "platform.agent_size.created"
 PLATFORM_AGENT_SIZE_CHANGED = "platform.agent_size.changed"
 PLATFORM_AGENT_SIZE_DELETED = "platform.agent_size.deleted"
+PLATFORM_AGENT_STORAGE_SIZE_CREATED = "platform.agent_storage_size.created"
+PLATFORM_AGENT_STORAGE_SIZE_CHANGED = "platform.agent_storage_size.changed"
+PLATFORM_AGENT_STORAGE_SIZE_DELETED = "platform.agent_storage_size.deleted"
 PLATFORM_TIER_CREATED = "platform.tier.created"
 PLATFORM_TIER_CHANGED = "platform.tier.changed"
 PLATFORM_TIER_DELETED = "platform.tier.deleted"
@@ -1031,6 +1034,22 @@ class PlatformAgentSizePayload(BaseModel):
     is_default: bool
 
 
+class PlatformAgentStorageSizePayload(BaseModel):
+    """A size added to or removed from the Agent Storage Size catalog, with every value it had.
+
+    The subject is the size (`SYSTEM`, the size's id); `subject_display` is its name.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    actor_user_id: UUID
+    actor_display: str
+    subject_display: str
+    storage_bytes: int
+    enabled: bool
+    is_default: bool
+
+
 class PlatformTierPayload(BaseModel):
     """A Tier added to or removed from the catalog, with every value it had.
 
@@ -1615,6 +1634,26 @@ def build_default_event_registry() -> DomainEventRegistry:
     registry.register(
         DomainEventDefinition(
             event_name=PLATFORM_AGENT_SIZE_CHANGED,
+            schema_version=1,
+            payload_model=PlatformAgentSizeChangedPayload,
+            handler_names=(SECURITY_AUDIT_HANDLER,),
+            event_scope=EventScope.PLATFORM,
+        )
+    )
+    for event_name in (PLATFORM_AGENT_STORAGE_SIZE_CREATED, PLATFORM_AGENT_STORAGE_SIZE_DELETED):
+        registry.register(
+            DomainEventDefinition(
+                event_name=event_name,
+                schema_version=1,
+                payload_model=PlatformAgentStorageSizePayload,
+                handler_names=(SECURITY_AUDIT_HANDLER,),
+                event_scope=EventScope.PLATFORM,
+            )
+        )
+    # One changed field of one storage size, recorded as the Agent Size catalog records its own.
+    registry.register(
+        DomainEventDefinition(
+            event_name=PLATFORM_AGENT_STORAGE_SIZE_CHANGED,
             schema_version=1,
             payload_model=PlatformAgentSizeChangedPayload,
             handler_names=(SECURITY_AUDIT_HANDLER,),
