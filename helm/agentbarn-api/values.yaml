@@ -240,6 +240,18 @@ anomalyChecks:
   # are as fresh as they get. Only Organizations that turned detection on are read.
   schedule: "11-59/15 * * * *"
 
+activityReview:
+  enabled: true
+  # A pass a minute; a busy pass can take longer, so the probe allows several.
+  heartbeatMaxAgeSeconds: 600
+  resources:
+    requests:
+      memory: 192Mi
+      cpu: 50m
+    limits:
+      memory: 384Mi
+      cpu: 500m
+
 tierSweep:
   enabled: true
   # Every five minutes, on minutes ending in 4 and 9 so no minute starts more than three
