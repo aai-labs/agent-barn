@@ -31,6 +31,11 @@ import {
 import { cn } from "@/lib/utils";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
+import { workflowLinksIn } from "@/features/workflows/chat-links";
+import {
+  WORKFLOW_LINK_DATA_PART,
+  WorkflowChatCardRenderer,
+} from "@/features/workflows/components/workflow-chat-cards";
 
 import type { Agent, WebChatMessage } from "../schemas";
 import { MAIN_THREAD_ID, useWebChat } from "../hooks/use-web-chat";
@@ -46,19 +51,27 @@ interface ChatTabProps {
 const WEB_CHAT_FAILURE_PREFIX = "⚠️ I couldn't process that message.";
 const WEB_CHAT_FAILURE_FALLBACK = "The failure is recorded in this Connection's diagnostics.";
 
-function convertMessage(message: WebChatMessage): ThreadMessageLike {
+/** Each workflow or run page the Agent's message links to becomes a card under it. */
+function convertMessageIn(organizationId: string) {
+  return (message: WebChatMessage): ThreadMessageLike => convertMessage(message, organizationId);
+}
+
+function convertMessage(message: WebChatMessage, organizationId: string): ThreadMessageLike {
   const failureMessage = ["DEAD_LETTERED", "UNAVAILABLE"].includes(message.deliveryStatus)
     ? message.errorMessage || WEB_CHAT_FAILURE_FALLBACK
     : null;
+  const assistant = message.direction === "OUTBOUND";
+  const cards = assistant ? workflowLinksIn(message.content, organizationId) : [];
   return {
     id: message.id,
-    role: message.direction === "OUTBOUND" ? "assistant" : "user",
-    content: message.approval
-      ? [
-          { type: "text", text: message.content },
-          { type: "data", name: APPROVAL_DATA_PART, data: message.approval },
-        ]
-      : [{ type: "text", text: message.content }],
+    role: assistant ? "assistant" : "user",
+    content: [
+      { type: "text", text: message.content },
+      ...cards.map((link) => ({ type: "data" as const, name: WORKFLOW_LINK_DATA_PART, data: link })),
+      ...(message.approval
+        ? [{ type: "data" as const, name: APPROVAL_DATA_PART, data: message.approval }]
+        : []),
+    ],
     createdAt: new Date(message.occurredAt),
     ...(failureMessage
       ? { metadata: { custom: { webChatErrorMessage: failureMessage } } }
@@ -84,6 +97,7 @@ const WebChatUserMessage = () => {
 
 interface ChatThreadProps {
   agentName: string;
+  organizationId: string;
   messages: WebChatMessage[];
   isAgentWorking: boolean;
   isAwaitingReply: boolean;
@@ -97,6 +111,7 @@ interface ChatThreadProps {
 
 function ChatThread({
   agentName,
+  organizationId,
   messages,
   isAgentWorking,
   isAwaitingReply,
@@ -117,7 +132,7 @@ function ChatThread({
     messages,
     isDisabled: !isAgentWorking || !canSend,
     isRunning: isAgentWorking && isAwaitingReply,
-    convertMessage,
+    convertMessage: useMemo(() => convertMessageIn(organizationId), [organizationId]),
     onNew: async (message) => {
       const part = message.content.find((candidate) => candidate.type === "text");
       if (!part || part.type !== "text") return;
@@ -136,6 +151,7 @@ function ChatThread({
         disabled={!isAgentWorking}
         onAnswer={answerApproval}
       />
+      <WorkflowChatCardRenderer organizationId={organizationId} />
       <Thread
         components={{ UserMessage: WebChatUserMessage }}
         workingMessage={`${agentName} is working`}
@@ -447,6 +463,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
             <ChatThread
               key={threadId}
               agentName={agent.name}
+              organizationId={agent.organizationId}
               messages={messages}
               isAgentWorking={isAgentWorking}
               isAwaitingReply={isAwaitingReply}
