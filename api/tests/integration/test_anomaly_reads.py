@@ -20,6 +20,7 @@ from hamcrest import (
 from sqlmodel import Session
 
 from api.domains.anomalies.models import (
+    ActivityKind,
     AgentActivitySeen,
     AgentAnomaly,
     AnomalySignal,
@@ -352,4 +353,44 @@ def test_what_the_agent_used_in_its_baseline_window_is_listed():
                 body["integration_actions"],
             ),
             contains_exactly(True, ["web_fetch"], ["docs.example.com"], ["crm"], ["crm read"]),
+        )
+
+
+def test_risky_activity_reads_with_what_was_flagged_and_other_items_without():
+    with given([*signed_in(), there_is_an_agent()]) as context:
+        at = datetime(2026, 11, 29, 9, 0, tzinfo=UTC)
+        activity_id = uuid4()
+        risky = AgentAnomaly(
+            organization_id=context.agent.organization_id,
+            agent_id=context.agent.id,
+            signal=AnomalySignal.RISKY_ACTIVITY.value,
+            subject="exec",
+            observed_value=1,
+            started_at=at,
+            last_observed_at=at,
+            ended_at=at,
+            activity_kind=ActivityKind.TOOL_CALL.value,
+            activity_id=activity_id,
+            activity_excerpt='exec {"command": "rm -rf /data"}',
+        )
+        rate = AgentAnomaly(
+            organization_id=context.agent.organization_id,
+            agent_id=context.agent.id,
+            signal=AnomalySignal.TOOL_CALLS_PER_HOUR.value,
+            observed_value=400,
+            started_at=at - timedelta(hours=1),
+            last_observed_at=at - timedelta(hours=1),
+        )
+        _save(context, risky, rate)
+
+        items = get(context, ANOMALIES).json()["items"]
+
+        assert_that(
+            [item["activity"] for item in items],
+            equal_to(
+                [
+                    {"kind": "TOOL_CALL", "id": str(activity_id), "excerpt": 'exec {"command": "rm -rf /data"}'},
+                    None,
+                ]
+            ),
         )
