@@ -32,6 +32,7 @@ from api.domains.agent_sizes.routes import (
     platform_agent_sizes_router,
     platform_organization_agent_sizes_router,
 )
+from api.domains.agent_storage_sizes.routes import platform_agent_storage_sizes_router
 from api.domains.agent_tasks.routes import agent_tasks_router, tasks_router
 from api.domains.agent_webhooks.routes import agent_webhook_ingress_router, agent_webhooks_router
 from api.domains.agents.platform_routes import platform_agents_router
@@ -184,6 +185,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(platform_memory_router)
     subapi.include_router(platform_llm_providers_router)
     subapi.include_router(platform_agent_sizes_router)
+    subapi.include_router(platform_agent_storage_sizes_router)
     subapi.include_router(platform_tiers_router)
     subapi.include_router(platform_organization_tier_router)
     subapi.include_router(organization_tier_holds_router)
