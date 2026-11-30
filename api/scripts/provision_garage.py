@@ -265,6 +265,9 @@ def remove_unpublished_storage(compose: list[str], state: dict) -> subprocess.Co
     # Never run project-wide down: this project also owns the application database.
     run([*compose, "stop", "garage"], check=False)
     run([*compose, "rm", "-f", "garage"], check=False)
+    if state["project"] != main_project():
+        # A storage-only project owns its network; leaked ones exhaust Docker's address pools.
+        run(["docker", "network", "rm", state["project"] + "_default"], check=False)
     prefix = state.get("volume_project", state["project"])
     return run(["docker", "volume", "rm", prefix + "_metadata", prefix + "_data"], check=False)
 

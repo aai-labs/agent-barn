@@ -271,6 +271,9 @@ def test_failed_first_start_can_retry_with_another_port(tmp_path, explicit_endpo
         assert_that(read_env(directory / "application.env")["ARTIFACT_S3_ENDPOINT_URL"], equal_to(final["endpoint"]))
         assert_that(final["admin_token"], equal_to(state["admin_token"]))
     finally:
+        # An early assertion must not skip teardown of whatever the script started.
+        if compose is None and (directory / "state.json").exists():
+            compose = local_compose(directory, json.loads((directory / "state.json").read_text()))
         if compose is not None:
             subprocess.run([*compose, "down", "--volumes"], capture_output=True, check=False)
 
