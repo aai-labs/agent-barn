@@ -64,7 +64,7 @@ class AnomalyAlertEmailHandler:
         if settings is None or not settings.enabled or not settings.alerts_enabled:
             return
         agent_id = UUID(str(event.payload["agent_id"]))
-        anomalies = self.repository.get_anomalies([UUID(str(item)) for item in event.payload["anomaly_ids"]])
+        anomalies = self.repository.anomalies_of_check(UUID(str(event.payload["check_id"])))
         decisions = [(anomaly, alert_decision(anomaly)) for anomaly in anomalies]
         if any(decision is AlertDecision.WAIT for _, decision in decisions):
             raise RetryableEventHandlerError("Flagged activity may still be being classified")

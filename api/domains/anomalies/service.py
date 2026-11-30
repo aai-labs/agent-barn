@@ -288,7 +288,7 @@ class AnomalyCheckService:
             for use in found.first_uses:
                 started.append(writes.record_first_use(use.signal, use.subject, use.at, use.uses))
             if started:
-                alert_deliveries = writes.record_flagged(started)
+                alert_deliveries = writes.record_flagged()
             writes.mark_seen(found.seen)
             writes.save_state(
                 tool_calls_read_through=found.tool_calls_read_through,

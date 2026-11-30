@@ -190,6 +190,7 @@ class AgentAnomaly(BaseModel, table=True):
             postgresql_where=sa.text("ended_at IS NULL"),
         ),
         sa.Index("ix_agent_anomaly_agent_started", "agent_id", "started_at"),
+        sa.Index("ix_agent_anomaly_check_id", "check_id"),
     )
 
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
@@ -198,6 +199,8 @@ class AgentAnomaly(BaseModel, table=True):
     # The tool, integration, action or host for first-use signals; NULL for rates.
     subject: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
     observed_value: float = SqlField(nullable=False)
+    # The check that started it, which its alert Event names.
+    check_id: UUID | None = SqlField(default=None, nullable=True)
     usual_value: float | None = SqlField(default=None, nullable=True)
     threshold: float | None = SqlField(default=None, nullable=True)
     started_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))

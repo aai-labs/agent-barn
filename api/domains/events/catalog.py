@@ -513,15 +513,16 @@ class OrganizationLlmBudgetPayload(BaseModel):
 
 
 class AgentAnomalyFlaggedPayload(BaseModel):
-    """The Anomalies one check of one Agent started. Identifiers only: the handler reads
-    what was flagged and how it was classified when it delivers, since classification
-    finishes after the Event is recorded."""
+    """One check of one Agent started Anomalies. Identifiers only: the handler reads what
+    the check flagged and how it was classified when it delivers, since classification
+    finishes after the Event is recorded. It names the check, not each Anomaly, so a
+    check that finds a lot still fits the payload limit."""
 
     model_config = ConfigDict(extra="forbid")
 
     organization_id: UUID
     agent_id: UUID
-    anomaly_ids: list[UUID]
+    check_id: UUID
 
 
 class AgentLlmBudgetPayload(BaseModel):

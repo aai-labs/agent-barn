@@ -52,6 +52,8 @@ PRE_AF464_REVISION = "b3d81c5e9f42"
 AF464_ALERTS_REVISION = "4010f1f2d1f1"
 # AF-464: when a check finished trying to classify each Anomaly.
 AF464_ATTEMPTED_REVISION = "6ca28643a235"
+# AF-464: the check that started each Anomaly.
+AF464_CHECK_REVISION = "ccf1daffb6a9"
 AF453_PERMISSIONS = (PermissionKey.ANOMALY_READ, PermissionKey.ANOMALY_MANAGE)
 
 _GIVEN = [
@@ -234,3 +236,23 @@ def test_the_classification_attempt_migration_adds_its_column_and_removes_it_on_
 
     command.downgrade(scratch_database.config, AF464_ALERTS_REVISION)
     assert_that(attempted_column(), equal_to([]))
+
+
+def test_the_check_migration_adds_its_indexed_column_and_removes_it_on_downgrade(scratch_database):
+    def check_column() -> tuple[list[dict], list[str]]:
+        scratch_database.engine.dispose()
+        inspector = inspect(scratch_database.engine)
+        columns = [column for column in inspector.get_columns("agent_anomaly") if column["name"] == "check_id"]
+        indexes = [
+            index["name"]
+            for index in inspector.get_indexes("agent_anomaly")
+            if index["name"] == "ix_agent_anomaly_check_id"
+        ]
+        return columns, indexes
+
+    command.upgrade(scratch_database.config, AF464_CHECK_REVISION)
+    columns, indexes = check_column()
+    assert_that((len(columns), indexes), equal_to((1, ["ix_agent_anomaly_check_id"])))
+
+    command.downgrade(scratch_database.config, AF464_ATTEMPTED_REVISION)
+    assert_that(check_column(), equal_to(([], [])))

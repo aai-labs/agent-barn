@@ -314,7 +314,7 @@ class AnomalyRepository:
             if settings is None or not settings.enabled or settings.updated_at != version:
                 yield None
                 return
-            yield CheckWrites(session, organization_id, agent_id, self.outbox_repository)
+            yield CheckWrites(session, organization_id, agent_id, uuid4(), self.outbox_repository)
             session.commit()
 
     def get_state(self, agent_id: UUID) -> AgentAnomalyState | None:
@@ -378,6 +378,16 @@ class AnomalyRepository:
             query = (
                 select(AgentAnomaly)
                 .where(col(AgentAnomaly.id).in_(list(anomaly_ids)))
+                .order_by(col(AgentAnomaly.started_at), col(AgentAnomaly.id))
+            )
+            return list(session.exec(query).all())
+
+    def anomalies_of_check(self, check_id: UUID) -> list[AgentAnomaly]:
+        """The Anomalies one check started, oldest first."""
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(AgentAnomaly)
+                .where(col(AgentAnomaly.check_id) == check_id)
                 .order_by(col(AgentAnomaly.started_at), col(AgentAnomaly.id))
             )
             return list(session.exec(query).all())
@@ -463,11 +473,16 @@ class CheckWrites:
     session: Session
     organization_id: UUID
     agent_id: UUID
+    # Stamped on every Anomaly this check starts.
+    check_id: UUID
     outbox_repository: OutboxMessageRepository
 
-    def record_flagged(self, anomaly_ids: list[UUID]) -> list[UUID]:
+    def record_flagged(self) -> list[UUID]:
         """The alert Event for the Anomalies this check started, recorded with them so a
-        crash after the commit cannot lose it. Returns its delivery ids, which the check
+        crash after the commit cannot lose it. It names the check rather than each
+        Anomaly, so its size does not grow with how much the check found.
+
+        Returns its delivery ids, which the check
         enqueues once it has classified them; until then the deliveries wait, and
         reconciliation sends them if the check never gets that far."""
         event = EVENT_REGISTRY.build_event(
@@ -480,7 +495,7 @@ class CheckWrites:
                 type=SubjectIdentityType.AGENT, id=self.agent_id, organization_id=self.organization_id
             ),
             correlation_id=uuid4(),
-            payload={"organization_id": self.organization_id, "agent_id": self.agent_id, "anomaly_ids": anomaly_ids},
+            payload={"organization_id": self.organization_id, "agent_id": self.agent_id, "check_id": self.check_id},
         )
         self.outbox_repository.stage(session=self.session, registry=EVENT_REGISTRY, event=event)
         return self.outbox_repository.delivery_ids_for_event(self.session, event.event_id)
@@ -509,6 +524,7 @@ class CheckWrites:
                 agent_id=self.agent_id,
                 signal=signal.value,
                 observed_value=verdict.observed,
+                check_id=self.check_id,
                 started_at=at,
                 last_observed_at=at,
             )
@@ -540,6 +556,7 @@ class CheckWrites:
             signal=signal.value,
             subject=subject,
             observed_value=uses,
+            check_id=self.check_id,
             started_at=at,
             last_observed_at=at,
             ended_at=at,
