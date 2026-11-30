@@ -82,9 +82,12 @@ def alert_decision(anomaly: AgentAnomaly) -> AlertDecision:
 
 def quarantines(anomaly: AgentAnomaly) -> bool:
     """Whether it stops its Agent until resolved and released: classified CRITICAL and not
-    probably fine. Unclassified activity never does: there is no severity to go on."""
+    probably fine. Unclassified activity never does: there is no severity to go on. Nor
+    does a message the Agent received, which only alerts: what the Agent does is its own,
+    but anyone who can message it could otherwise get it stopped."""
     return (
-        anomaly.classification_state == ClassificationState.CLASSIFIED.value
+        anomaly.activity_kind != ActivityKind.INBOUND_MESSAGE.value
+        and anomaly.classification_state == ClassificationState.CLASSIFIED.value
         and anomaly.classification_severity is not None
         and severity_level(anomaly.classification_severity) == "CRITICAL"
         and not is_probably_fine(anomaly)

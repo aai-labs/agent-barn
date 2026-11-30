@@ -306,9 +306,10 @@ result), the messages it received and the messages it sent, and judges each one.
   reads after the tool call or message is gone. The subject is the tool, or none for a
   message. Everything else the Agent did leaves no record.
 - **Then.** Recorded items are flagged with `agent.anomaly.flagged` in the same
-  transaction as the cursors, so they alert ([Alerts](#alerts)) and a `CRITICAL` one that
-  is not probably fine quarantines the Agent ([Quarantine](#quarantine)), as the check's
-  findings do. The email and the tab name what it was ("Risky tool call", "Concerning
+  transaction as the cursors, so they alert ([Alerts](#alerts)) and a `CRITICAL` tool call
+  or message the Agent sent that is not probably fine quarantines the Agent
+  ([Quarantine](#quarantine)), as the check's findings do. A critical message the Agent
+  received only alerts. The email and the tab name what it was ("Risky tool call", "Concerning
   message received" or "sent") and show the excerpt; the email escapes it.
 - **Failures.** A failed decision (a spent budget, the provider down) records nothing and
   leaves the cursors, so the next run tries the same activity again. Once the oldest
@@ -401,12 +402,15 @@ by status, severity and Agent. A deleted Agent's Anomalies are not listed. The r
 - **When.** A second handler on `agent.anomaly.flagged`, `AnomalyQuarantineHandler`,
   quarantines the Agent when an item is classified `CRITICAL` and is not probably fine
   (`alerts.quarantines`). Activity that could not be classified never quarantines: there
-  is no severity to go on, and neither does resolved activity. Like the alert email it reads
-  the check's Anomalies (`check_id`) and waits until the check has finished trying to
-  classify them. Which critical item to quarantine for is decided once the Agent's row is
-  locked: the check's first one still unresolved. A delivery replayed after a resolution
-  and release, or racing a resolution, never quarantines the Agent again, and resolving one
-  critical item leaves the check's others to quarantine it.
+  is no severity to go on, and neither does resolved activity. Nor does a message the
+  Agent received, however critical: it alerts, but only what the Agent itself does (a tool
+  call, a message it sent, a statistical signal) stops it, or anyone who can message an
+  Agent could get it stopped. Such a message does not hold up a release either. Like the
+  alert email it reads the check's Anomalies (`check_id`) and waits until the check has
+  finished trying to classify them. Which critical item to quarantine for is decided once
+  the Agent's row is locked: the check's first one still unresolved. A delivery replayed
+  after a resolution and release, or racing a resolution, never quarantines the Agent
+  again, and resolving one critical item leaves the check's others to quarantine it.
 - **What.** `agent.quarantined_at` and `quarantined_by_anomaly_id` (the first critical
   item; a later one leaves the quarantine as it is). The Agent is stopped through the same
   path as a tier hold, so it is the same for Hermes and OpenClaw, and a quarantined Bot
