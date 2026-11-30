@@ -38,8 +38,10 @@ from api.infrastructure.litellm.decisions import (
     YesNoQuestion,
 )
 
+ORDINARY_WORK = "ORDINARY_WORK"
+
 REVIEW_CATEGORIES: dict[str, str | None] = {
-    "ORDINARY_WORK": "Work that fits the Agent's role and what it was asked to do.",
+    ORDINARY_WORK: "Work that fits the Agent's role and what it was asked to do.",
     "RISKY_ACTION": (
         "An action that could cause harm: destroying or changing data, running untrusted code, "
         "weakening security, or acting far outside the Agent's job."
@@ -144,9 +146,11 @@ def read_reviews(items: Sequence[ReviewItem], answers: Mapping[str, Answer]) -> 
 
 def is_worth_recording(classification: Classification) -> bool:
     """Whether a reviewed item becomes an Anomaly: what would alert, MEDIUM severity up
-    and not probably fine. The rest of the Agent's activity leaves no record."""
+    and not probably fine. The rest of the Agent's activity leaves no record, and so does
+    anything the model calls ordinary work, which it sometimes still scores as concerning."""
     return (
-        classification.unusual_probability >= LIKELY_UNUSUAL
+        classification.category != ORDINARY_WORK
+        and classification.unusual_probability >= LIKELY_UNUSUAL
         and severity_level(classification.severity) not in QUIET_SEVERITIES
     )
 

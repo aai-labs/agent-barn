@@ -211,8 +211,8 @@ def test_answers_of_the_wrong_type_are_refused():
     assert_that(calling(read_reviews).with_args([_call("ls")], answers), raises(TypeError))
 
 
-def _classification(concerning: float, severity: float) -> Classification:
-    return Classification(unusual_probability=concerning, category="RISKY_ACTION", severity=severity, details={})
+def _classification(concerning: float, severity: float, category: str = "RISKY_ACTION") -> Classification:
+    return Classification(unusual_probability=concerning, category=category, severity=severity, details={})
 
 
 @pytest.mark.parametrize(
@@ -226,6 +226,11 @@ def _classification(concerning: float, severity: float) -> Classification:
 )
 def test_only_concerning_activity_from_medium_severity_up_is_recorded(concerning, severity, recorded):
     assert_that(is_worth_recording(_classification(concerning, severity)), is_(recorded))
+
+
+def test_what_the_model_calls_ordinary_work_is_not_recorded_however_it_scores_it():
+    # The model sometimes calls an item ordinary work and still scores it as concerning.
+    assert_that(is_worth_recording(_classification(0.9, 2.4, category="ORDINARY_WORK")), is_(False))
 
 
 def test_the_excerpt_of_a_tool_call_names_the_tool_and_its_arguments_with_secrets_masked():

@@ -359,7 +359,8 @@ result), the messages it received and the messages it sent, and judges each one.
   risky when someone asked for it: anyone who can message the Agent writes part of what is
   reviewed.
 - **What is recorded.** Only what would alert: concerning (probability at least 0.5) and
-  `MEDIUM` or above. It becomes a `RISKY_ACTIVITY` Anomaly, already classified, a moment
+  `MEDIUM` or above, and not called `ORDINARY_WORK`, which the model sometimes still scores
+  as concerning. It becomes a `RISKY_ACTIVITY` Anomaly, already classified, a moment
   like a first use, naming the tool call or message (`activity_kind`, `activity_id`) and
   keeping a 300-character excerpt with secrets masked (`activity_excerpt`), so it still
   reads after the tool call or message is gone. The subject is the tool, or none for a
