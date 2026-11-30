@@ -1,4 +1,4 @@
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -504,6 +504,7 @@ class AgentOverrideRepository:
         removed_skill_ids: Collection[UUID] = (),
         scalar_updates: Mapping[str, Any] | None = None,
         restored_configuration_id: UUID | None = None,
+        in_transaction: Callable[[Session], None] | None = None,
     ) -> Agent:
         """Move the template pin, and any skill pins and settings that go with it,
         in one transaction: a commit between them would leave the Agent pinned to a
@@ -513,6 +514,8 @@ class AgentOverrideRepository:
             if agent is None:
                 raise ValueError("Agent not found")
             self._check_timestamp(agent.updated_at, expected_agent_updated_at)
+            if in_transaction is not None:
+                in_transaction(session)
             if restored_configuration_id is not None:
                 restore_point = session.exec(
                     select(AgentRestorePoint)

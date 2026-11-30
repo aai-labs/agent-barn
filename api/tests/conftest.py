@@ -13,8 +13,10 @@ from dotenv import load_dotenv
 from testcontainers.postgres import PostgresContainer
 
 from api.core.config import get_config
+from api.infrastructure.integration_validators.atlassian_utils import clear_cloud_id_cache
 from api.infrastructure.openrouter.client import clear_models_cache
 from api.infrastructure.slack.client import clear_directory_cache
+from api.tests.helpers.abandoned_garage import remove_abandoned_garage_projects
 from api.tests.mocks.email import make_email_blocking_post
 from api.tests.mocks.posthog import make_posthog_blocking_post
 
@@ -57,6 +59,12 @@ alembic_ini_path = alembic_dir / "alembic.ini"
 config = Config(alembic_ini_path)
 
 
+def pytest_sessionstart(session):
+    # Once per run, on the controller only: xdist workers would race each other here.
+    if not hasattr(session.config, "workerinput"):
+        remove_abandoned_garage_projects()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def setup_test_database():
     postgres_image = os.environ.get("TESTCONTAINERS_POSTGRES_IMAGE", "postgres:18")
@@ -83,6 +91,13 @@ def fast_password_hashing():
 def clear_slack_directory_cache():
     """Slack directory cache is process-global; reset it between tests."""
     clear_directory_cache()
+    yield
+
+
+@pytest.fixture(autouse=True)
+def clear_atlassian_cloud_id_cache():
+    """Atlassian cloud ID cache is process-global; reset it between tests."""
+    clear_cloud_id_cache()
     yield
 
 

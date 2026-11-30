@@ -1323,7 +1323,10 @@ class AgentRepository:
         previous_status: str,
         new_status: str,
         correlation_id: UUID | None = None,
+        in_transaction: Callable[[Session], None] | None = None,
     ) -> AgentLifecycleEventResult:
+        """`in_transaction` runs after the Agent row is locked, before the fields are copied; an
+        exception from it rolls the write back."""
         return self._record_agent_event(
             agent,
             event_name=event_name,
@@ -1331,6 +1334,7 @@ class AgentRepository:
             correlation_id=correlation_id,
             previous_status=previous_status,
             new_status=new_status,
+            in_transaction=in_transaction,
         )
 
     def _record_agent_event(
@@ -1342,6 +1346,7 @@ class AgentRepository:
         correlation_id: UUID | None,
         previous_status: str | None,
         new_status: str | None,
+        in_transaction: Callable[[Session], None] | None = None,
     ) -> AgentLifecycleEventResult:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             persisted = session.exec(
@@ -1355,6 +1360,8 @@ class AgentRepository:
             ).first()
             if persisted is None:
                 return AgentLifecycleEventResult(agent=agent, delivery_ids=[])
+            if in_transaction is not None:
+                in_transaction(session)
             # Only the fields a lifecycle transition owns are copied onto the locked row,
             # so a concurrent edit elsewhere is not clobbered by this caller's stale copy.
             # Anything start/stop writes has to be listed here or it is silently dropped.
@@ -1418,6 +1425,7 @@ class AgentRepository:
         actor: ActorIdentity,
         actor_display: str | None = None,
         correlation_id: UUID | None = None,
+        in_transaction: Callable[[Session], None] | None = None,
     ) -> AgentLifecycleEventResult:
         """Persist the scalar identity/config fields `update_agent` mutates directly
         on the Agent row (name, model, approval_mode, template pin), diffing against
@@ -1436,6 +1444,8 @@ class AgentRepository:
             ).first()
             if persisted is None:
                 return AgentLifecycleEventResult(agent=agent, delivery_ids=[])
+            if in_transaction is not None:
+                in_transaction(session)
             field_changes: dict[str, dict[str, Any]] = {}
             for field in self._UPDATE_TRACKED_FIELDS:
                 previous_value = getattr(persisted, field)
