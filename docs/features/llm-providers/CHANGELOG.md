@@ -27,7 +27,9 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 - Changed: the `agentbarn-api` chart runs `repair_llm_provider_routes --apply` on every install and upgrade as the plain Job `<release>-llm-provider-route-repair-<revision>`, shaped like the Business Action backfill Job, so no one has to run it by hand after AF-484. It is not a Helm hook, so a failure doesn't fail the deploy. `llmProviders.routeRepair.enabled` turns it off; the [operations guide](../../guidelines/operations.md#litellm-model-routes) describes it.
 - Verified: `helm template` renders the Job with the API image, the shared Secret and `worker.resources`, and leaves it out when disabled.
-- Not verified: the Job's run on local k3d, staging or production.
+- Fixed: as first committed, the Job couldn't reach LiteLLM: it loaded only the shared Secret, but `LiteLLMClient` reads LiteLLM's master key from the `litellm` Secret through the Kubernetes API. On local k3d every connection was reported `FAILED` on all three tries. The Job now sets `K8S_NAMESPACE`, `K8S_KUBECONFIG_PATH`, `LITELLM_BASE_URL` and `LITELLM_SECRET_NAME` and mounts the kubeconfig, as the LLM budget reconciler CronJob does.
+- Verified: on local k3d, the Job completed on its first try and reported `0 route(s)` for each of the three keyed connections.
+- Not verified: the Job's run on staging or production.
 
 ### 2026-11-30 — AF-484 — review fix D: an operator script repairs older routes
 

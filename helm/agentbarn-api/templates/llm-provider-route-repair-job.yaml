@@ -27,6 +27,23 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ .Values.secretName }}
+          env:
+            - name: K8S_NAMESPACE
+              value: {{ .Release.Namespace }}
+            - name: K8S_KUBECONFIG_PATH
+              value: /etc/kubeconfig/kubeconfig
+            - name: LITELLM_BASE_URL
+              value: "{{ .Values.litellmBaseUrl }}"
+            - name: LITELLM_SECRET_NAME
+              value: "{{ .Values.litellmSecretName }}"
+          volumeMounts:
+            - name: kubeconfig
+              mountPath: /etc/kubeconfig
+              readOnly: true
           resources:
             {{- toYaml .Values.worker.resources | nindent 12 }}
+      volumes:
+        - name: kubeconfig
+          secret:
+            secretName: {{ .Values.kubeconfigSecretName | default (printf "%s-kubeconfig" .Release.Name) }}
 {{- end }}
