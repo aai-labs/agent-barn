@@ -16,6 +16,7 @@ import pytest
 from botocore.config import Config as S3Config
 from hamcrest import assert_that, equal_to
 from sqlmodel import Session, select
+from testcontainers.core.container import DockerContainer
 
 from api.domains.artifacts.models import Artifact, ArtifactBucket
 from api.domains.artifacts.service import ArtifactService
@@ -220,10 +221,11 @@ def test_failed_first_start_can_retry_with_another_port(tmp_path, explicit_endpo
     }
     compose = None
     try:
-        with socket.socket() as occupied:
-            occupied.bind(("0.0.0.0", 0))
-            occupied.listen()
-            port = occupied.getsockname()[1]
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        # Hold the port with Docker itself: some engines (OrbStack) still publish over a host socket.
+        with DockerContainer("redis:7-alpine").with_command("sleep 300").with_bind_ports(6379, port):
             command = [sys.executable, str(script), "up", "--state-dir", str(directory)]
             failed = subprocess.run(
                 [
