@@ -50,6 +50,8 @@ AF464_REVISION = "2180817c8927"
 PRE_AF464_REVISION = "b3d81c5e9f42"
 # AF-464: whether an Organization emails its alerts.
 AF464_ALERTS_REVISION = "4010f1f2d1f1"
+# AF-464: when a check finished trying to classify each Anomaly.
+AF464_ATTEMPTED_REVISION = "6ca28643a235"
 AF453_PERMISSIONS = (PermissionKey.ANOMALY_READ, PermissionKey.ANOMALY_MANAGE)
 
 _GIVEN = [
@@ -218,3 +220,17 @@ def test_the_alerts_migration_keeps_existing_organizations_alerted_and_removes_i
 
     command.downgrade(scratch_database.config, AF464_REVISION)
     assert_that(alerts_column(), equal_to([]))
+
+
+def test_the_classification_attempt_migration_adds_its_column_and_removes_it_on_downgrade(scratch_database):
+    def attempted_column() -> list[dict]:
+        scratch_database.engine.dispose()
+        columns = inspect(scratch_database.engine).get_columns("agent_anomaly")
+        return [column for column in columns if column["name"] == "classification_attempted_at"]
+
+    command.upgrade(scratch_database.config, AF464_ATTEMPTED_REVISION)
+    (column,) = attempted_column()
+    assert_that(column["nullable"], equal_to(True))
+
+    command.downgrade(scratch_database.config, AF464_ALERTS_REVISION)
+    assert_that(attempted_column(), equal_to([]))

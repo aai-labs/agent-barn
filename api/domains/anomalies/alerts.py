@@ -6,13 +6,13 @@ about each one.
 Classified activity alerts from MEDIUM severity up, unless the decision model thinks
 it is probably fine. Activity it could not classify alerts too: classification most
 often fails because the Agent's spend has run out, and a runaway Agent is the one to
-hear about. The check classifies right after it records, so an unclassified Anomaly
-younger than `CLASSIFICATION_GRACE` may still be in progress, and the handler waits.
+hear about. The check classifies right after it records, and marks each Anomaly once it
+has finished trying (`classification_attempted_at`); until then the handler waits,
+however long classifying takes.
 """
 
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 from enum import StrEnum
 
 from api.domains.anomalies.classification import severity_level
@@ -24,9 +24,6 @@ from api.domains.anomalies.models import AgentAnomaly, AnomalySignal, Classifica
 LIKELY_UNUSUAL = 0.5
 # Severities that stay in the tab without an alert.
 QUIET_SEVERITIES = frozenset({"LOW"})
-# Long enough for a check's classification (one decision per batch, each up to a
-# minute) to finish, so an alert does not go out unclassified while it is still running.
-CLASSIFICATION_GRACE = timedelta(minutes=5)
 
 # What the email calls things: the Unusual activity tab's wording
 # (ui/src/features/anomalies/utils.ts), so the email reads like the tab it links to.
@@ -59,13 +56,13 @@ NOT_CLASSIFIED = "Not classified"
 class AlertDecision(StrEnum):
     ALERT = "alert"
     SKIP = "skip"
-    # Not classified yet, but it may still be: ask again later.
+    # The check is still classifying it: ask again later.
     WAIT = "wait"
 
 
-def alert_decision(anomaly: AgentAnomaly, now: datetime) -> AlertDecision:
+def alert_decision(anomaly: AgentAnomaly) -> AlertDecision:
     if anomaly.classification_state != ClassificationState.CLASSIFIED.value or anomaly.classification_severity is None:
-        return AlertDecision.WAIT if now - anomaly.created_at < CLASSIFICATION_GRACE else AlertDecision.ALERT
+        return AlertDecision.WAIT if anomaly.classification_attempted_at is None else AlertDecision.ALERT
     if severity_level(anomaly.classification_severity) in QUIET_SEVERITIES:
         return AlertDecision.SKIP
     if is_probably_fine(anomaly):

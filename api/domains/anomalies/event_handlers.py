@@ -1,7 +1,6 @@
 import logging
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import UUID
 
@@ -40,7 +39,7 @@ class AnomalyAlertEmailHandler:
     Unusual activity tab; an Agent's own Owner who is a Member is not among them.
 
     The Event is recorded before the check classifies what it flagged, so this reads the
-    Anomalies as they are now. While one may still be being classified, the delivery is
+    Anomalies as they are now. While the check is still classifying one, the delivery is
     retried rather than sent without its classification.
 
     Whether the Organization still wants alerts is read here too, so turning detection or
@@ -66,8 +65,7 @@ class AnomalyAlertEmailHandler:
             return
         agent_id = UUID(str(event.payload["agent_id"]))
         anomalies = self.repository.get_anomalies([UUID(str(item)) for item in event.payload["anomaly_ids"]])
-        now = datetime.now(UTC)
-        decisions = [(anomaly, alert_decision(anomaly, now)) for anomaly in anomalies]
+        decisions = [(anomaly, alert_decision(anomaly)) for anomaly in anomalies]
         if any(decision is AlertDecision.WAIT for _, decision in decisions):
             raise RetryableEventHandlerError("Flagged activity may still be being classified")
         items = [asdict(describe(anomaly)) for anomaly, decision in decisions if decision is AlertDecision.ALERT]

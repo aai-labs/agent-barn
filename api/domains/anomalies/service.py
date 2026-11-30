@@ -269,6 +269,8 @@ class AnomalyCheckService:
         version = self.repository.detection_version(organization_id)
         if version is None:
             return
+        # A previous check that died while classifying leaves its alert waiting on it.
+        self.repository.give_up_classifying(agent_id)
         rates, enough, context = self._rate_findings(agent_id, until, cost_until)
         found = self._first_use_findings(agent_id, until, enough)
         started: list[UUID] = []
@@ -297,7 +299,10 @@ class AnomalyCheckService:
         finally:
             # Even when classifying fails unexpectedly: the alert goes out as not
             # classified rather than waiting for reconciliation.
-            self.event_delivery_dispatcher.enqueue_immediate(alert_deliveries)
+            try:
+                self.repository.mark_classification_attempted(started)
+            finally:
+                self.event_delivery_dispatcher.enqueue_immediate(alert_deliveries)
 
     def _classify(self, agent_id: UUID, anomaly_ids: list[UUID], context: AgentContext, until: datetime) -> None:
         """Ask the decision model about Anomalies that started in this check, once.

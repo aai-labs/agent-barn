@@ -431,6 +431,28 @@ class AnomalyRepository:
             )
             session.commit()
 
+    def mark_classification_attempted(self, anomaly_ids: Collection[UUID]) -> None:
+        """The check has finished trying to classify these, whatever came of it."""
+        if not anomaly_ids:
+            return
+        self._mark_classification_attempted(col(AgentAnomaly.id).in_(list(anomaly_ids)))
+
+    def give_up_classifying(self, agent_id: UUID) -> None:
+        """Mark as tried whatever of the Agent's a check never finished classifying,
+        because it died part way. Only between checks: checks of an Agent never overlap,
+        so none is still being classified."""
+        self._mark_classification_attempted(col(AgentAnomaly.agent_id) == agent_id)
+
+    def _mark_classification_attempted(self, which: Any) -> None:
+        now = datetime.now(UTC)
+        with Session(self.delegate.engine) as session:
+            session.exec(
+                sa.update(AgentAnomaly)  # type: ignore[call-overload]
+                .where(which, col(AgentAnomaly.classification_attempted_at).is_(None))
+                .values(classification_attempted_at=now, updated_at=now)
+            )
+            session.commit()
+
 
 @dataclass
 class CheckWrites:

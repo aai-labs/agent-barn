@@ -7,8 +7,9 @@ handler wiring, with only the mail client faked:
 - the email names the Agent, what was flagged, how it was classified, and links to the
   Agent's Unusual activity tab;
 - low severity and probably-fine activity is not emailed;
-- activity that could not be classified waits while classification may still be
-  running, then is emailed as not classified;
+- activity that could not be classified is emailed as not classified, but only once
+  the check has finished trying: however long classifying takes, an alert never goes
+  out ahead of it;
 - a retry does not email anyone twice, and a failed send is retried;
 - nothing is emailed once the Organization has turned alerts or detection off;
 - Hermes and OpenClaw Agents are alike.
@@ -146,12 +147,13 @@ def _flag_a_spike(context) -> None:
     _check(context)
 
 
-def _anomalies_were_created(context, ago: timedelta) -> None:
+def _still_being_classified(context, *, flagged_ago: timedelta) -> None:
+    """As if the check were still classifying what it flagged `flagged_ago`."""
     with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
         session.exec(
             sa.update(AgentAnomaly)  # type: ignore[call-overload]
             .where(col(AgentAnomaly.agent_id) == context.agent.id)
-            .values(created_at=datetime.now(UTC) - ago)
+            .values(created_at=datetime.now(UTC) - flagged_ago, classification_attempted_at=None)
         )
         session.commit()
 
@@ -196,18 +198,43 @@ def test_low_severity_and_probably_fine_activity_is_not_emailed(sent, unusual, s
         assert_that(sent, empty())
 
 
-def test_unclassified_activity_waits_while_it_may_still_be_classified(sent):
+def test_activity_still_being_classified_waits_however_long_ago_it_was_flagged(sent):
     with given(_given(the_decision_model_fails())) as context:
         _flag_a_spike(context)
+        _still_being_classified(context, flagged_ago=timedelta(hours=1))
 
         assert_that(calling(_deliver).with_args(context), raises(RetryableEventHandlerError))
         assert_that(sent, empty())
 
 
-def test_unclassified_activity_is_emailed_as_not_classified_once_it_has_had_its_chance(sent):
+def test_an_alert_due_while_a_slow_check_is_classifying_waits_for_it(sent):
+    """The check is still classifying when the alert is due: it waits, and once the
+    activity comes back low severity nobody is emailed."""
+    with given(_given()) as context:
+        delivered_while_classifying: list[type[Exception]] = []
+        the_decision_model_classifies(score=0.0)(context)
+        classify = context.decide.side_effect
+
+        def slow_decide(*args):
+            # Classifying has taken longer than any fixed wait would allow.
+            _still_being_classified(context, flagged_ago=timedelta(minutes=10))
+            try:
+                _deliver(context)
+            except RetryableEventHandlerError as error:
+                delivered_while_classifying.append(type(error))
+            return classify(*args)
+
+        context.decide.side_effect = slow_decide
+        _flag_a_spike(context)
+
+        assert_that(delivered_while_classifying, equal_to([RetryableEventHandlerError]))
+        _deliver(context)
+        assert_that(sent, empty())
+
+
+def test_activity_the_check_could_not_classify_is_emailed_as_not_classified(sent):
     with given(_given(the_decision_model_fails())) as context:
         _flag_a_spike(context)
-        _anomalies_were_created(context, ago=timedelta(minutes=10))
 
         _deliver(context)
 

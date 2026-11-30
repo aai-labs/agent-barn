@@ -2,18 +2,17 @@
 
 Low severity and probably-fine activity stay in the Unusual activity tab. Activity the
 decision model could not classify still alerts, since a failed classification is often
-the Agent's spend running out; it waits a few minutes first, because the check may
-still be classifying it.
+the Agent's spend running out; it waits until the check has finished trying, however
+long that takes, so an alert never goes out ahead of a classification still coming.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 from hamcrest import assert_that, equal_to, has_properties
 
 from api.domains.anomalies.alerts import (
-    CLASSIFICATION_GRACE,
     LIKELY_UNUSUAL,
     AlertDecision,
     AlertItem,
@@ -25,7 +24,9 @@ from api.domains.anomalies.models import AgentAnomaly, AnomalySignal, Classifica
 CREATED = datetime(2026, 11, 25, 11, 0, tzinfo=UTC)
 
 
-def _anomaly(severity: float | None = None, probability: float | None = None) -> AgentAnomaly:
+def _anomaly(
+    severity: float | None = None, probability: float | None = None, *, attempted: bool = True
+) -> AgentAnomaly:
     classified = severity is not None
     return AgentAnomaly(
         organization_id=uuid4(),
@@ -39,38 +40,38 @@ def _anomaly(severity: float | None = None, probability: float | None = None) ->
         classification_category="RUNAWAY_LOOP" if classified else None,
         classification_severity=severity,
         classification={"unusual_probability": probability} if classified and probability is not None else None,
+        classification_attempted_at=CREATED if attempted else None,
     )
 
 
 @pytest.mark.parametrize(("severity", "expected"), [(0.0, "skip"), (1.0, "alert"), (2.0, "alert"), (3.0, "alert")])
 def test_classified_activity_alerts_from_medium_severity(severity, expected):
-    assert_that(alert_decision(_anomaly(severity, probability=0.9), CREATED), equal_to(AlertDecision(expected)))
+    assert_that(alert_decision(_anomaly(severity, probability=0.9)), equal_to(AlertDecision(expected)))
 
 
 def test_a_score_rounding_down_to_low_does_not_alert():
-    assert_that(alert_decision(_anomaly(0.49, probability=0.9), CREATED), equal_to(AlertDecision.SKIP))
+    assert_that(alert_decision(_anomaly(0.49, probability=0.9)), equal_to(AlertDecision.SKIP))
 
 
 def test_probably_fine_activity_does_not_alert_however_severe():
     probably_fine = LIKELY_UNUSUAL - 0.01
-    assert_that(alert_decision(_anomaly(3.0, probability=probably_fine), CREATED), equal_to(AlertDecision.SKIP))
+    assert_that(alert_decision(_anomaly(3.0, probability=probably_fine)), equal_to(AlertDecision.SKIP))
 
 
 def test_likely_unusual_activity_at_the_threshold_alerts():
-    assert_that(alert_decision(_anomaly(2.0, probability=LIKELY_UNUSUAL), CREATED), equal_to(AlertDecision.ALERT))
+    assert_that(alert_decision(_anomaly(2.0, probability=LIKELY_UNUSUAL)), equal_to(AlertDecision.ALERT))
 
 
 def test_a_classification_without_a_probability_is_not_probably_fine():
-    assert_that(alert_decision(_anomaly(2.0, probability=None), CREATED), equal_to(AlertDecision.ALERT))
+    assert_that(alert_decision(_anomaly(2.0, probability=None)), equal_to(AlertDecision.ALERT))
 
 
-def test_unclassified_activity_waits_while_it_may_still_be_classified():
-    almost = CREATED + CLASSIFICATION_GRACE - timedelta(seconds=1)
-    assert_that(alert_decision(_anomaly(), almost), equal_to(AlertDecision.WAIT))
+def test_activity_waits_while_the_check_is_still_classifying_it():
+    assert_that(alert_decision(_anomaly(attempted=False)), equal_to(AlertDecision.WAIT))
 
 
-def test_unclassified_activity_alerts_once_classification_has_had_its_chance():
-    assert_that(alert_decision(_anomaly(), CREATED + CLASSIFICATION_GRACE), equal_to(AlertDecision.ALERT))
+def test_activity_the_check_could_not_classify_alerts():
+    assert_that(alert_decision(_anomaly(attempted=True)), equal_to(AlertDecision.ALERT))
 
 
 def test_a_rate_is_described_by_how_far_it_went_from_usual():

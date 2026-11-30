@@ -54,7 +54,9 @@ class ClassificationState(StrEnum):
 
     A new Anomaly starts STATISTICS_ONLY. The check then asks the decision model about it
     once; an answer fills in the classification columns and moves it to CLASSIFIED, a
-    failure leaves it as it is.
+    failure leaves it as it is. Either way the check then sets
+    `classification_attempted_at`, which is how an alert tells "not classified yet" from
+    "could not be classified".
     """
 
     STATISTICS_ONLY = "STATISTICS_ONLY"
@@ -208,6 +210,11 @@ class AgentAnomaly(BaseModel, table=True):
     classification_severity: float | None = SqlField(default=None, nullable=True)
     # The model's full answer (probabilities and the like), kept as it came.
     classification: dict[str, Any] | None = SqlField(default=None, sa_column=sa.Column(JSONB, nullable=True))
+    # When the check finished trying to classify it, whether or not that worked; NULL
+    # while the check is still at it. Alerts wait for it rather than for elapsed time.
+    classification_attempted_at: datetime | None = SqlField(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
 
 
 class AnomalyDetectionSettingsRead(PydanticBaseModel):
