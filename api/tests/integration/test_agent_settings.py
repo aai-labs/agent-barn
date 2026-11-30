@@ -19,10 +19,11 @@ from uuid import uuid7
 
 import pytest
 from fastapi import status
-from hamcrest import assert_that, contains_string, empty, equal_to, has_length, is_not, none
+from hamcrest import assert_that, contains_string, empty, equal_to, has_item, has_length, is_not, none
 from sqlalchemy import delete
 from sqlmodel import Session, col
 
+from api.domains.agent_settings.models import OrganizationAgentSettings
 from api.domains.agents.models import AgentStatus
 from api.domains.events.catalog import ORGANIZATION_AGENT_SETTINGS_CHANGED
 from api.domains.events.models import OutboxMessage
@@ -861,6 +862,37 @@ def test_an_inheriting_agent_does_not_start_on_a_platform_default_the_organizati
         assert_that(response.json()["detail"], equal_to(OPENROUTER_NOT_OPEN))
         context.injector.get(KubernetesClient).create_config_map.assert_not_called()
         assert_that(_read_agent(context)["running_model"], equal_to(""))
+
+
+def _move_to_anthropic_and_withdraw_openrouter(context) -> None:
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        session.add(OrganizationAgentSettings(organization_id=context.organization.id, default_model=ANTHROPIC_DEFAULT))
+        organization = session.get_one(Organization, context.organization.id)
+        organization.allowed_models = [ANTHROPIC_ENTRY]
+        session.add(organization)
+        session.commit()
+    _set_openrouter_access(context, OrganizationAccess.NONE)
+
+
+def test_openrouter_withdrawn_while_an_inheriting_agent_starts_on_it_undoes_the_start():
+    with given(
+        [
+            *_given(allowed_models=["openrouter/*", ANTHROPIC_ENTRY]),
+            an_anthropic_connection(),
+            there_is_an_agent(model=""),
+        ]
+    ) as context:
+        k8s = context.injector.get(KubernetesClient)
+        k8s.create_deployment.side_effect = lambda *args, **kwargs: _move_to_anthropic_and_withdraw_openrouter(context)
+
+        response = _start(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+        assert_that(response.json()["detail"], equal_to(OPENROUTER_NOT_OPEN))
+        calls = [name for name, _, _ in k8s.mock_calls]
+        assert_that(calls[calls.index("create_deployment") + 1 :], has_item("delete_deployment"))
+        agent = _read_agent(context)
+        assert_that((agent["status"], agent["running_model"]), equal_to((AgentStatus.STOPPED.value, "")))
 
 
 @pytest.mark.parametrize(

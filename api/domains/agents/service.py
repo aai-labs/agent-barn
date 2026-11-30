@@ -522,6 +522,12 @@ class AgentService:
     def _require_pool(self, org_id: UUID, check: Callable[[], None]) -> None:
         require_pool(self.llm_provider_access, org_id, check)
 
+    def _require_pool_to_start(self, org_id: UUID, check: Callable[[], None]) -> None:
+        try:
+            self._require_pool(org_id, check)
+        except HTTPException as refused:
+            raise AgentProvisioningPrecondition(status_code=refused.status_code, detail=refused.detail) from None
+
     def _require_size_manage(self, context: CurrentUserContext, org_id: UUID) -> None:
         self.authorization.policy.require(
             context,
@@ -2597,7 +2603,11 @@ class AgentService:
         except Exception as exc:
             logger.exception("Failed to start agent %s", agent.id)
             raise self._record_provisioning_failure(agent, exc) from exc
-        started = self._persist_started(agent, actor, previous_status)
+        try:
+            started = self._persist_started(agent, actor, previous_status)
+        except AgentProvisioningPrecondition:
+            self._undo_start(agent)
+            raise
         self._sync_started_key_models(started)
         # A suspension recorded while it started couldn't stop it, since this start held the
         # lifecycle lock; the row read under the start's write has it, so stop it now.
@@ -2610,6 +2620,23 @@ class AgentService:
         ):
             return self._start_agent_unchecked(self._stop_agent_unchecked(started, actor), actor)
         return started
+
+    def _undo_start(self, agent: Agent) -> None:
+        """Remove a start's runtime whose save was refused, leaving the Agent's row as it was and its
+        Bots stopped."""
+        name = f"agent-{agent.id}"
+        ns = self.config.k8s_namespace
+        try:
+            self.k8s.delete_deployment(name, ns)
+            self.k8s.wait_for_termination(name, ns)
+            self.k8s.delete_config_map(name, ns)
+            self.k8s.delete_secret(name, ns)
+            self.credential_gateway.revoke_for_agent(agent.id, agent.organization_id)
+            if agent.parent_agent_id is None:
+                self._stop_bots(agent)
+            self.integrations.set_state(agent.id, "stopped")
+        except Exception:
+            logger.exception("Could not remove the runtime of agent %s after its start was refused", agent.id)
 
     def _record_provisioning_failure(self, agent: Agent, exc: Exception) -> HTTPException:
         """Persist a sanitized failure on the Agent and build the error to raise.
@@ -2840,10 +2867,7 @@ class AgentService:
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Model '{agent.model}' is no longer in the organization's allowed model list",
                 )
-        try:
-            self._require_pool(org_id, lambda: self.llm_provider_access.check_models([effective_model], org_id))
-        except HTTPException as refused:
-            raise AgentProvisioningPrecondition(status_code=refused.status_code, detail=refused.detail) from None
+        self._require_pool_to_start(org_id, lambda: self.llm_provider_access.check_models([effective_model], org_id))
 
         runtime_api_key = secrets.token_urlsafe(32)
         runtime_teams = self._native_connection_configuration(agent.id, "teams")
@@ -3407,13 +3431,33 @@ class AgentService:
         Deliberately outside the failure handler. The workload is running by now, so
         marking the Agent ERROR because this write failed would describe a state the
         cluster is not in.
+
+        The models the Agent and the Bots this start saved run on are checked again in the
+        write's transaction, under their connections' shared locks, so no connection is
+        withdrawn between the start's first check and this write. A refusal raises
+        AgentProvisioningPrecondition and writes nothing.
         """
+        models = [agent.running_model]
+        if agent.parent_agent_id is None:
+            models += [
+                bot.running_model
+                for bot in self.repository.find_live_bots(agent.id)
+                if bot.status == AgentStatus.RUNNING and bot.running_model
+            ]
+
+        def require_models(session: Session) -> None:
+            self._require_pool_to_start(
+                agent.organization_id,
+                lambda: self.llm_provider_access.require_models(session, models, agent.organization_id),
+            )
+
         result = self.repository.save_with_lifecycle_event(
             agent,
             event_name=AGENT_STARTED,
             actor=actor,
             previous_status=previous_status,
             new_status=AgentStatus.RUNNING.value,
+            in_transaction=require_models,
         )
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return result.agent

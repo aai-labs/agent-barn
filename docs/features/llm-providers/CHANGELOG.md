@@ -23,6 +23,13 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-11-30 — AF-484 — second review fix: a start holds its connection until `running_model` is saved
+
+- Fixed: a start checked its model without a lock, then created the pod and saved `running_model` later. In between, the Organization could move its default and drop the connection's allowlist entry, so In use counted nothing on the connection, it was withdrawn, and the start still saved `running_model` on it with `200`. `_persist_started` now checks the Agent's `running_model` and its started Bots' again in the save's transaction (`save_with_lifecycle_event(in_transaction=...)`), under each connection's shared lock, after the Agent row lock, as PR B does for model changes. On a refusal the start answers `400` with the provider message, and `_undo_start` removes the pod, its ConfigMap and Secret, revokes the credential gateway and stops the Bots; the Agent's row is left as it was.
+- Fixed: `test_closure_covers_exactly_the_assembly_methods` failed in CI after review fix A, since `_assemble_agent` now reaches `_require_pool`; the expected set adds it and `_require_pool_to_start`. As with any change to the start path, running Agents report `update_available` until their next start.
+- Verified: the new test `test_openrouter_withdrawn_while_an_inheriting_agent_starts_on_it_undoes_the_start`, seen failing first with `200`; the 8 start tests in `test_agent_settings.py`, `test_agent_hire_provider_access.py` (18) `test_agent_runtime_digest.py` (20) and four Bot start tests in `test_agent_bots.py` pass; ty (17, the baseline) and ruff pass.
+- Not verified: a Bot whose own model's connection is withdrawn mid-start (the same check covers it; no test), and the rest of the suite, left to CI.
+
 ### 2026-11-30 — AF-484 — review fix D follow-up: every deploy repairs the routes
 
 - Changed: the `agentbarn-api` chart runs `repair_llm_provider_routes --apply` on every install and upgrade as the plain Job `<release>-llm-provider-route-repair-<revision>`, shaped like the Business Action backfill Job, so no one has to run it by hand after AF-484. It is not a Helm hook, so a failure doesn't fail the deploy. `llmProviders.routeRepair.enabled` turns it off; the [operations guide](../../guidelines/operations.md#litellm-model-routes) describes it.
