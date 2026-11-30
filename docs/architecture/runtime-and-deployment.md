@@ -201,6 +201,46 @@ Connection's bot token. `hermes_slack_compat_driver.py` guards these private
 Hermes and aiohttp seams on the pinned image. OpenClaw Agents and Bots cannot
 use a Custom Slack server.
 
+A **WhatsApp** Connection runs Hermes' own WhatsApp adapter, which starts the
+bundled Node bridge (Baileys, a WhatsApp Web client) in bot or self-chat mode,
+from the Connection's Mode. Access is
+enforced in three places, and the builder sets all three together. The Hermes
+config's `platforms.whatsapp.extra` carries the Connection policy (`dm_policy`,
+`allow_from`, `group_policy`, `group_allow_from`, `require_mention`), which the
+adapter applies at intake and which wins over Hermes' `WHATSAPP_*` variables.
+The bridge itself drops every sender missing from `WHATSAPP_ALLOWED_USERS`,
+groups included, so it gets the number list only when the Connection allows
+nothing but those numbers' DMs and `*` otherwise.
+`WHATSAPP_ALLOW_ALL_USERS=true` lets the gateway accept what the adapter has
+already admitted, as for Slack. `hermes_whatsapp_access_driver.py` proves the
+combination against the pinned image. The adapter refuses to start without
+`creds.json` in `$HERMES_HOME/platforms/whatsapp/session`; the dashboard's Link
+phone flow writes it by running the bridge's pairing mode in the pod over a
+Kubernetes exec, and the Agent is restarted afterwards. `hermes-base` installs
+the bridge's npm dependencies and Hermes' freshness stamp at build time and
+gives the bridge directory to the `hermes` user, because otherwise Hermes copies
+the bridge to the PVC and runs `npm install` there on first start. Self Chat
+sets `reply_prefix` to 🤖 so replies stand apart from the owner's messages.
+
+On OpenClaw, a WhatsApp Connection lists `whatsapp` in
+`AGENTBARN_NATIVE_CHANNELS`, so `start.sh` installs `@openclaw/whatsapp`, and
+`channels.whatsapp` carries the policy: `dmPolicy` with `allowFrom` (numbers
+with `+`), and for groups `groupPolicy: open` with `groupAllowFrom: ["*"]` and
+the `groups` map as the group allowlist with each group's `requireMention`.
+Self Chat sets `selfChatMode`, an empty `allowFrom` (OpenClaw adds the owner),
+closed groups and `responsePrefix: "🤖"`, which OpenClaw also puts before inbound
+lines in place of its default `[openclaw]`. The running gateway owns the login,
+so Link phone calls its `web.login.start` and `web.login.wait` methods through
+`openclaw gateway call` and streams the PNG QR code it renders. While a phone
+is linked the gateway offers no QR and names the phone instead; only a request
+with `replace=true`, sent after the person confirms, passes `force` and logs it
+out. On Hermes the old session stays until the new one is linked. The gateway
+starts the channel once the phone links, so OpenClaw needs no restart. Each
+attempt runs as `sh -c SCRIPT agentbarn-whatsapp-pairing`; a new one kills the
+process tree of an attempt still holding the lock, identified by that marker in
+its command line. Bots cannot use WhatsApp on either runtime: one phone links
+the whole Agent pod.
+
 `SLACK_ALLOW_ALL_USERS=true` delegates Hermes' native user gate to the mandatory
 Connection-policy plugin and suppresses the otherwise misleading startup warning
 about having no user allowlists. The plugin remains authoritative for Slack;
@@ -225,6 +265,8 @@ The dashboard combines supported recovery actions with the actor's `agent.update
 ## Hermes scheduled-run context
 
 Hermes scheduled runs are isolated sessions: they do not inherit Slack thread or interactive-session history unless a job explicitly supplies continuity context. They do load the agent's persistent `MEMORY.md` and `USER.md` stores into the system prompt, using the same enabled memory configuration as interactive runs. This contract requires Hermes `v2026.8.19` or newer and is verified inside the pinned base image because an API-side builder test alone cannot prove runtime behavior.
+
+Each scheduled run therefore adds a session to `state.db`. Hermes' `sessions.auto_prune` keeps 30 days of every session and runs only when the gateway starts, which let one Agent's cron transcripts fill its 1 GiB volume. `start.sh` runs `scripts/hermes/session-prune.py` before the gateway and then daily: it deletes ended, unpinned cron sessions older than 7 days from the Parent Agent's `state.db` and each Bot profile's (`profiles/<bot-id>/state.db`, where Hermes keeps that profile's cron runs). It deletes one day of sessions per transaction, because one transaction over weeks of backlog grows the WAL by about half of what it deletes, enough to fill a nearly full volume. It never runs VACUUM; SQLite reuses the freed pages. Job results in `cron/output` are kept.
 
 Hermes Agents have two intentional writable mounts: `/opt/data` for Hermes-owned
 state and `/workspace` for the persistent Agent workspace. The base image sets
