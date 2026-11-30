@@ -1,7 +1,7 @@
 """Workflows an Agent drives for the Member it is chatting with.
 
 Every call acts with that Member's own authority through the ordinary workflow services, so
-Membership, the authoring gate, the Tier and Agent Access are checked exactly as they are for the
+Membership, the Tier and Agent Access are checked exactly as they are for the
 Member on the web. A run started here always runs as the Agent being chatted with. The only decision
 taken here is one a linked Member gave in Slack, in their own reply to the run's news there, which
 Agent Barn reads from Slack itself; the Agent cannot decide anything.

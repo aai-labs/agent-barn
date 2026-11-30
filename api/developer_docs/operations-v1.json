@@ -1591,8 +1591,13 @@
   ],
   [
     "POST",
-    "/organizations/{organization_id}/slack-links/codes",
-    "issue_slack_link_code_organizations__organization_id__slack_links_codes_post"
+    "/organizations/{organization_id}/slack-links",
+    "link_slack_organizations__organization_id__slack_links_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/slack-links/requests/lookup",
+    "read_slack_link_request_organizations__organization_id__slack_links_requests_lookup_post"
   ],
   [
     "POST",

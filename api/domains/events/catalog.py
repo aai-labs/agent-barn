@@ -122,7 +122,6 @@ MAX_LISTED_ORGANIZATION_IDS = 20
 ModelId = Annotated[str, StringConstraints(max_length=MAX_MODEL_ID_LENGTH)]
 
 
-
 class WorkflowRunChangedPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     run_id: UUID

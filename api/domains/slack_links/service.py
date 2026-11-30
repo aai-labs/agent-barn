@@ -83,8 +83,8 @@ class SlackMemberMessage:
 class SlackClients:
     """Builds the Slack Web API client for a Connection's tokens; tests replace it."""
 
-    def for_tokens(self, bot_token: str, app_token: str | None) -> SlackClient:
-        return SlackClient(bot_token, app_token)
+    def for_tokens(self, bot_token: str, app_token: str | None, api_url: str | None = None) -> SlackClient:
+        return SlackClient(bot_token, app_token, api_url=api_url)
 
 
 @inject
@@ -308,7 +308,9 @@ class SlackLinkService:
         credentials = json.loads(
             decrypt_token(connection.credentials_encrypted, self.config.agent_token_encryption_key)
         )
-        return self.clients.for_tokens(credentials["bot_token"], credentials.get("app_token"))
+        # A Custom Slack Connection's calls go to its own server.
+        api_url = (connection.settings or {}).get("api_url") or None
+        return self.clients.for_tokens(credentials["bot_token"], credentials.get("app_token"), api_url)
 
     def _team_id(self, connection: CommunicationConnection, client: SlackClient) -> str:
         """The workspace the Connection's app is installed in: kept once Slack has said it."""

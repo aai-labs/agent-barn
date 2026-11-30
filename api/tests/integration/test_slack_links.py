@@ -104,7 +104,7 @@ class _Clients(SlackClients):
     def __init__(self, slack: FakeSlack) -> None:
         self.slack = slack
 
-    def for_tokens(self, bot_token: str, app_token: str | None):  # type: ignore[override]
+    def for_tokens(self, bot_token: str, app_token: str | None, api_url: str | None = None):  # type: ignore[override]
         return self.slack
 
 
