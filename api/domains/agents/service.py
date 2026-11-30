@@ -389,14 +389,15 @@ class _NativeConnectionConfiguration:
     credentials: dict[str, Any]
 
 
-def _enrich_atlassian_content(content: Any) -> Any:
+def _enrich_atlassian_content(content: Any, *, refresh: bool = False) -> Any:
     """Fill in the cloud_id of a scoped Jira/Confluence credential that has none.
 
     Scoped tokens still use Basic Auth, but must be sent to the API Gateway URL
     (https://api.atlassian.com/ex/jira/<cloud_id>) instead of the site URL directly.
-    Best-effort: if the lookup fails, the content is returned unchanged.
+    Best-effort: if the lookup fails, the content is returned without one. ``refresh``
+    is for content a client just submitted, whose own cloud_id is never kept.
     """
-    enriched, error = with_atlassian_cloud_id(content)
+    enriched, error = with_atlassian_cloud_id(content, refresh=refresh)
     if error:
         logger.warning(f"Failed to fetch Atlassian cloud_id for {content.site_url}: {error}")
     return enriched
@@ -1153,7 +1154,7 @@ class AgentService:
         prepared_secrets: list[AgentSecret] = []
         live_validation_contents: list[tuple[SecretProvider, Any]] = []
         for item in data.secrets:
-            content = _enrich_atlassian_content(validate_content(item.provider, item.content))
+            content = _enrich_atlassian_content(validate_content(item.provider, item.content), refresh=True)
             live_validation_contents.append((item.provider, content))
             prepared_secrets.append(
                 AgentSecret(
@@ -2288,7 +2289,7 @@ class AgentService:
         # Agent's credential settings save through this path, and a key that only
         # passes the schema would otherwise first fail in the Agent's conversation.
         manual_upserts = [
-            (item, _enrich_atlassian_content(validate_content(item.provider, item.content)))
+            (item, _enrich_atlassian_content(validate_content(item.provider, item.content), refresh=True))
             for item in data.secrets or []
         ]
         credential_overrides = {item.provider: content for item, content in manual_upserts}
@@ -3002,7 +3003,7 @@ class AgentService:
             if cloud_error:
                 raise AgentProvisioningPrecondition(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"{PROVIDER_DISPLAY_NAMES[provider]} integration: {cloud_error}",
+                    detail=f"{PROVIDER_DISPLAY_NAMES[provider]}: {cloud_error}",
                 )
             decrypted[provider] = content
         if preflight:

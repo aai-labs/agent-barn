@@ -227,7 +227,7 @@ class SharedCredentialService:
         An Agent cannot use a scoped credential without it, so a failed lookup refuses
         the save instead of surfacing later as a failed Agent start.
         """
-        enriched, error = with_atlassian_cloud_id(content)
+        enriched, error = with_atlassian_cloud_id(content, refresh=True)
         if error:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
         return enriched

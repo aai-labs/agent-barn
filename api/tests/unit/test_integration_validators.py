@@ -23,7 +23,7 @@ from api.domains.agents.models import (
 )
 from api.domains.integrations.plugins.providers import GmailPlugin
 from api.infrastructure.google.gmail_imap import MailSignInFailed, MailUnavailable
-from api.infrastructure.integration_validators import PROVIDER_VALIDATORS, atlassian_utils
+from api.infrastructure.integration_validators import PROVIDER_VALIDATORS
 from api.infrastructure.integration_validators.apollo import validate_apollo
 from api.infrastructure.integration_validators.atlassian_utils import get_atlassian_cloud_id
 from api.infrastructure.integration_validators.bitbucket import validate_bitbucket
@@ -360,15 +360,6 @@ def test_jira_scoped_token_401_returns_error():
     assert "invalid" in (result.error or "").lower() or "token" in (result.error or "").lower()
 
 
-@pytest.fixture
-def no_cached_cloud_ids():
-    atlassian_utils._cloud_id_cache.clear()
-    atlassian_utils._cloud_id_failures.clear()
-    yield
-    atlassian_utils._cloud_id_cache.clear()
-    atlassian_utils._cloud_id_failures.clear()
-
-
 def _site_rejects_gateway_answers(gateway_response: httpx.Response):
     """An Atlassian site that 401s the token while the scoped-token gateway answers."""
 
@@ -382,7 +373,7 @@ def _site_rejects_gateway_answers(gateway_response: httpx.Response):
     return get
 
 
-def test_jira_scoped_token_saved_as_non_scoped_says_to_select_scoped(no_cached_cloud_ids):
+def test_jira_scoped_token_saved_as_non_scoped_says_to_select_scoped():
     """Non-scoped check 401s but the gateway accepts the token — it is a scoped token."""
     gateway = _resp({"displayName": "Service Bot", "active": True})
     with patch(_JIRA_MOD, side_effect=_site_rejects_gateway_answers(gateway)) as get:
@@ -397,7 +388,7 @@ def test_jira_scoped_token_saved_as_non_scoped_says_to_select_scoped(no_cached_c
     ]
 
 
-def test_jira_non_scoped_401_and_gateway_401_keeps_invalid_token_error(no_cached_cloud_ids):
+def test_jira_non_scoped_401_and_gateway_401_keeps_invalid_token_error():
     with patch(_JIRA_MOD, side_effect=_site_rejects_gateway_answers(_resp({}, status=401))):
         result = validate_jira(_JIRA)
 
@@ -405,7 +396,7 @@ def test_jira_non_scoped_401_and_gateway_401_keeps_invalid_token_error(no_cached
     assert result.error == "Invalid email or API token"
 
 
-def test_jira_non_scoped_401_without_cloud_id_keeps_invalid_token_error(no_cached_cloud_ids):
+def test_jira_non_scoped_401_without_cloud_id_keeps_invalid_token_error():
     with patch(_JIRA_MOD, return_value=_resp({}, status=401)):
         result = validate_jira(_JIRA)
 
@@ -419,7 +410,7 @@ _SITE = "https://acme.atlassian.net"
 _LOOKUP_FAILED = "Could not resolve the Atlassian Cloud ID for this site. Check the site URL and try again."
 
 
-def test_cloud_id_is_resolved_once_per_site_whatever_the_trailing_slash(no_cached_cloud_ids):
+def test_cloud_id_is_resolved_once_per_site_whatever_the_trailing_slash():
     with patch(_JIRA_MOD, return_value=_resp({"cloudId": "cloud-abc"})) as get:
         first = get_atlassian_cloud_id(_SITE)
         second = get_atlassian_cloud_id(f"{_SITE}/")
@@ -429,12 +420,21 @@ def test_cloud_id_is_resolved_once_per_site_whatever_the_trailing_slash(no_cache
     assert [call.args[0] for call in get.call_args_list] == [f"{_SITE}/_edge/tenant_info"]
 
 
-@pytest.mark.parametrize("site_url", ["http://acme.atlassian.net", "ftp://acme.atlassian.net", "acme.atlassian.net"])
-def test_cloud_id_is_not_looked_up_for_a_site_that_is_not_https(no_cached_cloud_ids, site_url):
+@pytest.mark.parametrize(
+    "site_url",
+    [
+        "http://acme.atlassian.net",
+        "ftp://acme.atlassian.net",
+        "acme.atlassian.net",
+        "https://user:pw@acme.atlassian.net",
+        "https://user@acme.atlassian.net",
+    ],
+)
+def test_cloud_id_is_not_looked_up_for_a_site_that_is_not_https(site_url):
     with patch(_JIRA_MOD, return_value=_resp({"cloudId": "cloud-abc"})) as get:
         result = get_atlassian_cloud_id(site_url)
 
-    assert result == (None, "The Atlassian site URL must start with https://.")
+    assert result == (None, "The Atlassian site URL must be an https:// address without a username or password.")
     assert get.called is False
 
 
@@ -448,7 +448,7 @@ def test_cloud_id_is_not_looked_up_for_a_site_that_is_not_https(no_cached_cloud_
         _connect_error(),
     ],
 )
-def test_failed_cloud_id_lookup_returns_a_fixed_message(no_cached_cloud_ids, answer):
+def test_failed_cloud_id_lookup_returns_a_fixed_message(answer):
     """What the host answered is never passed on: the site URL is typed by a user."""
     with patch(_JIRA_MOD, side_effect=[answer]):
         result = get_atlassian_cloud_id(_SITE)
@@ -456,7 +456,7 @@ def test_failed_cloud_id_lookup_returns_a_fixed_message(no_cached_cloud_ids, ans
     assert result == (None, _LOOKUP_FAILED)
 
 
-def test_failed_cloud_id_lookup_is_not_repeated_until_it_expires(no_cached_cloud_ids):
+def test_failed_cloud_id_lookup_is_not_repeated_until_it_expires():
     clock = [1000.0]
     with (
         patch(_JIRA_MOD, side_effect=[_resp({}, status=503), _resp({"cloudId": "cloud-abc"})]) as get,
@@ -574,7 +574,7 @@ def test_confluence_scoped_token_401_returns_error():
     assert "invalid" in (result.error or "").lower() or "token" in (result.error or "").lower()
 
 
-def test_confluence_scoped_token_saved_as_non_scoped_says_to_select_scoped(no_cached_cloud_ids):
+def test_confluence_scoped_token_saved_as_non_scoped_says_to_select_scoped():
     """Non-scoped check 401s but the gateway accepts the token — it is a scoped token."""
     with patch(_CONF_MOD, side_effect=_site_rejects_gateway_answers(_resp({"results": []}))) as get:
         result = validate_confluence(_CONFLUENCE)
@@ -588,7 +588,7 @@ def test_confluence_scoped_token_saved_as_non_scoped_says_to_select_scoped(no_ca
     ]
 
 
-def test_confluence_non_scoped_401_and_gateway_401_keeps_invalid_token_error(no_cached_cloud_ids):
+def test_confluence_non_scoped_401_and_gateway_401_keeps_invalid_token_error():
     with patch(_CONF_MOD, side_effect=_site_rejects_gateway_answers(_resp({}, status=401))):
         result = validate_confluence(_CONFLUENCE)
 

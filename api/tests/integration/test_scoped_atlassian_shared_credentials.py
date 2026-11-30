@@ -35,7 +35,7 @@ from api.domains.credential_gateway.models import GatewayToken, hash_token, issu
 from api.domains.credential_gateway.repository import GatewayTokenRepository
 from api.domains.integrations.repository import IntegrationRepository
 from api.domains.shared_credentials.repository import SharedCredentialRepository
-from api.infrastructure.integration_validators import atlassian_utils
+from api.infrastructure.integration_validators.atlassian_utils import clear_cloud_id_cache
 from api.infrastructure.integration_validators.confluence import validate_confluence
 from api.infrastructure.integration_validators.jira import validate_jira
 from api.infrastructure.kubernetes.client import KubernetesClient
@@ -103,11 +103,6 @@ class _FakeAtlassian(BaseHTTPRequestHandler):
         pass
 
 
-def _forget_cloud_ids():
-    atlassian_utils._cloud_id_cache.clear()
-    atlassian_utils._cloud_id_failures.clear()
-
-
 @pytest.fixture
 def atlassian_site():
     """The fake Atlassian server answering for ``SITE_URL`` and for api.atlassian.com."""
@@ -122,14 +117,12 @@ def atlassian_site():
         return real_get(local, *args, **kwargs)
 
     validators = {SecretProvider.JIRA: validate_jira, SecretProvider.CONFLUENCE: validate_confluence}
-    _forget_cloud_ids()
     with (
         patch("httpx.get", routed),
         patch.dict("api.domains.agents.service.PROVIDER_VALIDATORS", validators),
         patch.dict("api.domains.shared_credentials.service.PROVIDER_VALIDATORS", validators),
     ):
         yield handler
-    _forget_cloud_ids()
     server.shutdown()
     server.server_close()
 
@@ -262,6 +255,19 @@ def test_agent_starts_with_a_scoped_shared_credential(atlassian_site, provider_k
 
 
 @_PROVIDERS
+def test_a_cloud_id_sent_with_a_scoped_shared_credential_is_replaced_by_the_sites(atlassian_site, provider_key):
+    with given(_GIVEN) as context:
+        with when("an admin saves a scoped shared credential carrying another tenant's cloud ID"):
+            saved = _save_shared_credential(
+                context, provider_key, {**_scoped_content(), "cloud_id": "99999999-aaaa-bbbb-cccc-000000000000"}
+            )
+
+        with then("the site's own cloud ID is stored"):
+            assert_that(saved.status_code, equal_to(status.HTTP_201_CREATED), saved.text)
+            assert_that(_stored_cloud_id(context, saved.json()["id"]), equal_to(CLOUD_ID))
+
+
+@_PROVIDERS
 def test_updating_a_shared_credential_to_a_scoped_token_stores_the_cloud_id(atlassian_site, provider_key):
     non_scoped = {"site_url": SITE_URL, "email": EMAIL, "api_token": "site-token"}
     with given([*_GIVEN, there_is_a_shared_credential(provider_key, f"Shared {provider_key}", non_scoped)]) as context:
@@ -306,7 +312,7 @@ def test_start_is_refused_when_a_stored_credentials_cloud_id_cannot_be_resolved(
 
         with when("the Agent is started while the site's cloud ID cannot be looked up"):
             atlassian_site.knows_cloud_id = False
-            _forget_cloud_ids()
+            clear_cloud_id_cache()
             started, _ = _start_agent(context, agent_id)
 
         with then("the start is refused with the reason"):

@@ -19,10 +19,16 @@ _cloud_id_failures: dict[str, float] = {}
 ATLASSIAN_CLOUD_ID = re.compile(r"^[A-Za-z0-9-]+$")
 
 SCOPED_TOKEN_NOT_SELECTED_ERROR = 'This is a scoped API token. Select "Scoped token" and save again.'
-SITE_URL_NOT_HTTPS_ERROR = "The Atlassian site URL must start with https://."
+SITE_URL_NOT_HTTPS_ERROR = "The Atlassian site URL must be an https:// address without a username or password."
 CLOUD_ID_LOOKUP_FAILED_ERROR = (
     "Could not resolve the Atlassian Cloud ID for this site. Check the site URL and try again."
 )
+
+
+def clear_cloud_id_cache() -> None:
+    """Forget every resolved cloud ID and every recent failure."""
+    _cloud_id_cache.clear()
+    _cloud_id_failures.clear()
 
 
 def _is_https_origin(site_url: str) -> bool:
@@ -96,19 +102,24 @@ def works_as_scoped_token(content: JiraContent | ConfluenceContent, gateway_path
     return resp.status_code == 200
 
 
-def with_atlassian_cloud_id[ContentT](content: ContentT) -> tuple[ContentT, str | None]:
+def with_atlassian_cloud_id[ContentT](content: ContentT, *, refresh: bool = False) -> tuple[ContentT, str | None]:
     """Return scoped Jira/Confluence content with its ``cloud_id`` filled in.
 
     Scoped API tokens only work through the api.atlassian.com gateway, which is keyed
     by cloud ID, so the runtime cannot use a scoped credential stored without one.
     Any other content, and content that already has a cloud ID, is returned unchanged.
-    When the lookup fails the content is returned unchanged with a user-safe reason.
+    When the lookup fails the content is returned with a user-safe reason.
+
+    ``refresh`` is for content a client just submitted: the cloud ID picks which tenant
+    the gateway reaches, so it is always looked up and a submitted value is never kept.
     """
     if not isinstance(content, (JiraContent, ConfluenceContent)):
         return content, None
-    if not content.use_scoped_token or content.cloud_id:
+    if not content.use_scoped_token or (content.cloud_id and not refresh):
         return content, None
     cloud_id, error = get_atlassian_cloud_id(content.site_url)
     if not cloud_id:
+        if refresh:
+            content = content.model_copy(update={"cloud_id": ""})
         return content, error or CLOUD_ID_LOOKUP_FAILED_ERROR
     return content.model_copy(update={"cloud_id": cloud_id}), None
