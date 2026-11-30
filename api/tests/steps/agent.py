@@ -195,7 +195,8 @@ def use_org_for_auth():
 def providers_accept_credentials():
     """Every provider with a live validator accepts the credential being saved.
 
-    Creating or updating an Agent live-validates the credentials it sets. Tests about
+    Creating or updating an Agent live-validates the credentials it sets, as does saving
+    a Jira or Confluence Shared Credential (both read the same validator table). Tests about
     something else save placeholder credentials, which must not reach real providers.
     """
 

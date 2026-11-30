@@ -967,6 +967,11 @@ class RestorePointService:
             row.skill_id for row in self.agent_repository.get_skills_for_agent(agent.id) if row.skill_id not in recorded
         ]
         resolved = self.selection.resolve(agent, selection, agent.organization_id)
+        model_pool_lock = (
+            self.selection.model_pool_lock(agent, selection.model, agent.organization_id)
+            if "model" in selection.model_fields_set
+            else None
+        )
         self.override_repository.select_pin(
             agent.id,
             agent.organization_id,
@@ -981,6 +986,7 @@ class RestorePointService:
             removed_skill_ids=resolved.removed_skill_ids,
             scalar_updates=resolved.scalar_updates,
             restored_configuration_id=target.id,
+            in_transaction=model_pool_lock,
         )
         self.selection.apply_parent_settings_to_bots(agent.id, selection.model_dump(exclude_unset=True))
 

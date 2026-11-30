@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock, patch
 from uuid import uuid7
 
+import pytest
 from fastapi import status
 from hamcrest import assert_that, equal_to, has_item, not_
 from starlette.testclient import TestClient
@@ -19,6 +20,7 @@ from api.tests.steps.agent import (
     TEST_ENCRYPTION_KEY,
     MockK8sModule,
     MockLiteLLMModule,
+    providers_accept_credentials,
     use_org_for_auth,
 )
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
@@ -48,7 +50,7 @@ _GIVEN = [
             "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
             "LITELLM_BASE_URL": "http://litellm:4000",
             "LITELLM_SECRET_NAME": "litellm",
-            "AGENT_DEFAULT_MODEL": "litellm/gpt-5-mini",
+            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
             "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
         }
     ),
@@ -59,6 +61,7 @@ _GIVEN = [
     database_is_clean(),
     there_is_an_organization_with_user_and_access_token(),
     use_org_for_auth(),
+    providers_accept_credentials(),
 ]
 
 
@@ -219,18 +222,66 @@ def test_renaming_a_shared_gitlab_credential_does_not_call_gitlab():
 def test_other_shared_providers_are_saved_without_a_live_check():
     with given(_GIVEN) as context:
         client: TestClient = context.client
-        validator, validators = _validators_answer(SecretProvider.JIRA, RuntimeError("must not be called"))
+        validator, validators = _validators_answer(SecretProvider.GITHUB, RuntimeError("must not be called"))
 
-        with when("I create a shared Jira credential"), validators:
+        with when("I create a shared GitHub credential"), validators:
             response = client.post(
                 _BASE,
-                json={"provider": "jira", "name": "Jira", "content": _JIRA_CONTENT},
+                json={"provider": "github", "name": "GitHub", "content": _GITHUB_CONTENT},
                 headers=_auth(context),
             )
 
-        with then("it is saved as before, without asking Jira"):
+        with then("it is saved as before, without asking GitHub"):
             assert_that(response.status_code, equal_to(status.HTTP_201_CREATED))
             assert_that(validator.called, equal_to(False))
+
+
+@pytest.mark.parametrize("provider", [SecretProvider.JIRA, SecretProvider.CONFLUENCE])
+def test_atlassian_shared_credential_the_provider_refuses_is_not_saved(provider):
+    with given(_GIVEN) as context:
+        client: TestClient = context.client
+        _, validators = _validators_answer(
+            provider, IntegrationValidationResult(valid=False, error="Invalid email or API token")
+        )
+
+        with when("I create a shared credential the provider refuses"), validators:
+            response = client.post(
+                _BASE,
+                json={"provider": provider.value, "name": "Atlassian", "content": _JIRA_CONTENT},
+                headers=_auth(context),
+            )
+
+        with then("it is refused with the provider's reason, and nothing is saved"):
+            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(response.json()["detail"], equal_to("Invalid email or API token"))
+            listed = client.get(_BASE, headers=_auth(context))
+            assert_that(listed.json()["total"], equal_to(0))
+
+
+@pytest.mark.parametrize("provider", [SecretProvider.JIRA, SecretProvider.CONFLUENCE])
+def test_updating_an_atlassian_shared_credential_asks_the_provider(provider):
+    with given(_GIVEN) as context:
+        client: TestClient = context.client
+        created = client.post(
+            _BASE,
+            json={"provider": provider.value, "name": "Atlassian", "content": _JIRA_CONTENT},
+            headers=_auth(context),
+        )
+        assert_that(created.status_code, equal_to(status.HTTP_201_CREATED))
+        _, validators = _validators_answer(
+            provider, IntegrationValidationResult(valid=False, error="Invalid email or API token")
+        )
+
+        with when("I replace its content with one the provider refuses"), validators:
+            response = client.patch(
+                f"{_BASE}/{created.json()['id']}",
+                json={"content": {**_JIRA_CONTENT, "api_token": "another-token"}},
+                headers=_auth(context),
+            )
+
+        with then("the update is refused with the provider's reason"):
+            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(response.json()["detail"], equal_to("Invalid email or API token"))
 
 
 def test_create_shared_credential_rejects_oauth_provider():

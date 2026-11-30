@@ -299,7 +299,7 @@ def test_upstream_errors_do_not_expose_backend_content_or_headers():
 def test_each_start_rotates_memory_key_and_stop_revokes_access():
     with given(
         agent_memory_api_setup(
-            there_is_an_agent(model="litellm/gpt-5-mini"), memory_is_enabled(), memory_gateway_is_ready()
+            there_is_an_agent(model="litellm/openrouter/gpt-5-mini"), memory_is_enabled(), memory_gateway_is_ready()
         )
     ) as context:
         url = f"/api/v1/organizations/{context.organization.id}/agents/{context.agent.id}"
@@ -400,7 +400,7 @@ def test_gateway_logs_do_not_contain_memory_or_keys(caplog):
 
 
 def test_agents_without_memory_receive_no_memory_credentials():
-    with given(agent_memory_api_setup(there_is_an_agent(model="litellm/gpt-5-mini"))) as context:
+    with given(agent_memory_api_setup(there_is_an_agent(model="litellm/openrouter/gpt-5-mini"))) as context:
         url = f"/api/v1/organizations/{context.organization.id}/agents/{context.agent.id}/start"
         with when("an Agent starts with memory disabled"):
             response = context.client.post(url, headers={"Authorization": f"Bearer {context.access_token}"})

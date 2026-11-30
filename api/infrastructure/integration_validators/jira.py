@@ -2,7 +2,9 @@ import httpx
 
 from api.domains.agents.models import JiraContent
 from api.infrastructure.integration_validators.atlassian_utils import (
+    SCOPED_TOKEN_NOT_SELECTED_ERROR,
     get_atlassian_cloud_id,
+    works_as_scoped_token,
 )
 from api.infrastructure.integration_validators.result import IntegrationValidationResult
 
@@ -27,6 +29,8 @@ def validate_jira(content: JiraContent) -> IntegrationValidationResult:
         return IntegrationValidationResult(valid=False, error=f"Could not reach Jira: {exc}")
 
     if resp.status_code == 401:
+        if not content.use_scoped_token and works_as_scoped_token(content, "jira/{cloud_id}/rest/api/3/myself"):
+            return IntegrationValidationResult(valid=False, error=SCOPED_TOKEN_NOT_SELECTED_ERROR)
         return IntegrationValidationResult(valid=False, error="Invalid email or API token")
     if resp.status_code == 403:
         return IntegrationValidationResult(valid=False, error="Account does not have Jira product access")

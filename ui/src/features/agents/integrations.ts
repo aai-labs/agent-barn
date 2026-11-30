@@ -83,6 +83,7 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
         label: "Authentication Type",
         type: "radio",
         required: true,
+        hint: "Choose Scoped token for a token made with \"Create API token with scopes\", such as a service account's. Otherwise choose Non-scoped token.",
         options: [
           { label: "Non-scoped token", value: "false" },
           { label: "Scoped token", value: "true" }
@@ -103,6 +104,7 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
         label: "Authentication Type",
         type: "radio",
         required: true,
+        hint: "Choose Scoped token for a token made with \"Create API token with scopes\", such as a service account's. Otherwise choose Non-scoped token.",
         options: [
           { label: "Non-scoped token", value: "false" },
           { label: "Scoped token", value: "true" }

@@ -49,6 +49,7 @@ from api.domains.integrations.plugins.base import (
 from api.domains.integrations.plugins.registry import INTEGRATION_PLUGINS
 from api.domains.integrations.repository import IntegrationRepository
 from api.domains.shared_credentials.repository import SharedCredentialRepository
+from api.infrastructure.integration_validators.atlassian_utils import with_atlassian_cloud_id
 
 logger = logging.getLogger(__name__)
 
@@ -403,7 +404,11 @@ class CredentialGatewayService:
             ciphertext = shared[0].content
         if ciphertext is None:
             return None
-        return decrypt_content(provider, ciphertext, self.config.agent_token_encryption_key)
+        content = decrypt_content(provider, ciphertext, self.config.agent_token_encryption_key)
+        # A scoped Jira/Confluence credential stored without its cloud ID gets it here, in
+        # memory. If the lookup fails the forward is refused as an invalid upstream.
+        content, _ = with_atlassian_cloud_id(content)
+        return content
 
 
 def _has_dot_segment(path: str) -> bool:

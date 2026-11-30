@@ -10,13 +10,14 @@ restore-point service, because it already depends on it.
 """
 
 import fnmatch
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
 from injector import inject, singleton
+from sqlmodel import Session
 
 from api.domains.agent_settings.lookup import AgentSettingsLookupService
 from api.domains.agents.models import (
@@ -28,26 +29,63 @@ from api.domains.agents.models import (
 )
 from api.domains.agents.override_repository import AgentOverrideRepository
 from api.domains.agents.repository import AgentRepository
+from api.domains.llm_providers.access import (
+    MODEL_NOT_STORED,
+    NO_LLM_PROVIDER,
+    PROVIDER_NOT_OPEN,
+    ModelNotStored,
+    ProviderNotOpen,
+    UnknownConnection,
+)
+from api.domains.llm_providers.lookup import LlmProviderAccessLookup
 from api.domains.organizations.lookup import OrganizationLookupService
 from api.domains.skills.repository import SkillRepository
 from api.domains.templates.repository import TemplateRepository
 from api.domains.templates.requirements import split_requirements
 
-_OPENROUTER_MODEL_PREFIX = "litellm/openrouter/"
+_GATEWAY_PREFIX = "litellm/"
+
+
+def pool_name(model: str) -> str:
+    """A stored model (litellm/<connection slug>/<model>) as the allowlist names it."""
+    return model.removeprefix(_GATEWAY_PREFIX)
 
 
 def is_model_allowed(model: str, allowlist: list[str]) -> bool:
-    """Whether a stored model string (litellm/openrouter/<slug>) is permitted by
-    the allowlist globs. An empty allowlist blocks everything. The litellm/
-    gateway prefix is stripped so patterns match the OpenRouter slug.
+    """Whether a stored model (litellm/<connection slug>/<model>) is permitted by an
+    allowlist of <connection slug>/<model> entries, OpenRouter's possibly globs. An
+    empty allowlist blocks everything. Matching is case-insensitive.
     """
     if not allowlist:
         return False
     patterns = [p.strip().lower() for p in allowlist if p.strip()]
     if not patterns:
         return False
-    slug = model.removeprefix(_OPENROUTER_MODEL_PREFIX).lower()
-    return any(fnmatch.fnmatch(slug, pattern) for pattern in patterns)
+    name = pool_name(model).lower()
+    return any(fnmatch.fnmatch(name, pattern) for pattern in patterns)
+
+
+def require_pool(access: LlmProviderAccessLookup, organization_id: UUID, check: Callable[[], None]) -> None:
+    """Run a provider access check, answering a refusal with its 400."""
+    try:
+        check()
+    except UnknownConnection as refused:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Model '{pool_name(refused.model)}' does not match any known models in the catalog.",
+        ) from None
+    except ProviderNotOpen as refused:
+        detail = (
+            PROVIDER_NOT_OPEN.format(name=refused.connection_name)
+            if access.open_models(organization_id)
+            else NO_LLM_PROVIDER
+        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail) from None
+    except ModelNotStored as refused:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=MODEL_NOT_STORED.format(model=pool_name(refused.model), name=refused.connection_name),
+        ) from None
 
 
 @dataclass(frozen=True)
@@ -109,6 +147,32 @@ class SelectionValidator:
     skill_repository: SkillRepository
     organization_lookup: OrganizationLookupService
     agent_settings_lookup: AgentSettingsLookupService
+    llm_provider_access: LlmProviderAccessLookup
+
+    def _moved_to(self, agent: Agent, model: str | None, org_id: UUID) -> str | None:
+        """The model the Agent will run after `model` is written, or None when it keeps its own."""
+        if (model or "") == agent.model:
+            return None
+        return model or self.agent_settings_lookup.resolve_default_model(org_id)
+
+    def ensure_model_on_pool(self, agent: Agent, model: str | None, org_id: UUID) -> None:
+        """Refuses a new model whose connection isn't open to the Organization, or isn't storing it."""
+        moved_to = self._moved_to(agent, model, org_id)
+        if moved_to is not None:
+            access = self.llm_provider_access
+            require_pool(access, org_id, lambda: access.check_models([moved_to], org_id))
+
+    def model_pool_lock(self, agent: Agent, model: str | None, org_id: UUID) -> Callable[[Session], None] | None:
+        """`ensure_model_on_pool` again inside the write's transaction, under the connection's shared lock."""
+        moved_to = self._moved_to(agent, model, org_id)
+        if moved_to is None:
+            return None
+        access = self.llm_provider_access
+
+        def check(session: Session) -> None:
+            require_pool(access, org_id, lambda: access.require_models(session, [moved_to], org_id))
+
+        return check
 
     def apply_parent_settings_to_bots(self, parent_id: UUID, updated: Mapping[str, Any]) -> None:
         if not {"approval_mode", "max_turns"} & updated.keys():
@@ -402,6 +466,7 @@ class SelectionValidator:
             ensure_max_turns_supported(agent.agent_type, data.max_turns)
         if "model" in updated:
             self.ensure_model_allowed(data.model, org_id)
+            self.ensure_model_on_pool(agent, data.model, org_id)
 
         current_pins = {row.skill_id: row.pinned_version for row in self.repository.get_skills_for_agent(agent.id)}
         resolved_skill_pins = self.resolve_skill_pins(
