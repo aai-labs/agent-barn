@@ -17,6 +17,7 @@ from injector import inject, singleton
 from kubernetes import client
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session
 
 from api.core.config import Config
 from api.domains.activity.repository import ActivityRepository
@@ -160,6 +161,7 @@ from api.domains.agents.selection import (
     ensure_verbose_mode_supported,
     is_model_allowed,
     pool_name,
+    require_pool,
 )
 from api.domains.agents.sharepoint_service import SITES_STILL_GRANTED
 from api.domains.artifacts.buckets import ArtifactBucketRepository
@@ -197,14 +199,7 @@ from api.domains.integrations.runtime import (
     materialize_integrations,
     select_egress_mode,
 )
-from api.domains.llm_providers.access import (
-    MODEL_NOT_STORED,
-    NO_LLM_PROVIDER,
-    PROVIDER_NOT_OPEN,
-    ModelNotStored,
-    ProviderNotOpen,
-    UnknownConnection,
-)
+from api.domains.llm_providers.access import NO_LLM_PROVIDER
 from api.domains.llm_providers.lookup import LlmProviderAccessLookup
 from api.domains.llm_providers.models import OPENROUTER_SLUG
 from api.domains.mcp_servers import runtime as mcp_runtime
@@ -525,25 +520,7 @@ class AgentService:
         self.selection.ensure_model_allowed(model, org_id)
 
     def _require_pool(self, org_id: UUID, check: Callable[[], None]) -> None:
-        try:
-            check()
-        except UnknownConnection as refused:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Model '{pool_name(refused.model)}' does not match any known models in the catalog.",
-            ) from None
-        except ProviderNotOpen as refused:
-            detail = (
-                PROVIDER_NOT_OPEN.format(name=refused.connection_name)
-                if self.llm_provider_access.open_models(org_id)
-                else NO_LLM_PROVIDER
-            )
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail) from None
-        except ModelNotStored as refused:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=MODEL_NOT_STORED.format(model=pool_name(refused.model), name=refused.connection_name),
-            ) from None
+        require_pool(self.llm_provider_access, org_id, check)
 
     def _require_size_manage(self, context: CurrentUserContext, org_id: UUID) -> None:
         self.authorization.policy.require(
@@ -1727,6 +1704,9 @@ class AgentService:
                 skill_pins=[(pin.skill_id, pin.version) for pin in resolved.skill_pins],
                 removed_skill_ids=resolved.removed_skill_ids,
                 scalar_updates=resolved.scalar_updates,
+                in_transaction=self.selection.model_pool_lock(agent, data.model, org_id)
+                if "model" in updated
+                else None,
             )
         except AgentOverrideConcurrencyError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
@@ -2163,6 +2143,7 @@ class AgentService:
         org_id = self._org_id(context)
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         updated = data.model_dump(exclude_unset=True)
+        model_pool_lock: Callable[[Session], None] | None = None
         if _CREDENTIAL_FIELDS & updated.keys() or data.policies or data.custom_api is not None:
             self.authorization.require_action_for_visible(context, agent, PermissionKey.AGENT_SECRET_MANAGE)
         if data.custom_api is not None and data.custom_api.creates:
@@ -2232,6 +2213,8 @@ class AgentService:
 
         if "model" in updated:
             self._ensure_model_allowed(updated["model"], org_id)
+            self.selection.ensure_model_on_pool(agent, updated["model"], org_id)
+            model_pool_lock = self.selection.model_pool_lock(agent, updated["model"], org_id)
             # An explicit null (or empty string) clears the override and returns the
             # Agent to its Organization's default. The column is non-nullable, so the
             # sentinel is "", never None.
@@ -2486,7 +2469,7 @@ class AgentService:
                 self.repository.add_skill(agent.id, pin.skill_id, pinned_version=pin.version)
 
         update_result = self.repository.update_scalar_fields_with_event(
-            agent, actor=secret_actor, actor_display=secret_actor_display
+            agent, actor=secret_actor, actor_display=secret_actor_display, in_transaction=model_pool_lock
         )
         try:
             if changes:

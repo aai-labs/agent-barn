@@ -1,5 +1,5 @@
 from decimal import Decimal
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import status
@@ -8,6 +8,7 @@ from sqlalchemy import delete
 from sqlmodel import Session, col, select
 
 from api.domains.agents.models import Agent, AgentStatus, AgentType
+from api.domains.llm_providers.lookup import LlmProviderAccessLookup
 from api.domains.llm_providers.models import (
     OPENROUTER_CONNECTION_ID,
     LlmProviderConnection,
@@ -41,6 +42,7 @@ NO_OPENROUTER = "This organization can't use OpenRouter. Ask a Platform Administ
 ANTHROPIC_MODEL = "claude-sonnet-4-5"
 ANTHROPIC_ENTRY = f"anthropic/{ANTHROPIC_MODEL}"
 ANTHROPIC_DEFAULT = f"litellm/{ANTHROPIC_ENTRY}"
+OPENROUTER_MODEL = "litellm/openrouter/openai/gpt-4o"
 NO_ACCESS = [
     (OrganizationAccess.NONE, None),
     (OrganizationAccess.ONLY, "other"),
@@ -253,3 +255,65 @@ def test_a_model_removed_after_the_first_check_refuses_the_hire_and_releases_the
         assert_that(response.json()["detail"], equal_to(f"Model '{ANTHROPIC_ENTRY}' is not one of Anthropic's models."))
         litellm.delete_key.assert_called_once_with(FAKE_LITELLM_KEY)
         assert_that(_hired(context), equal_to([]))
+
+
+def anthropic_agent(context):
+    there_is_an_agent(name="Claude", model=ANTHROPIC_DEFAULT, status=AgentStatus.STOPPED)(context)
+
+
+def _agent_model(context) -> str:
+    with Session(_engine(context)) as session:
+        return session.get_one(Agent, context.agent.id).model
+
+
+def _update_model(context, model: str):
+    return context.client.patch(f"{BASE}/{context.agent.id}", json={"model": model}, headers=_auth(context))
+
+
+def _select_with_model(context, model: str):
+    agent = context.client.get(f"{BASE}/{context.agent.id}", headers=_auth(context)).json()
+    return context.client.post(
+        f"{BASE}/{context.agent.id}/configuration/select",
+        json={
+            "selection_type": "organization",
+            "template_key": "test-template",
+            "template_version": 1,
+            "expected_agent_updated_at": agent["updated_at"],
+            "model": model,
+        },
+        headers=_auth(context),
+    )
+
+
+def _withdrawing_openrouter_after_the_first_check(context):
+    first_check = LlmProviderAccessLookup.check_models
+
+    def check_then_withdraw(lookup, names, organization_id):
+        first_check(lookup, names, organization_id)
+        _set_openrouter_access(context, OrganizationAccess.NONE)
+
+    return patch.object(LlmProviderAccessLookup, "check_models", autospec=True, side_effect=check_then_withdraw)
+
+
+@pytest.mark.parametrize("write", [_update_model, _select_with_model], ids=["update", "selection"])
+def test_an_agent_cannot_move_onto_a_connection_closed_to_the_organization(write):
+    with given(
+        _setup(an_anthropic_connection(), anthropic_agent, openrouter_access(OrganizationAccess.NONE))
+    ) as context:
+        response = write(context, OPENROUTER_MODEL)
+
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
+        assert_that(response.json()["detail"], equal_to(NO_OPENROUTER))
+        assert_that(_agent_model(context), equal_to(ANTHROPIC_DEFAULT))
+
+
+@pytest.mark.parametrize("write", [_update_model, _select_with_model], ids=["update", "selection"])
+def test_access_withdrawn_after_the_first_check_refuses_moving_an_agent_onto_it(write):
+    with given(_setup(an_anthropic_connection(), anthropic_agent)) as context:
+        with _withdrawing_openrouter_after_the_first_check(context) as check:
+            response = write(context, OPENROUTER_MODEL)
+
+        check.assert_called_once()
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+        assert_that(response.json()["detail"], equal_to(NO_OPENROUTER))
+        assert_that(_agent_model(context), equal_to(ANTHROPIC_DEFAULT))

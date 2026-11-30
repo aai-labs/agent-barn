@@ -23,6 +23,12 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-11-30 — AF-484 — review fix B: Agent model writes take the connection's shared lock
+
+- Fixed: an Agent's model change, a Template selection and a restore replay checked only the allowlist, with no connection lock. Since In use stopped counting every live Agent, a write in flight could commit a model on a connection whose entry had just been removed and which had then been withdrawn. These writes now check the model the Agent will run when it changes (the new model, or the resolved default when it is cleared): first without the lock (`SelectionValidator.ensure_model_on_pool`, also in `resolve`, so a restore refuses before its Job), then in the write's transaction under the connection's shared lock (`model_pool_lock`, passed as `in_transaction` to `update_scalar_fields_with_event` and `select_pin`, run after the Agent row lock).
+- Changed: the provider-refusal-to-`400` mapping moved from `AgentService._require_pool` to `selection.require_pool`, which `AgentService._require_pool` now calls.
+- Verified: the five new tests, each seen failing first: in `test_agent_hire_provider_access.py`, an update and a selection onto a closed OpenRouter, and the same with OpenRouter withdrawn between the two checks; in `test_agent_restore_points.py`, a recorded configuration that would put the Agent back on a closed default. All of `test_agent_hire_provider_access.py` (18), and the 86 existing restore-configuration, selection and Agent model tests in `test_agent_restore_points.py`, `test_agents.py` and `test_agent_settings.py`, pass; ty (17, the baseline) and ruff pass.
+
 ### 2026-11-30 — AF-484 — review fix A: clearing a default and starting check the provider
 
 - Fixed: clearing an Organization's own default skipped provider access, so inheriting Agents could move onto the platform default after its connection was withdrawn from the Organization, and start then ran them on it. Clearing now checks the platform default (`AgentSettingsLookupService.platform_default_model`) as a default save does: first without a lock, then under the connection's shared lock in the save's transaction. It is refused with `400` while that connection isn't open. This reverses the AF-474 rule that clearing is always allowed, as you chose.

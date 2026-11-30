@@ -63,6 +63,7 @@ from api.domains.events.catalog import (
 )
 from api.domains.events.dispatch import EventDeliveryDispatcher
 from api.domains.events.models import ActorIdentity, ActorIdentityType, EventScope, OutboxMessage
+from api.domains.llm_providers.models import OPENROUTER_CONNECTION_ID, LlmProviderConnection, OrganizationAccess
 from api.domains.restore_points.constants import (
     RESTORE_POINT_RECONCILIATION_BATCH_SIZE,
     RESTORE_POINT_RECONCILIATION_MISSING_VOLUME_LIMIT,
@@ -1302,6 +1303,32 @@ def test_applying_the_recorded_configuration_repins_the_agent():
             assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT))
             agent = context.client.get(f"{_BASE}/{context.agent.id}", headers=_auth(context)).json()
             assert_that(agent["template_key"], equal_to(pinned.template_key))
+
+
+def test_a_recorded_model_the_organization_cannot_use_is_not_applied():
+    with given(
+        [*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED, model="litellm/openrouter/gpt-5-mini")]
+    ) as context:
+        template_repository: TemplateRepository = context.injector.get(TemplateRepository)
+        pinned = cast(AgentTemplate, template_repository.get_pinned_template(context.agent))
+        row = _seed_with_manifest(context, _manifest_for(context, template_key=pinned.template_key))
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            connection = session.get_one(LlmProviderConnection, OPENROUTER_CONNECTION_ID)
+            connection.organization_access = OrganizationAccess.NONE
+            session.add(connection)
+            session.commit()
+
+        with when("I apply a configuration that returns the Agent to a default on a closed connection"):
+            response = context.client.post(f"{_url(context)}/{row.id}/configuration", headers=_auth(context))
+
+        with then("it is refused and the Agent keeps its model"):
+            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(
+                response.json()["detail"],
+                equal_to("This organization has no LLM provider. Ask a Platform Administrator."),
+            )
+            agent = context.client.get(f"{_BASE}/{context.agent.id}", headers=_auth(context)).json()
+            assert_that(agent["model"], equal_to("litellm/openrouter/gpt-5-mini"))
 
 
 def test_applying_the_recorded_configuration_reaches_a_parents_bots():

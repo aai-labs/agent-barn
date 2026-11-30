@@ -1417,6 +1417,7 @@ class AgentRepository:
         actor: ActorIdentity,
         actor_display: str | None = None,
         correlation_id: UUID | None = None,
+        in_transaction: Callable[[Session], None] | None = None,
     ) -> AgentLifecycleEventResult:
         """Persist the scalar identity/config fields `update_agent` mutates directly
         on the Agent row (name, model, approval_mode, template pin), diffing against
@@ -1435,6 +1436,8 @@ class AgentRepository:
             ).first()
             if persisted is None:
                 return AgentLifecycleEventResult(agent=agent, delivery_ids=[])
+            if in_transaction is not None:
+                in_transaction(session)
             field_changes: dict[str, dict[str, Any]] = {}
             for field in self._UPDATE_TRACKED_FIELDS:
                 previous_value = getattr(persisted, field)
