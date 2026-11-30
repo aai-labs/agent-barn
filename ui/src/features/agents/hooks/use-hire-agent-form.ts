@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { useOrganizationAgentSizes } from "@/features/agent-sizes/hooks/use-organization-agent-sizes";
+import { useOrganizationAgentStorageSizes } from "@/features/agent-storage-sizes/hooks/use-organization-agent-storage-sizes";
 import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-role";
 
 import {
@@ -78,6 +79,10 @@ export function useHireAgentForm({ onHired, templatePagination, parent }: {
   const sizeChoices = (role === "OWNER" || role === "ADMIN") && agentSizes?.canChoose ? agentSizes.sizes : null;
   // null is the default, which is also what is preselected.
   const [agentSizeId, setAgentSizeId] = useState<string | null>(null);
+  const { storageSizes } = useOrganizationAgentStorageSizes();
+  const storageChoices =
+    (role === "OWNER" || role === "ADMIN") && storageSizes?.canChoose ? storageSizes.sizes : null;
+  const [agentStorageSizeId, setAgentStorageSizeId] = useState<string | null>(null);
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const [skillCredentials, setSkillCredentials] = useState<IntegrationDraft[]>([]);
   const [groupChoices, setGroupChoices] = useState<Record<string, string[]>>({});
@@ -207,6 +212,7 @@ export function useHireAgentForm({ onHired, templatePagination, parent }: {
         ...approval,
         ...(fileSyncEnabled ? {} : { fileSyncEnabled: false }),
         ...(sizeChoices && agentSizeId ? { agentSizeId } : {}),
+        ...(storageChoices && agentStorageSizeId ? { agentStorageSizeId } : {}),
       });
       setCreatedAgent({ id: agent.id, name: agent.name });
       await startCreatedAgent({ id: agent.id, name: agent.name });
@@ -258,6 +264,9 @@ export function useHireAgentForm({ onHired, templatePagination, parent }: {
     sizeChoices,
     agentSizeId,
     setAgentSizeId,
+    storageChoices,
+    agentStorageSizeId,
+    setAgentStorageSizeId,
     selectedSkillIds,
     setSelectedSkillIds,
     skillCredentials,

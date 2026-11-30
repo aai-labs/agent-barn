@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { AgentSizeOptionSchema } from "@/features/agent-sizes/schemas";
+import { AgentStorageSizeOptionSchema } from "@/features/agent-storage-sizes/schemas";
 import { OrganizationRoleSchema } from "@/features/organizations/schemas";
 import { SkillScopeSchema } from "@/features/skills/schemas";
 
@@ -151,6 +152,14 @@ export const AgentSchema = z.object({
   pendingSize: z.boolean().default(false),
   /** A Platform Administrator set the size; the Organization cannot change it. */
   agentSizeSetByPlatform: z.boolean().default(false),
+  /** The stored storage choice; null follows the platform default. */
+  agentStorageSizeId: z.string().uuid().nullable().default(null),
+  /** The storage size it gets now: its chosen one, else the default. */
+  agentStorageSize: AgentStorageSizeOptionSchema.nullable().default(null),
+  /** A Platform Administrator set the storage size; the Organization cannot change it. */
+  agentStorageSizeSetByPlatform: z.boolean().default(false),
+  /** What its volume asks for, as last read; null until it has started. */
+  provisionedStorageBytes: z.number().int().nullable().default(null),
   /** True when a running Agent's pod was built from older platform code or images. */
   updateAvailable: z.boolean().default(false),
   /** A managed update is running; lifecycle actions are refused until it ends. */
