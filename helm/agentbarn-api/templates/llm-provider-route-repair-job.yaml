@@ -1,0 +1,32 @@
+{{- if .Values.llmProviders.routeRepair.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-llm-provider-route-repair-{{ .Release.Revision }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentbarn-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: llm-provider-route-repair
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: {{ .Values.llmProviders.routeRepair.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "agentbarn-api.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: llm-provider-route-repair
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        {{- toYaml .Values.imagePullSecrets | nindent 8 }}
+      containers:
+        - name: llm-provider-route-repair
+          image: "{{ .Values.registryPrefix }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "api.scripts.repair_llm_provider_routes", "--apply"]
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secretName }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+{{- end }}

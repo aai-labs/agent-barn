@@ -93,7 +93,10 @@ The chart and Compose set `LITELLM_LOCAL_MODEL_COST_MAP=true`, so LiteLLM uses t
 
 `python -m api.scripts.repair_llm_provider_routes` rewrites the LiteLLM route of every model, on every keyed connection but OpenRouter, that LiteLLM lists differently from what the API builds from the stored model and key, and removes the connection's routes with no model ([LiteLLM routes](../features/llm-providers.md#litellm-routes)). It takes each connection's lock and is dry-run by default, printing how many routes differ per connection; `--apply` rewrites them. It exits non-zero when LiteLLM can't be read or updated for any connection.
 
-Run it once in each environment's `agentbarn-api` pod after deploying AF-484, which adds `additional_drop_params` to every route: dry first, then with `--apply`, then dry again to see `0 route(s)` for every connection. Run it the same way after any later change to how routes are built.
+The `agentbarn-api` chart runs it with `--apply` on every install and upgrade, as the plain Job `<release>-llm-provider-route-repair-<revision>` (`helm/agentbarn-api/templates/llm-provider-route-repair-job.yaml`), so routes written before a change to how routes are built, such as AF-484 adding `additional_drop_params`, are rewritten by the next deploy. It runs in its own pod with `worker.resources` and stops after `llmProviders.routeRepair.activeDeadlineSeconds`.
+
+- Like the [Business Action backfill](#business-action-backfill), it is not a Helm hook, so `--wait` neither waits for it nor fails the deploy when it fails, and the next upgrade deletes the previous revision's Job. Its log lists each connection and its count: `kubectl -n <namespace> logs job/<release>-llm-provider-route-repair-<revision>`.
+- To re-run it, redeploy, or run the command dry or with `--apply` in the `agentbarn-api` pod. `llmProviders.routeRepair.enabled: false` turns the Job off.
 
 ### OpenRouter key
 

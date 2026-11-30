@@ -23,6 +23,12 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-11-30 — AF-484 — review fix D follow-up: every deploy repairs the routes
+
+- Changed: the `agentbarn-api` chart runs `repair_llm_provider_routes --apply` on every install and upgrade as the plain Job `<release>-llm-provider-route-repair-<revision>`, shaped like the Business Action backfill Job, so no one has to run it by hand after AF-484. It is not a Helm hook, so a failure doesn't fail the deploy. `llmProviders.routeRepair.enabled` turns it off; the [operations guide](../../guidelines/operations.md#litellm-model-routes) describes it.
+- Verified: `helm template` renders the Job with the API image, the shared Secret and `worker.resources`, and leaves it out when disabled.
+- Not verified: the Job's run on local k3d, staging or production.
+
 ### 2026-11-30 — AF-484 — review fix D: an operator script repairs older routes
 
 - Added: `python -m api.scripts.repair_llm_provider_routes`, dry-run by default, `--apply` to write. A route written before AF-484 PR 1 lacks `additional_drop_params` and got it only at its connection's next models save or key replacement. The script calls `PlatformLlmProviderService.repair_routes`: for each keyed connection but OpenRouter, under the connection's lock (`LlmProviderRepository.read_locked`), it counts the routes LiteLLM lists differently from the stored models and key, or lists with no model, and with `apply` reconciles them through `_reconcile_routes(only_changed=True)`. A connection LiteLLM can't be read or updated for is reported, and the rest still run. The [operations guide](../../guidelines/operations.md#litellm-model-routes) says to run it once per environment after deploying AF-484.
