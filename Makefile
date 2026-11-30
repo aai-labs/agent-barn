@@ -2,8 +2,10 @@ COMPOSE := docker compose -f compose.yml
 RUNTIME ?= hermes
 
 .PHONY: \
+	check-api-probes \
 	check-workflows \
 	check-restore-points \
+	check-agent-models \
 	reconcile-workflows \
 	setup run stop stop-clean test-api-runtime test-integration-isolation \
 	restart-ui \
@@ -92,11 +94,17 @@ dev-memory:
 check-memory:
 	cd api && uv run python scripts/check_memory_charts.py
 
+check-api-probes:
+	cd api && uv run --frozen python scripts/check_api_probes.py
+
 check-workflows:
 	cd api && uv run --frozen python scripts/check_workflow_charts.py
 
 check-restore-points:
 	cd api && uv run --frozen python scripts/check_restore_point_charts.py
+
+check-agent-models:
+	cd api && uv run --frozen python scripts/check_agent_model_charts.py
 
 # Local runtime-owned Teams: the API (Docker or host) cannot reach Agent Services
 # in k3d, so expose one Agent's webhook port on the host. Re-run after the pod

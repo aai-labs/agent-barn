@@ -75,6 +75,7 @@ class MockLiteLLMModule(Module):
         mock.get_key_team.return_value = None
         mock.get_key_budget_status.return_value = {"spend": None, "renews_at": None}
         mock.apply_team_budget.return_value = None
+        mock.set_key_models.return_value = False
         return mock
 
 
@@ -194,7 +195,8 @@ def use_org_for_auth():
 def providers_accept_credentials():
     """Every provider with a live validator accepts the credential being saved.
 
-    Creating or updating an Agent live-validates the credentials it sets. Tests about
+    Creating or updating an Agent live-validates the credentials it sets, as does saving
+    a Jira or Confluence Shared Credential (both read the same validator table). Tests about
     something else save placeholder credentials, which must not reach real providers.
     """
 

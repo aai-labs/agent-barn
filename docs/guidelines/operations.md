@@ -85,6 +85,19 @@ LiteLLM's model store is on (`store_model_in_db: true`), so model routes the API
 - Never change it. LiteLLM cannot decrypt stored provider keys under a different value. If it was changed, restore the previous value; otherwise every stored provider key must be saved again so LiteLLM re-encrypts it.
 - The config-file OpenRouter route (`OPENROUTER_API_KEY`) stays at `order: 2` and is rendered only while that key is set. LiteLLM sends requests to the lowest-order healthy route, so a healthy database route at `order: 1` is used instead.
 
+### LiteLLM price list
+
+The chart and Compose set `LITELLM_LOCAL_MODEL_COST_MAP=true`, so LiteLLM uses the price list bundled in its image, at startup and on scheduled or admin reloads. Without it, LiteLLM downloads the list from BerriAI's `main` branch at every start. The list therefore changes only when the LiteLLM image tag changes.
+
+### LiteLLM model routes
+
+`python -m api.scripts.repair_llm_provider_routes` rewrites the LiteLLM route of every model, on every keyed connection but OpenRouter, that LiteLLM lists differently from what the API builds from the stored model and key, and removes the connection's routes with no model ([LiteLLM routes](../features/llm-providers.md#litellm-routes)). It takes each connection's lock and is dry-run by default, printing how many routes differ per connection; `--apply` rewrites them. It exits non-zero when LiteLLM can't be read or updated for any connection.
+
+The `agentbarn-api` chart runs it with `--apply` on every install and upgrade, as the plain Job `<release>-llm-provider-route-repair-<revision>` (`helm/agentbarn-api/templates/llm-provider-route-repair-job.yaml`), so routes written before a change to how routes are built, such as AF-484 adding `additional_drop_params`, are rewritten by the next deploy. It runs in its own pod with `worker.resources` and stops after `llmProviders.routeRepair.activeDeadlineSeconds`.
+
+- Like the [Business Action backfill](#business-action-backfill), it is not a Helm hook, so `--wait` neither waits for it nor fails the deploy when it fails, and the next upgrade deletes the previous revision's Job. Its log lists each connection and its count: `kubectl -n <namespace> logs job/<release>-llm-provider-route-repair-<revision>`.
+- To re-run it, redeploy, or run the command dry or with `--apply` in the `agentbarn-api` pod. `llmProviders.routeRepair.enabled: false` turns the Job off.
+
 ### OpenRouter key
 
 The OpenRouter key is saved by a Platform Administrator in Platform Admin settings. `OPENROUTER_API_KEY` is optional: while it is set, LiteLLM keeps a config-file route with it and the API falls back to it until a key is saved. A new environment leaves it unset and has no OpenRouter key until one is saved.
@@ -448,10 +461,15 @@ proxy failure returns `502` with the amount already stored, because losing an
 administrator's setting because the proxy blinked is worse than a delayed push. The
 `<release>-llm-budget-reconciler` CronJob pushes stored limits onto every team and
 Agent key every 15 minutes to repair exactly that kind of drift, logging
-`Organization LiteLLM budgets reconciled`. Like the other reconcilers it runs under
-`concurrencyPolicy: Forbid`, so one runner regardless of API replica count, and the
-API itself never contacts the proxy at startup. A budget saved while the proxy was
-unreachable is therefore applied within one interval rather than at the next restart.
+`Organization LiteLLM budgets reconciled`. It then sets every live Agent key's model
+list ([LLM Providers](../features/llm-providers.md#provider-access)), logging
+`Agent key models reconciled (<keys> keys, <changed> updated)`, or how many failed with
+each failure logged by Agent id. So a changed default, decision model or Playbook
+model reaches the keys of Agents not started since within one interval. Like the
+other reconcilers it runs under `concurrencyPolicy: Forbid`, so one runner regardless
+of API replica count, and the API itself never contacts the proxy at startup. A
+budget saved while the proxy was unreachable is therefore applied within one interval
+rather than at the next restart.
 Run either pass by hand with `make reconcile-llm-budgets` or `make run-llm-budget-alerts`.
 
 `ORGANIZATION_LLM_BUDGET_ALERT_THRESHOLDS` sets the percentages at which an
@@ -801,6 +819,11 @@ Rules:
 
 Documentation-only changes do not change a service image and do not require a service image-tag change.
 
+For the human-facing release title, benefit summary, upgrade notes, and generated
+changelog, follow [release communication](repository-discovery.md#write-release-notes-for-users)
+and use [the release-note template](../../.github/RELEASE_NOTES_TEMPLATE.md).
+That editorial process does not change tag, image, or deployment rules.
+
 ## Monitoring stack
 
 `../../helm/monitoring/` (plain namespace-scoped Prometheus + Grafana + Alertmanager) deploys with the regular Helmfile sync. Operational notes:
@@ -953,8 +976,7 @@ attempt receipts are added lazily to the existing PVC SQLite journal; retain tha
 journal to preserve dispatch deduplication across restarts. Failed/expired attempts
 block for inspection rather than replaying possible external effects. Parked runs
 keep file pins until cancellation; see the [file workflow contract](../features/agent-workflows.md#file-workflow-inputs-and-results).
-The Platform Admin authoring setting controls definition changes only. Before
-running saved workflows, apply the migration. The Agent chosen for a run must be running,
+Before running saved workflows, apply the migration. The Agent chosen for a run must be running,
 and Agents started before this release must be restarted once so their trigger
 server can accept workflow steps. Each step runs as a session in that Agent, under
 its tools, Integrations, approval mode and spend limits. No runtime image pinning,
@@ -1009,15 +1031,11 @@ owns the column changes and the exact downgrade behavior.
 
 ## Workflow authoring (WF01)
 
-After migrating and verifying WF01, Platform Administrators can enable authoring
-at **Platform Settings → Workflows** and save the choice. It takes effect on
-subsequent API requests without a redeploy and allows manual definition creation,
-version saving, default-Agent changes and archive across all Organizations. Definition/version reads
-remain available when disabled. Authoring defaults to `false` until a Platform
-Admin saves a choice. The persisted choice survives restarts, with no environment
-or Helm override. Disable authoring through Platform Settings to stop new
-definition mutations; requests already admitted may finish. Execution of saved
-versions remains independent of this authoring setting. Natural-language
+Workflows are on for every installation once migrated; there is no Platform
+setting, environment or Helm override to turn them off. The Organization's Tier
+decides whether new workflows can be added or run. Migration `463f987cd60d`
+drops the former Platform workflow setting; rolling it back restores the setting
+with authoring on. Natural-language
 draft generation is deferred to a separate PR, with no model setting or provider
 credential required for manual building. The [feature specification](../features/agent-workflows.md)
 owns the product contract.
@@ -1028,7 +1046,8 @@ workflow authoring.
 Migration `a38801c6e001` adds the authoring tables and immutable-version trigger
 after `c42e91b7a603`, preserving existing Agent data. Use `make check-migrations`
 and the migrated WF01 API contracts before rollout. Migration `a38802d7f002`
-follows it and creates the singleton Platform workflow setting. Merge revision
+follows it and creates the singleton Platform workflow setting, which
+`463f987cd60d` drops. Merge revision
 `c32e42bb0396` joins that workflow branch with staging head `d72b85f19c40`;
 merge revision `49e4d8bea6de` joins it with the later staging head `517d402a59fd`,
 so fresh installs and upgrades retain a single migration head. Downgrading only

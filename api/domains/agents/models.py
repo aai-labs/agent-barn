@@ -10,7 +10,8 @@ from uuid import UUID
 import sqlalchemy as sa
 from fastapi import Query
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Enum, Index
 from sqlmodel import Field as SqlField
@@ -165,6 +166,53 @@ class GithubContent(_RepoListCompat):
     org: str
 
 
+# One DNS label under atlassian.net. Anything looser lets characters such as a backslash,
+# "%2f" or a space ride along in a host that only ends with the suffix.
+_ATLASSIAN_SITE_HOST = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.atlassian\.net$")
+ATLASSIAN_SITE_URL_ERROR = "Enter your Atlassian Cloud site, like https://your-domain.atlassian.net."
+
+
+def atlassian_site_origin(site_url: str) -> str:
+    """Reduce a Jira/Confluence site URL to its ``https://<name>.atlassian.net`` origin.
+
+    The API server, the agent's aai-cli and the credential gateway all send the account's
+    email and API token to this host, so nothing but an Atlassian Cloud site is accepted:
+    any other host, a port or userinfo would let a typed URL move them. A path, query or
+    fragment cannot, and a URL pasted from the browser has them, so they are dropped.
+    """
+    try:
+        parsed = urlsplit(site_url.strip())
+        port = parsed.port
+    except ValueError:
+        raise ValueError(ATLASSIAN_SITE_URL_ERROR) from None
+    hostname = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme.lower() != "https"
+        or not _ATLASSIAN_SITE_HOST.fullmatch(hostname)
+        or parsed.username is not None
+        or parsed.password is not None
+        or port is not None
+    ):
+        raise ValueError(ATLASSIAN_SITE_URL_ERROR)
+    return f"https://{hostname}"
+
+
+def _atlassian_site_origin_field(value: str) -> str:
+    try:
+        return atlassian_site_origin(value)
+    except ValueError:
+        # A custom error keeps pydantic's "Value error, " prefix out of what the user reads.
+        raise PydanticCustomError("atlassian_site_url", ATLASSIAN_SITE_URL_ERROR) from None
+
+
+def content_validation_problems(exc: ValidationError) -> str:
+    """Field paths and messages of a content validation failure, without the rejected values."""
+    return "; ".join(
+        f"{'.'.join(str(p) for p in e['loc'])}: {e['msg'].removeprefix('Value error, ')}"
+        for e in exc.errors(include_input=False)
+    )
+
+
 class JiraContent(SecretContent):
     site_url: str
     use_scoped_token: bool = False
@@ -173,6 +221,11 @@ class JiraContent(SecretContent):
     # Populated at save time for scoped tokens: the API Gateway URL (site_url
     # doesn't accept scoped tokens directly) needs the resolved cloud ID.
     cloud_id: str = ""
+
+    @field_validator("site_url")
+    @classmethod
+    def _validate_site_url(cls, value: str) -> str:
+        return _atlassian_site_origin_field(value)
 
 
 class ConfluenceContent(SecretContent):
@@ -183,6 +236,11 @@ class ConfluenceContent(SecretContent):
     # Populated at save time for scoped tokens: the API Gateway URL (site_url
     # doesn't accept scoped tokens directly) needs the resolved cloud ID.
     cloud_id: str = ""
+
+    @field_validator("site_url")
+    @classmethod
+    def _validate_site_url(cls, value: str) -> str:
+        return _atlassian_site_origin_field(value)
 
 
 class BitbucketContent(_RepoListCompat):
@@ -1857,6 +1915,7 @@ class PlatformAgentIdentity(NamedTuple):
     status: AgentStatus
     organization_id: UUID
     organization_name: str
+    created_at: datetime | None = None
 
 
 class PlatformFailedAgent(NamedTuple):

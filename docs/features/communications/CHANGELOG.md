@@ -15,7 +15,12 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ## Changes
 
-### 2026-11-25 — WhatsApp Connections for Hermes and OpenClaw Agents — PR pending
+### 2026-11-26 — AF-479 — Replace one Connection credential at a time — PR pending
+
+- Fixed: editing a Connection with only some credential fields filled in, such as a new Slack bot token alone, replaced the stored credentials as a whole and failed because the other fields were missing. Blank fields now keep their stored values, as the edit form says. Credentials that can no longer be decrypted can still be replaced by filling in every field.
+- Fixed: configuration errors now omit the raw inputs from Pydantic's validation output, which could include submitted credentials.
+
+### 2026-11-25 — AF-483 — WhatsApp Connections for Hermes and OpenClaw Agents — PR pending
 
 - Added: a `whatsapp` Platform Plugin. It links the Agent as a WhatsApp Web device of one phone number through Hermes' bundled Baileys bridge, not Meta's WhatsApp Business (Cloud) API, so the Connection holds no credentials. Settings: **Direct messages** (`off`, `open`, `allowlist`; default `allowlist`), **Allowed numbers** (international numbers with the country code, stored as digits only), **Group access** (`off`, `open`, `allowlist`; default `off`), **Allowed groups** (JIDs ending in `@g.us`), and **Require @mention** for groups (default on). Unknown senders get no reply: Hermes' pairing-code handshake is never used.
 - Added: **Link phone** on a saved WhatsApp Connection of a running Agent. `POST …/connections/{id}/whatsapp-pairing` runs the bridge's `--pair-only --pair-json` mode in the Agent's own pod and streams `qr`, `connected` (with the linked number), then `linked`, `expired` or `error` as server-sent events; the dashboard renders the rotating QR code and then offers to restart the Agent, which starts the bridge on the new session. It needs `agent.update` and `agent.secret.manage`, like setting a Connection's credentials. The linked device's keys stay on the Agent's PVC under `platforms/whatsapp/session`; Agent Barn sees only the short-lived QR payload and the number. A pairing attempt writes to a staging directory and replaces the session only once the phone is linked, stopping a bridge still running on the old session first (checked by its command line, since a PID file can outlive its process). It links into Hermes' legacy `whatsapp/session` when that still holds files, as the adapter does. One attempt runs at a time per Agent: a new attempt ends an earlier one, whose browser has usually gone, instead of waiting for it. Each stops after 150 seconds, and the API ends the stream after 210 seconds and drops output lines over 1 MB whatever the pod does.

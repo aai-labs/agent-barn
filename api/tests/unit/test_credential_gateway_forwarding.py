@@ -144,13 +144,26 @@ def test_scoped_atlassian_credentials_use_the_cloud_gateway_bases():
     [
         (
             JiraPlugin(),
-            JiraContent(site_url="http://169.254.169.254", email="jira@example.com", api_token="jira-real"),
+            # Built without validation, as content that slipped past the model rule would be.
+            JiraContent.model_construct(
+                site_url="http://169.254.169.254", email="jira@example.com", api_token="jira-real"
+            ),
         ),
     ],
 )
 def test_credential_owned_upstream_urls_cannot_target_untrusted_hosts(plugin, content):
     with pytest.raises(ValueError):
         plugin.upstream_base_url(content)
+
+
+@pytest.mark.parametrize(("plugin", "model"), [(JiraPlugin(), JiraContent), (ConfluencePlugin(), ConfluenceContent)])
+def test_atlassian_upstream_is_always_the_bare_site_origin(plugin, model):
+    # Built without validation, as content stored with a pasted browser URL would be.
+    content = model.model_construct(
+        site_url="https://ACME.atlassian.net/wiki/spaces/ENG?x=1#top", email="a@example.com", api_token="tok"
+    )
+
+    assert_that(plugin.upstream_base_url(content), equal_to("https://acme.atlassian.net"))
 
 
 def test_pipedrive_applies_its_real_custom_header():

@@ -9,6 +9,7 @@ from api.domains.agents.models import (
     AgentCreate,
     ApolloContent,
     BitbucketContent,
+    ConfluenceContent,
     FirecrawlContent,
     GithubContent,
     GmailAppPasswordContent,
@@ -51,7 +52,7 @@ def test_validate_content_parses_known_provider():
 
 def test_validate_content_rejects_missing_required_field():
     with pytest.raises(ValidationError):
-        validate_content(SecretProvider.JIRA, {"site_url": "https://x", "email": "a@b"})
+        validate_content(SecretProvider.JIRA, {"site_url": "https://acme.atlassian.net", "email": "a@b"})
 
 
 def test_validate_content_rejects_unknown_field():
@@ -186,7 +187,7 @@ def test_agent_create_rejects_duplicate_providers():
 
 def test_agent_create_rejects_invalid_secret_content():
     with pytest.raises(ValidationError):
-        _create_with_secrets([{"provider": "jira", "content": {"site_url": "x"}}])
+        _create_with_secrets([{"provider": "jira", "content": {"site_url": "https://acme.atlassian.net"}}])
 
 
 # --- optional/multi repos (AF-162) ---
@@ -733,3 +734,81 @@ def test_gmail_encrypt_decrypt_round_trip():
     blob = encrypt_content(original, _KEY)
     assert "gmail-rt-123" not in blob
     assert decrypt_content(SecretProvider.GMAIL, blob, _KEY) == original
+
+
+_ATLASSIAN_CONTENT_MODELS = [JiraContent, ConfluenceContent]
+_ATLASSIAN_SITE_URL_ERROR = "Enter your Atlassian Cloud site, like https://your-domain.atlassian.net."
+
+
+@pytest.mark.parametrize("model", _ATLASSIAN_CONTENT_MODELS)
+@pytest.mark.parametrize(
+    ("site_url", "origin"),
+    [
+        ("https://acme.atlassian.net", "https://acme.atlassian.net"),
+        ("https://acme.atlassian.net/", "https://acme.atlassian.net"),
+        ("  https://acme.atlassian.net  ", "https://acme.atlassian.net"),
+        ("https://ACME.Atlassian.NET", "https://acme.atlassian.net"),
+        ("HTTPS://acme.atlassian.net", "https://acme.atlassian.net"),
+        ("https://scoped-test.atlassian.net", "https://scoped-test.atlassian.net"),
+        ("https://a.atlassian.net", "https://a.atlassian.net"),
+        ("https://team-42.atlassian.net", "https://team-42.atlassian.net"),
+        # Pasted from the browser: only the site matters.
+        ("https://acme.atlassian.net/wiki", "https://acme.atlassian.net"),
+        ("https://acme.atlassian.net/wiki/spaces/ENG/overview?x=1", "https://acme.atlassian.net"),
+        ("https://acme.atlassian.net/jira/software/projects/ABC/boards/1#top", "https://acme.atlassian.net"),
+        ("https://acme.atlassian.net?next=x", "https://acme.atlassian.net"),
+        ("https://acme.atlassian.net#frag", "https://acme.atlassian.net"),
+        ("https://acme.atlassian.net/@evil.com", "https://acme.atlassian.net"),
+        ("https://acme.atlassian.net/%2f%2fevil.com", "https://acme.atlassian.net"),
+    ],
+)
+def test_atlassian_site_url_is_reduced_to_its_origin(model, site_url, origin):
+    content = model(site_url=site_url, email="a@example.com", api_token="tok")
+
+    assert content.site_url == origin
+
+
+@pytest.mark.parametrize("model", _ATLASSIAN_CONTENT_MODELS)
+@pytest.mark.parametrize(
+    "site_url",
+    [
+        "http://acme.atlassian.net",
+        "acme.atlassian.net",
+        "https://jira.example.com",
+        "https://169.254.169.254",
+        "https://localhost",
+        "https://.atlassian.net",
+        "https://atlassian.net",
+        "https://acme.atlassian.net.example.com",
+        "https://evilatlassian.net",
+        "https://user:pw@acme.atlassian.net",
+        "https://user@acme.atlassian.net",
+        "https://acme.atlassian.net:8443",
+        "https://acme.atlassian.net:notaport",
+        "https://internal.example.com/#.atlassian.net",
+        "https://evil.com\\.atlassian.net",
+        "https://evil.com%2f.atlassian.net",
+        "https://evil.com%23.atlassian.net",
+        "https://evil.com .atlassian.net",
+        "https://evil.com`.atlassian.net",
+        "https://evil.com$(id).atlassian.net",
+        "https://evil.com\x0b.atlassian.net",
+        "https://ácme.atlassian.net",
+        "https://xn--cme-.atlassian.net",
+        "https://acme_team.atlassian.net",
+        "https://-acme.atlassian.net",
+        "https://acme-.atlassian.net",
+        "https://..atlassian.net",
+        "https://a.b.atlassian.net",
+        "https://evil.com%2f.atlassian.net/wiki",
+        "https://evil.com/acme.atlassian.net",
+        "https://evil.com?x=acme.atlassian.net",
+        "https://evil.com\\@acme.atlassian.net",
+        "",
+    ],
+)
+def test_atlassian_site_url_must_be_an_atlassian_cloud_origin(model, site_url):
+    with pytest.raises(ValidationError) as raised:
+        model(site_url=site_url, email="a@example.com", api_token="tok")
+
+    assert [error["msg"] for error in raised.value.errors()] == [_ATLASSIAN_SITE_URL_ERROR]

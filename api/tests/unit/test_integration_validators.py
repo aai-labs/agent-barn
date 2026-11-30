@@ -6,6 +6,7 @@ Run these first — they should all fail until the implementation exists.
 from unittest.mock import patch
 
 import httpx
+import pytest
 
 from api.domains.agents.models import (
     ApolloContent,
@@ -24,6 +25,7 @@ from api.domains.integrations.plugins.providers import GmailPlugin
 from api.infrastructure.google.gmail_imap import MailSignInFailed, MailUnavailable
 from api.infrastructure.integration_validators import PROVIDER_VALIDATORS
 from api.infrastructure.integration_validators.apollo import validate_apollo
+from api.infrastructure.integration_validators.atlassian_utils import get_atlassian_cloud_id
 from api.infrastructure.integration_validators.bitbucket import validate_bitbucket
 from api.infrastructure.integration_validators.confluence import validate_confluence
 from api.infrastructure.integration_validators.github import validate_github
@@ -299,11 +301,11 @@ def test_jira_inactive_account_returns_error():
 
 
 def test_jira_unexpected_status_returns_error():
-    with patch(_JIRA_MOD, return_value=_resp({}, status=502)):
+    with patch(_JIRA_MOD, return_value=_resp({"internal": "page"}, status=502)):
         result = validate_jira(_JIRA)
 
     assert result.valid is False
-    assert "502" in (result.error or "")
+    assert result.error == "Jira returned an unexpected response. Try again later."
 
 
 def test_jira_network_error_returns_error():
@@ -311,8 +313,7 @@ def test_jira_network_error_returns_error():
         result = validate_jira(_JIRA)
 
     assert result.valid is False
-    assert result.error is not None
-    assert "jira" in result.error.lower()
+    assert result.error == "Could not reach Jira. Check the site URL and try again."
 
 
 _JIRA_CLOUD_ID_MOD = "api.infrastructure.integration_validators.jira.get_atlassian_cloud_id"
@@ -356,6 +357,124 @@ def test_jira_scoped_token_401_returns_error():
 
     assert result.valid is False
     assert "invalid" in (result.error or "").lower() or "token" in (result.error or "").lower()
+
+
+def _site_rejects_gateway_answers(gateway_response: httpx.Response):
+    """An Atlassian site that 401s the token while the scoped-token gateway answers."""
+
+    def get(url, **_):
+        if str(url).startswith("https://api.atlassian.com/"):
+            return gateway_response
+        if str(url).endswith("/_edge/tenant_info"):
+            return _resp({"cloudId": "cloud-abc"})
+        return _resp({}, status=401)
+
+    return get
+
+
+def test_jira_scoped_token_saved_as_non_scoped_says_to_select_scoped():
+    """Non-scoped check 401s but the gateway accepts the token — it is a scoped token."""
+    gateway = _resp({"displayName": "Service Bot", "active": True})
+    with patch(_JIRA_MOD, side_effect=_site_rejects_gateway_answers(gateway)) as get:
+        result = validate_jira(_JIRA)
+
+    assert result.valid is False
+    assert result.error == 'This is a scoped API token. Select "Scoped token" and save again.'
+    assert [call.args[0] for call in get.call_args_list] == [
+        "https://acme.atlassian.net/rest/api/3/myself",
+        "https://acme.atlassian.net/_edge/tenant_info",
+        "https://api.atlassian.com/ex/jira/cloud-abc/rest/api/3/myself",
+    ]
+
+
+def test_jira_non_scoped_401_and_gateway_401_keeps_invalid_token_error():
+    with patch(_JIRA_MOD, side_effect=_site_rejects_gateway_answers(_resp({}, status=401))):
+        result = validate_jira(_JIRA)
+
+    assert result.valid is False
+    assert result.error == "Invalid email or API token"
+
+
+def test_jira_non_scoped_401_without_cloud_id_keeps_invalid_token_error():
+    with patch(_JIRA_MOD, return_value=_resp({}, status=401)):
+        result = validate_jira(_JIRA)
+
+    assert result.valid is False
+    assert result.error == "Invalid email or API token"
+
+
+# ── Atlassian cloud ID lookup ─────────────────────────────────────────────────
+
+_SITE = "https://acme.atlassian.net"
+_LOOKUP_FAILED = "Could not resolve the Atlassian Cloud ID for this site. Check the site URL and try again."
+
+
+def test_cloud_id_is_resolved_once_per_site_whatever_the_trailing_slash():
+    with patch(_JIRA_MOD, return_value=_resp({"cloudId": "cloud-abc"})) as get:
+        first = get_atlassian_cloud_id(_SITE)
+        second = get_atlassian_cloud_id(f"{_SITE}/")
+
+    assert first == ("cloud-abc", None)
+    assert second == ("cloud-abc", None)
+    assert [call.args[0] for call in get.call_args_list] == [f"{_SITE}/_edge/tenant_info"]
+
+
+@pytest.mark.parametrize(
+    "site_url",
+    [
+        "http://acme.atlassian.net",
+        "ftp://acme.atlassian.net",
+        "acme.atlassian.net",
+        "https://user:pw@acme.atlassian.net",
+        "https://user@acme.atlassian.net",
+        "https://internal.example.com",
+        "https://169.254.169.254",
+        "https://acme.atlassian.net:8443",
+    ],
+)
+def test_cloud_id_is_not_looked_up_for_a_site_that_is_not_an_atlassian_cloud_site(site_url):
+    with patch(_JIRA_MOD, return_value=_resp({"cloudId": "cloud-abc"})) as get:
+        result = get_atlassian_cloud_id(site_url)
+
+    assert result == (None, "Enter your Atlassian Cloud site, like https://your-domain.atlassian.net.")
+    assert get.called is False
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _resp({"secret": "internal page"}, status=500),
+        _resp({}),
+        _resp({"cloudId": "../../admin"}),
+        _resp({"cloudId": 42}),
+        _connect_error(),
+    ],
+)
+def test_failed_cloud_id_lookup_returns_a_fixed_message(answer):
+    """What the host answered is never passed on: the site URL is typed by a user."""
+    with patch(_JIRA_MOD, side_effect=[answer]):
+        result = get_atlassian_cloud_id(_SITE)
+
+    assert result == (None, _LOOKUP_FAILED)
+
+
+def test_failed_cloud_id_lookup_is_not_repeated_until_it_expires():
+    clock = [1000.0]
+    with (
+        patch(_JIRA_MOD, side_effect=[_resp({}, status=503), _resp({"cloudId": "cloud-abc"})]) as get,
+        patch("api.infrastructure.integration_validators.atlassian_utils.time.monotonic", lambda: clock[0]),
+    ):
+        failed = get_atlassian_cloud_id(_SITE)
+        clock[0] += 59
+        still_failed = get_atlassian_cloud_id(_SITE)
+        lookups_inside_window = get.call_count
+        clock[0] += 2
+        recovered = get_atlassian_cloud_id(_SITE)
+
+    assert failed == (None, _LOOKUP_FAILED)
+    assert still_failed == (None, _LOOKUP_FAILED)
+    assert lookups_inside_window == 1
+    assert recovered == ("cloud-abc", None)
 
 
 # ── Confluence ────────────────────────────────────────────────────────────────
@@ -402,11 +521,11 @@ def test_confluence_no_product_access_403():
 
 
 def test_confluence_unexpected_status_returns_error():
-    with patch(_CONF_MOD, return_value=_resp({}, status=503)):
+    with patch(_CONF_MOD, return_value=_resp({"internal": "page"}, status=503)):
         result = validate_confluence(_CONFLUENCE)
 
     assert result.valid is False
-    assert "503" in (result.error or "")
+    assert result.error == "Confluence returned an unexpected response. Try again later."
 
 
 def test_confluence_network_error_returns_error():
@@ -414,8 +533,7 @@ def test_confluence_network_error_returns_error():
         result = validate_confluence(_CONFLUENCE)
 
     assert result.valid is False
-    assert result.error is not None
-    assert "confluence" in result.error.lower()
+    assert result.error == "Could not reach Confluence. Check the site URL and try again."
 
 
 _CONF_CLOUD_ID_MOD = "api.infrastructure.integration_validators.confluence.get_atlassian_cloud_id"
@@ -455,6 +573,28 @@ def test_confluence_scoped_token_401_returns_error():
 
     assert result.valid is False
     assert "invalid" in (result.error or "").lower() or "token" in (result.error or "").lower()
+
+
+def test_confluence_scoped_token_saved_as_non_scoped_says_to_select_scoped():
+    """Non-scoped check 401s but the gateway accepts the token — it is a scoped token."""
+    with patch(_CONF_MOD, side_effect=_site_rejects_gateway_answers(_resp({"results": []}))) as get:
+        result = validate_confluence(_CONFLUENCE)
+
+    assert result.valid is False
+    assert result.error == 'This is a scoped API token. Select "Scoped token" and save again.'
+    assert [call.args[0] for call in get.call_args_list] == [
+        "https://acme.atlassian.net/wiki/rest/api/user/current",
+        "https://acme.atlassian.net/_edge/tenant_info",
+        "https://api.atlassian.com/ex/confluence/cloud-abc/wiki/api/v2/spaces",
+    ]
+
+
+def test_confluence_non_scoped_401_and_gateway_401_keeps_invalid_token_error():
+    with patch(_CONF_MOD, side_effect=_site_rejects_gateway_answers(_resp({}, status=401))):
+        result = validate_confluence(_CONFLUENCE)
+
+    assert result.valid is False
+    assert result.error == "Invalid email or API token"
 
 
 # ── Bitbucket ─────────────────────────────────────────────────────────────────
