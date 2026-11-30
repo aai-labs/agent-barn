@@ -43,8 +43,22 @@ COPY patch-bot-connected-status.py /tmp/patch-bot-connected-status.py
 RUN python3 /tmp/patch-bot-connected-status.py && rm /tmp/patch-bot-connected-status.py
 COPY patch-bot-cron-delivery.py /tmp/patch-bot-cron-delivery.py
 RUN python3 /tmp/patch-bot-cron-delivery.py && rm /tmp/patch-bot-cron-delivery.py
+# WhatsApp pairing must not exit while it is still writing the linked device's credentials.
+COPY patch-whatsapp-pair-flush.py /tmp/patch-whatsapp-pair-flush.py
+RUN python3 /tmp/patch-whatsapp-pair-flush.py && rm /tmp/patch-whatsapp-pair-flush.py
 
 COPY --from=rust-build /out/bin/ /usr/local/bin/
+
+# WhatsApp bridge dependencies. Upstream ships the bridge source without node_modules
+# and runs `npm install` when the adapter or pairing first starts it, which would need
+# npm registry egress from the pod and land the modules on the PVC. Installing here and
+# writing the adapter's freshness stamp (sha256 of package.json, first 16 hex) skips
+# that. The directory is handed to hermes because a read-only bridge directory makes
+# Hermes mirror the source, without node_modules, into HERMES_HOME.
+RUN cd /opt/hermes/scripts/whatsapp-bridge && \
+    npm ci --omit=dev --no-audit --no-fund && \
+    sha256sum package.json | cut -c1-16 > node_modules/.hermes-pkg-hash && \
+    chown -R hermes:hermes /opt/hermes/scripts/whatsapp-bridge
 
 RUN set -eu; \
     if [ "$APT_MIRROR" != "deb.debian.org" ]; then \

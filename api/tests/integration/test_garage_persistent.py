@@ -16,6 +16,7 @@ import pytest
 from botocore.config import Config as S3Config
 from hamcrest import assert_that, equal_to
 from sqlmodel import Session, select
+from testcontainers.core.container import DockerContainer
 
 from api.domains.artifacts.models import Artifact, ArtifactBucket
 from api.domains.artifacts.service import ArtifactService
@@ -220,10 +221,11 @@ def test_failed_first_start_can_retry_with_another_port(tmp_path, explicit_endpo
     }
     compose = None
     try:
-        with socket.socket() as occupied:
-            occupied.bind(("0.0.0.0", 0))
-            occupied.listen()
-            port = occupied.getsockname()[1]
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        # Hold the port with Docker itself: some engines (OrbStack) still publish over a host socket.
+        with DockerContainer("redis:7-alpine").with_command("sleep 300").with_bind_ports(6379, port):
             command = [sys.executable, str(script), "up", "--state-dir", str(directory)]
             failed = subprocess.run(
                 [
@@ -271,6 +273,9 @@ def test_failed_first_start_can_retry_with_another_port(tmp_path, explicit_endpo
         assert_that(read_env(directory / "application.env")["ARTIFACT_S3_ENDPOINT_URL"], equal_to(final["endpoint"]))
         assert_that(final["admin_token"], equal_to(state["admin_token"]))
     finally:
+        # An early assertion must not skip teardown of whatever the script started.
+        if compose is None and (directory / "state.json").exists():
+            compose = local_compose(directory, json.loads((directory / "state.json").read_text()))
         if compose is not None:
             subprocess.run([*compose, "down", "--volumes"], capture_output=True, check=False)
 
@@ -370,10 +375,13 @@ def test_main_compose_adopts_standalone_storage_without_changing_bytes(tmp_path)
         assert_that(main_identifier, equal_to(identifier), "Root Compose must reuse the adopted service")
         assert_that(client.get_object(Bucket=name, Key="artifacts/adoption-proof")["Body"].read(), equal_to(CONTENT))
     finally:
-        if adopted_compose:
-            subprocess.run([*adopted_compose, "down", "--volumes"], capture_output=True, check=False)
-        elif old_compose:
-            subprocess.run([*old_compose, "down", "--volumes"], capture_output=True, check=False)
+        # A failed adoption may already have moved the store to the main project: take down
+        # whatever state.json now names, then the standalone project.
+        if adopted_compose is None and (directory / "state.json").exists():
+            adopted_compose = local_compose(directory, json.loads((directory / "state.json").read_text()))
+        for compose in (adopted_compose, old_compose):
+            if compose:
+                subprocess.run([*compose, "down", "--volumes"], capture_output=True, check=False)
 
 
 @pytest.mark.parametrize("garage_present", [False, True], ids=["missing-garage", "stopped-garage"])

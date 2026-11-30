@@ -56,6 +56,7 @@ HERMES_MEMORY_SETUP_PY: str = (_SCRIPTS / "memory-setup.py").read_text()
 MEMORY_GATEWAY_READY_PY: str = (_COMMON_SCRIPTS / "memory-gateway-ready.py").read_text()
 HERMES_HEALTHZ_PY: str = (_SCRIPTS / "healthz-server.py").read_text()
 HERMES_START_SH: str = (_SCRIPTS / "start.sh").read_text()
+HERMES_SESSION_PRUNE_PY: str = (_SCRIPTS / "session-prune.py").read_text()
 BOT_SETUP_PY: str = (_SCRIPTS / "bot-setup.py").read_text()
 BOT_RUN_PY: str = (_SCRIPTS / "bot-run.py").read_text()
 TELEMETRY_PUSH_PLUGIN_YAML: str = (_TELEMETRY_PUSH / "plugin.yaml").read_text()
@@ -190,7 +191,8 @@ def _hermes_config_core(
         "cron": {"wrap_response": False},
         # Hermes keeps every session in state.db unless pruned; frequent crons grew one
         # Agent's past 1 GB, where checkpoints lag and corruption costs the most. Pruning
-        # runs at gateway start, at most daily, and only touches ended sessions.
+        # runs at gateway start, at most daily, and only touches ended sessions. Cron
+        # sessions get 7 days instead, pruned daily by session-prune.py from start.sh.
         "sessions": {"auto_prune": True, "retention_days": HERMES_SESSION_RETENTION_DAYS},
         "group_sessions_per_user": False,
         "plugins": {
@@ -250,9 +252,17 @@ def build_hermes_gateway_config(
     slack_listen_in: list[str] | None = None,
     discord_listen_in: list[str] | None = None,
     custom_slack: bool = False,
+    whatsapp_settings: dict | None = None,
 ) -> dict:
     plugins = ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows"]
-    if native_slack or native_discord or telegram_settings is not None or runtime_teams or agentbarn_telegram:
+    if (
+        native_slack
+        or native_discord
+        or telegram_settings is not None
+        or runtime_teams
+        or agentbarn_telegram
+        or whatsapp_settings is not None
+    ):
         plugins.append("agentbarn-observer")
     if native_slack:
         plugins.append("agentbarn-slack-access")
@@ -321,6 +331,13 @@ def build_hermes_gateway_config(
             }
         }
         config["display"]["platforms"]["telegram"] = {
+            "tool_progress": "all" if verbose_mode else "off",
+            "tool_progress_grouping": "accumulate",
+            "interim_assistant_messages": verbose_mode,
+        }
+    if whatsapp_settings is not None:
+        config.setdefault("platforms", {})["whatsapp"] = {"extra": native_whatsapp_extra(whatsapp_settings)}
+        config["display"]["platforms"]["whatsapp"] = {
             "tool_progress": "all" if verbose_mode else "off",
             "tool_progress_grouping": "accumulate",
             "interim_assistant_messages": verbose_mode,
@@ -455,6 +472,58 @@ def native_discord_env(settings: dict, credentials: dict) -> dict[str, str]:
     else:
         env["DISCORD_HOME_CHANNEL"] = _NO_HOME_CHANNEL
     return env
+
+
+_WHATSAPP_POLICIES = {"off": "disabled", "allowlist": "allowlist", "open": "open"}
+
+
+def native_whatsapp_extra(settings: dict) -> dict:
+    """The WhatsApp Connection's access policy, which the Hermes adapter enforces at intake.
+
+    Config keys win over Hermes' WHATSAPP_* variables, and an explicit empty list stays
+    an empty allowlist. Agent Barn never uses ``pairing``: unknown senders get no reply.
+    """
+    if settings.get("mode") == "self_chat":
+        # The bridge passes on only the owner's own Message yourself chat, so nothing
+        # else reaches the adapter. The prefix tells the Agent's replies from the owner's.
+        return {
+            "dm_policy": "open",
+            "allow_from": [],
+            "group_policy": "disabled",
+            "group_allow_from": [],
+            "require_mention": True,
+            "reply_prefix": "🤖 ",
+        }
+    return {
+        "dm_policy": _WHATSAPP_POLICIES[settings.get("dm_policy", "allowlist")],
+        "allow_from": list(settings.get("allowed_numbers") or []),
+        "group_policy": _WHATSAPP_POLICIES[settings.get("group_policy", "off")],
+        "group_allow_from": list(settings.get("allowed_group_ids") or []),
+        "require_mention": bool(settings.get("require_mention", True)),
+    }
+
+
+def native_whatsapp_env(settings: dict) -> dict[str, str]:
+    """Enable the native Hermes WhatsApp bridge in bot mode for a WhatsApp Connection.
+
+    The bridge drops every non-owner message whose sender is not in
+    WHATSAPP_ALLOWED_USERS, groups included, before the adapter sees it. It gets the
+    number list only when Agent Barn allows nothing but those numbers' DMs; otherwise
+    ``*``, and the adapter applies the Connection's DM and group policy. The adapter has
+    already admitted a message by the time the gateway authorizes it, so the gateway
+    admits all, as for Slack. In self-chat mode the bridge itself passes on only the
+    owner's Message yourself chat.
+    """
+    self_chat = settings.get("mode") == "self_chat"
+    dm_policy = settings.get("dm_policy", "allowlist")
+    numbers_only = not self_chat and dm_policy != "open" and settings.get("group_policy", "off") == "off"
+    return {
+        "WHATSAPP_ENABLED": "true",
+        "WHATSAPP_MODE": "self-chat" if self_chat else "bot",
+        "WHATSAPP_ALLOWED_USERS": ",".join(settings.get("allowed_numbers") or []) if numbers_only else "*",
+        "WHATSAPP_ALLOW_ALL_USERS": "true",
+        "WHATSAPP_HOME_CHANNEL": _NO_HOME_CHANNEL,
+    }
 
 
 def agentbarn_telegram_env(runtime: AgentBarnTelegramRuntime) -> dict[str, str]:
@@ -592,6 +661,7 @@ def build_hermes_config_map(
         "memory-setup.py": HERMES_MEMORY_SETUP_PY,
         "memory-gateway-ready.py": MEMORY_GATEWAY_READY_PY,
         "start.sh": HERMES_START_SH,
+        "session-prune.py": HERMES_SESSION_PRUNE_PY,
         "terminal-env.sh": 'export PATH="/home/hermes/.local/bin:$PATH"\n',
         "communications-runtime-adapter.py": COMMUNICATIONS_RUNTIME_ADAPTER_PY,
         "agent-trigger-server.py": AGENT_TRIGGER_SERVER_PY,

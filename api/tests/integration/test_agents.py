@@ -141,7 +141,7 @@ _GIVEN = [
             "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
             "LITELLM_BASE_URL": "http://litellm:4000",
             "LITELLM_SECRET_NAME": "litellm",
-            "AGENT_DEFAULT_MODEL": "litellm/gpt-5-mini",
+            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
             "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
             "API_EXTERNAL_URL": "https://api.test.com",
             "SKIP_SLACK_TOKEN_VALIDATION": "true",
@@ -169,7 +169,7 @@ _GIVEN_WITH_HERMES_IMAGE = [
             "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
             "LITELLM_BASE_URL": "http://litellm:4000",
             "LITELLM_SECRET_NAME": "litellm",
-            "AGENT_DEFAULT_MODEL": "litellm/gpt-5-mini",
+            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
             "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
             "API_EXTERNAL_URL": "https://api.test.com",
             "HERMES_IMAGE": "nousresearch/hermes-agent:v1.0",
@@ -194,7 +194,7 @@ _GIVEN_WITHOUT_GOOGLE_CLIENT = [
             "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
             "LITELLM_BASE_URL": "http://litellm:4000",
             "LITELLM_SECRET_NAME": "litellm",
-            "AGENT_DEFAULT_MODEL": "litellm/gpt-5-mini",
+            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
             "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
             "API_EXTERNAL_URL": "https://api.test.com",
             "SKIP_SLACK_TOKEN_VALIDATION": "true",
@@ -1127,7 +1127,11 @@ def test_patch_agent_invalid_secret_content_returns_422():
         with when("I patch with jira content missing api_token"):
             response = client.patch(
                 f"{_BASE}/{context.agent.id}",
-                json={"secrets": [{"provider": "jira", "content": {"site_url": "x", "email": "y"}}]},
+                json={
+                    "secrets": [
+                        {"provider": "jira", "content": {"site_url": "https://acme.atlassian.net", "email": "y"}}
+                    ]
+                },
                 headers=_auth(context),
             )
 
@@ -1344,7 +1348,10 @@ def test_a_sweep_during_a_start_does_not_take_the_started_model_off_the_key():
             assert_that(
                 litellm.set_key_models.call_args.args,
                 equal_to(
-                    (FAKE_LITELLM_KEY, sorted(["gpt-5-mini", "openrouter/qwen/qwen3.6-plus", *_PLATFORM_KEY_MODELS]))
+                    (
+                        FAKE_LITELLM_KEY,
+                        sorted(["openrouter/gpt-5-mini", "openrouter/qwen/qwen3.6-plus", *_PLATFORM_KEY_MODELS]),
+                    )
                 ),
             )
 
@@ -1558,6 +1565,10 @@ def test_start_with_stored_secret_that_no_longer_validates_returns_400():
             assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
             assert_that("Pipedrive" in response.json()["detail"], equal_to(True))
             assert_that("save it again" in response.json()["detail"], equal_to(True))
+            assert_that(
+                response.json()["detail"],
+                contains_string('(domain: domain must be the company subdomain only, e.g. "aai-labs")'),
+            )
             k8s.create_deployment.assert_not_called()
 
 
@@ -1722,7 +1733,7 @@ def test_start_agent_rejects_model_removed_from_allowlist():
         org = org_repo.get(context.organization.id)
         assert org is not None
         # Allowlist changed after the agent was created: gpt-4o is no longer permitted.
-        org.allowed_models = ["anthropic/*"]
+        org.allowed_models = ["openrouter/anthropic/*"]
         org_repo.save(org)
 
         with when("I start the agent"):
@@ -2105,7 +2116,7 @@ def test_create_agent_calls_litellm_generate_key():
                 max_budget=25.0,
                 budget_duration="30d",
                 team_budget=100.0,
-                models=sorted(["gpt-5-mini", *_PLATFORM_KEY_MODELS]),
+                models=sorted(["openrouter/gpt-5-mini", *_PLATFORM_KEY_MODELS]),
             )
             litellm.delete_key.assert_not_called()
             litellm.block_key.assert_not_called()
@@ -2309,14 +2320,14 @@ def test_delete_agent_litellm_failure_still_returns_204():
 def test_create_agent_with_model():
     with given(_GIVEN) as context:
         client: TestClient = context.client
-        payload = {**_VALID_CREATE, "model": "litellm/gpt-5"}
+        payload = {**_VALID_CREATE, "model": "litellm/openrouter/gpt-5"}
 
         with when("I create an agent with a model"):
             response = client.post(_BASE, json=payload, headers=_auth(context))
 
         with then("it returns 201 with the model set"):
             assert_that(response.status_code, equal_to(status.HTTP_201_CREATED))
-            assert_that(response.json()["model"], equal_to("litellm/gpt-5"))
+            assert_that(response.json()["model"], equal_to("litellm/openrouter/gpt-5"))
 
 
 def test_create_agent_without_model_defaults_to_empty():
@@ -2338,17 +2349,17 @@ def test_patch_agent_updates_model():
         with when("I patch the agent model"):
             response = client.patch(
                 f"{_BASE}/{context.agent.id}",
-                json={"model": "litellm/gpt-5"},
+                json={"model": "litellm/openrouter/gpt-5"},
                 headers=_auth(context),
             )
 
         with then("it returns 200 with the updated model"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
-            assert_that(response.json()["model"], equal_to("litellm/gpt-5"))
+            assert_that(response.json()["model"], equal_to("litellm/openrouter/gpt-5"))
 
 
 def test_start_agent_configmap_has_overlay():
-    with given([*_GIVEN, there_is_an_agent(model="litellm/gpt-5")]) as context:
+    with given([*_GIVEN, there_is_an_agent(model="litellm/openrouter/gpt-5")]) as context:
         client: TestClient = context.client
         k8s: MagicMock = context.injector.get(KubernetesClient)
 
@@ -2363,7 +2374,7 @@ def test_start_agent_configmap_has_overlay():
             overlay = json.loads(config_map.data["openclaw-config-overlay.json"])
             assert_that(
                 overlay["agents"]["defaults"]["model"]["primary"],
-                equal_to("litellm/gpt-5"),
+                equal_to("litellm/openrouter/gpt-5"),
             )
             assert_that(
                 overlay["models"]["providers"]["litellm"]["baseUrl"],
@@ -2433,7 +2444,7 @@ def test_start_agent_uses_default_model_when_empty():
             overlay = json.loads(config_map.data["openclaw-config-overlay.json"])
             assert_that(
                 overlay["agents"]["defaults"]["model"]["primary"],
-                equal_to("litellm/gpt-5-mini"),
+                equal_to("litellm/openrouter/gpt-5-mini"),
             )
 
 
@@ -3310,6 +3321,62 @@ def test_start_openclaw_agent_runs_chat_platforms_in_the_native_gateway() -> Non
             assert_that(secret["AGENTBARN_NATIVE_CHANNELS"], equal_to("slack,discord,telegram,msteams"))
             service = k8s.create_service.call_args.args[1]
             assert_that([port.name for port in service.spec.ports], has_item("webhook"))
+
+
+def _whatsapp_connection(mode: str):
+    def step(context) -> None:
+        delegate: PostgresRepositoryDelegate = context.injector.get(PostgresRepositoryDelegate)
+        delegate.save(
+            CommunicationConnection(
+                organization_id=context.agent.organization_id,
+                agent_id=context.agent.id,
+                platform_key="whatsapp",
+                display_name="WhatsApp",
+                settings={"mode": mode, "dm_policy": "allowlist", "allowed_numbers": ["15551234567"]},
+                credentials_encrypted=encrypt_token(json.dumps({}), TEST_ENCRYPTION_KEY),
+            )
+        )
+
+    return step
+
+
+def test_start_openclaw_agent_installs_whatsapp_and_maps_the_connection() -> None:
+    with given([*_GIVEN_WITH_HERMES_IMAGE, there_is_an_agent(), _whatsapp_connection("bot")]) as context:
+        client: TestClient = context.client
+        k8s: MagicMock = context.injector.get(KubernetesClient)
+
+        with when("I start an OpenClaw Agent with a WhatsApp Connection"):
+            response = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+
+        with then("the gateway installs the WhatsApp plugin and answers only the allowed number"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            overlay = json.loads(k8s.create_config_map.call_args.args[1].data["openclaw-config-overlay.json"])
+            assert_that(overlay["channels"]["whatsapp"]["dmPolicy"], equal_to("allowlist"))
+            assert_that(overlay["channels"]["whatsapp"]["allowFrom"], equal_to(["+15551234567"]))
+            assert_that(overlay["channels"]["whatsapp"]["selfChatMode"], equal_to(False))
+            secret = k8s.create_secret.call_args.args[1].string_data
+            assert_that(secret["AGENTBARN_NATIVE_CHANNELS"].split(","), has_item("whatsapp"))
+
+
+def test_start_hermes_agent_runs_whatsapp_in_self_chat_mode() -> None:
+    with given(
+        [*_GIVEN_WITH_HERMES_IMAGE, there_is_an_agent(agent_type=AgentType.HERMES), _whatsapp_connection("self_chat")]
+    ) as context:
+        client: TestClient = context.client
+        k8s: MagicMock = context.injector.get(KubernetesClient)
+
+        with when("I start a Hermes Agent with a Self Chat WhatsApp Connection"):
+            response = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+
+        with then("the bridge runs in self-chat mode and replies carry the robot marker"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            import yaml
+
+            cfg = yaml.safe_load(k8s.create_config_map.call_args.args[1].data["hermes-config.yaml"])
+            assert_that(cfg["platforms"]["whatsapp"]["extra"]["reply_prefix"], equal_to("🤖 "))
+            secret = k8s.create_secret.call_args.args[1].string_data
+            assert_that(secret["WHATSAPP_MODE"], equal_to("self-chat"))
+            assert_that(secret["WHATSAPP_ENABLED"], equal_to("true"))
 
 
 @pytest.mark.parametrize(
@@ -4764,7 +4831,7 @@ _GIVEN_WITH_FIRECRAWL = [
             "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
             "LITELLM_BASE_URL": "http://litellm:4000",
             "LITELLM_SECRET_NAME": "litellm",
-            "AGENT_DEFAULT_MODEL": "litellm/gpt-5-mini",
+            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
             "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
             "API_EXTERNAL_URL": "https://api.test.com",
             "SKIP_SLACK_TOKEN_VALIDATION": "true",
@@ -4788,7 +4855,7 @@ _GIVEN_HERMES_WITH_FIRECRAWL = [
             "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
             "LITELLM_BASE_URL": "http://litellm:4000",
             "LITELLM_SECRET_NAME": "litellm",
-            "AGENT_DEFAULT_MODEL": "litellm/gpt-5-mini",
+            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
             "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
             "API_EXTERNAL_URL": "https://api.test.com",
             "HERMES_IMAGE": "nousresearch/hermes-agent:v1.0",
@@ -4929,7 +4996,7 @@ _GIVEN_WITHOUT_FIRECRAWL = [
             "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
             "LITELLM_BASE_URL": "http://litellm:4000",
             "LITELLM_SECRET_NAME": "litellm",
-            "AGENT_DEFAULT_MODEL": "litellm/gpt-5-mini",
+            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
             "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
             "API_EXTERNAL_URL": "https://api.test.com",
             "SKIP_SLACK_TOKEN_VALIDATION": "true",
@@ -6092,7 +6159,7 @@ _GIVEN_WITH_GOOGLE_CLIENT = [
             "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
             "LITELLM_BASE_URL": "http://litellm:4000",
             "LITELLM_SECRET_NAME": "litellm",
-            "AGENT_DEFAULT_MODEL": "litellm/gpt-5-mini",
+            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
             "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
             "API_EXTERNAL_URL": "https://api.test.com",
             "SKIP_SLACK_TOKEN_VALIDATION": "true",
@@ -6731,7 +6798,7 @@ def test_a_rejected_selection_writes_nothing():
         org_repo: OrganizationRepository = context.injector.get(OrganizationRepository)
         org = org_repo.get(context.organization.id)
         assert org is not None
-        org.allowed_models = ["openai/gpt-4o"]
+        org.allowed_models = ["openrouter/openai/gpt-4o"]
         org_repo.save(org)
         there_is_a_template(template_key="recorded-template", name="Recorded")(context)
         agent = client.get(f"{_BASE}/{context.agent.id}", headers=_auth(context)).json()

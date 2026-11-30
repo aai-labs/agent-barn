@@ -25,6 +25,7 @@ from api.domains.agents.builders import (
     native_discord_env,
     native_slack_env,
     native_telegram_env,
+    native_whatsapp_env,
     runtime_teams_env,
 )
 from api.domains.agents.builders.artifacts import (
@@ -306,6 +307,82 @@ def test_native_telegram_env_maps_the_dm_allowlist() -> None:
     assert "TELEGRAM_ALLOW_ALL_USERS" not in env
 
 
+_WHATSAPP_DEFAULTS = {
+    "dm_policy": "allowlist",
+    "allowed_numbers": ["15551234567"],
+    "group_policy": "off",
+    "allowed_group_ids": [],
+    "require_mention": True,
+}
+
+
+def test_native_whatsapp_config_hands_the_connection_policy_to_the_adapter() -> None:
+    config = build_hermes_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", whatsapp_settings=_WHATSAPP_DEFAULTS, native_slack=True
+    )
+
+    assert config["plugins"]["enabled"][-2:] == ["agentbarn-observer", "agentbarn-slack-access"]
+    assert config["platforms"]["slack"] == {"extra": {"markdown_blocks": True}}
+    assert config["platforms"]["whatsapp"] == {
+        "extra": {
+            "dm_policy": "allowlist",
+            "allow_from": ["15551234567"],
+            "group_policy": "disabled",
+            "group_allow_from": [],
+            "require_mention": True,
+        }
+    }
+    assert config["display"]["platforms"]["whatsapp"]["tool_progress"] == "off"
+
+
+def test_native_whatsapp_config_maps_open_and_allowlisted_groups() -> None:
+    settings = {**_WHATSAPP_DEFAULTS, "dm_policy": "off", "group_policy": "allowlist"}
+    settings["allowed_group_ids"] = ["120363001234567890@g.us"]
+
+    extra = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000", whatsapp_settings=settings)[
+        "platforms"
+    ]["whatsapp"]["extra"]
+
+    assert extra["dm_policy"] == "disabled"
+    assert extra["group_policy"] == "allowlist"
+    assert extra["group_allow_from"] == ["120363001234567890@g.us"]
+
+
+def test_native_whatsapp_env_gives_the_bridge_only_the_allowed_numbers_for_dm_only_access() -> None:
+    assert native_whatsapp_env({**_WHATSAPP_DEFAULTS, "allowed_numbers": ["15551234567", "251911234567"]}) == {
+        "WHATSAPP_ENABLED": "true",
+        "WHATSAPP_MODE": "bot",
+        "WHATSAPP_ALLOWED_USERS": "15551234567,251911234567",
+        "WHATSAPP_ALLOW_ALL_USERS": "true",
+        "WHATSAPP_HOME_CHANNEL": "__agentbarn_no_home_channel__",
+    }
+
+
+def test_native_whatsapp_env_keeps_the_bridge_closed_without_allowed_numbers() -> None:
+    assert native_whatsapp_env({**_WHATSAPP_DEFAULTS, "allowed_numbers": []})["WHATSAPP_ALLOWED_USERS"] == ""
+
+
+def test_native_whatsapp_env_lets_group_and_open_dm_senders_through_the_bridge() -> None:
+    # The bridge's sender gate also applies in groups, so the adapter's policy decides there.
+    assert native_whatsapp_env({**_WHATSAPP_DEFAULTS, "group_policy": "allowlist"})["WHATSAPP_ALLOWED_USERS"] == "*"
+    assert native_whatsapp_env({**_WHATSAPP_DEFAULTS, "dm_policy": "open"})["WHATSAPP_ALLOWED_USERS"] == "*"
+
+
+def test_native_whatsapp_self_chat_answers_only_the_owner_and_marks_replies() -> None:
+    settings = {**_WHATSAPP_DEFAULTS, "mode": "self_chat", "dm_policy": "open", "group_policy": "open"}
+
+    extra = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000", whatsapp_settings=settings)[
+        "platforms"
+    ]["whatsapp"]["extra"]
+    env = native_whatsapp_env(settings)
+
+    # The bridge passes only the owner's Message yourself chat, so the access settings are ignored.
+    assert env["WHATSAPP_MODE"] == "self-chat"
+    assert env["WHATSAPP_ALLOWED_USERS"] == "*"
+    assert extra["group_policy"] == "disabled"
+    assert extra["reply_prefix"] == "🤖 "
+
+
 def test_native_telegram_env_sets_the_home_chat() -> None:
     env = native_telegram_env({"home_channel_id": "-1009"}, _TELEGRAM_TOKEN)
 
@@ -400,6 +477,18 @@ def test_gateway_config_prunes_old_sessions_so_state_db_stays_bounded() -> None:
     default outlives the cron churn that grew one Agent's state.db past 1 GB."""
     config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000")
     assert config["sessions"] == {"auto_prune": True, "retention_days": 30}
+
+
+def test_start_script_prunes_cron_sessions_at_boot_and_daily_before_the_gateway() -> None:
+    """Every cron run adds a session, and Hermes' own prune keeps 30 days of them and runs
+    only at gateway start; one Agent's 1 GiB volume filled with cron transcripts."""
+    data = _config_map_with().data
+    start = data["start.sh"]
+    once = "/opt/hermes/.venv/bin/python /app/config/session-prune.py || true"
+    daily = "/opt/hermes/.venv/bin/python /app/config/session-prune.py --every 86400 &"
+
+    assert "CRON_RETENTION_DAYS = 7" in data["session-prune.py"]
+    assert start.index(once) < start.index(daily) < start.index("exec hermes gateway run")
 
 
 def test_gateway_config_routes_auxiliary_llm_tasks_through_the_litellm_proxy() -> None:

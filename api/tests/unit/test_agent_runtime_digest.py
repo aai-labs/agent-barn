@@ -35,6 +35,8 @@ _ASSEMBLY_METHODS = {
     "_backfill_google_client_credentials",
     "_spend_limit_kind",
     "_sync_started_key_models",
+    "_require_pool_to_start",
+    "_require_pool",
 }
 
 
