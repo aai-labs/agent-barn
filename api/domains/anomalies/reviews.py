@@ -6,7 +6,8 @@ of the same name, both with `--watch`; without it, one pass. Called as
 for the reason the cost sync gives.
 
 A long-running loop rather than a CronJob: a Job a minute would start 1,440 pods a day.
-It touches a heartbeat file after each pass, which the Deployment's liveness probe reads.
+It touches a heartbeat file when it starts, after each Agent and after each pass, which
+the Deployment's liveness probe reads: a pass over many Agents can take minutes.
 """
 
 import argparse
@@ -29,10 +30,12 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     service = create_injector().get(ActivityReviewService)
+    if args.watch:
+        HEARTBEAT.touch()
     while True:
         started = time.monotonic()
         try:
-            summary = service.run_reviews()
+            summary = service.run_reviews(heartbeat=HEARTBEAT.touch) if args.watch else service.run_reviews()
             logger.info(
                 "Reviewed %d agents in %d organizations, %d failed",
                 summary.agents,
