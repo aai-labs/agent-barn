@@ -6,6 +6,7 @@ may name any host: it must be refused with a fixable message, and never called.
 """
 
 import json
+import logging
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -106,7 +107,9 @@ def _nothing_is_called():
     return validator, request, patch.dict(PROVIDER_VALIDATORS, validators), patch("httpx.get", request)
 
 
-def _stored_before_the_rule(context, provider_key: str, *, shared: bool, site_url: str = INTERNAL_SITE):
+def _stored_before_the_rule(
+    context, provider_key: str, *, shared: bool, site_url: str = INTERNAL_SITE, attached: bool = True
+):
     """Attach to the Agent a credential whose stored site is not an Atlassian Cloud site.
 
     Written straight to the database: no save path accepts such content any more.
@@ -126,15 +129,16 @@ def _stored_before_the_rule(context, provider_key: str, *, shared: bool, site_ur
             )
             session.add(credential)
             session.flush()
-        session.add(
-            AgentSecret(
-                agent_id=context.agent.id,
-                provider=secret_provider,
-                secret_name=PROVIDER_DISPLAY_NAMES[secret_provider],
-                content=None if shared else ciphertext,
-                shared_credential_id=credential.id if credential else None,
+        if attached:
+            session.add(
+                AgentSecret(
+                    agent_id=context.agent.id,
+                    provider=secret_provider,
+                    secret_name=PROVIDER_DISPLAY_NAMES[secret_provider],
+                    content=None if shared else ciphertext,
+                    shared_credential_id=credential.id if credential else None,
+                )
             )
-        )
         session.commit()
         return credential.id if credential else None
 
@@ -224,6 +228,59 @@ def test_a_shared_credential_is_not_updated_to_a_site_that_is_not_atlassian_clou
 
 
 @_PROVIDERS
+@_REJECTED_SITES
+def test_an_agents_secret_is_not_updated_to_a_site_that_is_not_atlassian_cloud(provider_key, site_url):
+    with given(_given()) as context:
+        validator, request, validators, requests = _nothing_is_called()
+
+        with when("the Agent is patched with a credential for such a site"), validators, requests:
+            patched = context.client.patch(
+                f"{_org(context)}/agents/{context.agent.id}",
+                json={"secrets": [{"provider": provider_key, "content": _content(site_url)}]},
+                headers=_auth(context),
+            )
+
+        with then("it is refused with the rule, nothing is called and nothing is stored"):
+            assert_that(patched.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY), patched.text)
+            assert_that([error["msg"] for error in patched.json()["detail"]], equal_to([SITE_URL_ERROR]))
+            assert_that(validator.called, equal_to(False))
+            assert_that(request.called, equal_to(False))
+            assert_that(context.injector.get(AgentRepository).get_secrets_for_agent(context.agent.id), equal_to([]))
+
+
+@_PROVIDERS
+def test_a_shared_credential_stored_with_another_site_cannot_be_attached_to_an_agent(provider_key):
+    with given(_given()) as context:
+        credential_id = _stored_before_the_rule(context, provider_key, shared=True, attached=False)
+        status_before = _agent_status(context)
+        validator, request, validators, requests = _nothing_is_called()
+
+        with when("it is attached to the Agent from its Integrations settings"), validators, requests:
+            patched = context.client.patch(
+                f"{_org(context)}/agents/{context.agent.id}",
+                json={
+                    "shared_credentials": [{"shared_credential_id": str(credential_id)}],
+                    "policies": [],
+                    "custom_api": {"creates": [], "updates": [], "deletes": []},
+                    "restart": True,
+                },
+                headers=_auth(context),
+            )
+
+        with then("it is refused, naming the rule and the fix"):
+            assert_that(patched.status_code, equal_to(status.HTTP_400_BAD_REQUEST), patched.text)
+            assert_that(str(patched.json()["detail"]), contains_string(f"(site_url: {SITE_URL_ERROR})"))
+            assert_that(str(patched.json()["detail"]), contains_string("Edit the shared credential and save it again"))
+
+        with then("the Agent is unchanged and nothing is called"):
+            assert_that(context.injector.get(AgentRepository).get_secrets_for_agent(context.agent.id), equal_to([]))
+            assert_that(_agent_status(context), equal_to(status_before))
+            context.injector.get(KubernetesClient).create_deployment.assert_not_called()
+            assert_that(validator.called, equal_to(False))
+            assert_that(request.called, equal_to(False))
+
+
+@_PROVIDERS
 @_SOURCES
 def test_start_is_refused_for_a_stored_site_that_is_not_atlassian_cloud(provider_key, shared):
     with given(_given()) as context:
@@ -250,7 +307,7 @@ def test_start_is_refused_for_a_stored_site_that_is_not_atlassian_cloud(provider
 
 @_PROVIDERS
 @_SOURCES
-def test_credential_gateway_refuses_a_stored_site_that_is_not_atlassian_cloud(provider_key, shared):
+def test_credential_gateway_refuses_a_stored_site_that_is_not_atlassian_cloud(provider_key, shared, caplog):
     with given(_given(forwarder=True)) as context:
         _stored_before_the_rule(context, provider_key, shared=shared)
         secret_provider = SecretProvider(provider_key)
@@ -269,6 +326,7 @@ def test_credential_gateway_refuses_a_stored_site_that_is_not_atlassian_cloud(pr
         _, request, _, requests = _nothing_is_called()
 
         with when("the Agent calls the provider through the credential gateway"), requests:
+            caplog.set_level(logging.WARNING, logger="api.domains.credential_gateway.service")
             response = context.gateway_client.get(
                 f"/gateway/v1/p/{provider_key}/rest/api/3/myself", headers={"Authorization": f"Bearer {token}"}
             )
@@ -277,6 +335,17 @@ def test_credential_gateway_refuses_a_stored_site_that_is_not_atlassian_cloud(pr
             assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN), response.text)
             context.injector.get(UpstreamForwarder).send.assert_not_called()
             assert_that(request.called, equal_to(False))
+
+        with then("the refusal is logged with the provider, Agent and Organization, and no credential value"):
+            assert_that(
+                caplog.text,
+                contains_string(
+                    f"Gateway refused a stored {provider_key} credential that is no longer valid "
+                    f"for agent {context.agent.id} in organization {context.agent.organization_id}"
+                ),
+            )
+            assert_that(caplog.text, is_not(contains_string("the-token")))
+            assert_that(caplog.text, is_not(contains_string("169.254.169.254")))
 
 
 @_PROVIDERS

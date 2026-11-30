@@ -410,6 +410,13 @@ class CredentialGatewayService:
         except ValidationError as exc:
             # A rule that tightened after the credential was saved, such as the Atlassian
             # site URL rule. The Agent's next start names the fix; here the call is refused.
+            # The route answers with the same opaque refusal as a bad token, so this is the only record.
+            logger.warning(
+                "Gateway refused a stored %s credential that is no longer valid for agent %s in organization %s",
+                provider.value,
+                agent_id,
+                organization_id,
+            )
             raise GatewayForwardRefused(f"stored {provider.value} credential is no longer valid") from exc
         # A scoped Jira/Confluence credential stored without its cloud ID gets it here, in
         # memory. If the lookup fails the forward is refused as an invalid upstream.

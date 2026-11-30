@@ -1565,6 +1565,10 @@ def test_start_with_stored_secret_that_no_longer_validates_returns_400():
             assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
             assert_that("Pipedrive" in response.json()["detail"], equal_to(True))
             assert_that("save it again" in response.json()["detail"], equal_to(True))
+            assert_that(
+                response.json()["detail"],
+                contains_string('(domain: domain must be the company subdomain only, e.g. "aai-labs")'),
+            )
             k8s.create_deployment.assert_not_called()
 
 

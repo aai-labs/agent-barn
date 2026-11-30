@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from sqlmodel import Session, col, select
 
 from api.core.config import get_config
-from api.domains.agents.models import AgentSecret, SecretProvider, validate_content
+from api.domains.agents.models import AgentSecret, SecretProvider, content_validation_problems, validate_content
 from api.domains.shared_credentials.models import SharedCredential
 from api.infrastructure.crypto import decrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -30,7 +30,7 @@ def _problem(provider: str, ciphertext: str, key: str) -> str | None:
         raw = json.loads(decrypt_token(ciphertext, key))
         validate_content(SecretProvider(provider), raw)
     except ValidationError as error:
-        return "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in error.errors(include_input=False))
+        return content_validation_problems(error)
     except Exception as error:
         # Report undecryptable or unknown rows instead of stopping the scan.
         return f"{type(error).__name__}"
