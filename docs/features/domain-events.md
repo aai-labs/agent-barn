@@ -397,7 +397,7 @@ the starting Membership's own scope and posts each piece of news once.
 
 The same event also goes to `workflow.approval_notice`, a delivery of its own, which
 posts and updates the run's [Approval Notices](agent-workflows.md#send-approval-requests)
-in Slack. It reads the notice and request as they are now, so duplicate or late
+in Slack. It reads the notice and its request or Step Approval as they are now, so duplicate or late
 events only bring a message up to date. Slack being unreachable raises a retryable
 error for that delivery alone; the controller's delivery and the run are unaffected.
 

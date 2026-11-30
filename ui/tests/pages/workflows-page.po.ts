@@ -74,6 +74,10 @@ export class WorkflowsPage {
   approvalRequests() {
     return this.editor().getByRole("switch", { name: "Send approval requests" });
   }
+  async recipient(name: string) {
+    await this.editor().getByRole("combobox", { name: "Send to" }).click();
+    await this.page.getByRole("option", { name, exact: true }).click();
+  }
   async chooseSlackUser(name: string) {
     await this.editor().getByRole("button", { name: "Choose Slack user" }).click();
     const picker = this.page.getByRole("dialog", { name: "Choose who receives approval requests" });
