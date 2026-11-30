@@ -8,6 +8,7 @@ from hamcrest import assert_that, equal_to, has_entries, has_length, is_not, non
 from sqlmodel import Session, col, select
 
 from api.core.config import Config
+from api.domains.agent_settings.models import OrganizationAgentSettings
 from api.domains.events.models import OutboxMessage
 from api.domains.llm_providers.litellm_deployments import key_fingerprint
 from api.domains.llm_providers.models import (
@@ -17,6 +18,8 @@ from api.domains.llm_providers.models import (
     PriceSource,
     ProviderType,
 )
+from api.domains.llm_providers.service import PlatformLlmProviderService, RouteRepair
+from api.domains.organizations.models import Organization
 from api.infrastructure.crypto import decrypt_token, encrypt_token
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError, LiteLLMModelPrice
 from api.infrastructure.llm_provider_catalogue.catalogue import (
@@ -51,6 +54,10 @@ ADMIN_NAME = "Platform Person"
 AZURE_BASE_URL = "https://contoso.openai.azure.com"
 NEW_KEY = "sk-new-provider-key-g7h8"
 CREATED_EVENT = "platform.llm_provider.created"
+HAIKU_IN_USE = (
+    "Anthropic model claude-haiku-4-5 is still used by Test Organization (allowed models). Nothing was saved."
+)
+ANTHROPIC_IN_USE = "Anthropic is still used by Test Organization (its default model). Nothing was saved."
 KNOWN_PROVIDERS = [
     (ProviderType.ANTHROPIC, "Anthropic"),
     (ProviderType.OPENAI, "OpenAI"),
@@ -67,6 +74,7 @@ ROUTE_PRICES = {
     "cache_read_input_token_cost": 1.25e-06,
     "cache_creation_input_token_cost": 0.0,
 }
+DROPPED_PARAMS = {"additional_drop_params": ["session_id"]}
 OTHER_ROUTE_ID = "agentbarn:model:0190a1b2-0000-7000-8000-000000000009:0190a1b2-0000-7000-8000-000000000010"
 OTHER_ROUTE = {
     "model_name": "anthropic/claude-sonnet-4-5",
@@ -545,6 +553,7 @@ def test_a_malformed_request_is_refused_without_echoing_it(body):
 
 SLUG_FORMAT = "The slug must be at most 32 lowercase letters, digits and single hyphens."
 SLUG_IS_A_PROVIDER = "The slug can't be a provider's name."
+SLUG_RESERVED = "The slug can't be litellm."
 SLUG_TAKEN = "That slug is in use or was used before. Choose another."
 NAME_FORMAT = "Enter a name of at most 64 characters."
 NOT_PUBLIC = "The base URL must be a public HTTPS address. Nothing was saved."
@@ -634,6 +643,7 @@ def test_several_azure_connections_can_be_added():
         ("openrouter", SLUG_IS_A_PROVIDER),
         ("azure", SLUG_IS_A_PROVIDER),
         ("custom", SLUG_IS_A_PROVIDER),
+        ("litellm", SLUG_RESERVED),
     ],
 )
 def test_a_slug_that_breaks_the_rules_is_refused_before_the_key_is_checked(slug, detail):
@@ -1269,6 +1279,7 @@ def _azure_routes(context, key: str, base_url: str) -> dict[str, dict]:
                 "api_version": "v1",
                 "api_key": key,
                 **ROUTE_PRICES,
+                **DROPPED_PARAMS,
             },
             "model_info": _model_info(_route_id(context.connection, model), key),
         }
@@ -1864,6 +1875,7 @@ def _claude_route(context, model_id: str, row_id: UUID, prices: tuple[str, str, 
                 "output_cost_per_token": float(prices[1]),
                 "cache_read_input_token_cost": float(prices[2]),
                 "cache_creation_input_token_cost": float(prices[3]),
+                **DROPPED_PARAMS,
             },
             "model_info": _model_info(route_id, ANTHROPIC_KEY),
         }
@@ -2457,6 +2469,7 @@ def test_a_custom_connection_saves_typed_prices_routed_at_its_base_url():
                         "output_cost_per_token": 2e-06,
                         "cache_read_input_token_cost": 0.0,
                         "cache_creation_input_token_cost": 0.0,
+                        **DROPPED_PARAMS,
                     },
                     "model_info": _model_info(route_id, CUSTOM_KEY),
                 }
@@ -2508,6 +2521,7 @@ def _azure_route(context, deployment: str, row_id: UUID, prices: tuple[str, str,
                 "output_cost_per_token": float(prices[1]),
                 "cache_read_input_token_cost": float(prices[2]),
                 "cache_creation_input_token_cost": float(prices[3]),
+                **DROPPED_PARAMS,
             },
             "model_info": _model_info(route_id, AZURE_KEY),
         }
@@ -2725,3 +2739,118 @@ def test_the_azure_catalogue_lists_litellms_azure_chat_models():
             ),
         )
         context.list_models.assert_not_called()
+
+
+def _allows(context, *entries: str) -> None:
+    with _session(context) as session:
+        organization = session.get_one(Organization, context.organization.id)
+        organization.allowed_models = ["openrouter/*", *entries]
+        session.add(organization)
+        session.commit()
+
+
+def test_a_models_save_that_removes_a_used_model_is_refused_naming_it():
+    with given(_setup(admin, anthropic_with_routes, provider_lists(SAVE_LISTED), _claude_prices())) as context:
+        _stored_claude(context, "claude-sonnet-4-5", SONNET_STORED)
+        _stored_claude(context, "claude-haiku-4-5", HAIKU_LISTED)
+        _allows(context, "anthropic/claude-haiku-4-5")
+        routes_before = dict(context.routes)
+        prices_before = _stored_prices(context)
+
+        response = _save(context, "anthropic", [{"model_id": "claude-sonnet-4-5", "price": "stored"}])
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(response.json()["detail"], equal_to(HAIKU_IN_USE))
+        assert_that(_stored_prices(context), equal_to(prices_before))
+        assert_that(context.routes, equal_to(routes_before))
+        assert_that(_models_changed_events(context), has_length(0))
+
+
+def test_a_models_save_removes_a_model_nobody_uses_while_another_is_used():
+    with given(_setup(admin, anthropic_with_routes, provider_lists(SAVE_LISTED), _claude_prices())) as context:
+        _stored_claude(context, "claude-sonnet-4-5", SONNET_STORED)
+        _stored_claude(context, "claude-haiku-4-5", HAIKU_LISTED)
+        _allows(context, "anthropic/claude-sonnet-4-5")
+
+        response = _save(context, "anthropic", [{"model_id": "claude-sonnet-4-5", "price": "stored"}])
+
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(list(_stored_prices(context)), equal_to(["claude-sonnet-4-5"]))
+
+
+def test_deleting_a_used_connection_is_refused_and_deletes_nothing():
+    with given(_setup(admin, anthropic_with_routes)) as context:
+        _stored_claude(context, "claude-sonnet-4-5", SONNET_STORED)
+        with _session(context) as session:
+            session.add(
+                OrganizationAgentSettings(
+                    organization_id=context.organization.id, default_model="litellm/anthropic/claude-sonnet-4-5"
+                )
+            )
+            session.commit()
+        routes_before = dict(context.routes)
+
+        response = _delete(context, "anthropic")
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(response.json()["detail"], equal_to(ANTHROPIC_IN_USE))
+        [row] = _rows(context, "anthropic")
+        assert_that(row.deleted_at, none())
+        assert_that(list(_stored_prices(context)), equal_to(["claude-sonnet-4-5"]))
+        assert_that(context.routes, equal_to(routes_before))
+        assert_that(_deleted_events(context), has_length(0))
+
+
+ROUTES_NOT_READ = "LiteLLM could not be read or updated."
+
+
+def _without_dropped_params(route: dict) -> dict:
+    params = {name: value for name, value in route["litellm_params"].items() if name not in DROPPED_PARAMS}
+    return {**route, "litellm_params": params}
+
+
+def an_azure_route_written_before_dropped_params(context):
+    context.expected_routes = dict(context.routes)
+    gpt4o = next(model for model in context.models if model.model_id == "gpt-4o")
+    context.old_route_id = _route_id(context.connection, gpt4o)
+    context.routes[context.old_route_id] = _without_dropped_params(context.routes[context.old_route_id])
+
+
+def test_repairing_routes_dry_reports_a_route_that_differs_and_writes_nothing():
+    with given(_setup(azure_with_routed_models, an_azure_route_written_before_dropped_params)) as context:
+        routes_before = dict(context.routes)
+
+        repairs = context.injector.get(PlatformLlmProviderService).repair_routes(apply=False)
+
+        assert_that(repairs, equal_to([RouteRepair(slug="azure-eu", differing=1, error=None)]))
+        assert_that(context.routes, equal_to(routes_before))
+        context.injector.get(LiteLLMClient).upsert_model_deployment.assert_not_called()
+
+
+def test_repairing_routes_rewrites_only_the_route_that_differs():
+    with given(_setup(azure_with_routed_models, an_azure_route_written_before_dropped_params)) as context:
+        repairs = context.injector.get(PlatformLlmProviderService).repair_routes(apply=True)
+
+        assert_that(repairs, equal_to([RouteRepair(slug="azure-eu", differing=1, error=None)]))
+        assert_that(context.routes, equal_to(context.expected_routes))
+        upsert = context.injector.get(LiteLLMClient).upsert_model_deployment
+        assert_that(
+            [call.kwargs["model_info"]["id"] for call in upsert.call_args_list], equal_to([context.old_route_id])
+        )
+
+
+def test_repairing_routes_that_already_match_writes_nothing():
+    with given(_setup(azure_with_routed_models)) as context:
+        repairs = context.injector.get(PlatformLlmProviderService).repair_routes(apply=True)
+
+        assert_that(repairs, equal_to([RouteRepair(slug="azure-eu", differing=0, error=None)]))
+        context.injector.get(LiteLLMClient).upsert_model_deployment.assert_not_called()
+
+
+def test_a_connection_litellm_refuses_is_reported_and_the_rest_still_run():
+    with given(_setup(azure_with_routed_models, an_azure_route_written_before_dropped_params)) as context:
+        context.injector.get(LiteLLMClient).list_model_deployments.side_effect = LiteLLMError("unreachable")
+
+        repairs = context.injector.get(PlatformLlmProviderService).repair_routes(apply=True)
+
+        assert_that(repairs, equal_to([RouteRepair(slug="azure-eu", differing=None, error=ROUTES_NOT_READ)]))

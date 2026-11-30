@@ -250,6 +250,11 @@ businessValue:
     enabled: true
     activeDeadlineSeconds: 3600
 
+llmProviders:
+  routeRepair:
+    enabled: true
+    activeDeadlineSeconds: 600
+
 organizationLlmBudgets:
   # Percentages at which an Organization is notified. Empty uses 80,100.
   alertThresholds: "80,100"

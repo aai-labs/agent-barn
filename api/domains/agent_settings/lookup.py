@@ -35,7 +35,11 @@ class AgentSettingsLookupService:
         Never raises: a missing Organization resolves to the platform default, and
         callers that care about existence check it separately.
         """
-        return self.get_default_model(organization_id) or self.config.agent_default_model
+        return self.get_default_model(organization_id) or self.platform_default_model()
+
+    def platform_default_model(self) -> str:
+        """The install-wide AGENT_DEFAULT_MODEL an Organization without its own default follows."""
+        return self.config.agent_default_model
 
     def get_default_agent_llm_budget(self, organization_id: UUID) -> float | None:
         """The Organization's own default Agent spend limit, or None when it follows
