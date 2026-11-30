@@ -29,7 +29,7 @@ from starlette.testclient import TestClient
 
 from api.core.config import Config
 from api.domains.agent_settings.models import OrganizationAgentSettings
-from api.domains.agents.builders import HERMES_DEFAULT_MAX_TURNS
+from api.domains.agents.builders import HERMES_DEFAULT_MAX_TURNS, OPENCLAW_BOOTSTRAP_MAX_CHARS
 from api.domains.agents.key_models import AgentKeyModelService
 from api.domains.agents.models import (
     AgentSecret,
@@ -4326,6 +4326,33 @@ def test_start_agent_injects_role_scope_policy_into_agents_md_hermes():
             agents_md = config_map.data["AGENTS.md"]
             assert_that(agents_md, contains_string("## Role Scope"))
             assert_that(agents_md, contains_string("out of scope"))
+
+
+def test_start_agent_warns_when_agents_md_is_over_openclaws_bootstrap_limit(caplog):
+    with given([*_GIVEN, there_is_an_agent(agents_md="# Rules\n\n" + "x" * OPENCLAW_BOOTSTRAP_MAX_CHARS)]) as context:
+        with when("the OpenClaw agent starts"), caplog.at_level("WARNING"):
+            response = context.client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+
+        with then("it starts, and the oversized AGENTS.md is logged by Agent id with both sizes"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            config_map = context.injector.get(KubernetesClient).create_config_map.call_args.args[1]
+            assert_that(
+                caplog.text,
+                contains_string(
+                    f"Agent {context.agent.id} AGENTS.md is {len(config_map.data['AGENTS.md'])} characters, "
+                    f"over OpenClaw's {OPENCLAW_BOOTSTRAP_MAX_CHARS}-character bootstrap limit"
+                ),
+            )
+
+
+def test_start_agent_does_not_warn_when_agents_md_fits_openclaws_bootstrap_limit(caplog):
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        with when("the OpenClaw agent starts"), caplog.at_level("WARNING"):
+            response = context.client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+
+        with then("nothing about the bootstrap limit is logged"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that(caplog.text, is_not(contains_string("bootstrap limit")))
 
 
 def test_start_agent_no_integrations_omits_integrations_block():

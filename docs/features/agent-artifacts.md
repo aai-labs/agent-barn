@@ -222,9 +222,10 @@ same section puts the attachment first: the file goes in the reply through the
 published only when someone asks for one, when attaching fails, and in every workflow
 step, whose checkpoints record the published file. Agents without such a Connection
 always deliver a download link, since gateway-owned Connections send text only.
-Each variant of the section is kept under 1,000 characters: the platform's appended sections count
-toward OpenClaw's 20,000-character AGENTS.md budget, and a longer total leaves only a
-digest of the middle of an Agent's own template. Workflow checkpoints record published
+Each variant of the section is kept under 1,000 characters: the platform's appended sections share
+a 15,000-character budget within OpenClaw's 32,000-character AGENTS.md limit (see
+[runtime and deployment](../architecture/runtime-and-deployment.md)), and a longer total
+leaves only a digest of the middle of an Agent's own template. Workflow checkpoints record published
 IDs/checksums themselves, so the instructions do not ask the model to carry them.
 Instruction changes require an Agent update/restart and a fresh-session natural
 language check on each runtime; generated-prompt tests alone do not prove live

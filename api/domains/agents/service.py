@@ -32,6 +32,7 @@ from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.builders import (
     HERMES_DEFAULT_MAX_TURNS,
     HERMES_WORKSPACE_DIR,
+    OPENCLAW_BOOTSTRAP_MAX_CHARS,
     OPENCLAW_WORKSPACE_DIR,
     agentbarn_telegram_channel,
     agentbarn_telegram_channel_env,
@@ -3371,6 +3372,17 @@ class AgentService:
             )
 
         config_map.data["AGENTS.md"] += custom_artifacts.policy_md + mcp_runtime.policy_md(mcp_servers)
+        agents_md_chars = len(config_map.data["AGENTS.md"])
+        if not preflight and agent.agent_type == AgentType.OPENCLAW and agents_md_chars > OPENCLAW_BOOTSTRAP_MAX_CHARS:
+            # OpenClaw truncates the file's middle without an error, so the Agent would
+            # quietly lose rules from its Template.
+            logger.warning(
+                "Agent %s AGENTS.md is %d characters, over OpenClaw's %d-character bootstrap limit; "
+                "OpenClaw truncates its middle",
+                agent.id,
+                agents_md_chars,
+                OPENCLAW_BOOTSTRAP_MAX_CHARS,
+            )
 
         return _AssembledAgent(
             previous_status=previous_status,
