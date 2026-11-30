@@ -2373,6 +2373,9 @@ class AgentRepository:
                 col(Agent.agent_size_id),
                 col(Agent.agent_size_set_by_platform),
                 col(Agent.running_resources),
+                col(Agent.agent_storage_size_id),
+                col(Agent.agent_storage_size_set_by_platform),
+                col(Agent.provisioned_storage_bytes),
             )
             .join(Organization, col(Organization.id) == col(Agent.organization_id))
             .where(col(Agent.deleted_at).is_(None))

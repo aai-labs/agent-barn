@@ -2043,6 +2043,9 @@ class PlatformAgentRow(NamedTuple):
     agent_size_id: UUID | None
     agent_size_set_by_platform: bool
     running_resources: dict[str, int] | None
+    agent_storage_size_id: UUID | None
+    agent_storage_size_set_by_platform: bool
+    provisioned_storage_bytes: int | None
 
 
 class PlatformAgentRead(PydanticBaseModel):
@@ -2064,6 +2067,11 @@ class PlatformAgentRead(PydanticBaseModel):
     agent_size: AgentSizeOption
     agent_size_set_by_platform: bool
     pending_size: bool
+    agent_storage_size_id: UUID | None = None
+    agent_storage_size: AgentStorageSizeOption | None = None
+    agent_storage_size_set_by_platform: bool = False
+    #: What its volume asks for, as last read; null until it has started.
+    provisioned_storage_bytes: int | None = None
 
 
 class AgentRuntimeDiagnosticsRead(PydanticBaseModel):
