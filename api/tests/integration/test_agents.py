@@ -1127,7 +1127,11 @@ def test_patch_agent_invalid_secret_content_returns_422():
         with when("I patch with jira content missing api_token"):
             response = client.patch(
                 f"{_BASE}/{context.agent.id}",
-                json={"secrets": [{"provider": "jira", "content": {"site_url": "x", "email": "y"}}]},
+                json={
+                    "secrets": [
+                        {"provider": "jira", "content": {"site_url": "https://acme.atlassian.net", "email": "y"}}
+                    ]
+                },
                 headers=_auth(context),
             )
 
@@ -1561,6 +1565,10 @@ def test_start_with_stored_secret_that_no_longer_validates_returns_400():
             assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
             assert_that("Pipedrive" in response.json()["detail"], equal_to(True))
             assert_that("save it again" in response.json()["detail"], equal_to(True))
+            assert_that(
+                response.json()["detail"],
+                contains_string('(domain: domain must be the company subdomain only, e.g. "aai-labs")'),
+            )
             k8s.create_deployment.assert_not_called()
 
 

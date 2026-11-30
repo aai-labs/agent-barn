@@ -284,6 +284,31 @@ def test_updating_an_atlassian_shared_credential_asks_the_provider(provider):
             assert_that(response.json()["detail"], equal_to("Invalid email or API token"))
 
 
+@pytest.mark.parametrize("on_update", [False, True])
+def test_content_a_provider_rule_rejects_is_a_422_not_a_server_error(on_update):
+    """A rule raised as a ValueError carries the exception in its context, which cannot be serialized."""
+    not_https = {**_GITLAB_CONTENT, "base_url": "http://gitlab.example.com"}
+    with given(_GIVEN) as context:
+        client: TestClient = context.client
+        if on_update:
+            created = _create_gitlab(client, context)
+            assert_that(created.status_code, equal_to(status.HTTP_201_CREATED))
+            response = client.patch(
+                f"{_BASE}/{created.json()['id']}", json={"content": not_https}, headers=_auth(context)
+            )
+        else:
+            response = client.post(
+                _BASE, json={"provider": "gitlab", "name": "GitLab", "content": not_https}, headers=_auth(context)
+            )
+
+        with then("the rule is reported as a validation error"):
+            assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY))
+            assert_that(
+                [error["msg"] for error in response.json()["detail"]],
+                equal_to(["Value error, base_url must be an https origin such as https://gitlab.example.com"]),
+            )
+
+
 def test_create_shared_credential_rejects_oauth_provider():
     with given(_GIVEN) as context:
         client: TestClient = context.client

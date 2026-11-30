@@ -33,6 +33,7 @@ from api.domains.agents.models import (
     PipedriveContent,
     SecretProvider,
     SharePointContent,
+    atlassian_site_origin,
 )
 from api.domains.integrations.plugins.aai_cli_support import (
     AaiCliPlugin,
@@ -106,25 +107,6 @@ def _gateway_bearer_lines(*, endpoint_field: str, base_url: str, token_env: str)
         f"{endpoint_field} = {quote(base_url)}\n",
         f"token_env = {quote(token_env)}\n",
     ]
-
-
-def _atlassian_base(site_url: str) -> str:
-    """Return a tenant origin while preventing stored URLs from turning into SSRF."""
-    parsed = urlsplit(site_url)
-    hostname = (parsed.hostname or "").lower()
-    if (
-        parsed.scheme != "https"
-        or not hostname.endswith(".atlassian.net")
-        or hostname == ".atlassian.net"
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.port is not None
-        or parsed.path not in {"", "/"}
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError("Atlassian site URL must be an https *.atlassian.net origin")
-    return urlunsplit(("https", hostname, "", "", ""))
 
 
 def _atlassian_cloud_gateway(service: str, cloud_id: str) -> str:
@@ -242,7 +224,7 @@ class JiraPlugin(AaiCliPlugin[JiraContent]):
             if url is None:
                 raise ValueError("scoped Jira credential is missing cloud_id")
             return url
-        return _atlassian_base(content.site_url)
+        return atlassian_site_origin(content.site_url)
 
     def apply_upstream_auth(self, content: JiraContent, request: OutboundRequest) -> OutboundRequest:
         return request.with_headers(
@@ -305,7 +287,7 @@ class ConfluencePlugin(AaiCliPlugin[ConfluenceContent]):
             if url is None:
                 raise ValueError("scoped Confluence credential is missing cloud_id")
             return url
-        return _atlassian_base(content.site_url)
+        return atlassian_site_origin(content.site_url)
 
     def apply_upstream_auth(self, content: ConfluenceContent, request: OutboundRequest) -> OutboundRequest:
         return request.with_headers(

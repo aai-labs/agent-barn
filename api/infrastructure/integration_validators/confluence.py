@@ -1,3 +1,5 @@
+import logging
+
 import httpx
 
 from api.domains.agents.models import ConfluenceContent
@@ -7,6 +9,8 @@ from api.infrastructure.integration_validators.atlassian_utils import (
     works_as_scoped_token,
 )
 from api.infrastructure.integration_validators.result import IntegrationValidationResult
+
+logger = logging.getLogger(__name__)
 
 _TIMEOUT = 10
 
@@ -32,7 +36,10 @@ def validate_confluence(content: ConfluenceContent) -> IntegrationValidationResu
     try:
         resp = httpx.get(endpoint, auth=(content.email, content.api_token), timeout=_TIMEOUT)
     except Exception as exc:
-        return IntegrationValidationResult(valid=False, error=f"Could not reach Confluence: {exc}")
+        logger.warning("Confluence validation could not reach %s (%s)", content.site_url, type(exc).__name__)
+        return IntegrationValidationResult(
+            valid=False, error="Could not reach Confluence. Check the site URL and try again."
+        )
 
     if resp.status_code == 401:
         if not content.use_scoped_token and works_as_scoped_token(content, "confluence/{cloud_id}/wiki/api/v2/spaces"):
@@ -41,9 +48,9 @@ def validate_confluence(content: ConfluenceContent) -> IntegrationValidationResu
     if resp.status_code == 403:
         return IntegrationValidationResult(valid=False, error="Account does not have Confluence product access")
     if resp.status_code != 200:
+        logger.warning("Confluence validation for %s returned status %s", content.site_url, resp.status_code)
         return IntegrationValidationResult(
-            valid=False,
-            error=f"Confluence returned unexpected status {resp.status_code}",
+            valid=False, error="Confluence returned an unexpected response. Try again later."
         )
 
     if content.use_scoped_token:

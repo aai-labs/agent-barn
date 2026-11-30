@@ -128,6 +128,7 @@ from api.domains.agents.models import (
     SecretProvider,
     SharePointContent,
     SkillVersionPin,
+    content_validation_problems,
     decrypt_content,
     encrypt_content,
     managed_update_in_flight,
@@ -405,11 +406,6 @@ def _enrich_atlassian_content(content: Any, *, refresh: bool = False) -> Any:
     if error:
         logger.warning(f"Failed to fetch Atlassian cloud_id for {content.site_url}: {error}")
     return enriched
-
-
-def _validation_problems(exc: ValidationError) -> str:
-    """Field paths and messages of a validation failure, without the rejected values."""
-    return "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors(include_input=False))
 
 
 def filter_models_by_allowlist(catalog: list[dict], allowlist: list[str]) -> list[dict]:
@@ -2065,7 +2061,7 @@ class AgentService:
                 detail=(
                     f"Shared credential {credential.name!r} has stored "
                     f"{PROVIDER_DISPLAY_NAMES[credential.provider]} settings that are no longer valid "
-                    f"({_validation_problems(exc)}). Edit the shared credential and save it again."
+                    f"({content_validation_problems(exc)}). Edit the shared credential and save it again."
                 ),
             ) from exc
 
@@ -3040,7 +3036,7 @@ class AgentService:
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=(
                         f"The stored {PROVIDER_DISPLAY_NAMES[provider]} integration settings are no longer valid "
-                        f"({_validation_problems(exc)}). Edit the integration and save it again."
+                        f"({content_validation_problems(exc)}). Edit the integration and save it again."
                     ),
                 ) from exc
             # A scoped Jira/Confluence credential stored without its cloud ID, whether the
@@ -4447,7 +4443,16 @@ class AgentService:
         else:
             ciphertext = secret.content
         assert ciphertext is not None
-        content = decrypt_content(provider, ciphertext, self.config.agent_token_encryption_key)
+        try:
+            content = decrypt_content(provider, ciphertext, self.config.agent_token_encryption_key)
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"The stored {PROVIDER_DISPLAY_NAMES[provider]} integration settings are no longer valid "
+                    f"({content_validation_problems(exc)}). Edit the integration and save it again."
+                ),
+            ) from exc
         self._backfill_google_client_credentials({provider: content})
         result = validator(content)  # type: ignore[arg-type]
         return format_validation_result(result)
