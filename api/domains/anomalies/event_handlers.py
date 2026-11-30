@@ -137,8 +137,8 @@ class AnomalyQuarantineHandler:
     """Stops an Agent a check flagged critical activity for, until an Owner or Admin
     resolves it and releases it (`alerts.quarantines`).
 
-    Like the alert email it reads the Anomalies when it runs, and waits while one may still
-    be classified. The Agent is quarantined once, for the first critical item; a stop that
+    Like the alert email it reads the check's Anomalies when it runs, and waits while the
+    check is still classifying one. The Agent is quarantined once, for the first critical item; a stop that
     another lifecycle operation is in the way of is retried.
     """
 
@@ -149,9 +149,8 @@ class AnomalyQuarantineHandler:
     supported_events: ClassVar[Sequence[SupportedEvent]] = (SupportedEvent(AGENT_ANOMALY_FLAGGED, 1),)
 
     def handle(self, event: DomainEventEnvelope, context: EventDeliveryContext) -> None:
-        anomalies = self.repository.get_anomalies([UUID(str(item)) for item in event.payload["anomaly_ids"]])
-        now = datetime.now(UTC)
-        if any(alert_decision(anomaly, now) is AlertDecision.WAIT for anomaly in anomalies):
+        anomalies = self.repository.anomalies_of_check(UUID(str(event.payload["check_id"])))
+        if any(alert_decision(anomaly) is AlertDecision.WAIT for anomaly in anomalies):
             raise RetryableEventHandlerError("Flagged activity may still be being classified")
         critical = next((anomaly for anomaly in anomalies if quarantines(anomaly)), None)
         if critical is None:

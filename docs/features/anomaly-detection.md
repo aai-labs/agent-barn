@@ -346,8 +346,8 @@ by status, severity and Agent. A deleted Agent's Anomalies are not listed. The r
 - **When.** A second handler on `agent.anomaly.flagged`, `AnomalyQuarantineHandler`,
   quarantines the Agent when an item is classified `CRITICAL` and is not probably fine
   (`alerts.quarantines`). Activity that could not be classified never quarantines: there
-  is no severity to go on. Like the alert email it waits while classification may still
-  be running.
+  is no severity to go on. Like the alert email it reads the check's Anomalies (`check_id`)
+  and waits until the check has finished trying to classify them.
 - **What.** `agent.quarantined_at` and `quarantined_by_anomaly_id` (the first critical
   item; a later one leaves the quarantine as it is). The Agent is stopped through the same
   path as a tier hold, so it is the same for Hermes and OpenClaw, and a quarantined Bot

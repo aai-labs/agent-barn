@@ -5,7 +5,7 @@ handler wiring, the same for Hermes and OpenClaw:
 
 - an item classified CRITICAL that is not probably fine stops its Agent and keeps it
   stopped; HIGH, probably fine, or not classified does not;
-- while classification may still be running the handler waits, as the email does;
+- while the check is still classifying the handler waits, as the email does;
 - a stop that can't be made yet is retried;
 - the alert email says the Agent is being stopped;
 - an Owner or Admin releases it only once its critical activity is resolved; Members and
@@ -30,10 +30,10 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import create_test_client, prepare_api_server
 from api.tests.integration.test_anomaly_alert_emails import (
-    _anomalies_were_created,
     _deliver,
     _delivery,
     _flag_a_spike,
+    _still_being_classified,
     sent,  # noqa: F401 - the fixture
 )
 from api.tests.integration.test_anomaly_classification_checks import (
@@ -142,9 +142,10 @@ def test_activity_short_of_critical_does_not_stop_the_agent(unusual, score):
         assert_that(_agent(context).status, equal_to(AgentStatus.RUNNING))
 
 
-def test_it_waits_while_the_activity_may_still_be_classified():
+def test_it_waits_while_the_check_is_still_classifying():
     with given(_given(the_decision_model_fails())) as context:
         _flag_a_spike(context)
+        _still_being_classified(context, flagged_ago=timedelta(hours=1))
 
         assert_that(calling(_quarantine).with_args(context), raises(RetryableEventHandlerError))
 
@@ -152,7 +153,6 @@ def test_it_waits_while_the_activity_may_still_be_classified():
 def test_activity_that_could_not_be_classified_does_not_stop_the_agent():
     with given(_given(the_decision_model_fails())) as context:
         _flag_a_spike(context)
-        _anomalies_were_created(context, ago=timedelta(minutes=10))
 
         _quarantine(context)
 
