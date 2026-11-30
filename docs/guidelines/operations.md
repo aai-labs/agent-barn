@@ -1034,8 +1034,9 @@ where a run started from an Agent's chat records the Connection, location, threa
 Member it came from. It needs no Agent update or restart. Its downgrade drops the
 table, and with it where those runs came from; the runs themselves are kept. The
 [feature specification](../features/agent-workflows.md#workflows-from-an-agents-chat)
-owns the table and its guard. Merge revision `2f13caf07d0d` joins this history with
-staging head `e5cf3c9a7c31`, so the history keeps a single head.
+owns the table and its guard. Merge revision `2f13caf07d0d` joins it with the rest of
+the workflows via Agent history, which follows the Slack Links migration `89c5ac64845c`, so the
+history keeps a single head.
 
 ## Workflow authoring (WF01)
 

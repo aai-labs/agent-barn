@@ -1,14 +1,14 @@
 """Slack Links: which Member a Slack user is in a workspace, and the one-time links that link them.
 
 Revision ID: 89c5ac64845c
-Revises: 8f8ee3274532
+Revises: e5cf3c9a7c31
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision: str = "89c5ac64845c"
-down_revision: str | None = "8f8ee3274532"
+down_revision: str | None = "e5cf3c9a7c31"
 branch_labels: str | None = None
 depends_on: str | None = None
 
