@@ -23,6 +23,12 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-11-30 — AF-484 — review fix D: an operator script repairs older routes
+
+- Added: `python -m api.scripts.repair_llm_provider_routes`, dry-run by default, `--apply` to write. A route written before AF-484 PR 1 lacks `additional_drop_params` and got it only at its connection's next models save or key replacement. The script calls `PlatformLlmProviderService.repair_routes`: for each keyed connection but OpenRouter, under the connection's lock (`LlmProviderRepository.read_locked`), it counts the routes LiteLLM lists differently from the stored models and key, or lists with no model, and with `apply` reconciles them through `_reconcile_routes(only_changed=True)`. A connection LiteLLM can't be read or updated for is reported, and the rest still run. The [operations guide](../../guidelines/operations.md#litellm-model-routes) says to run it once per environment after deploying AF-484.
+- Not verified: whether any provider rejects `session_id` on an older route; the review left this open too. The script hasn't been run on local k3d, staging or production.
+- Verified: the four new tests in `test_platform_llm_provider_connections.py`, seen failing first: a dry run reports a differing route and writes nothing, `apply` rewrites only that route, matching routes are not written, and a LiteLLM failure is reported. ty (17, the baseline) and ruff pass. The rest of the suite is left to CI.
+
 ### 2026-11-30 — AF-484 — review fix C: the `litellm` slug is reserved
 
 - Fixed: a Custom or Azure connection could take the slug `litellm`, but its models could never be allowed: `pool_name` and `connection_slug` strip a leading `litellm/`, so the entry `litellm/gpt-4o` lost its connection and was refused with the catalogue message. Adding such a connection is now refused with `422`, "The slug can't be litellm." (`GATEWAY_SLUG`, `SLUG_RESERVED` in `llm_providers/service.py`), before the key is checked. The add dialog shows the message as it shows the other slug refusals.

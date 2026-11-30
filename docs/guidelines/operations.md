@@ -89,6 +89,12 @@ LiteLLM's model store is on (`store_model_in_db: true`), so model routes the API
 
 The chart and Compose set `LITELLM_LOCAL_MODEL_COST_MAP=true`, so LiteLLM uses the price list bundled in its image, at startup and on scheduled or admin reloads. Without it, LiteLLM downloads the list from BerriAI's `main` branch at every start. The list therefore changes only when the LiteLLM image tag changes.
 
+### LiteLLM model routes
+
+`python -m api.scripts.repair_llm_provider_routes` rewrites the LiteLLM route of every model, on every keyed connection but OpenRouter, that LiteLLM lists differently from what the API builds from the stored model and key, and removes the connection's routes with no model ([LiteLLM routes](../features/llm-providers.md#litellm-routes)). It takes each connection's lock and is dry-run by default, printing how many routes differ per connection; `--apply` rewrites them. It exits non-zero when LiteLLM can't be read or updated for any connection.
+
+Run it once in each environment's `agentbarn-api` pod after deploying AF-484, which adds `additional_drop_params` to every route: dry first, then with `--apply`, then dry again to see `0 route(s)` for every connection. Run it the same way after any later change to how routes are built.
+
 ### OpenRouter key
 
 The OpenRouter key is saved by a Platform Administrator in Platform Admin settings. `OPENROUTER_API_KEY` is optional: while it is set, LiteLLM keeps a config-file route with it and the API falls back to it until a key is saved. A new environment leaves it unset and has no OpenRouter key until one is saved.

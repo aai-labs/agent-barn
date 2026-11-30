@@ -18,6 +18,7 @@ from api.domains.llm_providers.models import (
     PriceSource,
     ProviderType,
 )
+from api.domains.llm_providers.service import PlatformLlmProviderService, RouteRepair
 from api.domains.organizations.models import Organization
 from api.infrastructure.crypto import decrypt_token, encrypt_token
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError, LiteLLMModelPrice
@@ -2798,3 +2799,58 @@ def test_deleting_a_used_connection_is_refused_and_deletes_nothing():
         assert_that(list(_stored_prices(context)), equal_to(["claude-sonnet-4-5"]))
         assert_that(context.routes, equal_to(routes_before))
         assert_that(_deleted_events(context), has_length(0))
+
+
+ROUTES_NOT_READ = "LiteLLM could not be read or updated."
+
+
+def _without_dropped_params(route: dict) -> dict:
+    params = {name: value for name, value in route["litellm_params"].items() if name not in DROPPED_PARAMS}
+    return {**route, "litellm_params": params}
+
+
+def an_azure_route_written_before_dropped_params(context):
+    context.expected_routes = dict(context.routes)
+    gpt4o = next(model for model in context.models if model.model_id == "gpt-4o")
+    context.old_route_id = _route_id(context.connection, gpt4o)
+    context.routes[context.old_route_id] = _without_dropped_params(context.routes[context.old_route_id])
+
+
+def test_repairing_routes_dry_reports_a_route_that_differs_and_writes_nothing():
+    with given(_setup(azure_with_routed_models, an_azure_route_written_before_dropped_params)) as context:
+        routes_before = dict(context.routes)
+
+        repairs = context.injector.get(PlatformLlmProviderService).repair_routes(apply=False)
+
+        assert_that(repairs, equal_to([RouteRepair(slug="azure-eu", differing=1, error=None)]))
+        assert_that(context.routes, equal_to(routes_before))
+        context.injector.get(LiteLLMClient).upsert_model_deployment.assert_not_called()
+
+
+def test_repairing_routes_rewrites_only_the_route_that_differs():
+    with given(_setup(azure_with_routed_models, an_azure_route_written_before_dropped_params)) as context:
+        repairs = context.injector.get(PlatformLlmProviderService).repair_routes(apply=True)
+
+        assert_that(repairs, equal_to([RouteRepair(slug="azure-eu", differing=1, error=None)]))
+        assert_that(context.routes, equal_to(context.expected_routes))
+        upsert = context.injector.get(LiteLLMClient).upsert_model_deployment
+        assert_that(
+            [call.kwargs["model_info"]["id"] for call in upsert.call_args_list], equal_to([context.old_route_id])
+        )
+
+
+def test_repairing_routes_that_already_match_writes_nothing():
+    with given(_setup(azure_with_routed_models)) as context:
+        repairs = context.injector.get(PlatformLlmProviderService).repair_routes(apply=True)
+
+        assert_that(repairs, equal_to([RouteRepair(slug="azure-eu", differing=0, error=None)]))
+        context.injector.get(LiteLLMClient).upsert_model_deployment.assert_not_called()
+
+
+def test_a_connection_litellm_refuses_is_reported_and_the_rest_still_run():
+    with given(_setup(azure_with_routed_models, an_azure_route_written_before_dropped_params)) as context:
+        context.injector.get(LiteLLMClient).list_model_deployments.side_effect = LiteLLMError("unreachable")
+
+        repairs = context.injector.get(PlatformLlmProviderService).repair_routes(apply=True)
+
+        assert_that(repairs, equal_to([RouteRepair(slug="azure-eu", differing=None, error=ROUTES_NOT_READ)]))

@@ -131,6 +131,7 @@ AZURE_PRICE_KEY_PREFIX = f"{PRICE_KEY_PREFIXES[ProviderType.AZURE]}/"
 CHANGED_WHILE_CHECKING = "The connection changed while the key was checked. Nothing was saved."
 KEY_NOT_ROUTED = "The model proxy could not be updated. Your key was not changed."
 ROUTES_NOT_REMOVED = "The model proxy could not be updated. Nothing was deleted."
+ROUTES_NOT_READ = "LiteLLM could not be read or updated."
 PROVIDER_TYPE_NAMES = frozenset(provider_type.value for provider_type in ProviderType)
 CHAT_MODE = "chat"
 MIN_KEY_LENGTH_FOR_LAST4 = 8
@@ -370,6 +371,16 @@ def _route_matches(route: dict | None, deployment: LiteLLMDeployment) -> bool:
     return all(
         params.get(name) == value for name, value in deployment.litellm_params.items() if name != ROUTE_KEY_PARAM
     ) and all(info.get(name) == value for name, value in deployment.model_info.items())
+
+
+@dataclass(frozen=True)
+class RouteRepair:
+    """What `repair_routes` found on one connection: how many of its routes LiteLLM lists
+    differently from its stored models and key, or lists with no model, or why it couldn't tell."""
+
+    slug: str
+    differing: int | None
+    error: str | None
 
 
 @inject
@@ -705,6 +716,41 @@ class PlatformLlmProviderService:
             )
         except LiteLLMError:
             logger.warning("Could not restore the stored key on the routes of connection %s", connection.id)
+
+    def repair_routes(self, *, apply: bool) -> list[RouteRepair]:
+        """For the operator script `api.scripts.repair_llm_provider_routes`: count each keyed
+        connection's routes that differ from what its stored models and key build, under the
+        connection's lock, and with `apply` rewrite or remove them. OpenRouter is skipped."""
+        repairs: list[RouteRepair] = []
+        for connection, _ in self.repository.list_active():
+            if connection.provider_type == ProviderType.OPENROUTER or connection.api_key_encrypted is None:
+                continue
+            try:
+                differing = self.repository.read_locked(connection.slug, partial(self._repair_routes, apply=apply))
+            except ConnectionNotFound:
+                continue
+            except LiteLLMError:
+                repairs.append(RouteRepair(slug=connection.slug, differing=None, error=ROUTES_NOT_READ))
+                continue
+            repairs.append(RouteRepair(slug=connection.slug, differing=differing, error=None))
+        return repairs
+
+    def _repair_routes(self, connection: LlmProviderConnection, models: list[LlmProviderModel], *, apply: bool) -> int:
+        if connection.api_key_encrypted is None:
+            return 0
+        api_key = decrypt_token(connection.api_key_encrypted, self.config.agent_token_encryption_key)
+        wanted = [build_model_deployment(connection, model, api_key) for model in models]
+        listed = {
+            route["model_info"]["id"]: route
+            for route in self.litellm.list_model_deployments(model_route_prefix(connection.id))
+        }
+        wanted_ids = {deployment.model_info["id"] for deployment in wanted}
+        differing = sum(
+            not _route_matches(listed.get(deployment.model_info["id"]), deployment) for deployment in wanted
+        ) + len(listed.keys() - wanted_ids)
+        if apply and differing:
+            self._reconcile_routes(connection, wanted, only_changed=True)
+        return differing
 
     def _remove_routes(self, connection: LlmProviderConnection) -> None:
         try:

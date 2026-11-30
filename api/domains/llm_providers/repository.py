@@ -548,6 +548,18 @@ class LlmProviderRepository:
             session.commit()
             return ids
 
+    def read_locked[T](self, slug: str, read: Callable[[LlmProviderConnection, list[LlmProviderModel]], T]) -> T:
+        """Call `read` with the connection and its models under the connection's exclusive lock,
+        changing nothing in the database. Raises ConnectionNotFound when it is deleted or never existed."""
+        with Session(self.delegate.engine) as session:
+            self._lock(session, slug)
+            connection = self._live(session, slug)
+            if connection is None:
+                raise ConnectionNotFound(slug)
+            result = read(connection, self._models(session, connection.id))
+            session.commit()
+            return result
+
     def delete(
         self,
         slug: str,
