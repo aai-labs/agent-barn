@@ -5,6 +5,8 @@ export const agentStorageSizesKey = {
   platformForOrganization: (organizationId: string) => ["platform", "agent-storage-sizes", organizationId] as const,
   /** What one Organization may choose; keyed by it, so switching Organization never reuses another's. */
   organization: (organizationId: string) => ["organization-agent-storage-sizes", organizationId] as const,
+  /** Whether the platform's storage holds Agents to their size: a deploy setting. */
+  enforcement: ["platform", "agent-storage-enforcement"] as const,
 };
 
 export const GIB = 1024 ** 3;

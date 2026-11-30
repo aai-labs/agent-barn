@@ -150,6 +150,25 @@ test.describe("Platform Agent storage (platform_admin)", () => {
     expect(writes).toEqual([{ method: "DELETE", id: LARGE_ID, body: undefined }]);
   });
 
+  test("warns that sizes aren't limits where the storage doesn't hold agents to them", async ({ page }) => {
+    await storage.intercept({ sizesEnforced: false });
+
+    await storagePage.goto();
+
+    await expect(page.getByTestId("storage-not-enforced-notice")).toContainText(
+      "This platform's storage doesn't hold agents to these sizes.",
+    );
+  });
+
+  test("says nothing about limits where the storage holds agents to their size", async ({ page }) => {
+    await storage.intercept({ sizesEnforced: true });
+
+    await storagePage.goto();
+
+    await expect(storagePage.row("Standard")).toBeVisible();
+    await expect(page.getByTestId("storage-not-enforced-notice")).toHaveCount(0);
+  });
+
   test("fits a phone without scrolling the page sideways", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await storage.intercept();

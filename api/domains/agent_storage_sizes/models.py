@@ -177,6 +177,14 @@ class OrganizationAgentStorageSizesRead(PydanticBaseModel):
 
     can_choose: bool
     sizes: list[AgentStorageSizeOption]
+    # Whether the platform's storage holds an Agent to its size; when false, it can store more.
+    sizes_enforced: bool = False
+
+
+class AgentStorageEnforcementRead(PydanticBaseModel):
+    """Whether the platform's storage holds each Agent to its storage size."""
+
+    sizes_enforced: bool
 
 
 class OrganizationAgentStorageSizesUpdate(PydanticBaseModel):

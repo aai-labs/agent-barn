@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, status
 from fastapi_injector import Injected
 
 from api.domains.agent_storage_sizes.models import (
+    AgentStorageEnforcementRead,
     AgentStorageSizeCreate,
     AgentStorageSizeRead,
     AgentStorageSizeUpdate,
@@ -36,6 +37,15 @@ def list_agent_storage_sizes(
 ):
     """The catalog. With `organization_id`, the Agent counts are that Organization's."""
     return service.list_sizes(organization_id)
+
+
+@platform_agent_storage_sizes_router.get("/enforcement", response_model=AgentStorageEnforcementRead)
+def get_agent_storage_enforcement(
+    context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
+    service: Annotated[AgentStorageSizeService, Injected(AgentStorageSizeService)],
+):
+    """Whether the platform's storage holds each Agent to its size, so the catalog can warn."""
+    return service.enforcement()
 
 
 @platform_agent_storage_sizes_router.post("", response_model=AgentStorageSizeRead, status_code=status.HTTP_201_CREATED)

@@ -155,6 +155,17 @@ test.describe("Organizations choosing Agent storage", () => {
     );
   });
 
+  test("an agent's storage says it isn't a hard limit where the storage doesn't enforce it", async ({ page }) => {
+    await openAgent(page, { ...mockAgent, agent_storage_size_id: null, agent_storage_size: option(STANDARD) });
+    await new AgentStorageSizeDataSupport(page).interceptOrganizationStorageSizes({ sizesEnforced: false });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+
+    await expect(page.getByTestId("agent-storage-not-enforced")).toHaveText(
+      "Not a hard limit on this platform: it can store more.",
+    );
+  });
+
   test("an owner sees storage the platform set as locked, with no picker", async ({ page }) => {
     await openAgent(page, {
       ...mockAgent,

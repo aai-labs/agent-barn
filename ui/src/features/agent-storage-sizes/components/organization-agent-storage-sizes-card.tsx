@@ -8,9 +8,10 @@ import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
 import { agentCountLabel } from "@/features/agent-sizes/utils";
 
-import { useAgentStorageSizes } from "../hooks/use-agent-storage-sizes";
+import { useAgentStorageEnforcement, useAgentStorageSizes } from "../hooks/use-agent-storage-sizes";
 import { useSetOrganizationAgentStorageSizes } from "../hooks/use-organization-agent-storage-sizes";
 import { describeStorageSize } from "../utils";
+import { StorageNotEnforcedNotice } from "./storage-not-enforced-notice";
 
 type Draft = { canChoose: boolean; sizeIds: string[] };
 
@@ -27,6 +28,7 @@ function sameIds(a: string[], b: string[]) {
 export function OrganizationAgentStorageSizesCard({ organization }: { organization: PlatformOrganization }) {
   const { sizes, isLoadingSizes, sizesError } = useAgentStorageSizes(organization.id);
   const setAllowed = useSetOrganizationAgentStorageSizes(organization.id);
+  const { sizesEnforced } = useAgentStorageEnforcement();
   const saved = organization.agentStorageSizeIds;
   const [draft, setDraft] = useState<Draft | null>(null);
   const current = draft ?? { canChoose: saved.length > 0, sizeIds: saved };
@@ -78,6 +80,8 @@ export function OrganizationAgentStorageSizesCard({ organization }: { organizati
           Can choose storage
         </label>
       </div>
+
+      {sizesEnforced === false && <StorageNotEnforcedNotice className="mt-4" />}
 
       {isLoadingSizes && (
         <p className="mb-0 mt-4 text-[13px]" style={{ color: "var(--ink-3)" }}>

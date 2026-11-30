@@ -314,6 +314,8 @@ jobs:
           STORAGE_CLASS: ${{ vars.PUBLIC_STORAGE_CLASS }}
           # Optional; unset keeps Agents on STORAGE_CLASS.
           AGENT_STORAGE_CLASS: ${{ vars.PUBLIC_AGENT_STORAGE_CLASS }}
+          # Whether PUBLIC_STORAGE_CLASS holds volumes to their size (true for rook-ceph-block-main).
+          STORAGE_ENFORCES_SIZE: ${{ vars.PUBLIC_STORAGE_ENFORCES_SIZE }}
           ARTIFACT_PURGE_ENABLED: ${{ vars.PUBLIC_ARTIFACT_PURGE_ENABLED }}
           # Restore point sizing and retention, optional; unset means the Helmfile default.
           RESTORE_POINT_SIZE: ${{ vars.PUBLIC_RESTORE_POINT_SIZE }}

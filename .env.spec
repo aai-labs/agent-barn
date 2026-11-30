@@ -93,6 +93,9 @@ K8S_NAMESPACE=agent-farm
 # node-loss durability. Note: changing this on an existing Postgres deployment
 # requires a data migration (StatefulSet volumeClaimTemplates are immutable).
 STORAGE_CLASS=
+# Whether STORAGE_CLASS holds a volume to the size it asks for. local-path (k3d)
+# does not; true only for Ceph RBD or cloud disks.
+STORAGE_ENFORCES_SIZE=false
 
 # ── Restore points ──
 # Full image ref the capture/restore Job runs. It must be the SAME build as the

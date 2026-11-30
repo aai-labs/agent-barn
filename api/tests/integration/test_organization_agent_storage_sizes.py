@@ -714,3 +714,22 @@ def test_the_catalog_counts_the_agents_on_each_size_and_those_following_the_defa
             assert_that(
                 counts(organization_id=str(context.organization.id)), has_entries(Large=(1, 0), Standard=(0, 1))
             )
+
+
+# --- whether the storage holds Agents to their size ------------------------------
+
+
+@pytest.mark.parametrize(("setting", "enforced"), [(None, False), ("false", False), ("true", True)])
+def test_both_reads_say_whether_storage_holds_agents_to_their_size(setting, enforced):
+    env = [set_env_variable({"STORAGE_ENFORCES_SIZE": setting})] if setting is not None else []
+    with given([*env, *_GIVEN]) as context:
+        admin = _platform_admin(context)
+
+        assert_that(_choosable(context, context.access_token).json(), has_entries(sizes_enforced=enforced))
+        platform = context.client.get(f"{_CATALOG}/enforcement", headers=_auth(admin))
+        assert_that(platform.status_code, equal_to(status.HTTP_200_OK))
+        assert_that(platform.json(), equal_to({"sizes_enforced": enforced}))
+        assert_that(
+            context.client.get(f"{_CATALOG}/enforcement", headers=_auth(context.access_token)).status_code,
+            equal_to(status.HTTP_403_FORBIDDEN),
+        )

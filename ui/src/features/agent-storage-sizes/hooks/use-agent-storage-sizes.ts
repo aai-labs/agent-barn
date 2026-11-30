@@ -6,8 +6,10 @@ import { toast } from "sonner";
 import { api } from "@/shared/api";
 
 import {
+  AgentStorageEnforcementSchema,
   AgentStorageSizeListSchema,
   AgentStorageSizeSchema,
+  type AgentStorageEnforcement,
   type AgentStorageSize,
   type AgentStorageSizeCreate,
   type AgentStorageSizeUpdate,
@@ -69,4 +71,18 @@ export function useAgentStorageSizeActions() {
   });
 
   return { create, update, remove };
+}
+
+/** Whether the platform's storage holds each Agent to its size. Platform Administrators only. */
+export function useAgentStorageEnforcement() {
+  const query = useQuery({
+    queryKey: agentStorageSizesKey.enforcement,
+    queryFn: async () =>
+      (
+        await api.get<AgentStorageEnforcement>(`${BASE}/enforcement`, { schema: AgentStorageEnforcementSchema })
+      ).data,
+    // A deploy setting: it only changes with a deploy.
+    staleTime: Infinity,
+  });
+  return { sizesEnforced: query.data?.sizesEnforced ?? null };
 }

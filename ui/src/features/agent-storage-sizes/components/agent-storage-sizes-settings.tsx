@@ -15,10 +15,15 @@ import { toastError } from "@/shared/toast";
 
 import { agentCountLabel } from "@/features/agent-sizes/utils";
 
-import { useAgentStorageSizeActions, useAgentStorageSizes } from "../hooks/use-agent-storage-sizes";
+import {
+  useAgentStorageEnforcement,
+  useAgentStorageSizeActions,
+  useAgentStorageSizes,
+} from "../hooks/use-agent-storage-sizes";
 import type { AgentStorageSize } from "../schemas";
 import { formatStorage } from "../utils";
 import { AgentStorageSizeDialog } from "./agent-storage-size-dialog";
+import { StorageNotEnforcedNotice } from "./storage-not-enforced-notice";
 
 /**
  * Platform → Settings → Agent storage: the catalog of how much Agents can store.
@@ -30,6 +35,7 @@ import { AgentStorageSizeDialog } from "./agent-storage-size-dialog";
 export function AgentStorageSizesSettings() {
   const { sizes, isLoadingSizes, sizesError, reloadSizes } = useAgentStorageSizes();
   const { update, remove } = useAgentStorageSizeActions();
+  const { sizesEnforced } = useAgentStorageEnforcement();
   // Each opening gets a fresh form, keyed on this count.
   const [editing, setEditing] = useState<{ size: AgentStorageSize | null; opening: number } | null>(null);
   const [deleting, setDeleting] = useState<AgentStorageSize | null>(null);
@@ -60,6 +66,7 @@ export function AgentStorageSizesSettings() {
 
   return (
     <>
+      {sizesEnforced === false && <StorageNotEnforcedNotice className="mb-4" />}
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <p className="m-0 min-w-0 flex-1 basis-[24rem] text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
           Agents get a size the next time they start. Storage only grows: an Agent that already has more keeps it.

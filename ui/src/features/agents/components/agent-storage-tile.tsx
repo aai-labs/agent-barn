@@ -70,6 +70,11 @@ export function AgentStorageTile({ agent }: { agent: Agent }) {
           )}
         </div>
       )}
+      {storageSizes && !storageSizes.sizesEnforced && (
+        <div className="mt-1 text-[0.72rem]" data-testid="agent-storage-not-enforced" style={{ color: "var(--ink-4)" }}>
+          Not a hard limit on this platform: it can store more.
+        </div>
+      )}
       {agent.agentStorageSizeSetByPlatform && (
         <div
           className="mt-1 flex items-center gap-1 text-[0.72rem]"
