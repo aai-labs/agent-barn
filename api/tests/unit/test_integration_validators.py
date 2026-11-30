@@ -358,6 +358,54 @@ def test_jira_scoped_token_401_returns_error():
     assert "invalid" in (result.error or "").lower() or "token" in (result.error or "").lower()
 
 
+def _site_rejects_gateway_answers(gateway_response: httpx.Response):
+    """An Atlassian site that 401s the token while the scoped-token gateway answers."""
+
+    def get(url, **_):
+        return gateway_response if str(url).startswith("https://api.atlassian.com/") else _resp({}, status=401)
+
+    return get
+
+
+def test_jira_scoped_token_saved_as_non_scoped_says_to_select_scoped():
+    """Non-scoped check 401s but the gateway accepts the token — it is a scoped token."""
+    gateway = _resp({"displayName": "Service Bot", "active": True})
+    with (
+        patch(_JIRA_CLOUD_ID_MOD, return_value=("cloud-abc", None)),
+        patch(_JIRA_MOD, side_effect=_site_rejects_gateway_answers(gateway)) as get,
+    ):
+        result = validate_jira(_JIRA)
+
+    assert result.valid is False
+    assert result.error == 'This is a scoped API token. Select "Scoped token" and save again.'
+    assert [call.args[0] for call in get.call_args_list] == [
+        "https://acme.atlassian.net/rest/api/3/myself",
+        "https://api.atlassian.com/ex/jira/cloud-abc/rest/api/3/myself",
+    ]
+
+
+def test_jira_non_scoped_401_and_gateway_401_keeps_invalid_token_error():
+    with (
+        patch(_JIRA_CLOUD_ID_MOD, return_value=("cloud-abc", None)),
+        patch(_JIRA_MOD, side_effect=_site_rejects_gateway_answers(_resp({}, status=401))),
+    ):
+        result = validate_jira(_JIRA)
+
+    assert result.valid is False
+    assert result.error == "Invalid email or API token"
+
+
+def test_jira_non_scoped_401_without_cloud_id_keeps_invalid_token_error():
+    with (
+        patch(_JIRA_CLOUD_ID_MOD, return_value=(None, "Network error fetching cloud ID")),
+        patch(_JIRA_MOD, return_value=_resp({}, status=401)),
+    ):
+        result = validate_jira(_JIRA)
+
+    assert result.valid is False
+    assert result.error == "Invalid email or API token"
+
+
 # ── Confluence ────────────────────────────────────────────────────────────────
 
 _CONF_MOD = "api.infrastructure.integration_validators.confluence.httpx.get"
@@ -455,6 +503,33 @@ def test_confluence_scoped_token_401_returns_error():
 
     assert result.valid is False
     assert "invalid" in (result.error or "").lower() or "token" in (result.error or "").lower()
+
+
+def test_confluence_scoped_token_saved_as_non_scoped_says_to_select_scoped():
+    """Non-scoped check 401s but the gateway accepts the token — it is a scoped token."""
+    with (
+        patch(_CONF_CLOUD_ID_MOD, return_value=("cloud-abc", None)),
+        patch(_CONF_MOD, side_effect=_site_rejects_gateway_answers(_resp({"results": []}))) as get,
+    ):
+        result = validate_confluence(_CONFLUENCE)
+
+    assert result.valid is False
+    assert result.error == 'This is a scoped API token. Select "Scoped token" and save again.'
+    assert [call.args[0] for call in get.call_args_list] == [
+        "https://acme.atlassian.net/wiki/rest/api/user/current",
+        "https://api.atlassian.com/ex/confluence/cloud-abc/wiki/api/v2/spaces",
+    ]
+
+
+def test_confluence_non_scoped_401_and_gateway_401_keeps_invalid_token_error():
+    with (
+        patch(_CONF_CLOUD_ID_MOD, return_value=("cloud-abc", None)),
+        patch(_CONF_MOD, side_effect=_site_rejects_gateway_answers(_resp({}, status=401))),
+    ):
+        result = validate_confluence(_CONFLUENCE)
+
+    assert result.valid is False
+    assert result.error == "Invalid email or API token"
 
 
 # ── Bitbucket ─────────────────────────────────────────────────────────────────

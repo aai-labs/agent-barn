@@ -1,7 +1,11 @@
 import httpx
 
+from api.domains.agents.models import ConfluenceContent, JiraContent
+
 _TIMEOUT = 10
 _cloud_id_cache: dict[str, str] = {}
+
+SCOPED_TOKEN_NOT_SELECTED_ERROR = 'This is a scoped API token. Select "Scoped token" and save again.'
 
 
 def get_atlassian_cloud_id(site_url: str) -> tuple[str | None, str | None]:
@@ -36,3 +40,21 @@ def get_atlassian_cloud_id(site_url: str) -> tuple[str | None, str | None]:
 
     except Exception as exc:
         return None, f"Network error fetching cloud ID: {exc}"
+
+
+def with_atlassian_cloud_id[ContentT](content: ContentT) -> tuple[ContentT, str | None]:
+    """Return scoped Jira/Confluence content with its ``cloud_id`` filled in.
+
+    Scoped API tokens only work through the api.atlassian.com gateway, which is keyed
+    by cloud ID, so the runtime cannot use a scoped credential stored without one.
+    Any other content, and content that already has a cloud ID, is returned unchanged.
+    When the lookup fails the content is returned unchanged with the reason.
+    """
+    if not isinstance(content, (JiraContent, ConfluenceContent)):
+        return content, None
+    if not content.use_scoped_token or content.cloud_id:
+        return content, None
+    cloud_id, error = get_atlassian_cloud_id(content.site_url)
+    if not cloud_id:
+        return content, error or "Could not resolve Atlassian Cloud ID."
+    return content.model_copy(update={"cloud_id": cloud_id}), None

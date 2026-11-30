@@ -33,6 +33,7 @@ from api.infrastructure.integration_validators import (
     PROVIDER_VALIDATORS,
     format_validation_result,
 )
+from api.infrastructure.integration_validators.atlassian_utils import with_atlassian_cloud_id
 from api.infrastructure.shared.models import PaginatedItems, Pagination
 
 logger = logging.getLogger(__name__)
@@ -83,6 +84,7 @@ class SharedCredentialService:
                 detail=e.errors(),
             )
         self._check_with_provider(data.provider, validated)
+        validated = self._with_atlassian_cloud_id(validated)
         encrypted = encrypt_content(validated, self.config.agent_token_encryption_key)
 
         credential = SharedCredential(
@@ -116,6 +118,7 @@ class SharedCredentialService:
                     detail=e.errors(),
                 )
             self._check_with_provider(credential.provider, validated)
+            validated = self._with_atlassian_cloud_id(validated)
             credential.content = encrypt_content(validated, self.config.agent_token_encryption_key)
 
         self.repository.save(credential)
@@ -213,6 +216,21 @@ class SharedCredentialService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=result.error or f"{PROVIDER_DISPLAY_NAMES[provider]} credential is invalid.",
             )
+
+    @staticmethod
+    def _with_atlassian_cloud_id(content: Any) -> Any:
+        """Store the cloud ID with a scoped Jira/Confluence credential.
+
+        An Agent cannot use a scoped credential without it, so a failed lookup refuses
+        the save instead of surfacing later as a failed Agent start.
+        """
+        enriched, error = with_atlassian_cloud_id(content)
+        if error:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Could not resolve the Atlassian Cloud ID for {content.site_url}: {error}",
+            )
+        return enriched
 
     @staticmethod
     def _to_read(credential: SharedCredential, *, agent_count: int) -> SharedCredentialRead:

@@ -119,11 +119,9 @@ from api.domains.agents.models import (
     AgentUpdate,
     BotCreate,
     CommandApprovalMode,
-    ConfluenceContent,
     FirecrawlContent,
     GmailContent,
     GoogleWorkspaceContent,
-    JiraContent,
     ManagedUpdateOutcome,
     RestorePointStatus,
     SecretProvider,
@@ -231,7 +229,7 @@ from api.infrastructure.integration_validators import (
     format_validation_result,
 )
 from api.infrastructure.integration_validators.atlassian_utils import (
-    get_atlassian_cloud_id,
+    with_atlassian_cloud_id,
 )
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError
@@ -398,19 +396,10 @@ def _enrich_atlassian_content(content: Any) -> Any:
     (https://api.atlassian.com/ex/jira/<cloud_id>) instead of the site URL directly.
     Best-effort: if the lookup fails, the content is returned unchanged.
     """
-    if isinstance(content, JiraContent) and content.use_scoped_token and not content.cloud_id:
-        cloud_id, cloud_err = get_atlassian_cloud_id(content.site_url)
-        if cloud_id:
-            return content.model_copy(update={"cloud_id": cloud_id})
-        else:
-            logger.warning(f"Failed to fetch Jira cloud_id for {content.site_url}: {cloud_err}")
-    elif isinstance(content, ConfluenceContent) and content.use_scoped_token and not content.cloud_id:
-        cloud_id, cloud_err = get_atlassian_cloud_id(content.site_url)
-        if cloud_id:
-            return content.model_copy(update={"cloud_id": cloud_id})
-        else:
-            logger.warning(f"Failed to fetch Confluence cloud_id for {content.site_url}: {cloud_err}")
-    return content
+    enriched, error = with_atlassian_cloud_id(content)
+    if error:
+        logger.warning(f"Failed to fetch Atlassian cloud_id for {content.site_url}: {error}")
+    return enriched
 
 
 def _validation_problems(exc: ValidationError) -> str:
@@ -2045,7 +2034,9 @@ class AgentService:
 
     def _decrypt_shared_credential(self, credential: SharedCredential) -> Any:
         try:
-            return decrypt_content(credential.provider, credential.content, self.config.agent_token_encryption_key)
+            content = decrypt_content(credential.provider, credential.content, self.config.agent_token_encryption_key)
+            # Shared credentials saved before cloud IDs were stored for them have none.
+            return _enrich_atlassian_content(content)
         except ValidationError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -2992,7 +2983,7 @@ class AgentService:
                 ciphertext = s.content
             assert ciphertext is not None
             try:
-                decrypted[provider] = decrypt_content(provider, ciphertext, key)
+                content = decrypt_content(provider, ciphertext, key)
             except ValidationError as exc:
                 # Stored content is re-validated on every start, so a schema that tightened
                 # after the secret was saved (e.g. the Pipedrive domain rule) stops here with
@@ -3005,6 +2996,18 @@ class AgentService:
                         f"({_validation_problems(exc)}). Edit the integration and save it again."
                     ),
                 ) from exc
+            # A scoped Jira/Confluence credential stored without its cloud ID (shared
+            # credentials saved before it was stored for them) gets it here, in memory.
+            content, cloud_error = with_atlassian_cloud_id(content)
+            if cloud_error:
+                raise AgentProvisioningPrecondition(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Could not resolve the Atlassian Cloud ID for the scoped "
+                        f"{PROVIDER_DISPLAY_NAMES[provider]} credential: {cloud_error}"
+                    ),
+                )
+            decrypted[provider] = content
         if preflight:
             decrypted.update(
                 {provider: content.model_copy(deep=True) for provider, content in (credential_overrides or {}).items()}
