@@ -157,4 +157,4 @@ def test_only_what_the_agent_itself_did_quarantines_it(kind, stops):
 
     assert_that(quarantines(anomaly), is_(stops))
     # It alerts either way.
-    assert_that(alert_decision(anomaly, CREATED), equal_to(AlertDecision.ALERT))
+    assert_that(alert_decision(anomaly), equal_to(AlertDecision.ALERT))

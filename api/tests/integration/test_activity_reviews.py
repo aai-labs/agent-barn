@@ -330,7 +330,11 @@ def test_what_is_recorded_is_flagged_like_the_checks_findings():
         _review(context, at)
 
         (event,) = events_named(context, AGENT_ANOMALY_FLAGGED)
-        assert_that(event.payload, has_entries(anomaly_ids=[str(_anomalies(context)[0].id)]))
+        (anomaly,) = _anomalies(context)
+        assert_that(anomaly.check_id, not_none())
+        assert_that(event.payload, has_entries(check_id=str(anomaly.check_id)))
+        # Recorded classified, so its alert has nothing to wait for.
+        assert_that(anomaly.classification_attempted_at, not_none())
 
 
 @pytest.mark.parametrize("agent_type", [AgentType.OPENCLAW, AgentType.HERMES])
