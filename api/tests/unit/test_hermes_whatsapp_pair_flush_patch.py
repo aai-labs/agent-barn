@@ -7,40 +7,61 @@ from pathlib import Path
 import pytest
 
 _PATCH = Path(__file__).parents[3] / "hermes-base" / "patch-whatsapp-pair-flush.py"
-_CREDS = '{"me":{"id":"15551234567:3@s.whatsapp.net"}}'
 
 # The pinned bridge's pairing exit, cut down to the lines the patch edits. The phone
-# links, and WhatsApp's first sync rewrites creds.json just before the 2-second exit
-# timer fires. Like Node's writeFile, the save truncates the file before writing it.
-_BRIDGE = f"""import {{ open }} from 'fs/promises';
-const CREDS_FILE = process.argv[2];
+# links, then WhatsApp's first sync rewrites the session around when the 2-second exit
+# timer fires. Like Baileys' file store, each write truncates its file, then fills it
+# 600 ms later. argv[3] picks the sync:
+#   creds  one creds.json write, started 500 ms before the timer
+#   twice  a second creds.json write, queued while the exit already waits on the first
+#   keys   a signal key write through state.keys.set, as Baileys' key store makes it
+_BRIDGE = """import { open } from 'fs/promises';
+import { join } from 'path';
+const SESSION_DIR = process.argv[2];
+const SYNC = process.argv[3];
 const PAIR_ONLY = true;
-const listeners = {{}};
+const listeners = {};
 let sock = null;
 let lidToPhone = null;
 const buildLidMap = () => null;
 const scheduleReconnect = null;
 
-async function startSocket() {{
-  const saveCreds = async () => {{
-    const file = await open(CREDS_FILE, 'w');
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    await file.write('{_CREDS}');
-    await file.close();
-  }};
-  sock = {{ ev: {{ on: (name, handler) => {{ listeners[name] = handler; }} }} }};
+const write = async (name, text) => {
+  const file = await open(join(SESSION_DIR, name), 'w');
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  await file.write(text);
+  await file.close();
+};
+async function useMultiFileAuthState(folder) {
+  let next = 'v1';
+  const saveCreds = () => {
+    const value = next;
+    next = 'v2';
+    return write('creds.json', value);
+  };
+  return { state: { keys: { set: (data) => write('key.json', data) } }, saveCreds };
+}
 
-  sock.ev.on('creds.update', () => {{ saveCreds(); lidToPhone = buildLidMap(); }});
+async function startSocket() {
+  const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
+  sock = { ev: { on: (name, handler) => { listeners[name] = handler; } } };
 
-  sock.ev.on('connection.update', () => {{
-      if (PAIR_ONLY) {{
+  sock.ev.on('creds.update', () => { saveCreds(); lidToPhone = buildLidMap(); });
+
+  sock.ev.on('connection.update', () => {
+      if (PAIR_ONLY) {
         // Give Baileys a moment to flush creds, then exit cleanly
         setTimeout(() => process.exit(0), 2000);
-      }}
-  }});
+      }
+  });
   listeners['connection.update']();
-  setTimeout(() => listeners['creds.update'](), 1800);
-}}
+  if (SYNC === 'creds') setTimeout(() => listeners['creds.update'](), 1500);
+  if (SYNC === 'twice') {
+    setTimeout(() => listeners['creds.update'](), 1700);
+    setTimeout(() => listeners['creds.update'](), 2200);
+  }
+  if (SYNC === 'keys') setTimeout(() => state.keys.set('signal-key'), 1700);
+}
 
 startSocket();
 """
@@ -61,33 +82,41 @@ def _patch(monkeypatch, target: Path) -> None:
     _load_patch().main()
 
 
-def _pair(bridge: Path, tmp_path: Path) -> str:
-    creds = tmp_path / "creds.json"
-    subprocess.run(["node", str(bridge), str(creds)], check=True, timeout=30)
-    return creds.read_text()
+def _bridge(tmp_path: Path) -> Path:
+    bridge = tmp_path / "bridge.mjs"
+    bridge.write_text(_BRIDGE, encoding="utf-8")
+    return bridge
+
+
+def _pair(bridge: Path, tmp_path: Path, sync: str, written: str) -> str:
+    session = tmp_path / "session"
+    session.mkdir()
+    subprocess.run(["node", str(bridge), str(session), sync], check=True, timeout=30)
+    return (session / written).read_text()
 
 
 @needs_node
 def test_the_unpatched_bridge_can_exit_with_its_credentials_half_written(tmp_path: Path) -> None:
-    bridge = tmp_path / "bridge.mjs"
-    bridge.write_text(_BRIDGE, encoding="utf-8")
-
-    assert _pair(bridge, tmp_path) == ""
+    assert _pair(_bridge(tmp_path), tmp_path, "creds", "creds.json") == ""
 
 
 @needs_node
-def test_pairing_exits_only_once_its_credentials_are_written(monkeypatch, tmp_path: Path) -> None:
-    bridge = tmp_path / "bridge.mjs"
-    bridge.write_text(_BRIDGE, encoding="utf-8")
+@pytest.mark.parametrize(
+    ("sync", "written", "expected"),
+    [("creds", "creds.json", "v1"), ("twice", "creds.json", "v2"), ("keys", "key.json", "signal-key")],
+)
+def test_pairing_exits_only_once_its_session_is_written(
+    monkeypatch, tmp_path: Path, sync: str, written: str, expected: str
+) -> None:
+    bridge = _bridge(tmp_path)
 
     _patch(monkeypatch, bridge)
 
-    assert _pair(bridge, tmp_path) == _CREDS
+    assert _pair(bridge, tmp_path, sync, written) == expected
 
 
 def test_patching_twice_changes_nothing(monkeypatch, tmp_path: Path) -> None:
-    bridge = tmp_path / "bridge.mjs"
-    bridge.write_text(_BRIDGE, encoding="utf-8")
+    bridge = _bridge(tmp_path)
     _patch(monkeypatch, bridge)
     once = bridge.read_text(encoding="utf-8")
 

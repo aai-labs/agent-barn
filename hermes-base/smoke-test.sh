@@ -296,7 +296,8 @@ if not stamp.exists() or stamp.read_text().strip() != _file_content_hash(bridge 
 "
 check whatsapp-bridge-loads node -e "import('/opt/hermes/scripts/whatsapp-bridge/node_modules/@whiskeysockets/baileys/lib/index.js')"
 # Pairing waits for its credential writes before exiting, so a linked phone is not lost.
-check whatsapp-pairing-flushes-creds grep -q 'credsSettled().finally' /opt/hermes/scripts/whatsapp-bridge/bridge.js
+check whatsapp-pairing-flushes-session grep -q 'authSettled().finally' /opt/hermes/scripts/whatsapp-bridge/bridge.js
+check whatsapp-pairing-tracks-key-writes grep -q 'state.keys.set = (data) => trackAuthWrite' /opt/hermes/scripts/whatsapp-bridge/bridge.js
 check whatsapp-bridge-parses node --check /opt/hermes/scripts/whatsapp-bridge/bridge.js
 
 if [ "$CLOUD_CLIS" = "true" ]; then

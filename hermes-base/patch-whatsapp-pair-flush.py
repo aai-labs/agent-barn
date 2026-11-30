@@ -1,43 +1,50 @@
-"""Make the WhatsApp bridge's pairing mode wait for its credential writes before exiting.
+"""Make the WhatsApp bridge's pairing mode wait for its session writes before exiting.
 
 In --pair-only mode the pinned bridge exits on a fixed 2-second timer after the phone
-links. WhatsApp's first sync lands around then and rewrites creds.json, which Node
-truncates before writing. process.exit does not wait for that write, so the file can
-be left empty: the adapter then starts unlinked and waits on a QR code nobody sees.
-This keeps the timer but chains every credential save and exits once the chain is
-idle. Fail the image build on source drift so a runtime upgrade requires review.
+links. WhatsApp's first sync lands around then and rewrites creds.json and the signal
+key files, which Node truncates before writing. process.exit does not wait for those
+writes, so a file can be left empty: with creds.json the adapter starts unlinked and
+waits on a QR code nobody sees. This keeps the timer but chains every credential and
+key write and exits once the chain is idle. Fail the image build on source drift so a
+runtime upgrade requires review.
 """
 
 import sys
 from pathlib import Path
 
-TRACKER = """// Agent Barn: every credential save, in order, so pairing can wait for the last one.
-let credsWrites = Promise.resolve();
-async function credsSettled() {
+TRACKER = """// Agent Barn: every session write, in order, so pairing can wait for the last one.
+let authWrites = Promise.resolve();
+function trackAuthWrite(write) {
+  authWrites = authWrites.then(() => write).catch((err) => {
+    console.error('Could not save the WhatsApp session:', err?.message || err);
+  });
+  return write;
+}
+async function authSettled() {
   let seen;
   do {
-    seen = credsWrites;
+    seen = authWrites;
     await seen;
-  } while (seen !== credsWrites);
+  } while (seen !== authWrites);
 }
 
+"""
+KEYS = """  const setKeys = state.keys.set.bind(state.keys);
+  state.keys.set = (data) => trackAuthWrite(setKeys(data));
 """
 EDITS = (
     ("async function startSocket() {\n", TRACKER + "async function startSocket() {\n"),
     (
+        "  const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);\n",
+        "  const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);\n" + KEYS,
+    ),
+    (
         "  sock.ev.on('creds.update', () => { saveCreds(); lidToPhone = buildLidMap(); });\n",
-        (
-            "  sock.ev.on('creds.update', () => {\n"
-            "    credsWrites = credsWrites.then(() => saveCreds()).catch((err) => {\n"
-            "      console.error('Could not save WhatsApp credentials:', err?.message || err);\n"
-            "    });\n"
-            "    lidToPhone = buildLidMap();\n"
-            "  });\n"
-        ),
+        "  sock.ev.on('creds.update', () => { trackAuthWrite(saveCreds()); lidToPhone = buildLidMap(); });\n",
     ),
     (
         "        setTimeout(() => process.exit(0), 2000);\n",
-        "        setTimeout(() => credsSettled().finally(() => process.exit(0)), 2000);\n",
+        "        setTimeout(() => authSettled().finally(() => process.exit(0)), 2000);\n",
     ),
 )
 

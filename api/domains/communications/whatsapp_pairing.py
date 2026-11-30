@@ -79,7 +79,7 @@ if [ "$code" -eq 124 ]; then echo '{{"event":"expired"}}'; fi
 if [ "$code" -ne 0 ] || [ ! -f "$staging/creds.json" ]; then rm -rf "$staging"; exit 0; fi
 # creds.json names the linked device. A bridge that exits mid-write leaves it empty, and
 # the adapter would then start unlinked, waiting on a QR code nobody sees.
-if ! jq -e '.me.id | strings' "$staging/creds.json" >/dev/null 2>&1; then
+if ! jq -e '.me.id | strings | select(length > 0)' "$staging/creds.json" >/dev/null 2>&1; then
   rm -rf "$staging"; echo '{{"event":"error","error":"unsaved"}}'; exit 0
 fi
 bridge="$(head -n 1 "$root/session/bridge.pid" 2>/dev/null)"

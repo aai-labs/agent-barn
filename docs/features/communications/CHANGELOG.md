@@ -17,7 +17,7 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ### 2026-11-30 — WhatsApp Link phone could save a link with empty credentials — PR pending
 
-- Fixed: on Hermes, the bridge's pairing mode exited on a fixed 2-second timer after the phone linked, and WhatsApp's first sync rewrites `creds.json` at about that time. Node truncates the file before writing it, so the exit could leave it empty. Link phone still reported the phone as linked, and after the restart the adapter started unlinked and waited on a QR code nobody saw, timing out every reconnect. `hermes-base` 0.2.14 patches the bridge to wait for its pending credential writes before exiting.
+- Fixed: on Hermes, the bridge's pairing mode exited on a fixed 2-second timer after the phone linked, and WhatsApp's first sync rewrites `creds.json` at about that time. Node truncates the file before writing it, so the exit could leave it empty. Link phone still reported the phone as linked, and after the restart the adapter started unlinked and waited on a QR code nobody saw, timing out every reconnect. `hermes-base` 0.2.14 patches the bridge to wait for its pending credential and signal key writes before exiting.
 - Fixed: Link phone now swaps in a new session only when its `creds.json` names the linked device. Otherwise it keeps the current session and reports that the link could not be saved, asking the person to remove the new device from Linked devices on the phone and link again.
 - Limits: Agents already showing this need the phone linked again. Hermes Agents pick up the bridge patch when they restart onto the new image.
 
