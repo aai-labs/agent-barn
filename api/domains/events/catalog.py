@@ -101,6 +101,8 @@ ORGANIZATION_LLM_BUDGET_CHANGED = "organization.llm_budget.changed"
 ORGANIZATION_TRIAL_ENDED = "organization.trial.ended"
 ORGANIZATION_AGENT_SIZES_CHANGED = "organization.agent_sizes.changed"
 AGENT_AGENT_SIZE_CHANGED = "agent.agent_size.changed"
+ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED = "organization.agent_storage_sizes.changed"
+AGENT_AGENT_STORAGE_SIZE_CHANGED = "agent.agent_storage_size.changed"
 ORGANIZATION_TRIAL_EXPIRED = "organization.trial.expired"
 ORGANIZATION_AGENT_LIMIT_CHANGED = "organization.agent_limit.changed"
 ORGANIZATION_TIER_CHANGED = "organization.tier.changed"
@@ -715,6 +717,46 @@ class AgentAgentSizeChangedPayload(BaseModel):
     subject_display: str
 
 
+class OrganizationAgentStorageSizesChangedPayload(BaseModel):
+    """The Agent Storage Sizes an Organization may choose, before and after, set by the platform.
+
+    The platform default is always choosable and never listed. Names travel with the ids so
+    the record still reads after a size is renamed or deleted; an empty list means the
+    Organization cannot choose.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_storage_size_ids: list[UUID]
+    agent_storage_size_names: list[str]
+    previous_agent_storage_size_ids: list[UUID]
+    previous_agent_storage_size_names: list[str]
+    actor_display: str
+    subject_display: str
+
+
+class AgentAgentStorageSizeChangedPayload(BaseModel):
+    """An Agent's chosen storage size before and after. A None id (and name) means the Agent
+    follows the platform default.
+
+    `by_platform` marks a Platform Administrator's override: setting a size locks it for
+    the Organization, and None clears the override.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    agent_storage_size_id: UUID | None
+    agent_storage_size_name: str | None
+    previous_agent_storage_size_id: UUID | None
+    previous_agent_storage_size_name: str | None
+    by_platform: bool = False
+    actor_display: str
+    subject_display: str
+
+
 class AgentLlmBudgetChangedPayload(BaseModel):
     """An Agent's own limit before and after; None follows the Organization default.
 
@@ -1290,6 +1332,8 @@ def build_default_event_registry() -> DomainEventRegistry:
         (ORGANIZATION_TRIAL_ENDED, OrganizationTrialEndedPayload),
         (ORGANIZATION_AGENT_SIZES_CHANGED, OrganizationAgentSizesChangedPayload),
         (AGENT_AGENT_SIZE_CHANGED, AgentAgentSizeChangedPayload),
+        (ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED, OrganizationAgentStorageSizesChangedPayload),
+        (AGENT_AGENT_STORAGE_SIZE_CHANGED, AgentAgentStorageSizeChangedPayload),
         (ORGANIZATION_AGENT_LIMIT_CHANGED, OrganizationAgentLimitChangedPayload),
         (ORGANIZATION_TIER_CHANGED, OrganizationTierChangedPayload),
         (ORGANIZATION_TIER_HOLDS_CHANGED, OrganizationTierHoldsChangedPayload),

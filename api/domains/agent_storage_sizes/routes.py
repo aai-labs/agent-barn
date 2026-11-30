@@ -8,14 +8,23 @@ from api.domains.agent_storage_sizes.models import (
     AgentStorageSizeCreate,
     AgentStorageSizeRead,
     AgentStorageSizeUpdate,
+    OrganizationAgentStorageSizesRead,
+    OrganizationAgentStorageSizesUpdate,
 )
-from api.domains.agent_storage_sizes.service import AgentStorageSizeService
+from api.domains.agent_storage_sizes.service import AgentStorageSizeService, OrganizationAgentStorageSizeService
 from api.domains.auth.models import CurrentUserContext
-from api.domains.auth.utils import require_platform_admin
+from api.domains.auth.utils import get_current_user, require_platform_admin
+from api.domains.organizations.models import PlatformOrganizationRead
 
 # Platform Resource: no Active Organization is resolved.
 platform_agent_storage_sizes_router = APIRouter(
     prefix="/platform/agent-storage-sizes", tags=["platform-agent-storage-sizes"]
+)
+platform_organization_agent_storage_sizes_router = APIRouter(
+    prefix="/platform/organizations/{organization_id}/agent-storage-sizes", tags=["platform-organizations"]
+)
+organization_agent_storage_sizes_router = APIRouter(
+    prefix="/organizations/{organization_id}/agent-storage-sizes", tags=["organizations"]
 )
 
 
@@ -53,3 +62,24 @@ def delete_agent_storage_size(
     service: Annotated[AgentStorageSizeService, Injected(AgentStorageSizeService)],
 ):
     service.delete_size(size_id, context)
+
+
+@platform_organization_agent_storage_sizes_router.put("", response_model=PlatformOrganizationRead)
+def set_organization_agent_storage_sizes(
+    organization_id: UUID,
+    data: OrganizationAgentStorageSizesUpdate,
+    context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
+    service: Annotated[OrganizationAgentStorageSizeService, Injected(OrganizationAgentStorageSizeService)],
+):
+    """Set the storage sizes an Organization may choose beyond the default. Empty: it cannot choose."""
+    return service.set_allowed(organization_id, data.agent_storage_size_ids, context)
+
+
+@organization_agent_storage_sizes_router.get("", response_model=OrganizationAgentStorageSizesRead)
+def get_organization_agent_storage_sizes(
+    organization_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[OrganizationAgentStorageSizeService, Injected(OrganizationAgentStorageSizeService)],
+):
+    """The storage sizes this Organization's Agents may be given, the default first."""
+    return service.get_choosable(organization_id, context)
