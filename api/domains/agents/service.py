@@ -390,7 +390,7 @@ class _NativeConnectionConfiguration:
 
 
 def _enrich_atlassian_content(content: Any) -> Any:
-    """For Atlassian integrations using scoped API tokens, fetch and store the cloud_id.
+    """Fill in the cloud_id of a scoped Jira/Confluence credential that has none.
 
     Scoped tokens still use Basic Auth, but must be sent to the API Gateway URL
     (https://api.atlassian.com/ex/jira/<cloud_id>) instead of the site URL directly.
@@ -2996,16 +2996,13 @@ class AgentService:
                         f"({_validation_problems(exc)}). Edit the integration and save it again."
                     ),
                 ) from exc
-            # A scoped Jira/Confluence credential stored without its cloud ID (shared
-            # credentials saved before it was stored for them) gets it here, in memory.
+            # A scoped Jira/Confluence credential stored without its cloud ID, whether the
+            # Agent's own or a shared one, gets it here, in memory.
             content, cloud_error = with_atlassian_cloud_id(content)
             if cloud_error:
                 raise AgentProvisioningPrecondition(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        f"Could not resolve the Atlassian Cloud ID for the scoped "
-                        f"{PROVIDER_DISPLAY_NAMES[provider]} credential: {cloud_error}"
-                    ),
+                    detail=f"{PROVIDER_DISPLAY_NAMES[provider]} integration: {cloud_error}",
                 )
             decrypted[provider] = content
         if preflight:

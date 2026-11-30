@@ -60,6 +60,7 @@ from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
 from api.tests.steps.template import there_is_a_template
 
+SITE_URL = "https://scoped-test.atlassian.net"
 EMAIL = "svc@example.com"
 TOKEN = "scoped-token"
 CLOUD_ID = "11111111-2222-3333-4444-555555555555"
@@ -78,8 +79,11 @@ class _FakeAtlassian(BaseHTTPRequestHandler):
     """
 
     knows_cloud_id = True
+    cloud_id_lookups = 0
 
     def do_GET(self):
+        if self.path == "/_edge/tenant_info":
+            type(self).cloud_id_lookups += 1
         raw = self.headers.get("Authorization", "")
         auth = base64.b64decode(raw.split(" ", 1)[1]).decode() if raw.startswith("Basic ") else ""
         if self.path == "/_edge/tenant_info" and self.knows_cloud_id:
@@ -99,9 +103,14 @@ class _FakeAtlassian(BaseHTTPRequestHandler):
         pass
 
 
+def _forget_cloud_ids():
+    atlassian_utils._cloud_id_cache.clear()
+    atlassian_utils._cloud_id_failures.clear()
+
+
 @pytest.fixture
 def atlassian_site():
-    """Base URL of a fake Atlassian site; gateway calls are routed to the same server."""
+    """The fake Atlassian server answering for ``SITE_URL`` and for api.atlassian.com."""
     handler = type("Handler", (_FakeAtlassian,), {})
     server = HTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -109,17 +118,18 @@ def atlassian_site():
     real_get = httpx.get
 
     def routed(url, *args, **kwargs):
-        return real_get(str(url).replace("https://api.atlassian.com", base), *args, **kwargs)
+        local = str(url).replace(SITE_URL, base).replace("https://api.atlassian.com", base)
+        return real_get(local, *args, **kwargs)
 
     validators = {SecretProvider.JIRA: validate_jira, SecretProvider.CONFLUENCE: validate_confluence}
-    atlassian_utils._cloud_id_cache.clear()
+    _forget_cloud_ids()
     with (
         patch("httpx.get", routed),
         patch.dict("api.domains.agents.service.PROVIDER_VALIDATORS", validators),
         patch.dict("api.domains.shared_credentials.service.PROVIDER_VALIDATORS", validators),
     ):
-        yield type("Site", (), {"url": base, "handler": handler})
-    atlassian_utils._cloud_id_cache.clear()
+        yield handler
+    _forget_cloud_ids()
     server.shutdown()
     server.server_close()
 
@@ -164,11 +174,23 @@ _GATEWAY_GIVEN = [
     there_is_an_agent(),
 ]
 
+_AGENT_GIVEN = [
+    _ENV,
+    prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule()]),
+    prepare_api_server(),
+    create_test_client(),
+    database_repo_is_ready(),
+    database_is_clean(),
+    there_is_an_organization_with_user_and_access_token(),
+    use_org_for_auth(),
+    there_is_an_agent(),
+]
+
 _PROVIDERS = pytest.mark.parametrize("provider_key", ["jira", "confluence"])
 
 
-def _scoped_content(site_url: str) -> dict:
-    return {"site_url": site_url, "use_scoped_token": True, "email": EMAIL, "api_token": TOKEN}
+def _scoped_content() -> dict:
+    return {"site_url": SITE_URL, "use_scoped_token": True, "email": EMAIL, "api_token": TOKEN}
 
 
 def _auth(context) -> dict:
@@ -222,7 +244,7 @@ def _gateway_url(provider_key: str) -> str:
 def test_agent_starts_with_a_scoped_shared_credential(atlassian_site, provider_key):
     with given(_GIVEN) as context:
         with when("an admin saves a scoped shared credential"):
-            saved = _save_shared_credential(context, provider_key, _scoped_content(atlassian_site.url))
+            saved = _save_shared_credential(context, provider_key, _scoped_content())
 
         with then("it is stored with the site's cloud ID"):
             assert_that(saved.status_code, equal_to(status.HTTP_201_CREATED), saved.text)
@@ -241,12 +263,12 @@ def test_agent_starts_with_a_scoped_shared_credential(atlassian_site, provider_k
 
 @_PROVIDERS
 def test_updating_a_shared_credential_to_a_scoped_token_stores_the_cloud_id(atlassian_site, provider_key):
-    non_scoped = {"site_url": atlassian_site.url, "email": EMAIL, "api_token": "site-token"}
+    non_scoped = {"site_url": SITE_URL, "email": EMAIL, "api_token": "site-token"}
     with given([*_GIVEN, there_is_a_shared_credential(provider_key, f"Shared {provider_key}", non_scoped)]) as context:
         with when("an admin replaces its content with a scoped token"):
             updated = context.client.patch(
                 f"{_org(context)}/shared-credentials/{context.shared_credential.id}",
-                json={"content": _scoped_content(atlassian_site.url)},
+                json={"content": _scoped_content()},
                 headers=_auth(context),
             )
 
@@ -257,7 +279,7 @@ def test_updating_a_shared_credential_to_a_scoped_token_stores_the_cloud_id(atla
 
 @_PROVIDERS
 def test_agent_starts_with_a_scoped_shared_credential_stored_without_cloud_id(atlassian_site, provider_key):
-    legacy = there_is_a_shared_credential(provider_key, f"Legacy {provider_key}", _scoped_content(atlassian_site.url))
+    legacy = there_is_a_shared_credential(provider_key, f"Legacy {provider_key}", _scoped_content())
     with given([*_GIVEN, legacy]) as context:
         assert_that(_stored_cloud_id(context, context.shared_credential.id), equal_to(""))
 
@@ -274,7 +296,7 @@ def test_agent_starts_with_a_scoped_shared_credential_stored_without_cloud_id(at
 
 @_PROVIDERS
 def test_start_is_refused_when_a_stored_credentials_cloud_id_cannot_be_resolved(atlassian_site, provider_key):
-    legacy = there_is_a_shared_credential(provider_key, f"Legacy {provider_key}", _scoped_content(atlassian_site.url))
+    legacy = there_is_a_shared_credential(provider_key, f"Legacy {provider_key}", _scoped_content())
     with given([*_GIVEN, legacy]) as context:
         agent = _create_agent_with_shared_credential(context, context.shared_credential.id)
         assert_that(agent.status_code, equal_to(status.HTTP_201_CREATED), agent.text)
@@ -283,8 +305,8 @@ def test_start_is_refused_when_a_stored_credentials_cloud_id_cannot_be_resolved(
         assert_that(_stored_cloud_id(context, context.shared_credential.id), equal_to(""))
 
         with when("the Agent is started while the site's cloud ID cannot be looked up"):
-            atlassian_site.handler.knows_cloud_id = False
-            atlassian_utils._cloud_id_cache.clear()
+            atlassian_site.knows_cloud_id = False
+            _forget_cloud_ids()
             started, _ = _start_agent(context, agent_id)
 
         with then("the start is refused with the reason"):
@@ -298,8 +320,33 @@ def test_start_is_refused_when_a_stored_credentials_cloud_id_cannot_be_resolved(
 
 
 @_PROVIDERS
+def test_attaching_a_scoped_shared_credential_stored_without_cloud_id_to_an_agent(atlassian_site, provider_key):
+    legacy = there_is_a_shared_credential(provider_key, f"Legacy {provider_key}", _scoped_content())
+    with given([*_AGENT_GIVEN, legacy]) as context:
+        cluster = context.injector.get(KubernetesClient)
+
+        with when("it is attached to an existing Agent from its Integrations settings"):
+            applied = context.client.patch(
+                f"{_org(context)}/agents/{context.agent.id}",
+                json={
+                    "shared_credentials": [{"shared_credential_id": str(context.shared_credential.id)}],
+                    "policies": [],
+                    "custom_api": {"creates": [], "updates": [], "deletes": []},
+                    "restart": True,
+                },
+                headers=_auth(context),
+            )
+
+        with then("the Agent restarts with its runtime pointed at the scoped-token gateway"):
+            assert_that(applied.status_code, equal_to(status.HTTP_200_OK), applied.text)
+            assert_that(applied.json()["status"], equal_to("RUNNING"))
+            provisioned = "\n".join(repr(call) for call in cluster.mock_calls)
+            assert_that(provisioned, contains_string(_gateway_url(provider_key)))
+
+
+@_PROVIDERS
 def test_credential_gateway_forwards_a_scoped_shared_credential_stored_without_cloud_id(atlassian_site, provider_key):
-    legacy = there_is_a_shared_credential(provider_key, f"Legacy {provider_key}", _scoped_content(atlassian_site.url))
+    legacy = there_is_a_shared_credential(provider_key, f"Legacy {provider_key}", _scoped_content())
     with given([*_GATEWAY_GIVEN, legacy]) as context:
         token = _isolated_shared_credential_token(context, SecretProvider(provider_key))
 
@@ -315,11 +362,58 @@ def test_credential_gateway_forwards_a_scoped_shared_credential_stored_without_c
 
 
 @_PROVIDERS
+def test_credential_gateway_refuses_a_scoped_credential_whose_cloud_id_cannot_be_resolved(atlassian_site, provider_key):
+    legacy = there_is_a_shared_credential(provider_key, f"Legacy {provider_key}", _scoped_content())
+    atlassian_site.knows_cloud_id = False
+    with given([*_GATEWAY_GIVEN, legacy]) as context:
+        token = _isolated_shared_credential_token(context, SecretProvider(provider_key))
+        forwarder = context.injector.get(UpstreamForwarder)
+
+        def call_through_the_gateway():
+            return context.gateway_client.get(
+                f"/gateway/v1/p/{provider_key}/rest/api/3/myself", headers={"Authorization": f"Bearer {token}"}
+            )
+
+        with when("the Agent calls the provider through the credential gateway"):
+            first = call_through_the_gateway()
+
+        with then("the request is refused and nothing is forwarded"):
+            assert_that(first.status_code, equal_to(status.HTTP_403_FORBIDDEN), first.text)
+            forwarder.send.assert_not_called()
+            assert_that(atlassian_site.cloud_id_lookups, equal_to(1))
+
+        with when("it calls again straight away"):
+            second = call_through_the_gateway()
+
+        with then("it is refused again without another cloud ID lookup"):
+            assert_that(second.status_code, equal_to(status.HTTP_403_FORBIDDEN), second.text)
+            forwarder.send.assert_not_called()
+            assert_that(atlassian_site.cloud_id_lookups, equal_to(1))
+
+
+@_PROVIDERS
+def test_saving_a_scoped_token_as_non_scoped_in_a_shared_credential_is_refused(atlassian_site, provider_key):
+    wrong_type = {**_scoped_content(), "use_scoped_token": False}
+    with given(_GIVEN) as context:
+        with when("an admin saves a scoped token with Non-scoped token selected"):
+            saved = _save_shared_credential(context, provider_key, wrong_type)
+
+        with then("the save is refused, telling them to select Scoped token"):
+            assert_that(saved.status_code, equal_to(status.HTTP_400_BAD_REQUEST), saved.text)
+            assert_that(
+                saved.json()["detail"],
+                equal_to('This is a scoped API token. Select "Scoped token" and save again.'),
+            )
+            listed = context.client.get(f"{_org(context)}/shared-credentials", headers=_auth(context))
+            assert_that(listed.json()["total"], equal_to(0))
+
+
+@_PROVIDERS
 def test_saving_a_scoped_shared_credential_fails_when_the_cloud_id_cannot_be_resolved(atlassian_site, provider_key):
-    atlassian_site.handler.knows_cloud_id = False
+    atlassian_site.knows_cloud_id = False
     with given(_GIVEN) as context:
         with when("an admin saves a scoped shared credential for a site with no cloud ID"):
-            saved = _save_shared_credential(context, provider_key, _scoped_content(atlassian_site.url))
+            saved = _save_shared_credential(context, provider_key, _scoped_content())
 
         with then("the save is refused with the reason, and nothing is stored"):
             assert_that(saved.status_code, equal_to(status.HTTP_400_BAD_REQUEST), saved.text)

@@ -162,6 +162,10 @@ class IntegrationPlugin[ContentT: SecretContent](ABC):
     #: Whether an org-scoped Shared Credential may carry this provider. OAuth-based
     #: providers are excluded because their consent is per-agent.
     shared_credential_eligible: bool = False
+    #: Saving a Shared Credential asks the live provider first. Set where only the provider
+    #: can tell that a setting the user picked is wrong, such as the Atlassian token type:
+    #: whoever later attaches the credential to an Agent may not be able to edit it.
+    shared_credential_live_validated: bool = False
     #: Bundled skill slugs auto-mounted when this provider is configured.
     bundled_skill_slugs: tuple[str, ...] = ()
     #: Seconds the gateway waits on this provider's upstream before giving up. Providers

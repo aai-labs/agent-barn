@@ -59,6 +59,7 @@ from api.infrastructure.google.gmail_imap import (
     MailUnavailable,
 )
 from api.infrastructure.integration_validators.apollo import validate_apollo
+from api.infrastructure.integration_validators.atlassian_utils import ATLASSIAN_CLOUD_ID
 from api.infrastructure.integration_validators.bitbucket import validate_bitbucket
 from api.infrastructure.integration_validators.confluence import validate_confluence
 from api.infrastructure.integration_validators.github import validate_github
@@ -86,7 +87,6 @@ _GMAIL_DEFAULT_LIMIT = 20
 
 _PIPEDRIVE_DOMAIN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
-_ATLASSIAN_CLOUD_ID = re.compile(r"^[A-Za-z0-9-]+$")
 #: Hosts the credential gateway may forward a Merkys key to. A Merkys base URL is entered
 #: by the user, so without this list the gateway would send the key to any https host a
 #: user typed. Other deployments (on-prem) keep working in direct mode, where the key goes
@@ -128,7 +128,7 @@ def _atlassian_base(site_url: str) -> str:
 
 
 def _atlassian_cloud_gateway(service: str, cloud_id: str) -> str:
-    if service not in {"jira", "confluence"} or not _ATLASSIAN_CLOUD_ID.fullmatch(cloud_id):
+    if service not in {"jira", "confluence"} or not ATLASSIAN_CLOUD_ID.fullmatch(cloud_id):
         raise ValueError("Atlassian cloud_id is not valid")
     return f"https://api.atlassian.com/ex/{service}/{cloud_id}"
 
@@ -225,6 +225,7 @@ class JiraPlugin(AaiCliPlugin[JiraContent]):
     display_name = "Jira credential"
     credentials_model = JiraContent
     shared_credential_eligible = True
+    shared_credential_live_validated = True
     bundled_skill_slugs = ("aai-jira",)
 
     aai_cli_slug = "jira-work"
@@ -287,6 +288,7 @@ class ConfluencePlugin(AaiCliPlugin[ConfluenceContent]):
     display_name = "Confluence credential"
     credentials_model = ConfluenceContent
     shared_credential_eligible = True
+    shared_credential_live_validated = True
     bundled_skill_slugs = ("aai-confluence",)
 
     aai_cli_slug = "confluence-work"

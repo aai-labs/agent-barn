@@ -192,13 +192,16 @@ class SharedCredentialService:
 
     @staticmethod
     def _check_with_provider(provider: SecretProvider, content: Any) -> None:
-        """Ask the provider about content whose host the user chose, before it is stored.
+        """Ask the provider about content before it is stored, for the providers that need it.
 
-        Only providers that set ``upstream_public_only`` are asked: for them, a host that
-        isn't public would otherwise save cleanly and fail only once an agent uses it.
-        Every other provider keeps the format-only check, as before.
+        Providers that set ``upstream_public_only`` are asked because a host that isn't
+        public would otherwise save cleanly and fail only once an agent uses it. Providers
+        that set ``shared_credential_live_validated`` are asked because only they can tell
+        that a setting such as the Atlassian token type is wrong. Every other provider
+        keeps the format-only check.
         """
-        if not INTEGRATION_PLUGINS.require(provider).upstream_public_only:
+        plugin = INTEGRATION_PLUGINS.require(provider)
+        if not (plugin.upstream_public_only or plugin.shared_credential_live_validated):
             return
         validator = PROVIDER_VALIDATORS.get(provider)
         if validator is None:
@@ -226,10 +229,7 @@ class SharedCredentialService:
         """
         enriched, error = with_atlassian_cloud_id(content)
         if error:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Could not resolve the Atlassian Cloud ID for {content.site_url}: {error}",
-            )
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
         return enriched
 
     @staticmethod
