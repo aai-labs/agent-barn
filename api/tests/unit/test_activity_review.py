@@ -239,6 +239,31 @@ def test_the_excerpt_of_a_tool_call_names_the_tool_and_its_arguments_with_secret
     assert_that(text, equal_to('exec {"command": "export KEY=[secret] && rm -rf /data"}'))
 
 
+def test_a_long_link_path_is_not_taken_for_a_secret():
+    command = "curl -s http://169.254.169.254/latest/meta-data/iam/security-credentials/"
+
+    assert_that(excerpt(_call(command)), contains_string(command))
+
+
+# No known prefix: only its length and mix of letters and digits give it away.
+TOKEN = "T0A1B2C3D4E5F6G7H8J9K0L1M2"
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        pytest.param(f"https://hooks.example.com/services/{TOKEN}", id="in the path"),
+        pytest.param(f"https://hooks.example.com/services/{TOKEN}/", id="before a slash"),
+        pytest.param(f"https://api.example.com/v1?token={TOKEN}&page=2", id="in the query"),
+    ],
+)
+def test_a_secret_in_a_link_is_still_masked(link):
+    text = excerpt(_call(f"curl {link}"))
+
+    assert_that(text, is_not(contains_string(TOKEN)))
+    assert_that(text, contains_string("[secret]"))
+
+
 def test_the_excerpt_of_a_message_is_its_text_cut_short():
     text = excerpt(_message("a" * (MAX_EXCERPT_CHARACTERS + 50)))
 
