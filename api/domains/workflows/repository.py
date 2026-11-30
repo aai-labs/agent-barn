@@ -1,6 +1,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import cast
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -15,6 +16,7 @@ from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
 from api.domains.workflows.models import (
     ApprovalNotice,
+    ApprovalNoticeRecipient,
     Workflow,
     WorkflowDraft,
     WorkflowVersion,
@@ -27,6 +29,7 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 def approval_notice_of(workflow: Workflow) -> ApprovalNotice:
     return ApprovalNotice(
         enabled=workflow.approval_notice_enabled,
+        recipient=cast(ApprovalNoticeRecipient, workflow.approval_notice_recipient),
         slack_user_id=workflow.approval_notice_user_id,
         slack_user_name=workflow.approval_notice_user_name,
         slack_team_id=workflow.approval_notice_team_id,
@@ -35,7 +38,8 @@ def approval_notice_of(workflow: Workflow) -> ApprovalNotice:
 
 def _set_approval_notice(workflow: Workflow, notice: ApprovalNotice) -> None:
     workflow.approval_notice_enabled = notice.enabled
-    workflow.approval_notice_platform = notice.platform if notice.slack_user_id else None
+    workflow.approval_notice_platform = notice.platform if notice.enabled or notice.slack_user_id else None
+    workflow.approval_notice_recipient = notice.recipient
     workflow.approval_notice_user_id = notice.slack_user_id
     workflow.approval_notice_user_name = notice.slack_user_name
     workflow.approval_notice_team_id = notice.slack_team_id

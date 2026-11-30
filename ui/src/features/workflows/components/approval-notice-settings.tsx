@@ -23,16 +23,25 @@ import { type ApprovalNotice } from "../schemas";
 export const APPROVAL_NOTICE_ACCESS_NOTE =
   "This Slack user must have an Agent Barn account with permission to update the Agent (agent.update). Otherwise they can open the link but cannot decide.";
 
-/** Turning approval requests on needs a chosen user; returns the message to show, if any. */
+export const APPROVAL_NOTICE_INITIATOR_NOTE =
+  "The message goes to whoever started the run, but only if they have linked their Slack account (/agentbarn link) in the workspace of the run's agent's Slack app. Otherwise the request waits on the web. To decide, they need permission to update the agent (agent.update).";
+
+const RECIPIENT_LABELS: Record<ApprovalNotice["recipient"], string> = {
+  run_initiator: "The person who started the run",
+  slack_user: "A chosen Slack user",
+};
+
+/** Turning approval requests on for a chosen user needs that user; returns the message to show, if any. */
 export function approvalNoticeProblem(notice: ApprovalNotice): string | null {
-  return notice.enabled && !notice.slackUserId
+  return notice.enabled && notice.recipient === "slack_user" && !notice.slackUserId
     ? "Choose the Slack user who receives approval requests, or turn them off."
     : null;
 }
 
 /**
- * Send approval requests: when a step's command needs a decision, one chosen Slack user gets a
- * direct message linking to the run. The decision itself is made on the web.
+ * Send approval requests: when a step's command or an Approval step needs a decision, a direct
+ * message links someone to the run: one chosen Slack user, or whoever started the run. The
+ * decision itself is made on the web.
  */
 export function ApprovalNoticeSettings({
   value,
@@ -45,7 +54,8 @@ export function ApprovalNoticeSettings({
   revealed: boolean;
 }) {
   const id = useId();
-  const workspaces = useSlackWorkspaces(value.enabled);
+  const choosing = value.enabled && value.recipient === "slack_user";
+  const workspaces = useSlackWorkspaces(choosing);
   const reachable = workspaces.data ?? [];
   const [chosenTeam, setChosenTeam] = useState<string>("");
   const [picking, setPicking] = useState(false);
@@ -84,8 +94,9 @@ export function ApprovalNoticeSettings({
         Send approval requests
       </label>
       <p className="-mt-1.5 text-xs text-[var(--ink-3)]">
-        When a step’s command needs a decision, a direct message links one person to the run.
-        They approve or decline there; the message never shows the command.
+        When a step’s command or an approval step needs a decision, a direct message links one
+        person to the run. They decide there; the message never shows the command or what to
+        check.
       </p>
       {value.enabled && (
         <div className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--bg-elev)] p-4">
@@ -105,7 +116,31 @@ export function ApprovalNoticeSettings({
                 </SelectContent>
               </Select>
             </div>
-            {reachable.length > 1 && (
+            <div className="space-y-1.5">
+              <p id={`${id}-recipient`} className="text-xs font-semibold">
+                Send to
+              </p>
+              <Select
+                value={value.recipient}
+                onValueChange={(next) =>
+                  onChange({ ...value, recipient: next as ApprovalNotice["recipient"] })
+                }
+              >
+                <SelectTrigger aria-labelledby={`${id}-recipient`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {(["run_initiator", "slack_user"] as const).map((recipient) => (
+                      <SelectItem key={recipient} value={recipient}>
+                        {RECIPIENT_LABELS[recipient]}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+            {choosing && reachable.length > 1 && (
               <div className="space-y-1.5">
                 <p id={`${id}-workspace`} className="text-xs font-semibold">
                   Slack workspace
@@ -135,57 +170,62 @@ export function ApprovalNoticeSettings({
               </div>
             )}
           </div>
-          <div className="space-y-1.5">
-            <p id={`${id}-user`} className="text-xs font-semibold">
-              Slack user
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                aria-labelledby={`${id}-user`}
-                className="min-w-0 flex-1 truncate rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
-                style={{ color: selectedName ? "var(--ink)" : "var(--ink-4)" }}
-              >
-                {selectedName ?? "No one chosen"}
-              </span>
-              <button
-                type="button"
-                className="af-btn af-btn-sm"
-                aria-label="Choose Slack user"
-                disabled={!connection}
-                onClick={() => setPicking(true)}
-              >
-                <Search size={13} aria-hidden /> Choose
-              </button>
+          {value.recipient === "run_initiator" && (
+            <p className="text-xs text-[var(--ink-3)]">{APPROVAL_NOTICE_INITIATOR_NOTE}</p>
+          )}
+          {choosing && (
+            <div className="space-y-1.5">
+              <p id={`${id}-user`} className="text-xs font-semibold">
+                Slack user
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  aria-labelledby={`${id}-user`}
+                  className="min-w-0 flex-1 truncate rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
+                  style={{ color: selectedName ? "var(--ink)" : "var(--ink-4)" }}
+                >
+                  {selectedName ?? "No one chosen"}
+                </span>
+                <button
+                  type="button"
+                  className="af-btn af-btn-sm"
+                  aria-label="Choose Slack user"
+                  disabled={!connection}
+                  onClick={() => setPicking(true)}
+                >
+                  <Search size={13} aria-hidden /> Choose
+                </button>
+              </div>
+              {workspaces.isLoading && (
+                <p role="status" className="text-xs text-[var(--ink-3)]">
+                  Loading Slack workspaces…
+                </p>
+              )}
+              {workspaces.error && (
+                <p role="alert" className="text-xs text-[var(--err)]">
+                  {getErrorDisplay(workspaces.error).description}
+                </p>
+              )}
+              {workspaces.data && reachable.length === 0 && (
+                <p className="text-xs text-[var(--ink-3)]">
+                  None of the agents you can update has Slack connected. Connect Slack to an
+                  agent to choose someone here.
+                </p>
+              )}
+              {reachable.length > 1 && !teamId && (
+                <p className="text-xs text-[var(--ink-3)]">Choose the workspace first.</p>
+              )}
+              <p className="text-xs text-[var(--ink-3)]">{APPROVAL_NOTICE_ACCESS_NOTE}</p>
+              {problem && (
+                <p role="alert" className="text-xs text-[var(--err)]">
+                  {problem}
+                </p>
+              )}
             </div>
-            {workspaces.isLoading && (
-              <p role="status" className="text-xs text-[var(--ink-3)]">
-                Loading Slack workspaces…
-              </p>
-            )}
-            {workspaces.error && (
-              <p role="alert" className="text-xs text-[var(--err)]">
-                {getErrorDisplay(workspaces.error).description}
-              </p>
-            )}
-            {workspaces.data && reachable.length === 0 && (
-              <p className="text-xs text-[var(--ink-3)]">
-                None of the agents you can update has Slack connected. Connect Slack to an
-                agent to choose someone here.
-              </p>
-            )}
-            {reachable.length > 1 && !teamId && (
-              <p className="text-xs text-[var(--ink-3)]">Choose the workspace first.</p>
-            )}
-            <p className="text-xs text-[var(--ink-3)]">{APPROVAL_NOTICE_ACCESS_NOTE}</p>
-            {problem && (
-              <p role="alert" className="text-xs text-[var(--err)]">
-                {problem}
-              </p>
-            )}
-          </div>
+          )}
         </div>
       )}
-      {connection && workspace && (
+      {choosing && connection && workspace && (
         <DirectoryPickerDialog
           open={picking}
           onOpenChange={setPicking}

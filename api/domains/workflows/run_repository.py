@@ -682,7 +682,9 @@ class WorkflowRunRepository:
                 col(WorkflowStepApproval.step_index) == run.next_step,
             )
         ).one()
-        session.add(WorkflowStepApproval(run_id=run.id, step_index=run.next_step, round=rounds + 1))
+        step_approval = WorkflowStepApproval(run_id=run.id, step_index=run.next_step, round=rounds + 1)
+        session.add(step_approval)
+        self._stage_notice(session, run, step_approval=step_approval)
         run.state = "AWAITING_APPROVAL"
         run.reason = f"Waiting for approval at step {run.next_step + 1}: {steps[run.next_step]['name']}"
         return run.reason
@@ -883,7 +885,7 @@ class WorkflowRunRepository:
                 live_until=now + timedelta(seconds=live_seconds),
             )
             session.add(request)
-            self._stage_notice(session, run, request)
+            self._stage_notice(session, run, request=request)
             # The deadline covers the whole window; a decision gives back the part not waited.
             attempt.expires_at += request.live_until - now + timedelta(seconds=workflow_config.DISPATCH_GRACE_SECONDS)
             session.add(attempt)
@@ -895,17 +897,30 @@ class WorkflowRunRepository:
             return request, delivery_ids
 
     @staticmethod
-    def _stage_notice(session: Session, run: WorkflowRun, request: WorkflowApprovalRequest) -> None:
-        """Note whom to tell about the request, as the workflow says now; Slack is told in the background."""
+    def _stage_notice(
+        session: Session,
+        run: WorkflowRun,
+        request: WorkflowApprovalRequest | None = None,
+        step_approval: WorkflowStepApproval | None = None,
+    ) -> None:
+        """Note whom to tell about a command request or an Approval step round, as the workflow
+        says now; Slack is told in the background."""
         workflow = session.get_one(Workflow, run.workflow_id)
-        if not workflow.approval_notice_enabled or not workflow.approval_notice_user_id:
+        if not workflow.approval_notice_enabled:
+            return
+        initiator = workflow.approval_notice_recipient == "run_initiator"
+        if not initiator and not (workflow.approval_notice_user_id and workflow.approval_notice_team_id):
             return
         session.add(
             WorkflowApprovalNotice(
-                request_id=request.id,
+                request_id=request.id if request is not None else None,
+                step_approval_id=step_approval.id if step_approval is not None else None,
                 run_id=run.id,
-                slack_user_id=workflow.approval_notice_user_id,
-                slack_team_id=workflow.approval_notice_team_id or "",
+                recipient=workflow.approval_notice_recipient,
+                # The initiator's Slack user is found in the run's Agent's workspace when sending.
+                membership_id=run.initiating_membership_id if initiator else None,
+                slack_user_id=None if initiator else workflow.approval_notice_user_id,
+                slack_team_id=None if initiator else workflow.approval_notice_team_id,
             )
         )
 

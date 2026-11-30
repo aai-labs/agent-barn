@@ -1,6 +1,8 @@
-"""Send approval requests: a Slack direct message that a step's command waits for a decision.
+"""Send approval requests: a Slack direct message that a step's command, or a run at an Approval
+step, waits for a decision.
 
-The message only tells and links; the decision is made on the web page it links to, which
+The message goes to the user chosen on the workflow, or to the run's initiator as their Slack Link
+in the run's Agent's workspace. It only tells and links; the decision is made on the web page it links to, which
 needs a signed-in session and checks the person's access there. It never contains the
 command. Agent Barn posts and updates it from the outbox, so a slow or failing Slack never
 delays the step or a decision, and a message stays current after the step's session stopped.
@@ -20,6 +22,7 @@ from api.domains.communications.slack_messaging import SlackMessaging
 from api.domains.events.catalog import WORKFLOW_APPROVAL_NOTICE_HANDLER, WORKFLOW_RUN_CHANGED
 from api.domains.events.handlers import EventDeliveryContext, RetryableEventHandlerError, SupportedEvent
 from api.domains.events.models import DomainEventEnvelope
+from api.domains.slack_links.service import SlackLinkService
 from api.domains.workflows.approval_notice_repository import (
     ApprovalNoticeView,
     WorkflowApprovalNoticeRepository,
@@ -33,7 +36,8 @@ logger = logging.getLogger(__name__)
 TRANSIENT_SLACK_ERRORS = frozenset(
     {"ratelimited", "internal_error", "fatal_error", "service_unavailable", "request_timeout"}
 )
-DECIDABLE = frozenset({"LIVE", "PARKED"})
+# A command request waits live or parked; an Approval step round waits until someone decides.
+DECIDABLE = frozenset({"LIVE", "PARKED", "WAITING"})
 # Each pass re-reads the notices; a decision landing while a message posts is caught on the next.
 MAX_PASSES = 3
 
@@ -48,28 +52,11 @@ def review_url(config: Config, view: ApprovalNoticeView) -> str:
 
 
 def card(view: ApprovalNoticeView, state: str, url: str, now: datetime) -> tuple[str, list[dict[str, Any]]]:
-    """The message for a request state: a title, the time left while it waits, and the review link."""
-    workflow, agent = _escape(view.workflow_name), _escape(view.agent_name)
-    where = f"*{agent}* wants to run a command in step {view.step_number} of *{workflow}*."
-    if state == "LIVE":
-        minutes = max(1, math.ceil((view.live_until - now).total_seconds() / 60))
-        epoch = int(view.live_until.timestamp())
-        fallback = view.live_until.astimezone(UTC).strftime("%H:%M UTC")
-        status = (
-            f"About {minutes} minute{'s' if minutes != 1 else ''} left, until "
-            f"<!date^{epoch}^{{time}}|{fallback}>. After that the step pauses and waits for your decision."
-        )
-        title, text = "Approval needed", f"Approval needed: {view.agent_name} wants to run a command"
-    elif state == "PARKED":
-        status = "The step is paused, waiting for your decision. It stays paused until someone decides."
-        title, text = "Approval needed · step paused", f"{view.agent_name} is paused, waiting for your decision"
+    """The message for a request or round state: a title, what waits, and the review link."""
+    if view.subject == "step":
+        title, where, status, text, button = _step_card(view, state)
     else:
-        title, status = {
-            "APPROVED": ("Approved", "The command was approved. Nothing more is needed from you."),
-            "DECLINED": ("Declined", "The command was declined. Nothing more is needed from you."),
-            "LAPSED": ("Closed without a decision", "The run stopped or moved on; this request no longer waits."),
-        }.get(state, ("No longer waiting", "This request no longer waits for a decision."))
-        text = f"{title}: the command {view.agent_name} asked to run in {view.workflow_name}"
+        title, where, status, text, button = _command_card(view, state, now)
     blocks: list[dict[str, Any]] = [
         {"type": "header", "text": {"type": "plain_text", "text": title, "emoji": False}},
         {"type": "section", "text": {"type": "mrkdwn", "text": where}},
@@ -83,7 +70,7 @@ def card(view: ApprovalNoticeView, state: str, url: str, now: datetime) -> tuple
                     {
                         "type": "button",
                         "action_id": "review_approval",
-                        "text": {"type": "plain_text", "text": "Review and approve"},
+                        "text": {"type": "plain_text", "text": button},
                         "url": url,
                         "style": "primary",
                     }
@@ -93,12 +80,61 @@ def card(view: ApprovalNoticeView, state: str, url: str, now: datetime) -> tuple
     return text, blocks
 
 
+def _command_card(view: ApprovalNoticeView, state: str, now: datetime) -> tuple[str, str, str, str, str]:
+    workflow, agent = _escape(view.workflow_name), _escape(view.agent_name)
+    where = f"*{agent}* wants to run a command in step {view.step_number} of *{workflow}*."
+    if state == "LIVE" and view.live_until is not None:
+        minutes = max(1, math.ceil((view.live_until - now).total_seconds() / 60))
+        epoch = int(view.live_until.timestamp())
+        fallback = view.live_until.astimezone(UTC).strftime("%H:%M UTC")
+        status = (
+            f"Decide within about {minutes} minute{'s' if minutes != 1 else ''}, by "
+            f"<!date^{epoch}^{{time}}|{fallback}>, and the step carries on straight away. "
+            "After that it pauses, and picks up again whenever you decide."
+        )
+        title, text = "Approval needed", f"Approval needed: {view.agent_name} wants to run a command"
+    elif state in DECIDABLE:
+        status = "The step is paused, waiting for your decision. It stays paused until someone decides."
+        title, text = "Approval needed · step paused", f"{view.agent_name} is paused, waiting for your decision"
+    else:
+        title, status = {
+            "APPROVED": ("Approved", "The command was approved. Nothing more is needed from you."),
+            "DECLINED": ("Declined", "The command was declined. Nothing more is needed from you."),
+            "LAPSED": ("Closed without a decision", "The run stopped or moved on; this request no longer waits."),
+        }.get(state, ("No longer waiting", "This request no longer waits for a decision."))
+        text = f"{title}: the command {view.agent_name} asked to run in {view.workflow_name}"
+    return title, where, status, text, "Review and approve"
+
+
+def _step_card(view: ApprovalNoticeView, state: str) -> tuple[str, str, str, str, str]:
+    workflow, agent = _escape(view.workflow_name), _escape(view.agent_name)
+    step = f"step {view.step_number}" + (f", *{_escape(view.step_name)}*," if view.step_name else "")
+    where = f"*{agent}*'s run of *{workflow}* is waiting for approval at {step} before it carries on."
+    if state in DECIDABLE:
+        title = "Approval needed"
+        status = "The run waits here until someone approves, requests changes or rejects."
+        text = f"Approval needed: {view.workflow_name} waits at step {view.step_number}"
+    else:
+        title, status = {
+            "APPROVED": ("Approved", "The step was approved and the run carried on. Nothing more is needed from you."),
+            "CHANGES_REQUESTED": (
+                "Changes requested",
+                "Changes were requested, so the step before it runs again. Nothing more is needed from you.",
+            ),
+            "REJECTED": ("Rejected", "The step was rejected and the run stopped. Nothing more is needed from you."),
+            "LAPSED": ("Closed without a decision", "The run stopped; this step no longer waits."),
+        }.get(state, ("No longer waiting", "This step no longer waits for a decision."))
+        text = f"{title}: step {view.step_number} of {view.workflow_name}"
+    return title, where, status, text, "Review and decide"
+
+
 @inject
 @singleton
 @dataclass
 class ApprovalNoticeSender:
     repository: WorkflowApprovalNoticeRepository
     slack: SlackMessaging
+    slack_links: SlackLinkService
     config: Config
 
     def send(self, run_id: UUID) -> None:
@@ -139,17 +175,28 @@ class ApprovalNoticeSender:
             return self._refused(exc, {"state": "FAILED"})
         except Exception as exc:
             raise _SlackUnavailable from exc
-        if team_id != view.slack_team_id:
+        found: dict[str, Any] = {}
+        if view.recipient == "run_initiator":
+            if view.membership_id is None:
+                return {"state": "SKIPPED", "outcome": "no_initiator"}
+            slack_user_id = self.slack_links.linked_slack_user(view.organization_id, team_id, view.membership_id)
+            if slack_user_id is None:
+                return {"state": "SKIPPED", "outcome": "no_slack_link"}
+            found = {"slack_user_id": slack_user_id, "slack_team_id": team_id}
+        elif team_id != view.slack_team_id or view.slack_user_id is None:
             return {"state": "SKIPPED", "outcome": "other_workspace"}
+        else:
+            slack_user_id = view.slack_user_id
         now = datetime.now(UTC)
         text, blocks = card(view, state, review_url(self.config, view), now)
         try:
-            channel_id, ts = self.slack.post_direct_message(connection, view.slack_user_id, text, blocks)
+            channel_id, ts = self.slack.post_direct_message(connection, slack_user_id, text, blocks)
         except SlackApiError as exc:
-            return self._refused(exc, {"state": "FAILED"})
+            return self._refused(exc, {**found, "state": "FAILED"})
         except Exception as exc:
             raise _SlackUnavailable from exc
         return {
+            **found,
             "state": "SENT",
             "shown_state": state,
             "connection_id": connection.id,

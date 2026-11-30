@@ -79,4 +79,5 @@ Bot whose Slack app received it. The Slack app must declare the command (see
 active links, and `DELETE …/slack-links/{link_id}` ends one of them (404 for anyone else's). Both
 need Membership of the Organization; another Organization is 403. Ending a link also stops the
 [news of workflow runs](agent-workflows.md#workflows-from-an-agents-chat) the Member started in
-that workspace.
+that workspace, and the [approval requests](agent-workflows.md#send-approval-requests) sent to
+them as a run's initiator.

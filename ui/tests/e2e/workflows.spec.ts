@@ -447,6 +447,7 @@ test.describe("WF01 Organization workflow authoring", () => {
         approval_notice: {
           enabled: true,
           platform: "slack",
+          recipient: "slack_user",
           slack_user_id: "user-one",
           slack_user_name: "Aria",
           slack_team_id: SLACK_WORKSPACE.team_id,
@@ -456,6 +457,35 @@ test.describe("WF01 Organization workflow authoring", () => {
     await workflows.edit();
     await expect(workflows.approvalRequests()).toHaveAttribute("aria-checked", "true");
     await expect(workflows.editor()).toContainText("Aria");
+  });
+
+  test("approval requests can go to whoever started the run, with no Slack user to choose", async ({
+    page,
+  }) => {
+    support.slackWorkspaces = [SLACK_WORKSPACE];
+    await support.intercept(MOCK_AGENT_ID, { saved: true });
+    const workflows = new WorkflowsPage(page);
+    await workflows.goto(TEST_ORG_ID, WORKFLOW_ID);
+    await workflows.edit();
+    await workflows.approvalRequests().click();
+    await workflows.recipient("The person who started the run");
+    await expect(workflows.editor().getByRole("button", { name: "Choose Slack user" })).toHaveCount(0);
+    await expect(workflows.editor()).toContainText("only if they have linked their Slack account");
+    await workflows.save();
+    await expect(workflows.editor()).toHaveCount(0);
+    expect(support.updateRequests).toEqual([
+      {
+        expected_revision: 1,
+        approval_notice: {
+          enabled: true,
+          platform: "slack",
+          recipient: "run_initiator",
+          slack_user_id: null,
+          slack_user_name: null,
+          slack_team_id: null,
+        },
+      },
+    ]);
   });
 
   test("with Slack in several workspaces, the workspace is chosen before the user", async ({ page }) => {

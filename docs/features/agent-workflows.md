@@ -476,7 +476,7 @@ Migration `8f8ee3274532` after `b7e2c41d9a63` adds `workflow_run_chat_origin`
 drops the table and keeps the runs.
 
 Command approvals are delivered by [Workflow approvals](#workflow-approvals-af-390),
-and a Slack direct message about them by [Send approval requests](#send-approval-requests);
+and a Slack direct message about them, and about Approval steps, by [Send approval requests](#send-approval-requests);
 other notifications, provider adapters and fanout belong to later AF-387 slices. No release version bump accompanies WF02.
 
 ## WF02 execution and outputs
@@ -662,8 +662,8 @@ each completed step's `summary`, shown under “What each step did”, and a
 completion card. The last step is excluded from the per-step card on success to
 avoid repeating its text. Run and selected-step file attachments are delivered
 through the shared [Agent artifact service](agent-artifacts.md) alongside summaries.
-Dedicated preview pages remain a follow-up; command approvals can also reach one
-person in Slack ([Send approval requests](#send-approval-requests)).
+Dedicated preview pages remain a follow-up; command approvals and Approval steps can
+also reach one person in Slack ([Send approval requests](#send-approval-requests)).
 
 ## Workflow approvals (AF-390)
 
@@ -750,17 +750,22 @@ an empty resumed session needs the updated Hermes base image; older images ignor
 ## Send approval requests
 
 Terms follow [`CONTEXT.md`](../../CONTEXT.md): **Approval Notice**. A workflow can
-send one chosen Slack user a direct message whenever one of its steps raises a
-[Workflow Approval Request](#workflow-approvals-af-390). Slack only tells them; the
-decision is made on the web, which checks their access when they decide.
+send a Slack direct message whenever one of its steps raises a
+[Workflow Approval Request](#workflow-approvals-af-390) and whenever a run opens a
+round at one of its [Approval steps](#approval-steps). It goes to one chosen Slack
+user, or to whoever started the run. Slack only tells them; the decision is made on
+the web, which checks their access when they decide.
 
 - **Setting.** `approval_notice` on the workflow, outside its versions: `enabled`
-  (off by default), `platform` (`slack` only), `slack_user_id`, `slack_user_name` (the
-  name when chosen) and `slack_team_id` (the workspace the user was chosen from).
-  Turning it on without a user is refused (422); the database refuses it too. It is
+  (off by default), `platform` (`slack` only), `recipient` (`slack_user`, the default,
+  or `run_initiator`), `slack_user_id`, `slack_user_name` (the name when chosen) and
+  `slack_team_id` (the workspace the user was chosen from). One switch covers both
+  command requests and Approval steps. Turning it on for `slack_user` without a user
+  is refused (422); the database refuses it too. With `run_initiator` no user is
+  needed; a user already chosen is kept but not used. It is
   changed with the default Agent's authority (creator or `workflow.manage`), through
-  `PATCH /workflows/{id}` or on create. Reads return the recipient fields only to
-  those who may change the workflow; everyone else sees only whether it is on.
+  `PATCH /workflows/{id}` or on create. Reads return `recipient` and the user fields
+  only to those who may change the workflow; everyone else sees only whether it is on.
 - **Choosing the user.** `GET /organizations/{organization_id}/slack-workspaces`
   lists the Slack workspaces reached by an enabled Slack Connection of an Agent the
   caller holds `agent.update` on, each with those Connections. The editor searches
@@ -772,25 +777,40 @@ decision is made on the web, which checks their access when they decide.
   save is refused (400); the stored name is the one Slack reports. Keeping an
   already-saved user is not re-checked. The person chosen needs no Slack link and is
   not matched by email.
-- **Who is told.** When a request is raised, the API notes the workflow's current
-  recipient beside the request (`workflow_approval_notice`), in the same transaction
-  and without calling Slack; the runtime's response stays `{id, live_seconds}`. A
-  handler of its own on `workflow.run.changed` (`workflow.approval_notice`) then posts
-  the message only if the run's own Agent has an enabled Slack Connection whose
-  workspace (Slack `auth.test`, cached for ten minutes) is the stored one. Otherwise
-  nothing is sent and the request stays on the web; another Agent's Slack in that
-  workspace is never used. Changing or turning off the setting later does not
-  redirect a request already raised.
-- **The message.** A title, the Agent, the step number and the workflow's name, the
-  time left while live (Slack shows the deadline in the reader's time zone), and one
-  link button, **Review and approve**, to
+- **The run's initiator.** With `run_initiator` the message goes to the run's
+  initiating Membership (whoever started it, or requested the re-run) as their active
+  [Slack Link](slack-links.md) in the workspace of the run's own Agent's Slack
+  Connection. They are never found by email. Without a link there, or when the
+  Membership is gone, nothing is sent (`no_slack_link`, `no_initiator`) and the request
+  waits on the web. The link is looked up when the message is posted, so a link made
+  after the request was raised still counts. A run started in a Slack thread also gets
+  that thread's [run news](#workflows-from-an-agents-chat); both are sent.
+- **Who is told.** When a request is raised or an Approval step round opens, the API
+  notes the workflow's current recipient beside it (`workflow_approval_notice`, with
+  either `request_id` or `step_approval_id`), in the same transaction and without
+  calling Slack; the runtime's response stays `{id, live_seconds}`. A handler of its
+  own on `workflow.run.changed` (`workflow.approval_notice`) then posts the message
+  only if the run's own Agent has an enabled Slack Connection whose workspace (Slack
+  `auth.test`, cached for ten minutes) is the stored one, or for `run_initiator` the
+  one the link is looked up in. Otherwise nothing is sent and the request stays on
+  the web; another Agent's Slack in that workspace is never used. Changing or turning
+  off the setting later does not redirect a request or round already open. Each
+  round at an Approval step (after Request changes, the next one) sends its own
+  message.
+- **The message.** For a command: a title, the Agent, the step number and the
+  workflow's name, the time left while live (Slack shows the deadline in the reader's
+  time zone), and one link button, **Review and approve**. For an Approval step: a
+  title, the Agent, the workflow, the step number and name, and **Review and decide**;
+  never the step's instructions or the results under review. Both link to
   `{WEB_APP_URL}/dashboard/{organization_id}/workflows?workflowRun={run_id}`. The link
   is a plain URL with no token; opening it needs a signed-in session and never
   decides. The message never contains the command or guidance.
 - **Keeping it current.** The handler updates the message as the request moves on:
   `PARKED` keeps the button and says the step is paused, waiting for a decision; the
   button goes away on `APPROVED` (and `RELEASED`, which follows it), `DECLINED` and
-  `LAPSED`. A request that settled before the message was posted is not posted. The
+  `LAPSED`. An Approval step message keeps its button while `WAITING` and settles on
+  `APPROVED`, `CHANGES_REQUESTED`, `REJECTED` and `LAPSED`. A request or round that
+  settled before the message was posted is not posted. The
   Slack channel and message timestamp are stored with the notice, and later updates
   use the same Connection's bot. Work on one notice is serialized with a
   transaction-level advisory lock, never a lock on the request, so a decision on the
@@ -808,8 +828,11 @@ decision is made on the web, which checks their access when they decide.
 
 Migration `cb14de9a231b` adds the workflow's `approval_notice_*` columns, off for
 every existing workflow, and `workflow_approval_notice`. Its downgrade drops both;
-messages already posted stay in Slack unchanged. No Agent update or restart is
-needed.
+messages already posted stay in Slack unchanged. Migration `e4b7c2a91d53` (after
+`7d1e5a9c3b20`) adds `approval_notice_recipient` (`slack_user` for every existing
+workflow) and lets a notice point at an Approval step round or name the run's
+initiator. Its downgrade deletes those notices and turns off workflows that send to
+the run's initiator without a chosen user. No Agent update or restart is needed.
 
 ## Approval steps
 

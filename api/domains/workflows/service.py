@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -17,6 +17,7 @@ from api.domains.workflows.models import (
     TEXT_LIMIT,
     ApprovalNotice,
     ApprovalNoticeRead,
+    ApprovalNoticeRecipient,
     Workflow,
     WorkflowCapabilitiesRead,
     WorkflowCreate,
@@ -122,6 +123,7 @@ class WorkflowService:
     def _approval_notice_read(workflow: Workflow, can_author: bool) -> ApprovalNoticeRead:
         read = ApprovalNoticeRead(enabled=workflow.approval_notice_enabled, platform="slack")
         if can_author:
+            read.recipient = cast(ApprovalNoticeRecipient, workflow.approval_notice_recipient)
             read.slack_user_id = workflow.approval_notice_user_id
             read.slack_user_name = workflow.approval_notice_user_name
             read.slack_team_id = workflow.approval_notice_team_id

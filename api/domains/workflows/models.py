@@ -151,12 +151,18 @@ SlackUserId = Annotated[str, StringConstraints(pattern=r"^[UW][A-Z0-9]{2,31}$")]
 SlackTeamId = Annotated[str, StringConstraints(pattern=r"^[TE][A-Z0-9]{2,31}$")]
 
 
+# Who gets approval requests: one chosen Slack user, or whoever started the run, through their Slack Link.
+ApprovalNoticeRecipient = Literal["slack_user", "run_initiator"]
+
+
 class ApprovalNotice(StrictDTO):
-    """Send approval requests: a Slack direct message to one chosen person when a step's command
-    needs a decision. It only links to the run; the decision is made on the web."""
+    """Send approval requests: a Slack direct message when a step's command needs a decision or a
+    run waits at an Approval step. It only links to the run; the decision is made on the web."""
 
     enabled: bool = False
     platform: Literal["slack"] = "slack"
+    recipient: ApprovalNoticeRecipient = "slack_user"
+    # The chosen user; kept while the run's initiator is the recipient, but not used.
     slack_user_id: SlackUserId | None = None
     # The name shown when the user was chosen; Slack names change, the ID does not.
     slack_user_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] | None = None
@@ -165,7 +171,11 @@ class ApprovalNotice(StrictDTO):
 
     @model_validator(mode="after")
     def enabled_needs_a_recipient(self) -> ApprovalNotice:
-        if self.enabled and (self.slack_user_id is None or self.slack_team_id is None):
+        if (
+            self.enabled
+            and self.recipient == "slack_user"
+            and (self.slack_user_id is None or self.slack_team_id is None)
+        ):
             raise ValueError("Choose the Slack user who receives approval requests before turning them on")
         if (self.slack_user_id is None) != (self.slack_team_id is None):
             raise ValueError("A Slack user is chosen together with the workspace they belong to")
@@ -176,6 +186,7 @@ class ApprovalNoticeRead(DTO):
     enabled: bool
     platform: Literal["slack"]
     # Only for those who may change the workflow; others see whether it is on.
+    recipient: ApprovalNoticeRecipient | None = None
     slack_user_id: str | None = None
     slack_user_name: str | None = None
     slack_team_id: str | None = None
@@ -213,8 +224,10 @@ class WorkflowArchive(StrictDTO):
 
 APPROVAL_NOTICE_CHECK = (
     "NOT approval_notice_enabled OR (approval_notice_platform = 'slack' "
-    "AND approval_notice_user_id IS NOT NULL AND approval_notice_team_id IS NOT NULL)"
+    "AND (approval_notice_recipient = 'run_initiator' "
+    "OR (approval_notice_user_id IS NOT NULL AND approval_notice_team_id IS NOT NULL)))"
 )
+APPROVAL_NOTICE_RECIPIENT_CHECK = "approval_notice_recipient IN ('slack_user','run_initiator')"
 
 
 class Workflow(BaseModel, table=True):
@@ -222,6 +235,7 @@ class Workflow(BaseModel, table=True):
     __table_args__ = (
         sa.CheckConstraint("revision >= 1", name="ck_workflow_revision"),
         sa.CheckConstraint(APPROVAL_NOTICE_CHECK, name="ck_workflow_approval_notice"),
+        sa.CheckConstraint(APPROVAL_NOTICE_RECIPIENT_CHECK, name="ck_workflow_approval_notice_recipient"),
     )
     organization_id: UUID = SqlField(foreign_key="organization.id", ondelete="CASCADE", index=True)
     created_by_membership_id: UUID | None = SqlField(
@@ -234,6 +248,10 @@ class Workflow(BaseModel, table=True):
         default=False, sa_column=sa.Column(sa.Boolean(), nullable=False, server_default=sa.false())
     )
     approval_notice_platform: str | None = SqlField(default=None, max_length=32)
+    approval_notice_recipient: str = SqlField(
+        default="slack_user",
+        sa_column=sa.Column(sa.String(32), nullable=False, server_default="slack_user"),
+    )
     approval_notice_user_id: str | None = SqlField(default=None, max_length=32)
     approval_notice_user_name: str | None = SqlField(default=None, max_length=255)
     approval_notice_team_id: str | None = SqlField(default=None, max_length=32)

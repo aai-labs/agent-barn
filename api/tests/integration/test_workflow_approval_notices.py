@@ -1,5 +1,6 @@
-"""Send approval requests: a Slack direct message telling one chosen person that a step's command
-waits for a decision. Slack only notifies; the decision is made on the web page it links to.
+"""Send approval requests: a Slack direct message telling one chosen person, or the run's
+initiator, that a step's command or an Approval step waits for a decision. Slack only notifies;
+the decision is made on the web page it links to.
 
 Per docs/features/agent-workflows.md, the recipient is checked through an Agent the author can
 update (`agent.update`, docs/features/rbac/IMPLEMENTATION-BRIEF.md), the message never carries
@@ -31,6 +32,7 @@ from api.domains.communications.slack_messaging import SlackClients
 from api.domains.events.handlers import RetryableEventHandlerError
 from api.domains.events.models import EventDelivery, OutboxMessage
 from api.domains.rbac.catalog import AGENT_VIEWER_ROLE_ID
+from api.domains.slack_links.models import SlackLink, SlackLinkMethod
 from api.domains.workflows.approval_notices import ApprovalNoticeSender
 from api.domains.workflows.run_models import WorkflowApprovalNotice, WorkflowApprovalRequest
 from api.infrastructure.crypto import encrypt_token
@@ -38,6 +40,8 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.infrastructure.slack.client import SlackApiError
 from api.tests.core.givenpy import given
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector, set_env_variable
+from api.tests.integration.test_workflow_approval_steps import DRAFT, PUBLISH, REVIEW, _complete, _saved
+from api.tests.integration.test_workflow_approval_steps import _decide as decide_step
 from api.tests.integration.test_workflow_runs import attempt, start
 from api.tests.integration.test_workflows import auth, base, create, member_headers
 from api.tests.steps.agent import (
@@ -54,6 +58,7 @@ from api.tests.steps.organization import there_is_an_organization_with_user_and_
 COMMAND = "rm -rf ./out && ./deploy.sh --token=s3cr3t"
 TEAM, OTHER_TEAM = "T0APPROVE", "T0ELSEWHERE"
 USER = "U0DECIDER"
+STARTER = "U0STARTER"
 
 
 class FakeSlack:
@@ -267,6 +272,7 @@ def test_turning_it_on_stores_the_user_with_the_name_slack_gives() -> None:
                 {
                     "enabled": True,
                     "platform": "slack",
+                    "recipient": "slack_user",
                     "slack_user_id": USER,
                     "slack_user_name": "Dana",
                     "slack_team_id": TEAM,
@@ -336,6 +342,7 @@ def test_only_those_who_may_change_the_workflow_see_its_recipient() -> None:
                 {
                     "enabled": True,
                     "platform": "slack",
+                    "recipient": None,
                     "slack_user_id": None,
                     "slack_user_name": None,
                     "slack_team_id": None,
@@ -583,6 +590,139 @@ def test_a_recipient_changed_after_the_request_was_raised_does_not_redirect_it()
         assert_that(off.status_code, equal_to(200))
         send(context, row.run_id)
         assert_that(context.slack.posts, has_length(1))
+
+
+# --- The run's initiator as recipient -------------------------------------------------------------------------
+
+
+INITIATOR = {"enabled": True, "platform": "slack", "recipient": "run_initiator"}
+
+
+def workflow_sending_to_initiator(context, saved=None) -> dict:
+    saved = saved or create(context)
+    response = set_notice(context, saved, INITIATOR)
+    assert_that(response.status_code, equal_to(200), response.text)
+    return response.json()
+
+
+def initiator_linked(context, team=TEAM) -> None:
+    context.injector.get(PostgresRepositoryDelegate).save(
+        SlackLink(
+            organization_id=context.organization.id,
+            membership_id=context.organization_user.id,
+            slack_team_id=team,
+            slack_user_id=STARTER,
+            method=SlackLinkMethod.COMMAND,
+        )
+    )
+
+
+def test_sending_to_the_runs_initiator_needs_no_chosen_user() -> None:
+    with given(_GIVEN) as context:
+        saved = workflow_sending_to_initiator(context)
+        assert_that(saved["approval_notice"], has_entries(enabled=True, recipient="run_initiator", slack_user_id=None))
+        member = member_headers(context)
+        read = context.client.get(base(context) + f"/workflows/{saved['id']}", headers=member).json()
+        assert_that(read["approval_notice"], has_entries(enabled=True, recipient=None))
+
+
+def test_the_runs_initiator_is_messaged_as_their_slack_link_in_the_agents_workspace() -> None:
+    with given(_GIVEN) as context:
+        slack_connection(context)
+        initiator_linked(context)
+        row, _, _ = raise_request(context, workflow_sending_to_initiator(context))
+        send(context, row.run_id)
+        [message] = context.slack.posts
+        [notice] = notices(context)
+        assert_that(message["channel"], equal_to(f"D-{STARTER}"))
+        assert_that(
+            (notice.state, notice.recipient, notice.membership_id, notice.slack_user_id, notice.slack_team_id),
+            equal_to(("SENT", "run_initiator", context.organization_user.id, STARTER, TEAM)),
+        )
+
+
+@pytest.mark.parametrize("linked_in", [None, OTHER_TEAM])
+def test_an_initiator_not_linked_in_the_agents_workspace_is_not_messaged(linked_in) -> None:
+    with given(_GIVEN) as context:
+        slack_connection(context)
+        if linked_in:
+            initiator_linked(context, team=linked_in)
+        row, _, request_id = raise_request(context, workflow_sending_to_initiator(context))
+        send(context, row.run_id)
+        [notice] = notices(context)
+        assert_that((context.slack.posts, notice.state, notice.outcome), equal_to(([], "SKIPPED", "no_slack_link")))
+        assert_that(request_state(context, request_id), equal_to("LIVE"))
+
+
+# --- Approval steps ------------------------------------------------------------------------------------------
+
+
+def step_workflow_sending_to_dana(context) -> dict:
+    saved = _saved(context, DRAFT, REVIEW, PUBLISH)
+    response = set_notice(context, saved, notice_setting())
+    assert_that(response.status_code, equal_to(200), response.text)
+    return response.json()
+
+
+def waiting_at_review(context, saved) -> tuple[str, str]:
+    response, _, _ = start(context, saved)
+    run_id = response.json()["id"]
+    _complete(context, run_id, "First draft")
+    run = run_read(context, run_id)
+    return run_id, run["step_approval"]["id"]
+
+
+def test_a_run_waiting_at_an_approval_step_sends_a_link_without_the_instructions() -> None:
+    with given(_GIVEN) as context:
+        slack_connection(context)
+        run_id, _ = waiting_at_review(context, step_workflow_sending_to_dana(context))
+        send(context, run_id)
+        [message] = context.slack.posts
+        link = f"https://barn.example/dashboard/{context.organization.id}/workflows?workflowRun={run_id}"
+        assert_that((message["channel"], has_button(message)), equal_to((f"D-{USER}", True)))
+        for part in (link, "Review and decide", "step 2", REVIEW["name"]):
+            assert_that(card_text(message), contains_string(part))
+        for part in (REVIEW["goal"], "First draft"):
+            assert_that(card_text(message), is_not(contains_string(part)))
+
+
+@pytest.mark.parametrize(
+    ("decision", "title"),
+    [("approve", "Approved"), ("request_changes", "Changes requested"), ("reject", "Rejected")],
+)
+def test_a_decision_at_the_approval_step_settles_the_message(decision, title) -> None:
+    with given(_GIVEN) as context:
+        slack_connection(context)
+        run_id, approval_id = waiting_at_review(context, step_workflow_sending_to_dana(context))
+        send(context, run_id)
+        note = "Fix the numbers" if decision == "request_changes" else None
+        decided = decide_step(context, run_id, approval_id, decision, note)
+        assert_that(decided.status_code, equal_to(200), decided.text)
+        send(context, run_id)
+        [update] = context.slack.updates
+        assert_that((has_button(update), update["blocks"][0]["text"]["text"]), equal_to((False, title)))
+
+
+def test_each_round_at_the_approval_step_sends_its_own_message() -> None:
+    with given(_GIVEN) as context:
+        slack_connection(context)
+        run_id, approval_id = waiting_at_review(context, step_workflow_sending_to_dana(context))
+        send(context, run_id)
+        decide_step(context, run_id, approval_id, "request_changes", "Fix the numbers")
+        _complete(context, run_id, "Second draft")
+        send(context, run_id)
+        assert_that((len(context.slack.posts), len(notices(context))), equal_to((2, 2)))
+        assert_that(has_button(context.slack.posts[-1]), is_(True))
+
+
+def test_an_approval_step_reaches_the_runs_initiator_too() -> None:
+    with given(_GIVEN) as context:
+        slack_connection(context)
+        initiator_linked(context)
+        run_id, _ = waiting_at_review(context, workflow_sending_to_initiator(context, _saved(context, DRAFT, REVIEW)))
+        send(context, run_id)
+        [message] = context.slack.posts
+        assert_that(message["channel"], equal_to(f"D-{STARTER}"))
 
 
 # --- Wiring and the runtime boundary -------------------------------------------------------------------------

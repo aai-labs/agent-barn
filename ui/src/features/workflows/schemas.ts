@@ -107,11 +107,20 @@ export const WorkflowVersionSchema = z.object({
   createdByUserId: z.uuid().nullable(),
   draft: WorkflowStoredDraftSchema,
 });
-/** Send approval requests: a Slack direct message to one person, linking to the run to decide there. */
+/** Who gets approval requests: one chosen Slack user, or whoever started the run. */
+export const APPROVAL_NOTICE_RECIPIENTS = ["slack_user", "run_initiator"] as const;
+/**
+ * Send approval requests: a Slack direct message when a command or an Approval step needs a
+ * decision, linking to the run to decide there.
+ */
 export const ApprovalNoticeSchema = z.object({
   enabled: z.boolean(),
   platform: z.literal("slack"),
   /** Shown only to those who may change the workflow; others see whether it is on. */
+  recipient: z
+    .enum(APPROVAL_NOTICE_RECIPIENTS)
+    .nullish()
+    .transform((value) => value ?? "slack_user"),
   slackUserId: z.string().nullable().default(null),
   slackUserName: z.string().nullable().default(null),
   slackTeamId: z.string().nullable().default(null),
@@ -119,6 +128,7 @@ export const ApprovalNoticeSchema = z.object({
 export const OFF_APPROVAL_NOTICE: ApprovalNotice = {
   enabled: false,
   platform: "slack",
+  recipient: "slack_user",
   slackUserId: null,
   slackUserName: null,
   slackTeamId: null,

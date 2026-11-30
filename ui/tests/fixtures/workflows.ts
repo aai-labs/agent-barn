@@ -46,6 +46,7 @@ export function workflowFixture(defaultAgentId: string | null = null, viewer = f
     approval_notice: {
       enabled: false,
       platform: "slack",
+      recipient: "slack_user" as "slack_user" | "run_initiator" | null,
       slack_user_id: null as string | null,
       slack_user_name: null as string | null,
       slack_team_id: null as string | null,
