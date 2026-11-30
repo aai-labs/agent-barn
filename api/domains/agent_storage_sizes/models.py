@@ -3,7 +3,8 @@
 Kept apart from Agent Sizes because what an Agent stores does not follow its CPU and
 memory: an Agent that clones repositories needs a large volume on a small container. A
 Platform Administrator keeps the catalog and marks one size the default; nobody types in
-custom values. See `docs/features/agent-storage-sizes.md`.
+custom values. An Agent gets the size its Organization chose for it, or the default
+(`is_default`), and its volume only ever grows. See `docs/features/agent-storage-sizes.md`.
 
 A size is whole gibibytes, so the volume an Agent gets is requested as exactly that.
 """
@@ -14,7 +15,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from pydantic import BaseModel as PydanticBaseModel
 from pydantic import ConfigDict, Field, field_validator
-from sqlmodel import Column
+from sqlmodel import Column, SQLModel
 from sqlmodel import Field as SqlField
 
 from api.infrastructure.postgres.models import BaseModel
@@ -52,6 +53,31 @@ class AgentStorageSize(BaseModel, table=True):
     enabled: bool = SqlField(default=True)
     is_default: bool = SqlField(default=False)
     sort_order: int = SqlField(default=0)
+
+
+class OrganizationAgentStorageSize(SQLModel, table=True):
+    """A storage size an Organization may choose, beyond the default. No rows: it cannot choose.
+
+    The default is always choosable and never stored here, so changing the default never
+    leaves an Organization with a stale allowance.
+    """
+
+    __tablename__: str = "organization_agent_storage_sizes"
+
+    organization_id: UUID = SqlField(
+        foreign_key="organization.id",
+        primary_key=True,
+        nullable=False,
+        ondelete="CASCADE",
+    )
+    # Deleting a size withdraws it from every allowed set; Agents on it block the delete.
+    agent_storage_size_id: UUID = SqlField(
+        foreign_key="agent_storage_sizes.id",
+        primary_key=True,
+        nullable=False,
+        ondelete="CASCADE",
+        index=True,
+    )
 
 
 class AgentStorageSizeRead(PydanticBaseModel):
@@ -128,6 +154,46 @@ class AgentStorageSizeUpdate(PydanticBaseModel):
         if value is False:
             raise ValueError("make another size the default instead")
         return value
+
+
+class AgentStorageSizeOption(PydanticBaseModel):
+    """A storage size as an Organization sees it: what it is called and how much it holds."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    storage_bytes: int
+    is_default: bool
+
+
+class OrganizationAgentStorageSizesRead(PydanticBaseModel):
+    """The storage sizes an Organization's Agents may be given: the default, then the enabled
+    sizes the platform allowed it. `can_choose` is false when that is only the default."""
+
+    can_choose: bool
+    sizes: list[AgentStorageSizeOption]
+
+
+class OrganizationAgentStorageSizesUpdate(PydanticBaseModel):
+    """The storage sizes an Organization may choose beyond the default. Empty: it cannot choose."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    agent_storage_size_ids: list[UUID] = Field(max_length=100)
+
+
+class AgentStorageSizeChoice(PydanticBaseModel):
+    """The storage size an Agent should have. None follows the platform default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    agent_storage_size_id: UUID | None
+
+
+def format_gibibytes(storage_bytes: int) -> str:
+    """A size the way the product shows it: "20 GiB"."""
+    return f"{storage_bytes // GIB} GiB"
 
 
 def storage_quantity(size: AgentStorageSize) -> str:
