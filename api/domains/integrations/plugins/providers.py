@@ -109,11 +109,6 @@ def _gateway_bearer_lines(*, endpoint_field: str, base_url: str, token_env: str)
     ]
 
 
-def _atlassian_base(site_url: str) -> str:
-    """Return a tenant origin while preventing stored URLs from turning into SSRF."""
-    return atlassian_site_origin(site_url)
-
-
 def _atlassian_cloud_gateway(service: str, cloud_id: str) -> str:
     if service not in {"jira", "confluence"} or not ATLASSIAN_CLOUD_ID.fullmatch(cloud_id):
         raise ValueError("Atlassian cloud_id is not valid")
@@ -229,7 +224,7 @@ class JiraPlugin(AaiCliPlugin[JiraContent]):
             if url is None:
                 raise ValueError("scoped Jira credential is missing cloud_id")
             return url
-        return _atlassian_base(content.site_url)
+        return atlassian_site_origin(content.site_url)
 
     def apply_upstream_auth(self, content: JiraContent, request: OutboundRequest) -> OutboundRequest:
         return request.with_headers(
@@ -292,7 +287,7 @@ class ConfluencePlugin(AaiCliPlugin[ConfluenceContent]):
             if url is None:
                 raise ValueError("scoped Confluence credential is missing cloud_id")
             return url
-        return _atlassian_base(content.site_url)
+        return atlassian_site_origin(content.site_url)
 
     def apply_upstream_auth(self, content: ConfluenceContent, request: OutboundRequest) -> OutboundRequest:
         return request.with_headers(

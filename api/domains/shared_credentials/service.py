@@ -11,6 +11,7 @@ from api.core.config import Config
 from api.domains.agents.models import (
     PROVIDER_DISPLAY_NAMES,
     SecretProvider,
+    content_validation_problems,
     decrypt_content,
     encrypt_content,
     validate_content,
@@ -192,12 +193,11 @@ class SharedCredentialService:
             )
         except ValidationError as exc:
             # A rule that tightened after the credential was saved, such as the Atlassian site URL rule.
-            problems = "; ".join(e["msg"] for e in exc.errors(include_input=False))
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=(
                     f"The stored {PROVIDER_DISPLAY_NAMES[credential.provider]} settings are no longer valid "
-                    f"({problems}). Edit the shared credential and save it again."
+                    f"({content_validation_problems(exc)}). Edit the shared credential and save it again."
                 ),
             ) from exc
         result = validator(content)  # type: ignore[arg-type]

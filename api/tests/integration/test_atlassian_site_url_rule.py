@@ -22,6 +22,7 @@ from api.domains.credential_gateway.models import GatewayToken, hash_token, issu
 from api.domains.credential_gateway.repository import GatewayTokenRepository
 from api.domains.integrations.repository import IntegrationRepository
 from api.domains.shared_credentials.models import SharedCredential
+from api.domains.shared_credentials.repository import SharedCredentialRepository
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.integration_validators import PROVIDER_VALIDATORS
 from api.infrastructure.kubernetes.client import KubernetesClient
@@ -161,7 +162,7 @@ def test_an_agent_is_not_created_with_a_site_that_is_not_atlassian_cloud(provide
 
         with then("it is refused with the rule, nothing is called and no Agent exists"):
             assert_that(created.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY), created.text)
-            assert_that(created.text, contains_string(SITE_URL_ERROR))
+            assert_that([error["msg"] for error in created.json()["detail"]], equal_to([SITE_URL_ERROR]))
             assert_that(validator.called, equal_to(False))
             assert_that(request.called, equal_to(False))
             listed = context.client.get(f"{_org(context)}/agents", headers=_auth(context))
@@ -183,11 +184,43 @@ def test_a_shared_credential_is_not_saved_with_a_site_that_is_not_atlassian_clou
 
         with then("it is refused with the rule, nothing is called and nothing is stored"):
             assert_that(saved.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY), saved.text)
-            assert_that(saved.text, contains_string(SITE_URL_ERROR))
+            assert_that([error["msg"] for error in saved.json()["detail"]], equal_to([SITE_URL_ERROR]))
             assert_that(validator.called, equal_to(False))
             assert_that(request.called, equal_to(False))
             listed = context.client.get(f"{_org(context)}/shared-credentials", headers=_auth(context))
             assert_that(listed.json()["total"], equal_to(0))
+
+
+@_PROVIDERS
+@_REJECTED_SITES
+def test_a_shared_credential_is_not_updated_to_a_site_that_is_not_atlassian_cloud(provider_key, site_url):
+    with given(_given(agent=False)) as context:
+        credential = SharedCredential(
+            organization_id=context.organization.id,
+            provider=SecretProvider(provider_key),
+            name="Atlassian",
+            content=encrypt_token(json.dumps(_content("https://acme.atlassian.net")), TEST_ENCRYPTION_KEY),
+            created_by=context.user.id,
+        )
+        repository = context.injector.get(SharedCredentialRepository)
+        repository.save(credential)
+        stored_before = credential.content
+        validator, request, validators, requests = _nothing_is_called()
+
+        with when("an admin replaces its content with such a site"), validators, requests:
+            updated = context.client.patch(
+                f"{_org(context)}/shared-credentials/{credential.id}",
+                json={"content": _content(site_url)},
+                headers=_auth(context),
+            )
+
+        with then("it is refused with the rule, nothing is called and the stored content is unchanged"):
+            assert_that(updated.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY), updated.text)
+            assert_that([error["msg"] for error in updated.json()["detail"]], equal_to([SITE_URL_ERROR]))
+            assert_that(validator.called, equal_to(False))
+            assert_that(request.called, equal_to(False))
+            stored = repository.get_by_id_and_org(credential.id, context.organization.id)
+            assert_that(stored.content, equal_to(stored_before))
 
 
 @_PROVIDERS
@@ -205,6 +238,7 @@ def test_start_is_refused_for_a_stored_site_that_is_not_atlassian_cloud(provider
             assert_that(started.status_code, equal_to(status.HTTP_400_BAD_REQUEST), started.text)
             assert_that(str(started.json()["detail"]), contains_string(SITE_URL_ERROR))
             assert_that(str(started.json()["detail"]), contains_string("save it again"))
+            assert_that(str(started.json()["detail"]), is_not(contains_string("Value error")))
 
         with then("the Agent keeps its status, nothing is deployed and the site is never called"):
             assert_that(_agent_status(context), equal_to(status_before))
@@ -261,6 +295,7 @@ def test_validating_a_stored_site_that_is_not_atlassian_cloud_names_the_fix(prov
         with then("it is refused with the rule and the fix, without asking the provider"):
             assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
             assert_that(response.json()["detail"], contains_string(SITE_URL_ERROR))
+            assert_that(response.json()["detail"], contains_string(f"(site_url: {SITE_URL_ERROR})"))
             assert_that(response.json()["detail"], contains_string("save it again"))
             assert_that(validator.called, equal_to(False))
             assert_that(request.called, equal_to(False))
@@ -280,6 +315,7 @@ def test_validating_a_shared_credential_stored_with_another_site_names_the_fix(p
         with then("it is refused with the rule and the fix, without asking the provider"):
             assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
             assert_that(response.json()["detail"], contains_string(SITE_URL_ERROR))
+            assert_that(response.json()["detail"], contains_string(f"(site_url: {SITE_URL_ERROR})"))
             assert_that(response.json()["detail"], contains_string("save it again"))
             assert_that(validator.called, equal_to(False))
             assert_that(request.called, equal_to(False))

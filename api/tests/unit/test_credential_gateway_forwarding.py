@@ -156,6 +156,16 @@ def test_credential_owned_upstream_urls_cannot_target_untrusted_hosts(plugin, co
         plugin.upstream_base_url(content)
 
 
+@pytest.mark.parametrize(("plugin", "model"), [(JiraPlugin(), JiraContent), (ConfluencePlugin(), ConfluenceContent)])
+def test_atlassian_upstream_is_always_the_bare_site_origin(plugin, model):
+    # Built without validation, as content stored with a pasted browser URL would be.
+    content = model.model_construct(
+        site_url="https://ACME.atlassian.net/wiki/spaces/ENG?x=1#top", email="a@example.com", api_token="tok"
+    )
+
+    assert_that(plugin.upstream_base_url(content), equal_to("https://acme.atlassian.net"))
+
+
 def test_pipedrive_applies_its_real_custom_header():
     content = PipedriveContent(api_token="pd-real", domain="acme")
     outbound = PipedrivePlugin().apply_upstream_auth(content, OutboundRequest("GET", "/v1/users/me"))

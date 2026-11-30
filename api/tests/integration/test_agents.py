@@ -1127,7 +1127,11 @@ def test_patch_agent_invalid_secret_content_returns_422():
         with when("I patch with jira content missing api_token"):
             response = client.patch(
                 f"{_BASE}/{context.agent.id}",
-                json={"secrets": [{"provider": "jira", "content": {"site_url": "x", "email": "y"}}]},
+                json={
+                    "secrets": [
+                        {"provider": "jira", "content": {"site_url": "https://acme.atlassian.net", "email": "y"}}
+                    ]
+                },
                 headers=_auth(context),
             )
 
