@@ -31,6 +31,9 @@ if [[ -f .env ]]; then
 fi
 
 COMPOSE="docker compose -f compose.yml"
+# down only touches services whose profile is active; list every profile in compose.yml
+# so the k3d background jobs, LiteLLM and local Hindsight stop too.
+COMPOSE_ALL="${COMPOSE} --profile k3d --profile local-hindsight"
 CLUSTER="${K3D_CLUSTER:-agentfarm-dev}"
 
 # Also handles a pre-adoption standalone store and refreshes older private config.
@@ -43,7 +46,7 @@ fi
 
 if [[ "$CLEAN" == true ]]; then
   step "Stopping and removing containers (volumes preserved)"
-  ${COMPOSE} --profile k3d down --remove-orphans
+  ${COMPOSE_ALL} down --remove-orphans
 
   step "Deleting k3d cluster '${CLUSTER}'"
   ${COMPOSE} --profile k3d run --rm k3d-runner k3d cluster delete "${CLUSTER}" || true
@@ -52,11 +55,10 @@ if [[ "$CLEAN" == true ]]; then
   green "Clean stop complete (DB/redis volumes preserved) — next ./run.sh rebuilds the cluster and reloads images from scratch."
 else
   step "Stopping containers (data and k3d cluster preserved)"
-  ${COMPOSE} down
+  ${COMPOSE_ALL} down
 
-  step "Stopping k3d cluster '${CLUSTER}' and litellm"
+  step "Stopping k3d cluster '${CLUSTER}'"
   ${COMPOSE} --profile k3d run --rm k3d-runner k3d cluster stop "${CLUSTER}" 2>/dev/null || true
-  ${COMPOSE} --profile k3d stop litellm litellm-db
 
   green "Stopped. Resume with ./run.sh"
 fi
