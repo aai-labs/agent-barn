@@ -43,6 +43,9 @@ COPY patch-bot-connected-status.py /tmp/patch-bot-connected-status.py
 RUN python3 /tmp/patch-bot-connected-status.py && rm /tmp/patch-bot-connected-status.py
 COPY patch-bot-cron-delivery.py /tmp/patch-bot-cron-delivery.py
 RUN python3 /tmp/patch-bot-cron-delivery.py && rm /tmp/patch-bot-cron-delivery.py
+# WhatsApp pairing must not exit while it is still writing the linked device's credentials.
+COPY patch-whatsapp-pair-flush.py /tmp/patch-whatsapp-pair-flush.py
+RUN python3 /tmp/patch-whatsapp-pair-flush.py && rm /tmp/patch-whatsapp-pair-flush.py
 
 COPY --from=rust-build /out/bin/ /usr/local/bin/
 
