@@ -49,6 +49,8 @@ def upgrade() -> None:
     op.add_column(
         "agent_anomaly_state", sa.Column("messages_reviewed_through", sa.DateTime(timezone=True), nullable=True)
     )
+    op.add_column("agent_anomaly_state", sa.Column("tool_calls_reviewed_through_id", sa.Uuid(), nullable=True))
+    op.add_column("agent_anomaly_state", sa.Column("messages_reviewed_through_id", sa.Uuid(), nullable=True))
     op.add_column("agent_anomaly", sa.Column("activity_kind", sa.String(length=32), nullable=True))
     op.add_column("agent_anomaly", sa.Column("activity_id", sa.Uuid(), nullable=True))
     op.add_column("agent_anomaly", sa.Column("activity_excerpt", sa.Text(), nullable=True))
@@ -79,5 +81,7 @@ def downgrade() -> None:
     op.create_check_constraint("check_agent_anomaly_signal", "agent_anomaly", _check_in("signal", _SIGNALS))
     for column in ("activity_excerpt", "activity_id", "activity_kind"):
         op.drop_column("agent_anomaly", column)
+    op.drop_column("agent_anomaly_state", "messages_reviewed_through_id")
+    op.drop_column("agent_anomaly_state", "tool_calls_reviewed_through_id")
     op.drop_column("agent_anomaly_state", "messages_reviewed_through")
     op.drop_column("agent_anomaly_state", "tool_calls_reviewed_through")

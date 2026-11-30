@@ -26,6 +26,7 @@ from api.domains.anomalies.models import (
     PlatformAnomalySettings,
     PlatformAnomalySettingsRead,
     ResolutionOutcome,
+    ReviewCursor,
     ReviewStatus,
     SeenKind,
     SeverityLevel,
@@ -915,7 +916,7 @@ class CheckWrites:
         self.session.flush()
         return anomaly.id
 
-    def save_review_state(self, *, tool_calls_reviewed_through: datetime, messages_reviewed_through: datetime) -> None:
+    def save_review_state(self, *, tool_calls: ReviewCursor, messages: ReviewCursor) -> None:
         """How far the activity review has read; the check's cursors are left alone."""
         now = datetime.now(UTC)
         statement = pg_insert(AgentAnomalyState).values(
@@ -924,14 +925,18 @@ class CheckWrites:
             updated_at=now,
             organization_id=self.organization_id,
             agent_id=self.agent_id,
-            tool_calls_reviewed_through=tool_calls_reviewed_through,
-            messages_reviewed_through=messages_reviewed_through,
+            tool_calls_reviewed_through=tool_calls.at,
+            tool_calls_reviewed_through_id=tool_calls.id,
+            messages_reviewed_through=messages.at,
+            messages_reviewed_through_id=messages.id,
         )
         statement = statement.on_conflict_do_update(
             constraint="uq_agent_anomaly_state_agent_id",
             set_={
                 "tool_calls_reviewed_through": statement.excluded.tool_calls_reviewed_through,
+                "tool_calls_reviewed_through_id": statement.excluded.tool_calls_reviewed_through_id,
                 "messages_reviewed_through": statement.excluded.messages_reviewed_through,
+                "messages_reviewed_through_id": statement.excluded.messages_reviewed_through_id,
                 "updated_at": now,
             },
         )

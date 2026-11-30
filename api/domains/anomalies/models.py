@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -188,13 +189,25 @@ class AgentAnomalyState(BaseModel, table=True):
     business_actions_read_through: datetime | None = SqlField(
         default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
     )
-    # How far the activity review has read, by `created_at` like the cursors above.
+    # How far the activity review has read, by `created_at` like the cursors above, and
+    # among rows stored at that same moment by id (none: all of them).
     tool_calls_reviewed_through: datetime | None = SqlField(
         default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
     )
+    tool_calls_reviewed_through_id: UUID | None = SqlField(default=None, nullable=True)
     messages_reviewed_through: datetime | None = SqlField(
         default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
     )
+    messages_reviewed_through_id: UUID | None = SqlField(default=None, nullable=True)
+
+
+@dataclass(frozen=True)
+class ReviewCursor:
+    """Where the activity review has read a kind of activity up to: rows stored before
+    `at`, and those stored at `at` up to and including `id` (all of them when None)."""
+
+    at: datetime
+    id: UUID | None = None
 
 
 class ResolutionOutcome(StrEnum):

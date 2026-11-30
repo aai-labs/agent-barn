@@ -70,12 +70,12 @@ class ConversationService:
         return list(reversed(self.repository.recent_inbound_texts(agent_id, since=since, until=until, limit=limit)))
 
     def messages_for_review(
-        self, agent_id: UUID, *, after: datetime, until: datetime, limit: int
+        self, agent_id: UUID, *, after: datetime, after_id: UUID | None = None, until: datetime, limit: int
     ) -> list[ReviewedMessage]:
         """At most `limit` of an Agent's messages, both ways, stored in (`after`, `until`],
         oldest first, for the scheduled activity review. Background work: no caller and
         no authorization scope."""
-        return self.repository.stored_for_review(agent_id, after=after, until=until, limit=limit)
+        return self.repository.stored_for_review(agent_id, after=after, after_id=after_id, until=until, limit=limit)
 
     def list_threads(
         self,
