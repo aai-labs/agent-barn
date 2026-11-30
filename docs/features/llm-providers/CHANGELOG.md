@@ -23,6 +23,12 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-11-30 — AF-484 — connected count
+
+- Changed: "Providers · X of Y connected" counts Custom the way it counts Azure, as you chose after the local check: once in Y always, and once in X while any Custom connection holds a saved key. Before, Custom counted in neither, so adding a Custom endpoint left the heading unchanged.
+- Changed (tests): the five heading assertions in `platform-llm-providers.spec.ts`.
+- Verified: those five tests, seen failing first; `make lint-ui` and `make check-ui` pass. The whole spec was not run here; it runs past two minutes.
+
 ### 2026-11-30 — AF-484 — staging merge
 
 - Changed: the staging merge brings no conflicting logic. Migration `e5cf3c9a7c31` is a no-op revision that joins this branch's `e5c2a9d4b7f1` with staging's `463f987cd60d` (AF-461), so there is one head again.

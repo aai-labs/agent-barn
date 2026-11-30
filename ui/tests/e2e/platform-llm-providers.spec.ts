@@ -88,7 +88,7 @@ test("OPENROUTER_API_KEY with no saved key puts OpenRouter under Set by this dep
   await expect(settings.manageActions()).toHaveText(["Organizations", "Save a key"]);
   await page.keyboard.press("Escape");
   await expect(settings.providerCardNames()).toHaveText([...KNOWN_PROVIDER_TITLES, ...ADD_CARD_TITLES]);
-  await expect(settings.providersHeading()).toHaveText("Providers · 1 of 8 connected");
+  await expect(settings.providersHeading()).toHaveText("Providers · 1 of 9 connected");
   await expect(page.getByText("from this deployment's secrets")).toHaveCount(0);
 });
 
@@ -131,7 +131,7 @@ test("a deployment with no key at all shows OpenRouter as not connected", async 
   await settings.manageButton("OpenRouter").click();
   await expect(settings.manageActions()).toHaveText(["Organizations", "Save a key"]);
   await page.keyboard.press("Escape");
-  await expect(settings.providersHeading()).toHaveText("Providers · 0 of 9 connected");
+  await expect(settings.providersHeading()).toHaveText("Providers · 0 of 10 connected");
   await expect(page.getByText("Agents cannot call OpenRouter models")).toHaveCount(0);
 });
 
@@ -246,7 +246,7 @@ test("Platform Admin sees a card per provider and per Azure or Custom connection
     "Aardvark lab",
     ...ADD_CARD_TITLES,
   ]);
-  await expect(settings.providersHeading()).toHaveText("Providers · 3 of 9 connected");
+  await expect(settings.providersHeading()).toHaveText("Providers · 4 of 10 connected");
   await expect(settings.card()).toContainText("Models from many providers");
   await expect(settings.card()).toContainText("Connected");
   await expect(settings.card()).toContainText("sk-*******a1b2");
@@ -429,7 +429,7 @@ test("a platform with only OpenRouter shows every provider as not connected, wit
   await settings.goto();
 
   await expect(settings.providerCardNames()).toHaveText(["OpenRouter", ...KNOWN_PROVIDER_TITLES, ...ADD_CARD_TITLES]);
-  await expect(settings.providersHeading()).toHaveText("Providers · 1 of 9 connected");
+  await expect(settings.providersHeading()).toHaveText("Providers · 1 of 10 connected");
   for (const title of KNOWN_PROVIDER_TITLES) {
     await expect(settings.providerCard(title)).toContainText("Not connected");
     await expect(settings.addKeyButton(title)).toHaveText("Add key");
@@ -474,7 +474,7 @@ test("every provider card is as tall as a connected one, with or without a conne
   });
   const settings = new PlatformLlmProvidersPage(page);
   await settings.goto();
-  await expect(settings.providersHeading()).toHaveText("Providers · 0 of 9 connected");
+  await expect(settings.providersHeading()).toHaveText("Providers · 0 of 10 connected");
   const height = async (name: string) => (await settings.providerCard(name).boundingBox())?.height;
   const unconnected = await height("Anthropic");
 

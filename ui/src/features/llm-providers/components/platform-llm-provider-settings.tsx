@@ -67,7 +67,7 @@ export function PlatformLlmProviderSettings() {
   const countedTypes: LlmProviderConnection[][] = [
     ...(gridOpenRouter ? [[gridOpenRouter]] : []),
     ...KNOWN_PROVIDER_TYPES.map(ofType),
-    ofType("azure"),
+    ...BASE_URL_PROVIDER_TYPES.map(ofType),
   ];
   const connectedCount = countedTypes.filter((group) => group.some((connection) => connection.hasApiKey)).length;
 
