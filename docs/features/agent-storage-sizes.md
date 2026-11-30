@@ -40,6 +40,8 @@ At every start, `AgentService._ensure_volume` resolves the Agent's storage size 
 
 `provisioned_storage_bytes` then records what the claim asks for, which is what the growth rule above reads. A claim whose size cannot be read leaves it as it was. Bots share their parent's volume.
 
+A restore point's own volume is as large as the Agent's storage: the larger of its storage size and what its volume asks for, and at least `RESTORE_POINT_SIZE`, so a capture always fits where sizes are enforced (`RestorePointService._backup_volume_size`). Each one counts toward a namespace storage quota.
+
 On local-path the size is a label: the volume can fill the node's disk whatever it asks for, and it cannot be enlarged, so an Agent keeps the size its volume was created with.
 
 ## Invariants

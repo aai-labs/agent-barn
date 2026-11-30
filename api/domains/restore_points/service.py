@@ -12,9 +12,11 @@ from uuid import UUID, uuid7
 from fastapi import HTTPException, status
 from injector import inject, singleton
 from kubernetes.client import V1Job
+from kubernetes.utils import parse_quantity
 from sqlalchemy.exc import IntegrityError
 
 from api.core.config import Config
+from api.domains.agent_storage_sizes.lookup import AgentStorageSizeLookupService
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.builders.restore_point import (
     COMPONENT_LABEL,
@@ -175,6 +177,8 @@ def _ran_safety_copy(job: V1Job) -> bool:
 # Missed turns before a running Agent's scheduled backup counts as overdue.
 SCHEDULED_BACKUP_OVERDUE_INTERVALS = 2
 
+GIB = 1024**3
+
 
 @inject
 @singleton
@@ -190,6 +194,7 @@ class RestorePointService:
     selection: SelectionValidator
     k8s: KubernetesClient
     event_delivery_dispatcher: EventDeliveryDispatcher
+    agent_storage_sizes: AgentStorageSizeLookupService
 
     def scheduled_backup_health(self, now: datetime, *, failure_window: timedelta) -> ScheduledBackupHealth:
         """Scheduled backups that failed within `failure_window`, and running Agents left without one.
@@ -1077,7 +1082,7 @@ class RestorePointService:
                         agent.id,
                         agent.organization_id,
                         namespace,
-                        self.config.restore_point_size,
+                        self._backup_volume_size(agent),
                         self.config.storage_class or None,
                     ),
                 )
@@ -1249,6 +1254,22 @@ class RestorePointService:
             beside_running_agent=beside_running_agent,
         )
 
+    def _backup_volume_size(self, agent: Agent) -> str:
+        """How much a backup of this Agent's volume asks for: as much as the Agent can store.
+
+        The larger of its storage size and what its volume asks for (an Agent can have more
+        than its size, since a volume never shrinks), and never less than `restore_point_size`.
+        The archive is compressed and leaves caches out, so on storage that enforces sizes it
+        always fits. On storage that does not (local-path) the request is not enforced either.
+        """
+        size = self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
+        wanted = max(
+            int(parse_quantity(self.config.restore_point_size)),
+            size.storage_bytes,
+            agent.provisioned_storage_bytes or 0,
+        )
+        return f"{-(-wanted // GIB)}Gi"
+
     def _provision_backup(self, agent: Agent, restore_point: AgentRestorePoint, job: V1Job) -> None:
         """Create the volume a capture is written to, then the Job that writes it."""
         namespace = self.config.k8s_namespace
@@ -1260,7 +1281,7 @@ class RestorePointService:
                     agent.id,
                     agent.organization_id,
                     namespace,
-                    self.config.restore_point_size,
+                    self._backup_volume_size(agent),
                     self.config.storage_class or None,
                 ),
             )

@@ -167,8 +167,8 @@ STORAGE_CLASS=local-path
 AGENT_STORAGE_CLASS=
 
 # ── Restore points ───────────────────────────────────────────────────────────
-# Each restore point gets its own PVC of this size. Must be at least the agent
-# PVC size (1Gi). On local-path these volumes are node-local and unreplicated:
+# The smallest a restore point's own PVC may be; each is otherwise as large as
+# the Agent's storage. On local-path these volumes are node-local and unreplicated:
 # a restore point does not survive loss of the node holding the agent's volume.
 RESTORE_POINT_SIZE=1Gi
 # Manual restore points retained per Agent. The Job image is not configured here
