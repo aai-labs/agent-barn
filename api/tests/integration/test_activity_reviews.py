@@ -1,4 +1,4 @@
-"""Every minute the decision model reviews each opted-in Agent's new activity (AF-459).
+"""Every minute the decision model reviews each opted-in Agent's new activity (AF-499).
 
 The contract under test, the same for Hermes and OpenClaw:
 

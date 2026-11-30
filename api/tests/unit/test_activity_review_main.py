@@ -1,4 +1,4 @@
-"""The activity-review entrypoint (AF-459).
+"""The activity-review entrypoint (AF-499).
 
 One pass without `--watch`, which fails only when it cannot review at all. With
 `--watch` it reviews every minute, keeps going after a failed pass, and touches the

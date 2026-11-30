@@ -1,4 +1,4 @@
-"""What the activity review reads from other domains (AF-459).
+"""What the activity review reads from other domains (AF-499).
 
 Each minute the review reads an Agent's tool calls and messages stored since its cursor,
 in full: the decision model judges what was done and said, not counts. These are

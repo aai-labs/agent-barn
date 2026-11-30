@@ -1,5 +1,5 @@
 """What the decision model is told when it reviews an Agent's activity, and how its
-answers are read (AF-459).
+answers are read (AF-499).
 
 Every tool call and message goes to the provider as it was, in the order it happened,
 with only secrets masked: the model judges what the Agent did and said. The content is
