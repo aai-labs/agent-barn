@@ -804,7 +804,8 @@ class CheckWrites:
         details: dict[str, Any],
     ) -> UUID:
         """A tool call or message the review found concerning: a moment, like a first
-        use, recorded already classified."""
+        use, recorded already classified, so its alert has nothing to wait for."""
+        now = datetime.now(UTC)
         anomaly = AgentAnomaly(
             organization_id=self.organization_id,
             agent_id=self.agent_id,
@@ -818,6 +819,8 @@ class CheckWrites:
             classification_category=category,
             classification_severity=severity,
             classification=details,
+            classification_attempted_at=now,
+            check_id=self.check_id,
             activity_kind=kind.value,
             activity_id=activity_id,
             activity_excerpt=excerpt,

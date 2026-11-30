@@ -777,7 +777,7 @@ class ActivityReviewService:
                 for review in reviews
             ]
             if started:
-                deliveries = writes.record_flagged(started)
+                deliveries = writes.record_flagged()
             writes.save_review_state(
                 tool_calls_reviewed_through=tool_calls_through, messages_reviewed_through=messages_through
             )
