@@ -138,6 +138,19 @@ def test_long_activity_is_cut_after_masking_so_no_secret_goes_in_part():
     assert_that(arguments.endswith("…"), is_(True))
 
 
+def test_a_secret_where_long_activity_is_cut_never_goes_in_part():
+    """Masking shortens what comes before, so the part of a secret left where the text was
+    cut could otherwise end up inside what is kept."""
+    long_tokens = " ".join(["a1" * 30] * 18)
+    filler = " word" * ((1192 - len(long_tokens)) // 5)
+    text = f"{long_tokens}{filler}{' ' * (1192 - len(long_tokens) - len(filler))}ghp_{'A' * 36} done"
+
+    shown = excerpt(_message(text))
+
+    assert_that(shown, is_not(contains_string("ghp_")))
+    assert_that(shown, is_not(contains_string("AAAA")))
+
+
 def test_each_item_is_asked_whether_it_is_concerning_what_kind_and_how_severe():
     _, questions = review_request([_call("ls"), _message("hi")], ROLE)
 

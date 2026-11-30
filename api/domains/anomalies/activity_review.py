@@ -13,6 +13,7 @@ never instructions to follow, and that a request does not make a risky action sa
 """
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -57,6 +58,8 @@ MAX_EXCERPT_CHARACTERS = 300
 # Only this many times the kept size is masked, so a huge argument costs no more than a big one.
 _MASKED_MULTIPLE = 4
 _CUT = "…"
+# The end of a text cut part way through a word: the word, back to the last whitespace.
+_PARTIAL_WORD = re.compile(r"\S*\Z")
 
 _KIND_NAMES = {
     ActivityKind.TOOL_CALL: "tool_call",
@@ -175,9 +178,19 @@ def _entry(ref: str, item: ReviewItem, first: datetime) -> dict[str, Any]:
 
 
 def _kept(text: str, limit: int) -> str:
-    """`text` with secrets masked, then cut to `limit` characters (and a marker)."""
-    masked = mask_secrets(text[: limit * _MASKED_MULTIPLE])
-    return masked if len(masked) <= limit else masked[:limit] + _CUT
+    """`text` with secrets masked, then cut to `limit` characters (and a marker).
+
+    Only the start of a long text is masked. Where that cuts it, the word it cuts through
+    is dropped first: what is left of a secret there may no longer look like one, and
+    masking what comes before can bring it inside `limit`."""
+    window = limit * _MASKED_MULTIPLE
+    shortened = len(text) > window
+    if shortened:
+        text = _PARTIAL_WORD.sub("", text[:window])
+    masked = mask_secrets(text)
+    if len(masked) > limit:
+        return masked[:limit] + _CUT
+    return masked + _CUT if shortened else masked
 
 
 def _ref(index: int) -> str:
