@@ -15,6 +15,8 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from injector import inject, singleton
 from kubernetes import client
+from kubernetes.client.exceptions import ApiException
+from kubernetes.utils import parse_quantity
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
@@ -29,7 +31,7 @@ from api.domains.agent_storage_sizes.lookup import (
     AgentStorageSizeLookupService,
 )
 from api.domains.agent_storage_sizes.lookup import to_option as to_storage_option
-from api.domains.agent_storage_sizes.models import format_gibibytes
+from api.domains.agent_storage_sizes.models import format_gibibytes, storage_quantity
 from api.domains.agents.aai_cli_artifacts import (
     build_local_tools_policy_md,
     build_tool_context_md,
@@ -386,6 +388,20 @@ def _size_set_by_platform() -> HTTPException:
         status_code=status.HTTP_409_CONFLICT,
         detail="A platform administrator set this agent's size, so it can't be changed here.",
     )
+
+
+def _requested_storage_bytes(claim: object) -> int | None:
+    """What a volume claim asks for, in bytes, or None when it says nothing readable."""
+    spec = getattr(claim, "spec", None)
+    resources = getattr(spec, "resources", None)
+    requests = getattr(resources, "requests", None)
+    quantity = requests.get("storage") if isinstance(requests, dict) else None
+    if not isinstance(quantity, str):
+        return None
+    try:
+        return int(parse_quantity(quantity))
+    except ValueError:
+        return None
 
 
 def _storage_size_unavailable() -> HTTPException:
@@ -2926,10 +2942,7 @@ class AgentService:
             except Exception as exc:
                 logger.exception("Failed to create runtime resources for bot %s", bot.id)
                 self._record_provisioning_failure(bot, exc)
-        self.k8s.create_pvc(
-            ns,
-            build_pvc(agent.id, agent.organization_id, ns, self.config.storage_class or None),
-        )
+        self._ensure_volume(agent, ns)
         self.k8s.create_service(ns, assembled.service)
         self.k8s.create_deployment(ns, assembled.deployment)
         self._record_started(agent, assembled)
@@ -2938,6 +2951,44 @@ class AgentService:
             self.repository.save(bot)
             self._sync_started_key_models(bot)
         return assembled.previous_status
+
+    def _ensure_volume(self, agent: Agent, ns: str) -> None:
+        """Create the Agent's volume at its storage size, or enlarge the one it has.
+
+        A volume only grows: one already larger is left as it is. Storage that cannot grow
+        (local-path) refuses the enlargement, and the Agent starts on the volume it has,
+        since its data is there. `provisioned_storage_bytes` records what the volume asks
+        for afterwards, which is what the growth rule reads; it is left alone when the
+        claim's size cannot be read.
+        """
+        size = self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
+        claim = self.k8s.create_pvc(
+            ns,
+            build_pvc(
+                agent.id,
+                agent.organization_id,
+                ns,
+                self.config.storage_class or None,
+                storage=storage_quantity(size),
+            ),
+        )
+        provisioned = _requested_storage_bytes(claim)
+        if provisioned is None:
+            logger.warning("Could not read the storage requested by the volume of agent %s", agent.id)
+            return
+        if provisioned < size.storage_bytes:
+            try:
+                self.k8s.resize_pvc(f"agent-{agent.id}", ns, storage_quantity(size))
+                provisioned = size.storage_bytes
+            except ApiException as exc:
+                logger.warning(
+                    "The storage of agent %s could not grow from %s to %s bytes (%s); it keeps its volume",
+                    agent.id,
+                    provisioned,
+                    size.storage_bytes,
+                    exc.status,
+                )
+        agent.provisioned_storage_bytes = provisioned
 
     def _sync_started_key_models(self, agent: Agent) -> None:
         try:
