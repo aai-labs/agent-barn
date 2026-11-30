@@ -95,7 +95,7 @@ def local_setup(directory: Path, port: int | None, public_endpoint: str | None) 
             old_compose = local_compose(directory, state)
             run([*old_compose, "stop", "garage"])
             run([*old_compose, "rm", "-f", "garage"])
-            run(["docker", "network", "rm", state["project"] + "_default"], check=False)
+            remove_standalone_network(state["project"])
             state.setdefault("volume_project", state["project"])
             state["project"] = main_project()
         write_local_state(directory, state)
@@ -262,13 +262,19 @@ def local(args) -> None:
     print(f"Persistent Garage ready at {state['endpoint']}; application configuration: {directory / 'application.env'}")
 
 
+def remove_standalone_network(project: str) -> None:
+    # Only a storage-only project owns its network outright; a former main project name
+    # (COMPOSE_PROJECT_NAME changed) may still have stopped services attached to it.
+    # Leaked networks exhaust Docker's address pools.
+    if project.startswith("agentbarn-garage-"):
+        run(["docker", "network", "rm", project + "_default"], check=False)
+
+
 def remove_unpublished_storage(compose: list[str], state: dict) -> subprocess.CompletedProcess:
     # Never run project-wide down: this project also owns the application database.
     run([*compose, "stop", "garage"], check=False)
     run([*compose, "rm", "-f", "garage"], check=False)
-    if state["project"] != main_project():
-        # A storage-only project owns its network; leaked ones exhaust Docker's address pools.
-        run(["docker", "network", "rm", state["project"] + "_default"], check=False)
+    remove_standalone_network(state["project"])
     prefix = state.get("volume_project", state["project"])
     return run(["docker", "volume", "rm", prefix + "_metadata", prefix + "_data"], check=False)
 

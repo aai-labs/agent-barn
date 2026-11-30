@@ -375,10 +375,13 @@ def test_main_compose_adopts_standalone_storage_without_changing_bytes(tmp_path)
         assert_that(main_identifier, equal_to(identifier), "Root Compose must reuse the adopted service")
         assert_that(client.get_object(Bucket=name, Key="artifacts/adoption-proof")["Body"].read(), equal_to(CONTENT))
     finally:
-        if adopted_compose:
-            subprocess.run([*adopted_compose, "down", "--volumes"], capture_output=True, check=False)
-        elif old_compose:
-            subprocess.run([*old_compose, "down", "--volumes"], capture_output=True, check=False)
+        # A failed adoption may already have moved the store to the main project: take down
+        # whatever state.json now names, then the standalone project.
+        if adopted_compose is None and (directory / "state.json").exists():
+            adopted_compose = local_compose(directory, json.loads((directory / "state.json").read_text()))
+        for compose in (adopted_compose, old_compose):
+            if compose:
+                subprocess.run([*compose, "down", "--volumes"], capture_output=True, check=False)
 
 
 @pytest.mark.parametrize("garage_present", [False, True], ids=["missing-garage", "stopped-garage"])
