@@ -49,6 +49,10 @@ class Config(BaseSettings):
     # StorageClass for PVCs the API provisions (agent pods). Empty falls through
     # to the cluster's default StorageClass.
     storage_class: str = ""
+    # Whether that storage holds a volume to the size it asks for. local-path does not, so
+    # an Agent can store more than its Agent Storage Size and the product says so. Set
+    # true only for storage that enforces it (Ceph RBD, cloud disks).
+    storage_enforces_size: bool = False
 
     # Empty endpoint disables files only. Data keys live encrypted in per-Agent journals.
     artifact_s3_endpoint_url: str = ""

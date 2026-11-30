@@ -41,5 +41,11 @@ export type AgentStorageSizeOption = z.infer<typeof AgentStorageSizeOptionSchema
 export const OrganizationAgentStorageSizesSchema = z.object({
   canChoose: z.boolean(),
   sizes: z.array(AgentStorageSizeOptionSchema),
+  /** Whether the platform's storage holds an Agent to its size; when false it can store more. */
+  sizesEnforced: z.boolean().default(false),
 });
 export type OrganizationAgentStorageSizes = z.infer<typeof OrganizationAgentStorageSizesSchema>;
+
+/** Whether the platform's storage holds each Agent to its storage size. */
+export const AgentStorageEnforcementSchema = z.object({ sizesEnforced: z.boolean() });
+export type AgentStorageEnforcement = z.infer<typeof AgentStorageEnforcementSchema>;

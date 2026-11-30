@@ -426,6 +426,8 @@ jobs:
           STORAGE_CLASS: ${{ vars.STORAGE_CLASS }}
           # Per environment; unset keeps Agents on STORAGE_CLASS.
           AGENT_STORAGE_CLASS: ${{ vars[format('{0}AGENT_STORAGE_CLASS', github.ref_name == 'staging' && 'STAGING_' || '')] }}
+          # Whether STORAGE_CLASS holds volumes to their size; unset means false (local-path).
+          STORAGE_ENFORCES_SIZE: ${{ vars.STORAGE_ENFORCES_SIZE }}
           ARTIFACT_PURGE_ENABLED: ${{ vars[format('{0}ARTIFACT_PURGE_ENABLED', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           # Restore point sizing and retention, optional per environment; unset means the
           # Helmfile default.

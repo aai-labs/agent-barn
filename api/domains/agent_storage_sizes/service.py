@@ -6,8 +6,10 @@ from fastapi import HTTPException, status
 from injector import inject, singleton
 from sqlalchemy.exc import IntegrityError
 
+from api.core.config import Config
 from api.domains.agent_storage_sizes.lookup import AgentStorageSizeLookupService, to_option
 from api.domains.agent_storage_sizes.models import (
+    AgentStorageEnforcementRead,
     AgentStorageSize,
     AgentStorageSizeCreate,
     AgentStorageSizeRead,
@@ -58,6 +60,11 @@ class AgentStorageSizeService:
 
     repository: AgentStorageSizeRepository
     event_delivery_dispatcher: EventDeliveryDispatcher
+    config: Config
+
+    def enforcement(self) -> AgentStorageEnforcementRead:
+        """Whether the platform's storage holds each Agent to its size: a deploy setting."""
+        return AgentStorageEnforcementRead(sizes_enforced=self.config.storage_enforces_size)
 
     def list_sizes(self, organization_id: UUID | None = None) -> list[AgentStorageSizeRead]:
         """The catalog, with how many live Agents each size holds, in one Organization when given."""
@@ -137,6 +144,7 @@ class OrganizationAgentStorageSizeService:
     organization_repository: OrganizationRepository
     permission_policy: PermissionPolicy
     event_delivery_dispatcher: EventDeliveryDispatcher
+    config: Config
 
     def get_choosable(self, organization_id: UUID, context: CurrentUserContext) -> OrganizationAgentStorageSizesRead:
         self.permission_policy.require_organization(
@@ -146,7 +154,11 @@ class OrganizationAgentStorageSizeService:
             detail="You don't have permission for this organization.",
         )
         sizes = self.lookup.choosable(organization_id)
-        return OrganizationAgentStorageSizesRead(can_choose=len(sizes) > 1, sizes=[to_option(size) for size in sizes])
+        return OrganizationAgentStorageSizesRead(
+            can_choose=len(sizes) > 1,
+            sizes=[to_option(size) for size in sizes],
+            sizes_enforced=self.config.storage_enforces_size,
+        )
 
     def set_allowed(
         self, organization_id: UUID, size_ids: list[UUID], context: CurrentUserContext

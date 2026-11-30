@@ -50,7 +50,8 @@ export class AgentStorageSizeDataSupport {
   async intercept({
     sizes = [mockStorageSize()],
     failWith,
-  }: { sizes?: StorageSize[]; failWith?: { status: number; detail: string } } = {}) {
+    sizesEnforced = true,
+  }: { sizes?: StorageSize[]; failWith?: { status: number; detail: string }; sizesEnforced?: boolean } = {}) {
     const catalog = sizes.map((size) => ({ ...size }));
     const writes: { method: string; id?: string; body?: Record<string, unknown> }[] = [];
     let created = 0;
@@ -74,6 +75,7 @@ export class AgentStorageSizeDataSupport {
     await this.page.route("**/api/v1/platform/agent-storage-sizes/*", async (route) => {
       const method = route.request().method();
       const id = route.request().url().split("/").pop() ?? "";
+      if (id === "enforcement") return reply(route, 200, { sizes_enforced: sizesEnforced });
       const size = catalog.find((candidate) => candidate.id === id);
       const body = method === "PATCH" ? (route.request().postDataJSON() as Record<string, unknown>) : undefined;
       writes.push({ method, id, body });
@@ -95,9 +97,14 @@ export class AgentStorageSizeDataSupport {
   async interceptOrganizationStorageSizes({
     allowed = [],
     defaultSize = mockStorageSize(),
-  }: { allowed?: StorageSize[]; defaultSize?: StorageSize } = {}) {
+    sizesEnforced = true,
+  }: { allowed?: StorageSize[]; defaultSize?: StorageSize; sizesEnforced?: boolean } = {}) {
     await this.page.route("**/api/v1/organizations/*/agent-storage-sizes", (route) =>
-      reply(route, 200, { can_choose: allowed.length > 0, sizes: [defaultSize, ...allowed].map(option) }),
+      reply(route, 200, {
+        can_choose: allowed.length > 0,
+        sizes: [defaultSize, ...allowed].map(option),
+        sizes_enforced: sizesEnforced,
+      }),
     );
   }
 

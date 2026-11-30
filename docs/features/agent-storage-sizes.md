@@ -42,6 +42,10 @@ At every start, `AgentService._ensure_volume` resolves the Agent's storage size 
 
 A restore point's own volume is as large as the Agent's storage: the larger of its storage size and what its volume asks for, and at least `RESTORE_POINT_SIZE`, so a capture always fits where sizes are enforced (`RestorePointService._backup_volume_size`). Each one counts toward a namespace storage quota.
 
+## Storage that doesn't enforce sizes
+
+`STORAGE_ENFORCES_SIZE` (deploy setting, default `false`; Helm `storageEnforcesSize`; GitHub Variables `STORAGE_ENFORCES_SIZE` and `PUBLIC_STORAGE_ENFORCES_SIZE`) says whether `STORAGE_CLASS` holds a volume to the size it asks for. The API cannot read StorageClasses on a tenant cluster, so whoever deploys says so. While it is false, Platform Settings → Agent storage and the Organization card warn that sizes are not limits, and an Agent's Storage tile says it can store more. `GET /api/v1/platform/agent-storage-sizes/enforcement` and `OrganizationAgentStorageSizesRead.sizes_enforced` carry it.
+
 On local-path the size is a label: the volume can fill the node's disk whatever it asks for, and it cannot be enlarged, so an Agent keeps the size its volume was created with.
 
 ## Invariants

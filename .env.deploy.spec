@@ -165,6 +165,11 @@ STORAGE_CLASS=local-path
 # Changing it affects new volumes only; existing ones keep their class until
 # they are moved.
 AGENT_STORAGE_CLASS=
+# Whether the Agents' storage class (AGENT_STORAGE_CLASS, else STORAGE_CLASS)
+# holds a volume to the size it asks for. local-path does not, so leave false
+# there and the product warns that Agents can store more than their storage
+# size; true for Ceph RBD or cloud disks.
+STORAGE_ENFORCES_SIZE=false
 
 # ── Restore points ───────────────────────────────────────────────────────────
 # The smallest a restore point's own PVC may be; each is otherwise as large as

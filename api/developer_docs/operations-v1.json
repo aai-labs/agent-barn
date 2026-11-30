@@ -941,6 +941,11 @@
   ],
   [
     "GET",
+    "/platform/agent-storage-sizes/enforcement",
+    "get_agent_storage_enforcement_platform_agent_storage_sizes_enforcement_get"
+  ],
+  [
+    "GET",
     "/platform/agents",
     "list_platform_agents_platform_agents_get"
   ],
