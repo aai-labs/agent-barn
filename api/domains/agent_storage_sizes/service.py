@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -27,8 +28,13 @@ from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
 
 
-def to_read(size: AgentStorageSize) -> AgentStorageSizeRead:
-    return AgentStorageSizeRead.model_validate(size, from_attributes=True)
+def to_read(size: AgentStorageSize, agent_counts: Mapping[UUID | None, int]) -> AgentStorageSizeRead:
+    return AgentStorageSizeRead.model_validate(size, from_attributes=True).model_copy(
+        update={
+            "agent_count": agent_counts.get(size.id, 0),
+            "following_agent_count": agent_counts.get(None, 0) if size.is_default else 0,
+        }
+    )
 
 
 def _conflict(detail: str) -> HTTPException:
@@ -53,8 +59,10 @@ class AgentStorageSizeService:
     repository: AgentStorageSizeRepository
     event_delivery_dispatcher: EventDeliveryDispatcher
 
-    def list_sizes(self) -> list[AgentStorageSizeRead]:
-        return [to_read(size) for size in self.repository.list_all()]
+    def list_sizes(self, organization_id: UUID | None = None) -> list[AgentStorageSizeRead]:
+        """The catalog, with how many live Agents each size holds, in one Organization when given."""
+        agent_counts = self.repository.agent_counts(organization_id)
+        return [to_read(size, agent_counts) for size in self.repository.list_all()]
 
     def create_size(self, data: AgentStorageSizeCreate, context: CurrentUserContext) -> AgentStorageSizeRead:
         if self.repository.name_taken(data.name):
@@ -65,7 +73,7 @@ class AgentStorageSizeService:
         except IntegrityError:
             raise _conflict(f"A storage size named {data.name!r} already exists") from None
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
-        return to_read(result.size)
+        return to_read(result.size, {})
 
     def update_size(
         self, size_id: UUID, data: AgentStorageSizeUpdate, context: CurrentUserContext
@@ -94,7 +102,7 @@ class AgentStorageSizeService:
         if result is None:
             raise _not_found()
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
-        return to_read(result.size)
+        return to_read(result.size, self.repository.agent_counts())
 
     def delete_size(self, size_id: UUID, context: CurrentUserContext) -> None:
         size = self.repository.get(size_id)

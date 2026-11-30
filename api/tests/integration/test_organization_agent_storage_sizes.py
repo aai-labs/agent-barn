@@ -688,3 +688,29 @@ def test_making_a_size_the_default_keeps_every_choice_an_organization_had():
                     previous_agent_storage_size_names=["Large"],
                 ),
             )
+
+
+def test_the_catalog_counts_the_agents_on_each_size_and_those_following_the_default():
+    with given([*_GIVEN, there_is_an_agent(name="On Large")]) as context:
+        large = _size(context, "Large")
+        _allow(context, large)
+        _set_size(context, context.access_token, large.id)
+        there_is_an_agent(name="Follows")(context)
+        there_is_an_agent(name="Gone")(context)
+        gone = _stored_agent(context)
+        gone.deleted_at = datetime.now(UTC)
+        _delegate(context).save(gone)
+        admin = _platform_admin(context)
+
+        def counts(**params):
+            sizes = context.client.get(_CATALOG, params=params, headers=_auth(admin)).json()
+            return {size["name"]: (size["agent_count"], size["following_agent_count"]) for size in sizes}
+
+        with then("live Agents count: one stored on Large, one following Standard"):
+            assert_that(counts(), has_entries(Large=(1, 0), Standard=(0, 1)))
+
+        with then("scoped to another Organization, there are none; to this one, they are its own"):
+            assert_that(counts(organization_id=str(uuid7())), has_entries(Large=(0, 0), Standard=(0, 0)))
+            assert_that(
+                counts(organization_id=str(context.organization.id)), has_entries(Large=(1, 0), Standard=(0, 1))
+            )

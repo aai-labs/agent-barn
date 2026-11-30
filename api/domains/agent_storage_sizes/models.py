@@ -89,6 +89,10 @@ class AgentStorageSizeRead(PydanticBaseModel):
     sort_order: int
     created_at: datetime
     updated_at: datetime
+    # Live Agents whose stored storage size this is, in one Organization when the list asks.
+    agent_count: int = 0
+    # On the default only: live Agents that follow it.
+    following_agent_count: int = 0
 
 
 def _name(value: str) -> str:
