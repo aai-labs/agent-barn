@@ -93,6 +93,8 @@ logger = logging.getLogger(__name__)
 
 SLUG_FORMAT = f"The slug must be at most {MAX_SLUG_LENGTH} lowercase letters, digits and single hyphens."
 SLUG_IS_A_PROVIDER = "The slug can't be a provider's name."
+GATEWAY_SLUG = "litellm"
+SLUG_RESERVED = f"The slug can't be {GATEWAY_SLUG}."
 SLUG_TAKEN = "That slug is in use or was used before. Choose another."
 NAME_FORMAT = f"Enter a name of at most {MAX_NAME_LENGTH} characters."
 BASE_URL_NOT_PUBLIC = "The base URL must be a public HTTPS address. Nothing was saved."
@@ -150,6 +152,8 @@ def _own_connection_fields(data: LlmProviderConnectionCreate) -> tuple[str, str,
         raise HTTPException(422, SLUG_FORMAT)
     if slug in PROVIDER_TYPE_NAMES:
         raise HTTPException(422, SLUG_IS_A_PROVIDER)
+    if slug == GATEWAY_SLUG:
+        raise HTTPException(422, SLUG_RESERVED)
     if not name or len(name) > MAX_NAME_LENGTH:
         raise HTTPException(422, NAME_FORMAT)
     return slug, name, _checked_base_url(data.base_url or "")

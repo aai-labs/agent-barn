@@ -23,6 +23,12 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-11-30 — AF-484 — review fix C: the `litellm` slug is reserved
+
+- Fixed: a Custom or Azure connection could take the slug `litellm`, but its models could never be allowed: `pool_name` and `connection_slug` strip a leading `litellm/`, so the entry `litellm/gpt-4o` lost its connection and was refused with the catalogue message. Adding such a connection is now refused with `422`, "The slug can't be litellm." (`GATEWAY_SLUG`, `SLUG_RESERVED` in `llm_providers/service.py`), before the key is checked. The add dialog shows the message as it shows the other slug refusals.
+- Not changed: a `litellm` connection added before this change is left as it is, so its models still can't be allowed. Staging and production need checking by hand for one; any found is renamed by hand.
+- Verified: the new `litellm` case in `test_a_slug_that_breaks_the_rules_is_refused_before_the_key_is_checked`, seen failing first, and the other 30 cases selected with it pass; ruff passes.
+
 ### 2026-11-30 — AF-484 — review fix B: Agent model writes take the connection's shared lock
 
 - Fixed: an Agent's model change, a Template selection and a restore replay checked only the allowlist, with no connection lock. Since In use stopped counting every live Agent, a write in flight could commit a model on a connection whose entry had just been removed and which had then been withdrawn. These writes now check the model the Agent will run when it changes (the new model, or the resolved default when it is cleared): first without the lock (`SelectionValidator.ensure_model_on_pool`, also in `resolve`, so a restore refuses before its Job), then in the write's transaction under the connection's shared lock (`model_pool_lock`, passed as `in_transaction` to `update_scalar_fields_with_event` and `select_pin`, run after the Agent row lock).

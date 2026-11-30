@@ -552,6 +552,7 @@ def test_a_malformed_request_is_refused_without_echoing_it(body):
 
 SLUG_FORMAT = "The slug must be at most 32 lowercase letters, digits and single hyphens."
 SLUG_IS_A_PROVIDER = "The slug can't be a provider's name."
+SLUG_RESERVED = "The slug can't be litellm."
 SLUG_TAKEN = "That slug is in use or was used before. Choose another."
 NAME_FORMAT = "Enter a name of at most 64 characters."
 NOT_PUBLIC = "The base URL must be a public HTTPS address. Nothing was saved."
@@ -641,6 +642,7 @@ def test_several_azure_connections_can_be_added():
         ("openrouter", SLUG_IS_A_PROVIDER),
         ("azure", SLUG_IS_A_PROVIDER),
         ("custom", SLUG_IS_A_PROVIDER),
+        ("litellm", SLUG_RESERVED),
     ],
 )
 def test_a_slug_that_breaks_the_rules_is_refused_before_the_key_is_checked(slug, detail):
