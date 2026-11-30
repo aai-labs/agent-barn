@@ -16,13 +16,14 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 from fastapi import status
-from hamcrest import assert_that, contains_string, equal_to
+from hamcrest import assert_that, contains_string, equal_to, is_not
 from injector import Module, provider, singleton
 from sqlmodel import Session
 
 from api.domains.agents.models import (
     PROVIDER_DISPLAY_NAMES,
     AgentSecret,
+    AgentStatus,
     ConfluenceContent,
     JiraContent,
     SecretProvider,
@@ -269,6 +270,31 @@ def test_agent_starts_with_a_scoped_shared_credential_stored_without_cloud_id(at
             assert_that(started.status_code, equal_to(status.HTTP_200_OK), started.text)
             assert_that(started.json()["status"], equal_to("RUNNING"))
             assert_that(provisioned, contains_string(_gateway_url(provider_key)))
+
+
+@_PROVIDERS
+def test_start_is_refused_when_a_stored_credentials_cloud_id_cannot_be_resolved(atlassian_site, provider_key):
+    legacy = there_is_a_shared_credential(provider_key, f"Legacy {provider_key}", _scoped_content(atlassian_site.url))
+    with given([*_GIVEN, legacy]) as context:
+        agent = _create_agent_with_shared_credential(context, context.shared_credential.id)
+        assert_that(agent.status_code, equal_to(status.HTTP_201_CREATED), agent.text)
+        agent_id = agent.json()["id"]
+        status_before = context.injector.get(AgentRepository).get_by_id(agent_id).status
+        assert_that(_stored_cloud_id(context, context.shared_credential.id), equal_to(""))
+
+        with when("the Agent is started while the site's cloud ID cannot be looked up"):
+            atlassian_site.handler.knows_cloud_id = False
+            atlassian_utils._cloud_id_cache.clear()
+            started, _ = _start_agent(context, agent_id)
+
+        with then("the start is refused with the reason"):
+            assert_that(started.status_code, equal_to(status.HTTP_400_BAD_REQUEST), started.text)
+            assert_that(str(started.json()["detail"]), contains_string("Could not resolve the Atlassian Cloud ID"))
+
+        with then("the Agent keeps its status and nothing is deployed"):
+            assert_that(context.injector.get(AgentRepository).get_by_id(agent_id).status, equal_to(status_before))
+            assert_that(status_before, is_not(equal_to(AgentStatus.ERROR)))
+            context.injector.get(KubernetesClient).create_deployment.assert_not_called()
 
 
 @_PROVIDERS
