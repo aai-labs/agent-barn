@@ -4328,31 +4328,63 @@ def test_start_agent_injects_role_scope_policy_into_agents_md_hermes():
             assert_that(agents_md, contains_string("out of scope"))
 
 
-def test_start_agent_warns_when_agents_md_is_over_openclaws_bootstrap_limit(caplog):
-    with given([*_GIVEN, there_is_an_agent(agents_md="# Rules\n\n" + "x" * OPENCLAW_BOOTSTRAP_MAX_CHARS)]) as context:
+_OVERSIZED_AGENTS_MD = "# Rules\n\n" + "x" * OPENCLAW_BOOTSTRAP_MAX_CHARS
+
+
+def test_an_agents_md_over_openclaws_bootstrap_limit_is_logged_and_reported_until_stop(caplog):
+    with given([*_GIVEN, there_is_an_agent(agents_md=_OVERSIZED_AGENTS_MD)]) as context:
         with when("the OpenClaw agent starts"), caplog.at_level("WARNING"):
             response = context.client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+            running = context.client.get(f"{_BASE}/{context.agent.id}", headers=_auth(context)).json()
 
-        with then("it starts, and the oversized AGENTS.md is logged by Agent id with both sizes"):
+        with then("it starts, and the oversized AGENTS.md is logged and reported with both sizes"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
             config_map = context.injector.get(KubernetesClient).create_config_map.call_args.args[1]
+            chars = len(config_map.data["AGENTS.md"])
             assert_that(
                 caplog.text,
                 contains_string(
-                    f"Agent {context.agent.id} AGENTS.md is {len(config_map.data['AGENTS.md'])} characters, "
+                    f"Agent {context.agent.id} AGENTS.md is {chars} characters, "
                     f"over OpenClaw's {OPENCLAW_BOOTSTRAP_MAX_CHARS}-character bootstrap limit"
                 ),
             )
+            assert_that(
+                running["agents_md_over_limit"],
+                equal_to({"characters": chars, "limit": OPENCLAW_BOOTSTRAP_MAX_CHARS}),
+            )
+
+        with when("the agent stops"):
+            context.client.post(f"{_BASE}/{context.agent.id}/stop", headers=_auth(context))
+            stopped = context.client.get(f"{_BASE}/{context.agent.id}", headers=_auth(context)).json()
+
+        with then("nothing is reported, since no pod runs that AGENTS.md"):
+            assert_that(stopped["agents_md_over_limit"], equal_to(None))
 
 
-def test_start_agent_does_not_warn_when_agents_md_fits_openclaws_bootstrap_limit(caplog):
+def test_an_agents_md_within_openclaws_bootstrap_limit_is_neither_logged_nor_reported(caplog):
     with given([*_GIVEN, there_is_an_agent()]) as context:
         with when("the OpenClaw agent starts"), caplog.at_level("WARNING"):
             response = context.client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+            running = context.client.get(f"{_BASE}/{context.agent.id}", headers=_auth(context)).json()
 
-        with then("nothing about the bootstrap limit is logged"):
+        with then("nothing about the bootstrap limit is logged or reported"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
             assert_that(caplog.text, is_not(contains_string("bootstrap limit")))
+            assert_that(running["agents_md_over_limit"], equal_to(None))
+
+
+def test_openclaws_bootstrap_limit_is_not_reported_for_a_hermes_agent(caplog):
+    with given(
+        [*_GIVEN_WITH_HERMES_IMAGE, there_is_an_agent(agent_type=AgentType.HERMES, agents_md=_OVERSIZED_AGENTS_MD)]
+    ) as context:
+        with when("the Hermes agent starts"), caplog.at_level("WARNING"):
+            response = context.client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+            running = context.client.get(f"{_BASE}/{context.agent.id}", headers=_auth(context)).json()
+
+        with then("Hermes sizes its own limit, so neither the log nor the Agent names OpenClaw's"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that(caplog.text, is_not(contains_string("bootstrap limit")))
+            assert_that(running["agents_md_over_limit"], equal_to(None))
 
 
 def test_start_agent_no_integrations_omits_integrations_block():

@@ -1366,6 +1366,7 @@ class AgentRepository:
             persisted.memory_key_hash = agent.memory_key_hash
             persisted.running_model = agent.running_model
             persisted.running_resources = agent.running_resources
+            persisted.running_agents_md_chars = agent.running_agents_md_chars
             persisted.running_config_digest = agent.running_config_digest
             persisted.communication_key_encrypted = agent.communication_key_encrypted
             session.add(persisted)

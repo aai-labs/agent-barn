@@ -627,6 +627,10 @@ class Agent(BaseModel, table=True):
         default="",
         sa_column=Column(sa.String(64), nullable=False, server_default=""),
     )
+    # The length of the AGENTS.md the running pod was given: the Template's own plus every
+    # section the platform appends. None means "not running". OpenClaw truncates a longer
+    # file than its bootstrap limit without an error, so this is what tells the Agent page.
+    running_agents_md_chars: int | None = SqlField(default=None, nullable=True)
     # The Agent Size the Organization, or a Platform Administrator, chose. None follows the
     # platform default, so moving the default moves every Agent that never chose. See
     # docs/features/agent-sizes.md.
@@ -1762,6 +1766,15 @@ class AgentProvisioningErrorRead(PydanticBaseModel):
     detail: str | None = None
 
 
+class AgentsMdOverLimitRead(PydanticBaseModel):
+    """A running Agent's AGENTS.md is longer than its runtime injects whole."""
+
+    #: The length of the AGENTS.md the running pod was given.
+    characters: int
+    #: The runtime's per-file limit; past it the middle of the file is cut.
+    limit: int
+
+
 class AgentCreatorRead(PydanticBaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -1809,6 +1822,10 @@ class AgentRead(PydanticBaseModel):
     #: refused until it ends; a client polls until this goes back to false.
     update_in_progress: bool = False
     last_managed_update: AgentManagedUpdateRead | None = None
+    #: Set only while a running OpenClaw Agent's AGENTS.md is over OpenClaw's bootstrap
+    #: limit, so part of its Template never reaches the model; cleared at its next start
+    #: if it fits.
+    agents_md_over_limit: AgentsMdOverLimitRead | None = None
     secrets: list[AgentSecretRead] = Field(default_factory=list)
     skills: list[AgentAssignedSkillRead] = Field(default_factory=list)
     configured_platform_keys: list[str] = Field(default_factory=list)
