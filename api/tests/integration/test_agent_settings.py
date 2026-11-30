@@ -63,7 +63,7 @@ from api.tests.steps.template import there_is_a_template
 from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
 
 # The install-wide floor every Organization follows until it picks its own default.
-PLATFORM_DEFAULT = "litellm/gpt-5-mini"
+PLATFORM_DEFAULT = "litellm/openrouter/gpt-5-mini"
 
 _ENV = set_env_variable(
     {
@@ -82,6 +82,7 @@ LIST_MODELS = "api.infrastructure.openrouter.client.OpenRouterClient.list_models
 OWN_DEFAULT_ID = "qwen/qwen3.6-plus"
 OWN_DEFAULT = f"litellm/openrouter/{OWN_DEFAULT_ID}"
 NO_PROVIDER = "This organization has no LLM provider. Ask a Platform Administrator."
+OPENROUTER_NOT_OPEN = "This organization can't use OpenRouter. Ask a Platform Administrator."
 _AGENTS = "/api/v1/organizations/{organization_id}/agents"
 ANTHROPIC_MODEL = "claude-sonnet-4-5"
 ANTHROPIC_ENTRY = f"anthropic/{ANTHROPIC_MODEL}"
@@ -713,7 +714,7 @@ def test_an_organization_without_openrouter_access_cannot_set_a_default(access, 
         assert_that(_settings_events(context), empty())
 
 
-def test_an_organization_without_openrouter_access_can_clear_its_default():
+def test_an_organization_without_openrouter_access_cannot_clear_its_default():
     with given(_given(allowed_models=["openrouter/*"])) as context:
         with catalog_contains(OWN_DEFAULT_ID):
             _set_default(context, OWN_DEFAULT)
@@ -721,8 +722,34 @@ def test_an_organization_without_openrouter_access_can_clear_its_default():
 
         response = _set_default(context, None)
 
-        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
-        assert_that(response.json()["default_model"], none())
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+        assert_that(response.json()["detail"], equal_to(NO_PROVIDER))
+        assert_that(
+            context.client.get(_SETTINGS, headers=_auth(context)).json()["default_model"], equal_to(OWN_DEFAULT)
+        )
+        assert_that(_settings_events(context), has_length(1))
+
+
+def test_access_withdrawn_after_the_first_check_still_refuses_clearing_the_default():
+    with given(_given(allowed_models=["openrouter/*"])) as context:
+        with catalog_contains(OWN_DEFAULT_ID):
+            _set_default(context, OWN_DEFAULT)
+        first_check = LlmProviderAccessLookup.check_models
+
+        def withdraw_after_the_first_check(lookup, names, organization_id):
+            first_check(lookup, names, organization_id)
+            _set_openrouter_access(context, OrganizationAccess.NONE)
+
+        with patch.object(LlmProviderAccessLookup, "check_models", autospec=True) as check:
+            check.side_effect = withdraw_after_the_first_check
+            response = _set_default(context, None)
+
+        check.assert_called_once()
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+        assert_that(response.json()["detail"], equal_to(NO_PROVIDER))
+        assert_that(
+            context.client.get(_SETTINGS, headers=_auth(context)).json()["default_model"], equal_to(OWN_DEFAULT)
+        )
 
 
 def test_access_withdrawn_after_the_first_check_still_refuses_the_default():
@@ -801,6 +828,39 @@ def test_a_default_on_another_open_connection_saves_without_openrouter():
         assert_that(response.json()["default_model"], equal_to(ANTHROPIC_DEFAULT))
         catalogue.assert_not_called()
         assert_that(_settings_events(context), has_length(1))
+
+
+def test_clearing_a_default_onto_a_platform_default_the_organization_cannot_use_is_refused():
+    with given(
+        [*_given(allowed_models=[ANTHROPIC_ENTRY]), an_anthropic_connection(), there_is_an_agent(model="")]
+    ) as context:
+        _set_default(context, ANTHROPIC_DEFAULT)
+        _set_openrouter_access(context, OrganizationAccess.NONE)
+
+        response = _set_default(context, None)
+
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+        assert_that(response.json()["detail"], equal_to(OPENROUTER_NOT_OPEN))
+        settings = context.client.get(_SETTINGS, headers=_auth(context)).json()
+        assert_that(settings["default_model"], equal_to(ANTHROPIC_DEFAULT))
+        assert_that(_settings_events(context), has_length(1))
+
+
+def test_an_inheriting_agent_does_not_start_on_a_platform_default_the_organization_cannot_use():
+    with given(
+        [
+            *_given(allowed_models=[ANTHROPIC_ENTRY]),
+            an_anthropic_connection(),
+            openrouter_access(OrganizationAccess.NONE),
+            there_is_an_agent(model=""),
+        ]
+    ) as context:
+        response = _start(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+        assert_that(response.json()["detail"], equal_to(OPENROUTER_NOT_OPEN))
+        context.injector.get(KubernetesClient).create_config_map.assert_not_called()
+        assert_that(_read_agent(context)["running_model"], equal_to(""))
 
 
 @pytest.mark.parametrize(

@@ -23,6 +23,13 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-11-30 — AF-484 — review fix A: clearing a default and starting check the provider
+
+- Fixed: clearing an Organization's own default skipped provider access, so inheriting Agents could move onto the platform default after its connection was withdrawn from the Organization, and start then ran them on it. Clearing now checks the platform default (`AgentSettingsLookupService.platform_default_model`) as a default save does: first without a lock, then under the connection's shared lock in the save's transaction. It is refused with `400` while that connection isn't open. This reverses the AF-474 rule that clearing is always allowed, as you chose.
+- Fixed: starting an Agent (`_assemble_agent`, so Bots and every restart too) checks that the model it will run is on a connection open to the Organization, and is refused with `400` without changing its status or `running_model`.
+- Changed (tests): `test_agent_settings.py` names the platform default's connection (`litellm/openrouter/gpt-5-mini`), and the AF-474 test that clearing without OpenRouter access succeeds now expects the refusal.
+- Verified: the four new tests in `test_agent_settings.py`, each seen failing first, including the review's sequence (an Anthropic default, OpenRouter withdrawn, then clearing) and a withdrawal between the two checks; all of `test_agent_settings.py` (45), `test_agent_hire_provider_access.py` (14) and `test_agent_key_models.py` (19) pass; ruff and ty (17, the baseline) pass.
+
 ### 2026-11-30 — AF-484 — API test data
 
 - Changed (tests): the first full API run in CI for this branch failed six tests that still named models the old way. Four in `test_agents.py` and `test_memory_gateway.py` gave an Agent `litellm/gpt-5` or `litellm/gpt-5-mini`, which names no connection, so the access check refused it with a 400 (PR 6); they now use `litellm/openrouter/gpt-5` and `litellm/openrouter/gpt-5-mini`. Two in `test_agent_allowlist.py` used allowlist entries without their connection (PR 3); they now use `openrouter/openai/gpt-4*` and `openrouter/openai/*`.

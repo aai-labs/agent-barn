@@ -2857,6 +2857,10 @@ class AgentService:
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Model '{agent.model}' is no longer in the organization's allowed model list",
                 )
+        try:
+            self._require_pool(org_id, lambda: self.llm_provider_access.check_models([effective_model], org_id))
+        except HTTPException as refused:
+            raise AgentProvisioningPrecondition(status_code=refused.status_code, detail=refused.detail) from None
 
         runtime_api_key = secrets.token_urlsafe(32)
         runtime_teams = self._native_connection_configuration(agent.id, "teams")

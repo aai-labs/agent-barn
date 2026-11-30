@@ -89,11 +89,11 @@ class AgentSettingsService:
             # No transition, so no Event: an audit trail of unchanged values is noise.
             return
 
-        named = [candidate] if candidate is not None else []
+        named = [candidate if candidate is not None else self.lookup.platform_default_model()]
+        if not self.llm_provider_access.open_models(organization_id):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=NO_LLM_PROVIDER)
+        self._require_pool(organization_id, lambda: self.llm_provider_access.check_models(named, organization_id))
         if candidate is not None:
-            if not self.llm_provider_access.open_models(organization_id):
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=NO_LLM_PROVIDER)
-            self._require_pool(organization_id, lambda: self.llm_provider_access.check_models(named, organization_id))
             self._ensure_selectable_default(candidate, organization_id)
 
         def require_pool(session: Session) -> None:
@@ -110,7 +110,7 @@ class AgentSettingsService:
             actor=resolve_actor_identity(context, organization_id),
             actor_display=context.user.full_name or context.user.email,
             subject_display=self.organization_lookup.get_name(organization_id),
-            in_transaction=require_pool if candidate is not None else None,
+            in_transaction=require_pool,
         )
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
 
