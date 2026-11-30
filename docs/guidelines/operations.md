@@ -1063,7 +1063,8 @@ the run's initiator: it adds `approval_notice_recipient` (`slack_user` for every
 existing workflow) and the notice's `step_approval_id`, `recipient` and
 `membership_id`. No chart or Agent change is needed. Rolling it back deletes
 notices about Approval steps or the run's initiator and turns off workflows that send
-to the run's initiator without a chosen user; messages already posted stay in Slack.
+to the run's initiator without a chosen user; messages already posted stay in Slack. Merge revision
+`cedffd50dc9e` joins it with the workflows via Agent head `2f13caf07d0d`, so the history keeps a single head.
 
 Migration `a38801c6e001` adds the authoring tables and immutable-version trigger
 after `c42e91b7a603`, preserving existing Agent data. Use `make check-migrations`
