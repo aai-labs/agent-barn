@@ -23,6 +23,12 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-11-30 — AF-484 — staging merge
+
+- Changed: the staging merge brings no conflicting logic. Migration `e5cf3c9a7c31` is a no-op revision that joins this branch's `e5c2a9d4b7f1` with staging's `463f987cd60d` (AF-461), so there is one head again.
+- Changed (tests): `settings-agent-defaults.spec.ts` "shows model cards with catalog information" measures the checkbox against the Add models dialog's scrolling list again (`xpath=../../..`). PR 9's connection groups put a group between them.
+- Verified: `make check-migrations` finds one head; `test_allowlist_connection_migration.py` and the AF-461 test that downgrades through this branch's migration pass; all of `settings-agent-defaults.spec.ts` passes (11); ruff, ty (17, the baseline), `make lint-ui` and `make check-ui` pass. The full API suite was not run here.
+
 ### 2026-11-27 — AF-484 — PR 11
 
 - Fixed: `GET /platform/organizations` ordered by `updated_at` alone, so Organizations sharing it, as a bulk update leaves them, had no defined order: each page could order them differently, listing one on two pages and another on none, and an Organization saved between two page reads moved to the end and was listed twice. It now orders by `created_at`, then `id`, which never change, so a new Organization lands last. This changes the order of the Platform Organizations list, the Organization picker and the stats panel too: oldest first instead of least recently updated first.

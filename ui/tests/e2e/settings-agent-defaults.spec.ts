@@ -103,7 +103,7 @@ test.describe("Settings · Models", () => {
     const checkbox = dialog.getByRole("checkbox", { name: "Claude Sonnet" });
     await checkbox.check();
     const checkboxBox = await checkbox.boundingBox();
-    const listBox = await checkbox.locator("xpath=../..").boundingBox();
+    const listBox = await checkbox.locator("xpath=../../..").boundingBox();
     expect(checkboxBox).not.toBeNull();
     expect(listBox).not.toBeNull();
     expect(checkboxBox!.x + checkboxBox!.width + 3).toBeLessThan(listBox!.x + listBox!.width);
