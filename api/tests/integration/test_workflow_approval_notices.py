@@ -596,7 +596,9 @@ def test_every_run_change_is_also_delivered_to_the_approval_notice_handler() -> 
             handlers = session.exec(
                 select(EventDelivery.handler_name).where(EventDelivery.event_id == event.event_id)
             ).all()
-        assert_that(sorted(handlers), equal_to(["workflow.approval_notice", "workflow.controller"]))
+        assert_that(
+            sorted(handlers), equal_to(["workflow.approval_notice", "workflow.chat_news", "workflow.controller"])
+        )
 
 
 def test_no_runtime_callback_route_records_a_decision() -> None:

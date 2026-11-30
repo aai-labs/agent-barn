@@ -320,7 +320,7 @@ class SlackLinkService:
             team_id = client.get_workspace()["team_id"]
         except SlackFetchError:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Slack could not be reached") from None
-        self.repository.remember_workspace(connection.id, team_id)
+        self.connections.remember_workspace(connection.id, team_id)
         return team_id
 
     @staticmethod

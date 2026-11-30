@@ -94,6 +94,16 @@ class SlackMessaging:
 
         return cached(f"slack-workspace:{key}", fetch, ttl=WORKSPACE_CACHE_SECONDS)
 
+    def team_id(self, connection: CommunicationConnection) -> str:
+        """The Connection's workspace ID: the one stored on it, else what Slack reports, which is then kept.
+
+        Raises SlackFetchError when it isn't stored and Slack can't say."""
+        if connection.external_workspace_id:
+            return connection.external_workspace_id
+        team_id = self.workspace(connection).team_id
+        self.repository.remember_workspace(connection.id, team_id)
+        return team_id
+
     def enabled_connection(self, agent_id: UUID) -> CommunicationConnection | None:
         """The Agent's own Slack Connection while it is turned on."""
         connection = self.repository.get_active_by_platform_key(agent_id, SlackPlatformPlugin.key)

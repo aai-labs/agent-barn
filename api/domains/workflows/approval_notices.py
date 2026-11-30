@@ -134,12 +134,12 @@ class ApprovalNoticeSender:
         if connection is None:
             return {"state": "SKIPPED", "outcome": "no_slack_connection"}
         try:
-            workspace = self.slack.workspace(connection)
+            team_id = self.slack.team_id(connection)
         except SlackApiError as exc:
             return self._refused(exc, {"state": "FAILED"})
         except Exception as exc:
             raise _SlackUnavailable from exc
-        if workspace.team_id != view.slack_team_id:
+        if team_id != view.slack_team_id:
             return {"state": "SKIPPED", "outcome": "other_workspace"}
         now = datetime.now(UTC)
         text, blocks = card(view, state, review_url(self.config, view), now)

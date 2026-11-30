@@ -7,7 +7,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from injector import inject, singleton
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, select, update
 
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import agent_scope_predicates
@@ -129,6 +129,19 @@ class CommunicationConnectionRepository:
                     col(CommunicationConnection.retired_at).is_(None),
                 )
             ).one_or_none()
+
+    def remember_workspace(self, connection_id: UUID, team_id: str) -> None:
+        """Keeps the workspace Slack reported for a Connection; a credential change clears it."""
+        with Session(self.delegate.engine) as session:
+            session.exec(
+                update(CommunicationConnection)
+                .where(
+                    col(CommunicationConnection.id) == connection_id,
+                    col(CommunicationConnection.external_workspace_id).is_(None),
+                )
+                .values(external_workspace_id=team_id)
+            )
+            session.commit()
 
     def related_bot_platform_keys(self, agent: Agent) -> set[str]:
         relation = (
