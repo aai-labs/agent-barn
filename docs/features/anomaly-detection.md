@@ -247,7 +247,9 @@ state moves to `CLASSIFIED`.
   opt-in already says checks may use a model provider and are billed to each Agent.
 - **Failures.** Any `DecisionError` (spend limit reached, no usable key, provider down,
   malformed answer) is logged and leaves the Anomalies `STATISTICS_ONLY`; the check
-  carries on. They are asked about once, when they start, and never retried, so a spent
+  carries on. Once the check is done trying, however that ended, it sets each one's
+  `classification_attempted_at`; a check that died before then is given up on by the
+  Agent's next check. They are asked about once, when they start, and never retried, so a spent
   budget does not turn into a billed attempt every 15 minutes. An ongoing Anomaly is not
   asked about again as it grows.
 - One call takes at most 42 Anomalies (three questions each, under the 128-question
@@ -271,7 +273,9 @@ classified". It links to the Agent's Unusual activity tab and uses the tab's wor
   most often fails because the Agent's spend ran out, and a runaway Agent is the one to hear
   about.
 - **Once.** A check that starts Anomalies records one `agent.anomaly.flagged` Event naming
-  them; ongoing Anomalies start nothing, so they never alert again. One check is one email
+  the check; each Anomaly it starts carries the same `check_id`. The Event stays the same
+  size however much one check finds, so it never goes over the payload limit and rolls the
+  check back. Ongoing Anomalies start nothing, so they never alert again. One check is one email
   per recipient, however many items it lists. A first use is its own Anomaly, so the next
   new tool alerts again.
 - **Not lost to a crash.** The Event is recorded in the check's transaction, together with
@@ -279,10 +283,12 @@ classified". It links to the Agent's Unusual activity tab and uses the tab's wor
   If the check dies in between, reconciliation sends the pending delivery about a minute
   later.
 - **Classified first.** Because the Event is recorded before classification, the handler
-  (`AnomalyAlertEmailHandler`) reads the Anomalies when it delivers. An unclassified one
-  younger than five minutes may still be being classified, so the delivery is retried
-  rather than sent without it; after that it goes out as "Not classified". A failed
-  classification therefore alerts about five minutes late.
+  (`AnomalyAlertEmailHandler`) reads the check's Anomalies when it delivers. While the
+  check is still classifying one (`classification_attempted_at` not set), the delivery is
+  retried rather than sent without it, however long classifying takes; once the check has
+  tried, an unclassified one goes out as "Not classified". If the check died while
+  classifying, the Agent's next check marks what it left as tried and the waiting alert
+  goes out on its next retry.
 - **Each recipient once.** `anomaly_alert_email_receipt` records who was emailed for a
   delivery, so a retry after a partial failure emails only those it did not reach. A
   failed send is retried, and a message the mail provider refuses is dead-lettered.
@@ -306,7 +312,9 @@ minutes on every rate; `SEED_ARGS=--clear` removes the seed and the Agent's Anom
 value, the usual value (none for caps and first use), the threshold, and when it started,
 was last seen and ended, and what the decision model made of it: `classification_state`
 (`STATISTICS_ONLY` until classified, then `CLASSIFIED`), `classification_category`,
-`classification_severity` and the full answer in `classification`. See
+`classification_severity`, the full answer in `classification`, when the check finished
+trying to classify it (`classification_attempted_at`), and the check that started it
+(`check_id`). See
 [Classification](#classification).
 
 ## Override
