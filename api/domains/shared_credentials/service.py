@@ -33,6 +33,7 @@ from api.infrastructure.integration_validators import (
     PROVIDER_VALIDATORS,
     format_validation_result,
 )
+from api.infrastructure.integration_validators.atlassian_utils import with_atlassian_cloud_id
 from api.infrastructure.shared.models import PaginatedItems, Pagination
 
 logger = logging.getLogger(__name__)
@@ -83,6 +84,7 @@ class SharedCredentialService:
                 detail=e.errors(),
             )
         self._check_with_provider(data.provider, validated)
+        validated = self._with_atlassian_cloud_id(validated)
         encrypted = encrypt_content(validated, self.config.agent_token_encryption_key)
 
         credential = SharedCredential(
@@ -116,6 +118,7 @@ class SharedCredentialService:
                     detail=e.errors(),
                 )
             self._check_with_provider(credential.provider, validated)
+            validated = self._with_atlassian_cloud_id(validated)
             credential.content = encrypt_content(validated, self.config.agent_token_encryption_key)
 
         self.repository.save(credential)
@@ -189,13 +192,16 @@ class SharedCredentialService:
 
     @staticmethod
     def _check_with_provider(provider: SecretProvider, content: Any) -> None:
-        """Ask the provider about content whose host the user chose, before it is stored.
+        """Ask the provider about content before it is stored, for the providers that need it.
 
-        Only providers that set ``upstream_public_only`` are asked: for them, a host that
-        isn't public would otherwise save cleanly and fail only once an agent uses it.
-        Every other provider keeps the format-only check, as before.
+        Providers that set ``upstream_public_only`` are asked because a host that isn't
+        public would otherwise save cleanly and fail only once an agent uses it. Providers
+        that set ``shared_credential_live_validated`` are asked because only they can tell
+        that a setting such as the Atlassian token type is wrong. Every other provider
+        keeps the format-only check.
         """
-        if not INTEGRATION_PLUGINS.require(provider).upstream_public_only:
+        plugin = INTEGRATION_PLUGINS.require(provider)
+        if not (plugin.upstream_public_only or plugin.shared_credential_live_validated):
             return
         validator = PROVIDER_VALIDATORS.get(provider)
         if validator is None:
@@ -213,6 +219,18 @@ class SharedCredentialService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=result.error or f"{PROVIDER_DISPLAY_NAMES[provider]} credential is invalid.",
             )
+
+    @staticmethod
+    def _with_atlassian_cloud_id(content: Any) -> Any:
+        """Store the cloud ID with a scoped Jira/Confluence credential.
+
+        An Agent cannot use a scoped credential without it, so a failed lookup refuses
+        the save instead of surfacing later as a failed Agent start.
+        """
+        enriched, error = with_atlassian_cloud_id(content, refresh=True)
+        if error:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
+        return enriched
 
     @staticmethod
     def _to_read(credential: SharedCredential, *, agent_count: int) -> SharedCredentialRead:

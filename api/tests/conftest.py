@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 from testcontainers.postgres import PostgresContainer
 
 from api.core.config import get_config
+from api.infrastructure.integration_validators.atlassian_utils import clear_cloud_id_cache
 from api.infrastructure.openrouter.client import clear_models_cache
 from api.infrastructure.slack.client import clear_directory_cache
 from api.tests.mocks.email import make_email_blocking_post
@@ -83,6 +84,13 @@ def fast_password_hashing():
 def clear_slack_directory_cache():
     """Slack directory cache is process-global; reset it between tests."""
     clear_directory_cache()
+    yield
+
+
+@pytest.fixture(autouse=True)
+def clear_atlassian_cloud_id_cache():
+    """Atlassian cloud ID cache is process-global; reset it between tests."""
+    clear_cloud_id_cache()
     yield
 
 
