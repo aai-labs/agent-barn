@@ -23,6 +23,11 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-11-30 — AF-484 — API test data
+
+- Changed (tests): the first full API run in CI for this branch failed six tests that still named models the old way. Four in `test_agents.py` and `test_memory_gateway.py` gave an Agent `litellm/gpt-5` or `litellm/gpt-5-mini`, which names no connection, so the access check refused it with a 400 (PR 6); they now use `litellm/openrouter/gpt-5` and `litellm/openrouter/gpt-5-mini`. Two in `test_agent_allowlist.py` used allowlist entries without their connection (PR 3); they now use `openrouter/openai/gpt-4*` and `openrouter/openai/*`.
+- Verified: the six tests and the rest of `test_agent_allowlist.py` pass; ruff passes on the three files.
+
 ### 2026-11-30 — AF-484 — connected count
 
 - Changed: "Providers · X of Y connected" counts Custom the way it counts Azure, as you chose after the local check: once in Y always, and once in X while any Custom connection holds a saved key. Before, Custom counted in neither, so adding a Custom endpoint left the heading unchanged.

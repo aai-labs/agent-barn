@@ -2341,17 +2341,17 @@ def test_patch_agent_updates_model():
         with when("I patch the agent model"):
             response = client.patch(
                 f"{_BASE}/{context.agent.id}",
-                json={"model": "litellm/gpt-5"},
+                json={"model": "litellm/openrouter/gpt-5"},
                 headers=_auth(context),
             )
 
         with then("it returns 200 with the updated model"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
-            assert_that(response.json()["model"], equal_to("litellm/gpt-5"))
+            assert_that(response.json()["model"], equal_to("litellm/openrouter/gpt-5"))
 
 
 def test_start_agent_configmap_has_overlay():
-    with given([*_GIVEN, there_is_an_agent(model="litellm/gpt-5")]) as context:
+    with given([*_GIVEN, there_is_an_agent(model="litellm/openrouter/gpt-5")]) as context:
         client: TestClient = context.client
         k8s: MagicMock = context.injector.get(KubernetesClient)
 
@@ -2366,7 +2366,7 @@ def test_start_agent_configmap_has_overlay():
             overlay = json.loads(config_map.data["openclaw-config-overlay.json"])
             assert_that(
                 overlay["agents"]["defaults"]["model"]["primary"],
-                equal_to("litellm/gpt-5"),
+                equal_to("litellm/openrouter/gpt-5"),
             )
             assert_that(
                 overlay["models"]["providers"]["litellm"]["baseUrl"],
