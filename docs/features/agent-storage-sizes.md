@@ -27,6 +27,17 @@ An **Agent Storage Size** is a named volume size from a catalog that Platform Ad
 
 A Kubernetes volume claim can be enlarged but never shrunk. A size smaller than `provisioned_storage_bytes`, the default the Agent would follow included, is refused (`409`), checked under the Agent's row lock. An Agent whose volume has not been read yet has no such limit.
 
+## The volume
+
+At every start, `AgentService._ensure_volume` resolves the Agent's storage size (its chosen one, else the default) and creates its volume claim asking for exactly that (`20Gi`). Kubernetes only reads a claim's request when it creates it, so for a claim that already exists:
+
+- Smaller than the size: it is enlarged (`KubernetesClient.resize_pvc`). Storage that cannot grow (local-path) refuses, and so does a namespace storage quota with no room; either way the Agent starts on the volume it has, since its data is there, and a warning is logged.
+- Larger than the size (the default moved down, or the catalog entry was edited down): it is left as it is. Nothing ever shrinks.
+
+`provisioned_storage_bytes` then records what the claim asks for, which is what the growth rule above reads. A claim whose size cannot be read leaves it as it was. Bots share their parent's volume.
+
+On local-path the size is a label: the volume can fill the node's disk whatever it asks for, and it cannot be enlarged, so an Agent keeps the size its volume was created with.
+
 ## Invariants
 
 - **Exactly one default, always enabled.** A partial unique index allows one default and a check constraint refuses a disabled one. The default can be neither disabled nor deleted (`409`); making another size the default is how it changes, clearing the old default in the same transaction with every size row locked in id order. `is_default: false` is refused (`422`), and a size must be enabled before it becomes the default (`409`).
@@ -47,4 +58,5 @@ A Kubernetes volume claim can be enlarged but never shrunk. A size smaller than 
 | Routes | `../../api/domains/agent_storage_sizes/routes.py` |
 | Resolution for other domains | `../../api/domains/agent_storage_sizes/lookup.py` |
 | An Agent's choice, the growth rule | `../../api/domains/agents/repository.py` (`set_agent_storage_size_with_event`) |
+| Creating and enlarging the volume | `../../api/domains/agents/service.py` (`_ensure_volume`), `../../api/domains/agents/builders/common.py` (`build_pvc`) |
 | Migrations | `../../api/migrations/versions/7d3c1b0e5a92_add_agent_storage_sizes.py`, `../../api/migrations/versions/9b4e2f6a1c83_let_organizations_choose_agent_storage_sizes.py` |
