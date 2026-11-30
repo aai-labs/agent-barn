@@ -91,6 +91,19 @@ class AgentStorageSizeRepository:
         query = select(Agent.id).where(col(Agent.agent_storage_size_id) == size_id).limit(1)
         return session.exec(query).first() is not None
 
+    def agent_counts(self, organization_id: UUID | None = None) -> dict[UUID | None, int]:
+        """Live Agents on each stored storage size, in one Organization when given. The None
+        key counts the Agents that follow the default."""
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(Agent.agent_storage_size_id, func.count())
+                .where(col(Agent.deleted_at).is_(None))
+                .group_by(col(Agent.agent_storage_size_id))
+            )
+            if organization_id is not None:
+                query = query.where(col(Agent.organization_id) == organization_id)
+            return {size_id: count for size_id, count in session.exec(query)}
+
     def allowed_size_ids(self, organization_id: UUID) -> set[UUID]:
         """The storage sizes an Organization may choose beyond the default, enabled or not."""
         with Session(self.delegate.engine) as session:
