@@ -144,7 +144,10 @@ def test_scoped_atlassian_credentials_use_the_cloud_gateway_bases():
     [
         (
             JiraPlugin(),
-            JiraContent(site_url="http://169.254.169.254", email="jira@example.com", api_token="jira-real"),
+            # Built without validation, as content that slipped past the model rule would be.
+            JiraContent.model_construct(
+                site_url="http://169.254.169.254", email="jira@example.com", api_token="jira-real"
+            ),
         ),
     ],
 )

@@ -33,6 +33,7 @@ from api.domains.agents.models import (
     PipedriveContent,
     SecretProvider,
     SharePointContent,
+    atlassian_site_origin,
 )
 from api.domains.integrations.plugins.aai_cli_support import (
     AaiCliPlugin,
@@ -110,21 +111,7 @@ def _gateway_bearer_lines(*, endpoint_field: str, base_url: str, token_env: str)
 
 def _atlassian_base(site_url: str) -> str:
     """Return a tenant origin while preventing stored URLs from turning into SSRF."""
-    parsed = urlsplit(site_url)
-    hostname = (parsed.hostname or "").lower()
-    if (
-        parsed.scheme != "https"
-        or not hostname.endswith(".atlassian.net")
-        or hostname == ".atlassian.net"
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.port is not None
-        or parsed.path not in {"", "/"}
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError("Atlassian site URL must be an https *.atlassian.net origin")
-    return urlunsplit(("https", hostname, "", "", ""))
+    return atlassian_site_origin(site_url)
 
 
 def _atlassian_cloud_gateway(service: str, cloud_id: str) -> str:

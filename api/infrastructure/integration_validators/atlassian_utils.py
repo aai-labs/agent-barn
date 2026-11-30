@@ -1,11 +1,10 @@
 import logging
 import re
 import time
-from urllib.parse import urlsplit
 
 import httpx
 
-from api.domains.agents.models import ConfluenceContent, JiraContent
+from api.domains.agents.models import ConfluenceContent, JiraContent, atlassian_site_origin
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +18,6 @@ _cloud_id_failures: dict[str, float] = {}
 ATLASSIAN_CLOUD_ID = re.compile(r"^[A-Za-z0-9-]+$")
 
 SCOPED_TOKEN_NOT_SELECTED_ERROR = 'This is a scoped API token. Select "Scoped token" and save again.'
-SITE_URL_NOT_HTTPS_ERROR = "The Atlassian site URL must be an https:// address without a username or password."
 CLOUD_ID_LOOKUP_FAILED_ERROR = (
     "Could not resolve the Atlassian Cloud ID for this site. Check the site URL and try again."
 )
@@ -29,16 +27,6 @@ def clear_cloud_id_cache() -> None:
     """Forget every resolved cloud ID and every recent failure."""
     _cloud_id_cache.clear()
     _cloud_id_failures.clear()
-
-
-def _is_https_origin(site_url: str) -> bool:
-    try:
-        parsed = urlsplit(site_url)
-        return (
-            parsed.scheme == "https" and bool(parsed.hostname) and parsed.username is None and parsed.password is None
-        )
-    except ValueError:
-        return False
 
 
 def get_atlassian_cloud_id(site_url: str) -> tuple[str | None, str | None]:
@@ -51,11 +39,13 @@ def get_atlassian_cloud_id(site_url: str) -> tuple[str | None, str | None]:
     The site URL is typed by a user, so the error returned is a fixed message: what
     the host answered is logged, never returned.
     """
-    base = site_url.rstrip("/")
+    try:
+        # Stored content is already an Atlassian Cloud origin; this guards other callers.
+        base = atlassian_site_origin(site_url)
+    except ValueError as exc:
+        return None, str(exc)
     if base in _cloud_id_cache:
         return _cloud_id_cache[base], None
-    if not _is_https_origin(base):
-        return None, SITE_URL_NOT_HTTPS_ERROR
     if _cloud_id_failures.get(base, 0) > time.monotonic():
         return None, CLOUD_ID_LOOKUP_FAILED_ERROR
     _cloud_id_failures.pop(base, None)

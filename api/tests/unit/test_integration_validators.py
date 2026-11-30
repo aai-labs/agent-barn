@@ -301,11 +301,11 @@ def test_jira_inactive_account_returns_error():
 
 
 def test_jira_unexpected_status_returns_error():
-    with patch(_JIRA_MOD, return_value=_resp({}, status=502)):
+    with patch(_JIRA_MOD, return_value=_resp({"internal": "page"}, status=502)):
         result = validate_jira(_JIRA)
 
     assert result.valid is False
-    assert "502" in (result.error or "")
+    assert result.error == "Jira returned an unexpected response. Try again later."
 
 
 def test_jira_network_error_returns_error():
@@ -313,8 +313,7 @@ def test_jira_network_error_returns_error():
         result = validate_jira(_JIRA)
 
     assert result.valid is False
-    assert result.error is not None
-    assert "jira" in result.error.lower()
+    assert result.error == "Could not reach Jira. Check the site URL and try again."
 
 
 _JIRA_CLOUD_ID_MOD = "api.infrastructure.integration_validators.jira.get_atlassian_cloud_id"
@@ -428,13 +427,16 @@ def test_cloud_id_is_resolved_once_per_site_whatever_the_trailing_slash():
         "acme.atlassian.net",
         "https://user:pw@acme.atlassian.net",
         "https://user@acme.atlassian.net",
+        "https://internal.example.com",
+        "https://169.254.169.254",
+        "https://acme.atlassian.net:8443",
     ],
 )
-def test_cloud_id_is_not_looked_up_for_a_site_that_is_not_https(site_url):
+def test_cloud_id_is_not_looked_up_for_a_site_that_is_not_an_atlassian_cloud_site(site_url):
     with patch(_JIRA_MOD, return_value=_resp({"cloudId": "cloud-abc"})) as get:
         result = get_atlassian_cloud_id(site_url)
 
-    assert result == (None, "The Atlassian site URL must be an https:// address without a username or password.")
+    assert result == (None, "Enter your Atlassian Cloud site, like https://your-domain.atlassian.net.")
     assert get.called is False
 
 
@@ -519,11 +521,11 @@ def test_confluence_no_product_access_403():
 
 
 def test_confluence_unexpected_status_returns_error():
-    with patch(_CONF_MOD, return_value=_resp({}, status=503)):
+    with patch(_CONF_MOD, return_value=_resp({"internal": "page"}, status=503)):
         result = validate_confluence(_CONFLUENCE)
 
     assert result.valid is False
-    assert "503" in (result.error or "")
+    assert result.error == "Confluence returned an unexpected response. Try again later."
 
 
 def test_confluence_network_error_returns_error():
@@ -531,8 +533,7 @@ def test_confluence_network_error_returns_error():
         result = validate_confluence(_CONFLUENCE)
 
     assert result.valid is False
-    assert result.error is not None
-    assert "confluence" in result.error.lower()
+    assert result.error == "Could not reach Confluence. Check the site URL and try again."
 
 
 _CONF_CLOUD_ID_MOD = "api.infrastructure.integration_validators.confluence.get_atlassian_cloud_id"

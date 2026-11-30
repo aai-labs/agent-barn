@@ -165,6 +165,37 @@ class GithubContent(_RepoListCompat):
     org: str
 
 
+ATLASSIAN_SITE_URL_ERROR = "Enter your Atlassian Cloud site, like https://your-domain.atlassian.net."
+
+
+def atlassian_site_origin(site_url: str) -> str:
+    """Reduce a Jira/Confluence site URL to its ``https://<name>.atlassian.net`` origin.
+
+    The API server, the agent's aai-cli and the credential gateway all send the account's
+    email and API token to this host, so nothing but an Atlassian Cloud site is accepted:
+    any other host, a port, userinfo, a path or a query would let a typed URL move them.
+    """
+    try:
+        parsed = urlsplit(site_url.strip())
+        port = parsed.port
+    except ValueError:
+        raise ValueError(ATLASSIAN_SITE_URL_ERROR) from None
+    hostname = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme.lower() != "https"
+        or not hostname.endswith(".atlassian.net")
+        or hostname == ".atlassian.net"
+        or parsed.username is not None
+        or parsed.password is not None
+        or port is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(ATLASSIAN_SITE_URL_ERROR)
+    return f"https://{hostname}"
+
+
 class JiraContent(SecretContent):
     site_url: str
     use_scoped_token: bool = False
@@ -173,6 +204,11 @@ class JiraContent(SecretContent):
     # Populated at save time for scoped tokens: the API Gateway URL (site_url
     # doesn't accept scoped tokens directly) needs the resolved cloud ID.
     cloud_id: str = ""
+
+    @field_validator("site_url")
+    @classmethod
+    def _validate_site_url(cls, value: str) -> str:
+        return atlassian_site_origin(value)
 
 
 class ConfluenceContent(SecretContent):
@@ -183,6 +219,11 @@ class ConfluenceContent(SecretContent):
     # Populated at save time for scoped tokens: the API Gateway URL (site_url
     # doesn't accept scoped tokens directly) needs the resolved cloud ID.
     cloud_id: str = ""
+
+    @field_validator("site_url")
+    @classmethod
+    def _validate_site_url(cls, value: str) -> str:
+        return atlassian_site_origin(value)
 
 
 class BitbucketContent(_RepoListCompat):

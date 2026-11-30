@@ -81,7 +81,8 @@ class SharedCredentialService:
         except ValidationError as e:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=e.errors(),
+                # Without the context: it holds the raised ValueError, which cannot be serialized.
+                detail=e.errors(include_context=False),
             )
         self._check_with_provider(data.provider, validated)
         validated = self._with_atlassian_cloud_id(validated)
@@ -115,7 +116,8 @@ class SharedCredentialService:
             except ValidationError as e:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail=e.errors(),
+                    # Without the context: it holds the raised ValueError, which cannot be serialized.
+                    detail=e.errors(include_context=False),
                 )
             self._check_with_provider(credential.provider, validated)
             validated = self._with_atlassian_cloud_id(validated)
@@ -182,11 +184,22 @@ class SharedCredentialService:
                 "validation_error": "Live validation is not available for this provider",
                 "missing_scopes": [],
             }
-        content = decrypt_content(
-            credential.provider,
-            credential.content,
-            self.config.agent_token_encryption_key,
-        )
+        try:
+            content = decrypt_content(
+                credential.provider,
+                credential.content,
+                self.config.agent_token_encryption_key,
+            )
+        except ValidationError as exc:
+            # A rule that tightened after the credential was saved, such as the Atlassian site URL rule.
+            problems = "; ".join(e["msg"] for e in exc.errors(include_input=False))
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"The stored {PROVIDER_DISPLAY_NAMES[credential.provider]} settings are no longer valid "
+                    f"({problems}). Edit the shared credential and save it again."
+                ),
+            ) from exc
         result = validator(content)  # type: ignore[arg-type]
         return format_validation_result(result)
 

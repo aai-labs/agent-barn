@@ -4447,7 +4447,16 @@ class AgentService:
         else:
             ciphertext = secret.content
         assert ciphertext is not None
-        content = decrypt_content(provider, ciphertext, self.config.agent_token_encryption_key)
+        try:
+            content = decrypt_content(provider, ciphertext, self.config.agent_token_encryption_key)
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"The stored {PROVIDER_DISPLAY_NAMES[provider]} integration settings are no longer valid "
+                    f"({_validation_problems(exc)}). Edit the integration and save it again."
+                ),
+            ) from exc
         self._backfill_google_client_credentials({provider: content})
         result = validator(content)  # type: ignore[arg-type]
         return format_validation_result(result)
