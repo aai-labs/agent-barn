@@ -239,8 +239,7 @@ def tasks_should_be_recorded_from_the_agents_shell(runtime: str, image: str, roo
             if context.runtime == "hermes":
                 assert_that(plugin["hooks"], equal_to(HERMES_PLUGIN_HOOKS), str(plugin))
                 assert_that(plugin["offered"], equal_to({"slack": True, "api_server": True}), str(plugin))
-                # The agentbarn-workflows plugin adds its tool to the same toolset.
-                assert_that(plugin["tools"], equal_to(["agentbarn_task", "agentbarn_workflow"]), str(plugin))
+                assert_that(plugin["tools"], equal_to(["agentbarn_task"]), str(plugin))
                 # Deferred behind tool search, the model has to look the tool up first and skips it.
                 assert_that(plugin["tool_search"], equal_to("off"), str(plugin))
             else:
