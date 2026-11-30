@@ -23,6 +23,10 @@ An **Agent Storage Size** is a named volume size from a catalog that Platform Ad
 - A choice is re-checked under share locks on the size and allowed-set rows, so a size withdrawn or disabled meanwhile is refused. Making an allowed size the default gives the old default to every Organization that can choose, so none loses a choice.
 - `AgentRead` carries `agent_storage_size_id`, `agent_storage_size` (the size it gets now) and `provisioned_storage_bytes`, what its volume asks for as last read.
 
+## Platform override
+
+A Platform Administrator can give one Agent any enabled storage size, whether or not its Organization may choose it: `PUT /api/v1/platform/agents/{agent_id}/agent-storage-size`. Setting one locks it (`agent_storage_size_set_by_platform`), so the Organization's own change is refused (`409`) until the override is cleared with null, which puts the Agent back on the default. Recorded as `agent.agent_storage_size.changed` with `by_platform`. The Platform Agents list carries each Agent's storage size, the lock and `provisioned_storage_bytes`.
+
 ## A volume only grows
 
 A Kubernetes volume claim can be enlarged but never shrunk. A size smaller than `provisioned_storage_bytes`, the default the Agent would follow included, is refused (`409`), checked under the Agent's row lock. An Agent whose volume has not been read yet has no such limit.

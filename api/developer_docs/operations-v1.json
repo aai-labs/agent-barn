@@ -1891,6 +1891,11 @@
   ],
   [
     "PUT",
+    "/platform/agents/{agent_id}/agent-storage-size",
+    "set_platform_agent_storage_size_platform_agents__agent_id__agent_storage_size_put"
+  ],
+  [
+    "PUT",
     "/platform/organizations/{organization_id}/agent-limit",
     "set_organization_agent_limit_platform_organizations__organization_id__agent_limit_put"
   ],

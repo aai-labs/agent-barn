@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi_injector import Injected
 
 from api.domains.agent_sizes.models import AgentSizeChoice
+from api.domains.agent_storage_sizes.models import AgentStorageSizeChoice
 from api.domains.agents.models import PlatformAgentRead
 from api.domains.agents.platform_service import PlatformAgentService
 from api.domains.auth.models import CurrentUserContext
@@ -42,6 +43,20 @@ def set_platform_agent_size(
     until then.
     """
     return service.set_agent_size(agent_id, choice.agent_size_id, context)
+
+
+@platform_agents_router.put("/{agent_id}/agent-storage-size", response_model=PlatformAgentRead)
+def set_platform_agent_storage_size(
+    agent_id: UUID,
+    choice: AgentStorageSizeChoice,
+    context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
+    service: Annotated[PlatformAgentService, Injected(PlatformAgentService)],
+):
+    """Override one Agent's storage size, locking it for its Organization, or null to clear it.
+
+    A size smaller than the Agent's volume already is is refused, since a volume only grows.
+    """
+    return service.set_agent_storage_size(agent_id, choice.agent_storage_size_id, context)
 
 
 @platform_agents_router.post("/{agent_id}/restart", response_model=PlatformAgentRead)
