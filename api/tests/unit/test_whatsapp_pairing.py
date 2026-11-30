@@ -37,6 +37,11 @@ def test_pairing_event_rebuilds_events_without_extra_fields() -> None:
         "event": "error",
         "message": "Another Link phone attempt is already running for this Agent.",
     }
+    assert pairing_event('{"event":"error","error":"unsaved"}') == {
+        "event": "error",
+        "message": "The phone linked, but the Agent could not save the link. "
+        "Remove the new device from Linked devices on the phone, then link again.",
+    }
     assert pairing_event('{"event":"error","error":"Boom /secret/path"}') == {
         "event": "error",
         "message": "WhatsApp pairing failed.",
@@ -264,13 +269,16 @@ def _wait_for(condition, seconds: float = 10) -> None:
 
 # Stands in for Hermes' bridge in --pair-only mode, run as `node bridge.js ... --session DIR`.
 # BRIDGE_OUTCOME picks what the phone does.
-_FAKE_NODE = """#!/bin/sh
+_NEW_CREDS = '{"me":{"id":"15551234567:3@s.whatsapp.net"}}'
+_FAKE_NODE = f"""#!/bin/sh
 session="$5"
-echo '{"event":"qr","qr":"2@abc"}'
+echo '{{"event":"qr","qr":"2@abc"}}'
 case "$BRIDGE_OUTCOME" in
-  link) mkdir -p "$session" && echo new > "$session/creds.json"
-        echo '{"event":"connected","user":{"id":"15551234567:3@s.whatsapp.net"}}' ;;
-  fail) mkdir -p "$session" && echo new > "$session/creds.json"; exit 1 ;;
+  link) mkdir -p "$session" && echo '{_NEW_CREDS}' > "$session/creds.json"
+        echo '{{"event":"connected","user":{{"id":"15551234567:3@s.whatsapp.net"}}}}' ;;
+  unsaved) mkdir -p "$session" && : > "$session/creds.json"
+        echo '{{"event":"connected","user":{{"id":"15551234567:3@s.whatsapp.net"}}}}' ;;
+  fail) mkdir -p "$session" && echo '{_NEW_CREDS}' > "$session/creds.json"; exit 1 ;;
   expire) exit 124 ;;
   hang) exec sleep 59 ;;
 esac
@@ -316,7 +324,7 @@ def test_hermes_pairing_swaps_in_the_new_session_and_stops_the_old_bridge(tmp_pa
     events = _run_hermes_pairing(tmp_path, "link")
 
     assert [event["event"] for event in events] == ["qr", "connected", "linked"]
-    assert (session / "creds.json").read_text() == "new\n"
+    assert (session / "creds.json").read_text() == _NEW_CREDS + "\n"
     assert not (session.parent / "pairing").exists()
     assert not (session.parent / "session.previous").exists()
     assert bridge.wait(timeout=5) != 0
@@ -347,11 +355,23 @@ def test_hermes_pairing_leaves_the_working_session_alone_unless_a_phone_links(
 
 
 @needs_shell_tools
+def test_hermes_pairing_refuses_a_link_whose_credentials_were_not_saved(tmp_path: Path) -> None:
+    session = _old_session(tmp_path)
+
+    events = _run_hermes_pairing(tmp_path, "unsaved")
+
+    assert [event["event"] for event in events] == ["qr", "connected", "error"]
+    assert "could not save the link" in events[-1]["message"]
+    assert (session / "creds.json").read_text() == "old"
+    assert not (session.parent / "pairing").exists()
+
+
+@needs_shell_tools
 def test_hermes_pairing_links_into_the_legacy_session_hermes_still_uses(tmp_path: Path) -> None:
     legacy = _old_session(tmp_path, "whatsapp")
 
     assert _run_hermes_pairing(tmp_path, "link")[-1] == {"event": "linked"}
-    assert (legacy / "creds.json").read_text() == "new\n"
+    assert (legacy / "creds.json").read_text() == _NEW_CREDS + "\n"
     assert not (tmp_path / "home" / "platforms" / "whatsapp" / "session").exists()
 
 
@@ -367,7 +387,7 @@ def test_a_new_hermes_attempt_ends_an_abandoned_one(tmp_path: Path) -> None:
 
     assert events[-1] == {"event": "linked"}
     assert abandoned.wait(timeout=5) != 0
-    assert (session / "creds.json").read_text() == "new\n"
+    assert (session / "creds.json").read_text() == _NEW_CREDS + "\n"
     assert not any("sleep 59" in _cmdline(pid) for pid in os.listdir("/proc") if pid.isdigit())
 
 
