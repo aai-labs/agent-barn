@@ -77,6 +77,11 @@ WHATSAPP_MODE=bot timeout {PAIRING_SECONDS} node bridge.js --pair-only --pair-js
 code=$?
 if [ "$code" -eq 124 ]; then echo '{{"event":"expired"}}'; fi
 if [ "$code" -ne 0 ] || [ ! -f "$staging/creds.json" ]; then rm -rf "$staging"; exit 0; fi
+# creds.json names the linked device. A bridge that exits mid-write leaves it empty, and
+# the adapter would then start unlinked, waiting on a QR code nobody sees.
+if ! jq -e '.me.id | strings | select(length > 0)' "$staging/creds.json" >/dev/null 2>&1; then
+  rm -rf "$staging"; echo '{{"event":"error","error":"unsaved"}}'; exit 0
+fi
 bridge="$(head -n 1 "$root/session/bridge.pid" 2>/dev/null)"
 if owned "$bridge" bridge.js; then kill "$bridge"; fi
 rm -rf "$root/session.previous"
@@ -148,6 +153,10 @@ _PHONE = re.compile(r"^\+[0-9]{7,15}$")
 _ERRORS = {
     "busy": "Another Link phone attempt is already running for this Agent.",
     "logged_out": "WhatsApp refused the link. Try again from Linked devices on the phone.",
+    "unsaved": (
+        "The phone linked, but the Agent could not save the link. "
+        "Remove the new device from Linked devices on the phone, then link again."
+    ),
     "starting": "The Agent is still starting. On its first start with WhatsApp this takes a few minutes; try again then.",
 }
 
