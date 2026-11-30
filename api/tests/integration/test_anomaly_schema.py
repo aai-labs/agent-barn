@@ -72,7 +72,12 @@ AF465_REVIEW_COLUMNS = {
 AF459_REVIEW_REVISION = "c5a1e7d3b9f2"
 AF465_QUARANTINE_REVISION = "0e7a4c9bfd8d"
 AF459_ANOMALY_COLUMNS = {"activity_kind", "activity_id", "activity_excerpt"}
-AF459_STATE_COLUMNS = {"tool_calls_reviewed_through", "messages_reviewed_through"}
+AF459_STATE_COLUMNS = {
+    "tool_calls_reviewed_through",
+    "tool_calls_reviewed_through_id",
+    "messages_reviewed_through",
+    "messages_reviewed_through_id",
+}
 AF453_PERMISSIONS = (PermissionKey.ANOMALY_READ, PermissionKey.ANOMALY_MANAGE)
 
 _GIVEN = [

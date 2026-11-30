@@ -62,12 +62,12 @@ class ToolCallService:
         )
 
     def tool_calls_for_review(
-        self, agent_id: UUID, *, after: datetime, until: datetime, limit: int
+        self, agent_id: UUID, *, after: datetime, after_id: UUID | None = None, until: datetime, limit: int
     ) -> list[ReviewedToolCall]:
         """At most `limit` of an Agent's tool calls stored in (`after`, `until`], oldest
         first and in full, for the scheduled activity review. Background work, like
         `hourly_tool_activity`."""
-        return self.repository.stored_for_review(agent_id, after=after, until=until, limit=limit)
+        return self.repository.stored_for_review(agent_id, after=after, after_id=after_id, until=until, limit=limit)
 
     def platform_daily_active_agent_ids(
         self, window_start: datetime, window_end: datetime, **kwargs

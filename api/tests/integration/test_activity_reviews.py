@@ -10,9 +10,16 @@ The contract under test, the same for Hermes and OpenClaw:
   secrets are masked; the rest leaves no record;
 - what is recorded is flagged like the check's findings, so it alerts and a CRITICAL
   one quarantines its Agent;
-- each piece of activity is reviewed once; a failed review is retried next minute, and
-  given up after an hour of failures so the review never falls behind for good;
-- a busy Agent's activity beyond one run's share is reviewed in the next run;
+- each piece of activity is reviewed once; a failed review, or an answer it cannot read,
+  is retried next minute, and given up after an hour of failures so the review never
+  falls behind for good; once given up it skips the whole backlog rather than asking
+  again every minute;
+- what one run reviewed before a decision failed is kept, and not reviewed again;
+- a busy Agent's activity beyond one run's share is reviewed in the next run, however
+  much of it was stored at the same moment;
+- a tool call still running is reviewed once its result is in, or once it has run for
+  ten minutes without one;
+- each Agent reviewed tells the runner it is still alive;
 - nothing is reviewed while detection is off.
 """
 
@@ -144,6 +151,16 @@ def the_decision_model_fails():
     return step
 
 
+def the_decision_model_answers_nonsense():
+    """An answer the review cannot read: a decision that succeeds without the answers asked for."""
+
+    def step(context):
+        context.decide = Mock(return_value=DecisionResult(answers={}, input_tokens=10, output_tokens=3))
+        context.injector.get(DecisionService).decide = context.decide
+
+    return step
+
+
 def _given(*steps, agent_type: AgentType = AgentType.OPENCLAW):
     return [
         set_env_variable({"AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY}),
@@ -172,7 +189,15 @@ def _stored_after(at: datetime, seconds: float) -> datetime:
     return at - timedelta(minutes=1) + timedelta(seconds=seconds)
 
 
-def _shell(context, at: datetime, command: str, seconds: float = 0, agent_type=AgentType.OPENCLAW) -> ToolCall:
+def _shell(
+    context,
+    at: datetime,
+    command: str,
+    seconds: float = 0,
+    agent_type=AgentType.OPENCLAW,
+    *,
+    running: bool = False,
+) -> ToolCall:
     agent = context.agent
     row = ToolCall(
         organization_id=agent.organization_id,
@@ -181,8 +206,8 @@ def _shell(context, at: datetime, command: str, seconds: float = 0, agent_type=A
         external_id=f"tc-{uuid4().hex}",
         tool_name=SHELL[agent_type],
         arguments={"command": command},
-        status=ToolCallStatus.SUCCESS,
-        result={"output": ""},
+        status=ToolCallStatus.PENDING if running else ToolCallStatus.SUCCESS,
+        result=None if running else {"output": ""},
         occurred_at=_stored_after(at, seconds) - timedelta(seconds=1),
     )
     row.created_at = _stored_after(at, seconds)
@@ -471,22 +496,132 @@ def test_a_deleted_agent_is_not_reviewed():
         assert_that(_reviewed_activity(context), contains_exactly())
 
 
-def test_a_run_never_stops_part_way_through_activity_stored_at_the_same_moment():
+def test_more_than_a_runs_share_stored_at_one_moment_is_all_reviewed():
+    """A bulk write stores a lot at one moment: none of it is passed over."""
     with given(_given(the_decision_model_flags())) as context:
         at = _reviewed_once(context) + timedelta(minutes=1)
-        limit = REVIEW_TOOL_CALLS_PER_RUN
-        commands = [f"echo {index}" for index in range(limit + 5)]
-        # The calls either side of the run's limit were stored at one moment.
-        seconds = [index / 2 if index < limit - 2 else (limit - 2) / 2 for index in range(len(commands))]
-        _save(context, *(_shell(context, at, command, seconds=s) for command, s in zip(commands, seconds, strict=True)))
+        commands = [f"echo {index}" for index in range(REVIEW_TOOL_CALLS_PER_RUN + 5)]
+        _save(context, *(_shell(context, at, command, seconds=5) for command in commands))
 
         _review(context, at)
-        first_run = [item for decision in _reviewed_activity(context) for item in decision]
         _review(context, at + timedelta(minutes=1))
-        everything = [item for decision in _reviewed_activity(context) for item in decision]
 
-        assert_that(first_run, equal_to(commands[: limit - 2]))
+        everything = [item for decision in _reviewed_activity(context) for item in decision]
         assert_that(sorted(everything), equal_to(sorted(commands)))
+
+
+def test_an_answer_the_review_cannot_read_is_retried_and_given_up_like_a_failure():
+    with given(_given(the_decision_model_answers_nonsense())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "rm -rf /data"))
+
+        summary = context.injector.get(ActivityReviewService).run_reviews(now=at)
+        _review(context, at + timedelta(minutes=1))
+        assert_that(summary.failures, equal_to(0))
+        assert_that(context.decide.call_count, equal_to(2))
+
+        _review(context, at + timedelta(minutes=61))
+        the_decision_model_flags()(context)
+        _review(context, at + timedelta(minutes=62))
+
+        assert_that(context.decide.call_count, equal_to(0))
+        assert_that(_anomalies(context), empty())
+
+
+def test_what_was_reviewed_before_a_decision_failed_is_kept_and_not_reviewed_again():
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        commands = ["rm -rf /data", *(f"echo {index}" for index in range(MAX_ITEMS_PER_REVIEW + 4))]
+        _save(context, *(_shell(context, at, command, seconds=index / 2) for index, command in enumerate(commands)))
+        flags = context.decide.side_effect
+        context.decide.side_effect = _first_then_failing(flags)
+
+        _review(context, at)
+        assert_that(_anomalies(context), has_length(1))
+
+        the_decision_model_flags()(context)
+        _review(context, at + timedelta(minutes=1))
+
+        assert_that(_reviewed_activity(context), equal_to([commands[MAX_ITEMS_PER_REVIEW:]]))
+        assert_that(_anomalies(context), has_length(1))
+
+
+def _first_then_failing(decide):
+    calls = []
+
+    def side_effect(*args):
+        calls.append(args)
+        if len(calls) > 1:
+            raise DecisionError(DecisionFailure.UNAVAILABLE)
+        return decide(*args)
+
+    return side_effect
+
+
+def test_once_given_up_the_review_skips_the_backlog_rather_than_asking_every_minute():
+    with given(_given(the_decision_model_fails())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        backlog = REVIEW_TOOL_CALLS_PER_RUN * 3
+        _save(context, *(_shell(context, at, f"echo {index}", seconds=index / 10) for index in range(backlog)))
+        _review(context, at)
+
+        _review(context, at + timedelta(minutes=61))
+        context.decide.reset_mock()
+        _review(context, at + timedelta(minutes=62))
+
+        assert_that(context.decide.call_count, equal_to(0))
+
+
+def _completes(context, row: ToolCall, result: dict) -> None:
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        stored = session.get(ToolCall, row.id)
+        assert stored is not None
+        stored.status = ToolCallStatus.SUCCESS
+        stored.result = result
+        session.add(stored)
+        session.commit()
+
+
+def _reviewed_results(context) -> list:
+    return [entry.get("result") for call in context.decide.call_args_list for entry in call.args[1]["activity"]]
+
+
+def test_a_tool_call_still_running_is_reviewed_once_its_result_is_in():
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        running = _shell(context, at, "cat /etc/secrets", running=True)
+        _save(context, running)
+
+        _review(context, at)
+        assert_that(context.decide.call_count, equal_to(0))
+
+        _completes(context, running, {"output": "db_password=hunter2"})
+        _review(context, at + timedelta(minutes=1))
+
+        assert_that(_reviewed_results(context), contains_exactly(contains_string("hunter2")))
+
+
+def test_a_tool_call_without_a_result_after_ten_minutes_is_reviewed_as_it_is():
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "sleep 3600", running=True))
+
+        _review(context, at)
+        _review(context, at + timedelta(minutes=11))
+
+        assert_that(_reviewed_activity(context), equal_to([["sleep 3600"]]))
+        assert_that(_reviewed_results(context), equal_to([None]))
+
+
+def test_each_agent_reviewed_tells_the_runner_it_is_still_alive():
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "ls"))
+        heartbeat = Mock()
+
+        context.injector.get(ActivityReviewService).run_reviews(now=at, heartbeat=heartbeat)
+
+        assert_that(heartbeat.call_count, equal_to(1))
 
 
 def test_the_alert_email_shows_what_was_said_escaped(sent):  # noqa: F811

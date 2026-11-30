@@ -9,6 +9,7 @@ The contract under test, for tool calls and for messages alike:
 - what was stored after the cursor and up to the end of the window, oldest stored first;
 - only that Agent's;
 - at most as many as asked for, the oldest ones;
+- rows stored at the cursor's moment are paged by id, so none is passed over;
 - a tool call with its arguments, result and status; a message with its direction and text.
 """
 
@@ -142,6 +143,29 @@ def test_at_most_the_oldest_tool_calls_asked_for_are_read():
         assert_that(
             [call.arguments["command"] for call in _tool_calls(context, limit=2)], equal_to(["call 10", "call 20"])
         )
+
+
+def test_rows_stored_at_one_moment_are_paged_by_id():
+    with given(_given()) as context:
+        agent = context.agent
+        _save(
+            context,
+            *(_tool_call(agent, 10, f"call {index}") for index in range(3)),
+            *(_message(agent, context.connection, 10, f"message {index}") for index in range(3)),
+        )
+        service, conversations = context.injector.get(ToolCallService), context.injector.get(ConversationService)
+        first_call = service.tool_calls_for_review(agent.id, after=CURSOR, until=UNTIL, limit=1)[0]
+        first_message = conversations.messages_for_review(agent.id, after=CURSOR, until=UNTIL, limit=1)[0]
+
+        calls = service.tool_calls_for_review(
+            agent.id, after=first_call.stored_at, after_id=first_call.id, until=UNTIL, limit=10
+        )
+        messages = conversations.messages_for_review(
+            agent.id, after=first_message.stored_at, after_id=first_message.id, until=UNTIL, limit=10
+        )
+
+        assert_that(len({first_call.id, *(call.id for call in calls)}), equal_to(3))
+        assert_that(len({first_message.id, *(message.id for message in messages)}), equal_to(3))
 
 
 def test_messages_stored_in_the_window_are_read_both_ways_oldest_first():

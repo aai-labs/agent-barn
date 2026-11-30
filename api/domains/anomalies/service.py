@@ -1,10 +1,9 @@
 import logging
 from collections import defaultdict
-from collections.abc import Collection, Iterable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Collection, Iterable
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from itertools import batched
-from typing import Protocol
 from uuid import UUID
 
 from injector import inject, singleton
@@ -68,6 +67,7 @@ from api.domains.anomalies.models import (
     OrganizationAnomalyRead,
     RateBaselineRead,
     ResolutionOutcome,
+    ReviewCursor,
     ReviewStatus,
     SeenKind,
     SeverityLevel,
@@ -650,6 +650,9 @@ REVIEW_MESSAGES_PER_RUN = 20
 # A review that has failed this long moves past what it could not review, so a spent
 # budget or an outage does not leave it behind for good.
 REVIEW_GIVE_UP = timedelta(hours=1)
+# A tool call still running is held back this long for its result, often what matters
+# (what was read or sent); one still running after that is reviewed as it is.
+REVIEW_RESULT_WAIT = timedelta(minutes=10)
 
 
 @inject
@@ -673,7 +676,9 @@ class ActivityReviewService:
     decision_service: DecisionService
     event_delivery_dispatcher: EventDeliveryDispatcher
 
-    def run_reviews(self, now: datetime | None = None) -> CheckSummary:
+    def run_reviews(self, now: datetime | None = None, *, heartbeat: Callable[[], None] = lambda: None) -> CheckSummary:
+        """One pass over every opted-in Agent. `heartbeat` is called after each Agent, so a
+        long pass still shows it is alive."""
         until = (now or datetime.now(UTC)) - REVIEW_STORAGE_LAG
         organizations = self.repository.enabled_organization_ids()
         agents = failures = 0
@@ -685,69 +690,101 @@ class ActivityReviewService:
                 except Exception:
                     failures += 1
                     logger.exception("Activity review failed for agent %s", agent_id)
+                heartbeat()
         return CheckSummary(organizations=len(organizations), agents=agents, failures=failures)
 
     def _review_agent(self, organization_id: UUID, agent_id: UUID, until: datetime) -> None:
-        """Review what is new, then record it in one transaction, and only if detection
-        has not been turned off (or off and on again) meanwhile. An Agent's first review
-        starts from `until`: what it did before is not reviewed."""
+        """Review what is new, a decision at a time, then record what was reviewed in one
+        transaction, and only if detection has not been turned off (or off and on again)
+        meanwhile. An Agent's first review starts from `until`: what it did before is not
+        reviewed.
+
+        A decision that fails, or whose answers cannot be read, ends the run: what was
+        reviewed before it is kept, the rest is tried again next minute. After failing for
+        `REVIEW_GIVE_UP`, the review moves past everything up to `until` unreviewed."""
         version = self.repository.detection_version(organization_id)
         if version is None:
             return
         state = self.repository.get_state(agent_id)
-        tool_calls_after = state.tool_calls_reviewed_through if state is not None else None
-        messages_after = state.messages_reviewed_through if state is not None else None
+        tool_calls_after = (
+            _cursor(state.tool_calls_reviewed_through, state.tool_calls_reviewed_through_id) if state else None
+        )
+        messages_after = _cursor(state.messages_reviewed_through, state.messages_reviewed_through_id) if state else None
         if tool_calls_after is None or messages_after is None:
-            self._record(organization_id, agent_id, version, [], tool_calls_after or until, messages_after or until)
+            start = ReviewCursor(until)
+            self._record(organization_id, agent_id, version, [], tool_calls_after or start, messages_after or start)
             return
-        calls, tool_calls_through = _taken(
+        calls, calls_complete = _taken(
             self.tool_call_service.tool_calls_for_review(
-                agent_id, after=tool_calls_after, until=until, limit=REVIEW_TOOL_CALLS_PER_RUN + 1
+                agent_id,
+                after=tool_calls_after.at,
+                after_id=tool_calls_after.id,
+                until=until,
+                limit=REVIEW_TOOL_CALLS_PER_RUN + 1,
             ),
             REVIEW_TOOL_CALLS_PER_RUN,
-            until,
+            # Its result is often what matters, so a call still running waits for it.
+            held=lambda call: call.running and call.stored_at > until - REVIEW_RESULT_WAIT,
         )
-        messages, messages_through = _taken(
+        messages, messages_complete = _taken(
             self.conversation_service.messages_for_review(
-                agent_id, after=messages_after, until=until, limit=REVIEW_MESSAGES_PER_RUN + 1
+                agent_id,
+                after=messages_after.at,
+                after_id=messages_after.id,
+                until=until,
+                limit=REVIEW_MESSAGES_PER_RUN + 1,
             ),
             REVIEW_MESSAGES_PER_RUN,
-            until,
+            held=lambda message: False,
         )
-        items = sorted(
-            [*(_tool_call_item(call) for call in calls), *(_message_item(message) for message in messages)],
-            key=lambda item: item.occurred_at,
+        # In stored order, which keeps each kind in the order its cursor reads it.
+        entries = sorted(
+            [
+                *(_Entry(call.stored_at, 0, call.id, _tool_call_item(call)) for call in calls),
+                *(_Entry(message.stored_at, 1, message.id, _message_item(message)) for message in messages),
+            ]
         )
-        try:
-            reviews = self._reviews(agent_id, items)
-        except DecisionError as error:
-            behind = until - min(tool_calls_after, messages_after)
-            if behind <= REVIEW_GIVE_UP:
-                logger.warning("Activity review failed for agent %s: %s", agent_id, error.failure.value)
-                return
-            logger.warning(
-                "Activity review failed for agent %s for over %s (%s); moving past %d items unreviewed",
-                agent_id,
-                REVIEW_GIVE_UP,
-                error.failure.value,
-                len(items),
-            )
-            reviews = []
+        reviews: list[ActivityReview] = []
+        reviewed: list[_Entry] = []
+        failure: str | None = None
+        if entries:
+            role = self.agent_service.agent_role(agent_id)
+            agent_role = AgentRole(name=role[0], description=role[1]) if role is not None else None
+            for batch in batched(entries, MAX_ITEMS_PER_REVIEW):
+                try:
+                    reviews.extend(self._review(agent_id, [entry.item for entry in batch], agent_role))
+                except DecisionError as error:
+                    failure = error.failure.value
+                    break
+                except (KeyError, TypeError, ValueError) as error:
+                    # Answers it cannot read: the same again next time, so like a failure.
+                    failure = f"unreadable answers ({type(error).__name__})"
+                    break
+                reviewed.extend(batch)
+        tool_calls_through = _advanced(tool_calls_after, reviewed, 0, len(calls), calls_complete, until)
+        messages_through = _advanced(messages_after, reviewed, 1, len(messages), messages_complete, until)
+        if failure is not None:
+            behind = until - min(tool_calls_after.at, messages_after.at)
+            if behind > REVIEW_GIVE_UP:
+                logger.warning(
+                    "Activity review failed for agent %s for over %s (%s); moving past everything unreviewed",
+                    agent_id,
+                    REVIEW_GIVE_UP,
+                    failure,
+                )
+                tool_calls_through = messages_through = ReviewCursor(until)
+            else:
+                logger.warning("Activity review failed for agent %s: %s", agent_id, failure)
+                if not reviewed:
+                    return
         recorded = [review for review in reviews if is_worth_recording(review.classification)]
         self._record(organization_id, agent_id, version, recorded, tool_calls_through, messages_through)
 
-    def _reviews(self, agent_id: UUID, items: list[ReviewItem]) -> list[ActivityReview]:
-        """Every item's review, a decision at a time, billed to the Agent."""
-        if not items:
-            return []
-        role = self.agent_service.agent_role(agent_id)
-        agent_role = AgentRole(name=role[0], description=role[1]) if role is not None else None
-        reviews: list[ActivityReview] = []
-        for batch in batched(items, MAX_ITEMS_PER_REVIEW):
-            state, questions = review_request(batch, agent_role)
-            result = self.decision_service.decide(agent_id, state, questions)
-            reviews.extend(read_reviews(batch, result.answers))
-        return reviews
+    def _review(self, agent_id: UUID, items: list[ReviewItem], agent_role: AgentRole | None) -> list[ActivityReview]:
+        """One decision about `items`, billed to the Agent."""
+        state, questions = review_request(items, agent_role)
+        result = self.decision_service.decide(agent_id, state, questions)
+        return read_reviews(items, result.answers)
 
     def _record(
         self,
@@ -755,8 +792,8 @@ class ActivityReviewService:
         agent_id: UUID,
         version: datetime,
         reviews: list[ActivityReview],
-        tool_calls_through: datetime,
-        messages_through: datetime,
+        tool_calls_through: ReviewCursor,
+        messages_through: ReviewCursor,
     ) -> None:
         deliveries: list[UUID] = []
         with self.repository.check_writes(organization_id, agent_id, version) as writes:
@@ -778,28 +815,47 @@ class ActivityReviewService:
             ]
             if started:
                 deliveries = writes.record_flagged()
-            writes.save_review_state(
-                tool_calls_reviewed_through=tool_calls_through, messages_reviewed_through=messages_through
-            )
+            writes.save_review_state(tool_calls=tool_calls_through, messages=messages_through)
         self.event_delivery_dispatcher.enqueue_immediate(deliveries)
 
 
-class _Stored(Protocol):
-    @property
-    def stored_at(self) -> datetime: ...
+@dataclass(frozen=True, order=True)
+class _Entry:
+    """One item to review, ordered as stored: when, then which kind, then id."""
+
+    stored_at: datetime
+    kind: int
+    id: UUID
+    item: ReviewItem = field(compare=False)
 
 
-def _taken[T: _Stored](rows: list[T], limit: int, until: datetime) -> tuple[list[T], datetime]:
-    """The rows one run reviews, from a read of up to `limit` + 1, and how far that
-    reads. When there are more than `limit`, the run stops at `limit`, but not part way
-    through rows stored at the same moment: those wait for the next run, unless they are
-    all of them."""
-    if len(rows) <= limit:
-        return rows, until
-    kept = rows[:limit]
-    if rows[limit].stored_at == kept[-1].stored_at:
-        kept = [row for row in kept if row.stored_at < kept[-1].stored_at] or kept
-    return kept, kept[-1].stored_at
+def _cursor(at: datetime | None, row_id: UUID | None) -> ReviewCursor | None:
+    return ReviewCursor(at, row_id) if at is not None else None
+
+
+def _taken[T](rows: list[T], limit: int, held: Callable[[T], bool]) -> tuple[list[T], bool]:
+    """The rows one run reviews, from a read of up to `limit` + 1 in stored order, and
+    whether they are everything stored up to the read's end. It stops before the first
+    row `held` says is not ready yet, since the cursor only moves forward."""
+    kept: list[T] = []
+    for row in rows[:limit]:
+        if held(row):
+            return kept, False
+        kept.append(row)
+    return kept, len(rows) <= limit
+
+
+def _advanced(
+    cursor: ReviewCursor, reviewed: list[_Entry], kind: int, taken: int, complete: bool, until: datetime
+) -> ReviewCursor:
+    """Where one kind's cursor goes once `reviewed` is recorded: to `until` when it was all
+    there is, else just past the last of it that was reviewed."""
+    mine = [entry for entry in reviewed if entry.kind == kind]
+    if complete and len(mine) == taken:
+        return ReviewCursor(until)
+    if mine:
+        return ReviewCursor(mine[-1].stored_at, mine[-1].id)
+    return cursor
 
 
 def _tool_call_item(call) -> ReviewItem:

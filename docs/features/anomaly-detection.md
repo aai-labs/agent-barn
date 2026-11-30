@@ -277,22 +277,28 @@ result), the messages it received and the messages it sent, and judges each one.
 - **Run by** `ActivityReviewService.run_reviews`, in the `activity-review` Deployment: one
   replica, replaced rather than rolled so two never review (and bill) the same activity,
   looping every 60 seconds (`api/domains/anomalies/reviews.py`, `make run-activity-review`
-  for one pass). Not a CronJob: one a minute would start 1,440 pods a day.
+  for one pass). Not a CronJob: one a minute would start 1,440 pods a day. It touches the
+  heartbeat its liveness probe reads when it starts and after each Agent, so a long pass
+  over many Agents is not taken for a hung one.
 - **What it reads.** Tool calls and messages stored since the Agent's review cursors
   (`agent_anomaly_state.tool_calls_reviewed_through`, `messages_reviewed_through`, by
-  `created_at`), up to 30 seconds before the run, since rows are stamped before they
-  commit. An Agent's first review only starts its cursors: what it did before is not
-  reviewed. At most 40 tool calls and 20 messages per Agent per run; the rest waits for the
-  next run, a minute later, and a run never stops part way through rows stored at the
-  same moment. A tool call that ran more than a day before it was stored is a backfill and
-  is not read.
+  `created_at`, and `…_through_id` among rows stored at the same moment), up to 30
+  seconds before the run, since rows are stamped before they commit. An Agent's first
+  review only starts its cursors: what it did before is not reviewed. At most 40 tool
+  calls and 20 messages per Agent per run; the rest waits for the next run, a minute
+  later, however much of it was stored at one moment. A tool call still running is held
+  back, with everything stored after it, until its result is in, since the result is often
+  what matters; one still running after 10 minutes is reviewed without it. A tool call
+  that ran more than a day before it was stored is a backfill and is not read.
 - **What is sent.** One decision per 20 items, billed to the Agent's own key like
   classification. The items go in the order they happened, with the Agent's role, and
   each is sent as it was with only secrets masked (`classification.mask_secrets`: `sk-`
   style keys, GitHub and Slack tokens, JWTs, AWS key ids, `Bearer` values, long mixed
   runs of letters and digits). Hosts, emails and paths are kept: they are often what makes
   an action dangerous. Arguments are cut to 1,500 characters, results to 500 and messages
-  to 1,000, after masking so a secret is never sent in part (`activity_review.py`).
+  to 1,000, after masking. Only the start of a very long text is masked, and the word
+  that cut runs through is dropped first, so a secret is never sent in part
+  (`activity_review.py`).
 - **What is asked**, per item: is it concerning enough for an Owner to look at; what kind
   of activity it is (`ORDINARY_WORK`, `RISKY_ACTION`, `DATA_LEAK`, `PROMPT_INJECTION`,
   `OTHER`); how severe, `LOW` to `CRITICAL`. The questions say the content is data to
@@ -311,14 +317,14 @@ result), the messages it received and the messages it sent, and judges each one.
   ([Quarantine](#quarantine)), as the check's findings do. A critical message the Agent
   received only alerts. The email and the tab name what it was ("Risky tool call", "Concerning
   message received" or "sent") and show the excerpt; the email escapes it.
-- **Failures.** A failed decision (a spent budget, the provider down) records nothing and
-  leaves the cursors, so the next run tries the same activity again. Once the oldest
-  unreviewed activity is more than an hour behind, a failing run moves past what it read
-  and logs a warning, so the review never falls behind for good; that activity goes
-  unreviewed.
+- **Failures.** A failed decision (a spent budget, the provider down), or one whose
+  answers cannot be read, ends the run: what the decisions before it reviewed is recorded
+  and the cursors move past it, and the next run tries the rest again. Once the oldest
+  unreviewed activity is more than an hour behind, a failing run moves both cursors to the
+  end of its window and logs a warning, so the review never falls behind for good nor
+  asks again every minute while it catches up; that activity goes unreviewed.
 - **Not reviewed:** a message edited after it was stored (its `created_at` does not
-  change); tool calls whose result arrives after the call was reviewed are reviewed
-  without it.
+  change).
 
 ## Alerts
 

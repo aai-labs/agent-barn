@@ -130,3 +130,8 @@ class ReviewedToolCall:
     arguments: dict[str, Any]
     result: Any | None
     status: ToolCallStatus
+
+    @property
+    def running(self) -> bool:
+        """Still waiting for its result."""
+        return self.status == ToolCallStatus.PENDING

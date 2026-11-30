@@ -7,7 +7,7 @@ import sqlalchemy as sa
 from injector import inject, singleton
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlmodel import Session, col, select
+from sqlmodel import Session, and_, col, or_, select
 
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import agent_scope_predicates
@@ -263,10 +263,17 @@ class ToolCallRepository:
         ]
 
     def stored_for_review(
-        self, agent_id: UUID, *, after: datetime.datetime, until: datetime.datetime, limit: int
+        self,
+        agent_id: UUID,
+        *,
+        after: datetime.datetime,
+        after_id: UUID | None = None,
+        until: datetime.datetime,
+        limit: int,
     ) -> list[ReviewedToolCall]:
         """At most `limit` tool calls stored in (`after`, `until`], oldest stored first, in
-        full. Only calls that happened within `REVIEW_LOOKBACK` of `after` are read, which
+        full. With `after_id`, those stored at `after` with a greater id come first: rows
+        stored at one moment are paged by id. Only calls that happened within `REVIEW_LOOKBACK` of `after` are read, which
         keeps the read on `ix_tool_call_agent_occurred`; a call stored a day after it ran
         is a backfill, not something the Agent just did. Unscoped: only the scheduled
         activity review calls this, and no router reaches it.
@@ -276,7 +283,12 @@ class ToolCallRepository:
             .where(
                 col(ToolCall.agent_id) == agent_id,
                 col(ToolCall.occurred_at) >= after - REVIEW_LOOKBACK,
-                col(ToolCall.created_at) > after,
+                col(ToolCall.created_at) > after
+                if after_id is None
+                else or_(
+                    col(ToolCall.created_at) > after,
+                    and_(col(ToolCall.created_at) == after, col(ToolCall.id) > after_id),
+                ),
                 col(ToolCall.created_at) <= until,
             )
             .order_by(col(ToolCall.created_at), col(ToolCall.id))
