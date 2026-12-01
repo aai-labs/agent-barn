@@ -4,22 +4,22 @@ import { formatDistanceToNowStrict } from "date-fns";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 
-import type { Agent, AgentHealth } from "../schemas";
+import type { AgentHealth, AgentSummary } from "../schemas";
 import { canAgent, currentModelOf, formatModelName, isQuiet, isRecent } from "../utils";
 import { useListedAgentHealth } from "../hooks/use-agents-health";
 import { AgentAvatar } from "./agent-avatar";
 import { AgentMetaBadges } from "./agent-meta-badges";
 
 interface AgentCardProps {
-  agent: Agent;
-  bots: Agent[];
+  agent: AgentSummary;
+  bots: AgentSummary[];
   href: string;
 }
 
 type Presence = { label: string; dot: string; badge: { bg: string; fg: string }; pulse?: boolean };
 
 // Mirrors StatusLine's states as an avatar dot plus a badge.
-function presenceOf(status: Agent["status"], health: AgentHealth | null | undefined, hasActivityPermission: boolean): Presence {
+function presenceOf(status: AgentSummary["status"], health: AgentHealth | null | undefined, hasActivityPermission: boolean): Presence {
   if (status === "ERROR" || health?.status === "crashed") {
     return { label: "Needs attention", dot: "var(--err)", badge: { bg: "var(--err-soft)", fg: "var(--err)" } };
   }
@@ -38,7 +38,7 @@ function presenceOf(status: Agent["status"], health: AgentHealth | null | undefi
   return { label: "Disconnected", dot: "var(--warn)", badge: { bg: "var(--warn-soft)", fg: "var(--warn)" } };
 }
 
-function BotCount({ bots }: { bots: Agent[] }) {
+function BotCount({ bots }: { bots: AgentSummary[] }) {
   if (bots.length === 0) return null;
   const needingAttention = bots.filter((bot) => bot.status === "ERROR").length;
   return (
