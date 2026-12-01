@@ -33,7 +33,9 @@ Platform Admin settings and separate backend-service credential contract.
 Organization roles confer no authority on these Platform routes.
 
 The Platform Playbook Extraction model (`/platform/settings/playbooks`) follows the
-same rule; see [Playbooks](../playbooks.md#model-and-billing).
+same rule; see [Playbooks](../playbooks.md#model-and-billing). So does the platform default
+model (`/platform/settings/default-model`); see
+[Agent Settings](../agent-settings.md#platform-default-model).
 
 ### Platform LLM Provider settings
 
