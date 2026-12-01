@@ -23,6 +23,12 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-01 — AF-501 — PR 6
+
+- Delivered: the platform default model and its connection are held, even while nothing uses them. A models save that would remove the platform default model, and deleting its connection, are refused with `409` "{model} is the platform default model. Choose another one first. Nothing was saved." The default is the saved one, else `AGENT_DEFAULT_MODEL`, read in the save's or delete's transaction under the connection's exclusive lock, before the In use check (`PlatformDefaultInUse` in `llm_providers/repository.py`). A platform default save takes that connection's lock shared, so the two can't cross.
+- Verified: the four new cases in `test_platform_llm_provider_connections.py`, each seen failing first with `200` or `204`, with the default saved and from the environment: a models save removing the default's model and deleting its connection are refused, changing no model, route or row and recording no event. Removing another model still saves (two cases, which passed before too). These and the In use and related tests selected with them pass (104). ruff passes; ty reports 23, none in the touched files.
+- Not verified: the rest of the suite, left to CI.
+
 ### 2026-12-01 — AF-501 — PR 5
 
 - Fixed: a write that puts an Agent on the platform default read it only before its transaction, so a platform default save in between could leave the Agent following a model whose connection is closed to its Organization. Each now reads the default again in its transaction, under the platform default lock taken shared (`AgentSettingsLookupService.hold_platform_default`, `PlatformAgentSettingsRepository.hold_platform_default`), before the connection's shared lock: a hire, a Bot's included, that inherits (`AgentService._held_default_model` in `_create_agent`'s `in_transaction`); a model change to inherit, through `SelectionValidator.model_pool_lock`, so Agent update, Template selection and restore; and an Organization clearing its own default. A platform default save takes that lock exclusive, so either the write waits for the save or the save sees the write's Agent. Every taker takes the platform lock before any connection lock.

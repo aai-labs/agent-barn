@@ -72,6 +72,12 @@ class ConnectionInUse(Exception):
         self.users = users
 
 
+class PlatformDefaultInUse(Exception):
+    def __init__(self, model: str) -> None:
+        super().__init__(model)
+        self.model = model
+
+
 ListedOrganizations = tuple[OrganizationAccess, list[tuple[UUID, str]]]
 _GATEWAY_PREFIX = "litellm/"
 
@@ -445,8 +451,10 @@ class LlmProviderRepository:
         if it raises, nothing is stored. When no model is added, removed or repriced, nothing is
         stored and no event is staged. Raises ConnectionNotFound when no connection with this slug is
         live, ConnectionChanged when its key or base URL is no longer the one read before the
-        provider's list was, or a model to keep is no longer stored, and ConnectionInUse, before
-        `apply`, when a model it would remove is still used, read as `replace_organizations` reads use.
+        provider's list was, or a model to keep is no longer stored, PlatformDefaultInUse, before
+        `apply`, when it would remove the platform default model (the saved one, else
+        `platform_default`), and ConnectionInUse, before `apply`, when a model it would remove is still
+        used, read as `replace_organizations` reads use.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -485,7 +493,10 @@ class LlmProviderRepository:
                 models.append(model)
             models.sort(key=lambda model: model.model_id)
             removed = sorted(stored.keys() - {model.model_id for model in models})
+            default = self.stored_platform_default(session) or platform_default
             for model_id in removed:
+                if default == f"{_GATEWAY_PREFIX}{connection.slug}/{model_id}":
+                    raise PlatformDefaultInUse(default)
                 users = self._uses(session, connection, platform_default, [model_id])
                 if users:
                     raise ConnectionInUse(f"{connection.name} model {model_id}", users)
@@ -630,9 +641,10 @@ class LlmProviderRepository:
         purge its key, calling `apply` first under the connection's lock.
 
         `apply` removes the connection's routes from LiteLLM; if it raises, nothing is deleted.
-        Raises ConnectionNotFound when no connection with this slug is live, and ConnectionInUse,
-        before `apply`, while any Organization still uses it, read as `replace_organizations` reads
-        use.
+        Raises ConnectionNotFound when no connection with this slug is live, PlatformDefaultInUse,
+        before `apply`, while the platform default model (the saved one, else `platform_default`) is
+        one of its models, and ConnectionInUse, before `apply`, while any Organization still uses it,
+        read as `replace_organizations` reads use.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -643,6 +655,9 @@ class LlmProviderRepository:
             ).one_or_none()
             if connection is None:
                 raise ConnectionNotFound(slug)
+            default = self.stored_platform_default(session) or platform_default
+            if default.startswith(f"{_GATEWAY_PREFIX}{connection.slug}/"):
+                raise PlatformDefaultInUse(default)
             users = self._uses(session, connection, platform_default)
             if users:
                 raise ConnectionInUse(connection.name, users)
