@@ -164,6 +164,20 @@ dashboard header counts quiet Agents on the loaded page from this field alone,
 without further queries. Late ingestion uses occurrence time rather than
 insertion time.
 
+### Agent summaries
+
+`GET /organizations/{organization_id}/agents/summaries` is the Agents list cut
+to what list screens show: `AgentSummaryRead` carries identity, status, type,
+parent, creation and suspension time, `creator`, `last_activity_at`,
+`configured_platform_keys`, the model fields and `allowed_actions`. It takes the
+same filters and pagination as `GET .../agents` and uses the same visibility
+query and `activity.read` rule, so every field says exactly what the full read
+says about that Agent. It skips secrets, skills, size, template and update
+state, which cost kilobytes per Agent and most of the list's queries. Team,
+task, workflow, settings and switcher lists read summaries. A screen that needs
+any other field reads the Agent itself, or the full list when it needs it for
+many Agents (installing a Playbook reads each Agent's skills).
+
 Team cards are whole-card links with keyboard navigation and no separate Open
 button. A single “Hire a teammate” card follows the displayed teammates in the
 dashboard grid and opens the hiring dialog with a click or keyboard activation.
