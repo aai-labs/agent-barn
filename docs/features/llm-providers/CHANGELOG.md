@@ -23,6 +23,13 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-01 — AF-501 — PR 2
+
+- Delivered: a new Organization's allowlist starts with the platform default's entry only when that default's own connection can serve it, not only while OpenRouter is open. `LlmProviderAccessLookup.initial_allowed_models(session, fallback)` reads the saved platform default in the creator's session (`LlmProviderRepository.stored_platform_default`), else uses `fallback`, removes `litellm/`, and seeds it when the connection is live and open to Organizations not created yet and, off OpenRouter, stores the model, checked as `require_models` is under the connection's shared lock; otherwise it seeds `[]`. `_check_models`, `pool_connection_held` and `_pool_connection` accept `None` for an Organization not created yet. The five creators are unchanged.
+- Changed (tests): `test_llm_provider_access.py` seeds `openrouter/anthropic/claude-sonnet-4.5` instead of `anthropic/claude-sonnet-4.5`, since its seed sets only OpenRouter's access, as you approved.
+- Verified: the three new password sign-up cases in `test_new_organization_provider_access.py`, each seen failing first: a saved Anthropic default open to new Organizations seeds `anthropic/claude-sonnet-4-5`, and one closed to them or not stored on Anthropic seeds `[]`. The two existing OpenRouter password sign-up cases and the four seed cases in `test_llm_provider_access.py` pass. ruff passes; ty reports 23, none in the touched files.
+- Not verified: the Google sign-up, platform user and new Organization seed cases, left to CI.
+
 ### 2026-12-01 — AF-501 — PR 1
 
 - Delivered: the platform default model is read from the new one-row table `platform_agent_settings` before `AGENT_DEFAULT_MODEL`. `AgentSettingsLookupService.platform_default_model()` returns the saved row's model through `PlatformAgentSettingsRepository.read`, else `AGENT_DEFAULT_MODEL`, which falls back to the code default. Every resolve goes through it, so Agent Settings' `effective_default_model` and the model an inheriting Agent starts on follow the row. In use counts an inheriting Agent on the saved default too: `_uses` resolves `coalesce(own default, saved row, AGENT_DEFAULT_MODEL)` in the caller's session. Nothing writes the row yet; PR 4 adds the save.

@@ -23,6 +23,8 @@ from api.domains.llm_providers.models import (
 from api.domains.llm_providers.repository import LlmProviderRepository
 from api.infrastructure.crypto import decrypt_token
 
+_GATEWAY_PREFIX = "litellm/"
+
 
 def _open(access: tuple[OrganizationAccess, frozenset[UUID]] | None, organization_id: UUID | None) -> bool:
     return access is not None and can_use(*access, organization_id)
@@ -30,7 +32,7 @@ def _open(access: tuple[OrganizationAccess, frozenset[UUID]] | None, organizatio
 
 def _check_models(
     names: Collection[str],
-    organization_id: UUID,
+    organization_id: UUID | None,
     read: Callable[[str], tuple[LlmProviderConnection, frozenset[UUID], frozenset[str]] | None],
 ) -> None:
     by_slug: dict[str, list[str]] = {}
@@ -104,7 +106,14 @@ class LlmProviderAccessLookup:
             lambda slug: self.repository.pool_connection_held(session, slug, organization_id),
         )
 
-    def initial_allowed_models(self, session: Session, default: str) -> list[str]:
-        """The allowlist a new Organization starts with: the default model while OpenRouter is open to
-        Organizations not created yet, else none. Checked as `require_open` is."""
-        return [default] if _open(self.repository.access_held(session, OPENROUTER_SLUG, None), None) else []
+    def initial_allowed_models(self, session: Session, fallback: str) -> list[str]:
+        """The allowlist a new Organization starts with: the platform default model, the saved one
+        else `fallback`, without `litellm/`, while its connection is live and open to Organizations not
+        created yet and, off OpenRouter, stores the model; else none. Checked as `require_models` is."""
+        default = self.repository.stored_platform_default(session) or fallback
+        entry = default.removeprefix(_GATEWAY_PREFIX)
+        try:
+            _check_models([entry], None, lambda slug: self.repository.pool_connection_held(session, slug, None))
+        except UnknownConnection, ProviderNotOpen, ModelNotStored:
+            return []
+        return [entry]

@@ -17,7 +17,7 @@ from api.tests.steps.organization import there_is_an_organization
 
 LISTED = uuid7()
 UNLISTED = uuid7()
-DEFAULT_MODEL = "anthropic/claude-sonnet-4.5"
+DEFAULT_MODEL = "openrouter/anthropic/claude-sonnet-4.5"
 LOCK_TIMEOUT = "SET LOCAL lock_timeout = '200ms'"
 
 

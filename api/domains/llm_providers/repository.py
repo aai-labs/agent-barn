@@ -215,12 +215,19 @@ class LlmProviderRepository:
             return self._pool_connection(session, slug, organization_id)
 
     def pool_connection_held(
-        self, session: Session, slug: str, organization_id: UUID
+        self, session: Session, slug: str, organization_id: UUID | None
     ) -> tuple[LlmProviderConnection, frozenset[UUID], frozenset[str]] | None:
         """As `pool_connection`, read in the caller's transaction after taking the connection's lock
-        shared, so no withdrawal or models save can commit until that transaction ends."""
+        shared, so no withdrawal or models save can commit until that transaction ends. `None` is an
+        Organization not created yet."""
         self._lock(session, slug, shared=True)
         return self._pool_connection(session, slug, organization_id)
+
+    @staticmethod
+    def stored_platform_default(session: Session) -> str | None:
+        """The platform default model a Platform Administrator saved, read in the caller's session."""
+        row = session.get(PlatformAgentSettings, 1)
+        return row.model if row else None
 
     def organizations(self, slug: str) -> ListedOrganizations | None:
         """The live connection's Provider Access and its listed Organizations, by name."""
@@ -717,7 +724,7 @@ class LlmProviderRepository:
 
     @staticmethod
     def _pool_connection(
-        session: Session, slug: str, organization_id: UUID
+        session: Session, slug: str, organization_id: UUID | None
     ) -> tuple[LlmProviderConnection, frozenset[UUID], frozenset[str]] | None:
         connection = LlmProviderRepository._live(session, slug)
         if connection is None:
