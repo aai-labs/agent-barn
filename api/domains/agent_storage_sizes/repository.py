@@ -93,11 +93,12 @@ class AgentStorageSizeRepository:
 
     def agent_counts(self, organization_id: UUID | None = None) -> dict[UUID | None, int]:
         """Live Agents on each stored storage size, in one Organization when given. The None
-        key counts the Agents that follow the default."""
+        key counts the Agents that follow the default. Bots are left out: they share their
+        parent's volume."""
         with Session(self.delegate.engine) as session:
             query = (
                 select(Agent.agent_storage_size_id, func.count())
-                .where(col(Agent.deleted_at).is_(None))
+                .where(col(Agent.deleted_at).is_(None), col(Agent.parent_agent_id).is_(None))
                 .group_by(col(Agent.agent_storage_size_id))
             )
             if organization_id is not None:
