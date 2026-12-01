@@ -140,10 +140,10 @@ class SlackLinkService:
         if user.get("deleted") or user.get("is_bot") or user.get("is_app_user"):
             return SlackCommandReply(message=_NOT_A_PERSON)
         try:
-            team_id = self._team_id(connection, client)
-        except HTTPException:
+            team_id, team_name = self._workspace(connection, client)
+        except SlackFetchError:
             return SlackCommandReply(message=_UNREACHABLE)
-        identity = SlackIdentity(team_id, self._team_name(client), command.user_id, self._user_name(user))
+        identity = SlackIdentity(team_id, team_name, command.user_id, self._user_name(user))
         token = secrets.token_urlsafe(32)
         now = datetime.now(UTC)
         self.repository.create_request(
@@ -178,23 +178,22 @@ class SlackLinkService:
         api_url = (connection.settings or {}).get("api_url") or None
         return self.clients.for_tokens(credentials["bot_token"], credentials.get("app_token"), api_url)
 
-    def _team_id(self, connection: CommunicationConnection, client: SlackClient) -> str:
-        """The workspace the Connection's app is installed in: kept once Slack has said it."""
-        if connection.external_workspace_id:
-            return connection.external_workspace_id
-        try:
-            team_id = client.get_workspace()["team_id"]
-        except SlackFetchError:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Slack could not be reached") from None
-        self.repository.remember_workspace(connection.id, team_id)
-        return team_id
+    def _workspace(self, connection: CommunicationConnection, client: SlackClient) -> tuple[str, str | None]:
+        """The id and name of the workspace the Connection's app is installed in, from one `auth.test`.
 
-    @staticmethod
-    def _team_name(client: SlackClient) -> str | None:
+        The id is kept once Slack has said it, so only the name is lost when Slack can't be
+        reached later; before that, an unreachable Slack raises SlackFetchError.
+        """
         try:
-            return client.get_workspace()["team"] or None
+            workspace = client.get_workspace()
         except SlackFetchError:
-            return None
+            if connection.external_workspace_id:
+                return connection.external_workspace_id, None
+            raise
+        if connection.external_workspace_id:
+            return connection.external_workspace_id, workspace["team"] or None
+        self.repository.remember_workspace(connection.id, workspace["team_id"])
+        return workspace["team_id"], workspace["team"] or None
 
     @staticmethod
     def _user_name(user: dict) -> str | None:
