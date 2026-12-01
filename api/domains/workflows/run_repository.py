@@ -1169,9 +1169,10 @@ class WorkflowRunRepository:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             return list(session.exec(query.order_by(col(WorkflowStepApproval.created_at))))
 
-    def waiting_in_conversation(self, connection_id: UUID, location: str) -> list[UUID]:
-        """Runs started from this chat conversation that wait at an Approval step. Not authorized:
-        callers only use it to tell whether a reply there is ambiguous."""
+    def waiting_in_conversation(self, connection_id: UUID, location: str, thread: str | None) -> list[UUID]:
+        """Runs started from this chat conversation and thread that wait at an Approval step. Not
+        authorized: callers only use it to tell whether a reply there is ambiguous. A reply outside
+        any thread is only about runs started outside any thread."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             return list(
                 session.exec(
@@ -1180,6 +1181,9 @@ class WorkflowRunRepository:
                     .where(
                         col(WorkflowRunChatOrigin.connection_id) == connection_id,
                         col(WorkflowRunChatOrigin.location) == location,
+                        col(WorkflowRunChatOrigin.thread) == thread
+                        if thread is not None
+                        else col(WorkflowRunChatOrigin.thread).is_(None),
                         col(WorkflowStepApproval.state) == "WAITING",
                     )
                 )

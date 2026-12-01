@@ -32,3 +32,6 @@ class ChatGrantRead(BaseModel):
     expires_at: datetime
     # Who the grant acts for, so the Agent can say whose authority it used.
     member_name: str
+    # The message the grant rests on (a Web Chat delivery id or a Slack message timestamp), so a
+    # retried request made for that message can be recognised as the same request.
+    message_id: str

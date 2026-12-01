@@ -292,14 +292,19 @@ def test_get_bot_info_returns_empty_dict_on_network_error():
 # --- workspace and users -----------------------------------------------------
 
 
-@pytest.mark.parametrize("call", ["get_workspace", "get_user"])
-def test_an_unreachable_slack_is_a_fetch_error_for_workspace_and_user_reads(call: str):
+@pytest.mark.parametrize("call", ["get_workspace", "get_user", "recent_messages", "get_message"])
+def test_an_unreachable_slack_is_a_fetch_error_for_slack_reads(call: str):
     # Callers answer "could not reach Slack" for a SlackFetchError; anything else would be a 500.
     errors = [httpx.ConnectError("down", request=_REQUEST)] * 3
     with patch("httpx.request", _mock_httpx(errors)), patch("api.infrastructure.slack.transport.time.sleep"):
         client = SlackClient("xoxb-token")
         with pytest.raises(SlackFetchError):
-            client.get_workspace() if call == "get_workspace" else client.get_user("U1")
+            {
+                "get_workspace": client.get_workspace,
+                "get_user": lambda: client.get_user("U1"),
+                "recent_messages": lambda: client.recent_messages("C1", "1.0"),
+                "get_message": lambda: client.get_message("C1", "1.0", "0.5"),
+            }[call]()
 
 
 # --- Custom Slack server -----------------------------------------------------

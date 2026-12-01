@@ -259,8 +259,8 @@ only after reading the reply itself:
 - the run is this Agent's, waits at an Approval step, and was started from this
   conversation: the same Slack Connection and channel, and its thread when it was
   started in one (a run started in a DM is decided anywhere in that DM);
-- no other run started from that conversation waits at an Approval step, since a
-  reply does not name its run;
+- no other run started from that conversation and thread (or outside any thread, for a
+  reply outside one) waits at an Approval step, since a reply does not name its run;
 - the message the chat grant rests on is, as Slack returns it with the Connection's
   bot token, the linked Member's own (no `bot_id`, no `subtype`), written after the
   step started waiting;
@@ -276,7 +276,11 @@ In the pod, `/usr/local/bin/agentbarn-workflow` (`api/domains/agents/scripts/age
 is the one client of these routes: `list`, `show`, `create` (a plan on standard input, with step
 names, ids and input keys filled in as the editor does), `start` (inputs on standard input; the
 latest version unless one is named) and `runs`/`run`. Each call first asks for a chat grant for
-the conversation in `AGENTBARN_SESSION_KEY`. The `agentbarn_workflow` tool of the Hermes and
+the conversation in `AGENTBARN_SESSION_KEY`. A start's `client_request_id` is derived from the
+grant's `message_id`, the workflow, version, inputs and title, so repeating the same start in
+answer to the same message starts it once; when the answer is lost, the command says the start
+is unconfirmed and to check `runs` before starting again. All of a call's requests stay within
+120 seconds, inside the runtimes' 150-second limit for the command. The `agentbarn_workflow` tool of the Hermes and
 OpenClaw `agentbarn-workflows` plugins sets that variable for the turn's conversation and runs the
 command; `AGENTS.md` tells the Agent to confirm a new workflow and a run's inputs with the person
 first (only a clear yes to what it just showed counts; a question or an unclear reply makes it
@@ -297,8 +301,8 @@ host, since the Agent's links use `WEB_APP_URL`. The link stays in the text; the
 app's own reading of it, through the viewer's own access, so a message cannot make a card say
 anything the API does not. A run card shows the run's title, its state (or "Waiting for a
 decision" at an Approval step) and its current step or why it ended; it is read again every 3
-seconds while the run progresses and every 10 seconds while it waits for a person, until it
-settles. Its Open button shows the run page in a dialog over the chat. A workflow card
+seconds while the run progresses and every 10 seconds, for up to 10 minutes, while it waits for
+a person; after that it is read again when the window regains focus. Its Open button shows the run page in a dialog over the chat. A workflow card
 shows the name, version and number of steps, and opens the workflow's page. A link the viewer
 cannot read keeps no card. Messages from the person get no cards. Agents are told to share
 `page_url` after creating a workflow and `run_page_url` after starting a run, and Agent Barn's

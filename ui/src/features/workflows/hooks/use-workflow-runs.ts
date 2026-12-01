@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useState } from "react";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { api } from "@/shared/api";
 import {
@@ -133,6 +134,8 @@ export function useAwaitingApprovals(
 
 /** How often a run that waits for a person is read again when followed until it settles. */
 const WAITING_RUN_INTERVAL = 10_000;
+// A run can wait days for a person; a card follows it this long, then only when the window regains focus.
+const FOLLOW_WAITING_RUN_FOR = 10 * 60_000;
 
 export function useWorkflowRun(
   runId: string,
@@ -144,6 +147,7 @@ export function useWorkflowRun(
   } = {},
 ) {
   const scope = useRunScope();
+  const [followingSince] = useState(() => Date.now());
   return useQuery({
     queryKey: [...scope.key, runId],
     enabled: scope.enabled && Boolean(runId),
@@ -152,7 +156,8 @@ export function useWorkflowRun(
       const run = query.state.data;
       if (query.state.error || !run) return false;
       if (isRunProgressing(run.state)) return 3000;
-      return followUntilSettled && !run.settledAt ? WAITING_RUN_INTERVAL : false;
+      const following = followUntilSettled && !run.settledAt;
+      return following && Date.now() - followingSince < FOLLOW_WAITING_RUN_FOR ? WAITING_RUN_INTERVAL : false;
     },
     queryFn: async () =>
       (

@@ -172,9 +172,10 @@ def test_the_manifest_names_the_plugin_and_its_tool():
     [
         ({"action": "list"}, ["list"], ""),
         ({"action": "list", "archived": True, "page": 2}, ["list", "--archived", "--page=2"], ""),
-        ({"action": "show", "workflow_id": "w1"}, ["show", "w1"], ""),
+        ({"action": "show", "workflow_id": "w1"}, ["show", "--", "w1"], ""),
+        ({"action": "show", "workflow_id": "-h"}, ["show", "--", "-h"], ""),
         ({"action": "create", "workflow": {"name": "Onboard", "steps": [{"goal": "g"}]}}, ["create"], None),
-        ({"action": "start", "workflow_id": "w1"}, ["start", "w1"], "{}"),
+        ({"action": "start", "workflow_id": "w1"}, ["start", "--", "w1"], "{}"),
         (
             {
                 "action": "start",
@@ -184,7 +185,7 @@ def test_the_manifest_names_the_plugin_and_its_tool():
                 "request_id": "r1",
                 "inputs": {"name": "Ada"},
             },
-            ["start", "w1", "--version-id=v1", "--title=-v", "--request-id=r1"],
+            ["start", "--version-id=v1", "--title=-v", "--request-id=r1", "--", "w1"],
             '{"name":"Ada"}',
         ),
         ({"action": "runs"}, ["runs"], ""),
@@ -194,8 +195,8 @@ def test_the_manifest_names_the_plugin_and_its_tool():
             "",
         ),
         ({"action": "runs", "status": "bogus", "page": 0}, ["runs"], ""),
-        ({"action": "run", "run_id": "r9"}, ["run", "r9"], ""),
-        ({"action": "decide", "run_id": "r9", "decision": "changes"}, ["decide", "r9", "--decision=changes"], ""),
+        ({"action": "run", "run_id": "r9"}, ["run", "--", "r9"], ""),
+        ({"action": "decide", "run_id": "r9", "decision": "changes"}, ["decide", "--decision=changes", "--", "r9"], ""),
     ],
 )
 def test_each_action_runs_the_command_with_its_arguments(tmp_path: Path, params: dict, argv: list, stdin: str | None):
@@ -260,6 +261,15 @@ def test_a_slack_run_names_its_channel_thread_and_person_instead_of_a_session_ke
             }
         ),
     )
+
+
+def test_a_slack_run_names_its_person_as_slack_writes_ids_whatever_form_openclaw_gives(tmp_path: Path):
+    ctx = _slack_ctx(channel="slack:C0123ABCD", user="slack:u0456efgh")
+    _drive(tmp_path, [{"params": {"action": "list"}, "ctx": ctx}])
+
+    [call] = _calls(tmp_path)
+    assert_that(call["env"]["AGENTBARN_SLACK_CHANNEL"], equal_to("C0123ABCD"))
+    assert_that(call["env"]["AGENTBARN_SLACK_USER"], equal_to("U0456EFGH"))
 
 
 def test_a_slack_direct_message_outside_a_thread_names_no_thread(tmp_path: Path):

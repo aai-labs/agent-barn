@@ -30,6 +30,9 @@ const NO_CONVERSATION =
   "Workflows can only be managed for a person who asked in Agent Barn Web Chat or in Slack. " +
   "Ask them to make the request there, or to use the Workflows page in the dashboard.";
 const UNAVAILABLE = "Agent Barn workflows are unavailable right now, so nothing was confirmed.";
+const NO_ANSWER =
+  "Agent Barn workflows did not answer in time, so whether this happened is unknown. Check before trying " +
+  "again; for a start, list this Agent's runs.";
 const COMMAND_NAME = "agentbarn";
 const SLACK_USER = /^[UW][A-Z0-9]{1,63}$/;
 const LINK_TIMEOUT_MS = 60_000;
@@ -130,7 +133,11 @@ function run(agent, argv, stdin, conversation, timeoutMs = COMMAND_TIMEOUT_MS) {
       return;
     }
     // Our own timer rather than spawn's, which is left running when the command never starts.
-    const timer = setTimeout(() => child.kill(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, timeoutMs);
     const settle = (result) => {
       clearTimeout(timer);
       resolve(result);
@@ -142,7 +149,9 @@ function run(agent, argv, stdin, conversation, timeoutMs = COMMAND_TIMEOUT_MS) {
       settle(
         code === 0
           ? { ok: true, output: stdout.trim() }
-          : { ok: false, output: stderr.trim() || "The workflow command failed, so nothing was confirmed." },
+          : timedOut
+            ? { ok: false, output: NO_ANSWER }
+            : { ok: false, output: stderr.trim() || "The workflow command failed, so nothing was confirmed." },
       ),
     );
     child.stdin.on("error", () => {});
@@ -154,13 +163,14 @@ const isObject = (value) => Boolean(value) && typeof value === "object" && !Arra
 const pageOption = (page) => (Number.isInteger(page) && page >= 1 ? [`--page=${page}`] : []);
 
 // The command line and standard input for one tool call, or what is missing from it. Option values
-// are joined to their option (`--title=-v`) so a value starting with a dash is not read as another option.
+// are joined to their option (`--title=-v`), and ids follow `--`, so a value starting with a dash is
+// never read as an option.
 function argvFor(params) {
   const { action } = params;
   if (action === "list") return [["list", ...(params.archived === true ? ["--archived"] : []), ...pageOption(params.page)], ""];
   if (action === "show") {
     if (!params.workflow_id) return "show needs a workflow_id.";
-    return [["show", String(params.workflow_id)], ""];
+    return [["show", "--", String(params.workflow_id)], ""];
   }
   if (action === "create") {
     if (!isObject(params.workflow)) return "create needs the workflow: a name and its steps.";
@@ -174,7 +184,7 @@ function argvFor(params) {
     for (const name of ["version_id", "title", "request_id"]) {
       if (params[name]) options.push(`--${name.replace("_", "-")}=${params[name]}`);
     }
-    return [["start", String(params.workflow_id), ...options], JSON.stringify(inputs)];
+    return [["start", ...options, "--", String(params.workflow_id)], JSON.stringify(inputs)];
   }
   if (action === "runs") {
     return [
@@ -190,13 +200,13 @@ function argvFor(params) {
   }
   if (action === "run") {
     if (!params.run_id) return "run needs a run_id.";
-    return [["run", String(params.run_id)], ""];
+    return [["run", "--", String(params.run_id)], ""];
   }
   if (action === "decide") {
     if (!params.run_id || !["approve", "changes", "reject"].includes(params.decision)) {
       return "decide needs a run_id and a decision: approve, changes or reject.";
     }
-    return [["decide", String(params.run_id), `--decision=${params.decision}`], ""];
+    return [["decide", `--decision=${params.decision}`, "--", String(params.run_id)], ""];
   }
   return `action must be one of: ${ACTIONS.join(", ")}.`;
 }
@@ -205,13 +215,17 @@ const textResult = (value) => ({ content: [{ type: "text", text: JSON.stringify(
 
 const text = (value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
 
+// A Slack id as Slack writes it, from OpenClaw's channel-scoped form (`U123` or `slack:U123`), so
+// the grant request and `/agentbarn link` name a person the same way.
+const slackId = (value) => text(value).split(":").pop().toUpperCase();
+
 // How the command names the conversation this run answers; null when it has none. A Slack run
 // names its channel, thread and the person it answers, from the inbound turn OpenClaw built it for.
 function conversationOf(ctx) {
   const delivery = isObject(ctx?.deliveryContext) ? ctx.deliveryContext : {};
   if ((ctx?.messageChannel ?? delivery.channel) === SLACK) {
-    const channel = text(ctx.nativeChannelId);
-    const user = text(ctx.requesterSenderId);
+    const channel = slackId(ctx.nativeChannelId);
+    const user = slackId(ctx.requesterSenderId);
     if (!channel || !user) return null;
     const thread = text(delivery.threadId);
     return {
@@ -242,7 +256,7 @@ async function executeTool(ctx, params) {
 // The Slack user who typed a command, from OpenClaw's channel-scoped sender id (`U123` or `slack:U123`).
 function slackUser(ctx) {
   if (text(ctx?.channel).toLowerCase() !== SLACK) return null;
-  const user = text(ctx?.senderId ?? ctx?.from).split(":").pop().toUpperCase();
+  const user = slackId(ctx?.senderId ?? ctx?.from);
   return SLACK_USER.test(user) ? user : null;
 }
 

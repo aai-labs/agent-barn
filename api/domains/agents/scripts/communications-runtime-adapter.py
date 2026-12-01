@@ -194,9 +194,6 @@ def post_reply(delivery_id: str, text: str, *, suffix: str = "", approval: dict 
     )
 
 
-# Written by this container's LLM proxy when it refuses a model call for a reason the
-# runtime will not report faithfully (see healthz-server). Read when a turn fails, so
-# the person chatting is told the actual reason rather than the runtime's version.
 # Hermes binds a /v1/runs turn's tools to the run id, not to the conversation. Tools that act for
 # the person in the conversation (agentbarn-workflow) look the conversation up here by run id.
 # The file names the conversation only; it holds no credential.
@@ -225,6 +222,9 @@ def _forget_run_session(run_id: object) -> None:
             pass
 
 
+# Written by this container's LLM proxy when it refuses a model call for a reason the
+# runtime will not report faithfully (see healthz-server). Read when a turn fails, so
+# the person chatting is told the actual reason rather than the runtime's version.
 _LLM_ERROR_MARKER = os.environ.get("AGENTBARN_LLM_ERROR_MARKER", "/tmp/agentbarn-llm-terminal-error.json")
 if os.environ.get("GATEWAY_MULTIPLEX_PROFILES") == "1":
     _LLM_ERROR_MARKER += "." + hashlib.sha256(os.environ.get("OPENAI_API_KEY", "").encode()).hexdigest()[:16]

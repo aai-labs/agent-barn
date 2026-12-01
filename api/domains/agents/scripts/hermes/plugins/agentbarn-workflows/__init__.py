@@ -25,6 +25,10 @@ logger = logging.getLogger(__name__)
 _TOOL = "agentbarn_workflow"
 _ACTIONS = ["list", "show", "create", "start", "runs", "run", "decide"]
 _COMMAND_TIMEOUT_SECONDS = 150
+_NO_ANSWER = (
+    "Agent Barn workflows did not answer in time, so whether this happened is unknown. Check before trying "
+    "again; for a start, list this Agent's runs."
+)
 _RUN_SESSIONS_DIR = os.environ.get("AGENTBARN_RUN_SESSIONS_DIR", "/tmp/agentbarn-run-sessions")
 _RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 _CONVERSATION = "connection:"
@@ -163,21 +167,21 @@ def _conversation() -> dict[str, str]:
 def _argv(args: dict) -> tuple[list[str], str] | str:
     """The command line and standard input for one tool call, or what is missing from it.
 
-    Option values are joined to their option (`--title=-v`) so a value starting with a dash is
-    not read as another option.
+    Option values are joined to their option (`--title=-v`), and ids follow `--`, so a value
+    starting with a dash is never read as an option.
     """
     action = args.get("action")
     if action == "list":
         argv = ["list"]
         if args.get("archived"):
             argv.append("--archived")
-        if isinstance(args.get("page"), int):
+        if _page(args.get("page")):
             argv.append(f"--page={args['page']}")
         return argv, ""
     if action == "show":
         if not args.get("workflow_id"):
             return "show needs a workflow_id."
-        return ["show", str(args["workflow_id"])], ""
+        return ["show", "--", str(args["workflow_id"])], ""
     if action == "create":
         if not isinstance(args.get("workflow"), dict):
             return "create needs the workflow: a name and its steps."
@@ -185,14 +189,14 @@ def _argv(args: dict) -> tuple[list[str], str] | str:
     if action == "start":
         if not args.get("workflow_id"):
             return "start needs a workflow_id."
-        argv = ["start", str(args["workflow_id"])]
+        argv = ["start"]
         for option in ("version_id", "title", "request_id"):
             if args.get(option):
                 argv.append(f"--{option.replace('_', '-')}={args[option]}")
         inputs = args.get("inputs") or {}
         if not isinstance(inputs, dict):
             return "inputs must be an object of input key to value."
-        return argv, json.dumps(inputs)
+        return [*argv, "--", str(args["workflow_id"])], json.dumps(inputs)
     if action == "runs":
         argv = ["runs"]
         if args.get("workflow_id"):
@@ -201,18 +205,22 @@ def _argv(args: dict) -> tuple[list[str], str] | str:
             argv.append("--waiting")
         if args.get("status") in {"active", "settled"}:
             argv.append(f"--status={args['status']}")
-        if isinstance(args.get("page"), int):
+        if _page(args.get("page")):
             argv.append(f"--page={args['page']}")
         return argv, ""
     if action == "run":
         if not args.get("run_id"):
             return "run needs a run_id."
-        return ["run", str(args["run_id"])], ""
+        return ["run", "--", str(args["run_id"])], ""
     if action == "decide":
         if not args.get("run_id") or args.get("decision") not in ("approve", "changes", "reject"):
             return "decide needs a run_id and a decision: approve, changes or reject."
-        return ["decide", str(args["run_id"]), f"--decision={args['decision']}"], ""
+        return ["decide", f"--decision={args['decision']}", "--", str(args["run_id"])], ""
     return "action must be one of: " + ", ".join(_ACTIONS) + "."
+
+
+def _page(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
 def _run(
@@ -237,7 +245,9 @@ def _run(
             },
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        return False, _NO_ANSWER
+    except OSError:
         return False, "Agent Barn workflows are unavailable right now, so nothing was confirmed."
     if completed.returncode != 0:
         return False, completed.stderr.strip() or "The workflow command failed, so nothing was confirmed."

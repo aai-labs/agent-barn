@@ -31,10 +31,15 @@ A grant is issued only when all of these hold:
 Agent Barn never receives Slack's events, so it checks the conversation with Slack itself, using
 the Agent's Slack Connection bot token. A grant is issued only when all of these hold:
 
-- the Connection's own rules allow the conversation: a DM (`D…`) needs Direct messages Open, or
-  Allowlist with that user listed; a channel needs Channel access Open, or the channel listed;
-- Slack's history of the conversation (the thread when one is named) holds a message by that
-  Slack user from the last 30 minutes that is their own (no `bot_id`, no `subtype`);
+- the Connection limits who can talk to the Agent: Channel access is Allowlist, and Direct
+  messages are Allowlist or Off. With either Open, no Slack grant is issued: anyone in the
+  workspace could then steer the Agent (see [Limits](#limits));
+- the Connection's own rules allow the conversation: a DM (`D…`) needs that user on the Direct
+  messages allowlist; a channel needs the channel listed;
+- in Slack's history of the conversation (the thread when one is named) from the last 30
+  minutes, the newest message a person wrote (no `bot_id`, no `subtype`) is that Slack user's.
+  A later message by someone else moves the conversation on to them; the Agent's own replies
+  do not;
 - the Slack user is a [Slack Link](slack-links.md)ed Member, or is linked now by a verified
   email match; otherwise the 403 tells them to type `/agentbarn link`;
 - that Member still holds `agent.update` on the Agent.
@@ -43,7 +48,9 @@ Channel and user ids are compared uppercased, since some runtimes lowercase them
 origin is the Slack Connection and channel; its thread is the named thread, or in a channel the
 message's own timestamp, so news of the work goes into the thread under it.
 
-The response carries the grant, its expiry (15 minutes) and the Member's name. Otherwise the
+The response carries the grant, its expiry (15 minutes), the Member's name and `message_id`,
+the message the grant rests on (a Web Chat delivery id or a Slack message's timestamp), so the
+runtime can recognise a retried request for that message as the same request. Otherwise the
 request is a 403; a wrong Agent key is a 401.
 
 The runtime tool that asks (`agentbarn-workflow`) is given the session key, or the Slack channel,
@@ -75,5 +82,8 @@ message's timestamp), so a route can read what that message said, as
   session of the Agent can ask for one for a conversation where a Member messaged it recently.
   The 30-minute message window and 15-minute grant lifetime bound how long a Member's message
   lends their authority.
+- The Agent names the conversation, so a session steered by one person can ask for a grant for
+  another conversation where a Member wrote last. In Slack this is limited to people the
+  Organization chose, by requiring allowlists; among them it remains.
 - Agent Barn Telegram is not covered yet: its messages reach the runtime through the bot's
   webhook rather than Communications deliveries. Slack and other channels have no platform User.

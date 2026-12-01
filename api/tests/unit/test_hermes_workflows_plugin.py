@@ -74,7 +74,7 @@ def test_a_turn_finds_its_conversation_by_the_run_id_hermes_binds(tmp_path: Path
     plugin = _Plugin(tmp_path, {"HERMES_SESSION_KEY": "run_abc", "HERMES_SESSION_CHAT_ID": "compacted-child-id"})
     (plugin.runs / "run_abc").write_text(_CONVERSATION)
     result = plugin.tool(action="start", workflow_id="wf-1", title="-v", inputs={"period": "This week"})
-    assert_that(result, has_entries(session=_CONVERSATION, argv=["start", "wf-1", "--title=-v"]))
+    assert_that(result, has_entries(session=_CONVERSATION, argv=["start", "--title=-v", "--", "wf-1"]))
     assert_that(json.loads(result["stdin"]), equal_to({"period": "This week"}))
 
 
@@ -132,7 +132,31 @@ def test_decide_passes_on_the_word_the_person_replied_in_slack(tmp_path: Path) -
         },
     )
     result = plugin.tool(action="decide", run_id="r9", decision="reject")
-    assert_that(result, has_entries(argv=["decide", "r9", "--decision=reject"]))
+    assert_that(result, has_entries(argv=["decide", "--decision=reject", "--", "r9"]))
+
+
+def test_a_web_chat_turn_never_passes_on_a_slack_conversation_the_gateway_still_carries(tmp_path: Path) -> None:
+    plugin = _Plugin(
+        tmp_path,
+        {"HERMES_SESSION_CHAT_ID": _CONVERSATION},
+        AGENTBARN_SLACK_CHANNEL="C999",
+        AGENTBARN_SLACK_USER="U999",
+        AGENTBARN_SLACK_THREAD_TS="1779269814.824809",
+        AGENTBARN_SESSION_KEY="connection:other:user-9:thread-z",
+    )
+    result = plugin.tool(action="runs")
+    assert_that(result, has_entries(session=_CONVERSATION, slack=[None, None, None]))
+
+
+@pytest.mark.parametrize("page", [True, 0, -1, "2"])
+def test_a_page_that_is_not_a_positive_number_is_left_out(tmp_path: Path, page: object) -> None:
+    plugin = _Plugin(tmp_path, {"HERMES_SESSION_CHAT_ID": _CONVERSATION})
+    assert_that(plugin.tool(action="runs", page=page), has_entries(argv=["runs"]))
+
+
+def test_an_id_that_looks_like_an_option_stays_an_id(tmp_path: Path) -> None:
+    plugin = _Plugin(tmp_path, {"HERMES_SESSION_CHAT_ID": _CONVERSATION})
+    assert_that(plugin.tool(action="show", workflow_id="-h"), has_entries(argv=["show", "--", "-h"]))
 
 
 class _Platform:

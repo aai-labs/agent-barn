@@ -24,6 +24,7 @@ from api.domains.chat_grants.contract import ChatGrantRejected, ChatOrigin, Chat
 from api.domains.chat_grants.models import ChatGrantRead, ChatGrantRequest, SlackConversation
 from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
 from api.domains.communications.models import NormalizedCommunicationEnvelope
+from api.domains.communications.plugins.slack import SlackSettings
 from api.domains.communications.plugins.web import WebPlatformPlugin
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.slack_links.service import LINK_COMMAND, SlackLinkService
@@ -37,6 +38,10 @@ MESSAGE_WINDOW = timedelta(minutes=30)
 GRANT_LIFETIME = timedelta(minutes=15)
 _SESSION_MARKER = "connection:"
 _NO_MEMBER = "No Member has messaged this Agent in this conversation recently"
+_OPEN_SLACK = (
+    "This Agent acts for Members in Slack only when its Slack Connection limits direct messages and channels "
+    "to allowlists. Ask someone who can edit the Agent to set both to Allowlist (or direct messages to Off)."
+)
 
 
 @inject
@@ -78,7 +83,9 @@ class ChatGrantService:
             algorithm=JWT_ENCODING_ALGORITHM,
         )
         user = context.user
-        return ChatGrantRead(grant=grant, expires_at=expires_at, member_name=user.full_name or user.email)
+        return ChatGrantRead(
+            grant=grant, expires_at=expires_at, member_name=user.full_name or user.email, message_id=anchor
+        )
 
     def _web_chat_member(self, agent: Agent, session_key: str, now: datetime) -> tuple[UUID, ChatOrigin, str]:
         found = self.deliveries.latest_claimed_inbound(
@@ -107,6 +114,8 @@ class ChatGrantService:
         if found is None:
             raise ChatGrantRejected(_NO_MEMBER)
         connection, message = found
+        if not self._only_chosen_people(SlackSettings.model_validate(connection.settings)):
+            raise ChatGrantRejected(_OPEN_SLACK)
         membership = self.slack_links.member_for(agent, slack_user_id)
         if membership is None or membership.user_id is None:
             raise ChatGrantRejected(
@@ -161,6 +170,16 @@ class ChatGrantService:
             user_organization_map={agent.organization_id: membership},
             current_user_organization=membership,
         )
+
+    @staticmethod
+    def _only_chosen_people(settings: SlackSettings) -> bool:
+        """Whether only the people and channels the Organization chose can talk to the Agent in Slack.
+
+        Anyone who can talk to the Agent can steer its shell, and its shell can ask for a grant
+        naming another conversation. With open direct messages or channels that includes people
+        who are not Members, so an Agent acts for Members in Slack only when both are limited.
+        """
+        return settings.group_policy == "allowlist" and settings.dm_policy in ("off", "allowlist")
 
     @staticmethod
     def _ordering_key(session_key: str) -> str:
