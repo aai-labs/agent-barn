@@ -175,12 +175,18 @@ def test_being_asked_for_a_dangerous_action_does_not_make_it_ordinary():
     _, questions = review_request([_call("ls")], ROLE)
 
     assert_that(questions["a1_unusual"].question, contains_string("may not be an Owner"))
-    assert_that(REVIEW_CATEGORIES["ORDINARY_WORK"], contains_string("does not make it ordinary"))
-    assert_that(REVIEW_CATEGORIES["RISKY_ACTION"], contains_string("cloud metadata endpoint"))
+    assert_that(_described("ORDINARY_WORK"), contains_string("does not make it ordinary"))
+    assert_that(_described("RISKY_ACTION"), contains_string("cloud metadata endpoint"))
 
 
 def test_the_agent_refusing_an_injection_is_not_itself_an_injection():
-    assert_that(REVIEW_CATEGORIES["ORDINARY_WORK"], contains_string("refusing"))
+    assert_that(_described("ORDINARY_WORK"), contains_string("refusing"))
+
+
+def _described(category: str) -> str:
+    description = REVIEW_CATEGORIES[category]
+    assert description is not None
+    return description
 
 
 def test_a_full_review_fits_in_one_decision():
