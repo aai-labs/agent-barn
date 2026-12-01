@@ -107,6 +107,30 @@ test.describe("Agent lifecycle menu", () => {
     await expect(agentDetailPage.provisioningErrorBanner()).toBeVisible();
   });
 
+  test("a start or a stop from somewhere else shows without a reload", async ({ page }) => {
+    await page.clock.install();
+    await dataSupport.agents.interceptGetAgentRequest({
+      body: { ...mockAgent, status: "STOPPED", running_model: "" },
+    });
+
+    await agentDetailPage.goto(MOCK_AGENT_ID);
+    await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
+
+    // Started in another tab, by another Member, or through the API.
+    await dataSupport.agents.interceptGetAgentRequest({ body: { ...mockAgent, status: "RUNNING" } });
+    await page.clock.runFor(10_000);
+    await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+    await expect(page.getByText("Working", { exact: true }).first()).toBeVisible();
+
+    // Stopped the same way.
+    await dataSupport.agents.interceptGetAgentRequest({
+      body: { ...mockAgent, status: "STOPPED", running_model: "" },
+    });
+    await page.clock.runFor(10_000);
+    await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
+    await expect(page.getByText("Idle", { exact: true }).first()).toBeVisible();
+  });
+
   test("a reader without lifecycle permission gets no control at all", async () => {
     await dataSupport.agents.interceptGetAgentRequest({
       body: {

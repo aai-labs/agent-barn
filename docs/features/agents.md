@@ -164,6 +164,20 @@ dashboard header counts quiet Agents on the loaded page from this field alone,
 without further queries. Late ingestion uses occurrence time rather than
 insertion time.
 
+### Agent summaries
+
+`GET /organizations/{organization_id}/agents/summaries` is the Agents list cut
+to what list screens show: `AgentSummaryRead` carries identity, status, type,
+parent, creation and suspension time, `creator`, `last_activity_at`,
+`configured_platform_keys`, the model fields and `allowed_actions`. It takes the
+same filters and pagination as `GET .../agents` and uses the same visibility
+query and `activity.read` rule, so every field says exactly what the full read
+says about that Agent. It skips secrets, skills, size, template and update
+state, which cost kilobytes per Agent and most of the list's queries. Team,
+task, workflow, settings and switcher lists read summaries. A screen that needs
+any other field reads the Agent itself, or the full list when it needs it for
+many Agents (installing a Playbook reads each Agent's skills).
+
 Team cards are whole-card links with keyboard navigation and no separate Open
 button. A single “Hire a teammate” card follows the displayed teammates in the
 dashboard grid and opens the hiring dialog with a click or keyboard activation.
@@ -252,7 +266,7 @@ Stop snapshots logs before removing active runtime resources and marking the Age
 
 `POST /organizations/{organization_id}/agents/{agent_id}/managed-update` is the one-click path behind the update banner shown when `update_available` is true. It requires `agent.lifecycle.manage` and also `agent.update`, because the rollback replays the recorded configuration and restore authorizes that as an Agent update; checking both up front keeps a refusal from surfacing later as an Agent left in `ERROR`. The Agent must be `RUNNING` with no restore-point operation in flight. The call returns `202` having only scheduled the work.
 
-**While it runs.** The `202` marks the Agent as updating (`update_in_progress` on `AgentRead`), with one conditional write, so two requests cannot both start an update. Until the update ends, start, stop, delete, integration isolation apply, another managed update, the operator fleet rebuild, and restore point capture, restore, re-apply, and delete are all refused with `409`. The update's own capture and rollback restore are the only exceptions. The marker is a heartbeat the update refreshes on every poll. The update runs as a background task in one API process, so if that process dies the heartbeat goes stale after two minutes and the Agent is no longer blocked. The UI polls the Agent while `update_in_progress` is true. Detail/health reads defer crash teardown to the managed-update workflow while that marker is live. A ready pod succeeds only after its integration authentication handoff is complete; the update watcher promotes the verified integration generation without a second readiness probe.
+**While it runs.** The `202` marks the Agent as updating (`update_in_progress` on `AgentRead`), with one conditional write, so two requests cannot both start an update. Until the update ends, start, stop, delete, integration isolation apply, another managed update, the operator fleet rebuild, and restore point capture, restore, re-apply, and delete are all refused with `409`. The update's own capture and rollback restore are the only exceptions. The marker is a heartbeat the update refreshes on every poll. The update runs as a background task in one API process, so if that process dies the heartbeat goes stale after two minutes and the Agent is no longer blocked. The UI polls the Agent every 5 seconds while `update_in_progress` is true. Otherwise an open Agent is re-read every 10 seconds, the pace of its health, and when the window regains focus, so a start, stop or failure from another tab, another Member or the API shows without a reload. Detail/health reads defer crash teardown to the managed-update workflow while that marker is live. A ready pod succeeds only after its integration authentication handoff is complete; the update watcher promotes the verified integration generation without a second readiness probe.
 
 **Steps.** The update stops the Agent and records the image its pod was actually running. It waits up to two minutes for the pod to let go of the volume; capture's own wait is only the 30s default grace period, and a person can retry that but an update cannot. Then it captures a Restore Point labelled "Automatic backup before managed update" with the `PRE_UPGRADE` origin and waits for it. Next it starts the Agent on the current platform images and polls the newest pod's readiness for `agent_update_ready_timeout_seconds` (default 600). The window starts when the start returns, so it has to cover pulling an image the node has never seen, init, the start script's installs, and the probe's 30s initial delay. The readiness probe sets no upper bound of its own: failures only mark the pod unready. Image pull errors do not end the wait, because the kubelet retries them and one registry blip must not roll an update back. A crash loop ends it once the container has restarted twice, and so does a container that cannot be created.
 
