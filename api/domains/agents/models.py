@@ -1897,6 +1897,30 @@ class AgentRead(PydanticBaseModel):
     updated_at: datetime
 
 
+class AgentSummaryRead(PydanticBaseModel):
+    """An Agent as a list screen shows it: a cut of `AgentRead` with the same values.
+
+    The full read runs to kilobytes per Agent (secrets, skills, size, template and update
+    state) and a dozen queries per page; a team list needs none of it.
+    """
+
+    id: UUID
+    name: str
+    status: AgentStatus
+    agent_type: AgentType
+    parent_agent_id: UUID | None = None
+    created_at: datetime
+    suspended_at: datetime | None = None
+    creator: AgentCreatorRead | None = None
+    last_activity_at: datetime | None = None
+    configured_platform_keys: list[str] = Field(default_factory=list)
+    model_source: AgentModelSource
+    effective_model: str
+    running_model: str
+    pending_model: str
+    allowed_actions: list[PermissionKey] = Field(default_factory=list)
+
+
 class AgentFilter(PydanticBaseModel):
     status: AgentStatus | None = None
     parent_agent_id: UUID | None = None

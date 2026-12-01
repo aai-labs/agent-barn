@@ -21,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useAgents } from "@/features/agents/hooks/use-agents";
+import { useFullAgents } from "@/features/agents/hooks/use-agents";
 import type { Agent } from "@/features/agents/schemas";
 import { canAgent } from "@/features/agents/utils";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
@@ -41,7 +41,7 @@ function pinnedVersion(agent: Agent, skillId: string): number | null {
 }
 
 function AddToAgentsDialog({ skillId, skillName, version, open, onClose }: Props & { open: boolean; onClose: () => void }) {
-  const { agents, isLoading, error } = useAgents();
+  const { agents, isLoading, error } = useFullAgents();
   const add = useAddPlaybookToAgents(skillId, version);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [results, setResults] = useState<AgentInstallResult[] | null>(null);

@@ -230,6 +230,33 @@ export const PaginatedAgentsSchema = z.object({
   items: z.array(AgentSchema),
 });
 
+/**
+ * An Agent as list screens show it (`GET .../agents/summaries`): the same values as the
+ * full read for these fields, without the kilobytes of secrets, skills, size and template
+ * state per Agent. Read the Agent itself for anything else.
+ */
+export const AgentSummarySchema = AgentSchema.pick({
+  id: true,
+  name: true,
+  status: true,
+  agentType: true,
+  parentAgentId: true,
+  createdAt: true,
+  suspendedAt: true,
+  creator: true,
+  lastActivityAt: true,
+  configuredPlatformKeys: true,
+  modelSource: true,
+  effectiveModel: true,
+  runningModel: true,
+  pendingModel: true,
+  allowedActions: true,
+});
+
+export const PaginatedAgentSummariesSchema = PaginatedAgentsSchema.extend({
+  items: z.array(AgentSummarySchema),
+});
+
 export const AgentHealthSchema = z.object({
   status: z.enum(["ok", "error", "starting", "initializing", "crashed"]),
   reason: z.string().nullish(),
@@ -440,6 +467,8 @@ export type AgentNameSuggestion = z.infer<typeof AgentNameSuggestionSchema>;
 export type TemplateSource = AgentTemplateRead["templateSource"];
 export type PaginatedTemplates = z.infer<typeof PaginatedTemplatesSchema>;
 export type PaginatedAgents = z.infer<typeof PaginatedAgentsSchema>;
+export type AgentSummary = z.infer<typeof AgentSummarySchema>;
+export type PaginatedAgentSummaries = z.infer<typeof PaginatedAgentSummariesSchema>;
 export type AgentOverrideAuthor = z.infer<typeof AgentOverrideAuthorSchema>;
 export type AgentOverrideRequiredSkill = z.infer<typeof AgentOverrideRequiredSkillSchema>;
 export type AgentConfigurationVersion = z.infer<typeof AgentConfigurationVersionSchema>;
