@@ -242,6 +242,38 @@ class LlmProviderRepository:
         return self._pool_connection(session, slug, organization_id)
 
     @staticmethod
+    def stranded_organizations(session: Session, connection: LlmProviderConnection) -> list[str]:
+        """The names of the Organizations, by name, that follow the platform default, have a live Agent
+        inheriting it, and can't use the connection, read in the caller's session."""
+        inheriting = sa.exists(
+            sa.select(1).where(
+                col(Agent.organization_id) == col(Organization.id),
+                col(Agent.deleted_at).is_(None),
+                col(Agent.model) == "",
+            )
+        )
+        rows = session.exec(
+            select(col(Organization.id), col(Organization.name))
+            .outerjoin(
+                OrganizationAgentSettings, col(OrganizationAgentSettings.organization_id) == col(Organization.id)
+            )
+            .where(col(OrganizationAgentSettings.default_model).is_(None), inheriting)
+            .order_by(col(Organization.name), col(Organization.id))
+        ).all()
+        listed = frozenset(
+            session.exec(
+                select(LlmProviderConnectionOrganization.organization_id).where(
+                    LlmProviderConnectionOrganization.connection_id == connection.id
+                )
+            ).all()
+        )
+        return [
+            name
+            for organization_id, name in rows
+            if not can_use(connection.organization_access, {organization_id} & listed, organization_id)
+        ]
+
+    @staticmethod
     def stored_platform_default(session: Session) -> str | None:
         """The platform default model a Platform Administrator saved, read in the caller's session."""
         row = session.get(PlatformAgentSettings, 1)

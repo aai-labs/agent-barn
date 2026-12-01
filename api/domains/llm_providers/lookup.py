@@ -74,6 +74,7 @@ class LlmProviderAccessLookup:
     """Provider Access for the domains that use a connection on an Organization's behalf."""
 
     repository: LlmProviderRepository
+    config: Config
 
     def can_use(self, slug: str, organization_id: UUID) -> bool:
         """Whether the Organization may use the live connection now, read without a lock."""
@@ -85,9 +86,28 @@ class LlmProviderAccessLookup:
         return self.repository.open_models(organization_id)
 
     def live_models(self) -> list[tuple[LlmProviderConnection, list[LlmProviderModel]]]:
-        """Every live connection, whoever it is open to, read without a lock, OpenRouter first and then
-        by name, each with its stored models by model id."""
-        return self.repository.live_models()
+        """Every live connection with a key, whoever it is open to, read without a lock, OpenRouter
+        first and then by name, each with its stored models by model id."""
+        return [(connection, models) for connection, models in self.repository.live_models() if self._keyed(connection)]
+
+    def require_platform_default(self, session: Session, model: str) -> list[str]:
+        """The names of the Organizations a platform default of this model would strand: those that
+        follow the platform default, have a live Agent inheriting it, and can't use its connection.
+        Read in the caller's transaction after taking the connection's lock shared, held until that
+        transaction ends. Raises UnknownConnection unless the connection is live with a key, and
+        ModelNotStored unless, off OpenRouter, it stores the model."""
+        found = self.repository.pool_connection_held(session, connection_slug(model), None)
+        if found is None or not self._keyed(found[0]):
+            raise UnknownConnection(model)
+        connection, _, model_ids = found
+        if connection.slug != OPENROUTER_SLUG and connection_model_id(model) not in model_ids:
+            raise ModelNotStored(connection.name, model)
+        return self.repository.stranded_organizations(session, connection)
+
+    def _keyed(self, connection: LlmProviderConnection) -> bool:
+        return connection.api_key_encrypted is not None or (
+            connection.slug == OPENROUTER_SLUG and bool(self.config.openrouter_api_key)
+        )
 
     def require_open(self, session: Session, slug: str, organization_id: UUID) -> None:
         """Raises ProviderNotOpen unless the Organization may use the live connection, checked in the

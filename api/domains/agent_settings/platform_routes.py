@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 from fastapi_injector import Injected
 
 from api.domains.agent_settings.models import PlatformDefaultModelRead
-from api.domains.agent_settings.platform_models import PlatformDefaultModelOption
+from api.domains.agent_settings.platform_models import PlatformDefaultModelOption, PlatformDefaultModelUpdate
 from api.domains.agent_settings.platform_service import PlatformDefaultModelService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.utils import require_platform_admin
@@ -26,3 +26,12 @@ def list_default_models(
     service: Annotated[PlatformDefaultModelService, Injected(PlatformDefaultModelService)],
 ):
     return service.models(context)
+
+
+@platform_default_model_router.put("", response_model=PlatformDefaultModelRead)
+def update_default_model(
+    data: PlatformDefaultModelUpdate,
+    context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
+    service: Annotated[PlatformDefaultModelService, Injected(PlatformDefaultModelService)],
+):
+    return service.update(data, context)
