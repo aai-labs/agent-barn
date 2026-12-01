@@ -294,8 +294,9 @@ result), the messages it received and the messages it sent, and judges each one.
   classification. The items go in the order they happened, with the Agent's role, and
   each is sent as it was with only secrets masked (`classification.mask_secrets`: `sk-`
   style keys, GitHub and Slack tokens, JWTs, AWS key ids, `Bearer` values, long mixed
-  runs of letters and digits, with each part of a link's path judged on its own so a
-  long path is not taken for one). Hosts, emails and paths are kept: they are often what makes
+  runs of letters and digits; a link's path of plain lowercase words is judged a part at
+  a time so it is not taken for one, while a path with random-looking parts is judged
+  whole, so a secret with slashes in it is still caught). Hosts, emails and paths are kept: they are often what makes
   an action dangerous. Arguments are cut to 1,500 characters, results to 500 and messages
   to 1,000, after masking. Only the start of a very long text is masked, and the word
   that cut runs through is dropped first, so a secret is never sent in part
