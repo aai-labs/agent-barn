@@ -54,8 +54,9 @@ async function open(page: Page, { role = "OWNER" }: { role?: string } = {}) {
   return { mock, anomaliesPage };
 }
 
-function lastListQuery(mock: { requests: { method: string; url: URL }[] }): URLSearchParams {
-  return mock.requests.filter((request) => request.method === "GET").at(-1)!.url.searchParams;
+// Nothing until the page has asked for the list, so a poll waits for the first request.
+function lastListQuery(mock: { requests: { method: string; url: URL }[] }): URLSearchParams | undefined {
+  return mock.requests.filter((request) => request.method === "GET").at(-1)?.url.searchParams;
 }
 
 test.describe("Organization · Unusual activity", () => {
@@ -76,23 +77,23 @@ test.describe("Organization · Unusual activity", () => {
   test("the list starts with what still needs review", async ({ page }) => {
     const { mock } = await open(page);
 
-    await expect.poll(() => lastListQuery(mock).getAll("status")).toEqual(["NEW", "ACKNOWLEDGED"]);
+    await expect.poll(() => lastListQuery(mock)?.getAll("status")).toEqual(["NEW", "ACKNOWLEDGED"]);
   });
 
   test("filters narrow the list by status, severity and Agent", async ({ page }) => {
     const { mock, anomaliesPage } = await open(page);
 
     await anomaliesPage.filter("Status", "Resolved");
-    await expect.poll(() => lastListQuery(mock).getAll("status")).toEqual(["RESOLVED"]);
+    await expect.poll(() => lastListQuery(mock)?.getAll("status")).toEqual(["RESOLVED"]);
 
     await anomaliesPage.filter("Status", "Any status");
-    await expect.poll(() => lastListQuery(mock).getAll("status")).toEqual([]);
+    await expect.poll(() => lastListQuery(mock)?.getAll("status")).toEqual([]);
 
     await anomaliesPage.filter("Severity", "Critical");
-    await expect.poll(() => lastListQuery(mock).get("severity")).toBe("CRITICAL");
+    await expect.poll(() => lastListQuery(mock)?.get("severity")).toBe("CRITICAL");
 
     await anomaliesPage.filter("Agent", "Rex");
-    await expect.poll(() => lastListQuery(mock).get("agent_id")).toBe(REX_ID);
+    await expect.poll(() => lastListQuery(mock)?.get("agent_id")).toBe(REX_ID);
   });
 
   test("an Owner resolves an item from the list", async ({ page }) => {
