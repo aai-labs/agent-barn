@@ -2,11 +2,12 @@
 
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, status
 from fastapi_injector import attach_injector
 from hamcrest import assert_that, calling, equal_to, raises
+from sqlalchemy import text
 from sqlmodel import Session, col, delete, select
 from starlette.testclient import TestClient
 
@@ -18,6 +19,7 @@ from api.domains.chat_grants.models import ChatGrantRequest
 from api.domains.chat_grants.service import ChatGrantService
 from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
 from api.domains.communications.models import CommunicationDelivery
+from api.domains.rbac.catalog import OrganizationRole
 from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
 from api.infrastructure.crypto import encrypt_token
@@ -34,6 +36,7 @@ from api.tests.steps.agent import (
 )
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
+from api.tests.steps.user import there_is_a_user
 
 _KEY = "test-ingest-key-chat"
 _GIVEN = [
@@ -218,3 +221,66 @@ def test_routes_that_need_a_member_refuse_requests_without_a_grant():
             valid = client.get(url, headers={**headers, CHAT_GRANT_HEADER: grant})
             assert_that(valid.status_code, equal_to(status.HTTP_200_OK))
             assert_that(UUID(valid.json()["user_id"]), equal_to(context.user.id))
+
+
+def lose_agent_update(context) -> None:
+    """The Member stays in the Organization but can no longer work with the Agent."""
+    with context.injector.get(PostgresRepositoryDelegate).engine.begin() as connection:
+        connection.execute(
+            text("UPDATE user_organization SET role = 'MEMBER' WHERE user_id = :user_id"), {"user_id": context.user.id}
+        )
+        connection.execute(text("DELETE FROM agent_access WHERE agent_id = :agent_id"), {"agent_id": context.agent.id})
+        connection.execute(
+            text("UPDATE agent SET general_access_role_id = NULL WHERE id = :agent_id"), {"agent_id": context.agent.id}
+        )
+
+
+def test_a_member_who_can_no_longer_update_the_agent_gets_no_grant_and_cannot_use_one():
+    with given([*_GIVEN, an_agent_with_an_ingest_key()]) as context:
+        app = FastAPI()
+        attach_injector(app, context.injector)
+
+        @app.get("/agents/{agent_id}/whoami")
+        def whoami(member: Annotated[ChattingMember, Depends(chatting_member)]) -> dict[str, str]:
+            return {"user_id": str(member.context.user.id)}
+
+        client = TestClient(app)
+        session_key = send_and_claim(context)
+        grant = request_grant(context, session_key).json()["grant"]
+        use = {"Authorization": f"Bearer {_KEY}", CHAT_GRANT_HEADER: grant}
+        assert_that(client.get(f"/agents/{context.agent.id}/whoami", headers=use).status_code, equal_to(200))
+        with when("the Member loses agent.update on the Agent"):
+            lose_agent_update(context)
+        with then("no new grant is issued for their message"):
+            assert_that(request_grant(context, session_key).status_code, equal_to(status.HTTP_403_FORBIDDEN))
+        with then("the grant they had stops working"):
+            used = client.get(f"/agents/{context.agent.id}/whoami", headers=use)
+            assert_that(used.status_code, equal_to(status.HTTP_403_FORBIDDEN))
+
+
+def test_a_message_whose_sender_is_not_the_conversation_s_member_grants_nothing():
+    with given([*_GIVEN, an_agent_with_an_ingest_key()]) as context:
+        session_key = send_and_claim(context)
+        conversation_owner = context.user
+        there_is_a_user(
+            email=f"admin-{uuid4()}@example.com", role=OrganizationRole.ADMIN, organization_id=context.organization.id
+        )(context)
+        another_member, context.user = context.user, conversation_owner
+        with when("the message names another Member, who may work with the Agent, as its sender"):
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                delivery = session.exec(select(CommunicationDelivery)).one()
+                envelope = dict(delivery.envelope)
+                envelope["sender"] = {**envelope["sender"], "id": str(another_member.id)}
+                delivery.envelope = envelope
+                session.add(delivery)
+                session.commit()
+        with then("it carries no Member's authority"):
+            assert_that(request_grant(context, session_key).status_code, equal_to(status.HTTP_403_FORBIDDEN))
+
+
+def test_a_grant_names_the_message_it_rests_on():
+    with given([*_GIVEN, an_agent_with_an_ingest_key()]) as context:
+        response = request_grant(context, send_and_claim(context))
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            delivery_id = session.exec(select(CommunicationDelivery.id)).one()
+        assert_that(response.json()["message_id"], equal_to(str(delivery_id)))

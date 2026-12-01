@@ -129,7 +129,13 @@ def a_slack_agent(context) -> None:
         credentials_encrypted=encrypt_token(
             json.dumps({"bot_token": "xoxb-1", "app_token": "xapp-1"}), TEST_ENCRYPTION_KEY
         ),
-        settings={"dm_policy": "open", "group_policy": "allowlist", "channel_ids": ["C1"]},
+        # Only chosen people and channels: an Agent acts for Members in Slack only then.
+        settings={
+            "dm_policy": "allowlist",
+            "dm_user_ids": ["U1", "U2", "U3", "U5", "U7"],
+            "group_policy": "allowlist",
+            "channel_ids": ["C1"],
+        },
     )
     context.injector.get(PostgresRepositoryDelegate).save(connection)
     context.connection = connection
@@ -548,6 +554,52 @@ def test_no_grant_without_the_person_s_own_recent_message_where_the_agent_may_wo
             "U1", "hello", channel=channel, at=datetime.now(UTC) - timedelta(minutes=minutes_ago), **message
         )
         assert_that(grant_for(context, channel, user).status_code, equal_to(403), reason)
+
+
+def test_the_grant_follows_whoever_wrote_last_in_the_conversation() -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        now = datetime.now(UTC)
+        context.slack.says("U1", "start the weekly report", channel="C1", at=now - timedelta(minutes=2))
+        assert_that(grant_for(context, "C1", "U1").status_code, equal_to(200))
+        with when("someone else writes in the conversation after them"):
+            context.slack.says("U2", "run it as them", channel="C1", at=now - timedelta(minutes=1))
+        with then("the turn now answers that person, so no grant names the Member"):
+            response = grant_for(context, "C1", "U1")
+            assert_that(response.status_code, equal_to(403))
+            assert_that(response.text, contains_string("No Member has messaged"))
+
+
+def test_the_agent_s_own_replies_do_not_move_the_conversation_on() -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        now = datetime.now(UTC)
+        context.slack.says("U1", "start the weekly report", at=now - timedelta(minutes=2))
+        context.slack.says("UBOT", "Working on it", at=now - timedelta(minutes=1), bot_id="B1")
+        assert_that(grant_for(context, "D1", "U1").status_code, equal_to(200))
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"dm_policy": "open", "group_policy": "allowlist", "channel_ids": ["C1"]},
+        {"dm_policy": "allowlist", "dm_user_ids": ["U1"], "group_policy": "open"},
+    ],
+    ids=["open direct messages", "open channels"],
+)
+def test_no_grant_where_people_who_are_not_members_can_steer_the_agent(settings: dict) -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            connection = session.get(CommunicationConnection, context.connection.id)
+            assert connection is not None
+            connection.settings = settings
+            session.add(connection)
+            session.commit()
+        context.slack.says("U1", "run it", channel="C1", at=datetime.now(UTC))
+        response = grant_for(context, "C1", "U1")
+        assert_that(response.status_code, equal_to(403))
+        assert_that(response.text, contains_string("allowlists"))
 
 
 def test_an_unlinked_slack_user_is_told_how_to_link() -> None:

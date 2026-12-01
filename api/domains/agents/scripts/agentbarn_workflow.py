@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -18,6 +19,16 @@ from urllib.parse import quote, urlencode, urlsplit
 
 GRANT_HEADER = "X-Agentbarn-Chat-Grant"
 UNCONFIRMED = "Agent Barn workflows are unavailable right now, so nothing was confirmed. Try again shortly."
+START_UNCONFIRMED = (
+    "Agent Barn did not confirm whether the run started. Check this Agent's runs (`runs`) before starting it "
+    "again; repeating the same start for the same request never starts it twice."
+)
+# The runtimes stop this command after 150 seconds; every request together stays well inside that.
+TIME_BUDGET_SECONDS = 120
+REQUEST_TIMEOUT_SECONDS = 40
+_DEADLINE = time.monotonic() + TIME_BUDGET_SECONDS
+# Request ids of starts are derived in this namespace, so the same request always gets the same id.
+START_NAMESPACE = uuid.UUID("6f3f1c1e-8a52-4d0b-9a57-3a1f0f4f2b6e")
 NOT_CONFIGURED = "Agent Barn workflows are not configured for this Agent. Restart this Agent."
 NO_CONVERSATION = (
     "Workflows can only be managed for a person who asked in Agent Barn Web Chat or in Slack. "
@@ -70,7 +81,10 @@ def fetch(request: urllib.request.Request):
     """(True, the JSON response) or (False, the message to report instead)."""
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-        with opener.open(request, timeout=120) as response:
+        remaining = _DEADLINE - time.monotonic()
+        if remaining <= 1:
+            return False, UNCONFIRMED
+        with opener.open(request, timeout=min(REQUEST_TIMEOUT_SECONDS, remaining)) as response:
             raw = response.read(2_000_001)
             if len(raw) > 2_000_000:
                 raise ValueError("Response too large")
@@ -79,6 +93,12 @@ def fetch(request: urllib.request.Request):
         return False, refusal(error)
     except (OSError, ValueError):
         return False, UNCONFIRMED
+
+
+def start_request_id(message_id: str, workflow_id: str, version_id: str, inputs: dict, title: str | None) -> str:
+    """The same id for the same start asked for in answer to the same message, so a retry starts it once."""
+    request = json.dumps([message_id, workflow_id, version_id, inputs, title], sort_keys=True, default=str)
+    return str(uuid.uuid5(START_NAMESPACE, request))
 
 
 def read_json(what: str):
@@ -206,7 +226,11 @@ def main() -> int:
     start.add_argument("workflow_id")
     start.add_argument("--version-id", help="The version you showed the Member. Defaults to the latest.")
     start.add_argument("--title", help="A short title for this run.")
-    start.add_argument("--request-id", help="Reuse the same id when retrying, so the run starts once.")
+    start.add_argument(
+        "--request-id",
+        help="Only to start the same request again on purpose; by default the id comes from the message being "
+        "answered, so repeating a start never starts it twice.",
+    )
     runs = commands.add_parser("runs", help="List this Agent's runs, newest first.")
     runs.add_argument("--workflow-id")
     runs.add_argument("--waiting", action="store_true", help="Only runs waiting for a person's decision.")
@@ -281,6 +305,7 @@ def main() -> int:
     if not ok:
         return fail(f"{granted.rstrip('.')}. {NO_CONVERSATION}" if granted != UNCONFIRMED else granted)
     grant = granted.get("grant") if isinstance(granted, dict) else None
+    message_id = granted.get("message_id") if isinstance(granted, dict) else None
     if not isinstance(grant, str):
         return fail(UNCONFIRMED)
 
@@ -327,15 +352,25 @@ def main() -> int:
             version_id = (workflow.get("version") or {}).get("id") if isinstance(workflow, dict) else None
             if not isinstance(version_id, str):
                 return fail(UNCONFIRMED)
+        request_id = args.request_id
+        if not request_id:
+            if not isinstance(message_id, str):
+                return fail(UNCONFIRMED)
+            request_id = start_request_id(message_id, args.workflow_id, version_id, inputs, args.title)
         payload = {
             "workflow_id": args.workflow_id,
             "version_id": version_id,
-            "client_request_id": args.request_id or str(uuid.uuid4()),
+            "client_request_id": request_id,
             "inputs": inputs,
         }
         if args.title:
             payload["title"] = args.title
-        return done(call("/workflow-runs", "POST", payload))
+        ok, answer = call("/workflow-runs", "POST", payload)
+        if not ok:
+            # The run may have been saved before the answer was lost; never invite a blind retry.
+            return fail(START_UNCONFIRMED if answer == UNCONFIRMED else answer)
+        print(json.dumps(answer))
+        return 0
     if args.command == "runs":
         query = {
             "workflow_id": args.workflow_id,

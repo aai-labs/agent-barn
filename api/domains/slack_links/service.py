@@ -181,10 +181,12 @@ class SlackLinkService:
     def recent_message(
         self, agent: Agent, channel_id: str, user_id: str, thread_ts: str | None, since: datetime
     ) -> tuple[CommunicationConnection, dict] | None:
-        """The newest message this Slack user wrote in this conversation since a moment, as Slack has it.
+        """This Slack user's message, when it is the newest one a person wrote in this conversation since a moment.
 
-        Only a conversation this Agent's app may work in counts: the Connection's DM and channel
-        rules apply here too, as the runtime applies them.
+        Only the person who wrote last in a conversation is the one its turn answers: a message
+        someone else wrote after theirs moves the conversation on to that person. Only a
+        conversation this Agent's app may work in counts: the Connection's DM and channel rules
+        apply here too, as the runtime applies them.
         """
         connection, client = self._slack(agent)
         settings = SlackSettings.model_validate(connection.settings)
@@ -194,14 +196,15 @@ class SlackLinkService:
             messages = client.recent_messages(channel_id, f"{since.timestamp():.6f}", thread_ts)
         except SlackFetchError:
             return None
-        own = [
+        people = [
             item
             for item in messages
-            if item.get("user") == user_id and not item.get("bot_id") and not item.get("subtype") and item.get("ts")
+            if item.get("user") and not item.get("bot_id") and not item.get("subtype") and item.get("ts")
         ]
-        if not own:
+        if not people:
             return None
-        return connection, max(own, key=lambda item: float(item["ts"]))
+        newest = max(people, key=lambda item: float(item["ts"]))
+        return (connection, newest) if newest.get("user") == user_id else None
 
     @staticmethod
     def _allowed(settings: SlackSettings, channel_id: str, user_id: str) -> bool:

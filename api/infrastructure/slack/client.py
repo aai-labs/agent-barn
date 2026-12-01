@@ -153,12 +153,8 @@ class SlackClient:
         """Messages posted since `oldest` (a Slack timestamp), in a thread when one is named."""
         window = {"channel": channel_id, "oldest": oldest, "limit": 200}
         if thread_ts:
-            body = self._get("conversations.replies", {**window, "ts": thread_ts})
-        else:
-            body = self._get("conversations.history", window)
-        if not body.get("ok"):
-            raise SlackFetchError(f"conversation read error: {body.get('error', 'unknown_error')}")
-        return list(body.get("messages") or [])
+            return self._read_conversation("conversations.replies", {**window, "ts": thread_ts})
+        return self._read_conversation("conversations.history", window)
 
     def get_message(self, channel_id: str, ts: str, thread_ts: str | None = None) -> dict | None:
         """The one message at this timestamp, as Slack holds it; None when there is no such message.
@@ -167,12 +163,19 @@ class SlackClient:
         """
         window = {"channel": channel_id, "latest": ts, "oldest": ts, "inclusive": "true", "limit": 1}
         if thread_ts and thread_ts != ts:
-            body = self._get("conversations.replies", {**window, "ts": thread_ts})
+            messages = self._read_conversation("conversations.replies", {**window, "ts": thread_ts})
         else:
-            body = self._get("conversations.history", window)
+            messages = self._read_conversation("conversations.history", window)
+        return next((item for item in messages if item.get("ts") == ts), None)
+
+    def _read_conversation(self, method: str, params: dict) -> list[dict]:
+        try:
+            body = self._get(method, params)
+        except Exception as exc:
+            raise SlackFetchError(f"{method} request failed: {exc}") from exc
         if not body.get("ok"):
             raise SlackFetchError(f"conversation read error: {body.get('error', 'unknown_error')}")
-        return next((item for item in body.get("messages") or [] if item.get("ts") == ts), None)
+        return list(body.get("messages") or [])
 
     def post_message(
         self, channel_id: str, text: str, thread_ts: str | None = None, blocks: list[dict] | None = None

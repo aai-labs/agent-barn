@@ -9,7 +9,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from hamcrest import assert_that, contains_string, equal_to, has_entries, has_length, is_
+from hamcrest import assert_that, contains_string, equal_to, has_entries, has_length, is_, not_
+
+from api.tests.core.givenpy import then
 
 _COMMAND = Path(__file__).parents[2] / "domains/agents/scripts/agentbarn_workflow.py"
 _AGENT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
@@ -27,8 +29,10 @@ def _module():
 class _Platform:
     """A stand-in for Agent Barn's ingest app that records what the command sent."""
 
-    def __init__(self, grant_status: int = 200):
+    def __init__(self, grant_status: int = 200, start_status: int = 202):
         self.calls: list[dict] = []
+        # The message the next grant rests on, as Agent Barn names it.
+        self.message_id = "delivery-1"
         platform = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -58,10 +62,15 @@ class _Platform:
                 if self.path.endswith("/chat-grants"):
                     if grant_status != 200:
                         return self._answer(grant_status, {"detail": "No Member has messaged this Agent recently"})
-                    return self._answer(200, {"grant": "grant-1", "expires_at": "2026-11-23T10:00:00Z"})
+                    return self._answer(
+                        200,
+                        {"grant": "grant-1", "expires_at": "2026-11-23T10:00:00Z", "message_id": platform.message_id},
+                    )
                 if self.path.startswith(f"/agents/{_AGENT}/workflows/wf-1"):
                     return self._answer(200, {"id": "wf-1", "version": {"id": "version-7"}})
                 if self.path.endswith("/workflow-runs") and method == "POST":
+                    if start_status != 202:
+                        return self._answer(start_status, {"detail": "Internal Server Error"})
                     return self._answer(202, {"id": "run-1", "state": "QUEUED"})
                 return self._answer(200, {"items": [], "total": 0})
 
@@ -102,7 +111,7 @@ def test_every_call_asks_for_a_grant_for_its_conversation_and_sends_it(platform:
     assert_that(listing, has_entries(path=f"/agents/{_AGENT}/workflows?archived=true&page=1", grant="grant-1"))
 
 
-def test_start_uses_the_latest_version_and_a_fresh_request_id_unless_given(platform: _Platform) -> None:
+def test_start_uses_the_latest_version(platform: _Platform) -> None:
     result = platform.run("start", "wf-1", "--title=Week 12", stdin='{"period": "This week"}')
     assert_that(result.returncode, equal_to(0), result.stderr)
     started = platform.calls[-1]
@@ -111,7 +120,62 @@ def test_start_uses_the_latest_version_and_a_fresh_request_id_unless_given(platf
         started["body"],
         has_entries(workflow_id="wf-1", version_id="version-7", title="Week 12", inputs={"period": "This week"}),
     )
-    assert_that(len(started["body"]["client_request_id"]), equal_to(36))
+
+
+def test_repeating_a_start_for_the_same_message_sends_the_same_request(platform: _Platform) -> None:
+    def started_id(*args: str, stdin: str = '{"period": "This week"}') -> str:
+        result = platform.run("start", "wf-1", *args, stdin=stdin)
+        assert_that(result.returncode, equal_to(0), result.stderr)
+        return platform.calls[-1]["body"]["client_request_id"]
+
+    first = started_id()
+    with then("a retry of the same start for the same message is the same request, so it starts once"):
+        assert_that(started_id(), equal_to(first))
+    with then("other inputs, or a start for a later message, are another request"):
+        assert_that(started_id(stdin='{"period": "Last week"}'), is_(not_(equal_to(first))))
+        platform.message_id = "delivery-2"
+        assert_that(started_id(), is_(not_(equal_to(first))))
+    with then("an id given on purpose is used as given"):
+        assert_that(started_id("--request-id=chosen"), equal_to("chosen"))
+
+
+def test_a_start_whose_answer_is_lost_is_not_reported_as_safe_to_retry() -> None:
+    server = _Platform(start_status=503)
+    try:
+        result = server.run("start", "wf-1", "--version-id=version-7")
+    finally:
+        server.server.shutdown()
+    assert_that(result.returncode, equal_to(1))
+    assert_that(result.stderr, contains_string("did not confirm whether the run started"))
+    assert_that(result.stderr, contains_string("runs"))
+
+
+def test_an_id_that_looks_like_an_option_is_still_an_id(platform: _Platform) -> None:
+    result = platform.run("show", "--", "-h")
+    assert_that(result.returncode, equal_to(0), result.stderr)
+    assert_that(platform.calls[-1]["path"], equal_to(f"/agents/{_AGENT}/workflows/-h"))
+
+
+@pytest.mark.parametrize(
+    ("slack", "session", "expected"),
+    [
+        ({"AGENTBARN_SLACK_CHANNEL": "C1"}, _SESSION, {"session_key": _SESSION}),
+        ({"AGENTBARN_SLACK_USER": "U1"}, _SESSION, {"session_key": _SESSION}),
+        ({"AGENTBARN_SLACK_CHANNEL": "C1"}, None, None),
+        ({"AGENTBARN_SLACK_USER": "U1"}, None, None),
+    ],
+    ids=["channel only", "person only", "channel only, no session", "person only, no session"],
+)
+def test_a_slack_turn_named_only_in_part_never_asks_as_slack(
+    platform: _Platform, slack: dict, session: str | None, expected: dict | None
+) -> None:
+    result = platform.run("list", session=session, extra=slack)
+    if expected is None:
+        assert_that(result.returncode, equal_to(1))
+        assert_that(platform.calls, has_length(0))
+    else:
+        assert_that(result.returncode, equal_to(0), result.stderr)
+        assert_that(platform.calls[0]["body"], equal_to(expected))
 
 
 def test_without_a_conversation_nothing_is_sent(platform: _Platform) -> None:

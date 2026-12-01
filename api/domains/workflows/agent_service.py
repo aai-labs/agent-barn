@@ -197,7 +197,7 @@ class AgentWorkflowService:
             raise HTTPException(
                 403, f"Decide in the Slack conversation this run was started from, or on the run page: {page}"
             )
-        if len(set(self.repository.waiting_in_conversation(here.connection_id, here.location))) > 1:
+        if len(set(self.repository.waiting_in_conversation(here.connection_id, here.location, here.thread))) > 1:
             raise HTTPException(
                 409, f"Several runs wait for a decision in this conversation; decide on the run page: {page}"
             )

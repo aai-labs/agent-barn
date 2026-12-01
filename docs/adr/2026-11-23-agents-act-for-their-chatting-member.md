@@ -14,8 +14,9 @@ When a person asks an Agent in chat to manage workflows (create one, start a run
 ## Consequences
 
 - Workflows created and runs started from chat record the chatting Member as creator and initiator, exactly as when they act on the web.
-- Only conversations whose sender is a known platform User can carry authority: Web Chat now, Agent Barn Telegram once its deliveries are recorded. Slack and other channels cannot until their users are linked to Members.
+- Only conversations whose sender is a known platform User can carry authority: Web Chat, Slack through [Slack Links](../features/slack-links.md), and Agent Barn Telegram once its deliveries are recorded. Other channels cannot until their users are linked to Members.
 - The whole Agent stays the runtime trust boundary: any of its sessions can ask for a grant for a conversation a Member wrote in recently. Time limits, not sessions, bound that authority.
+- Because the Agent names the conversation, whoever can steer one of its sessions can borrow the authority of a Member who wrote last in another conversation. A grant goes only to the person who wrote the newest message there, and in Slack only when the Connection limits channels and direct messages to allowlists, so only people the Organization chose can steer the Agent. Among those people the risk remains.
 
 ## Revisit when
 

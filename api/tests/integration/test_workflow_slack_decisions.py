@@ -57,9 +57,10 @@ def headers(context, message_ts: str | None = None, where: ChatOrigin | None = N
     return {"Authorization": f"Bearer {INGEST_KEY}", CHAT_GRANT_HEADER: token}
 
 
-def waiting_in_slack(context, *steps: dict) -> str:
+def waiting_in_slack(context, *steps: dict, thread: str = SLACK_THREAD) -> str:
     """A run started from a Slack channel thread, now waiting at its Approval step."""
-    response, _ = start_from_chat(context, _saved(context, *steps), headers=headers(context))
+    started_in = in_slack(context, thread=thread)
+    response, _ = start_from_chat(context, _saved(context, *steps), headers=headers(context, where=started_in))
     assert_that(response.status_code, equal_to(202), response.text)
     run_id = response.json()["id"]
     _complete(context, run_id, "First draft")
@@ -184,3 +185,24 @@ def test_a_run_not_waiting_at_an_approval_step_is_409() -> None:
 )
 def test_only_the_first_words_of_a_reply_give_a_decision(text: str, said) -> None:
     assert_that(decision_in(text), equal_to(said) if said is not None else none())
+
+
+def test_with_several_runs_waiting_in_the_thread_a_reply_decides_none() -> None:
+    with given(GIVEN) as context:
+        first = waiting_in_slack(context, DRAFT, REVIEW)
+        second = waiting_in_slack(context, DRAFT, REVIEW)
+        response = decide(context, first, "approve", replies(context, "approve"))
+        with then("the reply could be about either run, so it goes to the run page"):
+            assert_that(response.status_code, equal_to(409), response.text)
+            assert_that(response.text, contains_string("Several runs wait"))
+            assert_that(step_approval(context, first)["state"], equal_to("WAITING"))
+            assert_that(step_approval(context, second)["state"], equal_to("WAITING"))
+
+
+def test_a_run_waiting_in_another_thread_of_the_channel_does_not_block_a_decision() -> None:
+    with given(GIVEN) as context:
+        run_id = waiting_in_slack(context, DRAFT, REVIEW)
+        waiting_in_slack(context, DRAFT, REVIEW, thread="1779000002.000100")
+        response = decide(context, run_id, "approve", replies(context, "approve"))
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(step_approval(context, run_id)["state"], equal_to("APPROVED"))
