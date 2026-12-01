@@ -269,12 +269,18 @@ TOKEN = "T0A1B2C3D4E5F6G7H8J9K0L1M2"
         pytest.param(f"https://hooks.example.com/services/{TOKEN}", id="in the path"),
         pytest.param(f"https://hooks.example.com/services/{TOKEN}/", id="before a slash"),
         pytest.param(f"https://api.example.com/v1?token={TOKEN}&page=2", id="in the query"),
+        # AWS's documentation example: a secret key with slashes, whose parts alone are short.
+        pytest.param(
+            "https://files.example.com/upload/wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY/report.csv",
+            id="with slashes in it",
+        ),
     ],
 )
 def test_a_secret_in_a_link_is_still_masked(link):
     text = excerpt(_call(f"curl {link}"))
 
     assert_that(text, is_not(contains_string(TOKEN)))
+    assert_that(text, is_not(contains_string("bPxRfiCYEXAMPLEKEY")))
     assert_that(text, contains_string("[secret]"))
 
 

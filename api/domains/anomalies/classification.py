@@ -118,6 +118,8 @@ _KNOWN_SECRET = re.compile(
 )
 _BEARER = re.compile(r"\b(Bearer)\s+\S+", re.IGNORECASE)
 _LONG_TOKEN = re.compile(r"(?<![A-Za-z0-9_+/=-])[A-Za-z0-9_+/=-]{24,}")
+# A part of a link's path that reads like a word or a number, not like random characters.
+_PATH_WORD = re.compile(r"[a-z0-9._~-]*")
 _LINK_OR_LONG_TOKEN = re.compile(rf"(?P<link>{_URL.pattern})|{_LONG_TOKEN.pattern}", re.IGNORECASE)
 _IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w)")
 _IPV6 = re.compile(r"(?<![\w:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:])", re.IGNORECASE)
@@ -262,7 +264,8 @@ def _cleaned(text: str, withheld: re.Pattern[str] | None) -> str:
 def mask_secrets(text: str) -> str:
     """`text` with anything shaped like a secret replaced by `[secret]`: `sk-` and
     similar keys, GitHub and Slack tokens, JWTs, AWS key ids, `Bearer` values, and long
-    runs mixing letters and digits, judging each part of a link's path on its own.
+    runs mixing letters and digits, judging each part of a link's path on its own when
+    they are all plain words.
     Everything else is left as it was. Linear time."""
     text = _KNOWN_SECRET.sub("[secret]", text)
     text = _BEARER.sub(r"\1 [secret]", text)
@@ -270,11 +273,20 @@ def mask_secrets(text: str) -> str:
 
 
 def _masked_link_or_token(match: re.Match[str]) -> str:
-    # A link's path reads as one long run of letters, digits and slashes, so each of its
-    # parts is judged on its own: a token in the path is still caught, the path is not.
     if match.group("link") is None:
         return _secret_if_mixed(match)
-    return "/".join(_LONG_TOKEN.sub(_secret_if_mixed, part) for part in match.group("link").split("/"))
+    return _LONG_TOKEN.sub(_masked_link_run, match.group("link"))
+
+
+def _masked_link_run(match: re.Match[str]) -> str:
+    # A link's path reads as one long run of letters, digits and slashes. Made of plain
+    # path words, each part is judged on its own, so the path stays readable and a token
+    # among them is still caught; otherwise, as a secret with slashes in it may be, the
+    # whole run is judged at once.
+    parts = match.group(0).split("/")
+    if len(parts) > 1 and all(_PATH_WORD.fullmatch(part) for part in parts):
+        return "/".join(_LONG_TOKEN.sub(_secret_if_mixed, part) for part in parts)
+    return _secret_if_mixed(match)
 
 
 def _secret_if_mixed(match: re.Match[str]) -> str:
