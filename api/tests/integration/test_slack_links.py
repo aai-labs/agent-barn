@@ -16,6 +16,7 @@ from starlette.testclient import TestClient
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.communications.models import CommunicationConnection
+from api.domains.rbac.catalog import OrganizationRole
 from api.domains.slack_links.models import SlackLink, SlackLinkRequest
 from api.domains.slack_links.service import SlackClients, SlackLinkService
 from api.domains.users.models import User
@@ -34,7 +35,8 @@ from api.tests.steps.agent import (
     use_org_for_auth,
 )
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
-from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
+from api.tests.steps.organization import there_is_an_organization, there_is_an_organization_with_user_and_access_token
+from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
 
 INGEST_KEY = "slack-agent-ingest-key"
 TEAM = "T0SLACK"
@@ -320,6 +322,39 @@ def test_a_member_lists_and_unlinks_only_their_own_links() -> None:
             equal_to(204),
         )
         assert_that(active_links(context), has_length(0))
+
+
+def test_another_member_cannot_end_a_member_s_link() -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        [link] = active_links(context)
+        owner, owner_token = context.user, context.access_token
+        there_is_a_user(
+            email=f"member-{uuid4()}@example.com", role=OrganizationRole.MEMBER, organization_id=context.organization.id
+        )(context)
+        there_is_an_access_token_for_user()(context)
+        with when("another Member of the Organization tries to end it"):
+            response = context.client.delete(links_url(context) + f"/{link.id}", headers=auth(context))
+        with then("it is not theirs to see, and stays"):
+            assert_that(response.status_code, equal_to(404))
+            assert_that([item.id for item in active_links(context)], equal_to([link.id]))
+        context.user, context.access_token = owner, owner_token
+
+
+def test_a_link_sent_for_one_organization_does_nothing_in_another_the_person_is_in() -> None:
+    with given(GIVEN) as context:
+        context.slack.person("U1")
+        ask(context)
+        token = sent_token(context)
+        first = context.organization
+        there_is_an_organization(name="Second Organization", owner_id=context.user.id)(context)
+        second, context.organization = context.organization, first
+        with then("the link is unknown there, though they are a Member of both"):
+            assert_that(lookup(context, token, second.id).status_code, equal_to(404))
+            assert_that(confirm(context, token, second.id).status_code, equal_to(404))
+            assert_that(active_links(context), has_length(0))
+        with then("it still links in the Organization it was sent for"):
+            assert_that(confirm(context, token).status_code, equal_to(201))
 
 
 def test_another_organization_is_forbidden() -> None:

@@ -182,6 +182,12 @@ class SlackLinkRepository:
         method: SlackLinkMethod,
         now: datetime,
     ) -> SlackLink:
+        # Links made at the same moment in one workspace wait for each other, so each sees the
+        # other's link and ends it instead of both inserting an active one.
+        session.connection().execute(
+            sa.text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"slack_link:{organization_id}:{identity.team_id}"},
+        )
         # A Slack user is one Member per workspace, and a Member one Slack user: relinking ends the old link.
         session.exec(
             update(SlackLink)

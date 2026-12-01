@@ -139,7 +139,10 @@ class SlackClient:
 
     def get_user(self, user_id: str) -> dict:
         """One user's profile (users.info); the email is present only with users:read.email."""
-        body = self._get("users.info", {"user": user_id})
+        try:
+            body = self._get("users.info", {"user": user_id})
+        except Exception as exc:
+            raise SlackFetchError(f"users.info request failed: {exc}") from exc
         if not body.get("ok") or not isinstance(body.get("user"), dict):
             raise SlackFetchError(f"users.info error: {body.get('error', 'unknown_error')}")
         return body["user"]
