@@ -14,6 +14,7 @@ from fastapi import status
 from hamcrest import assert_that, equal_to, has_entries
 from kubernetes.client import V1ObjectMeta, V1PersistentVolumeClaim, V1PersistentVolumeClaimSpec, V1ResourceRequirements
 from kubernetes.client.exceptions import ApiException
+from urllib3 import HTTPConnectionPool
 from urllib3.exceptions import MaxRetryError, ReadTimeoutError
 
 from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize
@@ -147,8 +148,8 @@ def test_a_smaller_existing_volume_is_enlarged_at_the_next_start():
     "failure",
     [
         ApiException(status=403, reason="Forbidden"),
-        ReadTimeoutError(pool=None, url="/pvc", message="Read timed out."),
-        MaxRetryError(pool=None, url="/pvc"),
+        ReadTimeoutError(pool=HTTPConnectionPool("kubernetes"), url="/pvc", message="Read timed out."),
+        MaxRetryError(pool=HTTPConnectionPool("kubernetes"), url="/pvc"),
     ],
     ids=["refused", "timed-out", "unreachable"],
 )
