@@ -19,7 +19,7 @@ import { AgentCard } from "@/features/agents/components/agent-card";
 import { EmptyTeam } from "@/features/agents/components/empty-team";
 import { HireDialog, type HireChoice } from "@/features/agents/components/hire-dialog";
 import { HireTeammateCard } from "@/features/agents/components/hire-teammate-card";
-import type { Agent } from "@/features/agents/schemas";
+import type { AgentSummary } from "@/features/agents/schemas";
 import { canAgent, isQuiet } from "@/features/agents/utils";
 
 const TEAM_HEALTH_REFETCH_MS = 30_000;
@@ -65,7 +65,7 @@ export default function DashboardPage() {
     TEAM_HEALTH_REFETCH_MS,
   );
   const botsByParent = useMemo(() => {
-    const grouped = new Map<string, Agent[]>();
+    const grouped = new Map<string, AgentSummary[]>();
     for (const bot of agentsWithBots) {
       if (!bot.parentAgentId) continue;
       const siblings = grouped.get(bot.parentAgentId) ?? [];

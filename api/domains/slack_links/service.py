@@ -156,10 +156,10 @@ class SlackLinkService:
         if user.get("deleted") or user.get("is_bot") or user.get("is_app_user"):
             return SlackCommandReply(message=_NOT_A_PERSON)
         try:
-            team_id = self._team_id(connection, client)
-        except HTTPException:
+            team_id, team_name = self._workspace(connection, client)
+        except SlackFetchError:
             return SlackCommandReply(message=_UNREACHABLE)
-        identity = SlackIdentity(team_id, self._team_name(client), command.user_id, self._user_name(user))
+        identity = SlackIdentity(team_id, team_name, command.user_id, self._user_name(user))
         token = secrets.token_urlsafe(32)
         now = datetime.now(UTC)
         self.repository.create_request(
@@ -242,7 +242,7 @@ class SlackLinkService:
         self.repository.link(
             organization_id=agent.organization_id,
             membership_id=membership.id,
-            identity=SlackIdentity(team_id, self._team_name(client), slack_user_id, self._user_name(user)),
+            identity=SlackIdentity(team_id, self._team_name(connection, client), slack_user_id, self._user_name(user)),
             method=SlackLinkMethod.EMAIL,
             now=datetime.now(UTC),
         )
@@ -318,22 +318,36 @@ class SlackLinkService:
         return self.clients.for_tokens(credentials["bot_token"], credentials.get("app_token"), api_url)
 
     def _team_id(self, connection: CommunicationConnection, client: SlackClient) -> str:
-        """The workspace the Connection's app is installed in: kept once Slack has said it."""
+        """The workspace id, kept once Slack has said it; asks Slack only before that."""
         if connection.external_workspace_id:
             return connection.external_workspace_id
         try:
-            team_id = client.get_workspace()["team_id"]
+            return self._workspace(connection, client)[0]
         except SlackFetchError:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Slack could not be reached") from None
-        self.connections.remember_workspace(connection.id, team_id)
-        return team_id
 
-    @staticmethod
-    def _team_name(client: SlackClient) -> str | None:
+    def _team_name(self, connection: CommunicationConnection, client: SlackClient) -> str | None:
         try:
-            return client.get_workspace()["team"] or None
+            return self._workspace(connection, client)[1]
         except SlackFetchError:
             return None
+
+    def _workspace(self, connection: CommunicationConnection, client: SlackClient) -> tuple[str, str | None]:
+        """The id and name of the workspace the Connection's app is installed in, from one `auth.test`.
+
+        The id is kept once Slack has said it, so only the name is lost when Slack can't be
+        reached later; before that, an unreachable Slack raises SlackFetchError.
+        """
+        try:
+            workspace = client.get_workspace()
+        except SlackFetchError:
+            if connection.external_workspace_id:
+                return connection.external_workspace_id, None
+            raise
+        if connection.external_workspace_id:
+            return connection.external_workspace_id, workspace["team"] or None
+        self.connections.remember_workspace(connection.id, workspace["team_id"])
+        return workspace["team_id"], workspace["team"] or None
 
     @staticmethod
     def _user_name(user: dict) -> str | None:

@@ -461,7 +461,7 @@ test.describe("Home with bots", () => {
     const { data } = await setUp(page, agent, bots);
     await data.organizations.interceptGetOrganizationLlmBudget();
     const everyone = [agent, ...bots];
-    const listsBots = (url: URL) => url.pathname.endsWith("/agents") && url.searchParams.get("include_bots") === "true";
+    const listsBots = (url: URL) => url.pathname.endsWith("/agents/summaries") && url.searchParams.get("include_bots") === "true";
     await page.route(listsBots, async (route) => {
       await route.fulfill({ json: { items: everyone, page: 1, page_size: 100, total: everyone.length } });
     });

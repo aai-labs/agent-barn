@@ -11,13 +11,24 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
   - the Organization opt-in, which already tells Owners that checks may be billed to each Agent;
   - the scheduled statistics-only check: rates against each Agent's own last 14 days, first use of tools, integrations, actions and hosts, and hard caps on model tokens and calls;
   - Anomaly records; each new one is classified once by the decision model (kind, severity, how likely it is really unusual), billed to its Agent, and stays `STATISTICS_ONLY` if that call fails (AF-459);
-  - the per-Agent override, and the Agent's Unusual activity tab for Owners and Admins, which shows each item's classification.
+  - the per-Agent override, and the Agent's Unusual activity tab for Owners and Admins, which shows each item's classification;
+  - email alerts to Owners and Admins about newly flagged activity of `MEDIUM` severity or above that is not probably fine, or that could not be classified, unless the Organization has turned the emails off (AF-464).
 - In transition: nothing.
-- Next: alerts when an Agent's activity is flagged (AF-464).
+- Next: acknowledge and resolve, and quarantine on critical (AF-465).
 - Later: acknowledge and resolve, an Organization-wide Anomalies page, and quarantine (AF-465).
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-01 — AF-464 (overlapping checks)
+
+- Fixed: a check overlapping another of the same Agent, such as a manual pass alongside the scheduled one, could give up on the first check's classification and send its alert as not classified before the answer came back. One check of an Agent now runs at a time (`AnomalyRepository.checking`); one that finds another under way skips the Agent.
+
+### 2026-11-25 — AF-464
+
+- Delivered: Owners and Admins (whoever `anomaly.read` reaches) are emailed when a check newly flags activity worth a look for one of their Agents: classified `MEDIUM` or above and not probably fine, or not classified. One email per recipient per check, naming the Agent, what was flagged and how it was classified, with a link to the Unusual activity tab. Ongoing activity does not alert again. Owners and Admins can turn the emails off in Settings → Unusual activity while keeping detection on; they are on by default.
+- Changed: the Event `agent.anomaly.flagged`, recorded in the check's transaction and enqueued after classification, and its handler `AnomalyAlertEmailHandler`; table `anomaly_alert_email_receipt` (migration `2180817c8927`); `CheckWrites.record_flagged`; `OrganizationLookupService.recipients_with_permission`; `AgentService.agent_name`; `EmailService.send_anomaly_alert_email` and its template; column `organization_anomaly_settings.alerts_enabled` (migration `4010f1f2d1f1`), columns `agent_anomaly.classification_attempted_at` (migration `6ca28643a235`) and `agent_anomaly.check_id` (migration `ccf1daffb6a9`), which the Event names instead of each Anomaly, `alerts_enabled` on `/anomaly-detection` (whose `PUT` now takes either field), and the audit Event `organization.anomaly_alerts.changed`.
+- Follow-up: AF-465 can reuse the Event to quarantine on `CRITICAL`. An alert waits until its check has finished trying to classify what it flagged, not for a fixed time.
 
 ### 2026-11-24 — AF-459
 

@@ -405,13 +405,13 @@ test.describe("Agent sharing", () => {
     });
     await data.organizations.interceptListOrganizations({ items: organizations });
     await data.organizations.interceptGetOrganization();
-    await page.route("**/api/v1/organizations/*/agents?*", async (route) => {
+    await page.route("**/api/v1/organizations/*/agents/summaries?*", async (route) => {
       if (route.request().method() !== "GET") {
         await route.fallback();
         return;
       }
       const url = new URL(route.request().url());
-      if (!/\/api\/v1\/organizations\/[^/]+\/agents$/.test(url.pathname)) {
+      if (!/\/api\/v1\/organizations\/[^/]+\/agents\/summaries$/.test(url.pathname)) {
         await route.fallback();
         return;
       }

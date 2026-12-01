@@ -316,6 +316,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/summaries",
+    "list_agent_summaries_organizations__organization_id__agents_summaries_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}",
     "get_agent_organizations__organization_id__agents__agent_id__get"
   ],

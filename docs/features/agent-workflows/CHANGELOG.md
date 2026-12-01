@@ -12,10 +12,17 @@ Related context: [Feature specification](../agent-workflows.md), [live architect
 - [PR #365](https://github.com/aai-labs/agent-barn/pull/365) (AF-390, merged into staging): Hermes step commands are approved live or after the session parks; late decisions resume the step's own session. Checked on local k3d with a real Hermes Agent (live approve, park and late approve).
 - In transition: [PR #367](https://github.com/aai-labs/agent-barn/pull/367) (AF-439, API slice) moves workflows to the Organization and removes the `/agents/{agent_id}/…` workflow routes, and [PR #368](https://github.com/aai-labs/agent-barn/pull/368) (UI slice) moves the screens to the Organization routes. Neither works without the other; both must reach staging together through the `AF-439-organization-workflows` integration branch.
 - In review: Approval steps (API and UI) on branch `workflow-approval-steps`, on staging after AF-439 ([PR #366](https://github.com/aai-labs/agent-barn/pull/366)). Its migration follows staging's head `0a07b0b57b62`.
+- In transition: managing workflows from Agents reaches staging as one piece through the `integration/workflows-from-agents` integration branch: Slack Links ([AF-498](https://aai-labs.atlassian.net/browse/AF-498), [PR #433](https://github.com/aai-labs/agent-barn/pull/433)), then workflows through an Agent ([AF-470](https://aai-labs.atlassian.net/browse/AF-470), [PR #431](https://github.com/aai-labs/agent-barn/pull/431)), then approval requests in Slack ([AF-487](https://aai-labs.atlassian.net/browse/AF-487), [PR #432](https://github.com/aai-labs/agent-barn/pull/432)). Until AF-470 lands there, no runtime answers `/agentbarn link`, the Slack app manifest doesn't declare it, and nothing links by email.
 - Next: OpenClaw approvals ([AF-444](https://aai-labs.atlassian.net/browse/AF-444)) and out-of-app approval notifications ([AF-393](https://aai-labs.atlassian.net/browse/AF-393)). Future reviews must pin exact IDs/checksums independently of bearer URL lifetime.
 - Blockers: live model/session execution on both runtimes, truthful OpenClaw stop/quiescence and run-read-policy acceptance remain open. Deployment/provisioning is separate operational work. Explicit recovery/reconciliation is not exposed by this slice.
 
 ## Changes
+
+### 2026-12-01 — AF-498 — [PR #433](https://github.com/aai-labs/agent-barn/pull/433)
+
+- Delivered: Slack Links ([feature](../slack-links.md)). Agent Barn sends a one-time link to the Slack user an Agent names, and a signed-in Member who opens it is linked to that Slack user in that workspace. Members list and end their own links on the account page.
+- Changed: `POST /ingest/v1/agents/{agent_id}/slack-links/requests`; `GET`, `POST` and `DELETE /api/v1/organizations/{organization_id}/slack-links`; `POST …/slack-links/requests/lookup`. Migration `89c5ac64845c` after staging head `ccf1daffb6a9` adds `slack_link`, `slack_link_request` and `communication_connection.external_workspace_id`.
+- Follow-up: AF-470 adds the runtime's `/agentbarn link`, the manifest's slash command and `commands` scope, and linking by email.
 
 ### 2026-11-30 — Approval requests for Approval steps and to the run's initiator
 
