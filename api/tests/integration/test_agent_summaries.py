@@ -11,7 +11,7 @@ from fastapi import status
 from hamcrest import assert_that, equal_to, greater_than, has_entries, has_item, not_none
 
 from api.domains.agents.models import AgentStatus
-from api.domains.rbac.catalog import AGENT_VIEWER_ROLE_ID
+from api.domains.rbac.catalog import AGENT_VIEWER_ROLE_ID, PermissionKey
 from api.tests.core.givenpy import given
 from api.tests.integration.test_agent_bots import (
     _GIVEN,
@@ -23,6 +23,7 @@ from api.tests.integration.test_agent_bots import (
     _member,
     _parent_with_bots,
 )
+from api.tests.integration.test_agents import _a_role_with
 from api.tests.steps.agent import there_is_an_agent
 from api.tests.steps.conversation import there_is_a_recorded_message
 from api.tests.steps.cost import cost_records_are_clean, there_are_cost_records
@@ -114,6 +115,20 @@ def test_a_member_gets_the_summaries_and_permissions_of_what_they_can_read():
         assert_that([item["name"] for item in summaries.json()["items"]], equal_to(["Parent", "Bot 1", "Bot 2"]))
         assert_that(summaries.json(), equal_to(_projected(_get(context, "?include_bots=true"))))
         assert_that(summaries.json()["items"][0]["allowed_actions"], has_item("agent.read"))
+
+
+def test_a_member_who_may_read_an_agent_but_not_its_activity_sees_it_without_activity():
+    with given([*_GIVEN, cost_records_are_clean(), _a_mixed_team()]) as context:
+        _member(context)
+        _grant(context, context.override, _a_role_with(context, {PermissionKey.AGENT_READ}))
+        _act_as_member(context)
+
+        summaries = _summaries(context, "?include_bots=true")
+
+        # Listed through agent.read, while the activity it has stays behind activity.read.
+        [item] = summaries.json()["items"]
+        assert_that(item, has_entries(name="Override", last_activity_at=None, allowed_actions=["agent.read"]))
+        assert_that(summaries.json(), equal_to(_projected(_get(context, "?include_bots=true"))))
 
 
 def test_a_member_without_access_gets_no_summaries():

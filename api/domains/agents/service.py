@@ -9,7 +9,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import wait as wait_for_futures
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -94,6 +94,7 @@ from api.domains.agents.models import (
     AgentLogSnapshot,
     AgentLogsRead,
     AgentManagedUpdateRead,
+    AgentModelSource,
     AgentNameSuggestionRead,
     AgentOverrideAuthorRead,
     AgentProvisioningErrorRead,
@@ -302,7 +303,14 @@ def _provisioning_error_dto(normalized: NormalizedAgentProvisioningError) -> Age
     )
 
 
-def _model_fields(agent: Agent, effective_default_model: str) -> dict[str, str]:
+class _ModelFields(TypedDict):
+    model_source: AgentModelSource
+    effective_model: str
+    running_model: str
+    pending_model: str
+
+
+def _model_fields(agent: Agent, effective_default_model: str) -> _ModelFields:
     """The model an Agent would start on and runs on, as `AgentRead` and `AgentSummaryRead`
     both report it."""
     resolved_model = agent.model or effective_default_model
