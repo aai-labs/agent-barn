@@ -2,7 +2,6 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  compress: false,
   // Next's dev-server lock file lives at `${distDir}/lock`, keyed on this directory —
   // not the port. Playwright's e2e webServer runs `next dev` from this same project
   // dir, so without a distinct distDir it collides with a manually-run `pnpm dev` and
