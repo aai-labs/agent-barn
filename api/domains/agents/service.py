@@ -20,6 +20,7 @@ from kubernetes.utils import parse_quantity
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
+from urllib3.exceptions import HTTPError
 
 from api.core.config import Config
 from api.domains.activity.repository import ActivityRepository
@@ -3026,13 +3027,15 @@ class AgentService:
             try:
                 self.k8s.resize_pvc(f"agent-{agent.id}", ns, storage_quantity(size))
                 provisioned = size.storage_bytes
-            except ApiException as exc:
+            except (ApiException, HTTPError) as exc:
+                # Refused (ApiException) or not answered in time (urllib3): either way the
+                # Agent starts on the volume it has rather than failing its start.
                 logger.warning(
                     "The storage of agent %s could not grow from %s to %s bytes (%s); it keeps its volume",
                     agent.id,
                     provisioned,
                     size.storage_bytes,
-                    exc.status,
+                    getattr(exc, "status", None) or type(exc).__name__,
                 )
         agent.provisioned_storage_bytes = provisioned
 

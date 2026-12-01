@@ -14,6 +14,7 @@ from fastapi import status
 from hamcrest import assert_that, equal_to, has_entries
 from kubernetes.client import V1ObjectMeta, V1PersistentVolumeClaim, V1PersistentVolumeClaimSpec, V1ResourceRequirements
 from kubernetes.client.exceptions import ApiException
+from urllib3.exceptions import MaxRetryError, ReadTimeoutError
 
 from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize
 from api.domains.agents.models import Agent, AgentStatus, AgentType
@@ -142,13 +143,22 @@ def test_a_smaller_existing_volume_is_enlarged_at_the_next_start():
             assert_that(_stored_agent(context).provisioned_storage_bytes, equal_to(20 * GIB))
 
 
-def test_storage_that_cannot_grow_keeps_the_volume_and_the_agent_still_starts():
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ApiException(status=403, reason="Forbidden"),
+        ReadTimeoutError(pool=None, url="/pvc", message="Read timed out."),
+        MaxRetryError(pool=None, url="/pvc"),
+    ],
+    ids=["refused", "timed-out", "unreachable"],
+)
+def test_storage_that_cannot_grow_keeps_the_volume_and_the_agent_still_starts(failure):
     with given([*_GIVEN, there_is_an_agent()]) as context:
         _put_on(context, 20)
         _existing_volume(context, "1Gi")
-        _k8s(context).resize_pvc.side_effect = ApiException(status=403, reason="Forbidden")
+        _k8s(context).resize_pvc.side_effect = failure
 
-        with when("the Agent starts and the storage refuses to enlarge its volume"):
+        with when("the Agent starts and its volume cannot be enlarged"):
             response = _start(context)
 
         with then("it runs on the volume it has, which is what it records"):
