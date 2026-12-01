@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { useCurrentUserContext } from "@/auth/hooks/use-current-user-context";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
@@ -10,19 +10,18 @@ import { ApiError } from "@/shared/api/error/errors";
 import { useSlackLinksActions } from "../hooks/use-slack-links-actions";
 import { SLACK_LINK_COMMAND, slackUserLabel, slackWorkspaceLabel } from "../utils";
 
-// The fragment is cleared once read, so later renders keep what the first one found.
-let captured: string | null = null;
-
-function linkToken(): string | null {
-  const fragment = window.location.hash.slice(1);
-  if (fragment) captured = fragment;
-  return captured;
-}
-
 const unchanging = () => () => {};
 
 /** The secret of the link Agent Barn sent in Slack, from the fragment; undefined until the browser renders. */
 function useLinkToken(): string | null | undefined {
+  // The fragment is cleared once read, so later renders of this page keep what the first one found.
+  // Kept per page, not per tab: coming back without a fragment finds no link.
+  const captured = useRef<string | null>(null);
+  const linkToken = useCallback((): string | null => {
+    const fragment = window.location.hash.slice(1);
+    if (fragment) captured.current = fragment;
+    return captured.current;
+  }, []);
   const token = useSyncExternalStore<string | null | undefined>(unchanging, linkToken, () => undefined);
   useEffect(() => {
     // Off the address bar and out of history, so the secret is not left behind.
