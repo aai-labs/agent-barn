@@ -511,9 +511,8 @@ class AgentService:
         require_pool(self.llm_provider_access, org_id, check)
 
     def _held_default_model(self, session: Session, org_id: UUID) -> str:
-        return self.agent_settings_lookup.get_default_model(org_id) or self.agent_settings_lookup.hold_platform_default(
-            session
-        )
+        platform_default = self.agent_settings_lookup.hold_platform_default(session)
+        return self.agent_settings_lookup.get_default_model(org_id) or platform_default
 
     def _require_pool_to_start(self, org_id: UUID, check: Callable[[], None]) -> None:
         try:

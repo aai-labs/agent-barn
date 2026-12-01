@@ -24,6 +24,14 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-01 — AF-501 — review fixes
+
+- Fixed (review of PR #436): an inheriting hire, a Bot's included, and a model change to inherit took the platform default lock only when their Organization had no default of its own, and read that own default outside their transaction. So a hire could read the own default, the Owner clear it, a Platform Administrator save a platform default on a connection closed to the Organization, and the hire commit an Agent following it. Each now takes the platform default lock shared before reading either default (`AgentService._held_default_model`, `SelectionValidator.model_pool_lock`), so the platform default save waits for the write and counts its Agent.
+- Fixed (docs): [`llm-providers.md`](../llm-providers.md#provider-access) said an Organization's creation locks OpenRouter; since PR 2 it locks the platform default model's connection. The lock order there and in [`agent-settings.md`](../agent-settings.md#platform-default-model) now says when the platform default lock is taken.
+- Verified: the two new tests in `test_agent_hire_provider_access.py`, each seen failing first with the platform default lock free: an inheriting hire and a model change to inherit, in an Organization with its own default, hold it during their in-transaction check. The whole file passes (23), as do the six Agent Settings tests that move an Agent to or from the default. ruff passes; ty reports 23, none in the touched files.
+- Not included: from reading the code, not reproduced, an older race of the same kind from AF-484. A hire reads the own default, the Owner clears it, and the platform default's connection is withdrawn from the Organization before the hire commits; the hire holds only its own default's connection lock. Closing it needs the Organization's settings row locked by hires and own-default writes.
+- Not verified: the rest of the suite, left to CI.
+
 ### 2026-12-01 — AF-501 — PR 8
 
 - Documented: [`agent-settings.md`](../agent-settings.md#platform-default-model) describes the platform default model, its routes, locks and card, and the resolution and seeding through it; [`llm-providers.md`](../llm-providers.md#provider-access) the platform pool's key rule, the hold on the default's model and connection, the lock order and new Organizations' seeding; [`domain-events.md`](../domain-events.md) `platform.default_model.changed`; [`rbac/IMPLEMENTATION-BRIEF.md`](../rbac/IMPLEMENTATION-BRIEF.md) that `/platform/settings/default-model` follows the Platform settings rule, as you approved. `agent-settings.md`'s Boundaries no longer says a platform layer of defaults doesn't exist.

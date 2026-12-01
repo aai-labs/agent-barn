@@ -5,10 +5,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi import status
 from hamcrest import assert_that, equal_to
-from sqlalchemy import delete
+from sqlalchemy import delete, text
 from sqlmodel import Session, col, select
 
-from api.domains.agent_settings.models import PlatformAgentSettings
+from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
 from api.domains.agents.models import Agent, AgentStatus, AgentType
 from api.domains.agents.selection import SelectionValidator
 from api.domains.llm_providers.lookup import LlmProviderAccessLookup
@@ -47,6 +47,7 @@ ANTHROPIC_MODEL = "claude-sonnet-4-5"
 ANTHROPIC_ENTRY = f"anthropic/{ANTHROPIC_MODEL}"
 ANTHROPIC_DEFAULT = f"litellm/{ANTHROPIC_ENTRY}"
 OPENROUTER_MODEL = "litellm/openrouter/openai/gpt-4o"
+PLATFORM_LOCK_EXCLUSIVE = "SELECT pg_try_advisory_xact_lock(hashtextextended('platform_default_model', 0))"
 NO_ACCESS = [
     (OrganizationAccess.NONE, None),
     (OrganizationAccess.ONLY, "other"),
@@ -373,3 +374,41 @@ def test_a_platform_default_moved_after_the_first_check_refuses_moving_an_agent_
         assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
         assert_that(response.json()["detail"], equal_to(NO_ANTHROPIC))
         assert_that(_agent_model(context), equal_to(OPENROUTER_MODEL))
+
+
+def an_own_openrouter_default(context):
+    with Session(_engine(context)) as session:
+        session.add(OrganizationAgentSettings(organization_id=context.organization.id, default_model=OPENROUTER_MODEL))
+        session.commit()
+
+
+def _platform_lock_free_during_the_checks(context):
+    held_check = LlmProviderAccessLookup.require_models
+    free: list[bool] = []
+
+    def check_while_trying_the_lock(lookup, session, names, organization_id):
+        with Session(_engine(context)) as other:
+            free.append(other.connection().execute(text(PLATFORM_LOCK_EXCLUSIVE)).scalar_one())
+        return held_check(lookup, session, names, organization_id)
+
+    return patch.object(LlmProviderAccessLookup, "require_models", check_while_trying_the_lock), free
+
+
+def test_an_inheriting_hire_holds_the_platform_default_lock_when_its_organization_has_its_own_default():
+    with given(_setup(an_own_openrouter_default)) as context:
+        checks, free = _platform_lock_free_during_the_checks(context)
+        with checks:
+            response = _hire(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+        assert_that(free, equal_to([False]))
+
+
+def test_a_model_change_to_inherit_holds_the_platform_default_lock_when_its_organization_has_its_own_default():
+    with given(_setup(an_anthropic_connection(), anthropic_agent, an_own_openrouter_default)) as context:
+        checks, free = _platform_lock_free_during_the_checks(context)
+        with checks:
+            response = _update_model(context, "")
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(free, equal_to([False]))

@@ -171,7 +171,11 @@ class SelectionValidator:
         settings = self.agent_settings_lookup
 
         def check(session: Session) -> None:
-            moved_to = model or settings.get_default_model(org_id) or settings.hold_platform_default(session)
+            if model:
+                moved_to = model
+            else:
+                platform_default = settings.hold_platform_default(session)
+                moved_to = settings.get_default_model(org_id) or platform_default
             require_pool(access, org_id, lambda: access.require_models(session, [moved_to], org_id))
 
         return check
