@@ -125,6 +125,41 @@ class SlackClient:
         except Exception:
             return {}
 
+    def get_workspace(self) -> dict:
+        """The workspace this bot token belongs to: team_id, team (its name) and enterprise_id."""
+        try:
+            body = self._post("auth.test", {})
+        except Exception as exc:
+            raise SlackFetchError(f"auth.test request failed: {exc}") from exc
+        if not body.get("ok") or not body.get("team_id"):
+            raise SlackFetchError(f"auth.test error: {body.get('error', 'unknown_error')}")
+        return {
+            "team_id": body["team_id"],
+            "team": body.get("team", ""),
+            "enterprise_id": body.get("enterprise_id") or None,
+        }
+
+    def get_user(self, user_id: str) -> dict:
+        """One user's profile (users.info); the email is present only with users:read.email."""
+        try:
+            body = self._get("users.info", {"user": user_id})
+        except Exception as exc:
+            raise SlackFetchError(f"users.info request failed: {exc}") from exc
+        if not body.get("ok") or not isinstance(body.get("user"), dict):
+            raise SlackFetchError(f"users.info error: {body.get('error', 'unknown_error')}")
+        return body["user"]
+
+    def post_message(self, channel_id: str, text: str) -> str:
+        """Posts `text` (Slack mrkdwn) as the bot; returns the message's ts."""
+        payload: dict = {"channel": channel_id, "text": text, "unfurl_links": False, "unfurl_media": False}
+        try:
+            body = self._post("chat.postMessage", payload)
+        except Exception as exc:
+            raise SlackFetchError(f"chat.postMessage request failed: {exc}") from exc
+        if not body.get("ok") or not body.get("ts"):
+            raise SlackFetchError(f"chat.postMessage error: {body.get('error', 'unknown_error')}")
+        return str(body["ts"])
+
     def get_conversation(self, channel_id: str) -> dict:
         body = self._get("conversations.info", {"channel": channel_id})
         if not body.get("ok") or not body.get("channel"):

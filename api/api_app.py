@@ -79,6 +79,7 @@ from api.domains.shared_credentials.routes import shared_credentials_router
 from api.domains.skills.repository import SkillRepository
 from api.domains.skills.routes import agent_skills_router, platform_skills_router, skills_router
 from api.domains.skills.skill_seeder import seed_aai_cli_skills
+from api.domains.slack_links.routes import slack_link_router
 from api.domains.subscriptions.routes import (
     organization_subscription_router,
     platform_organization_tier_router,
@@ -198,6 +199,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(platform_organization_settings_router)
     subapi.include_router(platform_billing_router)
     subapi.include_router(stripe_webhook_router)
+    subapi.include_router(slack_link_router)
     subapi.include_router(agent_memory_router)
     subapi.include_router(memory_grants_router)
     subapi.include_router(organization_memory_router)

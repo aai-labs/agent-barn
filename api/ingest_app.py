@@ -13,6 +13,7 @@ from api.core.utils import create_injector
 from api.domains.agent_tasks.agent_routes import agent_task_router
 from api.domains.file_sync.ingest_routes import file_sync_ingest_router
 from api.domains.ingest.routes import ingest_router
+from api.domains.slack_links.agent_routes import agent_slack_link_router
 
 
 def create_ingest_app(injector: Injector | None = None):
@@ -25,6 +26,7 @@ def create_ingest_app(injector: Injector | None = None):
     subapi.include_router(ingest_router)
     subapi.include_router(agent_task_router)
     subapi.include_router(file_sync_ingest_router)
+    subapi.include_router(agent_slack_link_router)
 
     app.mount("/ingest/v1", subapi)
 

@@ -1,0 +1,60 @@
+# Slack Links
+
+Why: [ADR](../adr/2026-11-23-slack-users-are-linked-to-members-per-workspace.md), and for linking from Slack [this ADR](../adr/2026-11-25-slack-users-link-with-a-command-and-a-link-sent-to-them.md). A **Slack Link**
+says which Member of an Organization a Slack user is, in one Slack workspace, so that an Agent in
+Slack can act for that person.
+
+Status: the Agent Barn side below is in place. No runtime reports `/agentbarn link` yet, and the
+Slack app manifest does not declare the command: both arrive with
+[AF-470](https://aai-labs.atlassian.net/browse/AF-470) on the `integration/workflows-from-agents`
+branch ([change log](agent-workflows/CHANGELOG.md)).
+
+## What a link covers
+
+One link covers every Agent of the Organization whose Slack app is installed in that workspace.
+A Slack user has at most one active link per Organization and workspace, and a Member has at
+most one Slack user there; linking again ends the earlier link. Removing the Membership removes
+its links. Links are stored in `slack_link` (Organization, Slack team id and name, Slack user id
+and name, Membership, method (`COMMAND` for a link made from Slack, or `EMAIL`), `unlinked_at`).
+
+Agent Barn never receives Slack's events: each Agent's Slack app runs in Socket Mode in its pod,
+and everything the pod reports comes through the Agent's own key. So a link never rests on what
+the pod says alone: Agent Barn talks to Slack directly, with the Slack Connection's own bot token,
+and sends a link only to the Slack user it is for. The workspace is the
+Connection's `external_workspace_id`, Slack's team id from `auth.test`: it is learned the first
+time a link needs it and cleared whenever the Connection's credentials change, since new tokens
+may belong to another workspace.
+
+## Linking with `/agentbarn link`
+
+A Slack user links from Slack:
+
+1. In a conversation with one of the Organization's Agents in Slack, they ask to link with
+   `/agentbarn link`. The Agent's runtime reports only who asked:
+   `POST /ingest/v1/agents/{agent_id}/slack-links/requests` with `{user_id}`, authenticated by
+   the Agent's ingest key.
+2. Agent Barn reads that Slack user with `users.info` (bots, apps and deactivated users get no
+   link) and keeps a one-time link for them, valid for 10 minutes, in `slack_link_request`
+   (Organization, Slack team and user ids and names, and only the SHA-256 hash of the link's
+   secret). A new link makes the Slack user's earlier unused one stop working.
+3. Agent Barn itself opens the Slack user's direct messages with the Agent's app
+   (`conversations.open`) and sends the link there, so only that Slack user gets it, whoever the
+   runtime named. The command's reply, which only the person sees, says to look there, or why
+   nothing was sent.
+4. The link opens `/dashboard/{organization_id}/slack-link#<secret>`. The secret is in the
+   fragment, which browsers never send to a server, and the page clears it from the address
+   bar once read. The page shows which Slack user in which workspace would be linked
+   (`POST …/slack-links/requests/lookup` with `{token}`), and links them to the signed-in Member
+   when they confirm (`POST …/slack-links` with `{token}`). Both need Membership of the
+   Organization; a used, replaced or expired link is 404 and says to type the command again.
+   Signing in always lands on the dashboard, so someone who was signed out opens the link from
+   Slack again afterwards.
+
+Whoever opens the link while signed in becomes that Slack user for the Organization's Agents in
+that workspace, so the message says not to share it.
+
+## Managing links
+
+`GET /api/v1/organizations/{organization_id}/slack-links` lists the signed-in Member's own
+active links, and `DELETE …/slack-links/{link_id}` ends one of them (404 for anyone else's). Both
+need Membership of the Organization; another Organization is 403.

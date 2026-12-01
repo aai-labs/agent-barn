@@ -214,6 +214,9 @@ class CommunicationConnection(BaseModel, table=True):
     )
     credentials_encrypted: str = SqlField(nullable=False, sa_type=sa.Text)
     external_identity: str | None = SqlField(default=None, nullable=True, max_length=512)
+    # The provider workspace the credentials belong to (a Slack team id), learned from the
+    # provider when first needed and cleared whenever the credentials change.
+    external_workspace_id: str | None = SqlField(default=None, nullable=True, max_length=64)
     credential_fingerprint: str | None = SqlField(default=None, nullable=True, max_length=128)
     credential_scope_key: str | None = SqlField(default=None, nullable=True, max_length=128)
     observed_status: ConnectionObservedStatus | None = SqlField(
