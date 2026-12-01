@@ -249,7 +249,11 @@ state moves to `CLASSIFIED`.
   malformed answer) is logged and leaves the Anomalies `STATISTICS_ONLY`; the check
   carries on. Once the check is done trying, however that ended, it sets each one's
   `classification_attempted_at`; a check that died before then is given up on by the
-  Agent's next check. They are asked about once, when they start, and never retried, so a spent
+  Agent's next check. Only one check of an Agent runs at a time
+  (`AnomalyRepository.checking`, a Postgres advisory lock held on its own connection
+  through classifying, released when the check ends or its process dies): a check that
+  finds another under way, such as a manual pass alongside the scheduled one, skips the
+  Agent, so it never gives up on a classification still coming. They are asked about once, when they start, and never retried, so a spent
   budget does not turn into a billed attempt every 15 minutes. An ongoing Anomaly is not
   asked about again as it grows.
 - One call takes at most 42 Anomalies (three questions each, under the 128-question

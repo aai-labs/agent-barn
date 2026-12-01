@@ -297,6 +297,21 @@ class AnomalyRepository:
         return settings.updated_at if settings is not None and settings.enabled else None
 
     @contextmanager
+    def checking(self, agent_id: UUID) -> Iterator[bool]:
+        """Whether this is the only check of the Agent under way, held until the block
+        ends. A session lock on its own connection, so it lasts through classifying,
+        which runs outside any transaction, and goes with the connection if the process
+        dies, so a check that died never holds up the next."""
+        key = {"key": f"anomaly-check:{agent_id}"}
+        with self.delegate.engine.connect() as connection:
+            held = bool(connection.execute(_TRY_LOCK, key).scalar_one())
+            try:
+                yield held
+            finally:
+                if held:
+                    connection.execute(_UNLOCK, key)
+
+    @contextmanager
     def check_writes(self, organization_id: UUID, agent_id: UUID, version: datetime) -> Iterator[CheckWrites | None]:
         """One transaction for everything a check of one Agent records, or None when
         detection was turned off (or off and on again) since the check started.
@@ -449,8 +464,8 @@ class AnomalyRepository:
 
     def give_up_classifying(self, agent_id: UUID) -> None:
         """Mark as tried whatever of the Agent's a check never finished classifying,
-        because it died part way. Only between checks: checks of an Agent never overlap,
-        so none is still being classified."""
+        because it died part way. Only while `checking` the Agent: no other check of it
+        is under way then, so none is still being classified."""
         self._mark_classification_attempted(col(AgentAnomaly.agent_id) == agent_id)
 
     def _mark_classification_attempted(self, which: Any) -> None:
@@ -462,6 +477,10 @@ class AnomalyRepository:
                 .values(classification_attempted_at=now, updated_at=now)
             )
             session.commit()
+
+
+_TRY_LOCK = sa.text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))")
+_UNLOCK = sa.text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))")
 
 
 @dataclass

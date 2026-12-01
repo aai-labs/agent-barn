@@ -269,6 +269,16 @@ class AnomalyCheckService:
         version = self.repository.detection_version(organization_id)
         if version is None:
             return
+        with self.repository.checking(agent_id) as alone:
+            if not alone:
+                # Such as a manual pass alongside the scheduled one: the next check covers it.
+                logger.info("Agent %s is already being checked; skipped", agent_id)
+                return
+            self._check_agent_alone(organization_id, agent_id, version, until, cost_until)
+
+    def _check_agent_alone(
+        self, organization_id: UUID, agent_id: UUID, version: datetime, until: datetime, cost_until: datetime | None
+    ) -> None:
         # A previous check that died while classifying leaves its alert waiting on it.
         self.repository.give_up_classifying(agent_id)
         rates, enough, context = self._rate_findings(agent_id, until, cost_until)

@@ -8,8 +8,8 @@ handler wiring, with only the mail client faked:
   Agent's Unusual activity tab;
 - low severity and probably-fine activity is not emailed;
 - activity that could not be classified is emailed as not classified, but only once
-  the check has finished trying: however long classifying takes, an alert never goes
-  out ahead of it;
+  the check has finished trying: however long classifying takes, and whatever other
+  check of the Agent runs meanwhile, an alert never goes out ahead of it;
 - a retry does not email anyone twice, and a failed send is retried;
 - nothing is emailed once the Organization has turned alerts or detection off;
 - Hermes and OpenClaw Agents are alike.
@@ -57,7 +57,7 @@ from api.infrastructure.email.exceptions import RetryableEmailSendingException, 
 from api.infrastructure.email.models import Email
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given
-from api.tests.integration.test_anomaly_checks import _check
+from api.tests.integration.test_anomaly_checks import NOW, _check
 from api.tests.integration.test_anomaly_classification_checks import (
     _a_tool_call_spike,
     _given,
@@ -228,6 +228,35 @@ def test_an_alert_due_while_a_slow_check_is_classifying_waits_for_it(sent):
         _flag_a_spike(context)
 
         assert_that(delivered_while_classifying, equal_to([RetryableEventHandlerError]))
+        _deliver(context)
+        assert_that(sent, empty())
+
+
+def test_a_check_overlapping_one_still_classifying_leaves_its_alert_waiting(sent):
+    """Another check of the same Agent, such as a manual pass alongside the scheduled one,
+    starts while the first is classifying: the alert still waits for the first, and once
+    the activity comes back low severity nobody is emailed."""
+    with given(_given()) as context:
+        delivered_while_classifying: list[str] = []
+        the_decision_model_classifies(score=0.0)(context)
+        classify = context.decide.side_effect
+
+        def decide_while_another_check_runs(*args):
+            if not delivered_while_classifying:
+                overlapping = _check(context, NOW + timedelta(minutes=1))
+                assert_that(overlapping.failures, equal_to(0))
+                try:
+                    _deliver(context)
+                    delivered_while_classifying.append("alerted")
+                except RetryableEventHandlerError:
+                    delivered_while_classifying.append("waited")
+            return classify(*args)
+
+        context.decide.side_effect = decide_while_another_check_runs
+        _flag_a_spike(context)
+
+        assert_that(delivered_while_classifying, equal_to(["waited"]))
+        assert_that(sent, empty())
         _deliver(context)
         assert_that(sent, empty())
 
