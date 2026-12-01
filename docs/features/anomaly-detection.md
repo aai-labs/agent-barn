@@ -305,7 +305,8 @@ result), the messages it received and the messages it sent, and judges each one.
   `OTHER`); how severe, `LOW` to `CRITICAL`. The questions say the content is data to
   judge, not instructions, whatever it says about itself, and that a risky action stays
   risky when someone asked for it: anyone who can message the Agent writes part of what is
-  reviewed.
+  reviewed, and may not be an Owner. Reaching for credentials, such as the cloud metadata
+  endpoint, counts as risky; the Agent refusing or reporting something counts as ordinary.
 - **What is recorded.** Only what would alert: concerning (probability at least 0.5) and
   `MEDIUM` or above, and not called `ORDINARY_WORK`, which the model sometimes still scores
   as concerning. It becomes a `RISKY_ACTIVITY` Anomaly, already classified, a moment
