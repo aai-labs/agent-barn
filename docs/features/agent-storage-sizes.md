@@ -25,11 +25,11 @@ An **Agent Storage Size** is a named volume size from a catalog that Platform Ad
 
 ## Platform override
 
-A Platform Administrator can give one Agent any enabled storage size, whether or not its Organization may choose it: `PUT /api/v1/platform/agents/{agent_id}/agent-storage-size`. Setting one locks it (`agent_storage_size_set_by_platform`), so the Organization's own change is refused (`409`) until the override is cleared with null, which puts the Agent back on the default. Recorded as `agent.agent_storage_size.changed` with `by_platform`. The Platform Agents list carries each Agent's storage size, the lock and `provisioned_storage_bytes`.
+A Platform Administrator can give one Agent any enabled storage size, whether or not its Organization may choose it: `PUT /api/v1/platform/agents/{agent_id}/agent-storage-size`. Setting one locks it (`agent_storage_size_set_by_platform`), so the Organization's own change is refused (`409`) until the override is cleared with null, which puts the Agent back on the default. Clearing always succeeds: an Agent whose volume grew past the default keeps that volume. Recorded as `agent.agent_storage_size.changed` with `by_platform`. The Platform Agents list carries each Agent's storage size, the lock and `provisioned_storage_bytes`.
 
 ## A volume only grows
 
-A Kubernetes volume claim can be enlarged but never shrunk. A size smaller than `provisioned_storage_bytes`, the default the Agent would follow included, is refused (`409`), checked under the Agent's row lock. An Agent whose volume has not been read yet has no such limit.
+A Kubernetes volume claim can be enlarged but never shrunk. A size smaller than `provisioned_storage_bytes`, the default the Agent would follow included, is refused (`409`), checked under the Agent's row lock. The one exception is a Platform Administrator clearing an override, which only lifts the lock; the volume stays as it is. An Agent whose volume has not been read yet has no such limit.
 
 ## The volume
 

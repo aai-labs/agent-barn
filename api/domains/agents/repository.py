@@ -1788,7 +1788,8 @@ class AgentRepository:
 
         As `set_agent_size_with_event`, with one rule of its own, checked under the row
         lock: a size smaller than the Agent's volume already is, the default it would
-        follow included, is refused, since a volume only grows. Raises
+        follow included, is refused, since a volume only grows, except when the platform
+        clears its override, which only lifts the lock. Raises
         AgentStorageSizeUnavailable, AgentStorageSizeSetByPlatform and AgentStorageSizeTooSmall.
         """
         with Session(self.delegate.engine, expire_on_commit=False) as session:
@@ -1822,7 +1823,11 @@ class AgentRepository:
                 ).one()
             )
             provisioned = persisted.provisioned_storage_bytes
-            if provisioned is not None and resulting.storage_bytes < provisioned:
+            # Clearing an override only lifts the lock: the Agent follows the default but keeps
+            # the volume it has, since a volume never shrinks. Checking it would leave an Agent
+            # that grew past the default locked for good.
+            clears_override = by_platform and agent_storage_size_id is None
+            if provisioned is not None and resulting.storage_bytes < provisioned and not clears_override:
                 raise AgentStorageSizeTooSmall(persisted.id, provisioned)
             if size is not None and size.is_default and not by_platform:
                 # It became the default after the caller's check; the Agent follows it.

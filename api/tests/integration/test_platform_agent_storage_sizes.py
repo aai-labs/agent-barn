@@ -211,6 +211,30 @@ def test_an_override_smaller_than_the_volume_is_refused():
         assert_that(_stored_agent(context).agent_storage_size_id, equal_to(None))
 
 
+def test_an_override_can_be_cleared_after_the_agent_grew_past_the_default():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        large = _size(context, "Large")
+        admin = _platform_admin(context)
+        _override(context, admin, large.id)
+        agent = _stored_agent(context)
+        agent.provisioned_storage_bytes = 20 * GIB
+        _delegate(context).save(agent)
+
+        with when("the administrator clears the override of an Agent whose volume is larger than the default"):
+            cleared = _override(context, admin, None)
+
+        with then("the lock comes off and the Agent follows the default, keeping its volume"):
+            assert_that(cleared.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(
+                cleared.json(),
+                has_entries(
+                    agent_storage_size_id=None,
+                    agent_storage_size_set_by_platform=False,
+                    provisioned_storage_bytes=20 * GIB,
+                ),
+            )
+
+
 def test_the_platform_list_shows_each_agents_storage():
     with given([*_GIVEN, there_is_an_agent()]) as context:
         large = _size(context, "Large")
