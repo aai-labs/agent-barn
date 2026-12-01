@@ -5,6 +5,11 @@ says which Member of an Organization a Slack user is, in one Slack workspace. It
 Slack act for that person, the way a [chat grant](chat-grants.md) lets an Agent in Web Chat act
 for the signed-in Member.
 
+Status: the Agent Barn side below is in place. No runtime reports `/agentbarn link` yet, and the
+Slack app manifest does not declare the command: both arrive with
+[AF-470](https://aai-labs.atlassian.net/browse/AF-470) on the `integration/workflows-from-agents`
+branch ([change log](agent-workflows/CHANGELOG.md)).
+
 ## What a link covers
 
 One link covers every Agent of the Organization whose Slack app is installed in that workspace.

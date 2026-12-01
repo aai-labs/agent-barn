@@ -620,13 +620,14 @@ export class AgentDataSupport {
     detail?: string;
     body?: unknown;
   } = {}) {
-    await this.page.route("**/api/v1/organizations/*/agents*", async (route) => {
+    await this.page.route("**/api/v1/organizations/*/agents**", async (route) => {
       if (route.request().method() !== "GET") {
         await route.fallback();
         return;
       }
       const url = new URL(route.request().url());
-      if (!/\/api\/v1\/organizations\/[^/]+\/agents$/.test(url.pathname)) {
+      // The full list and its summaries alike: a summary is the same Agent with fewer fields.
+      if (!/\/api\/v1\/organizations\/[^/]+\/agents(\/summaries)?$/.test(url.pathname)) {
         await route.fallback();
         return;
       }

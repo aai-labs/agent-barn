@@ -2,6 +2,8 @@
 
 import json
 import re
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -17,7 +19,8 @@ from api.domains.agents.models import AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.communications.models import CommunicationConnection
 from api.domains.rbac.catalog import OrganizationRole
-from api.domains.slack_links.models import SlackLink, SlackLinkRequest
+from api.domains.slack_links.models import SlackLink, SlackLinkMethod, SlackLinkRequest
+from api.domains.slack_links.repository import SlackIdentity, SlackLinkRepository
 from api.domains.slack_links.service import SlackClients, SlackLinkService
 from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
@@ -207,6 +210,8 @@ def test_the_command_sends_that_slack_user_a_link_and_opening_it_links_them() ->
             assert_that((channel, thread), equal_to(("DU1", None)))
             assert_that(text, contains_string(f"/dashboard/{context.organization.id}/slack-link#"))
             assert_that(active_links(context), has_length(0))
+            # One auth.test gives both the workspace's id and its name.
+            assert_that(context.slack.workspace_calls, equal_to(1))
         token = sent_token(context)
         with then("the signed-in Member sees who the link would make them before confirming"):
             shown = lookup(context, token)
@@ -282,6 +287,39 @@ def test_relinking_ends_the_earlier_link_of_the_slack_user_and_of_the_member() -
             _link(context, user)
         [link] = active_links(context)
         assert_that(link.slack_user_id, equal_to("U2"))
+
+
+def test_links_made_at_the_same_moment_in_one_workspace_leave_one_active_link() -> None:
+    with given(GIVEN) as context:
+        engine = context.injector.get(PostgresRepositoryDelegate).engine
+        failures: list[str] = []
+
+        def link(slack_user: str) -> None:
+            try:
+                with Session(engine, expire_on_commit=False) as session:
+                    SlackLinkRepository._link(
+                        session,
+                        context.organization.id,
+                        context.organization_user.id,
+                        SlackIdentity(TEAM, None, slack_user, None),
+                        SlackLinkMethod.COMMAND,
+                        datetime.now(UTC),
+                    )
+                    # Hold the transaction open so the other link overlaps it.
+                    time.sleep(0.5)
+                    session.commit()
+            except Exception as error:
+                failures.append(type(error).__name__)
+
+        with when("the same Member is linked to two Slack users at once"):
+            threads = [threading.Thread(target=link, args=(user,)) for user in ("U1", "U2")]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        with then("both succeed, and the later one ended the earlier"):
+            assert_that(failures, equal_to([]))
+            assert_that(active_links(context), has_length(1))
 
 
 def test_a_wrong_agent_key_is_refused() -> None:

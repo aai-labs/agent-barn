@@ -27,6 +27,7 @@ from api.domains.agents.models import (
     AgentNameSuggestionRead,
     AgentRead,
     AgentRuntimeDiagnosticsRead,
+    AgentSummaryRead,
     AgentTemplateOverrideDraftRead,
     AgentTemplateOverrideDraftUpdate,
     AgentTemplateOverridePublish,
@@ -83,6 +84,24 @@ def list_agents(
     page_size: Annotated[int, Query(ge=1)] = 15,
 ):
     return service.list_agents(
+        agent_filter=agent_filter,
+        pagination=Pagination(page=page, size=page_size),
+        context=context,
+    )
+
+
+@agents_router.get("/summaries", response_model=PaginatedItems[AgentSummaryRead])
+def list_agent_summaries(
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentService, Injected(AgentService)],
+    agent_filter: Annotated[AgentFilter, Depends(get_agent_filter)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1)] = 15,
+):
+    """The Agents list with only what list screens show: identity, status, models,
+    creator, activity and the viewer's permissions. Fetch a single Agent for the rest.
+    Declared before the `/{agent_id}` routes so the path is never read as an Agent id."""
+    return service.list_agent_summaries(
         agent_filter=agent_filter,
         pagination=Pagination(page=page, size=page_size),
         context=context,
