@@ -105,6 +105,7 @@ from api.domains.agents.models import (
     AgentSecretRead,
     AgentSkill,
     AgentStatus,
+    AgentSummaryRead,
     AgentTemplateOverrideDraft,
     AgentTemplateOverrideDraftRead,
     AgentTemplateOverrideDraftUpdate,
@@ -299,6 +300,24 @@ def _provisioning_error_dto(normalized: NormalizedAgentProvisioningError) -> Age
         summary=normalized.summary,
         detail=normalized.detail,
     )
+
+
+def _model_fields(agent: Agent, effective_default_model: str) -> dict[str, str]:
+    """The model an Agent would start on and runs on, as `AgentRead` and `AgentSummaryRead`
+    both report it."""
+    resolved_model = agent.model or effective_default_model
+    return {
+        "model_source": "override" if agent.model else "default",
+        "effective_model": resolved_model,
+        "running_model": agent.running_model,
+        # A running pod that started on something else is the only case a surface
+        # must not report the resolved value as current.
+        "pending_model": (resolved_model if agent.running_model and agent.running_model != resolved_model else ""),
+    }
+
+
+def _latest(*times: dt.datetime | None) -> dt.datetime | None:
+    return max((t for t in times if t is not None), default=None)
 
 
 def _stored_provisioning_error(agent: Agent) -> NormalizedAgentProvisioningError | None:
@@ -757,7 +776,6 @@ class AgentService:
                     }
                 )
             )
-        resolved_model = agent.model or effective_default_model
         size = (
             size_catalog.resolve(agent.agent_size_id)
             if size_catalog is not None
@@ -775,12 +793,7 @@ class AgentService:
             template_pin_type=template_pin_type,
             override_version=override_version,
             model=agent.model,
-            model_source="override" if agent.model else "default",
-            effective_model=resolved_model,
-            running_model=agent.running_model,
-            # A running pod that started on something else is the only case a surface
-            # must not report the resolved value as current.
-            pending_model=(resolved_model if agent.running_model and agent.running_model != resolved_model else ""),
+            **_model_fields(agent, effective_default_model),
             agent_size_id=agent.agent_size_id,
             agent_size=to_option(size),
             pending_size=agent.parent_agent_id is None and size_is_pending(agent.running_resources, size),
@@ -830,7 +843,7 @@ class AgentService:
             allowed_actions=allowed_actions or [],
             creator=creator,
             last_message_at=last_message_at,
-            last_activity_at=max((t for t in (last_message_at, last_call_at) if t is not None), default=None),
+            last_activity_at=_latest(last_message_at, last_call_at),
             created_at=agent.created_at,
             updated_at=agent.updated_at,
         )
@@ -1974,6 +1987,46 @@ class AgentService:
             page_size=pagination.size,
             total=total,
             items=self._agent_reads(agents, read_scope, context),
+        )
+
+    def list_agent_summaries(
+        self,
+        agent_filter: AgentFilter,
+        pagination: Pagination,
+        context: CurrentUserContext,
+    ) -> PaginatedItems[AgentSummaryRead]:
+        """`list_agents` cut to what list screens show, without the queries the rest needs."""
+        read_scope = self.authorization.require_collection_scope(context, PermissionKey.AGENT_READ)
+        agents, total = self.repository.find_all_active(read_scope, agent_filter, pagination)
+        agent_ids = [agent.id for agent in agents]
+        allowed_actions = self.authorization.allowed_actions(context, agents)
+        creators = self.repository.get_creators_for_agents(agent_ids, read_scope)
+        activity_scope = self.authorization.authorization_scope(context, PermissionKey.ACTIVITY_READ)
+        message_times = self.conversation_repository.latest_message_times_for_agents(agent_ids, activity_scope)
+        call_times = self.activity_repository.latest_call_times_for_agents(agent_ids, activity_scope)
+        platform_keys = self.repository.get_active_communication_platforms_for_agents(agent_ids, read_scope)
+        default_model = self.agent_settings_lookup.resolve_default_model(read_scope.organization_id)
+        return PaginatedItems(
+            page=pagination.page,
+            page_size=pagination.size,
+            total=total,
+            items=[
+                AgentSummaryRead(
+                    id=agent.id,
+                    name=agent.name,
+                    status=agent.status,
+                    agent_type=agent.agent_type,
+                    parent_agent_id=agent.parent_agent_id,
+                    created_at=agent.created_at,
+                    suspended_at=agent.suspended_at,
+                    creator=creators.get(agent.id),
+                    last_activity_at=_latest(message_times.get(agent.id), call_times.get(agent.id)),
+                    configured_platform_keys=platform_keys.get(agent.id, []),
+                    allowed_actions=allowed_actions.get(agent.id, []),
+                    **_model_fields(agent, default_model),
+                )
+                for agent in agents
+            ],
         )
 
     def list_bots(self, agent_id: UUID, context: CurrentUserContext) -> list[AgentRead]:
