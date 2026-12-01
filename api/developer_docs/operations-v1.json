@@ -991,6 +991,16 @@
   ],
   [
     "GET",
+    "/platform/settings/default-model",
+    "read_default_model_platform_settings_default_model_get"
+  ],
+  [
+    "GET",
+    "/platform/settings/default-model/models",
+    "list_default_models_platform_settings_default_model_models_get"
+  ],
+  [
+    "GET",
     "/platform/settings/llm-providers",
     "list_connections_platform_settings_llm_providers_get"
   ],

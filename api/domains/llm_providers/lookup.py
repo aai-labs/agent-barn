@@ -84,6 +84,11 @@ class LlmProviderAccessLookup:
         then by name, each with its stored models by model id."""
         return self.repository.open_models(organization_id)
 
+    def live_models(self) -> list[tuple[LlmProviderConnection, list[LlmProviderModel]]]:
+        """Every live connection, whoever it is open to, read without a lock, OpenRouter first and then
+        by name, each with its stored models by model id."""
+        return self.repository.live_models()
+
     def require_open(self, session: Session, slug: str, organization_id: UUID) -> None:
         """Raises ProviderNotOpen unless the Organization may use the live connection, checked in the
         caller's transaction under the connection's shared lock, held until that transaction ends."""

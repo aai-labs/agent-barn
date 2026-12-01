@@ -23,6 +23,15 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-01 — AF-501 — PR 3
+
+- Delivered: Platform Administrators read the platform default model and its pool. `GET /platform/settings/default-model` returns `{model, updated_at}`, with `updated_at` null while `AGENT_DEFAULT_MODEL` applies. `GET .../models` lists `{value, label, connection}`: OpenRouter's catalogue as `litellm/openrouter/<id>` labelled by name, then every other live connection's stored models as `litellm/<slug>/<model_id>` labelled by model id, whoever each connection is open to; connections OpenRouter first and then by name, models by id. An unreadable OpenRouter catalogue is logged and leaves out only OpenRouter's options. Both routes refuse anyone but a Platform Administrator with `403`.
+- Added: `agent_settings/platform_models.py` (`PlatformDefaultModelOption`, and `PlatformDefaultModelUpdate` for PR 4's save, its `model` pattern built from `SLUG_PATTERN` and `MODEL_ID_PATTERN`), `PlatformDefaultModelService` and `platform_default_model_router`, registered in `api_app.py`. `LlmProviderAccessLookup.live_models()` reads `LlmProviderRepository.live_models()`; `open_models` now shares its connection and model queries.
+- Changed: `api/developer_docs/operations-v1.json` lists the two operations, as you approved.
+- Verified: the five tests in the new `test_platform_default_model.py`. The three for `403` and the read failed first with `404`; the two pool tests failed first on a test setup error (an Anthropic-type connection with another slug), fixed by using an OpenAI connection, and then passed. `test_agents_models_catalog.py` (18) and `test_public_api_contract.py` pass. ruff passes; ty reports 23, none in the touched files.
+- Not verified: the rest of the suite, left to CI.
+- Moved: the plan's `403` for `PUT` is tested in PR 4, which adds the route.
+
 ### 2026-12-01 — AF-501 — PR 2
 
 - Delivered: a new Organization's allowlist starts with the platform default's entry only when that default's own connection can serve it, not only while OpenRouter is open. `LlmProviderAccessLookup.initial_allowed_models(session, fallback)` reads the saved platform default in the creator's session (`LlmProviderRepository.stored_platform_default`), else uses `fallback`, removes `litellm/`, and seeds it when the connection is live and open to Organizations not created yet and, off OpenRouter, stores the model, checked as `require_models` is under the connection's shared lock; otherwise it seeds `[]`. `_check_models`, `pool_connection_held` and `_pool_connection` accept `None` for an Organization not created yet. The five creators are unchanged.

@@ -171,15 +171,7 @@ class LlmProviderRepository:
         """The live connections the Organization may use, OpenRouter first and then by name, each with
         its stored models by model id."""
         with Session(self.delegate.engine) as session:
-            connections = session.exec(
-                select(LlmProviderConnection)
-                .where(col(LlmProviderConnection.deleted_at).is_(None))
-                .order_by(
-                    sa.case((col(LlmProviderConnection.slug) == OPENROUTER_SLUG, 0), else_=1),
-                    col(LlmProviderConnection.name),
-                    col(LlmProviderConnection.slug),
-                )
-            ).all()
+            connections = self._live_connections(session)
             listed = frozenset(
                 session.exec(
                     select(LlmProviderConnectionOrganization.connection_id).where(
@@ -196,14 +188,40 @@ class LlmProviderRepository:
                     organization_id,
                 )
             ]
-            models = session.exec(
-                select(LlmProviderModel)
-                .where(col(LlmProviderModel.connection_id).in_([connection.id for connection in open_connections]))
-                .order_by(col(LlmProviderModel.model_id))
+            return self._with_models(session, open_connections)
+
+    def live_models(self) -> list[tuple[LlmProviderConnection, list[LlmProviderModel]]]:
+        """Every live connection, whoever it is open to, OpenRouter first and then by name, each with
+        its stored models by model id."""
+        with Session(self.delegate.engine) as session:
+            return self._with_models(session, self._live_connections(session))
+
+    @staticmethod
+    def _live_connections(session: Session) -> list[LlmProviderConnection]:
+        return list(
+            session.exec(
+                select(LlmProviderConnection)
+                .where(col(LlmProviderConnection.deleted_at).is_(None))
+                .order_by(
+                    sa.case((col(LlmProviderConnection.slug) == OPENROUTER_SLUG, 0), else_=1),
+                    col(LlmProviderConnection.name),
+                    col(LlmProviderConnection.slug),
+                )
             ).all()
+        )
+
+    @staticmethod
+    def _with_models(
+        session: Session, connections: list[LlmProviderConnection]
+    ) -> list[tuple[LlmProviderConnection, list[LlmProviderModel]]]:
+        models = session.exec(
+            select(LlmProviderModel)
+            .where(col(LlmProviderModel.connection_id).in_([connection.id for connection in connections]))
+            .order_by(col(LlmProviderModel.model_id))
+        ).all()
         return [
             (connection, [model for model in models if model.connection_id == connection.id])
-            for connection in open_connections
+            for connection in connections
         ]
 
     def pool_connection(
