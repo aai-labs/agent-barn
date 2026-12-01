@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
@@ -7,7 +8,9 @@ from hamcrest import assert_that, equal_to
 from sqlalchemy import delete
 from sqlmodel import Session, col, select
 
+from api.domains.agent_settings.models import PlatformAgentSettings
 from api.domains.agents.models import Agent, AgentStatus, AgentType
+from api.domains.agents.selection import SelectionValidator
 from api.domains.llm_providers.lookup import LlmProviderAccessLookup
 from api.domains.llm_providers.models import (
     OPENROUTER_CONNECTION_ID,
@@ -39,6 +42,7 @@ BASE = "/api/v1/organizations/{organization_id}/agents"
 CREATE = {"name": "Sales", "template_key": "test-template"}
 NO_PROVIDER = "This organization has no LLM provider. Ask a Platform Administrator."
 NO_OPENROUTER = "This organization can't use OpenRouter. Ask a Platform Administrator."
+NO_ANTHROPIC = "This organization can't use Anthropic. Ask a Platform Administrator."
 ANTHROPIC_MODEL = "claude-sonnet-4-5"
 ANTHROPIC_ENTRY = f"anthropic/{ANTHROPIC_MODEL}"
 ANTHROPIC_DEFAULT = f"litellm/{ANTHROPIC_ENTRY}"
@@ -317,3 +321,55 @@ def test_access_withdrawn_after_the_first_check_refuses_moving_an_agent_onto_it(
         assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
         assert_that(response.json()["detail"], equal_to(NO_OPENROUTER))
         assert_that(_agent_model(context), equal_to(ANTHROPIC_DEFAULT))
+
+
+def _move_the_platform_default_to_anthropic(context) -> None:
+    with Session(_engine(context)) as session:
+        session.merge(PlatformAgentSettings(id=1, model=ANTHROPIC_DEFAULT, updated_at=datetime.now(UTC)))
+        session.commit()
+
+
+def _moving_the_platform_default_to_anthropic_after_the_first_check(context):
+    first_check = LlmProviderAccessLookup.check_models
+
+    def check_then_move(lookup, names, organization_id):
+        first_check(lookup, names, organization_id)
+        _move_the_platform_default_to_anthropic(context)
+
+    return patch.object(LlmProviderAccessLookup, "check_models", autospec=True, side_effect=check_then_move)
+
+
+def _moving_the_platform_default_to_anthropic_after_the_lock_check_is_built(context):
+    build = SelectionValidator.model_pool_lock
+
+    def build_then_move(validator, agent, model, org_id):
+        check = build(validator, agent, model, org_id)
+        _move_the_platform_default_to_anthropic(context)
+        return check
+
+    return patch.object(SelectionValidator, "model_pool_lock", autospec=True, side_effect=build_then_move)
+
+
+def openrouter_agent(context):
+    there_is_an_agent(name="GPT", model=OPENROUTER_MODEL, status=AgentStatus.STOPPED)(context)
+
+
+@pytest.mark.parametrize("write", [_hire, _add_bot], ids=["hire", "bot"])
+def test_a_platform_default_moved_after_the_first_check_refuses_an_inheriting_hire(write):
+    with given(_setup(parent_agent, an_anthropic_connection(OrganizationAccess.NONE))) as context:
+        with _moving_the_platform_default_to_anthropic_after_the_first_check(context):
+            response = write(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
+        assert_that(response.json()["detail"], equal_to(NO_ANTHROPIC))
+        assert_that(_hired(context), equal_to([]))
+
+
+def test_a_platform_default_moved_after_the_first_check_refuses_moving_an_agent_onto_it():
+    with given(_setup(an_anthropic_connection(OrganizationAccess.NONE), openrouter_agent)) as context:
+        with _moving_the_platform_default_to_anthropic_after_the_lock_check_is_built(context):
+            response = _update_model(context, "")
+
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
+        assert_that(response.json()["detail"], equal_to(NO_ANTHROPIC))
+        assert_that(_agent_model(context), equal_to(OPENROUTER_MODEL))

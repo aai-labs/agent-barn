@@ -32,6 +32,16 @@ class PlatformAgentSettingsRepository:
                 else PlatformDefaultModelRead(model=fallback)
             )
 
+    def hold_platform_default(self, session: Session, fallback: str) -> str:
+        """The platform default model, the saved one else `fallback`, read in the caller's transaction
+        after taking the platform default lock shared, so no save can commit until it ends."""
+        session.connection().execute(
+            sa.text("SELECT pg_advisory_xact_lock_shared(hashtextextended(:key, 0))"),
+            {"key": PLATFORM_DEFAULT_MODEL_LOCK},
+        )
+        row = session.get(PlatformAgentSettings, 1)
+        return row.model if row else fallback
+
     def set_model(
         self,
         model: str,

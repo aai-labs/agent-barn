@@ -972,3 +972,29 @@ def test_a_default_whose_model_is_removed_after_the_first_check_is_refused_under
         assert_that(response.json()["detail"], equal_to(f"Model '{ANTHROPIC_ENTRY}' is not one of Anthropic's models."))
         assert_that(context.client.get(_SETTINGS, headers=_auth(context)).json()["default_model"], none())
         assert_that(_settings_events(context), empty())
+
+
+def test_a_platform_default_moved_after_the_first_check_refuses_clearing_the_default():
+    with given([*_given(allowed_models=["openrouter/*"]), an_anthropic_connection(OrganizationAccess.NONE)]) as context:
+        with catalog_contains(OWN_DEFAULT_ID):
+            _set_default(context, OWN_DEFAULT)
+        first_check = LlmProviderAccessLookup.check_models
+
+        def move_after_the_first_check(lookup, names, organization_id):
+            first_check(lookup, names, organization_id)
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                session.merge(PlatformAgentSettings(id=1, model=ANTHROPIC_DEFAULT, updated_at=datetime.now(UTC)))
+                session.commit()
+
+        with patch.object(
+            LlmProviderAccessLookup, "check_models", autospec=True, side_effect=move_after_the_first_check
+        ):
+            response = _set_default(context, None)
+
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
+        assert_that(
+            response.json()["detail"], equal_to("This organization can't use Anthropic. Ask a Platform Administrator.")
+        )
+        assert_that(
+            context.client.get(_SETTINGS, headers=_auth(context)).json()["default_model"], equal_to(OWN_DEFAULT)
+        )

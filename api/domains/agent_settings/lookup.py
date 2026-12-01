@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from injector import inject, singleton
+from sqlmodel import Session
 
 from api.core.config import Config
 from api.domains.agent_settings.platform_repository import PlatformAgentSettingsRepository
@@ -43,6 +44,11 @@ class AgentSettingsLookupService:
         """The platform default model an Organization without its own default follows: the one a
         Platform Administrator saved, else AGENT_DEFAULT_MODEL."""
         return self.platform_repository.read(self.config.agent_default_model).model
+
+    def hold_platform_default(self, session: Session) -> str:
+        """As `platform_default_model`, read in the caller's transaction after taking the platform
+        default lock shared, held until that transaction ends. Take it before any connection lock."""
+        return self.platform_repository.hold_platform_default(session, self.config.agent_default_model)
 
     def get_default_agent_llm_budget(self, organization_id: UUID) -> float | None:
         """The Organization's own default Agent spend limit, or None when it follows
