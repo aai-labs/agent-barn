@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from hamcrest import assert_that, contains_string, equal_to, has_entries, has_length, is_not, none
+from hamcrest import assert_that, contains_string, equal_to, has_entries, has_length, is_not
 from injector import InstanceProvider
 from sqlmodel import Session, SQLModel, col, delete, select, update
 from starlette.testclient import TestClient
@@ -18,7 +18,6 @@ from api.domains.agents.repository import AgentRepository
 from api.domains.communications.models import CommunicationConnection
 from api.domains.slack_links.models import SlackLink, SlackLinkRequest
 from api.domains.slack_links.service import SlackClients, SlackLinkService
-from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -344,59 +343,7 @@ def test_leaving_the_organization_removes_the_link() -> None:
             assert_that(session.exec(select(SlackLink)).all(), has_length(0))
 
 
-# --- email ------------------------------------------------------------------------------------------------------
-
-
-def _verify_email(context, verified: bool = True) -> None:
-    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
-        user = session.get(User, context.user.id)
-        assert user is not None
-        user.email_verified_at = datetime.now(UTC) if verified else None
-        session.add(user)
-        session.commit()
-
-
-def test_a_slack_user_with_the_member_s_verified_email_is_linked_on_first_use() -> None:
-    with given(GIVEN) as context:
-        _verify_email(context)
-        context.slack.person("U1", email=context.user.email.upper())
-        member = service(context).member_for(context.agent, "U1")
-        assert_that(member.id if member else None, equal_to(context.organization_user.id))
-        [link] = active_links(context)
-        assert_that((link.method, link.slack_user_id), equal_to(("EMAIL", "U1")))
-        with when("the same Slack user comes back"):
-            context.slack.users.clear()
-            again = service(context).member_for(context.agent, "U1")
-        with then("the link answers without asking Slack for the profile"):
-            assert_that(again.id if again else None, equal_to(context.organization_user.id))
-
-
-@pytest.mark.parametrize(
-    "extra",
-    [
-        {"is_restricted": True},
-        {"is_ultra_restricted": True},
-        {"is_bot": True},
-        {"deleted": True},
-        {"team_id": "T0OTHER"},
-    ],
-)
-def test_guests_bots_deactivated_and_other_workspaces_users_are_never_matched_by_email(extra: dict) -> None:
-    with given(GIVEN) as context:
-        _verify_email(context)
-        context.slack.person("U1", email=context.user.email, **extra)
-        assert_that(service(context).member_for(context.agent, "U1"), none())
-        assert_that(active_links(context), has_length(0))
-
-
-def test_an_unverified_or_unknown_email_is_not_matched() -> None:
-    with given(GIVEN) as context:
-        _verify_email(context, verified=False)
-        context.slack.person("U1", email=context.user.email)
-        context.slack.person("U2", email="someone-else@example.com")
-        context.slack.person("U3")
-        for user in ("U1", "U2", "U3"):
-            assert_that(service(context).member_for(context.agent, user), none())
+# --- schema -----------------------------------------------------------------------------------------------------
 
 
 def test_the_migrated_tables_match_their_models() -> None:

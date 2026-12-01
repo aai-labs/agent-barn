@@ -10,35 +10,22 @@ One link covers every Agent of the Organization whose Slack app is installed in 
 A Slack user has at most one active link per Organization and workspace, and a Member has at
 most one Slack user there; linking again ends the earlier link. Removing the Membership removes
 its links. Links are stored in `slack_link` (Organization, Slack team id and name, Slack user id
-and name, Membership, method `EMAIL` or `COMMAND`, `unlinked_at`).
+and name, Membership, method (`COMMAND` for a link made from Slack, or `EMAIL`), `unlinked_at`).
 
 Agent Barn never receives Slack's events: each Agent's Slack app runs in Socket Mode in its pod,
 and everything the pod reports comes through the Agent's own key. So a link never rests on what
 the pod says alone: Agent Barn talks to Slack directly, with the Slack Connection's own bot token,
-reading a profile to match an email and sending a link only to the Slack user it is for. The workspace is the
+and sends a link only to the Slack user it is for. The workspace is the
 Connection's `external_workspace_id`, Slack's team id from `auth.test`: it is learned the first
 time a link needs it and cleared whenever the Connection's credentials change, since new tokens
 may belong to another workspace.
 
-## Linking by email
-
-When an Agent needs to know who a Slack user is and they have no link, Agent Barn reads their
-profile with `users.info`. It links them when the profile email, compared without case, is the
-verified email of exactly one Member of the Agent's Organization. It never links by email:
-
-- guests (`is_restricted`, `is_ultra_restricted`);
-- users of another workspace, such as Slack Connect members (`team_id` differs);
-- bots and deactivated users;
-- anyone when the app lacks `users:read.email` and Slack returns no email.
-
-A matched user is linked from then on, so later requests don't read the profile again.
-
 ## Linking with `/agentbarn link`
 
-A Slack user who is not matched (or a Member who wants another Slack user) links from Slack:
+A Slack user links from Slack:
 
-1. In any conversation with one of the Organization's Agents in Slack, they type
-   `/agentbarn link`. The Agent's runtime reports only who typed it:
+1. In a conversation with one of the Organization's Agents in Slack, they ask to link with
+   `/agentbarn link`. The Agent's runtime reports only who asked:
    `POST /ingest/v1/agents/{agent_id}/slack-links/requests` with `{user_id}`, authenticated by
    the Agent's ingest key.
 2. Agent Barn reads that Slack user with `users.info` (bots, apps and deactivated users get no

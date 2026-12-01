@@ -2,9 +2,8 @@
 
 Agent Barn never receives Slack's events itself: each Agent's Slack app runs in its pod. What
 links a Slack user to a Member is therefore settled with Slack directly, using the Slack
-Connection's own bot token: after `/agentbarn link`, Agent Barn itself sends the link into that
-Slack user's direct messages with the app, so only they get it, and an email match uses the
-profile Slack returns for that user.
+Connection's own bot token: when the Agent reports that a Slack user asked to link, Agent Barn
+itself sends the link into that Slack user's direct messages with the app, so only they get it.
 """
 
 import hashlib
@@ -22,14 +21,13 @@ from api.core.config import Config
 from api.domains.agents.models import Agent
 from api.domains.auth.models import CurrentUserContext
 from api.domains.communications.models import CommunicationConnection
-from api.domains.communications.plugins.slack import SlackPlatformPlugin, SlackSettings
+from api.domains.communications.plugins.slack import SlackPlatformPlugin
 from api.domains.communications.repository import CommunicationConnectionRepository
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
 from api.domains.slack_links.models import (
     SlackCommandReply,
     SlackLinkCommand,
-    SlackLinkMethod,
     SlackLinkRead,
     SlackLinkRequestRead,
     SlackLinkToken,
@@ -63,20 +61,6 @@ _GONE = f"This link has expired or was already used. Type {LINK_COMMAND} in Slac
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
-
-
-@dataclass(frozen=True)
-class SlackMemberConversation:
-    """A linked Member's Slack conversation with an Agent's app, ready to write to."""
-
-    client: SlackClient
-    slack_user_id: str
-
-
-@dataclass(frozen=True)
-class SlackMemberMessage:
-    ts: str
-    text: str
 
 
 @singleton
@@ -177,124 +161,6 @@ class SlackLinkService:
             logger.warning("Could not send a Slack link to a user of Agent %s", agent.id, exc_info=True)
             return SlackCommandReply(message=_NO_DM)
         return SlackCommandReply(message=_SENT)
-
-    def recent_message(
-        self, agent: Agent, channel_id: str, user_id: str, thread_ts: str | None, since: datetime
-    ) -> tuple[CommunicationConnection, dict] | None:
-        """The newest message this Slack user wrote in this conversation since a moment, as Slack has it.
-
-        Only a conversation this Agent's app may work in counts: the Connection's DM and channel
-        rules apply here too, as the runtime applies them.
-        """
-        connection, client = self._slack(agent)
-        settings = SlackSettings.model_validate(connection.settings)
-        if not self._allowed(settings, channel_id, user_id):
-            return None
-        try:
-            messages = client.recent_messages(channel_id, f"{since.timestamp():.6f}", thread_ts)
-        except SlackFetchError:
-            return None
-        own = [
-            item
-            for item in messages
-            if item.get("user") == user_id and not item.get("bot_id") and not item.get("subtype") and item.get("ts")
-        ]
-        if not own:
-            return None
-        return connection, max(own, key=lambda item: float(item["ts"]))
-
-    @staticmethod
-    def _allowed(settings: SlackSettings, channel_id: str, user_id: str) -> bool:
-        if channel_id.startswith("D"):
-            return settings.dm_policy == "open" or (
-                settings.dm_policy == "allowlist" and user_id in settings.dm_user_ids
-            )
-        return settings.group_policy == "open" or channel_id in settings.channel_ids
-
-    def member_for(self, agent: Agent, slack_user_id: str) -> OrganizationUser | None:
-        """The Member a Slack user of this Agent's workspace is: by their link, or else by a verified email.
-
-        An email match is linked from then on. Guests, other workspaces' users (Slack Connect),
-        bots and deactivated users are never matched by email; they can still link with `/agentbarn link`.
-        """
-        connection, client = self._slack(agent)
-        team_id = self._team_id(connection, client)
-        link = self.repository.active(agent.organization_id, team_id, slack_user_id)
-        if link is not None:
-            return self.repository.membership(link.membership_id)
-        try:
-            user = client.get_user(slack_user_id)
-        except SlackFetchError:
-            return None
-        email = (user.get("profile") or {}).get("email")
-        if (
-            not isinstance(email, str)
-            or user.get("deleted")
-            or user.get("is_bot")
-            or user.get("is_restricted")
-            or user.get("is_ultra_restricted")
-            or user.get("team_id") != team_id
-        ):
-            return None
-        membership = self.repository.member_with_verified_email(agent.organization_id, email)
-        if membership is None:
-            return None
-        self.repository.link(
-            organization_id=agent.organization_id,
-            membership_id=membership.id,
-            identity=SlackIdentity(team_id, self._team_name(client), slack_user_id, self._user_name(user)),
-            method=SlackLinkMethod.EMAIL,
-            now=datetime.now(UTC),
-        )
-        return membership
-
-    def member_conversation(
-        self, agent_id: UUID, connection_id: UUID, membership_id: UUID, channel_id: str
-    ) -> SlackMemberConversation | None:
-        """Where the Agent may still write to a Member about their work, in a conversation they started.
-
-        Only while the conversation's Connection is still the Agent's Slack Connection, in the same
-        workspace, the Member is still linked there, and the Connection's DM and channel rules
-        still allow the conversation.
-        """
-        connection = self.connections.get_active_by_platform_key(agent_id, SlackPlatformPlugin.key)
-        # The workspace is forgotten when the credentials change: the new app may be in another one.
-        if connection is None or connection.id != connection_id or not connection.external_workspace_id:
-            return None
-        link = self.repository.link_of_member(
-            connection.organization_id, connection.external_workspace_id, membership_id
-        )
-        if link is None or not self._allowed(
-            SlackSettings.model_validate(connection.settings), channel_id, link.slack_user_id
-        ):
-            return None
-        return SlackMemberConversation(self._client(connection), link.slack_user_id)
-
-    def member_message(
-        self, agent_id: UUID, connection_id: UUID, membership_id: UUID, channel_id: str, ts: str, thread_ts: str | None
-    ) -> SlackMemberMessage | None:
-        """A message the Member wrote in a Slack conversation with the Agent's app, as Slack holds it.
-
-        None unless the conversation is still the Member's ([`member_conversation`]) and Slack
-        returns that message as the linked Slack user's own (no bot, no subtype such as an edit by
-        someone else).
-        """
-        conversation = self.member_conversation(agent_id, connection_id, membership_id, channel_id)
-        if conversation is None:
-            return None
-        try:
-            found = conversation.client.get_message(channel_id, ts, thread_ts)
-        except SlackFetchError:
-            return None
-        if (
-            not found
-            or found.get("user") != conversation.slack_user_id
-            or found.get("bot_id")
-            or found.get("subtype")
-            or not found.get("ts")
-        ):
-            return None
-        return SlackMemberMessage(ts=str(found["ts"]), text=str(found.get("text") or ""))
 
     # --- Slack ----------------------------------------------------------------------------------
 

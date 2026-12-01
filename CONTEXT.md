@@ -241,7 +241,7 @@ The Platform through which Agents use one Telegram bot owned by Agent Barn and s
 _Avoid_: shared Telegram, Agent Barn bot Connection
 
 **Slack Link**:
-Which Member of an Organization a Slack user is, in one Slack workspace, so the Organization's Agents in that workspace can act for them. Made automatically when the Slack email is the Member's verified email, or by typing `/agentbarn link` to an Agent in Slack and opening, signed in, the one-time link Agent Barn sends to that Slack user.
+Which Member of an Organization a Slack user is, in one Slack workspace, so the Organization's Agents in that workspace can act for them. Made when that Slack user opens, signed in, the one-time link Agent Barn sends them in Slack after they ask an Agent to link them.
 _Avoid_: Slack account linking, Slack identity
 
 **Telegram Account Linking**:

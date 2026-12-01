@@ -1015,15 +1015,8 @@ test.describe("Agent Detail Page — Channels tab", () => {
       features: {
         bot_user: { display_name: string };
         app_home: { messages_tab_enabled: boolean; messages_tab_read_only_enabled: boolean };
-        slash_commands: { command: string; usage_hint: string }[];
       };
-      oauth_config: { scopes: { bot: string[] } };
     };
-    // `/agentbarn link` is how a person links their Slack account to Agent Barn.
-    expect(copiedManifest.features.slash_commands).toEqual([
-      expect.objectContaining({ command: "/agentbarn", usage_hint: "link" }),
-    ]);
-    expect(copiedManifest.oauth_config.scopes.bot).toContain("commands");
     expect(copiedManifest.features.app_home.messages_tab_enabled).toBe(true);
     expect(copiedManifest.features.app_home.messages_tab_read_only_enabled).toBe(false);
     expect(copiedManifest.display_information.name).toBe("Maya Smith");
