@@ -23,6 +23,14 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-01 — AF-501 — PR 1
+
+- Delivered: the platform default model is read from the new one-row table `platform_agent_settings` before `AGENT_DEFAULT_MODEL`. `AgentSettingsLookupService.platform_default_model()` returns the saved row's model through `PlatformAgentSettingsRepository.read`, else `AGENT_DEFAULT_MODEL`, which falls back to the code default. Every resolve goes through it, so Agent Settings' `effective_default_model` and the model an inheriting Agent starts on follow the row. In use counts an inheriting Agent on the saved default too: `_uses` resolves `coalesce(own default, saved row, AGENT_DEFAULT_MODEL)` in the caller's session. Nothing writes the row yet; PR 4 adds the save.
+- Added: migration `c0080b8aab42` creates the table, shaped like `platform_playbook_settings`: `id = 1` (`ck_platform_agent_settings_singleton`), `model`, `updated_at` and `updated_by`. `PlatformAgentSettings` and `PlatformDefaultModelRead` are in `agent_settings/models.py`. `database_is_clean` truncates the table.
+- Release impact: the migration creates no row, so every environment keeps the model it runs today.
+- Verified: the two new tests, each seen failing first: in `test_agent_settings.py`, a stored default is `effective_default_model` and what an inheriting Agent starts on; in `test_platform_llm_provider_organizations.py`, an Agent inheriting a stored Anthropic default holds Anthropic. All of both files pass (47 and 48), as does `test_retained_columns_autogenerate.py`. There is one migration head. ruff passes; ty reports 23, all Windows-only `os` and `fcntl` members outside the touched files.
+- Not verified: the rest of the suite, left to CI.
+
 ### 2026-11-30 — AF-484 — second review fix: a start holds its connection until `running_model` is saved
 
 - Fixed: a start checked its model without a lock, then created the pod and saved `running_model` later. In between, the Organization could move its default and drop the connection's allowlist entry, so In use counted nothing on the connection, it was withdrawn, and the start still saved `running_model` on it with `200`. `_persist_started` now checks the Agent's `running_model` and its started Bots' again in the save's transaction (`save_with_lifecycle_event(in_transaction=...)`), under each connection's shared lock, after the Agent row lock, as PR B does for model changes. On a refusal the start answers `400` with the provider message, and `_undo_start` removes the pod, its ConfigMap and Secret, revokes the credential gateway and stops the Bots; the Agent's row is left as it was.

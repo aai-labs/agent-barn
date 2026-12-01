@@ -13,6 +13,7 @@ The contract under test is three rules:
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 from uuid import uuid7
@@ -23,7 +24,7 @@ from hamcrest import assert_that, contains_string, empty, equal_to, has_item, ha
 from sqlalchemy import delete
 from sqlmodel import Session, col
 
-from api.domains.agent_settings.models import OrganizationAgentSettings
+from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
 from api.domains.agents.models import AgentStatus
 from api.domains.events.catalog import ORGANIZATION_AGENT_SETTINGS_CHANGED
 from api.domains.events.models import OutboxMessage
@@ -88,6 +89,7 @@ _AGENTS = "/api/v1/organizations/{organization_id}/agents"
 ANTHROPIC_MODEL = "claude-sonnet-4-5"
 ANTHROPIC_ENTRY = f"anthropic/{ANTHROPIC_MODEL}"
 ANTHROPIC_DEFAULT = f"litellm/{ANTHROPIC_ENTRY}"
+STORED_PLATFORM_DEFAULT = "litellm/openrouter/qwen/qwen3.6-plus"
 
 
 def _given(allowed_models: list[str] | None = None, role: OrganizationRole = OrganizationRole.OWNER):
@@ -444,6 +446,34 @@ def test_an_inheriting_agent_starts_when_the_platform_default_is_outside_the_all
         with then("it starts on the platform default"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             assert_that(_started_overlay_model(context), equal_to(PLATFORM_DEFAULT))
+
+
+def platform_default_is_stored(model: str):
+    def step(context):
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            session.add(PlatformAgentSettings(model=model, updated_at=datetime.now(UTC)))
+            session.commit()
+
+    return step
+
+
+def test_a_stored_platform_default_wins_over_the_environment():
+    with given(
+        [
+            *_given(allowed_models=["openrouter/*"]),
+            platform_default_is_stored(STORED_PLATFORM_DEFAULT),
+            there_is_an_agent(model=""),
+        ]
+    ) as context:
+        with when("I read Agent Settings and start an inheriting Agent"):
+            settings = context.client.get(_SETTINGS, headers=_auth(context))
+            response = context.client.post(f"{_AGENTS}/{context.agent.id}/start", headers=_auth(context))
+
+        with then("the stored platform default is the default, and the Agent starts on it"):
+            assert_that(settings.json()["effective_default_model"], equal_to(STORED_PLATFORM_DEFAULT))
+            assert_that(settings.json()["default_model_source"], equal_to("platform"))
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(_started_overlay_model(context), equal_to(STORED_PLATFORM_DEFAULT))
 
 
 # --- running vs pending: what an Agent is serving right now ------------------------

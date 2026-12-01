@@ -8,7 +8,7 @@ from injector import inject, singleton
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, select
 
-from api.domains.agent_settings.models import OrganizationAgentSettings
+from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
 from api.domains.agents.models import Agent
 from api.domains.events import ActorIdentity, ActorIdentityType, EventDelivery, SubjectIdentity, SubjectIdentityType
 from api.domains.events.catalog import (
@@ -667,7 +667,12 @@ class LlmProviderRepository:
         allowlist = sa.exists(sa.select(1).select_from(entries).where(names(entries.c.value, entry_prefix)))
         own_default = sa.func.coalesce(names(col(OrganizationAgentSettings.default_model), stored_prefix), False)
         agent_settings = aliased(OrganizationAgentSettings)
-        resolved_default = sa.func.coalesce(col(agent_settings.default_model), platform_default)
+        stored_platform_default = (
+            sa.select(col(PlatformAgentSettings.model)).where(col(PlatformAgentSettings.id) == 1).scalar_subquery()
+        )
+        resolved_default = sa.func.coalesce(
+            col(agent_settings.default_model), stored_platform_default, platform_default
+        )
         live_agents = (
             sa.select(col(Agent.organization_id), sa.func.count().label("agents"))
             .select_from(Agent)
