@@ -696,6 +696,8 @@ def test_the_catalog_counts_the_agents_on_each_size_and_those_following_the_defa
         _allow(context, large)
         _set_size(context, context.access_token, large.id)
         there_is_an_agent(name="Follows")(context)
+        # A Bot shares its parent's volume, so it is no Agent on a size.
+        there_is_an_agent(name="Its Bot", parent_agent_id=context.agent.id, bot_slot=1)(context)
         there_is_an_agent(name="Gone")(context)
         gone = _stored_agent(context)
         gone.deleted_at = datetime.now(UTC)
