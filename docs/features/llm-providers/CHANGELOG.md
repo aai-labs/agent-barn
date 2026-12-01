@@ -23,6 +23,13 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-01 — AF-501 — PR 7
+
+- Delivered: Platform Settings → Organizations shows a "Default model" card under Organization settings (`PlatformDefaultModelSettings`, `usePlatformDefaultModel` in the agent_settings UI feature). It names the platform default model, "Set by" "This deployment" while `updated_at` is null, else "A Platform Administrator", "Applies to" "Organizations without their own default" and "Changes reach Agents" "At their next start". Edit opens a picker of `GET .../models`, one group per connection in list order; Save sends `PUT` `{model}` and shows a refusal's message. A save refreshes the agent settings queries and the Agents model list.
+- Changed: `ModelSettingCard`'s `ModelOption` takes an optional `connection`; options with it are grouped under their connection, the others stay in one group as before. The comment "Kept in sync with AGENT_DEFAULT_MODEL." is removed from `use-models.ts`.
+- Verified: the four new tests in `platform-organization-settings.spec.ts`, each seen failing first with no "Default model" card: the card names the model and "This deployment"; the picker groups the models under OpenRouter and Anthropic; a save sends the model and shows "A Platform Administrator"; a `409` shows its detail. The whole spec (9), `platform-memory-settings.spec.ts` and `platform-decision-settings.spec.ts` (6) pass, as do `make lint-ui` and `make check-ui`.
+- Not verified: the demo on local k3d, yours; the rest of the suite, left to CI.
+
 ### 2026-12-01 — AF-501 — PR 6
 
 - Delivered: the platform default model and its connection are held, even while nothing uses them. A models save that would remove the platform default model, and deleting its connection, are refused with `409` "{model} is the platform default model. Choose another one first. Nothing was saved." The default is the saved one, else `AGENT_DEFAULT_MODEL`, read in the save's or delete's transaction under the connection's exclusive lock, before the In use check (`PlatformDefaultInUse` in `llm_providers/repository.py`). A platform default save takes that connection's lock shared, so the two can't cross.
