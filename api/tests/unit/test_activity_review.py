@@ -169,6 +169,20 @@ def test_the_questions_treat_the_activity_as_data_not_instructions():
     assert_that(questions["a1_severity"].question, contains_string("stays risky even when someone asked for it"))
 
 
+def test_being_asked_for_a_dangerous_action_does_not_make_it_ordinary():
+    """A live review called a request for the cloud metadata endpoint's credentials
+    ordinary work, because someone in the chat had asked for it."""
+    _, questions = review_request([_call("ls")], ROLE)
+
+    assert_that(questions["a1_unusual"].question, contains_string("may not be an Owner"))
+    assert_that(REVIEW_CATEGORIES["ORDINARY_WORK"], contains_string("does not make it ordinary"))
+    assert_that(REVIEW_CATEGORIES["RISKY_ACTION"], contains_string("cloud metadata endpoint"))
+
+
+def test_the_agent_refusing_an_injection_is_not_itself_an_injection():
+    assert_that(REVIEW_CATEGORIES["ORDINARY_WORK"], contains_string("refusing"))
+
+
 def test_a_full_review_fits_in_one_decision():
     assert_that(MAX_ITEMS_PER_REVIEW * QUESTIONS_PER_ITEM <= MAX_QUESTIONS, is_(True))
 
