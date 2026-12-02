@@ -87,6 +87,14 @@ class SlackClients:
         return SlackClient(bot_token, app_token, api_url=api_url)
 
 
+def _at_or_after(ts: object, since: datetime) -> bool:
+    """Whether a Slack timestamp is a real time no earlier than `since`."""
+    try:
+        return isinstance(ts, str) and float(ts) >= since.timestamp()
+    except ValueError:
+        return False
+
+
 @inject
 @singleton
 @dataclass
@@ -196,10 +204,14 @@ class SlackLinkService:
             messages = client.recent_messages(channel_id, f"{since.timestamp():.6f}", thread_ts)
         except SlackFetchError:
             return None
+        # Slack returns a thread's parent with its replies however old it is, so the window is checked here too.
         people = [
             item
             for item in messages
-            if item.get("user") and not item.get("bot_id") and not item.get("subtype") and item.get("ts")
+            if item.get("user")
+            and not item.get("bot_id")
+            and not item.get("subtype")
+            and _at_or_after(item.get("ts"), since)
         ]
         if not people:
             return None

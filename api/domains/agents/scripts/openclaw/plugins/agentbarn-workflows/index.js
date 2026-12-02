@@ -53,7 +53,7 @@ const PARAMETERS = {
     title: { type: "string", description: "For start: a short title for this run." },
     request_id: {
       type: "string",
-      description: "For start: a UUID to reuse when retrying the same start, so the run starts once.",
+      description: "For start: only when trying again a start that was not confirmed, the request id that answer gave. Leave it out otherwise.",
     },
     inputs: { type: "object", description: "For start: each input key from show, with the value the person gave." },
     workflow: {
@@ -81,10 +81,17 @@ const identities = new Map();
 
 const command = () => process.env.AGENTBARN_WORKFLOW_COMMAND || "/usr/local/bin/agentbarn-workflow";
 
+// A Bot's own channel account is named after the Bot; the main agent's is the default one.
+const DEFAULT_ACCOUNT = "default";
+
+// The agent a tool call or command is for: as OpenClaw resolved it, else from its session key, else from
+// the channel account it arrived on, so a Bot's command never falls back to the main agent's identity.
 function agentOf(ctx) {
   if (ctx?.agentId) return ctx.agentId;
   const scoped = /^agent:([^:]+):/.exec(ctx?.sessionKey ?? "");
-  return scoped ? scoped[1] : MAIN_AGENT;
+  if (scoped) return scoped[1];
+  const account = text(ctx?.accountId);
+  return account && account !== DEFAULT_ACCOUNT ? account : MAIN_AGENT;
 }
 
 const workspace = (agent) =>

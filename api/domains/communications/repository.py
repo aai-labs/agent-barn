@@ -158,6 +158,23 @@ class CommunicationConnectionRepository:
                 ).all()
             )
 
+    def enabled_in_pod(self, agent: Agent) -> list[CommunicationConnection]:
+        """The enabled Connections of every Agent sharing this Agent's runtime: its Parent Agent and their Bots."""
+        root = agent.parent_agent_id or agent.id
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(CommunicationConnection)
+                    .join(Agent, col(Agent.id) == col(CommunicationConnection.agent_id))
+                    .where(
+                        sa.or_(col(Agent.id) == root, col(Agent.parent_agent_id) == root),
+                        col(Agent.deleted_at).is_(None),
+                        col(CommunicationConnection.enabled).is_(True),
+                        col(CommunicationConnection.retired_at).is_(None),
+                    )
+                ).all()
+            )
+
     def get_active_by_platform_key(self, agent_id: UUID, platform_key: str) -> CommunicationConnection | None:
         with Session(self.delegate.engine) as session:
             return session.exec(

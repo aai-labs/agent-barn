@@ -24,8 +24,9 @@ from api.domains.chat_grants.contract import ChatGrantRejected, ChatOrigin, Chat
 from api.domains.chat_grants.models import ChatGrantRead, ChatGrantRequest, SlackConversation
 from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
 from api.domains.communications.models import NormalizedCommunicationEnvelope
-from api.domains.communications.plugins.slack import SlackSettings
+from api.domains.communications.plugins.registry import PlatformPluginRegistry
 from api.domains.communications.plugins.web import WebPlatformPlugin
+from api.domains.communications.repository import CommunicationConnectionRepository
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.slack_links.service import LINK_COMMAND, SlackLinkService
 from api.domains.users.organization_users.repository import OrganizationUserRepository
@@ -38,9 +39,10 @@ MESSAGE_WINDOW = timedelta(minutes=30)
 GRANT_LIFETIME = timedelta(minutes=15)
 _SESSION_MARKER = "connection:"
 _NO_MEMBER = "No Member has messaged this Agent in this conversation recently"
-_OPEN_SLACK = (
-    "This Agent acts for Members in Slack only when its Slack Connection limits direct messages and channels "
-    "to allowlists. Ask someone who can edit the Agent to set both to Allowlist (or direct messages to Off)."
+_OPEN = (
+    "This Agent acts for Members only while every one of its Connections, and its Bots' and Parent Agent's, "
+    "admits only chosen people. {platforms} lets anyone talk to it: ask someone who can edit the Agent to "
+    "limit it to allowlists."
 )
 
 
@@ -54,9 +56,12 @@ class ChatGrantService:
     memberships: OrganizationUserRepository
     authorization: AgentAuthorization
     slack_links: SlackLinkService
+    connections: CommunicationConnectionRepository
+    plugins: PlatformPluginRegistry
 
     def issue(self, agent: Agent, request: ChatGrantRequest, now: datetime | None = None) -> ChatGrantRead:
         now = now or datetime.now(UTC)
+        self._only_chosen_people(agent)
         if request.slack is not None:
             user_id, origin, anchor = self._slack_member(agent, request.slack, now)
         else:
@@ -114,8 +119,6 @@ class ChatGrantService:
         if found is None:
             raise ChatGrantRejected(_NO_MEMBER)
         connection, message = found
-        if not self._only_chosen_people(SlackSettings.model_validate(connection.settings)):
-            raise ChatGrantRejected(_OPEN_SLACK)
         membership = self.slack_links.member_for(agent, slack_user_id)
         if membership is None or membership.user_id is None:
             raise ChatGrantRejected(
@@ -171,15 +174,24 @@ class ChatGrantService:
             current_user_organization=membership,
         )
 
-    @staticmethod
-    def _only_chosen_people(settings: SlackSettings) -> bool:
-        """Whether only the people and channels the Organization chose can talk to the Agent in Slack.
+    def _only_chosen_people(self, agent: Agent) -> None:
+        """Refuses unless only people the Organization chose can talk to this Agent's runtime.
 
         Anyone who can talk to the Agent can steer its shell, and its shell can ask for a grant
-        naming another conversation. With open direct messages or channels that includes people
-        who are not Members, so an Agent acts for Members in Slack only when both are limited.
+        naming another conversation. Its Parent Agent and Bots share that runtime, so all of their
+        Connections count.
         """
-        return settings.group_policy == "allowlist" and settings.dm_policy in ("off", "allowlist")
+        open_platforms: set[str] = set()
+        for connection in self.connections.enabled_in_pod(agent):
+            try:
+                plugin = self.plugins.require(connection.platform_key)
+            except KeyError:
+                open_platforms.add(connection.platform_key)
+                continue
+            if not plugin.admits_only_chosen_people(connection.settings or {}):
+                open_platforms.add(plugin.display_name)
+        if open_platforms:
+            raise ChatGrantRejected(_OPEN.format(platforms=" and ".join(sorted(open_platforms))))
 
     @staticmethod
     def _ordering_key(session_key: str) -> str:

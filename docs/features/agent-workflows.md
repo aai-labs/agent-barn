@@ -259,8 +259,9 @@ only after reading the reply itself:
 - the run is this Agent's, waits at an Approval step, and was started from this
   conversation: the same Slack Connection and channel, and its thread when it was
   started in one (a run started in a DM is decided anywhere in that DM);
-- no other run started from that conversation and thread (or outside any thread, for a
-  reply outside one) waits at an Approval step, since a reply does not name its run;
+- no other run that the reply could decide waits at an Approval step, since a reply does
+  not name its run: one started in the reply's thread, or one started outside any thread
+  of that conversation (decided anywhere in it);
 - the message the chat grant rests on is, as Slack returns it with the Connection's
   bot token, the linked Member's own (no `bot_id`, no `subtype`), written after the
   step started waiting;
@@ -277,9 +278,10 @@ is the one client of these routes: `list`, `show`, `create` (a plan on standard 
 names, ids and input keys filled in as the editor does), `start` (inputs on standard input; the
 latest version unless one is named) and `runs`/`run`. Each call first asks for a chat grant for
 the conversation in `AGENTBARN_SESSION_KEY`. A start's `client_request_id` is derived from the
-grant's `message_id`, the workflow, version, inputs and title, so repeating the same start in
-answer to the same message starts it once; when the answer is lost, the command says the start
-is unconfirmed and to check `runs` before starting again. All of a call's requests stay within
+grant's `message_id`, the workflow, version and inputs (not the title), so repeating the same
+start in answer to the same message starts it once; when the answer is lost, the command says the
+start is unconfirmed, names its request id, and says to check `runs` before starting again with
+`--request-id`. All of a call's requests stay within
 120 seconds, inside the runtimes' 150-second limit for the command. The `agentbarn_workflow` tool of the Hermes and
 OpenClaw `agentbarn-workflows` plugins sets that variable for the turn's conversation and runs the
 command; `AGENTS.md` tells the Agent to confirm a new workflow and a run's inputs with the person

@@ -12,6 +12,24 @@ The Agent asks for a grant with its ingest key:
 `POST /ingest/v1/agents/{agent_id}/chat-grants` with either `{"session_key": "..."}` (Web Chat)
 or `{"slack": {"channel_id", "user_id", "thread_ts"?}}` (Slack), never both.
 
+### Only chosen people
+
+Anyone who can talk to an Agent can steer it, and a steered Agent can ask for a grant naming
+another conversation (see [Limits](#limits)). So no grant is issued, in any conversation, while
+an enabled Connection of the Agent, of its Parent Agent or of their Bots (they share one runtime)
+lets anyone talk to it. Each platform decides (`PlatformPlugin.admits_only_chosen_people`):
+
+| Platform | Admits only chosen people when |
+| --- | --- |
+| Slack, Microsoft Teams, Telegram | channel or group access is Allowlist, and direct messages are Allowlist or Off |
+| WhatsApp | groups and direct messages are each Off or Allowlist |
+| Discord | Allow all users is off |
+| Email | Who may email this agent is Allowlist |
+| Web Chat, Agent Barn Telegram | always: only Members, and Telegram users a Member linked, reach the Agent |
+
+A platform without a rule counts as open. The 403 names the open platforms. A disabled or
+retired Connection does not count.
+
 ### Web Chat
 
 The session key is the runtime session the Communications adapter names for a conversation,
@@ -31,15 +49,13 @@ A grant is issued only when all of these hold:
 Agent Barn never receives Slack's events, so it checks the conversation with Slack itself, using
 the Agent's Slack Connection bot token. A grant is issued only when all of these hold:
 
-- the Connection limits who can talk to the Agent: Channel access is Allowlist, and Direct
-  messages are Allowlist or Off. With either Open, no Slack grant is issued: anyone in the
-  workspace could then steer the Agent (see [Limits](#limits));
 - the Connection's own rules allow the conversation: a DM (`D…`) needs that user on the Direct
   messages allowlist; a channel needs the channel listed;
 - in Slack's history of the conversation (the thread when one is named) from the last 30
   minutes, the newest message a person wrote (no `bot_id`, no `subtype`) is that Slack user's.
   A later message by someone else moves the conversation on to them; the Agent's own replies
-  do not;
+  do not. Each message's own timestamp is checked against the window, since Slack returns a
+  thread's parent however old it is;
 - the Slack user is a [Slack Link](slack-links.md)ed Member, or is linked now by a verified
   email match; otherwise the 403 tells them to type `/agentbarn link`;
 - that Member still holds `agent.update` on the Agent.
@@ -82,8 +98,17 @@ message's timestamp), so a route can read what that message said, as
   session of the Agent can ask for one for a conversation where a Member messaged it recently.
   The 30-minute message window and 15-minute grant lifetime bound how long a Member's message
   lends their authority.
-- The Agent names the conversation, so a session steered by one person can ask for a grant for
-  another conversation where a Member wrote last. In Slack this is limited to people the
-  Organization chose, by requiring allowlists; among them it remains.
+- The Agent names the conversation, so whoever can steer any of its sessions can ask for a grant
+  for another conversation where a Member wrote last in the last 30 minutes, and act as that
+  Member with that Member's permissions. [Only chosen people](#only-chosen-people) keeps strangers
+  out, but these people can still do it:
+  - other Members who chat with the Agent in Web Chat;
+  - everyone in an allowlisted Slack or Teams channel, or Telegram or WhatsApp group, including
+    Slack guests and Slack Connect users in a shared channel, since those allowlists choose
+    channels, not people;
+  - everyone on a direct-message or sender allowlist, and in a Bot's conversations.
+
+  Nothing ties a grant to the turn it answers. The model is told to confirm a new workflow or
+  run with the person, but the server does not check that confirmation.
 - Agent Barn Telegram is not covered yet: its messages reach the runtime through the bot's
   webhook rather than Communications deliveries. Slack and other channels have no platform User.

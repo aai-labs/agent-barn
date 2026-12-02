@@ -120,6 +120,14 @@ class PlatformPlugin(ABC):
         """
         return True
 
+    def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
+        """Whether only people the Organization chose can talk to the Agent here.
+
+        Anyone who can talk to an Agent can steer it, so an Agent acts for a Member only while
+        every Connection it has admits chosen people alone. A platform that cannot say so is open.
+        """
+        return False
+
     def resolve_outbound_target(
         self,
         settings: PlatformSettings,

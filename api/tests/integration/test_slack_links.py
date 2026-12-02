@@ -72,10 +72,11 @@ class FakeSlack:
         return self.messages.get((channel_id, ts))
 
     def recent_messages(self, channel_id: str, oldest: str, thread_ts: str | None = None) -> list[dict]:
+        # Like Slack, a thread's replies always start with its parent, however old it is.
         return [
             message
             for (channel, ts), message in self.messages.items()
-            if channel == channel_id and float(ts) >= float(oldest)
+            if channel == channel_id and (float(ts) >= float(oldest) or ts == thread_ts)
         ]
 
     def post_message(
@@ -577,6 +578,18 @@ def test_the_agent_s_own_replies_do_not_move_the_conversation_on() -> None:
         context.slack.says("U1", "start the weekly report", at=now - timedelta(minutes=2))
         context.slack.says("UBOT", "Working on it", at=now - timedelta(minutes=1), bot_id="B1")
         assert_that(grant_for(context, "D1", "U1").status_code, equal_to(200))
+
+
+def test_an_old_thread_parent_does_not_count_as_a_recent_message() -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        now = datetime.now(UTC)
+        parent = context.slack.says("U1", "weekly report thread", channel="C1", at=now - timedelta(hours=2))
+        context.slack.says("UBOT", "Still here", channel="C1", at=now - timedelta(minutes=1), bot_id="B1")
+        with then("only messages from the last 30 minutes count, whatever Slack returns with the thread"):
+            response = grant_for(context, "C1", "U1", thread_ts=parent)
+            assert_that(response.status_code, equal_to(403))
+            assert_that(response.text, contains_string("No Member has messaged"))
 
 
 @pytest.mark.parametrize(

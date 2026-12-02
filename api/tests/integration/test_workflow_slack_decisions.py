@@ -57,9 +57,9 @@ def headers(context, message_ts: str | None = None, where: ChatOrigin | None = N
     return {"Authorization": f"Bearer {INGEST_KEY}", CHAT_GRANT_HEADER: token}
 
 
-def waiting_in_slack(context, *steps: dict, thread: str = SLACK_THREAD) -> str:
-    """A run started from a Slack channel thread, now waiting at its Approval step."""
-    started_in = in_slack(context, thread=thread)
+def waiting_in_slack(context, *steps: dict, thread: str | None = SLACK_THREAD, channel: str = "C1") -> str:
+    """A run started from a Slack conversation (a channel thread by default), now waiting at its Approval step."""
+    started_in = in_slack(context, thread=thread, channel=channel)
     response, _ = start_from_chat(context, _saved(context, *steps), headers=headers(context, where=started_in))
     assert_that(response.status_code, equal_to(202), response.text)
     run_id = response.json()["id"]
@@ -68,10 +68,10 @@ def waiting_in_slack(context, *steps: dict, thread: str = SLACK_THREAD) -> str:
     return run_id
 
 
-def replies(context, text: str, user: str = SLACK_USER, late: bool = True, **extra) -> str:
+def replies(context, text: str, user: str = SLACK_USER, late: bool = True, channel: str = "C1", **extra) -> str:
     """The person writes in the run's thread; by default after the step started waiting."""
     at = datetime.now(UTC) + (timedelta(seconds=5) if late else -timedelta(hours=1))
-    return context.slack.says(user, text, channel="C1", at=at, **extra)
+    return context.slack.says(user, text, channel=channel, at=at, **extra)
 
 
 def decide(context, run_id: str, decision: str, message_ts: str | None, where: ChatOrigin | None = None):
@@ -193,6 +193,21 @@ def test_with_several_runs_waiting_in_the_thread_a_reply_decides_none() -> None:
         second = waiting_in_slack(context, DRAFT, REVIEW)
         response = decide(context, first, "approve", replies(context, "approve"))
         with then("the reply could be about either run, so it goes to the run page"):
+            assert_that(response.status_code, equal_to(409), response.text)
+            assert_that(response.text, contains_string("Several runs wait"))
+            assert_that(step_approval(context, first)["state"], equal_to("WAITING"))
+            assert_that(step_approval(context, second)["state"], equal_to("WAITING"))
+
+
+def test_with_several_runs_waiting_in_a_dm_a_reply_in_one_of_its_threads_decides_none() -> None:
+    with given(GIVEN) as context:
+        # Runs started in a direct message are decided anywhere in it, threads included.
+        first = waiting_in_slack(context, DRAFT, REVIEW, thread=None, channel="D1")
+        second = waiting_in_slack(context, DRAFT, REVIEW, thread=None, channel="D1")
+        reply = replies(context, "approve", channel="D1")
+        under_the_first = in_slack(context, thread="1779000003.000100", channel="D1")
+        response = decide(context, second, "approve", reply, where=under_the_first)
+        with then("the reply could still be about either run"):
             assert_that(response.status_code, equal_to(409), response.text)
             assert_that(response.text, contains_string("Several runs wait"))
             assert_that(step_approval(context, first)["state"], equal_to("WAITING"))

@@ -1,7 +1,7 @@
 import hashlib
 import hmac
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from api.domains.communications.models import CommunicationPlatform, PlatformCapability
 from api.domains.communications.plugins.base import (
@@ -84,6 +84,10 @@ class AgentBarnTelegramPlatformPlugin(PlatformPlugin):
     capabilities = frozenset({PlatformCapability.ACCOUNT_LINKING})
     settings_model = AgentBarnTelegramSettings
     credentials_model = AgentBarnTelegramCredentials
+
+    def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
+        # Only Telegram users a Member linked can talk to the Agent.
+        return True
 
     def __init__(self, config: AgentBarnTelegramConfig) -> None:
         self.config = config
