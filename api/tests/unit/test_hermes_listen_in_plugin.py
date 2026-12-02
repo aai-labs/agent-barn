@@ -404,6 +404,7 @@ def test_with_rooms_the_plugin_registers_its_hooks(plugin, monkeypatch, tmp_path
         "pre_llm_call",
         "pre_tool_call",
         "transform_llm_output",
+        "post_llm_call",
     }
 
 
@@ -1258,3 +1259,173 @@ def test_another_profiles_session_is_never_a_room_session(plugin) -> None:
     plugin.test_env = {"HERMES_SESSION_KEY": f"agent:{_BOT}:discord:group:111", "HERMES_SESSION_CHAT_ID": _DISCORD_ROOM}
 
     assert plugin._in_room_session() is False
+
+
+_INGEST_ENV = {"AGENT_ID": "agent-1", "INGEST_URL": "http://ingest.test/ingest/v1/", "INGEST_API_KEY": "ingest-key"}
+
+
+@pytest.fixture
+def shadow(plugin, monkeypatch):
+    """What the plugin hands to its report thread, once the thread has run."""
+    for name, value in _INGEST_ENV.items():
+        monkeypatch.setenv(name, value)
+    reports: list = []
+    arrived = threading.Condition()
+
+    def report(identity, body):
+        with arrived:
+            reports.append((identity, body))
+            arrived.notify_all()
+
+    monkeypatch.setattr(plugin, "_report_shadow", report)
+
+    def wait(count: int = 1) -> list:
+        with arrived:
+            arrived.wait_for(lambda: len(reports) >= count, timeout=5)
+            return list(reports)
+
+    return wait
+
+
+def _unaddressed(plugin, text="probably Sydney, the capital", sender="sam", message_id="m-9"):
+    event = _event(text=text, message_id=message_id)
+    event.source.user_name = sender
+    plugin._classify(_discord(), event)
+
+
+def test_a_listening_turn_reports_its_message_and_the_rooms_earlier_messages(plugin, shadow) -> None:
+    _unaddressed(plugin)
+    history = [
+        {"role": "user", "content": "[sam] offsite in Australia"},
+        {"role": "assistant", "content": "NO_REPLY"},
+        {"role": "user", "content": "[lee | Slack user <@U2>] which city?"},
+        {"role": "user", "content": "[sam] probably Sydney, the capital"},
+        {"role": "user", "content": "[todo snapshot added by compaction]"},
+    ]
+    plugin._on_pre_llm_call(conversation_history=history, user_message="[sam] probably Sydney, the capital")
+    plugin._on_post_llm_call()
+
+    [(identity, body)] = shadow()
+    assert identity["AGENT_ID"] == "agent-1"
+    assert body == {
+        "message": {"sender": "sam", "text": "probably Sydney, the capital"},
+        "recent_messages": [
+            {"sender": "sam", "text": "offsite in Australia"},
+            {"sender": "lee", "text": "which city?"},
+        ],
+        "shadow": {"posted": False, "message_id": "m-9"},
+    }
+
+
+def test_a_turn_that_posted_reports_it(plugin, shadow, gateway_loop, ledger) -> None:
+    _room_adapter(plugin)
+    _unaddressed(plugin)
+    plugin._on_pre_llm_call()
+    assert _post(plugin)["success"] is True
+    plugin._on_post_llm_call()
+
+    [(_, body)] = shadow()
+    assert body["shadow"]["posted"] is True
+
+
+def test_a_rejected_post_reports_the_turn_did_not_post(plugin, shadow, gateway_loop, ledger) -> None:
+    _room_adapter(plugin, result=SimpleNamespace(success=False, message_id=None, error="forbidden"))
+    _unaddressed(plugin)
+    plugin._on_pre_llm_call()
+    _post(plugin)
+    plugin._on_post_llm_call()
+
+    [(_, body)] = shadow()
+    assert body["shadow"]["posted"] is False
+
+
+def test_an_addressed_turn_is_not_screened(plugin, monkeypatch) -> None:
+    report = MagicMock()
+    monkeypatch.setattr(plugin, "_report_shadow", report)
+    for name, value in _INGEST_ENV.items():
+        monkeypatch.setenv(name, value)
+    plugin._classify(_discord(mentioned=True), _event())
+    plugin._on_pre_llm_call()
+    plugin._on_post_llm_call()
+
+    report.assert_not_called()
+
+
+def test_each_listening_turn_reports_its_own_message_once(plugin, shadow) -> None:
+    _unaddressed(plugin, text="first")
+    plugin._classify(_discord(mentioned=True), _event())
+    _unaddressed(plugin, text="second")
+
+    plugin._on_pre_llm_call()
+    plugin._on_post_llm_call()
+    plugin._on_post_llm_call()
+    plugin._on_pre_llm_call()
+    plugin._on_post_llm_call()
+    plugin._on_pre_llm_call()
+    plugin._on_post_llm_call()
+
+    assert [body["message"]["text"] for _, body in shadow(count=2)] == ["first", "second"]
+
+
+def test_a_turn_without_an_ingest_identity_reports_nothing(plugin, monkeypatch) -> None:
+    report = MagicMock()
+    monkeypatch.setattr(plugin, "_report_shadow", report)
+    monkeypatch.delenv("INGEST_API_KEY", raising=False)
+    _unaddressed(plugin)
+    plugin._on_pre_llm_call()
+    plugin._on_post_llm_call()
+
+    report.assert_not_called()
+
+
+def test_a_bot_reports_with_its_own_identity_never_the_parents(monkeypatch, tmp_path) -> None:
+    for name, value in _INGEST_ENV.items():
+        monkeypatch.setenv(name, value)
+    bot = _bot_install(tmp_path, {})
+
+    assert bot._identity() == {}
+
+    (tmp_path / "profiles" / _BOT / ".env").write_text(
+        'AGENT_ID=bot-1\nINGEST_URL=http://ingest.test/ingest/v1\nINGEST_API_KEY="bot-key"\n'
+    )
+    assert bot._identity() == {
+        "AGENT_ID": "bot-1",
+        "INGEST_URL": "http://ingest.test/ingest/v1",
+        "INGEST_API_KEY": "bot-key",
+    }
+
+
+def test_the_report_goes_to_the_agents_screen_with_its_key(plugin, monkeypatch) -> None:
+    sent = []
+
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def urlopen(request, timeout):
+        sent.append((request, timeout))
+        return _Response()
+
+    monkeypatch.setattr(plugin.urllib.request, "urlopen", urlopen)
+
+    plugin._report_shadow(_INGEST_ENV, {"message": {"sender": "a", "text": "b"}})
+
+    [(request, timeout)] = sent
+    assert request.full_url == "http://ingest.test/ingest/v1/agents/agent-1/listen-in/screen"
+    assert request.get_header("Authorization") == "Bearer ingest-key"
+    assert json.loads(request.data) == {"message": {"sender": "a", "text": "b"}}
+    assert timeout == 10
+
+
+def test_a_failed_report_is_only_logged(plugin, monkeypatch, caplog) -> None:
+    def urlopen(request, timeout):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(plugin.urllib.request, "urlopen", urlopen)
+
+    plugin._report_shadow(_INGEST_ENV, {})
+
+    assert "shadow screen failed" in caplog.text

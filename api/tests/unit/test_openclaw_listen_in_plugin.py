@@ -494,7 +494,9 @@ def test_slack_history_this_plugin_read_is_the_recent_messages_not_part_of_the_m
         [_prompt(), _room_event("r1", prompt, session=_SLACK_SESSION), _end("r1")],
         tmp_path,
         _history({"user": "U1", "text": "hello"}),
-        **_INGEST_ENV,
+        INGEST_URL=_INGEST_ENV["INGEST_URL"],
+        AGENT_ID=_AGENT_ID,
+        INGEST_API_KEY=_INGEST_ENV["INGEST_API_KEY"],
     )
 
     screen = next(item for item in done["requests"] if "url" in item)
