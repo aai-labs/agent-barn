@@ -131,6 +131,7 @@ def test_repeating_a_start_for_the_same_message_sends_the_same_request(platform:
     first = started_id()
     with then("a retry of the same start for the same message is the same request, so it starts once"):
         assert_that(started_id(), equal_to(first))
+        assert_that(started_id("--title=Reworded"), equal_to(first))
     with then("other inputs, or a start for a later message, are another request"):
         assert_that(started_id(stdin='{"period": "Last week"}'), is_(not_(equal_to(first))))
         platform.message_id = "delivery-2"
@@ -148,6 +149,21 @@ def test_a_start_whose_answer_is_lost_is_not_reported_as_safe_to_retry() -> None
     assert_that(result.returncode, equal_to(1))
     assert_that(result.stderr, contains_string("did not confirm whether the run started"))
     assert_that(result.stderr, contains_string("runs"))
+    with then("the answer names the request id, so trying again with it starts the run once"):
+        sent = server.calls[-1]["body"]["client_request_id"]
+        assert_that(result.stderr, contains_string(f"request id {sent}"))
+
+
+def test_no_request_is_made_once_the_time_budget_is_spent(platform: _Platform) -> None:
+    import urllib.request
+
+    command = _module()
+    # Less than a second left: too little for any request to be answered.
+    command._DEADLINE = command.time.monotonic() + 0.5
+    ok, answer = command.fetch(urllib.request.Request(f"{platform.url}/agents/{_AGENT}/chat-grants", method="POST"))
+    assert_that(ok, equal_to(False))
+    assert_that(answer, equal_to(command.UNCONFIRMED))
+    assert_that(platform.calls, has_length(0))
 
 
 def test_an_id_that_looks_like_an_option_is_still_an_id(platform: _Platform) -> None:

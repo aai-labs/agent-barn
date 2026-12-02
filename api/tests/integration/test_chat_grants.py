@@ -4,9 +4,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi import Depends, FastAPI, status
 from fastapi_injector import attach_injector
-from hamcrest import assert_that, calling, equal_to, raises
+from hamcrest import assert_that, calling, contains_string, equal_to, raises
 from sqlalchemy import text
 from sqlmodel import Session, col, delete, select
 from starlette.testclient import TestClient
@@ -18,7 +19,7 @@ from api.domains.chat_grants.contract import CHAT_GRANT_HEADER, ChatGrantRejecte
 from api.domains.chat_grants.models import ChatGrantRequest
 from api.domains.chat_grants.service import ChatGrantService
 from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
-from api.domains.communications.models import CommunicationDelivery
+from api.domains.communications.models import CommunicationConnection, CommunicationDelivery
 from api.domains.rbac.catalog import OrganizationRole
 from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
@@ -284,3 +285,64 @@ def test_a_grant_names_the_message_it_rests_on():
         with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
             delivery_id = session.exec(select(CommunicationDelivery.id)).one()
         assert_that(response.json()["message_id"], equal_to(str(delivery_id)))
+
+
+def _connect(context, platform_key: str, settings: dict, agent_id: UUID | None = None, enabled: bool = True) -> None:
+    connection = CommunicationConnection(
+        organization_id=context.organization.id,
+        agent_id=agent_id or context.agent.id,
+        platform_key=platform_key,
+        display_name=platform_key,
+        credentials_encrypted=encrypt_token("{}", TEST_ENCRYPTION_KEY),
+        settings=settings,
+        enabled=enabled,
+    )
+    context.injector.get(PostgresRepositoryDelegate).save(connection)
+
+
+@pytest.mark.parametrize(
+    ("platform_key", "settings", "granted"),
+    [
+        ("telegram", {"group_policy": "allowlist", "dm_policy": "off"}, True),
+        ("telegram", {"group_policy": "allowlist", "dm_policy": "open"}, False),
+        ("slack", {"group_policy": "open", "dm_policy": "off"}, False),
+        ("teams", {"group_policy": "allowlist", "dm_policy": "open"}, False),
+        ("whatsapp", {"group_policy": "off", "dm_policy": "allowlist"}, True),
+        ("whatsapp", {"group_policy": "open", "dm_policy": "off"}, False),
+        ("discord", {"allow_all_users": False}, True),
+        ("discord", {"allow_all_users": True}, False),
+        ("email", {"sender_policy": "allowlist"}, True),
+        ("email", {"sender_policy": "open"}, False),
+    ],
+)
+def test_a_connection_anyone_can_talk_to_stops_grants_in_every_conversation(
+    platform_key: str, settings: dict, granted: bool
+):
+    with given([*_GIVEN, an_agent_with_an_ingest_key()]) as context:
+        session_key = send_and_claim(context)
+        with when("the Agent also has a Connection on another platform"):
+            _connect(context, platform_key, settings)
+        response = request_grant(context, session_key)
+        with then("anyone it lets in could steer the Agent into another conversation, so no grant is issued"):
+            assert_that(response.status_code, equal_to(200 if granted else 403), response.text)
+            if not granted:
+                assert_that(response.text, contains_string("allowlists"))
+
+
+def test_a_bot_s_open_connection_stops_its_parent_agent_s_grants_until_it_is_disabled():
+    with given([*_GIVEN, an_agent_with_an_ingest_key()]) as context:
+        session_key = send_and_claim(context)
+        parent = context.agent
+        there_is_an_agent(status=AgentStatus.RUNNING, parent_agent_id=parent.id, bot_slot=1)(context)
+        bot, context.agent = context.agent, parent
+        with when("a Bot sharing the Agent's runtime lets anyone message it"):
+            _connect(context, "telegram", {"group_policy": "allowlist", "dm_policy": "open"}, agent_id=bot.id)
+        assert_that(request_grant(context, session_key).status_code, equal_to(403))
+        with when("that Connection is disabled"):
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                session.connection().execute(
+                    text("UPDATE communication_connection SET enabled = false WHERE agent_id = :bot"),
+                    {"bot": bot.id},
+                )
+                session.commit()
+        assert_that(request_grant(context, session_key).status_code, equal_to(200))

@@ -20,8 +20,8 @@ from urllib.parse import quote, urlencode, urlsplit
 GRANT_HEADER = "X-Agentbarn-Chat-Grant"
 UNCONFIRMED = "Agent Barn workflows are unavailable right now, so nothing was confirmed. Try again shortly."
 START_UNCONFIRMED = (
-    "Agent Barn did not confirm whether the run started. Check this Agent's runs (`runs`) before starting it "
-    "again; repeating the same start for the same request never starts it twice."
+    "Agent Barn did not confirm whether the run started (request id {request_id}). Check this Agent's runs "
+    "(`runs`) before starting it again; to try again, start it with this request id, so it never starts twice."
 )
 # The runtimes stop this command after 150 seconds; every request together stays well inside that.
 TIME_BUDGET_SECONDS = 120
@@ -95,9 +95,11 @@ def fetch(request: urllib.request.Request):
         return False, UNCONFIRMED
 
 
-def start_request_id(message_id: str, workflow_id: str, version_id: str, inputs: dict, title: str | None) -> str:
-    """The same id for the same start asked for in answer to the same message, so a retry starts it once."""
-    request = json.dumps([message_id, workflow_id, version_id, inputs, title], sort_keys=True, default=str)
+def start_request_id(message_id: str, workflow_id: str, version_id: str, inputs: dict) -> str:
+    """The same id for the same start asked for in answer to the same message, so a retry starts it once.
+
+    The title is left out: a retry that words it differently is still the same start."""
+    request = json.dumps([message_id, workflow_id, version_id, inputs], sort_keys=True, default=str)
     return str(uuid.uuid5(START_NAMESPACE, request))
 
 
@@ -228,8 +230,8 @@ def main() -> int:
     start.add_argument("--title", help="A short title for this run.")
     start.add_argument(
         "--request-id",
-        help="Only to start the same request again on purpose; by default the id comes from the message being "
-        "answered, so repeating a start never starts it twice.",
+        help="Only to try again a start that was not confirmed, with the request id that answer gave; by default "
+        "the id comes from the message being answered, so repeating a start never starts it twice.",
     )
     runs = commands.add_parser("runs", help="List this Agent's runs, newest first.")
     runs.add_argument("--workflow-id")
@@ -356,7 +358,7 @@ def main() -> int:
         if not request_id:
             if not isinstance(message_id, str):
                 return fail(UNCONFIRMED)
-            request_id = start_request_id(message_id, args.workflow_id, version_id, inputs, args.title)
+            request_id = start_request_id(message_id, args.workflow_id, version_id, inputs)
         payload = {
             "workflow_id": args.workflow_id,
             "version_id": version_id,
@@ -368,7 +370,7 @@ def main() -> int:
         ok, answer = call("/workflow-runs", "POST", payload)
         if not ok:
             # The run may have been saved before the answer was lost; never invite a blind retry.
-            return fail(START_UNCONFIRMED if answer == UNCONFIRMED else answer)
+            return fail(START_UNCONFIRMED.format(request_id=request_id) if answer == UNCONFIRMED else answer)
         print(json.dumps(answer))
         return 0
     if args.command == "runs":

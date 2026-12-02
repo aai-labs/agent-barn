@@ -1,3 +1,5 @@
+from typing import Any
+
 from api.domains.communications.models import OutboundCommunicationEnvelope, PlatformCapability
 from api.domains.communications.plugins.base import (
     GatewayDeliveryPlugin,
@@ -32,6 +34,10 @@ class WebPlatformPlugin(GatewayDeliveryPlugin):
     capabilities = frozenset({PlatformCapability.THREADS})
     settings_model = WebSettings
     credentials_model = WebCredentials
+
+    def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
+        # Only Members of the Organization chat in Web Chat.
+        return True
 
     def validate_external(self, settings: PlatformSettings, credentials: PlatformCredentials) -> str | None:
         return None

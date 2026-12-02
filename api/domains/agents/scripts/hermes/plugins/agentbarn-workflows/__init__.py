@@ -72,7 +72,7 @@ _SCHEMA = {
             "title": {"type": "string", "description": "For start: a short title for this run."},
             "request_id": {
                 "type": "string",
-                "description": "For start: a UUID to reuse when retrying the same start, so the run starts once.",
+                "description": "For start: only when trying again a start that was not confirmed, the request id that answer gave. Leave it out otherwise.",
             },
             "inputs": {
                 "type": "object",

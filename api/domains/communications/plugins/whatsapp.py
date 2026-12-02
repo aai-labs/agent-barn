@@ -1,4 +1,5 @@
 import re
+from typing import Any
 
 from pydantic import Field, field_validator
 
@@ -113,6 +114,10 @@ class WhatsAppPlatformPlugin(PlatformPlugin):
     capabilities = frozenset({PlatformCapability.ATTACHMENTS, PlatformCapability.MENTIONS})
     settings_model = WhatsAppSettings
     credentials_model = WhatsAppCredentials
+
+    def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
+        settings = WhatsAppSettings.model_validate(raw_settings)
+        return settings.group_policy in ("off", "allowlist") and settings.dm_policy in ("off", "allowlist")
 
     def validate_external(self, settings: PlatformSettings, credentials: PlatformCredentials) -> str | None:
         # Nothing to check before pairing: the phone is linked from the running Agent.

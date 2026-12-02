@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Any, Protocol
 
 from pydantic import Field, model_validator
 
@@ -121,6 +121,10 @@ class DiscordPlatformPlugin(PlatformPlugin):
     settings_model = DiscordSettings
     credentials_model = DiscordCredentials
     credential_uniqueness_scope = CredentialUniquenessScope.GLOBAL
+
+    def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
+        settings = DiscordSettings.model_validate(raw_settings)
+        return not settings.allow_all_users
 
     def __init__(self, config: DiscordValidationConfig) -> None:
         self._skip_validation = config.skip_discord_token_validation

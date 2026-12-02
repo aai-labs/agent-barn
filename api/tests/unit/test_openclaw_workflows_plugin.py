@@ -416,13 +416,25 @@ def test_agentbarn_link_has_agent_barn_send_a_link_to_whoever_slack_says_typed_i
     assert_that(result, equal_to({"text": _SENT}))
 
 
-def test_agentbarn_link_for_a_bot_asks_as_that_bot(tmp_path: Path):
+@pytest.mark.parametrize(
+    "names_the_bot",
+    [{"agentId": _BOT_ID}, {"sessionKey": f"agent:{_BOT_ID}:slack:direct:u0456efgh"}, {"accountId": _BOT_ID}],
+    ids=["agent id", "session key", "slack account"],
+)
+def test_agentbarn_link_for_a_bot_asks_as_that_bot(tmp_path: Path, names_the_bot: dict):
     pod = _bot_pod(tmp_path)
 
-    _agentbarn(tmp_path, _command(agentId=_BOT_ID), BOT_SECRET_ROOT=pod)
+    _agentbarn(tmp_path, _command(**names_the_bot), BOT_SECRET_ROOT=pod)
 
     [call] = _calls(tmp_path)
     assert_that(call["env"]["AGENT_ID"], equal_to(_BOT_ID))
+
+
+def test_agentbarn_link_on_the_default_slack_account_asks_as_the_main_agent(tmp_path: Path):
+    _agentbarn(tmp_path, _command(accountId="default"))
+
+    [call] = _calls(tmp_path)
+    assert_that(call["env"], equal_to(_IDENTITY))
 
 
 def test_agentbarn_link_agent_barn_refused_is_still_answered(tmp_path: Path):
