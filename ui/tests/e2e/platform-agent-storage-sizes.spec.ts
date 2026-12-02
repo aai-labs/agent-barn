@@ -215,6 +215,7 @@ test.describe("Platform Agent storage (platform_admin)", () => {
 
     await agentsPage.openStorageOverride(sally.name);
     const dialog = page.getByTestId("override-agent-storage-dialog");
+    await expect(dialog).toContainText(`${sally.organization_name} can't change storage set here`);
     await dialog.getByRole("combobox", { name: "Storage" }).click();
     await page.getByRole("option", { name: "Large · 20 GiB" }).click();
     await dialog.getByRole("button", { name: "Set storage" }).click();

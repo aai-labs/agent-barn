@@ -72,7 +72,7 @@ export function OverrideAgentStorageDialog({
         <DialogHeader>
           <DialogTitle>Storage for {agent.name}</DialogTitle>
           <DialogDescription>
-            {agent.organizationName} can&apos;t change storage set here until you clear it. The Agent keeps running; its
+            {agent.organizationName}{" "}can&apos;t change storage set here until you clear it. The Agent keeps running; its
             storage grows the next time it starts, and never shrinks.
           </DialogDescription>
         </DialogHeader>
