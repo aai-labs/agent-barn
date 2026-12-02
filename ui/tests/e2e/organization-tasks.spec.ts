@@ -146,7 +146,7 @@ test("the Task dialog names the Agent and links to its Tasks", async ({ page }) 
 test("Agents past the first page of the Agents list are named and offered as a filter", async ({ page }) => {
   const { tasksPage } = await open(page);
   // Later routes win: serve the Agents one per page, so Rex is only on page 2.
-  await page.route("**/api/v1/organizations/*/agents?*", async (route) => {
+  await page.route("**/api/v1/organizations/*/agents/summaries?*", async (route) => {
     const url = new URL(route.request().url());
     const agents = [
       { ...mockAgent, name: "Maya", allowed_actions: TASK_READER_ACTIONS },
@@ -211,7 +211,7 @@ test("a Bot's Tasks name the Bot and its parent, filter by the Bot and link to i
   const { tasksPage } = await open(page, {
     tasks: [mockTask({ id: "aaaaaaaa-0000-4000-8000-0000000000b1", agent_id: BOT_ID, title: "Draft the outreach email" })],
   });
-  await page.route("**/api/v1/organizations/*/agents?*", async (route) => {
+  await page.route("**/api/v1/organizations/*/agents/summaries?*", async (route) => {
     const url = new URL(route.request().url());
     const maya = { ...mockAgent, name: "Maya", allowed_actions: TASK_READER_ACTIONS };
     const scout = { ...maya, id: BOT_ID, name: "Scout", parent_agent_id: MOCK_AGENT_ID };
