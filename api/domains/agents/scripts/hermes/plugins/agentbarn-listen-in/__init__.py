@@ -3,8 +3,12 @@
 Hermes' free-response rooms answer every message. Each inbound message is
 classified as it arrives, before Hermes' busy queue can hold it back, and a turn
 takes its classification when it starts, so the decision belongs to the turn
-rather than the session. A room turn that was never classified, such as one
-resumed after a restart, counts as listening: a mistake means silence, not noise.
+rather than the session. While a session is busy Hermes merges the messages that
+arrive into one turn, so a turn takes every queued message up to the last one in
+its text, and is addressed when any of them addressed the Agent; messages that
+never got a turn of their own are dropped with it. A room turn that was never
+classified, such as one resumed after a restart, counts as listening: a mistake
+means silence, not noise.
 
 A listening turn speaks only through post_to_room, at most once. A send is tried
 once whatever the outcome, because a failed or timed-out send may have reached
@@ -108,6 +112,12 @@ class _RoomMessage:
     message_id: str | None = None
 
 
+@dataclass(frozen=True)
+class _Inbound:
+    listening: bool
+    message: _RoomMessage
+
+
 @dataclass
 class _Turn:
     kind: str
@@ -119,9 +129,7 @@ class _Turn:
 
 
 _rooms: dict[str, set[str]] = {}
-_queues: OrderedDict[str, deque[bool]] = OrderedDict()  # session_key -> oldest-first listening flags
-# session_key -> oldest-first unaddressed messages, one for each listening flag in _queues
-_messages: OrderedDict[str, deque[_RoomMessage]] = OrderedDict()
+_queues: OrderedDict[str, deque[_Inbound]] = OrderedDict()  # session_key -> oldest-first classified messages
 _lock = threading.Lock()
 _turn: ContextVar[_Turn | None] = ContextVar("agentbarn_listen_in_turn", default=None)
 _loop: asyncio.AbstractEventLoop | None = None
@@ -273,15 +281,31 @@ def _classify(adapter, event) -> None:
         return
     key = _session_key(event.source)
     with _lock:
-        _queues.setdefault(key, deque()).append(not addressed)
+        _queues.setdefault(key, deque()).append(_Inbound(not addressed, _room_message(event)))
         _queues.move_to_end(key)
         if len(_queues) > _MAX_TRACKED:
             _queues.popitem(last=False)
-        if not addressed:
-            _messages.setdefault(key, deque()).append(_room_message(event))
-            _messages.move_to_end(key)
-            if len(_messages) > _MAX_TRACKED:
-                _messages.popitem(last=False)
+
+
+def _take(key: str, user_message) -> list[_Inbound]:
+    """The queued messages this turn answers: up to the last one in its text, else the oldest one."""
+    queue = _queues.get(key)
+    if not queue:
+        return []
+    text = user_message if isinstance(user_message, str) else ""
+    last = max(
+        (i for i, inbound in enumerate(queue) if inbound.message.text.strip() and inbound.message.text.strip() in text),
+        default=0,
+    )
+    return [queue.popleft() for _ in range(last + 1)]
+
+
+def _merged(messages: list[_RoomMessage]) -> _RoomMessage | None:
+    texts = [message.text for message in messages if message.text.strip()]
+    if not texts:
+        return None
+    senders = {message.sender for message in messages}
+    return _RoomMessage(senders.pop() if len(senders) == 1 else "", "\n\n".join(texts), messages[-1].message_id)
 
 
 def _room_message(event) -> _RoomMessage:
@@ -384,10 +408,10 @@ def _on_pre_llm_call(platform=None, is_first_turn=False, conversation_history=No
         return
     key = _session_env("HERMES_SESSION_KEY")
     with _lock:
-        queue = _queues.get(key)
-        listening = queue.popleft() if queue else True
-        waiting = _messages.get(key)
-        message = waiting.popleft() if listening and waiting else None
+        taken = _take(key, user_message)
+    # A mention merged with chatter is still a mention: answering it matters more than staying quiet.
+    listening = all(inbound.listening for inbound in taken)
+    message = _merged([inbound.message for inbound in taken]) if listening else None
     lines = _slack_history() if is_first_turn else []
     recent = (_history_messages(lines) + _earlier_messages(conversation_history, user_message))[-_SCREEN_RECENT_LIMIT:]
     _turn.set(_Turn(_LISTENING if listening else _ADDRESSED, message=message, recent=recent))

@@ -100,7 +100,7 @@ def _slack(plugin, monkeypatch, detected="", pattern=False, thread_policy_requir
 
 
 def _listening(plugin) -> bool:
-    return plugin._queues[_KEY][-1]
+    return plugin._queues[_KEY][-1].listening
 
 
 def _slack_event(raw):
@@ -269,6 +269,49 @@ def test_queued_messages_each_keep_their_own_classification(plugin) -> None:
     assert plugin._on_transform(response_text="private") == "NO_REPLY"
 
 
+def _merged_turn(plugin, *texts: str) -> None:
+    """Hermes merges messages that arrive while a session is busy into one turn, joined by blank lines."""
+    plugin._on_pre_llm_call(user_message="[sam] " + "\n\n".join(texts))
+
+
+def test_a_mention_after_merged_chatter_is_answered(plugin) -> None:
+    for text in ("photo 1", "photo 2", "photo 3"):
+        plugin._classify(_discord(), _event(text=text))
+    _merged_turn(plugin, "photo 1", "photo 2", "photo 3")
+    assert plugin._on_transform(response_text="private") == "NO_REPLY"
+
+    plugin._classify(_discord(mentioned=True), _event(text="@Odin what is 2+2?"))
+    _merged_turn(plugin, "@Odin what is 2+2?")
+
+    assert plugin._on_transform(response_text="4") is None
+
+
+def test_a_mention_merged_with_chatter_is_answered(plugin) -> None:
+    plugin._classify(_discord(), _event(text="lunch?"))
+    plugin._classify(_discord(mentioned=True), _event(text="@Odin what is 2+2?"))
+    _merged_turn(plugin, "lunch?", "@Odin what is 2+2?")
+
+    assert plugin._on_transform(response_text="4") is None
+
+
+def test_messages_that_never_got_a_turn_are_dropped_with_the_next_turn(plugin) -> None:
+    plugin._classify(_discord(), _event(text="from a sender the Agent will not answer"))
+    plugin._classify(_discord(mentioned=True), _event(text="@Odin status?"))
+    _merged_turn(plugin, "@Odin status?")
+
+    assert plugin._on_transform(response_text="all good") is None
+    assert not plugin._queues[_KEY]
+
+
+def test_a_turn_whose_text_matches_nothing_takes_the_oldest_message(plugin) -> None:
+    plugin._classify(_discord(mentioned=True), _event(text="@Odin hi"))
+    plugin._classify(_discord(), _event(text="chatter"))
+    plugin._on_pre_llm_call(user_message="[sam] (voice note transcript)")
+
+    assert plugin._on_transform(response_text="hello") is None
+    assert [inbound.listening for inbound in plugin._queues[_KEY]] == [True]
+
+
 def test_a_later_message_does_not_change_the_running_turn(plugin) -> None:
     plugin._classify(_discord(mentioned=True), _event())
     plugin._on_pre_llm_call()
@@ -324,7 +367,7 @@ def test_background_review_neither_takes_a_turn_nor_is_silenced(plugin) -> None:
     thread.join()
 
     assert results == [None]
-    assert list(plugin._queues[_KEY]) == [True]
+    assert [inbound.listening for inbound in plugin._queues[_KEY]] == [True]
 
 
 def test_ingress_classifies_before_the_original_handler(plugin) -> None:
@@ -1236,7 +1279,7 @@ def test_each_profile_classifies_only_messages_on_its_own_adapters(plugin, monke
     asyncio.run(parents.handle_message(_event()))
 
     assert list(bot._queues) == [f"agent:{_BOT}:k"]
-    assert list(bot._queues[f"agent:{_BOT}:k"]) == [True]
+    assert [inbound.listening for inbound in bot._queues[f"agent:{_BOT}:k"]] == [True]
     assert list(plugin._queues) == [_KEY]
     assert not hasattr(to_bot.source, "profile")
 
@@ -1365,6 +1408,23 @@ def test_each_listening_turn_reports_its_own_message_once(plugin, shadow) -> Non
     plugin._on_post_llm_call()
 
     assert [body["message"]["text"] for _, body in shadow(count=2)] == ["first", "second"]
+
+
+def test_a_merged_turn_reports_all_its_messages_and_later_turns_their_own(plugin, shadow) -> None:
+    for text in ("photo 1", "photo 2", "photo 3"):
+        _unaddressed(plugin, text=text, message_id=text)
+    _merged_turn(plugin, "photo 1", "photo 2", "photo 3")
+    plugin._on_post_llm_call()
+    _unaddressed(plugin, text="Python is compiled, right?", message_id="m-4")
+    _merged_turn(plugin, "Python is compiled, right?")
+    plugin._on_post_llm_call()
+
+    reported = [body for _, body in shadow(count=2)]
+    assert [body["message"] for body in reported] == [
+        {"sender": "sam", "text": "photo 1\n\nphoto 2\n\nphoto 3"},
+        {"sender": "sam", "text": "Python is compiled, right?"},
+    ]
+    assert [body["shadow"]["message_id"] for body in reported] == ["photo 3", "m-4"]
 
 
 def test_a_turn_without_an_ingest_identity_reports_nothing(plugin, monkeypatch) -> None:
