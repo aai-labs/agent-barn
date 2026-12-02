@@ -24,6 +24,13 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-02 — AF-503 — PR 6
+
+- Delivered: the Agent Memory and Playbook Extraction cards group their models by connection. `PlatformMemoryModelsSchema` and `PlatformPlaybookModelsSchema` take each option's `connection`, which `ModelSettingCard` already groups by; no component changed. Refusals show through the cards' and dialogs' existing error text.
+- Changed: the memory and Playbook model mocks in `platform-memory-data-support.po.ts` and `playbook-data-support.po.ts` give each option `connection: "OpenRouter"`, as the API does, as you approved; without it the schemas refuse them.
+- Verified: in `platform-memory-settings.spec.ts` and the new `platform-playbook-settings.spec.ts`, the picker shows OpenRouter's and Anthropic's models under their groups, both seen failing first (no groups), and saving `anthropic/claude-haiku-4-5` sends it, which passed before too. Both specs, `platform-decision-settings.spec.ts` and the Playbook model test in `agent-playbooks.spec.ts` pass (10), as do `make lint-ui` and `make check-ui`.
+- Not verified: the demo on local k3d, yours; the rest of the suite, left to CI.
+
 ### 2026-12-02 — AF-503 — PR 5
 
 - Delivered: the Agent Memory model and the Playbook Extraction model, each the saved one else `MEMORY_DEFAULT_MODEL` or `PLAYBOOK_DEFAULT_MODEL`, hold their connection. Read in the save's transaction under the connection's exclusive lock, after the platform default check and before the In use check (`_held_models` in `llm_providers/repository.py`): a models save removing a held model and deleting its connection are refused with `409` "{model} is the {use} model. Choose another one first. Nothing was saved."; a save of Provider Access other than "all" on a connection holding one, and adding a connection with such access whose slug a held model names, are refused with `409` "{model} is the {use} model, so {connection} must stay open to all organizations. Choose another model first. Nothing was saved.". `{use}` is "Agent Memory" or "Playbook extraction". `PlatformModelInUse(model, use, connection)` carries the connection's name for the second message. `add`, `replace_models`, `replace_organizations` and `delete` take `memory_default` and `playbook_default`, passed from config.

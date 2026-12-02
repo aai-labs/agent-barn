@@ -24,10 +24,12 @@ export class PlatformMemoryDataSupport {
                   {
                     value: "openrouter/openai/gpt-4.1-mini",
                     label: "GPT-4.1 mini",
+                    connection: "OpenRouter",
                   },
                   {
                     value: "openrouter/anthropic/alternate",
                     label: "Alternate model",
+                    connection: "OpenRouter",
                   },
                 ]
               : { detail: "Model catalog unavailable" },
