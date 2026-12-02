@@ -24,6 +24,15 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-02 — AF-501 — second review fixes
+
+- Fixed: merging `staging` left two Alembic heads, `c0080b8aab42` and `ccf1daffb6a9`; the merge revision `583bde2f03d1` joins them, made with `make merge-heads` and written in the style of the other merge revisions.
+- Changed: saving a platform default model off OpenRouter no longer reads OpenRouter's catalogue (`PlatformDefaultModelService._options(with_catalogue=...)`). The LLM budget reconciliation reads the platform default once per run instead of once per Agent (`AgentKeyModelService.reconcile`); `sync` and a start still read it themselves.
+- Documented: once a platform default is saved, `AGENT_DEFAULT_MODEL` is no longer read and there's no way back to it, as you chose over a reset; saving the variable's own model while none is saved pins it and records the event ([`agent-settings.md`](../agent-settings.md#platform-default-model), `.env.spec`, `helm/agentbarn-api/values.yaml`).
+- Not changed, as you chose on 2026-12-01: only an Organization without its own default that has an Agent following the default blocks a save.
+- Verified: four new tests. Saving an Anthropic model doesn't read the catalogue, and a reconciliation over two inheriting Agents reads the default once, each seen failing first (called once; read twice). A deleted inheriting Agent doesn't block a save, and clearing an own default holds the platform default lock, both guarding code that already worked: each passed, then failed with its guarded line removed (`Agent.deleted_at IS NULL`; the clear's `hold_platform_default`), and passed again once the line was back. `test_platform_default_model.py` (19), `test_agent_key_models.py` (20) and the clear tests in `test_agent_settings.py` (8) pass. `make check-migrations` shows one head; ruff passes; ty reports 23, none in the touched files.
+- Not verified: the rest of the suite, left to CI.
+
 ### 2026-12-01 — AF-501 — review fixes
 
 - Fixed (review of PR #436): an inheriting hire, a Bot's included, and a model change to inherit took the platform default lock only when their Organization had no default of its own, and read that own default outside their transaction. So a hire could read the own default, the Owner clear it, a Platform Administrator save a platform default on a connection closed to the Organization, and the hire commit an Agent following it. Each now takes the platform default lock shared before reading either default (`AgentService._held_default_model`, `SelectionValidator.model_pool_lock`), so the platform default save waits for the write and counts its Agent.

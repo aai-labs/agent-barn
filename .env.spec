@@ -163,7 +163,9 @@ STRIPE_WEBHOOK_SECRET=
 # Lets an Owner subscribe to a paid Tier with a pretend payment, so Tiers can be shown
 # without a payment provider. Leave false anywhere customers pay.
 TIERS_MOCK_PAYMENTS=false
-# Default model for openclaw agents when agent.model is not set. Format: litellm/openrouter/<slug>
+# Platform default model for Agents without a model of their own, in Organizations without
+# their own default, until a Platform Administrator saves one in Platform Settings; after that
+# it is no longer read. Format: litellm/openrouter/<slug>
 AGENT_DEFAULT_MODEL=litellm/openrouter/z-ai/glm-5.2
 # Decision models Platform Administrators choose from, as JSON mapping a name to a LiteLLM
 # slug, and the name used until they choose. The default must be a key of the map, or the

@@ -21,7 +21,7 @@ from uuid import uuid7
 import pytest
 from fastapi import status
 from hamcrest import assert_that, contains_string, empty, equal_to, has_item, has_length, is_not, none
-from sqlalchemy import delete
+from sqlalchemy import delete, text
 from sqlmodel import Session, col
 
 from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
@@ -90,6 +90,7 @@ ANTHROPIC_MODEL = "claude-sonnet-4-5"
 ANTHROPIC_ENTRY = f"anthropic/{ANTHROPIC_MODEL}"
 ANTHROPIC_DEFAULT = f"litellm/{ANTHROPIC_ENTRY}"
 STORED_PLATFORM_DEFAULT = "litellm/openrouter/qwen/qwen3.6-plus"
+PLATFORM_LOCK_EXCLUSIVE = "SELECT pg_try_advisory_xact_lock(hashtextextended('platform_default_model', 0))"
 
 
 def _given(allowed_models: list[str] | None = None, role: OrganizationRole = OrganizationRole.OWNER):
@@ -998,3 +999,22 @@ def test_a_platform_default_moved_after_the_first_check_refuses_clearing_the_def
         assert_that(
             context.client.get(_SETTINGS, headers=_auth(context)).json()["default_model"], equal_to(OWN_DEFAULT)
         )
+
+
+def test_clearing_the_default_holds_the_platform_default_lock():
+    with given(_given(allowed_models=["openrouter/*"])) as context:
+        with catalog_contains(OWN_DEFAULT_ID):
+            _set_default(context, OWN_DEFAULT)
+        held_check = LlmProviderAccessLookup.require_models
+        free: list[bool] = []
+
+        def check_while_trying_the_lock(lookup, session, names, organization_id):
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as other:
+                free.append(other.connection().execute(text(PLATFORM_LOCK_EXCLUSIVE)).scalar_one())
+            return held_check(lookup, session, names, organization_id)
+
+        with patch.object(LlmProviderAccessLookup, "require_models", check_while_trying_the_lock):
+            response = _set_default(context, None)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(free, equal_to([False]))

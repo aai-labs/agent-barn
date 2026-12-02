@@ -54,14 +54,15 @@ class PlatformDefaultModelService:
         """The platform pool: every live connection with a key, whoever it is open to, OpenRouter's
         catalogue unless it can't be read, then the others' stored models."""
         self.authority.require_platform_admin(context.user)
-        return self._options(catalogue_required=False)
+        return self._options(with_catalogue=True, catalogue_required=False)
 
     def update(self, data: PlatformDefaultModelUpdate, context: CurrentUserContext) -> PlatformDefaultModelRead:
         """Refused with 503 for an OpenRouter model while the catalogue can't be read, 422 for a model
         outside the pool, and 409 when, under the locks, the model is gone or an Organization would be
         stranded."""
         self.authority.require_platform_admin(context.user)
-        options = self._options(catalogue_required=connection_slug(data.model) == OPENROUTER_SLUG)
+        on_openrouter = connection_slug(data.model) == OPENROUTER_SLUG
+        options = self._options(with_catalogue=on_openrouter, catalogue_required=on_openrouter)
         option = next((option for option in options if option.value == data.model), None)
         if option is None:
             raise HTTPException(422, NOT_LISTED)
@@ -86,10 +87,12 @@ class PlatformDefaultModelService:
         self.dispatcher.enqueue_immediate(ids)
         return result
 
-    def _options(self, *, catalogue_required: bool) -> list[PlatformDefaultModelOption]:
+    def _options(self, *, with_catalogue: bool, catalogue_required: bool) -> list[PlatformDefaultModelOption]:
         options: list[PlatformDefaultModelOption] = []
         for connection, models in self.llm_provider_access.live_models():
             if connection.slug == OPENROUTER_SLUG:
+                if not with_catalogue:
+                    continue
                 try:
                     catalogue = self.catalog.list_models()
                 except OpenRouterError as e:

@@ -11,6 +11,7 @@ from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, col, select
 
 from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
+from api.domains.agents.models import Agent
 from api.domains.events.models import OutboxMessage
 from api.domains.llm_providers.lookup import LlmProviderAccessLookup
 from api.domains.llm_providers.models import (
@@ -331,6 +332,37 @@ def test_an_organization_that_does_not_follow_the_default_does_not_block_it(own_
 
         assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
         assert_that(_stored(context), equal_to(ANTHROPIC_DEFAULT))
+
+
+def test_a_deleted_inheriting_agent_does_not_block_it():
+    with given(_setup(admin, the_catalogue_is(CATALOGUE))) as context:
+        organization_id = _organization_inheriting(context, own_default=False, inheriting_agent=True)
+        with _session(context) as session:
+            agent = session.get_one(Agent, context.agent.id)
+            agent.deleted_at = datetime.now(UTC)
+            session.add(agent)
+            session.commit()
+        _connection(
+            context,
+            ProviderType.ANTHROPIC,
+            "Anthropic",
+            OrganizationAccess.ALL_EXCEPT,
+            ANTHROPIC_MODEL,
+            listed=(organization_id,),
+        )
+
+        response = _put(context, ANTHROPIC_DEFAULT)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(_stored(context), equal_to(ANTHROPIC_DEFAULT))
+
+
+def test_saving_a_model_off_openrouter_does_not_read_the_catalogue():
+    with given(_setup(admin, anthropic_connected, the_catalogue_is(CATALOGUE))) as context:
+        response = _put(context, ANTHROPIC_DEFAULT)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        context.injector.get(OpenRouterClient).list_models.assert_not_called()
 
 
 def test_the_save_holds_the_platform_default_lock():

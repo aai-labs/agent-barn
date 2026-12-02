@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 from uuid import UUID
 
 import pytest
@@ -9,6 +10,7 @@ from sqlalchemy.exc import OperationalError
 from sqlmodel import Session
 
 from api.core.config import Config
+from api.domains.agent_settings.lookup import AgentSettingsLookupService
 from api.domains.agent_settings.models import OrganizationAgentSettings
 from api.domains.agents.key_models import AgentKeyModelService
 from api.domains.agents.models import Agent
@@ -290,3 +292,16 @@ def test_reconcile_goes_on_past_a_key_whose_list_cannot_be_set(caplog):
                 equal_to([["openrouter/failing/model"], ["openrouter/openai/gpt-5-nano"]]),
             )
             assert_that(str(failing_agent_id) in caplog.text, equal_to(True))
+
+
+def test_reconcile_reads_the_platform_default_once_per_run():
+    with given(_setup("", there_is_an_agent(model=""))) as context:
+        lookup = context.injector.get(AgentSettingsLookupService)
+
+        with when("the sweep runs over two Agents that follow the platform default"):
+            with patch.object(lookup, "platform_default_model", wraps=lookup.platform_default_model) as read:
+                context.injector.get(AgentKeyModelService).reconcile()
+
+        with then("both get the platform default, read once"):
+            assert_that(_own_models_synced(context), equal_to([["openrouter/z-ai/glm-5.2"]] * 2))
+            assert_that(read.call_count, equal_to(1))

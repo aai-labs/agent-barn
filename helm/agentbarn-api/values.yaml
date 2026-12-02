@@ -126,7 +126,9 @@ agentbarnTelegramBotToken: ""
 agentbarnTelegramBotUsername: ""
 
 # Default model preselected in the picker and used at runtime when an agent has
-# no model set. Format: litellm/openrouter/<slug>. Empty uses the code default.
+# no model set, until a Platform Administrator saves a platform default model in
+# Platform Settings; after that it is no longer read. Format:
+# litellm/openrouter/<slug>. Empty uses the code default.
 agentDefaultModel: ""
 
 workflows:
