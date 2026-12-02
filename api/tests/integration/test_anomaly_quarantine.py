@@ -8,11 +8,15 @@ handler wiring, the same for Hermes and OpenClaw:
 - while the check is still classifying the handler waits, as the email does;
 - a stop that can't be made yet is retried;
 - the alert email says the Agent is being stopped;
-- an Owner or Admin releases it only once its critical activity is resolved; Members and
-  an Agent's own Editor cannot; the release is audited and leaves the Agent stopped.
+- an Owner or Admin releases it only once its critical activity is resolved, including
+  activity flagged while the release is under way; Members and an Agent's own Editor
+  cannot; the release is audited and leaves the Agent stopped;
+- resolved activity never quarantines, even from a delivery replayed or racing the
+  resolution.
 """
 
 from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 from fastapi import status
@@ -20,6 +24,7 @@ from hamcrest import assert_that, calling, contains_string, equal_to, has_entrie
 from sqlmodel import Session, col, select
 
 from api.domains.agents.models import Agent, AgentStatus, AgentType
+from api.domains.agents.repository import AgentRepository
 from api.domains.agents.service import AgentService
 from api.domains.anomalies.event_handlers import AnomalyQuarantineHandler
 from api.domains.anomalies.models import AgentAnomaly
@@ -104,6 +109,32 @@ def _post(context, path: str, body: dict | None = None, **ids):
     )
 
 
+def _more_critical_activity(context) -> None:
+    """Another critical item for the Agent, as a check flagging it now would leave it."""
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        flagged = session.exec(select(AgentAnomaly).where(col(AgentAnomaly.agent_id) == context.agent.id)).first()
+        assert flagged is not None
+        session.add(
+            AgentAnomaly(
+                **flagged.model_dump(
+                    exclude={
+                        "id",
+                        "subject",
+                        "check_id",
+                        "resolved_at",
+                        "resolved_by_user_id",
+                        "resolved_by_display",
+                        "resolution_outcome",
+                        "resolution_note",
+                    }
+                ),
+                subject="another",
+                check_id=uuid4(),
+            )
+        )
+        session.commit()
+
+
 def _resolve_everything(context) -> None:
     for anomaly_id in _anomaly_ids(context):
         response = _post(context, RESOLVE, {"outcome": "PROBLEM"}, anomaly_id=anomaly_id)
@@ -162,7 +193,7 @@ def test_activity_that_could_not_be_classified_does_not_stop_the_agent():
 def test_a_stop_that_cannot_be_made_yet_is_retried(monkeypatch):
     with given(_given(a_critical_classification())) as context:
         _flag_a_spike(context)
-        monkeypatch.setattr(AgentService, "quarantine", lambda self, agent_id, anomaly_id: False)
+        monkeypatch.setattr(AgentService, "quarantine", lambda self, agent_id, anomaly_id, still_applies: False)
 
         assert_that(calling(_quarantine).with_args(context), raises(RetryableEventHandlerError))
 
@@ -232,3 +263,54 @@ def test_only_owners_and_admins_release(agent_editor, refusal):
 
         assert_that(_post(context, RELEASE).status_code, equal_to(refusal))
         assert_that(_agent(context).quarantined_at, not_none())
+
+
+def test_a_release_is_refused_for_critical_activity_flagged_as_it_is_made(monkeypatch):
+    with given([*_given(a_critical_classification()), *_api()]) as context:
+        _flag_a_spike(context)
+        _quarantine(context)
+        _resolve_everything(context)
+        release = AgentRepository.release_quarantine_with_event
+
+        def flagged_just_before(self, *args, **kwargs):
+            _more_critical_activity(context)
+            return release(self, *args, **kwargs)
+
+        monkeypatch.setattr(AgentRepository, "release_quarantine_with_event", flagged_just_before)
+
+        response = _post(context, RELEASE)
+
+        assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT), response.text)
+        assert_that(_agent(context).quarantined_at, not_none())
+
+
+def test_a_replayed_alert_does_not_quarantine_an_agent_again_once_released():
+    with given([*_given(a_critical_classification()), *_api()]) as context:
+        _flag_a_spike(context)
+        _quarantine(context)
+        _resolve_everything(context)
+        assert_that(_post(context, RELEASE).status_code, equal_to(status.HTTP_204_NO_CONTENT))
+
+        with when("the same alert is delivered again"):
+            _quarantine(context)
+
+        with then("the Agent stays released"):
+            assert_that(_agent(context).quarantined_at, none())
+
+
+def test_activity_resolved_while_the_handler_runs_does_not_quarantine(monkeypatch):
+    with given([*_given(a_critical_classification()), *_api()]) as context:
+        _the_agent_runs(context)
+        _flag_a_spike(context)
+        quarantine = AgentRepository.quarantine_with_event
+
+        def resolved_just_before(self, *args, **kwargs):
+            _resolve_everything(context)
+            return quarantine(self, *args, **kwargs)
+
+        monkeypatch.setattr(AgentRepository, "quarantine_with_event", resolved_just_before)
+
+        _quarantine(context)
+
+        assert_that(_agent(context).quarantined_at, none())
+        assert_that(_agent(context).status, equal_to(AgentStatus.RUNNING))

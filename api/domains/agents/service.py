@@ -3690,31 +3690,38 @@ class AgentService:
                 return
             self._start_agent_unchecked(self._stop_agent_unchecked(pod, actor), actor)
 
-    def stop_running_suspended(self, actor: ActorIdentity) -> None:
-        """Stop every Agent still running though it is suspended: one whose stop was skipped
-        because another lifecycle operation held its lock at the time."""
-        for agent_id, _organization_id in self.repository.list_running_suspended():
+    def stop_running_held(self, actor: ActorIdentity) -> None:
+        """Stop every Agent still running though it is suspended or quarantined: one whose
+        stop was skipped because another lifecycle operation held its lock, or failed."""
+        for agent_id, _organization_id in self.repository.list_running_held():
             try:
-                self.stop_suspended(agent_id, actor)
+                if not self._stop_held(agent_id, actor):
+                    logger.info("Held agent %s is busy; the next sweep stops it", agent_id)
             except Exception:
-                logger.exception("Could not stop suspended agent %s", agent_id)
+                logger.exception("Could not stop held agent %s", agent_id)
 
     def stop_suspended(self, agent_id: UUID, actor: ActorIdentity) -> None:
         """Stop an Agent its suspension has just been recorded on, if it runs. The suspension
         already refuses any later start, and a start already under way stops it once it
-        finishes; anything else holding the lock is caught by `running_suspended`."""
+        finishes; anything else holding the lock is caught by `stop_running_held`."""
         if not self._stop_held(agent_id, actor):
             # The operation holding the lock stops it when it finishes starting.
             logger.info("Agent %s is suspended; it is stopped once its lifecycle operation ends", agent_id)
 
     def _stop_held(self, agent_id: UUID, actor: ActorIdentity) -> bool:
         """Stop a held Agent if it runs; a Bot's parent restarts without it. False when another
-        lifecycle operation holds the lock, so nothing was stopped."""
+        lifecycle operation holds the lock, so nothing was stopped. One released meanwhile is
+        left running."""
         with self.repository.lifecycle_lock(agent_id) as acquired:
             if not acquired:
                 return False
             current = self.repository.get_by_id(agent_id)
-            if current is None or current.deleted_at is not None or current.status != AgentStatus.RUNNING:
+            if (
+                current is None
+                or current.deleted_at is not None
+                or not current.held
+                or current.status != AgentStatus.RUNNING
+            ):
                 return True
             if current.parent_agent_id is None:
                 self._stop_agent_unchecked(current, actor)
@@ -3729,23 +3736,31 @@ class AgentService:
                 self._start_agent_unchecked(self._stop_agent_unchecked(pod, actor), actor)
             return True
 
-    def quarantine(self, agent_id: UUID, anomaly_id: UUID) -> bool:
+    def quarantine(self, agent_id: UUID, anomaly_id: UUID, *, still_applies: Callable[[], bool]) -> bool:
         """Quarantine an Agent for critical unusual activity and stop it. Background work (the
         unusual activity checks): no caller and no authorization scope.
 
-        Recorded and audited once; a deleted Agent is left alone. False when the stop could
-        not be made yet because another lifecycle operation holds the Agent; the quarantine
-        already refuses any start, so trying again later finishes it."""
-        delivery_ids = self.repository.quarantine_with_event(agent_id, anomaly_id, actor=ANOMALY_CHECKS_ACTOR)
+        `still_applies` is asked once the Agent is locked, so activity resolved meanwhile
+        doesn't quarantine it. Recorded and audited once; a deleted Agent is left alone. False
+        when the stop could not be made yet because another lifecycle operation holds the
+        Agent; the quarantine already refuses any start, and trying again makes the stop."""
+        delivery_ids = self.repository.quarantine_with_event(
+            agent_id, anomaly_id, actor=ANOMALY_CHECKS_ACTOR, still_applies=still_applies
+        )
         if delivery_ids is None:
             return True
         self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
         return self._stop_held(agent_id, ANOMALY_CHECKS_ACTOR)
 
-    def release_quarantine(self, agent_id: UUID, actor: ActorIdentity, *, actor_display: str) -> bool:
+    def release_quarantine(
+        self, agent_id: UUID, actor: ActorIdentity, *, actor_display: str, ensure_releasable: Callable[[], None]
+    ) -> bool:
         """Lift an Agent's quarantine, audited; it stays stopped until someone starts it. The
-        caller has authorized the release. False when it was not quarantined."""
-        delivery_ids = self.repository.release_quarantine_with_event(agent_id, actor=actor, actor_display=actor_display)
+        caller has authorized the release. `ensure_releasable` is called once the Agent is
+        locked and raises to refuse. False when it was not quarantined."""
+        delivery_ids = self.repository.release_quarantine_with_event(
+            agent_id, actor=actor, actor_display=actor_display, ensure_releasable=ensure_releasable
+        )
         if delivery_ids is None:
             return False
         self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)

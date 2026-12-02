@@ -4,6 +4,10 @@ The contract under test, the same for Hermes and OpenClaw:
 
 - quarantining stops a running Agent and keeps it stopped: no start gets past it, an
   Owner's included, and one that lands while the Agent starts stops it once started;
+- a stop that couldn't be made is made when the quarantine is retried, or by the sweep
+  of held Agents left running;
+- whether it still applies, and whether it may be released, is decided while the Agent
+  is locked, so it can't race the activity behind it;
 - a quarantined Bot leaves its parent running without it;
 - it is recorded once, and audited with the activity that caused it;
 - releasing lifts it and is audited, but leaves the Agent stopped until someone starts it;
@@ -17,7 +21,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import status
-from hamcrest import assert_that, empty, equal_to, has_entries, has_length, is_, none, not_none
+from hamcrest import assert_that, calling, empty, equal_to, has_entries, has_length, is_, none, not_none, raises
 
 from api.domains.agents.models import AgentStatus, AgentType
 from api.domains.agents.repository import AgentRepository
@@ -32,15 +36,31 @@ RELEASED = "agent.quarantine_released"
 OWNER = ActorIdentity(type=ActorIdentityType.USER, id=uuid4())
 
 
-def _quarantine(context, agent=None, anomaly_id=None) -> bool:
+def _quarantine(context, agent=None, anomaly_id=None, still_applies=lambda: True) -> bool:
     context.anomaly_id = anomaly_id or uuid4()
-    return context.injector.get(AgentService).quarantine((agent or context.parent).id, context.anomaly_id)
-
-
-def _release(context, agent=None) -> bool:
-    return context.injector.get(AgentService).release_quarantine(
-        (agent or context.parent).id, OWNER, actor_display="Olive Owner"
+    return context.injector.get(AgentService).quarantine(
+        (agent or context.parent).id, context.anomaly_id, still_applies=still_applies
     )
+
+
+def _release(context, agent=None, ensure_releasable=lambda: None) -> bool:
+    return context.injector.get(AgentService).release_quarantine(
+        (agent or context.parent).id, OWNER, actor_display="Olive Owner", ensure_releasable=ensure_releasable
+    )
+
+
+@contextmanager
+def _busy(agent_id):
+    """Another lifecycle operation holds the Agent."""
+    yield False
+
+
+class _Refused(Exception):
+    pass
+
+
+def _refuse():
+    raise _Refused
 
 
 @pytest.mark.parametrize("agent_type", [AgentType.HERMES, AgentType.OPENCLAW])
@@ -137,14 +157,65 @@ def test_a_stop_that_cannot_be_made_yet_says_so(monkeypatch):
     with given([*_GIVEN, _parent_with_bots()]) as context:
         _start(context)
 
-        @contextmanager
-        def busy(agent_id):
-            yield False
-
-        monkeypatch.setattr(context.injector.get(AgentRepository), "lifecycle_lock", busy)
+        monkeypatch.setattr(context.injector.get(AgentRepository), "lifecycle_lock", _busy)
 
         assert_that(_quarantine(context), is_(False))
         assert_that(_stored(context, context.parent.id).quarantined_at, not_none())
+
+
+@pytest.mark.parametrize("agent_type", [AgentType.HERMES, AgentType.OPENCLAW])
+def test_a_retried_quarantine_makes_the_stop_it_could_not_make(monkeypatch, agent_type):
+    with given([*_GIVEN, _parent_with_bots(agent_type=agent_type)]) as context:
+        _start(context)
+        with monkeypatch.context() as busy:
+            busy.setattr(context.injector.get(AgentRepository), "lifecycle_lock", _busy)
+            assert_that(_quarantine(context), is_(False))
+
+        with when("the quarantine is retried once the Agent is free"):
+            done = _quarantine(context)
+
+        with then("it is stopped, and the quarantine still recorded and audited once"):
+            assert_that(done, is_(True))
+            assert_that(_stored(context, context.parent.id).status, equal_to(AgentStatus.STOPPED))
+            assert_that(events_named(context, QUARANTINED), has_length(1))
+
+
+def test_a_retried_quarantine_stops_a_bot_its_parent_started_with(monkeypatch):
+    with given([*_GIVEN, _parent_with_bots(1, 2)]) as context:
+        quarantined, kept = context.bots
+        _start(context)
+        with monkeypatch.context() as busy:
+            busy.setattr(context.injector.get(AgentRepository), "lifecycle_lock", _busy)
+            assert_that(_quarantine(context, quarantined), is_(False))
+
+        assert_that(_quarantine(context, quarantined), is_(True))
+
+        assert_that(_stored(context, quarantined.id).status, equal_to(AgentStatus.STOPPED))
+        assert_that(_served(context), equal_to([str(kept.id)]))
+
+
+def test_the_sweep_stops_a_quarantined_agent_left_running(monkeypatch):
+    with given([*_GIVEN, _parent_with_bots()]) as context:
+        _start(context)
+        with monkeypatch.context() as busy:
+            busy.setattr(context.injector.get(AgentRepository), "lifecycle_lock", _busy)
+            _quarantine(context)
+
+        context.injector.get(AgentService).stop_running_held(OWNER)
+
+        assert_that(_stored(context, context.parent.id).status, equal_to(AgentStatus.STOPPED))
+
+
+def test_a_quarantine_that_no_longer_applies_once_the_agent_is_locked_records_nothing():
+    with given([*_GIVEN, _parent_with_bots()]) as context:
+        _start(context)
+
+        assert_that(_quarantine(context, still_applies=lambda: False), is_(True))
+
+        agent = _stored(context, context.parent.id)
+        assert_that(agent.quarantined_at, none())
+        assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+        assert_that(events_named(context, QUARANTINED), empty())
 
 
 def test_a_deleted_agent_is_not_quarantined():
@@ -175,6 +246,16 @@ def test_releasing_lifts_the_quarantine_but_leaves_the_agent_stopped(agent_type)
             (event,) = events_named(context, RELEASED)
             assert_that(event.payload, has_entries(actor_display="Olive Owner", agent_id=str(context.parent.id)))
             assert_that(_start(context).status_code, equal_to(status.HTTP_200_OK))
+
+
+def test_a_release_refused_once_the_agent_is_locked_lifts_nothing():
+    with given([*_GIVEN, _parent_with_bots()]) as context:
+        _quarantine(context)
+
+        assert_that(calling(_release).with_args(context, ensure_releasable=_refuse), raises(_Refused))
+
+        assert_that(_stored(context, context.parent.id).quarantined_at, not_none())
+        assert_that(events_named(context, RELEASED), empty())
 
 
 def test_releasing_an_agent_that_is_not_quarantined_records_nothing():

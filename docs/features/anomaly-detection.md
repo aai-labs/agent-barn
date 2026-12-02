@@ -346,22 +346,30 @@ by status, severity and Agent. A deleted Agent's Anomalies are not listed. The r
 - **When.** A second handler on `agent.anomaly.flagged`, `AnomalyQuarantineHandler`,
   quarantines the Agent when an item is classified `CRITICAL` and is not probably fine
   (`alerts.quarantines`). Activity that could not be classified never quarantines: there
-  is no severity to go on. Like the alert email it reads the check's Anomalies (`check_id`)
-  and waits until the check has finished trying to classify them.
+  is no severity to go on, and neither does resolved activity. Like the alert email it reads
+  the check's Anomalies (`check_id`) and waits until the check has finished trying to
+  classify them. Whether the item is still unresolved is asked again once the Agent's row
+  is locked, so a delivery replayed after a resolution and release, or racing a
+  resolution, never quarantines the Agent again.
 - **What.** `agent.quarantined_at` and `quarantined_by_anomaly_id` (the first critical
   item; a later one leaves the quarantine as it is). The Agent is stopped through the same
   path as a tier hold, so it is the same for Hermes and OpenClaw, and a quarantined Bot
   leaves its parent running without it. Every start path refuses it with `409`
   `AGENT_QUARANTINED`, an Owner's and a Platform Administrator's restart included, and a
   quarantine that lands while it starts stops it once started. A stop another lifecycle
-  operation is in the way of is retried by the delivery.
+  operation is in the way of is retried by the delivery, which makes the stop even though
+  the quarantine is already recorded (audited once); one still running after that, or
+  after a failed stop, is stopped by the sweep of held Agents
+  (`AgentService.stop_running_held`, run by the subscriptions sweep) as a suspended one is.
 - **Not a suspension.** It is kept apart from `suspended_at` on purpose: a quarantined
   Agent keeps its place in the Agent Limit (so a release always has room), tier planning
   doesn't count it as held, and a tier hold and a quarantine never lift each other.
 - **Release.** `POST …/agents/{agent_id}/quarantine/release`, `anomaly.manage`: Owners and
   Admins, not an Agent's own Editor, who can start and stop it otherwise. Refused (`409`)
-  while any of the Agent's unresolved Anomalies would quarantine it. The Agent stays
-  stopped until someone starts it.
+  while any of the Agent's unresolved Anomalies would quarantine it, checked with the
+  Agent's row locked: critical activity flagged meanwhile either refuses the release, or
+  its handler, which takes the same lock, quarantines the Agent again after it. The Agent
+  stays stopped until someone starts it.
 - **Audit.** `agent.quarantined` (by the unusual activity checks) and
   `agent.quarantine_released` (by the person), against the Agent.
 - **UI.** The Agent's page and card say "Stopped for unusual activity" and offer no Start;

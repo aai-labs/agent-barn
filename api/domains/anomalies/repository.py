@@ -560,6 +560,12 @@ class AnomalyRepository:
             )
             return list(session.exec(query).all())
 
+    def is_unresolved(self, anomaly_id: UUID) -> bool:
+        """Whether the Anomaly is still there and no Owner or Admin has resolved it."""
+        with Session(self.delegate.engine) as session:
+            anomaly = session.get(AgentAnomaly, anomaly_id)
+            return anomaly is not None and anomaly.resolved_at is None
+
     def get_anomalies(self, anomaly_ids: Collection[UUID]) -> list[AgentAnomaly]:
         """The given Anomalies, oldest first."""
         with Session(self.delegate.engine) as session:

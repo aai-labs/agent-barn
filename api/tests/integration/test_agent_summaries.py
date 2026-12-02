@@ -63,7 +63,7 @@ def _a_mixed_team():
         there_is_a_recorded_message(datetime(2026, 10, 1, 9, 0, tzinfo=UTC))(context)
         there_are_cost_records(occurred_at=datetime(2026, 10, 1, 9, 0, tzinfo=UTC) + timedelta(days=2))(context)
         there_is_an_agent(name="Made by me", created_by_user_id=context.user.id)(context)
-        context.injector.get(AgentService).quarantine(context.agent.id, uuid4())
+        context.injector.get(AgentService).quarantine(context.agent.id, uuid4(), still_applies=lambda: True)
 
     return step
 

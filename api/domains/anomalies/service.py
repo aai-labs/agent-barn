@@ -757,15 +757,21 @@ class AnomalyService:
         stays stopped until someone starts it. Owners and Admins only: an Agent's own Editor
         can start and stop it, but not this."""
         agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_MANAGE, REVIEW_DENIED_DETAIL)
-        if agent.quarantined_at is None:
-            raise QuarantineNotReleasable("This agent isn't stopped for unusual activity.")
-        if any(quarantines(anomaly) for anomaly in self.anomaly_repository.unresolved_anomalies(agent.id)):
-            raise QuarantineNotReleasable("Resolve the critical activity before releasing this agent.")
-        self.agent_service.release_quarantine(
+
+        def ensure_resolved() -> None:
+            # Asked with the Agent locked: critical activity flagged after this looks is
+            # quarantined again once the release commits, rather than lost to it.
+            if any(quarantines(anomaly) for anomaly in self.anomaly_repository.unresolved_anomalies(agent.id)):
+                raise QuarantineNotReleasable("Resolve the critical activity before releasing this agent.")
+
+        released = self.agent_service.release_quarantine(
             agent.id,
             resolve_actor_identity(context, agent.organization_id),
             actor_display=context.user.full_name or context.user.email,
+            ensure_releasable=ensure_resolved,
         )
+        if not released:
+            raise QuarantineNotReleasable("This agent isn't stopped for unusual activity.")
 
     def normal_behaviour(self, agent_id: UUID, context: CurrentUserContext) -> AgentNormalBehaviourRead:
         """What the check currently counts as normal for the Agent, worked out now

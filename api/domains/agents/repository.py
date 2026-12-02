@@ -395,13 +395,14 @@ class AgentRepository:
                 is not None
             )
 
-    def list_running_suspended(self) -> list[tuple[UUID, UUID]]:
-        """(Agent, Organization) for every live Agent still running though it is suspended."""
+    def list_running_held(self) -> list[tuple[UUID, UUID]]:
+        """(Agent, Organization) for every live Agent still running though it is held:
+        suspended or quarantined."""
         with Session(self.delegate.engine) as session:
             rows = session.exec(
                 select(Agent.id, Agent.organization_id).where(
                     col(Agent.deleted_at).is_(None),
-                    col(Agent.suspended_at).is_not(None),
+                    or_(col(Agent.suspended_at).is_not(None), col(Agent.quarantined_at).is_not(None)),
                     col(Agent.status) == AgentStatus.RUNNING,
                 )
             ).all()
@@ -1592,15 +1593,24 @@ class AgentRepository:
             raise AgentSizeUnavailable(agent_size_id)
         return size
 
-    def quarantine_with_event(self, agent_id: UUID, anomaly_id: UUID, *, actor: ActorIdentity) -> list[UUID] | None:
-        """Mark a live Agent quarantined for `anomaly_id` and stage its audit Event, atomically.
-        None when it is deleted or already quarantined: the first quarantine stands."""
+    def quarantine_with_event(
+        self, agent_id: UUID, anomaly_id: UUID, *, actor: ActorIdentity, still_applies: Callable[[], bool]
+    ) -> list[UUID] | None:
+        """Mark a live Agent quarantined for `anomaly_id` and stage its audit Event, atomically,
+        returning the Event's deliveries. `still_applies` is asked once the Agent is locked, so
+        what it reads can't change before the quarantine is decided.
+
+        None when it is deleted or the quarantine no longer applies: nothing to stop. Empty
+        when it is already quarantined: the first quarantine stands, and its stop may still be
+        owed."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             agent = session.exec(
                 select(Agent).where(col(Agent.id) == agent_id, col(Agent.deleted_at).is_(None)).with_for_update()
             ).one_or_none()
-            if agent is None or agent.quarantined_at is not None:
+            if agent is None or not still_applies():
                 return None
+            if agent.quarantined_at is not None:
+                return []
             agent.quarantined_at = datetime.now(UTC)
             agent.quarantined_by_anomaly_id = anomaly_id
             session.add(agent)
@@ -1617,16 +1627,19 @@ class AgentRepository:
             return delivery_ids
 
     def release_quarantine_with_event(
-        self, agent_id: UUID, *, actor: ActorIdentity, actor_display: str
+        self, agent_id: UUID, *, actor: ActorIdentity, actor_display: str, ensure_releasable: Callable[[], None]
     ) -> list[UUID] | None:
         """Lift a live Agent's quarantine and stage its audit Event, atomically. None when it
-        is deleted or not quarantined."""
+        is deleted or not quarantined. `ensure_releasable` is called once the Agent is locked
+        and raises to refuse: a quarantine for activity flagged after it looked waits for the
+        lock and lands after the release instead of being lost to it."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             agent = session.exec(
                 select(Agent).where(col(Agent.id) == agent_id, col(Agent.deleted_at).is_(None)).with_for_update()
             ).one_or_none()
             if agent is None or agent.quarantined_at is None:
                 return None
+            ensure_releasable()
             anomaly_id = agent.quarantined_by_anomaly_id
             agent.quarantined_at = None
             agent.quarantined_by_anomaly_id = None

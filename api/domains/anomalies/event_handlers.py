@@ -138,8 +138,9 @@ class AnomalyQuarantineHandler:
     resolves it and releases it (`alerts.quarantines`).
 
     Like the alert email it reads the check's Anomalies when it runs, and waits while the
-    check is still classifying one. The Agent is quarantined once, for the first critical item; a stop that
-    another lifecycle operation is in the way of is retried.
+    check is still classifying one. The Agent is quarantined once, for the first critical item
+    still unresolved when the Agent is locked, so a delivery replayed or racing a resolution
+    can't undo it; a stop that another lifecycle operation is in the way of is retried.
     """
 
     repository: AnomalyRepository
@@ -152,8 +153,12 @@ class AnomalyQuarantineHandler:
         anomalies = self.repository.anomalies_of_check(UUID(str(event.payload["check_id"])))
         if any(alert_decision(anomaly) is AlertDecision.WAIT for anomaly in anomalies):
             raise RetryableEventHandlerError("Flagged activity may still be being classified")
-        critical = next((anomaly for anomaly in anomalies if quarantines(anomaly)), None)
+        critical = next(
+            (anomaly for anomaly in anomalies if quarantines(anomaly) and anomaly.resolved_at is None), None
+        )
         if critical is None:
             return
-        if not self.agent_service.quarantine(critical.agent_id, critical.id):
+        if not self.agent_service.quarantine(
+            critical.agent_id, critical.id, still_applies=lambda: self.repository.is_unresolved(critical.id)
+        ):
             raise RetryableEventHandlerError("The Agent is busy; it is stopped on the next attempt")
