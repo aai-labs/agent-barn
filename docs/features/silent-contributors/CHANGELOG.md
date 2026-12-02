@@ -15,6 +15,15 @@ An Agent listens in chosen shared channels without being mentioned, keeps the co
 
 ## Changes
 
+### 2026-12-02 — MDP-118 D2 review fixes, and mentions silenced on busy Hermes rooms
+
+- Fixed (pre-existing since H1): on Hermes, messages that arrive while a session is busy are merged into one turn after the guard has classified each one, so every merged message left a stale classification queued. A later mention in that session took a stale "listening" flag and its answer was replaced with `NO_REPLY`. A turn now takes every queued classification up to the last message whose text is in its own, or the oldest one when none is; it is addressed when any of them addressed the Agent, and messages that never got a turn are dropped with it. The same queue now carries each message for the shadow screen, so merged turns report all their messages and later turns their own.
+- Fixed: OpenClaw reported failed and aborted runs (`agent_end` with `success: false`) as turns that chose silence, a retried attempt reset what an earlier attempt had posted, and only `action: "send"` counted as a post. Now a failed attempt reports nothing, a run keeps its first attempt's state, and every message action that reaches the room counts.
+- Fixed: the screen gave the decision model the default 60 seconds on the ingest process's thread pool, which every listened-to message in the fleet shares with Agent telemetry. `DecisionService.decide` takes `timeout_seconds`, and the screen passes 5.
+- Fixed: the docs. The screen's module said screened-out messages never start a turn; Mention gating said OpenClaw's earlier messages are only room events and that messages go where the Agent's own model is, when Decisions go to OpenRouter on the platform key with sender names and the Agent's name and description. `docs/INDEX.md` now lists the screen.
+- Evidence: the review reproduced each defect with the hook driver and scratch tests before the fix. New tests cover merged chatter before and around a mention, messages without a turn, the unmatched fallback, merged shadow reports, each posting action, failed and retried runs, and the timeout. Taking one classification per turn again, and treating a turn as listening when any message was, each failed the new Hermes tests; dropping the retry guard and the `success` check each failed an OpenClaw test.
+- Not verified: on a live Agent. That a merged turn's `user_message` contains each message's ingress text was traced in Hermes v2026.8.19 (`_prepare_inbound_message_text` starts from the merged `event.text`). A turn whose text matches no queued message, such as a voice note turned into text, still takes the oldest classification, as before.
+
 ### 2026-12-02 — MDP-118 D2 — Shadow screen on both runtimes
 
 - Delivered: when a listening turn ends, both `agentbarn-listen-in` guards send its message, the room's earlier messages and whether the turn posted to the screen route. The ingest process counts the screen's answer against what the turn did in `agentbarn_listen_in_shadow_total{screen, reason, posted}`, and logs each disagreement with the Agent and message id. Nothing acts on the answer. See [Mention gating](../../architecture/runtime-and-deployment.md#mention-gating).
@@ -22,7 +31,7 @@ An Agent listens in chosen shared channels without being mentioned, keeps the co
 - What to watch: `sum by (screen, posted) (increase(agentbarn_listen_in_shadow_total[7d]))`. `silent` with `posted="true"` are posts D3 would lose; `speak` with `posted="false"` measure how often the listening turn overrules the screen, which decides whether D3 keeps its rules or only writes.
 - Changed: Runtime: both guards; the runtime configuration digest changes, so running OpenClaw and Hermes Agents with listen-in rooms report an update. API: the screen route takes an optional `shadow`.
 - Evidence: `test_openclaw_listen_in_plugin.py` (message parsing, Slack history, posts, failed or other runs' sends, Bot keys, failed reports) and `test_hermes_listen_in_plugin.py` (the same, plus compaction entries after the message). Breaking post detection, and making a Bot fall back to its parent's key, each failed a test on both runtimes.
-- Not verified: on a live Agent. Hermes passing `conversation_history` and `user_message` to `pre_llm_call` and calling `post_llm_call` after `transform_llm_output` was read from v2026.8.19's source, not run; the image driver doesn't pin it yet. A Hermes turn that merges queued messages reports only the first.
+- Not verified: on a live Agent. Hermes passing `conversation_history` and `user_message` to `pre_llm_call` and calling `post_llm_call` after `transform_llm_output` was read from v2026.8.19's source, not run; the image driver doesn't pin it yet. A Hermes turn that merged queued messages reported the wrong message; fixed in the review fixes below.
 
 ### 2026-12-02 — MDP-118 D1 — The API screens listen-in messages
 

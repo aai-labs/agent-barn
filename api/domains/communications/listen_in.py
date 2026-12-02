@@ -1,14 +1,15 @@
 """Whether an Agent listening in a room should take a turn on a message nobody addressed to it.
 
-In a Listen-in channel every unmentioned message used to start a full model turn, and the
-Agent stayed silent on most of them. A decision model now screens each message first: it
-reads the message, the recent messages before it and what the Agent knows, and says whether
-the Agent has something concrete to add. A message screened out never starts a turn. One
-screened in still runs the Agent's listening turn, which writes the post and may still
-decide to stay silent.
+In a Listen-in channel every unmentioned message starts a full model turn, and the Agent
+stays silent on most of them. A decision model screens each message: it reads the message,
+the recent messages before it and what the Agent knows, and says whether the Agent has
+something concrete to add.
 
-The answer is advisory. When the model fails, nothing is decided and the runtime runs the
-listening turn as it did before, so an outage costs model turns but never silences the Agent.
+For now the runtimes only ask in shadow mode, after the turn has run anyway, and report
+whether it posted; nothing acts on the answer, and the two are counted against each other.
+Skipping screened-out turns is the next step. The answer stays advisory: when the model fails,
+nothing is decided, so the runtime will run the listening turn as before, and an outage costs
+model turns but never silences the Agent.
 """
 
 import logging
