@@ -368,9 +368,11 @@ LiteLLM team key, provisioned by the internal settings service using the API wor
 LiteLLM access. The bridge accepts a model of any connection, `<slug>/<model_id>`.
 An Organization key lists only the memory model and, once the model has changed,
 the previous one (`previous_model`), so operations started before a change keep
-their model; LiteLLM refuses any other model with `403`. Each bank read sets that
-list after resolving the key, writing only on a difference, so a key created
-before the list existed is narrowed at its next read; a failure answers `503`
+their model; LiteLLM refuses any other model with `403`. Each bank read reads the
+model settings and sets that list under the Organization's key lock, writing only
+on a difference, so a read that stalls can't overwrite a later read's list and a
+key created before the list existed is narrowed at its next read. A new key whose
+list can't be set is revoked; a failure answers `503`
 "Memory processing credentials are unavailable.". Cached settings refreshes validate stored keys against LiteLLM.
 Confirmed missing keys or mismatched team assignments cause replacement; blocked
 keys and proxy outages return 503 without creating a replacement. Missing teams

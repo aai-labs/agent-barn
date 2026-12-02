@@ -33,10 +33,9 @@ class MemoryRuntimeSettingsService:
             or not hmac.compare_digest(token.encode(), self.config.memory_runtime_service_key.encode())
         ):
             raise HTTPException(401, "Invalid memory service credential.")
-        models = self.settings.runtime_models(self.config.memory_default_model)
-        model = models[0]
         if bank is None:
-            return {"model": model}  # Startup verification has no Organization.
+            # Startup verification has no Organization.
+            return {"model": self.settings.runtime_models(self.config.memory_default_model)[0]}
         try:
             organization_id = UUID(bank.removeprefix("org-"))
             if bank != f"org-{organization_id}":
@@ -49,7 +48,7 @@ class MemoryRuntimeSettingsService:
         if not self.config.agent_token_encryption_key:
             raise HTTPException(503, "Memory processing credentials are unavailable.")
 
-        def create() -> str:
+        def create(models: list[str]) -> str:
             self.budgets.ensure_memory_team(organization)
             return self.litellm.generate_memory_key(str(organization_id), models)
 
@@ -67,14 +66,15 @@ class MemoryRuntimeSettingsService:
             return True
 
         try:
-            key = self.keys.resolve(
+            key, models = self.keys.resolve(
                 organization_id,
                 self.config.agent_token_encryption_key,
+                lambda: self.settings.runtime_models(self.config.memory_default_model),
                 create,
                 validate,
                 self.litellm.revoke_memory_key,
+                self.litellm.set_key_models,
             )
-            self.litellm.set_key_models(key, models)
         except LiteLLMError, ValueError, InvalidToken:
             raise HTTPException(503, "Memory processing credentials are unavailable.") from None
-        return {"model": model, "api_key": key}
+        return {"model": models[0], "api_key": key}

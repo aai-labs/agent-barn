@@ -1,4 +1,5 @@
 import hashlib
+import threading
 from datetime import UTC, datetime
 from unittest.mock import Mock
 from uuid import uuid4
@@ -27,6 +28,8 @@ from api.tests.steps.agent_memory import agent_memory_api_setup
 
 MEMORY_DEFAULT = "openrouter/openai/gpt-4.1-mini"
 NEXT_MEMORY_MODEL = "anthropic/claude-haiku-4-5"
+NEWER_READ_WAIT_SECONDS = 2
+THREAD_TIMEOUT_SECONDS = 30
 
 
 def provision(context, monkeypatch):
@@ -275,3 +278,40 @@ def test_a_key_whose_models_cannot_be_set_is_not_returned(monkeypatch):
 
         assert_that(response.status_code, equal_to(503))
         assert_that(response.json()["detail"], equal_to("Memory processing credentials are unavailable."))
+
+
+def test_a_read_stalled_before_its_key_update_cannot_undo_a_newer_read(monkeypatch):
+    with given(agent_memory_api_setup(setup)) as context:
+        client, bank = provision(context, monkeypatch)
+        stalled, release, newer_started = threading.Event(), threading.Event(), threading.Event()
+        applied: list[list[str]] = []
+        responses = {}
+
+        def set_key_models(key, models):
+            if not stalled.is_set():
+                stalled.set()
+                release.wait(THREAD_TIMEOUT_SECONDS)
+            else:
+                newer_started.set()
+            applied.append(models)
+            return True
+
+        def read(name):
+            responses[name] = request(context, bank)
+
+        client.set_key_models.side_effect = set_key_models
+        stale = threading.Thread(target=read, args=("stale",))
+        stale.start()
+        assert_that(stalled.wait(THREAD_TIMEOUT_SECONDS), equal_to(True))
+        context.injector.get(PlatformMemoryRepository).set_model(
+            NEXT_MEMORY_MODEL, MEMORY_DEFAULT, context.user.id, "Platform Admin", lambda session, previous: None
+        )
+        newer = threading.Thread(target=read, args=("newer",))
+        newer.start()
+        newer_started.wait(NEWER_READ_WAIT_SECONDS)
+        release.set()
+        stale.join(THREAD_TIMEOUT_SECONDS)
+        newer.join(THREAD_TIMEOUT_SECONDS)
+
+        assert_that(applied[-1], equal_to([NEXT_MEMORY_MODEL, MEMORY_DEFAULT]))
+        assert_that(responses["newer"].json()["model"], equal_to(NEXT_MEMORY_MODEL))

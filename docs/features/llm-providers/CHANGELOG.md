@@ -27,6 +27,13 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-02 — AF-503 — review fix: a stale memory read can't narrow a newer key
+
+- Fixed: the review of PR #441 found that a memory runtime read took the model settings before the Organization's key lock and set the key's list after it, so a read that outlived Hindsight's 45-second timeout could write `[A]` over a newer read's `[B, A]`, refusing calls on B with `403` until the next read. `MemoryKeyRepository.resolve` now reads the settings (`read_models`) and sets the list (`apply_models`) under `organization-memory-key:{org}`, and returns the key with its models; `create` receives them. A new key's list is set before its row is stored, so a key whose list can't be set is revoked.
+- Verified: the new `test_a_read_stalled_before_its_key_update_cannot_undo_a_newer_read` in `test_memory_key_lifecycle.py`, seen failing first with the last list `[MEMORY_DEFAULT]`, stalls one read inside `set_key_models`, changes the model, and starts a second read; it passes. The whole file passes (16), also as `--shard=1/2` and `--shard=2/2` (8 each), with the memory runtime and memory settings cases (13). `make check-migrations` shows the one head `58be5b1ae52e` after the staging merge; ruff passes; ty reports 23, none in the touched files.
+- Checked: staging's test sharding and shared API app need no change to this branch's tests: none of their files changed in the merge, they don't depend on each other's order, and they change `Config` only through their own injector.
+- Not verified: the rest of the suite, left to CI.
+
 ### 2026-12-02 — AF-503 — PR 7
 
 - Documented: [`agent-memory.md`](../agent-memory.md#platform-memory-processing-model) describes the picker and its filters, the save's refusals, the narrowed Organization key and migration `58be5b1ae52e`; [`playbooks.md`](../playbooks.md#model-and-billing) the Playbook picker and its refusals; [`llm-providers.md`](../llm-providers.md#provider-access) the held models, the "All organizations" rule and the lock order; [`operations.md`](../../guidelines/operations.md) that `MEMORY_DEFAULT_MODEL` and `PLAYBOOK_DEFAULT_MODEL` may name any connection's model and what it must be.
