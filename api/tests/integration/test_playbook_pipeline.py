@@ -158,7 +158,7 @@ def long_term_memory_is_unavailable():
 def the_platform_model_is(model: str):
     def step(context):
         context.injector.get(PlatformPlaybookRepository).set_model(
-            model, "openrouter/openai/gpt-4.1-mini", context.user.id, "Platform Admin"
+            model, "openrouter/openai/gpt-4.1-mini", context.user.id, "Platform Admin", lambda _: None
         )
 
     return step

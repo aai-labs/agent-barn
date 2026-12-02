@@ -1,4 +1,3 @@
-import logging
 from dataclasses import dataclass
 
 from fastapi import HTTPException
@@ -7,21 +6,19 @@ from sqlmodel import Session
 
 from api.core.config import Config
 from api.domains.agent_settings.models import PlatformDefaultModelRead
-from api.domains.agent_settings.platform_models import PlatformDefaultModelOption, PlatformDefaultModelUpdate
+from api.domains.agent_settings.platform_models import PlatformDefaultModelUpdate
 from api.domains.agent_settings.platform_repository import PlatformAgentSettingsRepository
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import EventDeliveryDispatcher
 from api.domains.llm_providers.access import ModelNotStored, UnknownConnection, connection_slug
 from api.domains.llm_providers.lookup import LlmProviderAccessLookup
 from api.domains.llm_providers.models import OPENROUTER_SLUG
+from api.domains.llm_providers.platform_pool import PlatformModelOption, PlatformModelPool
 from api.domains.llm_providers.service import MAX_NAMED_ORGANIZATIONS
 from api.domains.platform_admin.service import PlatformAdminService
-from api.infrastructure.openrouter.client import OpenRouterClient, OpenRouterError
 
-logger = logging.getLogger(__name__)
-
+_GATEWAY_PREFIX = "litellm/"
 NOT_LISTED = "Choose one of the listed models."
-CATALOGUE_UNAVAILABLE = "The model catalog is unavailable."
 NO_LONGER_STORED = "{model} is no longer one of {connection}'s models. Nothing was saved."
 STRANDED = "{connection} isn't open to {names}, whose Agents follow the platform default. Nothing was saved."
 
@@ -41,7 +38,7 @@ class PlatformDefaultModelService:
 
     repository: PlatformAgentSettingsRepository
     authority: PlatformAdminService
-    catalog: OpenRouterClient
+    pool: PlatformModelPool
     llm_provider_access: LlmProviderAccessLookup
     config: Config
     dispatcher: EventDeliveryDispatcher
@@ -50,7 +47,7 @@ class PlatformDefaultModelService:
         self.authority.require_platform_admin(context.user)
         return self.repository.read(self.config.agent_default_model)
 
-    def models(self, context: CurrentUserContext) -> list[PlatformDefaultModelOption]:
+    def models(self, context: CurrentUserContext) -> list[PlatformModelOption]:
         """The platform pool: every live connection with a key, whoever it is open to, OpenRouter's
         catalogue unless it can't be read, then the others' stored models."""
         self.authority.require_platform_admin(context.user)
@@ -87,34 +84,10 @@ class PlatformDefaultModelService:
         self.dispatcher.enqueue_immediate(ids)
         return result
 
-    def _options(self, *, with_catalogue: bool, catalogue_required: bool) -> list[PlatformDefaultModelOption]:
-        options: list[PlatformDefaultModelOption] = []
-        for connection, models in self.llm_provider_access.live_models():
-            if connection.slug == OPENROUTER_SLUG:
-                if not with_catalogue:
-                    continue
-                try:
-                    catalogue = self.catalog.list_models()
-                except OpenRouterError as e:
-                    if catalogue_required:
-                        raise HTTPException(503, CATALOGUE_UNAVAILABLE) from None
-                    logger.warning("OpenRouter catalog unavailable, leaving its models out of the platform pool: %s", e)
-                    continue
-                options.extend(
-                    PlatformDefaultModelOption(
-                        value=f"litellm/{OPENROUTER_SLUG}/{model['id']}",
-                        label=model["name"],
-                        connection=connection.name,
-                    )
-                    for model in sorted(catalogue, key=lambda model: model["id"])
-                )
-                continue
-            options.extend(
-                PlatformDefaultModelOption(
-                    value=f"litellm/{connection.slug}/{model.model_id}",
-                    label=model.model_id,
-                    connection=connection.name,
-                )
-                for model in models
-            )
-        return options
+    def _options(self, *, with_catalogue: bool, catalogue_required: bool) -> list[PlatformModelOption]:
+        return self.pool.options(
+            with_catalogue=with_catalogue,
+            catalogue_required=catalogue_required,
+            gateway_prefix=_GATEWAY_PREFIX,
+            sort_catalogue=True,
+        )
