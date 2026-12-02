@@ -213,7 +213,7 @@ test.describe("Platform Agent storage (platform_admin)", () => {
     await expect(agentsPage.row(sally.id)).toContainText("Medium · 5 GiB");
     await expect(agentsPage.row(sally.id)).toContainText("Has 1 GiB");
 
-    await page.getByRole("button", { name: `Override storage of ${sally.name}`, exact: true }).click();
+    await agentsPage.openStorageOverride(sally.name);
     const dialog = page.getByTestId("override-agent-storage-dialog");
     await dialog.getByRole("combobox", { name: "Storage" }).click();
     await page.getByRole("option", { name: "Large · 20 GiB" }).click();

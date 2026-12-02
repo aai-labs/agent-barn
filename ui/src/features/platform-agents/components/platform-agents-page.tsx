@@ -2,11 +2,17 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Building, Loader2, Lock, Play, RotateCcw } from "lucide-react";
+import { Building, ChevronDown, Cpu, HardDrive, Loader2, Lock, Play, RotateCcw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { Badge, type BadgeVariant } from "@/components/badge";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ListPageHeader } from "@/components/list-page-header";
 import { OrganizationCombobox } from "@/components/organization-combobox";
 import { describeSize } from "@/features/agent-sizes/utils";
@@ -273,23 +279,22 @@ function AgentRow({
         <StorageCell agent={agent} />
       </td>
       <td className="px-4 py-3">
-        <div className="flex flex-wrap justify-end gap-1.5">
-          <button
-            type="button"
-            className="af-btn af-btn-sm"
-            onClick={onOverride}
-            aria-label={`Override size of ${agent.name}`}
-          >
-            Override size
-          </button>
-          <button
-            type="button"
-            className="af-btn af-btn-sm"
-            onClick={onOverrideStorage}
-            aria-label={`Override storage of ${agent.name}`}
-          >
-            Override storage
-          </button>
+        <div className="flex justify-end gap-1.5">
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="af-btn af-btn-sm" aria-label={`Override ${agent.name}`}>
+                Override <ChevronDown size={13} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuItem onSelect={onOverride}>
+                <Cpu size={14} /> CPU &amp; memory
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onOverrideStorage}>
+                <HardDrive size={14} /> Storage
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <button
             type="button"
             // Prominent while a size is waiting on it.
@@ -304,7 +309,6 @@ function AgentRow({
     </tr>
   );
 }
-
 
 /** The storage size an Agent gets, and what its volume really has when that differs. */
 function StorageCell({ agent }: { agent: PlatformAgent }) {
