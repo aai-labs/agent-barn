@@ -33,6 +33,7 @@ MAX_QUESTIONS = 128
 MAX_CHOICE_OPTIONS = 255
 MIN_SCORE_LEVELS = 2
 MAX_SCORE_LEVELS = 10
+DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 class DecisionError(Exception):
@@ -116,7 +117,7 @@ class LiteLLMDecisionClient:
         state: str | Mapping[str, object] | Sequence[object],
         questions: Mapping[str, Question],
         *,
-        timeout_seconds: float = 60,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     ) -> DecisionResult:
         """Ask every question about `state` in one call; answers are keyed like `questions`.
 

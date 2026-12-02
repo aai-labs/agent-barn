@@ -12,6 +12,7 @@ from api.domains.decisions.service import DecisionService
 from api.domains.events.models import OutboxMessage
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError
 from api.infrastructure.litellm.decisions import (
+    DEFAULT_TIMEOUT_SECONDS,
     DecisionError,
     DecisionFailure,
     DecisionResult,
@@ -154,7 +155,18 @@ def test_a_decision_uses_the_platform_model_and_bills_the_agent_key():
 
         with then("the Agent's own key and the default model's slug are used"):
             assert_that(result.answers["q"].probability, equal_to(0.9))
-            context.decide.assert_called_once_with(FAKE_LITELLM_KEY, JEV, {"ratio": 3.2}, QUESTIONS)
+            context.decide.assert_called_once_with(
+                FAKE_LITELLM_KEY, JEV, {"ratio": 3.2}, QUESTIONS, timeout_seconds=DEFAULT_TIMEOUT_SECONDS
+            )
+
+
+def test_a_caller_can_bound_how_long_the_model_may_take():
+    with given(decisions_api_setup(there_is_an_agent(), the_decision_model_answers())) as context:
+        with when("a feature asks with a short timeout"):
+            _decide(context, timeout_seconds=5)
+
+        with then("the model call is bounded by it"):
+            assert_that(context.decide.call_args.kwargs["timeout_seconds"], equal_to(5))
 
 
 def test_the_saved_platform_choice_applies_to_later_decisions():

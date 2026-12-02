@@ -13,7 +13,7 @@ A **Decision** is one call that asks a decision model a fixed set of typed quest
 
 ## Asking
 
-`DecisionService.decide(agent_id, state, questions, model=None)` asks every question in one call and returns answers keyed like the questions.
+`DecisionService.decide(agent_id, state, questions, model=None, timeout_seconds=60)` asks every question in one call and returns answers keyed like the questions. A caller on a busy request path passes a shorter `timeout_seconds`; it bounds each request to the model, so a rejected key's one retry can take it twice. A timeout is `unavailable`.
 
 | Question | Answer |
 | --- | --- |
