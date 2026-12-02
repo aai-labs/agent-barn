@@ -38,6 +38,7 @@ PLUGINS = (
     ("agentbarn-observer", "agentbarn-observer"),
     ("agentbarn-slack-access", "slack-access"),
     ("agentbarn-tasks", "agentbarn-tasks"),
+    ("agentbarn-workflows", "agentbarn-workflows"),
     ("agentbarn-listen-in", "agentbarn-listen-in"),
 )
 LISTEN_IN_PLUGIN = "agentbarn-listen-in"

@@ -33,7 +33,8 @@ test.describe("Account Slack links", () => {
     await account.goto();
 
     await expect(account.heading()).toBeVisible();
-    await expect(account.section()).toContainText("Slack accounts linked to you in AAI Labs");
+    await expect(account.section()).toContainText("act for you in AAI Labs");
+    await expect(account.section()).toContainText("Slack email matches your verified Agent Barn email");
     await expect(account.links()).toHaveCount(2);
     await expect(account.link("Grace Hopper")).toContainText("in Acme Corp");
     await expect(account.link("Grace Hopper")).toContainText("Linked by email");
@@ -50,6 +51,10 @@ test.describe("Account Slack links", () => {
     await account.goto();
 
     await expect(account.section().getByText("No Slack accounts linked yet.")).toBeVisible();
+    // Linking starts in Slack: the page says what to type there.
+    await expect(account.section()).toContainText(
+      "To link another Slack account, type /agentbarn link to any of AAI Labs's Agents in Slack.",
+    );
     await expect(account.section().getByRole("button", { name: /link/i })).toHaveCount(0);
   });
 
@@ -135,9 +140,10 @@ test.describe("Account Slack links", () => {
     await navigation.accountMenu().click();
     await navigation.chooseMenuItem("Account");
 
-    await expect(account.section()).toContainText("Slack accounts linked to you in Beta Studio");
+    await expect(account.section()).toContainText("act for you in Beta Studio");
     await expect(account.links()).toHaveCount(1);
     await expect(account.link("grace.b")).toContainText("in Beta Workspace");
     await expect(account.section()).not.toContainText("Acme Corp");
+    await expect(account.section()).toContainText("any of Beta Studio's Agents in Slack");
   });
 });

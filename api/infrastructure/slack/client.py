@@ -149,9 +149,45 @@ class SlackClient:
             raise SlackFetchError(f"users.info error: {body.get('error', 'unknown_error')}")
         return body["user"]
 
-    def post_message(self, channel_id: str, text: str) -> str:
-        """Posts `text` (Slack mrkdwn) as the bot; returns the message's ts."""
+    def recent_messages(self, channel_id: str, oldest: str, thread_ts: str | None = None) -> list[dict]:
+        """Messages posted since `oldest` (a Slack timestamp), in a thread when one is named."""
+        window = {"channel": channel_id, "oldest": oldest, "limit": 200}
+        if thread_ts:
+            return self._read_conversation("conversations.replies", {**window, "ts": thread_ts})
+        return self._read_conversation("conversations.history", window)
+
+    def get_message(self, channel_id: str, ts: str, thread_ts: str | None = None) -> dict | None:
+        """The one message at this timestamp, as Slack holds it; None when there is no such message.
+
+        A reply inside a thread is only listed by conversations.replies, under its thread.
+        """
+        window = {"channel": channel_id, "latest": ts, "oldest": ts, "inclusive": "true", "limit": 1}
+        if thread_ts and thread_ts != ts:
+            messages = self._read_conversation("conversations.replies", {**window, "ts": thread_ts})
+        else:
+            messages = self._read_conversation("conversations.history", window)
+        return next((item for item in messages if item.get("ts") == ts), None)
+
+    def _read_conversation(self, method: str, params: dict) -> list[dict]:
+        try:
+            body = self._get(method, params)
+        except Exception as exc:
+            raise SlackFetchError(f"{method} request failed: {exc}") from exc
+        if not body.get("ok"):
+            raise SlackFetchError(f"conversation read error: {body.get('error', 'unknown_error')}")
+        return list(body.get("messages") or [])
+
+    def post_message(
+        self, channel_id: str, text: str, thread_ts: str | None = None, blocks: list[dict] | None = None
+    ) -> str:
+        """Posts `text` (Slack mrkdwn) as the bot, in a thread when one is named; returns the message's ts.
+
+        With `blocks`, Slack shows those and keeps `text` for notifications."""
         payload: dict = {"channel": channel_id, "text": text, "unfurl_links": False, "unfurl_media": False}
+        if thread_ts:
+            payload["thread_ts"] = thread_ts
+        if blocks:
+            payload["blocks"] = blocks
         try:
             body = self._post("chat.postMessage", payload)
         except Exception as exc:

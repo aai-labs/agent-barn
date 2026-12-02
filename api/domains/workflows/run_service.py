@@ -24,6 +24,7 @@ from api.domains.workflows.run_models import (
     AttemptFailure,
     AttemptRead,
     AttemptResult,
+    ChatStart,
     RunState,
     StepApprovalDecisionCreate,
     StepApprovalRead,
@@ -288,8 +289,14 @@ class WorkflowRunService:
             ],
         )
 
-    def start(self, payload: WorkflowRunCreate, context: CurrentUserContext) -> WorkflowRunRead:
-        return self._start(payload, context)
+    def start(
+        self,
+        payload: WorkflowRunCreate,
+        context: CurrentUserContext,
+        chat_start: ChatStart | None = None,
+    ) -> WorkflowRunRead:
+        """Start a run; one started from an Agent's chat records that chat with the new run."""
+        return self._start(payload, context, chat_start=chat_start)
 
     def rerun(self, run_id: UUID, payload: WorkflowRunRerun, context: CurrentUserContext) -> WorkflowRunRead:
         """Start a new run of a settled run's own version and inputs on the same Agent."""
@@ -318,6 +325,8 @@ class WorkflowRunService:
         payload: WorkflowRunCreate,
         context: CurrentUserContext,
         rerun_of: WorkflowRun | None = None,
+        *,
+        chat_start: ChatStart | None = None,
     ) -> WorkflowRunRead:
         membership = context.require_current_user_organization()
         # Starting needs agent.update on the chosen Agent; the workflow itself is open to every Member.
@@ -353,6 +362,7 @@ class WorkflowRunService:
                 membership.id,
                 runtime,
                 rerun_of_run_id,
+                chat_start,
             )
         except WorkflowConflict as exc:
             raise HTTPException(409, str(exc)) from exc

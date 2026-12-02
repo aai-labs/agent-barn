@@ -1,0 +1,8 @@
+{
+  "id": "agentbarn-workflows",
+  "name": "Agent Barn Workflows",
+  "description": "Give the Agent a workflow tool that acts for the person it is chatting with",
+  "activation": { "onStartup": true },
+  "contracts": { "tools": ["agentbarn_workflow"] },
+  "configSchema": { "type": "object", "additionalProperties": false }
+}

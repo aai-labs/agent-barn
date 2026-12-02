@@ -236,12 +236,19 @@ _Avoid_: runtime
 An Agent-owned configured relationship to one bot, application, account, or endpoint on a Platform. An Agent may have one active Communication Connection per Platform; retired Connections preserve history and may be replaced.
 _Avoid_: channel, integration, platform config
 
+**Chat Grant**:
+Short-lived authority for an Agent to act for the Member whose chat message it is answering, issued only for a Member's recent message and rechecked against their current Membership on every use.
+_Avoid_: delegated token, user impersonation
+
+**Chat Origin**:
+The conversation a piece of work was started from in chat (Connection, location and thread), kept so the Agent can report back there.
+
 **Agent Barn Telegram**:
 The Platform through which Agents use one Telegram bot owned by Agent Barn and shared by every Organization, instead of a bot the Organization brings to the `telegram` Platform. Its Connections hold no credentials. People reach an Agent on it only after Telegram Account Linking, and only in private chats.
 _Avoid_: shared Telegram, Agent Barn bot Connection
 
 **Slack Link**:
-Which Member of an Organization a Slack user is, in one Slack workspace, so the Organization's Agents in that workspace can act for them. Made when that Slack user opens, signed in, the one-time link Agent Barn sends them in Slack after they ask an Agent to link them.
+Which Member of an Organization a Slack user is, in one Slack workspace, so the Organization's Agents in that workspace can act for them. Made automatically when the Slack email is the Member's verified email, or by typing `/agentbarn link` to an Agent in Slack and opening, signed in, the one-time link Agent Barn sends to that Slack user.
 _Avoid_: Slack account linking, Slack identity
 
 **Telegram Account Linking**:

@@ -153,6 +153,12 @@ class WorkflowCreate(StrictDTO):
     default_agent_id: UUID | None = None
 
 
+class AgentWorkflowCreate(StrictDTO):
+    """A workflow an Agent saves for the Member it is chatting with; that Agent becomes its default Agent."""
+
+    draft: WorkflowDraft
+
+
 class WorkflowUpdate(StrictDTO):
     expected_revision: int = Field(ge=1)
     default_agent_id: UUID | None
@@ -243,6 +249,14 @@ class WorkflowRead(DTO):
     version: WorkflowVersionRead
     allowed_actions: list[Literal["save_version", "archive"]]
     execution_available: bool = False
+
+
+class AgentWorkflowRead(WorkflowRead):
+    """A workflow as an Agent reads it for the Member it is chatting with, with the page to share."""
+
+    # /dashboard/{organization_id}/workflows?workflow={id}, and that page under WEB_APP_URL.
+    page_path: str
+    page_url: str
 
 
 class WorkflowCapabilitiesRead(DTO):

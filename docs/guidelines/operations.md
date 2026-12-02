@@ -1029,6 +1029,15 @@ that the earlier one-Agent model cannot hold; take a backup first. The
 [feature specification](../features/agent-workflows.md#organization-ownership-migration-af-439)
 owns the column changes and the exact downgrade behavior.
 
+Migration `8f8ee3274532` follows `b7e2c41d9a63` and adds `workflow_run_chat_origin`,
+where a run started from an Agent's chat records the Connection, location, thread and
+Member it came from. It needs no Agent update or restart. Its downgrade drops the
+table, and with it where those runs came from; the runs themselves are kept. The
+[feature specification](../features/agent-workflows.md#workflows-from-an-agents-chat)
+owns the table and its guard. Merge revision `2f13caf07d0d` joins it with the rest of
+the workflows via Agent history, which follows the Slack Links migration `89c5ac64845c`, so the
+history keeps a single head.
+
 ## Workflow authoring (WF01)
 
 Workflows are on for every installation once migrated; there is no Platform

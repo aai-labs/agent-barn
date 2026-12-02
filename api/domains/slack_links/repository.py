@@ -8,6 +8,8 @@ from sqlmodel import Session, col, select, update
 
 from api.domains.communications.models import CommunicationConnection
 from api.domains.slack_links.models import SlackLink, SlackLinkMethod, SlackLinkRequest
+from api.domains.users.models import User
+from api.domains.users.organization_users.models import OrganizationUser
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
 
@@ -90,6 +92,62 @@ class SlackLinkRepository:
             ).first()
             session.commit()
             return ended is not None
+
+    def active(self, organization_id: UUID, team_id: str, slack_user_id: str) -> SlackLink | None:
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            return session.exec(
+                select(SlackLink).where(
+                    col(SlackLink.organization_id) == organization_id,
+                    col(SlackLink.slack_team_id) == team_id,
+                    col(SlackLink.slack_user_id) == slack_user_id,
+                    col(SlackLink.unlinked_at).is_(None),
+                )
+            ).one_or_none()
+
+    def link_of_member(self, organization_id: UUID, team_id: str, membership_id: UUID) -> SlackLink | None:
+        """The Member's active link in this workspace, if they have one."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            return session.exec(
+                select(SlackLink).where(
+                    col(SlackLink.organization_id) == organization_id,
+                    col(SlackLink.slack_team_id) == team_id,
+                    col(SlackLink.membership_id) == membership_id,
+                    col(SlackLink.unlinked_at).is_(None),
+                )
+            ).one_or_none()
+
+    def membership(self, membership_id: UUID) -> OrganizationUser | None:
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            return session.get(OrganizationUser, membership_id)
+
+    def member_with_verified_email(self, organization_id: UUID, email: str) -> OrganizationUser | None:
+        """The Organization's Membership of the User whose verified email this is, if exactly one."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            rows = session.exec(
+                select(OrganizationUser)
+                .join(User, col(User.id) == col(OrganizationUser.user_id))
+                .where(
+                    col(OrganizationUser.organization_id) == organization_id,
+                    sa.func.lower(col(User.email)) == email.strip().lower(),
+                    col(User.email_verified_at).is_not(None),
+                )
+                .limit(2)
+            ).all()
+            return rows[0] if len(rows) == 1 else None
+
+    def link(
+        self,
+        *,
+        organization_id: UUID,
+        membership_id: UUID,
+        identity: SlackIdentity,
+        method: SlackLinkMethod,
+        now: datetime,
+    ) -> SlackLink:
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            link = self._link(session, organization_id, membership_id, identity, method, now)
+            session.commit()
+            return link
 
     def spend_request(
         self, *, organization_id: UUID, token_hash: str, membership_id: UUID, now: datetime

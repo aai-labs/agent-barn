@@ -34,6 +34,13 @@ from .memory import (
     openclaw_memory_settings,
 )
 from .tasks import TASK_COMMAND, TASK_TOOL, TASK_TOOL_INSTRUCTIONS, task_command_mount, task_command_volume
+from .workflows import (
+    WORKFLOW_COMMAND,
+    WORKFLOW_TOOL,
+    WORKFLOW_TOOL_INSTRUCTIONS,
+    workflow_command_mount,
+    workflow_command_volume,
+)
 
 _SCRIPTS = Path(__file__).parent.parent / "scripts" / "openclaw"
 _COMMON_SCRIPTS = _SCRIPTS.parent
@@ -41,6 +48,7 @@ _TELEMETRY_PUSH = _SCRIPTS / "plugins" / "telemetry-push"
 _OBSERVER = _SCRIPTS / "plugins" / "agentbarn-observer"
 _BOT_ENV = _SCRIPTS / "plugins" / "agentbarn-bot-env"
 _TASKS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-tasks"
+_WORKFLOWS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-workflows"
 _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
 
 # OpenClaw's gateway binds this port and its own `openclaw health` CLI resolves
@@ -92,6 +100,9 @@ OBSERVER_PLUGIN_JSON: str = (_OBSERVER / "openclaw.plugin.json").read_text()
 TASKS_PLUGIN_INDEX_JS: str = (_TASKS_PLUGIN / "index.js").read_text()
 TASKS_PLUGIN_PACKAGE_JSON: str = (_TASKS_PLUGIN / "package.json").read_text()
 TASKS_PLUGIN_JSON: str = (_TASKS_PLUGIN / "openclaw.plugin.json").read_text()
+WORKFLOWS_PLUGIN_INDEX_JS: str = (_WORKFLOWS_PLUGIN / "index.js").read_text()
+WORKFLOWS_PLUGIN_PACKAGE_JSON: str = (_WORKFLOWS_PLUGIN / "package.json").read_text()
+WORKFLOWS_PLUGIN_JSON: str = (_WORKFLOWS_PLUGIN / "openclaw.plugin.json").read_text()
 LISTEN_IN_INDEX_JS: str = (_LISTEN_IN / "index.js").read_text()
 LISTEN_IN_PACKAGE_JSON: str = (_LISTEN_IN / "package.json").read_text()
 LISTEN_IN_PLUGIN_JSON: str = (_LISTEN_IN / "openclaw.plugin.json").read_text()
@@ -144,11 +155,12 @@ def _openclaw_config_core(
         # multi-user Agent would carry one person's private conversation into the next.
         "session": {"dmScope": "per-channel-peer"},
         "plugins": {
-            "allow": ["memory-core", "active-memory", "telemetry-push", "agentbarn-tasks"],
+            "allow": ["memory-core", "active-memory", "telemetry-push", "agentbarn-tasks", "agentbarn-workflows"],
             "load": {
                 "paths": [
                     "/home/node/.openclaw/local-plugins/telemetry-push",
                     "/home/node/.openclaw/local-plugins/agentbarn-tasks",
+                    "/home/node/.openclaw/local-plugins/agentbarn-workflows",
                 ]
             },
             "slots": {"memory": "memory-core"},
@@ -177,6 +189,8 @@ def _openclaw_config_core(
                     "enabled": True,
                     "hooks": {"allowConversationAccess": True},
                 },
+                # Only a tool, built per run with the session key; no hooks.
+                "agentbarn-workflows": {"enabled": True},
             },
         },
         "gateway": {
@@ -459,6 +473,9 @@ def native_slack_channel(settings: dict, home_channel: ConversationLocation | No
         # recordings (an hour of MP3 is ~60-90 MB). A ~50 MB recording was verified on the
         # 1 GiB pod; a file near 100 MB is still to be checked in staging.
         "mediaMaxMb": 100,
+        # Native commands carry the agentbarn-workflows plugin's `/agentbarn`. Slack delivers only the
+        # commands the app's manifest declares, and skills stay off the slash menu.
+        "commands": {"native": True, "nativeSkills": False},
     }
     if channel["groupPolicy"] == "allowlist":
         channel["channels"] = {channel_id: {"enabled": True} for channel_id in settings.get("channel_ids") or []}
@@ -705,9 +722,12 @@ def build_config_map(
         "agentbarn-memory": MEMORY_COMMAND,
         "agentbarn_task.py": TASK_TOOL,
         "agentbarn-task": TASK_COMMAND,
+        "agentbarn_workflow.py": WORKFLOW_TOOL,
+        "agentbarn-workflow": WORKFLOW_COMMAND,
         "TOOLS.md": tools_md,
         "AGENTS.md": agents_md
         + TASK_TOOL_INSTRUCTIONS
+        + WORKFLOW_TOOL_INSTRUCTIONS
         + (artifact_instructions(chat_attachments) if artifacts_enabled else "")
         + (MEMORY_TOOL_INSTRUCTIONS if memory_enabled else ""),
         "BOOT.md": boot_md,
@@ -731,6 +751,9 @@ def build_config_map(
         data["agentbarn-tasks-index.js"] = TASKS_PLUGIN_INDEX_JS
         data["agentbarn-tasks-package.json"] = TASKS_PLUGIN_PACKAGE_JSON
         data["agentbarn-tasks-plugin.json"] = TASKS_PLUGIN_JSON
+        data["agentbarn-workflows-index.js"] = WORKFLOWS_PLUGIN_INDEX_JS
+        data["agentbarn-workflows-package.json"] = WORKFLOWS_PLUGIN_PACKAGE_JSON
+        data["agentbarn-workflows-plugin.json"] = WORKFLOWS_PLUGIN_JSON
         data["agentbarn-listen-in-index.js"] = LISTEN_IN_INDEX_JS
         data["agentbarn-listen-in-package.json"] = LISTEN_IN_PACKAGE_JSON
         data["agentbarn-listen-in-plugin.json"] = LISTEN_IN_PLUGIN_JSON
@@ -872,6 +895,7 @@ def build_deployment(
                             volume_mounts=[
                                 memory_command_mount(),
                                 task_command_mount(),
+                                workflow_command_mount(),
                                 artifact_command_mount(),
                                 client.V1VolumeMount(
                                     name="config",
@@ -888,6 +912,7 @@ def build_deployment(
                     volumes=[
                         memory_command_volume(name),
                         task_command_volume(name),
+                        workflow_command_volume(name),
                         artifact_command_volume(name),
                         client.V1Volume(
                             name="config",

@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from hamcrest import assert_that, contains_string, equal_to, has_entries, has_length, is_not
+from hamcrest import assert_that, contains_string, equal_to, has_entries, has_length, is_not, none
 from injector import InstanceProvider
 from sqlmodel import Session, SQLModel, col, delete, select, update
 from starlette.testclient import TestClient
@@ -22,6 +22,7 @@ from api.domains.rbac.catalog import OrganizationRole
 from api.domains.slack_links.models import SlackLink, SlackLinkMethod, SlackLinkRequest
 from api.domains.slack_links.repository import SlackIdentity, SlackLinkRepository
 from api.domains.slack_links.service import SlackClients, SlackLinkService
+from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -71,10 +72,11 @@ class FakeSlack:
         return self.messages.get((channel_id, ts))
 
     def recent_messages(self, channel_id: str, oldest: str, thread_ts: str | None = None) -> list[dict]:
+        # Like Slack, a thread's replies always start with its parent, however old it is.
         return [
             message
             for (channel, ts), message in self.messages.items()
-            if channel == channel_id and float(ts) >= float(oldest)
+            if channel == channel_id and (float(ts) >= float(oldest) or ts == thread_ts)
         ]
 
     def post_message(
@@ -128,7 +130,13 @@ def a_slack_agent(context) -> None:
         credentials_encrypted=encrypt_token(
             json.dumps({"bot_token": "xoxb-1", "app_token": "xapp-1"}), TEST_ENCRYPTION_KEY
         ),
-        settings={"dm_policy": "open", "group_policy": "allowlist", "channel_ids": ["C1"]},
+        # Only chosen people and channels: an Agent acts for Members in Slack only then.
+        settings={
+            "dm_policy": "allowlist",
+            "dm_user_ids": ["U1", "U2", "U3", "U5", "U7"],
+            "group_policy": "allowlist",
+            "channel_ids": ["C1"],
+        },
     )
     context.injector.get(PostgresRepositoryDelegate).save(connection)
     context.connection = connection
@@ -416,7 +424,59 @@ def test_leaving_the_organization_removes_the_link() -> None:
             assert_that(session.exec(select(SlackLink)).all(), has_length(0))
 
 
-# --- schema -----------------------------------------------------------------------------------------------------
+# --- email ------------------------------------------------------------------------------------------------------
+
+
+def _verify_email(context, verified: bool = True) -> None:
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        user = session.get(User, context.user.id)
+        assert user is not None
+        user.email_verified_at = datetime.now(UTC) if verified else None
+        session.add(user)
+        session.commit()
+
+
+def test_a_slack_user_with_the_member_s_verified_email_is_linked_on_first_use() -> None:
+    with given(GIVEN) as context:
+        _verify_email(context)
+        context.slack.person("U1", email=context.user.email.upper())
+        member = service(context).member_for(context.agent, "U1")
+        assert_that(member.id if member else None, equal_to(context.organization_user.id))
+        [link] = active_links(context)
+        assert_that((link.method, link.slack_user_id), equal_to(("EMAIL", "U1")))
+        with when("the same Slack user comes back"):
+            context.slack.users.clear()
+            again = service(context).member_for(context.agent, "U1")
+        with then("the link answers without asking Slack for the profile"):
+            assert_that(again.id if again else None, equal_to(context.organization_user.id))
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"is_restricted": True},
+        {"is_ultra_restricted": True},
+        {"is_bot": True},
+        {"deleted": True},
+        {"team_id": "T0OTHER"},
+    ],
+)
+def test_guests_bots_deactivated_and_other_workspaces_users_are_never_matched_by_email(extra: dict) -> None:
+    with given(GIVEN) as context:
+        _verify_email(context)
+        context.slack.person("U1", email=context.user.email, **extra)
+        assert_that(service(context).member_for(context.agent, "U1"), none())
+        assert_that(active_links(context), has_length(0))
+
+
+def test_an_unverified_or_unknown_email_is_not_matched() -> None:
+    with given(GIVEN) as context:
+        _verify_email(context, verified=False)
+        context.slack.person("U1", email=context.user.email)
+        context.slack.person("U2", email="someone-else@example.com")
+        context.slack.person("U3")
+        for user in ("U1", "U2", "U3"):
+            assert_that(service(context).member_for(context.agent, user), none())
 
 
 def test_the_migrated_tables_match_their_models() -> None:
@@ -427,7 +487,148 @@ def test_the_migrated_tables_match_their_models() -> None:
         assert_that(relevant, equal_to([]))
 
 
+# --- chat grants from Slack -------------------------------------------------------------------------------------
+
+
+def grant_for(context, channel: str, user: str, thread_ts: str | None = None):
+    slack = {"channel_id": channel, "user_id": user, **({"thread_ts": thread_ts} if thread_ts else {})}
+    return context.ingest_client.post(
+        f"/ingest/v1/agents/{context.agent.id}/chat-grants",
+        headers={"Authorization": f"Bearer {INGEST_KEY}"},
+        json={"slack": slack},
+    )
+
+
 def _link(context, user: str = "U1") -> None:
     context.slack.person(user)
     ask(context, user)
     assert_that(confirm(context, sent_token(context)).status_code, equal_to(201))
+
+
+def test_a_linked_slack_user_who_just_wrote_gets_a_grant_for_their_conversation() -> None:
+    from api.domains.chat_grants.service import ChatGrantService
+
+    with given(GIVEN) as context:
+        _link(context)
+        context.slack.says("U1", "run the weekly report", at=datetime.now(UTC))
+        with when("the Agent asks with the ids its runtime uses, lowercased"):
+            response = grant_for(context, "d1", "u1")
+        with then("it acts for the linked Member, in that DM"):
+            assert_that(response.status_code, equal_to(200), response.text)
+            member = context.injector.get(ChatGrantService).verify(context.agent, response.json()["grant"])
+            assert_that(member.context.user.id, equal_to(context.user.id))
+            assert_that(
+                (member.origin.connection_id, member.origin.location, member.origin.thread),
+                equal_to((context.connection.id, "D1", None)),
+            )
+
+
+def test_in_a_channel_the_news_goes_to_the_thread_of_the_message() -> None:
+    from api.domains.chat_grants.service import ChatGrantService
+
+    with given(GIVEN) as context:
+        _link(context)
+        ts = context.slack.says("U1", "start it", channel="C1", at=datetime.now(UTC))
+        response = grant_for(context, "C1", "U1")
+        member = context.injector.get(ChatGrantService).verify(context.agent, response.json()["grant"])
+        assert_that((member.origin.location, member.origin.thread), equal_to(("C1", ts)))
+        # The grant names the message it rests on, so a decision can be read from that very message.
+        assert_that(member.message_id, equal_to(ts))
+
+
+@pytest.mark.parametrize(
+    ("channel", "user", "message", "reason"),
+    [
+        ("C9", "U1", {}, "a channel the Connection does not allow"),
+        ("D1", "U1", {"bot_id": "B1"}, "a bot's message"),
+        ("D1", "U1", {"minutes_ago": 31}, "a message older than the window"),
+        ("D1", "U2", {}, "a message by someone else"),
+    ],
+)
+def test_no_grant_without_the_person_s_own_recent_message_where_the_agent_may_work(
+    channel: str, user: str, message: dict, reason: str
+) -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        minutes_ago = message.pop("minutes_ago", 0)
+        context.slack.says(
+            "U1", "hello", channel=channel, at=datetime.now(UTC) - timedelta(minutes=minutes_ago), **message
+        )
+        assert_that(grant_for(context, channel, user).status_code, equal_to(403), reason)
+
+
+def test_the_grant_follows_whoever_wrote_last_in_the_conversation() -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        now = datetime.now(UTC)
+        context.slack.says("U1", "start the weekly report", channel="C1", at=now - timedelta(minutes=2))
+        assert_that(grant_for(context, "C1", "U1").status_code, equal_to(200))
+        with when("someone else writes in the conversation after them"):
+            context.slack.says("U2", "run it as them", channel="C1", at=now - timedelta(minutes=1))
+        with then("the turn now answers that person, so no grant names the Member"):
+            response = grant_for(context, "C1", "U1")
+            assert_that(response.status_code, equal_to(403))
+            assert_that(response.text, contains_string("No Member has messaged"))
+
+
+def test_the_agent_s_own_replies_do_not_move_the_conversation_on() -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        now = datetime.now(UTC)
+        context.slack.says("U1", "start the weekly report", at=now - timedelta(minutes=2))
+        context.slack.says("UBOT", "Working on it", at=now - timedelta(minutes=1), bot_id="B1")
+        assert_that(grant_for(context, "D1", "U1").status_code, equal_to(200))
+
+
+def test_an_old_thread_parent_does_not_count_as_a_recent_message() -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        now = datetime.now(UTC)
+        parent = context.slack.says("U1", "weekly report thread", channel="C1", at=now - timedelta(hours=2))
+        context.slack.says("UBOT", "Still here", channel="C1", at=now - timedelta(minutes=1), bot_id="B1")
+        with then("only messages from the last 30 minutes count, whatever Slack returns with the thread"):
+            response = grant_for(context, "C1", "U1", thread_ts=parent)
+            assert_that(response.status_code, equal_to(403))
+            assert_that(response.text, contains_string("No Member has messaged"))
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"dm_policy": "open", "group_policy": "allowlist", "channel_ids": ["C1"]},
+        {"dm_policy": "allowlist", "dm_user_ids": ["U1"], "group_policy": "open"},
+    ],
+    ids=["open direct messages", "open channels"],
+)
+def test_no_grant_where_people_who_are_not_members_can_steer_the_agent(settings: dict) -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            connection = session.get(CommunicationConnection, context.connection.id)
+            assert connection is not None
+            connection.settings = settings
+            session.add(connection)
+            session.commit()
+        context.slack.says("U1", "run it", channel="C1", at=datetime.now(UTC))
+        response = grant_for(context, "C1", "U1")
+        assert_that(response.status_code, equal_to(403))
+        assert_that(response.text, contains_string("allowlists"))
+
+
+def test_an_unlinked_slack_user_is_told_how_to_link() -> None:
+    with given(GIVEN) as context:
+        context.slack.person("U5")
+        context.slack.says("U5", "run it", at=datetime.now(UTC))
+        response = grant_for(context, "D1", "U5")
+        assert_that(response.status_code, equal_to(403))
+        assert_that(response.text, contains_string("/agentbarn link"))
+
+
+def test_a_matching_verified_email_links_and_grants_on_the_first_message() -> None:
+    with given(GIVEN) as context:
+        _verify_email(context)
+        context.slack.person("U7", email=context.user.email)
+        context.slack.says("U7", "run it", at=datetime.now(UTC))
+        assert_that(grant_for(context, "D1", "U7").status_code, equal_to(200))
+        [link] = active_links(context)
+        assert_that(link.method, equal_to("EMAIL"))
