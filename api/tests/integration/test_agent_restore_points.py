@@ -205,22 +205,38 @@ def _with_storage(context, *, size_gibibytes: int | None = None, has_gibibytes: 
 @pytest.mark.parametrize(
     ("size_gibibytes", "has_gibibytes", "expected"),
     [
-        (None, None, "1Gi"),
-        (20, None, "20Gi"),
-        (20, 1, "20Gi"),
-        (None, 50, "50Gi"),
+        (None, None, "1792Mi"),
+        (20, None, "23040Mi"),
+        (20, 1, "23040Mi"),
+        (None, 50, "56832Mi"),
     ],
     ids=["default", "its-size", "its-size-over-what-it-has", "what-it-has-over-its-size"],
 )
-def test_a_backup_volume_is_as_large_as_the_agents_storage(size_gibibytes, has_gibibytes, expected):
+def test_a_backup_volume_holds_the_agents_storage_and_a_margin(size_gibibytes, has_gibibytes, expected):
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
         _with_storage(context, size_gibibytes=size_gibibytes, has_gibibytes=has_gibibytes)
 
         with when("I capture a restore point"):
             context.client.post(_url(context), json={}, headers=_auth(context))
 
-        with then("its volume can hold everything the Agent can store"):
+        with then("its volume holds the Agent's storage, a tenth more and 512Mi, rounded up to 256Mi"):
             assert_that(_backup_volume_request(context), equal_to(expected))
+
+
+def test_a_backup_volume_is_never_below_the_restore_point_size():
+    with given(
+        [
+            *_GIVEN[:1],
+            set_env_variable({"RESTORE_POINT_SIZE": "5Gi"}),
+            *_GIVEN[1:],
+            there_is_an_agent(status=AgentStatus.STOPPED),
+        ]
+    ) as context:
+        with when("I capture a restore point of an Agent on the 1 GiB default"):
+            context.client.post(_url(context), json={}, headers=_auth(context))
+
+        with then("its volume gets the configured restore point size"):
+            assert_that(_backup_volume_request(context), equal_to("5Gi"))
 
 
 def test_create_restore_point_on_a_running_agent_returns_409():

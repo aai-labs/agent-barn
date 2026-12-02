@@ -53,6 +53,9 @@ from api.domains.events.catalog import (
 from api.domains.events.dispatch import EventDeliveryDispatcher, resolve_actor_identity
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.restore_points.constants import (
+    RESTORE_POINT_ARCHIVE_MARGIN_BYTES,
+    RESTORE_POINT_ARCHIVE_MARGIN_PERCENT,
+    RESTORE_POINT_ARCHIVE_ROUNDING_BYTES,
     RESTORE_POINT_POD_TERMINATION_POLL_SECONDS,
     RESTORE_POINT_POD_TERMINATION_TIMEOUT_SECONDS,
     RESTORE_POINT_RECONCILIATION_PENDING_GRACE_SECONDS,
@@ -177,7 +180,15 @@ def _ran_safety_copy(job: V1Job) -> bool:
 # Missed turns before a running Agent's scheduled backup counts as overdue.
 SCHEDULED_BACKUP_OVERDUE_INTERVALS = 2
 
-GIB = 1024**3
+MIB = 1024**2
+
+
+def archive_volume_bytes(storage_bytes: int) -> int:
+    """A backup volume for this much Agent storage: it, a tenth more and 512MiB, rounded up to
+    256MiB. See `RESTORE_POINT_ARCHIVE_MARGIN_PERCENT`."""
+    wanted = storage_bytes + storage_bytes * RESTORE_POINT_ARCHIVE_MARGIN_PERCENT // 100
+    wanted += RESTORE_POINT_ARCHIVE_MARGIN_BYTES
+    return -(-wanted // RESTORE_POINT_ARCHIVE_ROUNDING_BYTES) * RESTORE_POINT_ARCHIVE_ROUNDING_BYTES
 
 
 @inject
@@ -1255,20 +1266,19 @@ class RestorePointService:
         )
 
     def _backup_volume_size(self, agent: Agent) -> str:
-        """How much a backup of this Agent's volume asks for: as much as the Agent can store.
+        """How much a backup of this Agent's volume asks for: all the Agent can store and a margin.
 
-        The larger of its storage size and what its volume asks for (an Agent can have more
-        than its size, since a volume never shrinks), and never less than `restore_point_size`.
-        The archive is compressed and leaves caches out, so on storage that enforces sizes it
-        always fits. On storage that does not (local-path) the request is not enforced either.
+        What it can store is the larger of its storage size and what its volume asks for (an
+        Agent can have more than its size, since a volume never shrinks). The margin lets an
+        archive of a full volume of incompressible data fit; it is never less than
+        `restore_point_size`. On storage that does not enforce sizes (local-path) the request
+        is not enforced either.
         """
         size = self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
-        wanted = max(
-            int(parse_quantity(self.config.restore_point_size)),
-            size.storage_bytes,
-            agent.provisioned_storage_bytes or 0,
-        )
-        return f"{-(-wanted // GIB)}Gi"
+        archive = archive_volume_bytes(max(size.storage_bytes, agent.provisioned_storage_bytes or 0))
+        if int(parse_quantity(self.config.restore_point_size)) >= archive:
+            return self.config.restore_point_size
+        return f"{archive // MIB}Mi"
 
     def _provision_backup(self, agent: Agent, restore_point: AgentRestorePoint, job: V1Job) -> None:
         """Create the volume a capture is written to, then the Job that writes it."""
