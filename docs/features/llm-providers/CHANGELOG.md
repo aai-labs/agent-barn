@@ -21,8 +21,17 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 - Not yet verified: AF-484 on local k3d and staging: an Organization open only to another connection allows, defaults to and hires on its stored model, and the Agent runs on it.
 - Delivered: AF-501, the platform default model, PRs 1 to 8 ([feature doc](../agent-settings.md#platform-default-model)). A Platform Administrator saves it in Platform Settings → Organizations from every live connection with a key; until one is saved it is `AGENT_DEFAULT_MODEL`. Organizations without their own default follow it, and new Organizations seed their allowlist from it. A save is refused while an Organization following it can't use its connection, and its model and connection can't be removed.
 - Not yet verified: AF-501 on local k3d and staging, the plan's demo: save an Anthropic default, hire an inheriting Agent that chats on it, and see removing that model refused.
+- Delivered: AF-503, the Agent Memory and Playbook Extraction models from any connection open to all Organizations, PRs 1 to 7 ([Agent Memory](../agent-memory.md#platform-memory-processing-model), [Playbooks](../playbooks.md#model-and-billing), [holds](../llm-providers.md#provider-access)). Both pickers group the models of every live connection with a key that is open to all Organizations by connection; Agent Memory offers only models LiteLLM's map says support tools and structured responses. Hindsight accepts any connection's model. Each Organization memory key lists only the memory model and the previous one. While a model is in force, its connection must stay open to all Organizations and can't drop it or be deleted.
+- Verified: AF-503 on local k3d with a Gemini connection. Memory on `gemini/gemini-3.5-flash-lite`: the Organization key listed it and the previous `gemini/gemini-2.5-flash`, Hindsight's calls through it succeeded, and a fact was stored. A Playbook Extraction on it succeeded.
+- Not yet verified: AF-503's two refusals on local k3d (narrowing Google's access and removing its held model), and staging after the push: both cards show the OpenRouter models, and Hindsight keeps serving memory.
 
 ## Changes
+
+### 2026-12-02 — AF-503 — PR 7
+
+- Documented: [`agent-memory.md`](../agent-memory.md#platform-memory-processing-model) describes the picker and its filters, the save's refusals, the narrowed Organization key and migration `58be5b1ae52e`; [`playbooks.md`](../playbooks.md#model-and-billing) the Playbook picker and its refusals; [`llm-providers.md`](../llm-providers.md#provider-access) the held models, the "All organizations" rule and the lock order; [`operations.md`](../../guidelines/operations.md) that `MEMORY_DEFAULT_MODEL` and `PLAYBOOK_DEFAULT_MODEL` may name any connection's model and what it must be.
+- Verified on local k3d, with a Gemini connection: the memory and Playbook pickers offered its stored models, and both saves passed (`200`). After a save, the Organization memory key listed exactly the memory model and the previous one, dropping the model before that. Hindsight's calls on `gemini/gemini-3.5-flash-lite` succeeded and stored a fact. A Playbook Extraction on it succeeded (1 conversation, 2 memories). Calls on `gemini/gemini-2.5-flash` reached Google through the key and were refused there (`404`, not offered to new Google keys).
+- Not verified: the two `409` refusals in the demo.
 
 ### 2026-12-02 — AF-503 — PR 6
 
