@@ -8,6 +8,7 @@ from injector import inject, singleton
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, select
 
+from api.domains.agent_memory.platform_models import PlatformMemorySettings
 from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
 from api.domains.agents.models import Agent
 from api.domains.events import ActorIdentity, ActorIdentityType, EventDelivery, SubjectIdentity, SubjectIdentityType
@@ -34,6 +35,7 @@ from api.domains.llm_providers.models import (
     ProviderType,
 )
 from api.domains.organizations.models import Organization
+from api.domains.playbooks.platform_models import PlatformPlaybookSettings
 from api.domains.users.models import User
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
@@ -78,8 +80,18 @@ class PlatformDefaultInUse(Exception):
         self.model = model
 
 
+class PlatformModelInUse(Exception):
+    def __init__(self, model: str, use: str, connection: str) -> None:
+        super().__init__(model)
+        self.model = model
+        self.use = use
+        self.connection = connection
+
+
 ListedOrganizations = tuple[OrganizationAccess, list[tuple[UUID, str]]]
 _GATEWAY_PREFIX = "litellm/"
+AGENT_MEMORY_USE = "Agent Memory"
+PLAYBOOK_USE = "Playbook extraction"
 
 
 def _reprice(model: LlmProviderModel, prices: LlmProviderModelPrices) -> None:
@@ -301,14 +313,19 @@ class LlmProviderRepository:
         actor_id: UUID,
         actor_display: str,
         platform_default: str,
+        *,
+        memory_default: str,
+        playbook_default: str,
     ) -> tuple[ListedOrganizations, list[UUID]]:
         """Store the connection's Provider Access and listed Organizations with the event, under its
         lock, unless nothing changes.
 
         Raises ConnectionNotFound when no connection with this slug is live, UnknownOrganization when
-        an id names no Organization, and ConnectionInUse when an Organization losing access still
-        uses the connection, read with `platform_default` as the default of Organizations without
-        their own. The key's save time is left as it was.
+        an id names no Organization, PlatformModelInUse when the access isn't "all" while the
+        connection holds the Agent Memory or Playbook Extraction model (the saved one, else
+        `memory_default` or `playbook_default`), and ConnectionInUse when an Organization losing
+        access still uses the connection, read with `platform_default` as the default of
+        Organizations without their own. The key's save time is left as it was.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -317,6 +334,9 @@ class LlmProviderRepository:
                 raise ConnectionNotFound(slug)
             if not self._organizations_known(session, organization_ids):
                 raise UnknownOrganization
+            if organization_access != OrganizationAccess.ALL:
+                for model, use in self._held_models(session, slug, memory_default, playbook_default):
+                    raise PlatformModelInUse(model, use, connection.name)
             previous_access = connection.organization_access
             previous = frozenset(
                 session.exec(
@@ -442,6 +462,8 @@ class LlmProviderRepository:
         wanted: list[tuple[str, LlmProviderModelPrices | None]],
         apply: Callable[[LlmProviderConnection, list[LlmProviderModel]], None],
         platform_default: str,
+        memory_default: str,
+        playbook_default: str,
     ) -> list[UUID]:
         """Make the connection's models exactly `wanted`, calling `apply` first under its lock.
 
@@ -453,8 +475,9 @@ class LlmProviderRepository:
         live, ConnectionChanged when its key or base URL is no longer the one read before the
         provider's list was, or a model to keep is no longer stored, PlatformDefaultInUse, before
         `apply`, when it would remove the platform default model (the saved one, else
-        `platform_default`), and ConnectionInUse, before `apply`, when a model it would remove is still
-        used, read as `replace_organizations` reads use.
+        `platform_default`), PlatformModelInUse, before `apply`, when it would remove the Agent Memory
+        or Playbook Extraction model, and ConnectionInUse, before `apply`, when a model it would
+        remove is still used, read as `replace_organizations` reads use.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -494,9 +517,13 @@ class LlmProviderRepository:
             models.sort(key=lambda model: model.model_id)
             removed = sorted(stored.keys() - {model.model_id for model in models})
             default = self.stored_platform_default(session) or platform_default
+            held = self._held_models(session, connection.slug, memory_default, playbook_default)
             for model_id in removed:
                 if default == f"{_GATEWAY_PREFIX}{connection.slug}/{model_id}":
                     raise PlatformDefaultInUse(default)
+                for model, use in held:
+                    if model == f"{connection.slug}/{model_id}":
+                        raise PlatformModelInUse(model, use, connection.name)
                 users = self._uses(session, connection, platform_default, [model_id])
                 if users:
                     raise ConnectionInUse(f"{connection.name} model {model_id}", users)
@@ -541,14 +568,18 @@ class LlmProviderRepository:
         organization_ids: frozenset[UUID],
         actor_id: UUID,
         actor_display: str,
+        *,
+        memory_default: str,
+        playbook_default: str,
     ) -> list[UUID]:
         """Store a new connection with its key and Provider Access, or bring a deleted known
         provider's connection back with them. Access other than "all" is recorded as a change from
         "all" after the creation.
 
         Raises ConnectionAlreadyExists when a connection with this slug is not deleted, or when an
-        Azure or Custom slug was used before, deleted or not, and UnknownOrganization when an id
-        names no Organization.
+        Azure or Custom slug was used before, deleted or not, UnknownOrganization when an id names
+        no Organization, and PlatformModelInUse when the access isn't "all" while the Agent Memory
+        or Playbook Extraction model names this slug.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -559,6 +590,9 @@ class LlmProviderRepository:
                 raise ConnectionAlreadyExists(slug)
             if not self._organizations_known(session, organization_ids):
                 raise UnknownOrganization
+            if organization_access != OrganizationAccess.ALL:
+                for model, use in self._held_models(session, slug, memory_default, playbook_default):
+                    raise PlatformModelInUse(model, use, name)
             now = datetime.now(UTC)
             connection = existing or LlmProviderConnection(
                 slug=slug, name=name, provider_type=provider_type, base_url=base_url
@@ -636,6 +670,8 @@ class LlmProviderRepository:
         *,
         apply: Callable[[LlmProviderConnection], None],
         platform_default: str,
+        memory_default: str,
+        playbook_default: str,
     ) -> list[UUID]:
         """Delete the connection's models and listed Organizations, soft-delete the connection and
         purge its key, calling `apply` first under the connection's lock.
@@ -643,8 +679,9 @@ class LlmProviderRepository:
         `apply` removes the connection's routes from LiteLLM; if it raises, nothing is deleted.
         Raises ConnectionNotFound when no connection with this slug is live, PlatformDefaultInUse,
         before `apply`, while the platform default model (the saved one, else `platform_default`) is
-        one of its models, and ConnectionInUse, before `apply`, while any Organization still uses it,
-        read as `replace_organizations` reads use.
+        one of its models, PlatformModelInUse, before `apply`, while it holds the Agent Memory or
+        Playbook Extraction model, and ConnectionInUse, before `apply`, while any Organization still
+        uses it, read as `replace_organizations` reads use.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -658,6 +695,8 @@ class LlmProviderRepository:
             default = self.stored_platform_default(session) or platform_default
             if default.startswith(f"{_GATEWAY_PREFIX}{connection.slug}/"):
                 raise PlatformDefaultInUse(default)
+            for model, use in self._held_models(session, connection.slug, memory_default, playbook_default):
+                raise PlatformModelInUse(model, use, connection.name)
             users = self._uses(session, connection, platform_default)
             if users:
                 raise ConnectionInUse(connection.name, users)
@@ -689,6 +728,16 @@ class LlmProviderRepository:
             )
             session.commit()
             return ids
+
+    @staticmethod
+    def _held_models(session: Session, slug: str, memory_default: str, playbook_default: str) -> list[tuple[str, str]]:
+        memory = session.get(PlatformMemorySettings, 1)
+        playbook = session.get(PlatformPlaybookSettings, 1)
+        held = [
+            (memory.model if memory else memory_default, AGENT_MEMORY_USE),
+            (playbook.model if playbook else playbook_default, PLAYBOOK_USE),
+        ]
+        return [(model, use) for model, use in held if model.startswith(f"{slug}/")]
 
     @staticmethod
     def _live(session: Session, slug: str) -> LlmProviderConnection | None:
