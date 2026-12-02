@@ -748,6 +748,7 @@ git push origin "$RELEASE_TAG"
 | `PUBLIC_AGENTBARN_TELEGRAM_BOT_USERNAME` | The public deployment's own bot, without `@`. Unset hides Agent Barn Telegram |
 | `PUBLIC_ORGANIZATION_DEFAULT_AGENT_LIMIT` | How many Agents a non-trial Organization may run until a Platform Administrator saves a default on the platform settings page. Unset is 10 |
 | `PUBLIC_STORAGE_CLASS` | `rook-ceph-block-main` (or `local-path` until Ceph OSDs exist) |
+| `PUBLIC_AGENT_STORAGE_CLASS` | Unset: Agents use `PUBLIC_STORAGE_CLASS` |
 
 ### Public GitHub secrets
 
@@ -882,6 +883,12 @@ That editorial process does not change tag, image, or deployment rules.
   staging, unprefixed for production (`deploy.yml`), and `PUBLIC_`-prefixed for the public
   deploy (`deploy-public.yml`). Unset leaves the Helmfile default from `.env.deploy.spec`.
   `make check-restore-points` fails if a deploy workflow stops passing one through.
+- **Agent storage class.** `AGENT_STORAGE_CLASS` sets the StorageClass of Agent and restore
+  point volumes only; the platform's own volumes (Postgres, Garage, Prometheus) keep
+  `STORAGE_CLASS`. Unset, Agents use `STORAGE_CLASS` too. It is an optional GitHub Variable with
+  the same `STAGING_`, unprefixed and `PUBLIC_` naming as above. Choose a class that enforces
+  volume sizes, such as Ceph RBD: on `local-path` a volume's size is not a limit. A change
+  applies to new volumes only; existing ones keep their class until they are moved.
 - **Scheduled snapshots** come from a `<release>-restore-point-schedule` CronJob
   (`restorePoints.schedule.*`: `cron` every 5 minutes, `intervalMinutes` 360 with 0 to turn
   snapshots off, `maxPerAgent` 4, `maxConcurrent` 2; disable the CronJob with
