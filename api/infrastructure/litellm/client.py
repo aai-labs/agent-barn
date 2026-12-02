@@ -56,6 +56,8 @@ class LiteLLMModelPrice:
     output_cost_per_token: Decimal
     cache_read_input_token_cost: Decimal | None
     cache_creation_input_token_cost: Decimal | None
+    supports_function_calling: bool = False
+    supports_response_schema: bool = False
 
 
 def _price(value: object) -> Decimal | None:
@@ -90,6 +92,8 @@ def _model_price(key: str, entry: object) -> LiteLLMModelPrice | None:
         output_cost_per_token=output_price,
         cache_read_input_token_cost=_non_negative_price(entry.get("cache_read_input_token_cost")),
         cache_creation_input_token_cost=_non_negative_price(entry.get("cache_creation_input_token_cost")),
+        supports_function_calling=entry.get("supports_function_calling") is True,
+        supports_response_schema=entry.get("supports_response_schema") is True,
     )
 
 

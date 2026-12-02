@@ -31,7 +31,12 @@ class PlatformMemoryRepository:
             )
 
     def set_model(
-        self, model: str, default_model: str, actor_id: UUID, actor_display: str, prepare: Callable[[str], None]
+        self,
+        model: str,
+        default_model: str,
+        actor_id: UUID,
+        actor_display: str,
+        prepare: Callable[[Session, str], None],
     ) -> tuple[PlatformMemorySettingsRead, list[UUID]]:
         with Session(self.delegate.engine) as session:
             # Serializes global changes, including creation of the singleton row.
@@ -40,7 +45,7 @@ class PlatformMemoryRepository:
             previous = row.model if row else default_model
             # Keep the bounded LiteLLM requests under this lock so concurrent admin
             # saves cannot lose allowlist additions or persist an unusable choice.
-            prepare(previous)
+            prepare(session, previous)
             if row and previous == model:
                 return PlatformMemorySettingsRead(model=row.model, updated_at=row.updated_at), []
             now = datetime.now(UTC)
