@@ -878,7 +878,7 @@ That editorial process does not change tag, image, or deployment rules.
   `agent-farm` is labelled `privileged` by `k8s/agent-farm-user.yaml`; namespaces created
   out-of-band, including `agent-farm-staging`, inherit whatever the cluster defaults to.
 - **On `local-path`, restore points are node-local and unreplicated.** Each restore point gets
-  its own PVC, as large as the Agent's storage and at least `RESTORE_POINT_SIZE`, provisioned on the node holding the Agent's
+  its own PVC, as large as the Agent's storage plus a margin (a tenth and 512Mi) and at least `RESTORE_POINT_SIZE`, provisioned on the node holding the Agent's
   volume. They do not survive loss of that node, and they consume real node disk — the bounds
   are `RESTORE_POINT_MAX_PER_AGENT` and `RESTORE_POINT_SCHEDULED_MAX_PER_AGENT`, which are per
   Agent and not per Organization. With scheduled snapshots on, plan for up to
