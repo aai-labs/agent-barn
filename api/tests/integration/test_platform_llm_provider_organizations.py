@@ -7,7 +7,7 @@ from hamcrest import assert_that, equal_to, has_entries, has_length
 from sqlalchemy import text
 from sqlmodel import Session, col, select
 
-from api.domains.agent_settings.models import OrganizationAgentSettings
+from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
 from api.domains.agents.models import Agent, AgentStatus
 from api.domains.events.models import OutboxMessage
 from api.domains.llm_providers.models import (
@@ -484,6 +484,22 @@ def test_an_agent_inheriting_a_platform_default_on_another_connection_holds_it()
     with given(
         [set_env_variable({"AGENT_DEFAULT_MODEL": ANTHROPIC_STORED}), *_setup(admin, anthropic_connected)]
     ) as context:
+        beta = _organization(context, "Beta Org")
+        there_is_an_agent(name="Inheriting Agent", organization_id=beta)(context)
+
+        response = _put(context, "anthropic", "all_except", [beta])
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(
+            response.json()["detail"], equal_to("Anthropic is still used by Beta Org (1 Agent). Nothing was saved.")
+        )
+
+
+def test_an_agent_inheriting_a_stored_platform_default_on_another_connection_holds_it():
+    with given(_setup(admin, anthropic_connected)) as context:
+        with _session(context) as session:
+            session.add(PlatformAgentSettings(model=ANTHROPIC_STORED, updated_at=datetime.now(UTC)))
+            session.commit()
         beta = _organization(context, "Beta Org")
         there_is_an_agent(name="Inheriting Agent", organization_id=beta)(context)
 

@@ -141,6 +141,8 @@ Playbooks add the Platform-scoped `platform.playbook_model.changed` event, carry
 
 Decisions add the Platform-scoped `platform.decision_model.changed` event, carrying the previous/current decision model names and display snapshots, projected by `security_audit.projection`. See [`Decisions`](decisions.md).
 
+Agent Settings add the Platform-scoped `platform.default_model.changed` event, version 1, emitted atomically when a Platform Administrator saves a different platform default model and projected by `security_audit.projection`. Its Subject is `SYSTEM` `platform-default-model`. The payload carries the `previous` and `current` model and actor/subject display snapshots (`subject_display` "Default model"). Saving the current model emits nothing. See [`Agent Settings`](agent-settings.md#platform-default-model).
+
 AF-273 adds Communications operational events as Organization-scoped audit inputs:
 
 - `communication.connection.health.changed` — emitted when a Connection's observed provider health changes.

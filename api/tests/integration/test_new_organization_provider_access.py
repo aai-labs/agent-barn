@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID, uuid7
 
 import pytest
@@ -6,13 +8,17 @@ from hamcrest import assert_that, equal_to
 from sqlmodel import Session
 
 from api.core.config import Config
+from api.domains.agent_settings.models import PlatformAgentSettings
 from api.domains.auth.models import SignupRequest
 from api.domains.auth.service import AuthService
 from api.domains.llm_providers.models import (
     OPENROUTER_CONNECTION_ID,
     LlmProviderConnection,
     LlmProviderConnectionOrganization,
+    LlmProviderModel,
     OrganizationAccess,
+    PriceSource,
+    ProviderType,
 )
 from api.domains.organizations.models import Organization
 from api.domains.users.organization_users.repository import OrganizationUserRepository
@@ -28,6 +34,7 @@ from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_u
 
 SIGNUP_EMAIL = "signup-access@example.com"
 INVITED_EMAIL = "invited-access@example.com"
+ANTHROPIC_MODEL = "claude-sonnet-4-5"
 ACCESS = [
     pytest.param(OrganizationAccess.ONLY, "other", False, id="closed_only_another"),
     pytest.param(OrganizationAccess.ALL_EXCEPT, "other", True, id="open_all_except_another"),
@@ -67,6 +74,34 @@ def openrouter_access(access: OrganizationAccess, listed: str | None):
                 session.add(other)
                 session.flush()
                 session.add(LlmProviderConnectionOrganization(connection_id=connection.id, organization_id=other.id))
+            session.commit()
+
+    return step
+
+
+def anthropic_is_the_platform_default(access: OrganizationAccess, *, model_stored: bool):
+    def step(context):
+        with Session(_engine(context)) as session:
+            connection = LlmProviderConnection(
+                slug="anthropic", name="Anthropic", provider_type=ProviderType.ANTHROPIC, organization_access=access
+            )
+            session.add(connection)
+            session.flush()
+            if model_stored:
+                session.add(
+                    LlmProviderModel(
+                        connection_id=connection.id,
+                        model_id=ANTHROPIC_MODEL,
+                        input_cost_per_token=Decimal("0.000003"),
+                        output_cost_per_token=Decimal("0.000015"),
+                        cache_read_input_token_cost=Decimal(0),
+                        cache_creation_input_token_cost=Decimal(0),
+                        price_source=PriceSource.MANUAL,
+                    )
+                )
+            session.add(
+                PlatformAgentSettings(model=f"litellm/anthropic/{ANTHROPIC_MODEL}", updated_at=datetime.now(UTC))
+            )
             session.commit()
 
     return step
@@ -118,6 +153,31 @@ def test_a_password_sign_up_seeds_the_allowlist_only_while_openrouter_is_open(ac
         )
 
         assert_that(_owned_allowlist(context, SIGNUP_EMAIL), equal_to(_expected(context, seeded)))
+
+
+@pytest.mark.parametrize(
+    ("access", "model_stored", "expected"),
+    [
+        pytest.param(OrganizationAccess.ALL, True, [f"anthropic/{ANTHROPIC_MODEL}"], id="open_and_stored"),
+        pytest.param(OrganizationAccess.NONE, True, [], id="closed"),
+        pytest.param(OrganizationAccess.ALL, False, [], id="not_stored"),
+    ],
+)
+def test_a_password_sign_up_seeds_the_allowlist_from_a_stored_default_on_another_connection(
+    access, model_stored, expected
+):
+    with given(
+        _setup(
+            OrganizationAccess.ALL_EXCEPT,
+            "other",
+            anthropic_is_the_platform_default(access, model_stored=model_stored),
+        )
+    ) as context:
+        context.injector.get(AuthService).signup(
+            SignupRequest(email=SIGNUP_EMAIL, password="StrongPass123!x", full_name="Sign Up"), BackgroundTasks()
+        )
+
+        assert_that(_owned_allowlist(context, SIGNUP_EMAIL), equal_to(expected))
 
 
 @pytest.mark.parametrize(("access", "listed", "seeded"), ACCESS)

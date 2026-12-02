@@ -537,6 +537,10 @@ class AgentService:
     def _require_pool(self, org_id: UUID, check: Callable[[], None]) -> None:
         require_pool(self.llm_provider_access, org_id, check)
 
+    def _held_default_model(self, session: Session, org_id: UUID) -> str:
+        platform_default = self.agent_settings_lookup.hold_platform_default(session)
+        return self.agent_settings_lookup.get_default_model(org_id) or platform_default
+
     def _require_pool_to_start(self, org_id: UUID, check: Callable[[], None]) -> None:
         try:
             self._require_pool(org_id, check)
@@ -1313,7 +1317,10 @@ class AgentService:
                         else None
                     ),
                     in_transaction=lambda session: self._require_pool(
-                        org_id, lambda: self.llm_provider_access.require_models(session, run_models, org_id)
+                        org_id,
+                        lambda: self.llm_provider_access.require_models(
+                            session, [data.model or self._held_default_model(session, org_id)], org_id
+                        ),
                     ),
                 )
             except AgentSizeUnavailable:

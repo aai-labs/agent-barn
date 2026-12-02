@@ -48,8 +48,16 @@ class AgentKeyModelService:
             *self.playbook_extractions.running_models(agent.id),
         ]
 
-    def models_for(self, agent: Agent, starting_model: str | None = None) -> list[str]:
-        next_model = agent.model or self.agent_settings_lookup.resolve_default_model(agent.organization_id)
+    def models_for(
+        self, agent: Agent, starting_model: str | None = None, platform_default: str | None = None
+    ) -> list[str]:
+        settings = self.agent_settings_lookup
+        next_model = (
+            agent.model
+            or settings.get_default_model(agent.organization_id)
+            or platform_default
+            or settings.platform_default_model()
+        )
         return key_models([agent.running_model, next_model, starting_model or ""], self._platform_models(agent))
 
     def sync(self, agent: Agent, starting_model: str | None = None) -> bool:
@@ -62,10 +70,11 @@ class AgentKeyModelService:
         if not self._litellm_configured():
             return
         agents = self.repository.list_llm_budget_targets()
+        platform_default = self.agent_settings_lookup.platform_default_model()
         updated = failures = 0
         for agent in agents:
             try:
-                updated += self.sync_by_id(agent.id)
+                updated += self._sync(agent.id, None, platform_default)
             except Exception:
                 failures += 1
                 logger.exception("Key model reconciliation failed for agent %s", agent.id)
@@ -74,13 +83,15 @@ class AgentKeyModelService:
         else:
             logger.info("Agent key models reconciled (%s keys, %s updated)", len(agents), updated)
 
-    def _sync(self, agent_id: UUID, starting_model: str | None) -> bool:
+    def _sync(self, agent_id: UUID, starting_model: str | None, platform_default: str | None = None) -> bool:
         if not self._litellm_configured():
             return False
-        return self.repository.with_key_models_lock(agent_id, lambda agent: self._set(agent, starting_model))
+        return self.repository.with_key_models_lock(
+            agent_id, lambda agent: self._set(agent, starting_model, platform_default)
+        )
 
-    def _set(self, agent: Agent | None, starting_model: str | None) -> bool:
+    def _set(self, agent: Agent | None, starting_model: str | None, platform_default: str | None) -> bool:
         if agent is None or not agent.litellm_key_encrypted:
             return False
         key = decrypt_token(agent.litellm_key_encrypted, self.config.agent_token_encryption_key)
-        return self.litellm.set_key_models(key, self.models_for(agent, starting_model))
+        return self.litellm.set_key_models(key, self.models_for(agent, starting_model, platform_default))
