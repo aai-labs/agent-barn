@@ -24,6 +24,12 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-02 — AF-503 — PR 3
+
+- Delivered: Hindsight accepts a memory model of any connection. `helm/hindsight/files/memory_model.py` checks the model from the runtime settings against `<slug>/<model_id>`, the API's `SLUG_PATTERN` and `MODEL_ID_PATTERN`, instead of `startswith("openrouter/")`. A model that doesn't match still fails the operation for a bank with "Organization memory processing settings unavailable".
+- Verified: new `api/tests/unit/test_hindsight_memory_model.py`, which loads the file with `runpy` and stubs its HTTP call. `anthropic/claude-haiku-4-5` resolving with the Organization's key was seen failing first (refused); `openrouter/openai/gpt-4.1-mini` resolving and `Anthropic/x`, `/x` and `x` being refused passed before too. All five and `test_hindsight_key_hook.py` pass; ruff passes on the new test.
+- Not verified: Hindsight on local k3d, which comes before the demo after PR 6; the rest of the suite, left to CI.
+
 ### 2026-12-02 — AF-503 — PR 2
 
 - Delivered: the Agent Memory model can be any model of a live connection with a key that is open to all Organizations. `GET /platform/settings/agent-memory/models` lists OpenRouter's models with text, tools and structured responses, in catalogue order, then the stored models whose LiteLLM map entry (the model's `litellm_price_key`, else `litellm_price_key(provider_type, model_id)`) has `supports_function_calling` and `supports_response_schema`, each option naming its `connection`. While OpenRouter's catalogue can't be read it lists the others instead of answering `503`; while LiteLLM's map can't be read it leaves the stored models out. `PUT` takes `<slug>/<model_id>`; a model not listed is refused with `422`, an OpenRouter model while the catalogue can't be read and a stored model while the map can't be read with `503` "The model catalog is unavailable.". Under lock `732914105`, the save takes the connection's lock shared and re-checks it (`require_platform_model`) before `allow_memory_models`, refusing with `409` "{model} is no longer offered by {connection}. Nothing was saved."; `prepare` now takes `(session, previous)`.

@@ -2,6 +2,7 @@
 import asyncio
 import inspect
 import os
+import re
 import time
 from collections import OrderedDict
 from contextvars import ContextVar
@@ -9,6 +10,7 @@ from contextvars import ContextVar
 import httpx
 
 
+MODEL_PATTERN = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*/[A-Za-z0-9._:/-]+")
 startup_verification = ContextVar("agentbarn_startup_verification", default=False)
 
 
@@ -38,7 +40,7 @@ class ModelSelection:
                         response.raise_for_status()
                         payload = response.json()
                         model, api_key = payload["model"], payload.get("api_key")
-                        if not isinstance(model, str) or not model.startswith("openrouter/"):
+                        if not isinstance(model, str) or not MODEL_PATTERN.fullmatch(model):
                             raise ValueError("Unexpected memory model")
                         if bank and (not isinstance(api_key, str) or not api_key):
                             raise ValueError("Organization memory credential unavailable")
