@@ -38,7 +38,7 @@ const SCREEN_TEXT_CHARS = 8000;
 const SCREEN_RECENT_CHARS = 2000;
 const SCREEN_SENDER_CHARS = 200;
 // OpenClaw writes a room event as "#<message id> <sender>: <body>", in the prompt and in history.
-const ROOM_EVENT_LINE = /^#(\S+) ([^:\n]{1,200}): ([\s\S]*)$/;
+const ROOM_EVENT_LINE = /(?:^|\n)#(\S+) ([^:\n]{1,200}): ([\s\S]*)$/;
 // Message tool actions that put something in the room (OpenClaw 2026.8.2 message-action-names).
 const POSTING_ACTIONS = new Set([
   "send",
@@ -144,24 +144,47 @@ function ingestIdentity(agent) {
   return { agentId: agent, key: secretValue(agent, "INGEST_API_KEY") };
 }
 
+function roomEventLine(text) {
+  // OpenClaw may put system-event blocks or a thread note before the line.
+  const line = ROOM_EVENT_LINE.exec(text);
+  return line ? { id: line[1], sender: line[2].trim(), text: line[3].trim() } : undefined;
+}
+
 function roomMessage(text) {
   // A prompt may start with the Slack history this plugin prepended.
   const footer = text.lastIndexOf(HISTORY_FOOTER);
   const body = (footer >= 0 ? text.slice(footer + HISTORY_FOOTER.length) : text).trim();
-  const line = ROOM_EVENT_LINE.exec(body);
-  const message = line
-    ? { id: line[1], sender: line[2].trim(), text: line[3].trim() }
-    : { id: undefined, sender: "", text: body };
+  const message = roomEventLine(body) ?? { id: undefined, sender: "", text: body };
   return message.text ? message : undefined;
 }
 
-function earlierRoomMessages(messages, sessionKey) {
-  const earlier = (messages ?? [])
-    .slice(0, -1)
-    .filter((message) => message?.role === "user")
-    .map((message) => roomMessage(messageText(message)))
+function contentParts(message) {
+  return Array.isArray(message?.content) ? message.content : [];
+}
+
+// The Agent's own posts: message tool calls that reached the room, so the screen knows what it already said.
+function agentPosts(message, failedCalls) {
+  return contentParts(message)
+    .filter((part) => part?.type === "toolCall" && part.name === "message" && !failedCalls.has(part.id))
+    .filter((part) => POSTING_ACTIONS.has(part.arguments?.action ?? "send"))
+    .map((part) => String(part.arguments?.message ?? part.arguments?.text ?? "").trim())
     .filter(Boolean)
-    .map(({ sender, text }) => ({ sender, text }));
+    .map((text) => ({ sender: "You", text }));
+}
+
+function earlierRoomMessages(messages, sessionKey) {
+  const history = (messages ?? []).slice(0, -1);
+  const failedCalls = new Set(
+    history.filter((message) => message?.role === "toolResult" && message.isError).map((message) => message.toolCallId),
+  );
+  const earlier = [];
+  for (const message of history) {
+    if (message?.role === "assistant") earlier.push(...agentPosts(message, failedCalls));
+    if (message?.role !== "user") continue;
+    // Only room events carry a sender; other user entries in the session are mentions or OpenClaw's own notes.
+    const line = roomEventLine(messageText(message).trim());
+    if (line?.text) earlier.push({ sender: line.sender, text: line.text });
+  }
   const read = historyRead.get(sessionKey) ?? [];
   return [...read, ...earlier].slice(-SCREEN_RECENT_LIMIT);
 }
@@ -210,13 +233,17 @@ export default {
       if (!messageText(event.messages?.at(-1)).includes(ROOM_EVENT_MARKER)) return undefined;
       // A retried attempt runs this again for the same run; keep what an earlier attempt did.
       if (limitedRuns.has(ctx.runId)) return undefined;
-      remember(limitedRuns, ctx.runId, {
-        agent: agentOf(ctx),
-        message: roomMessage(String(event.prompt ?? "")),
-        recent: earlierRoomMessages(event.messages, ctx.sessionKey),
-        posted: false,
-        reported: false,
-      });
+      const run = { agent: agentOf(ctx), message: undefined, recent: [], posted: false, reported: false };
+      // Recorded first: the tool limit must hold even if reading the run for the shadow screen fails,
+      // and a throw here would block the run, since OpenClaw fails this hook closed.
+      remember(limitedRuns, ctx.runId, run);
+      try {
+        run.message = roomMessage(String(event.prompt ?? ""));
+        run.recent = earlierRoomMessages(event.messages, ctx.sessionKey);
+      } catch (error) {
+        run.message = undefined;
+        api.logger?.warn?.(`agentbarn-listen-in could not read the run for the shadow screen: ${error}`);
+      }
       return undefined;
     });
 

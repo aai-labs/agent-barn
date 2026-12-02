@@ -1360,6 +1360,44 @@ def test_a_listening_turn_reports_its_message_and_the_rooms_earlier_messages(plu
     }
 
 
+def _post_call(call_id: str, text: str) -> dict:
+    arguments = json.dumps({"message": text})
+    return {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [{"id": call_id, "function": {"name": "post_to_room", "arguments": arguments}}],
+    }
+
+
+def _post_result(call_id: str, success: bool) -> dict:
+    content = json.dumps({"success": True, "note": "Posted."} if success else {"error": "The post failed."})
+    return {"role": "tool", "name": "post_to_room", "tool_call_id": call_id, "content": content}
+
+
+def test_the_agents_own_posts_are_among_the_earlier_messages(plugin, shadow) -> None:
+    _unaddressed(plugin, text="how do I list databases?")
+    history = [
+        {"role": "user", "content": "[sam] how do I list databases in postgres?"},
+        _post_call("c1", "Use \\l in psql."),
+        _post_result("c1", success=True),
+        {"role": "assistant", "content": "NO_REPLY"},
+        {"role": "user", "content": "[lee] thanks"},
+        {"role": "assistant", "content": "private draft that was never posted"},
+        _post_call("c2", "this post failed"),
+        _post_result("c2", success=False),
+        {"role": "user", "content": "[sam] how do I list databases?"},
+    ]
+    plugin._on_pre_llm_call(conversation_history=history, user_message="[sam] how do I list databases?")
+    plugin._on_post_llm_call()
+
+    [(_, body)] = shadow()
+    assert body["recent_messages"] == [
+        {"sender": "sam", "text": "how do I list databases in postgres?"},
+        {"sender": "You", "text": "Use \\l in psql."},
+        {"sender": "lee", "text": "thanks"},
+    ]
+
+
 def test_a_turn_that_posted_reports_it(plugin, shadow, gateway_loop, ledger) -> None:
     _room_adapter(plugin)
     _unaddressed(plugin)

@@ -15,6 +15,14 @@ An Agent listens in chosen shared channels without being mentioned, keeps the co
 
 ## Changes
 
+### 2026-12-02 — MDP-118 D2 review fixes: what the screen reads
+
+- Fixed: OpenClaw sent earlier mentions, without a sender, as recent messages, and when OpenClaw put a system-event block or thread note before the room-event line, it sent the whole prompt as the message, without its id. It now finds the `#<id> <sender>:` line anywhere in the prompt and takes only room events as earlier messages.
+- Added: the earlier messages include the Agent's own posts, as `You`, on both runtimes, so a question it already answered doesn't read as unanswered. Only posts that reached the room count: a successful `message` call on OpenClaw, or a `post_to_room` call whose result was a success on Hermes. A listening turn's final text stays in the session but was never posted, so it is left out. Replies to mentions are not included, because history doesn't say which final texts were delivered.
+- Changed: OpenClaw records a room-event run before reading it for the screen, and a failure to read it only skips the report. `before_agent_run` fails closed, so a throw there would have blocked the run.
+- Known limit: the counts are not tamper-proof. Any Agent can send made-up `shadow` reports with its own ingest key; it only skews the fleet-wide counter, at its own cost. D3 settles this with the gate, either by deriving `posted` from Conversations or by limiting reports per Agent.
+- Evidence: tests for room events and the Agent's posts (failed and non-posting calls left out) on both runtimes, the message after a leading block, and a run that can't be read keeping its tool limit. Dropping the failed-post check on either runtime, and removing the OpenClaw try/catch, each failed a test.
+
 ### 2026-12-02 — MDP-118 D2 review fixes, and mentions silenced on busy Hermes rooms
 
 - Fixed (pre-existing since H1): on Hermes, messages that arrive while a session is busy are merged into one turn after the guard has classified each one, so every merged message left a stale classification queued. A later mention in that session took a stale "listening" flag and its answer was replaced with `NO_REPLY`. A turn now takes every queued classification up to the last message whose text is in its own, or the oldest one when none is; it is addressed when any of them addressed the Agent, and messages that never got a turn are dropped with it. The same queue now carries each message for the shadow screen, so merged turns report all their messages and later turns their own.

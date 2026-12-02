@@ -494,6 +494,63 @@ def test_every_message_action_that_reaches_the_room_counts_as_a_post(action: str
     assert_that(done["requests"][0]["body"]["shadow"], has_entries(posted=True))
 
 
+def _assistant_post(call_id: str, text: str, action: str = "send") -> dict:
+    call = {"type": "toolCall", "id": call_id, "name": "message", "arguments": {"action": action, "message": text}}
+    return {"role": "assistant", "content": [{"type": "text", "text": "thinking"}, call]}
+
+
+def _tool_result(call_id: str, is_error: bool) -> dict:
+    return {"role": "toolResult", "toolCallId": call_id, "toolName": "message", "content": [], "isError": is_error}
+
+
+def test_the_recent_messages_are_room_events_and_the_agents_own_posts(tmp_path: Path) -> None:
+    history = [
+        {"role": "user", "content": "#1 sam: how do I list databases in postgres?"},
+        _assistant_post("c1", "Use \\l in psql."),
+        _tool_result("c1", is_error=False),
+        {"role": "user", "content": "@Odin what is our deploy freeze?"},
+        {"role": "assistant", "content": [{"type": "text", "text": "private thoughts, never posted"}]},
+        _assistant_post("c2", "this send failed"),
+        _tool_result("c2", is_error=True),
+        _assistant_post("c3", "only read", action="read"),
+    ]
+    step = _room_event("r1", "#9 sam: how do I list databases?")
+    step["event"]["messages"] = [*history, _room_event_context()]
+
+    done = _with_ingest([step, _end("r1")], tmp_path)
+
+    assert_that(
+        done["requests"][0]["body"]["recent_messages"],
+        equal_to(
+            [
+                {"sender": "sam", "text": "how do I list databases in postgres?"},
+                {"sender": "You", "text": "Use \\l in psql."},
+            ]
+        ),
+    )
+
+
+def test_the_message_is_found_after_blocks_openclaw_puts_before_it(tmp_path: Path) -> None:
+    done = _with_ingest([_room_event("r1", "System: [12:00] exec finished\n\n#7 ana: thanks!"), _end("r1")], tmp_path)
+
+    assert_that(
+        done["requests"][0]["body"],
+        has_entries(message={"sender": "ana", "text": "thanks!"}, shadow=has_entries(message_id="7")),
+    )
+
+
+def test_a_run_that_cannot_be_read_keeps_its_tool_limit_and_reports_nothing(tmp_path: Path) -> None:
+    step = _room_event("r1", "#1 ana: hi")
+    # A prompt OpenClaw would never send, that cannot be turned into text.
+    step["event"]["prompt"] = {"toString": 1}
+
+    done = _with_ingest([step, _tool("exec", "r1"), _end("r1")], tmp_path)
+
+    assert_that(done["results"][0], equal_to(None))
+    assert_that(done["results"][1], has_entries(block=True))
+    assert_that(done["requests"], equal_to([]))
+
+
 def test_a_failed_or_aborted_run_is_not_reported(tmp_path: Path) -> None:
     done = _with_ingest([_room_event("r1", "#1 ana: hi"), _end("r1", success=False)], tmp_path)
 

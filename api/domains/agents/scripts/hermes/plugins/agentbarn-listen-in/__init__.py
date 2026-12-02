@@ -314,12 +314,47 @@ def _room_message(event) -> _RoomMessage:
     return _RoomMessage(str(sender), str(event.text or ""), str(message_id) if message_id else None)
 
 
+def _posted(message: dict) -> bool:
+    try:
+        return json.loads(message.get("content") or "").get("success") is True
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
+def _agent_posts(message: dict, posted_calls: set) -> list[_RoomMessage]:
+    """The Agent's own posts in an assistant message: post_to_room calls that reached the room.
+
+    A listening turn's final text stays in history but was never posted, so only the tool's text counts.
+    """
+    posts = []
+    for call in message.get("tool_calls") or []:
+        call = call if isinstance(call, dict) else {}
+        function = call.get("function") or {}
+        if function.get("name") != "post_to_room" or call.get("id") not in posted_calls:
+            continue
+        try:
+            text = str(json.loads(function.get("arguments") or "{}").get("message") or "").strip()
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if text:
+            posts.append(_RoomMessage("You", _without_marker(text)))
+    return posts
+
+
 def _earlier_messages(history, current) -> tuple[_RoomMessage, ...]:
     # Hermes appends this turn's message before the hook, and compaction may add entries after it.
     # Only messages carrying a sender are people's: compaction's own user entries carry none.
+    messages = [message for message in history or [] if isinstance(message, dict)]
+    posted_calls = {
+        message.get("tool_call_id")
+        for message in messages
+        if message.get("role") == "tool" and message.get("name") == "post_to_room" and _posted(message)
+    }
     earlier = []
-    for message in history or []:
-        if not isinstance(message, dict) or message.get("role") != "user" or message.get("content") == current:
+    for message in messages:
+        if message.get("role") == "assistant":
+            earlier.extend(_agent_posts(message, posted_calls))
+        if message.get("role") != "user" or message.get("content") == current:
             continue
         content = message.get("content")
         line = _SENDER_PREFIX.match(content.strip()) if isinstance(content, str) else None
