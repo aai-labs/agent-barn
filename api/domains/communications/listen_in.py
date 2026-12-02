@@ -12,6 +12,7 @@ listening turn as it did before, so an outage costs model turns but never silenc
 """
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -19,6 +20,7 @@ from injector import inject, singleton
 from pydantic import BaseModel as PydanticBaseModel
 from pydantic import ConfigDict, Field
 
+from api.core.metrics import LISTEN_IN_SHADOW
 from api.domains.agents.models import Agent
 from api.domains.decisions.service import DecisionService
 from api.domains.templates.repository import TemplateRepository
@@ -70,12 +72,24 @@ class RoomMessage(PydanticBaseModel):
     text: str = Field(min_length=1, max_length=8000)
 
 
+class ListenInShadow(PydanticBaseModel):
+    """What the Agent's own listening turn did, sent after the turn while the screen only watches."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    posted: bool
+    # The platform's id for the message, so a disagreement can be found in Conversations.
+    message_id: str | None = Field(default=None, max_length=512)
+
+
 class ListenInScreenRequest(PydanticBaseModel):
     model_config = ConfigDict(extra="forbid")
 
     message: RoomMessage
     # The messages before it in the room or thread, oldest first.
     recent_messages: list[RoomMessage] = Field(default_factory=list, max_length=30)
+    # Set in shadow mode, where the runtime ran the turn anyway and reports what it did.
+    shadow: ListenInShadow | None = None
 
 
 class ListenInScreenRead(PydanticBaseModel):
@@ -99,6 +113,12 @@ class ListenInScreenService:
             "recent_messages_oldest_first": [f"{m.sender or 'someone'}: {m.text}" for m in data.recent_messages],
             "latest_message": {"sender": data.message.sender or "someone", "text": data.message.text},
         }
+        result = self._decide(agent, state)
+        if data.shadow is not None:
+            _record_shadow(agent, result, data.shadow)
+        return result
+
+    def _decide(self, agent: Agent, state: Mapping[str, object]) -> ListenInScreenRead:
         try:
             answer = self.decisions.decide(agent.id, state, {"speak": _QUESTION}).answers["speak"]
         except DecisionError as error:
@@ -114,6 +134,21 @@ class ListenInScreenService:
             "Listen-in screen for agent %s: %s at %.2f silent, %s", agent.id, answer.choice, silent, reason or "skip"
         )
         return ListenInScreenRead(speak=speak, reason=reason)
+
+
+def _record_shadow(agent: Agent, result: ListenInScreenRead, shadow: ListenInShadow) -> None:
+    screen = "none" if result.speak is None else "speak" if result.speak else "silent"
+    posted = "true" if shadow.posted else "false"
+    LISTEN_IN_SHADOW.labels(screen=screen, reason=result.reason or "", posted=posted).inc()
+    if screen == "silent" and shadow.posted or screen == "speak" and not shadow.posted:
+        # A disagreement; the message id finds it in Conversations.
+        logger.info(
+            "Listen-in shadow disagreement for agent %s: screen %s, turn posted %s, message %s",
+            agent.id,
+            screen,
+            posted,
+            shadow.message_id or "unknown",
+        )
 
 
 def _reason(answer: ChoiceAnswer) -> ListenInReason | None:

@@ -5,6 +5,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi import status
 from hamcrest import assert_that, equal_to, has_entries, has_key
+from prometheus_client import REGISTRY
 from starlette.testclient import TestClient
 
 from api.domains.agents.repository import AgentRepository
@@ -144,6 +145,39 @@ def test_the_model_reads_the_agent_the_room_and_the_message_billed_to_the_agent(
             set(questions["speak"].options),
             equal_to({"stay_silent", "correction", "missing_context", "risk", "unanswered_question"}),
         )
+
+
+def _shadow_count(screen: str, reason: str, posted: str) -> float:
+    labels = {"screen": screen, "reason": reason, "posted": posted}
+    return REGISTRY.get_sample_value("agentbarn_listen_in_shadow_total", labels) or 0.0
+
+
+@pytest.mark.parametrize(
+    ("answer", "posted", "labels"),
+    [
+        (_choice("correction", 0.9, stay_silent=0.1, correction=0.9), True, ("speak", "correction", "true")),
+        (_choice("stay_silent", 0.9, stay_silent=0.9), True, ("silent", "", "true")),
+        (_choice("stay_silent", 0.9, stay_silent=0.9), False, ("silent", "", "false")),
+        (DecisionError(DecisionFailure.UNAVAILABLE), False, ("none", "", "false")),
+    ],
+    ids=["agree to speak", "silent but the turn posted", "agree to stay silent", "no decision"],
+)
+def test_a_shadow_report_counts_the_screen_against_what_the_turn_did(answer, posted, labels):
+    with given(_given(answer)) as context:
+        before = _shadow_count(*labels)
+        response = _screen(context, body={**_BODY, "shadow": {"posted": posted, "message_id": "1712.0001"}})
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+        assert_that(_shadow_count(*labels) - before, equal_to(1.0))
+
+
+def test_a_screen_without_a_shadow_report_counts_nothing():
+    with given(_given(_choice("correction", 0.9, stay_silent=0.1, correction=0.9))) as context:
+        before = _shadow_count("speak", "correction", "true") + _shadow_count("speak", "correction", "false")
+        _screen(context)
+
+        after = _shadow_count("speak", "correction", "true") + _shadow_count("speak", "correction", "false")
+        assert_that(after, equal_to(before))
 
 
 def test_nothing_is_decided_when_the_model_fails():
