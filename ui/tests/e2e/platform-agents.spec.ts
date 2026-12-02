@@ -84,6 +84,7 @@ test.describe("Platform Agents (platform_admin)", () => {
     await agentsPage.goto();
 
     await agentsPage.openOverride("Sally");
+    await expect(agentsPage.dialog()).toContainText(`${SALLY.organization_name} can't change a size set here`);
     await agentsPage.dialog().getByRole("combobox", { name: "Size" }).click();
     await expect(page.getByRole("option", { name: /Retired/ })).toHaveCount(0);
     await page.getByRole("option", { name: "Large · 2 vCPU · 4 GiB" }).click();
