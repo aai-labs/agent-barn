@@ -25,6 +25,7 @@ from api.domains.decisions.repository import PlatformDecisionRepository
 from api.domains.events import EventDeliveryDispatcher
 from api.domains.platform_admin.service import PlatformAdminService
 from api.infrastructure.litellm.decisions import (
+    DEFAULT_TIMEOUT_SECONDS,
     DecisionError,
     DecisionFailure,
     DecisionResult,
@@ -60,11 +61,14 @@ class DecisionService:
         questions: Mapping[str, Question],
         *,
         model: str | None = None,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     ) -> DecisionResult:
         """Ask every question about `state`, billed to the Agent.
 
         `model` names an entry of DECISION_MODELS for this call only; an unknown name is
-        a ValueError. Failures raise DecisionError and never carry request content.
+        a ValueError. `timeout_seconds` bounds each request to the model; a caller on a busy
+        request path passes a short one. Failures raise DecisionError and never carry
+        request content.
         """
         if model is not None and model not in self.config.decision_models:
             raise ValueError(f"Unknown decision model: {model}")
@@ -75,11 +79,11 @@ class DecisionService:
         if api_key is None:
             raise DecisionError(DecisionFailure.KEY_OR_MODEL_REJECTED)
         try:
-            return self.client.decide(api_key, slug, state, questions)
+            return self.client.decide(api_key, slug, state, questions, timeout_seconds=timeout_seconds)
         except DecisionError as rejection:
             if rejection.failure != DecisionFailure.KEY_OR_MODEL_REJECTED or not self._key_models_changed(agent_id):
                 raise
-        return self.client.decide(api_key, slug, state, questions)
+        return self.client.decide(api_key, slug, state, questions, timeout_seconds=timeout_seconds)
 
     def _key_models_changed(self, agent_id: UUID) -> bool:
         try:

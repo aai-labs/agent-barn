@@ -39,6 +39,9 @@ _REASONS: dict[str, ListenInReason] = {
 }
 # Speak when the model puts at least this much probability on the reasons to speak together.
 _SPEAK_AT = 0.5
+# Every listened-to message in the fleet calls this route on the ingest process's thread pool,
+# so a slow model gives up early rather than holding threads Agent telemetry also needs.
+_TIMEOUT_SECONDS = 5.0
 
 # Wording checked against 70 labelled room messages on jev-1.14 and gpt-6-luna-decisions
 # (silent-contributors change log, 2026-12-02). Without the line on internal facts both
@@ -120,7 +123,9 @@ class ListenInScreenService:
 
     def _decide(self, agent: Agent, state: Mapping[str, object]) -> ListenInScreenRead:
         try:
-            answer = self.decisions.decide(agent.id, state, {"speak": _QUESTION}).answers["speak"]
+            answer = self.decisions.decide(
+                agent.id, state, {"speak": _QUESTION}, timeout_seconds=_TIMEOUT_SECONDS
+            ).answers["speak"]
         except DecisionError as error:
             logger.warning("Listen-in screen failed for agent %s: %s", agent.id, error.failure.value)
             return ListenInScreenRead(speak=None)

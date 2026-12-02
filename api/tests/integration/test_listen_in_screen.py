@@ -180,6 +180,13 @@ def test_a_screen_without_a_shadow_report_counts_nothing():
         assert_that(after, equal_to(before))
 
 
+def test_the_screen_gives_the_model_only_a_few_seconds():
+    with given(_given(_choice("correction", 0.9, correction=0.9))) as context:
+        _screen(context)
+
+        assert_that(context.decide.call_args.kwargs["timeout_seconds"], equal_to(5.0))
+
+
 def test_nothing_is_decided_when_the_model_fails():
     with given(_given(DecisionError(DecisionFailure.BUDGET_EXCEEDED))) as context:
         response = _screen(context)
