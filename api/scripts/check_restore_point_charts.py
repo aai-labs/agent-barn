@@ -4,7 +4,8 @@ Every periodic job runs in the jobs worker, so no CronJob may come back, and the
 must be told to run every job and carry the restore point settings. Agent and restore
 point volumes take their own storage class, so they can move to sized storage while the
 platform's volumes stay where they are. Each job's schedule and time limit are checked
-with the registry, in api/tests/unit/test_jobs_app.py.
+with the registry, in api/tests/unit/test_jobs_app.py. Garage's data size reaches both the
+Garage bootstrap and Helmfile, so the two never disagree about the volume template.
 """
 
 import subprocess
@@ -24,7 +25,11 @@ RESTORE_POINT_VARIABLES = (
     "RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES",
     "RESTORE_POINT_SCHEDULED_MAX_PER_AGENT",
     "RESTORE_POINT_SCHEDULE_MAX_CONCURRENT",
+    "RESTORE_POINT_MAX_BYTES_PER_AGENT",
+    "RESTORE_POINT_GARAGE_MIN_FREE_BYTES",
+    "RESTORE_POINT_S3_JOB_ENDPOINT_URL",
     "AGENT_STORAGE_CLASS",
+    "GARAGE_DATA_SIZE",
 )
 # Each deploy reads its own environment's GitHub Variables. An unset variable
 # arrives empty and Helmfile's default applies, so none of them is required.
@@ -88,20 +93,27 @@ def render() -> list[dict[str, Any]]:
     return [document for document in yaml.safe_load_all(result.stdout) if document]
 
 
-def helmfile_sync_env(workflow: str) -> dict[str, str]:
+def workflow_step(workflow: str, name: str) -> dict[str, Any]:
     document = yaml.safe_load((ROOT / workflow).read_text())
     for job in document["jobs"].values():
         for step in job.get("steps", []):
-            if step.get("name") == "Helmfile sync":
-                return step.get("env", {})
-    raise AssertionError(f"{workflow} has no Helmfile sync step")
+            if step.get("name") == name:
+                return step
+    raise AssertionError(f"{workflow} has no {name} step")
 
 
 def check_deploy_passthrough() -> None:
     for workflow, expected in DEPLOY_WORKFLOWS.items():
-        env = helmfile_sync_env(workflow)
+        env = workflow_step(workflow, "Helmfile sync").get("env", {})
         for name in RESTORE_POINT_VARIABLES:
             assert env.get(name) == expected.format(name=name), f"{workflow} does not pass {name} through"
+        # Garage's bootstrap installs the chart before Helmfile does. Both must ask for the
+        # same data size, since Kubernetes refuses to change a StatefulSet's volume template.
+        bootstrap = workflow_step(workflow, "Bootstrap private Garage")
+        assert bootstrap.get("env", {}).get("GARAGE_DATA_SIZE") == expected.format(name="GARAGE_DATA_SIZE"), (
+            f"{workflow} does not pass GARAGE_DATA_SIZE to the Garage bootstrap"
+        )
+        assert '--data-size "$GARAGE_DATA_SIZE"' in bootstrap["run"], f"{workflow} bootstrap ignores GARAGE_DATA_SIZE"
 
 
 def check_agent_storage_class() -> None:

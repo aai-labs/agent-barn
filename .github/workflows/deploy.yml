@@ -387,7 +387,8 @@ jobs:
           GARAGE_ADMIN_TOKEN_INPUT: ${{ secrets[format('{0}ARTIFACT_PROVISIONER_SECRET', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           NAMESPACE: ${{ needs.resolve-env.outputs.namespace }}
           STORAGE_CLASS: ${{ vars.STORAGE_CLASS }}
-        run: uv run --project api --frozen python -m api.scripts.bootstrap_garage_ci --namespace "$NAMESPACE" --kubeconfig "$HOME/.kube/config" --storage-class "$STORAGE_CLASS"
+          GARAGE_DATA_SIZE: ${{ vars[format('{0}GARAGE_DATA_SIZE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
+        run: uv run --project api --frozen python -m api.scripts.bootstrap_garage_ci --namespace "$NAMESPACE" --kubeconfig "$HOME/.kube/config" --storage-class "$STORAGE_CLASS" --data-size "$GARAGE_DATA_SIZE"
 
       - name: Helmfile sync
         env:
@@ -442,6 +443,10 @@ jobs:
           RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES: ${{ vars[format('{0}RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           RESTORE_POINT_SCHEDULED_MAX_PER_AGENT: ${{ vars[format('{0}RESTORE_POINT_SCHEDULED_MAX_PER_AGENT', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           RESTORE_POINT_SCHEDULE_MAX_CONCURRENT: ${{ vars[format('{0}RESTORE_POINT_SCHEDULE_MAX_CONCURRENT', github.ref_name == 'staging' && 'STAGING_' || '')] }}
+          RESTORE_POINT_MAX_BYTES_PER_AGENT: ${{ vars[format('{0}RESTORE_POINT_MAX_BYTES_PER_AGENT', github.ref_name == 'staging' && 'STAGING_' || '')] }}
+          RESTORE_POINT_GARAGE_MIN_FREE_BYTES: ${{ vars[format('{0}RESTORE_POINT_GARAGE_MIN_FREE_BYTES', github.ref_name == 'staging' && 'STAGING_' || '')] }}
+          RESTORE_POINT_S3_JOB_ENDPOINT_URL: ${{ vars[format('{0}RESTORE_POINT_S3_JOB_ENDPOINT_URL', github.ref_name == 'staging' && 'STAGING_' || '')] }}
+          GARAGE_DATA_SIZE: ${{ vars[format('{0}GARAGE_DATA_SIZE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           SECRET_SIGNING_KEY: ${{ github.ref_name == 'staging' && secrets.STAGING_SECRET_SIGNING_KEY || secrets.SECRET_SIGNING_KEY }}
           PLATFORM_ADMIN_CREDENTIALS: ${{ github.ref_name == 'staging' && secrets.STAGING_PLATFORM_ADMIN_CREDENTIALS || secrets.PLATFORM_ADMIN_CREDENTIALS }}
           AGENT_TOKEN_ENCRYPTION_KEY: ${{ github.ref_name == 'staging' && secrets.STAGING_AGENT_TOKEN_ENCRYPTION_KEY || secrets.AGENT_TOKEN_ENCRYPTION_KEY }}
