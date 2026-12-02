@@ -51,6 +51,18 @@ always rendered, since 0 (schedule off) is a value an `if` would drop.
 - name: RESTORE_POINT_SCHEDULE_MAX_CONCURRENT
   value: "{{ .Values.restorePoints.schedule.maxConcurrent }}"
 {{- end }}
+{{- if .Values.restorePoints.maxBytesPerAgent }}
+- name: RESTORE_POINT_MAX_BYTES_PER_AGENT
+  value: "{{ .Values.restorePoints.maxBytesPerAgent }}"
+{{- end }}
+{{- if .Values.restorePoints.garageMinFreeBytes }}
+- name: RESTORE_POINT_GARAGE_MIN_FREE_BYTES
+  value: "{{ .Values.restorePoints.garageMinFreeBytes }}"
+{{- end }}
+{{- if .Values.restorePoints.s3JobEndpointUrl }}
+- name: RESTORE_POINT_S3_JOB_ENDPOINT_URL
+  value: "{{ .Values.restorePoints.s3JobEndpointUrl }}"
+{{- end }}
 {{- end }}
 
 {{/*

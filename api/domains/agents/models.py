@@ -89,6 +89,18 @@ class StorageMoveOutcome(str, enum.Enum):
     MOVE_FAILED = "MOVE_FAILED"
 
 
+class RestorePointStorage(str, enum.Enum):
+    """Where a restore point's archive is kept. Each row is read from where it was stored."""
+
+    PVC = "PVC"
+    GARAGE = "GARAGE"
+
+
+class RestorePointArchiveFormat(str, enum.Enum):
+    TAR_GZ = "TAR_GZ"
+    TAR_ZST = "TAR_ZST"
+
+
 class ManagedUpdateOutcome(str, enum.Enum):
     """How an Agent's last managed update ended."""
 
@@ -1250,7 +1262,36 @@ class AgentRestorePoint(BaseModel, table=True):
         sa_column=Column(Enum(RestorePointOrigin), nullable=False, server_default="MANUAL"),
     )
     agent_type: AgentType = SqlField(sa_column=Column(sa.String(20), nullable=False))
-    pvc_name: str = SqlField(nullable=False, max_length=253)
+    storage_backend: RestorePointStorage = SqlField(
+        default=RestorePointStorage.PVC,
+        sa_column=Column(Enum(RestorePointStorage), nullable=False, server_default="PVC"),
+    )
+    # Set for PVC rows. A row moved into Garage keeps it until its old volume is released.
+    pvc_name: str | None = SqlField(default=None, nullable=True, max_length=253)
+    # The archive's key inside the Agent's restore-point bucket. Set for Garage rows.
+    object_key: str | None = SqlField(default=None, nullable=True, max_length=255)
+    archive_format: RestorePointArchiveFormat | None = SqlField(
+        default=None,
+        sa_column=Column(Enum(RestorePointArchiveFormat), nullable=True),
+    )
+    # Hex SHA-256 of the archive bytes, checked before a restore wipes the volume.
+    archive_sha256: str | None = SqlField(default=None, nullable=True, max_length=64)
+    # When reconciliation last found the archive still in Garage.
+    verified_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
+    # The Job copying this PVC row's archive into Garage, while one runs.
+    transfer_job_name: str | None = SqlField(default=None, nullable=True, max_length=253)
+    transfer_attempts: int = SqlField(default=0, nullable=False, sa_column_kwargs={"server_default": "0"})
+    transfer_error: str | None = SqlField(default=None, nullable=True, max_length=500)
+    # When the old volume of a row moved into Garage was deleted.
+    pvc_released_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
     job_name: str | None = SqlField(default=None, nullable=True, max_length=253)
     archive_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
     file_count: int | None = SqlField(default=None, nullable=True)

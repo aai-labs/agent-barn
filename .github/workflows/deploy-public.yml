@@ -290,7 +290,8 @@ jobs:
           GARAGE_RPC_SECRET_INPUT: ${{ secrets.PUBLIC_ARTIFACT_STORAGE_SECRET }}
           GARAGE_ADMIN_TOKEN_INPUT: ${{ secrets.PUBLIC_ARTIFACT_PROVISIONER_SECRET }}
           STORAGE_CLASS: ${{ vars.PUBLIC_STORAGE_CLASS }}
-        run: uv run --project api --frozen python -m api.scripts.bootstrap_garage_ci --namespace agent-farm --kubeconfig "$HOME/.kube/config" --storage-class "$STORAGE_CLASS"
+          GARAGE_DATA_SIZE: ${{ vars.PUBLIC_GARAGE_DATA_SIZE }}
+        run: uv run --project api --frozen python -m api.scripts.bootstrap_garage_ci --namespace agent-farm --kubeconfig "$HOME/.kube/config" --storage-class "$STORAGE_CLASS" --data-size "$GARAGE_DATA_SIZE"
 
       - name: Helmfile sync
         env:
@@ -326,6 +327,10 @@ jobs:
           RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES: ${{ vars.PUBLIC_RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES }}
           RESTORE_POINT_SCHEDULED_MAX_PER_AGENT: ${{ vars.PUBLIC_RESTORE_POINT_SCHEDULED_MAX_PER_AGENT }}
           RESTORE_POINT_SCHEDULE_MAX_CONCURRENT: ${{ vars.PUBLIC_RESTORE_POINT_SCHEDULE_MAX_CONCURRENT }}
+          RESTORE_POINT_MAX_BYTES_PER_AGENT: ${{ vars.PUBLIC_RESTORE_POINT_MAX_BYTES_PER_AGENT }}
+          RESTORE_POINT_GARAGE_MIN_FREE_BYTES: ${{ vars.PUBLIC_RESTORE_POINT_GARAGE_MIN_FREE_BYTES }}
+          RESTORE_POINT_S3_JOB_ENDPOINT_URL: ${{ vars.PUBLIC_RESTORE_POINT_S3_JOB_ENDPOINT_URL }}
+          GARAGE_DATA_SIZE: ${{ vars.PUBLIC_GARAGE_DATA_SIZE }}
           SENDER_EMAIL: ${{ vars.PUBLIC_SENDER_EMAIL }}
           ANALYTICS_ENABLED: "true"
           AGENT_EMAIL_DOMAIN: ${{ vars.PUBLIC_AGENT_EMAIL_DOMAIN }}

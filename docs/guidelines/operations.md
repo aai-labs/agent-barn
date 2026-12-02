@@ -996,6 +996,7 @@ git push origin "$RELEASE_TAG"
 | `PUBLIC_ORGANIZATION_DEFAULT_AGENT_LIMIT` | How many Agents a non-trial Organization may run until a Platform Administrator saves a default on the platform settings page. Unset is 10 |
 | `PUBLIC_STORAGE_CLASS` | `rook-ceph-block-main` (or `local-path` until Ceph OSDs exist) |
 | `PUBLIC_AGENT_STORAGE_CLASS` | Unset: Agents use `PUBLIC_STORAGE_CLASS` |
+| `PUBLIC_GARAGE_DATA_SIZE` | Unset: `10Gi`. Change it only with the [resize procedure](garage.md#resizing-the-data-volume) |
 
 ### Public GitHub secrets
 
@@ -1161,6 +1162,14 @@ That editorial process does not change tag, image, or deployment rules.
   staging, unprefixed for production (`deploy.yml`), and `PUBLIC_`-prefixed for the public
   deploy (`deploy-public.yml`). Unset leaves the Helmfile default from `.env.deploy.spec`.
   `make check-restore-points` fails if a deploy workflow stops passing one through.
+- **Restore-point buckets in Garage.** `RESTORE_POINT_MAX_BYTES_PER_AGENT` (200 GiB) is each
+  Agent's restore-point bucket quota and the most one capture may upload;
+  `RESTORE_POINT_GARAGE_MIN_FREE_BYTES` (20 GiB) is the free space Garage must keep after a
+  capture, because artifacts share it; `RESTORE_POINT_S3_JOB_ENDPOINT_URL` (empty: the artifact
+  endpoint) is Garage's S3 address as restore point Job pods reach it. `GARAGE_DATA_SIZE`
+  (10Gi) is Garage's data volume, and changing it on an installed Garage follows the
+  [resize procedure](garage.md#resizing-the-data-volume). All four are optional GitHub
+  Variables with the same naming as above.
 - **Agent storage class.** `AGENT_STORAGE_CLASS` sets the StorageClass of Agent and restore
   point volumes only; the platform's own volumes (Postgres, Garage, Prometheus) keep
   `STORAGE_CLASS`. Unset, Agents use `STORAGE_CLASS` too. It is an optional GitHub Variable with

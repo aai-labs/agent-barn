@@ -242,6 +242,15 @@ retains data keys until all bytes have been purged. Product paths retain current
 human/runtime checks. See
 [Artifact retention and recovery](../agent-artifacts.md#retention-deletion-and-recovery).
 
+The restore-point bucket journal, `RestorePointBucketRepository`, is reachable from no
+router. `ensure` and `credentials` take an Agent and Organization the restore point
+service has already authorized, never IDs from a request. `due` and `operation` use the
+background exception for the reconciliation CronJob and read their targets from
+persisted rows only. The journal has no foreign keys, so a deleted Agent's bucket can
+still be emptied and removed; reclamation refuses a bucket that any key other than the
+journal's own and restore point Job keys can reach. A restore point Job's Garage key is
+allowed only on its own Agent's bucket, so it can never reach another Agent's archives.
+
 HTTP semantics remain deliberate:
 
 - Return `404` when an Agent or subordinate resource is absent, cross-Organization, or inaccessible and therefore concealed.
