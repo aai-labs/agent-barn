@@ -424,7 +424,7 @@ class LiteLLMClient:
         if self.get_key_team(key) != org_id:
             raise LiteLLMError("LiteLLM did not apply the team assignment")
 
-    def generate_memory_key(self, org_id: str) -> str:
+    def generate_memory_key(self, org_id: str, models: list[str]) -> str:
         """A backend-only key sharing the runtime team's combined spend limit."""
         key = None
         try:
@@ -434,7 +434,7 @@ class LiteLLMClient:
                 json={
                     "key_alias": f"agentbarn-memory-{org_id}",
                     "team_id": org_id,
-                    "models": [],
+                    "models": models,
                     "metadata": {"organization_id": org_id, "agentbarn_memory": True},
                 },
                 timeout=self._TIMEOUT,

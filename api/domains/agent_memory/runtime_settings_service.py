@@ -33,7 +33,8 @@ class MemoryRuntimeSettingsService:
             or not hmac.compare_digest(token.encode(), self.config.memory_runtime_service_key.encode())
         ):
             raise HTTPException(401, "Invalid memory service credential.")
-        model = self.settings.read(self.config.memory_default_model).model
+        models = self.settings.runtime_models(self.config.memory_default_model)
+        model = models[0]
         if bank is None:
             return {"model": model}  # Startup verification has no Organization.
         try:
@@ -50,7 +51,7 @@ class MemoryRuntimeSettingsService:
 
         def create() -> str:
             self.budgets.ensure_memory_team(organization)
-            return self.litellm.generate_memory_key(str(organization_id))
+            return self.litellm.generate_memory_key(str(organization_id), models)
 
         def validate(key: str) -> bool:
             try:
@@ -73,6 +74,7 @@ class MemoryRuntimeSettingsService:
                 validate,
                 self.litellm.revoke_memory_key,
             )
+            self.litellm.set_key_models(key, models)
         except LiteLLMError, ValueError, InvalidToken:
             raise HTTPException(503, "Memory processing credentials are unavailable.") from None
         return {"model": model, "api_key": key}

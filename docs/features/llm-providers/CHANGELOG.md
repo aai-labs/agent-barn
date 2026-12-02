@@ -24,6 +24,13 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-02 — AF-503 — PR 4
+
+- Delivered: each Organization's memory key lists only the Agent Memory model and the previous one. Migration `58be5b1ae52e` (down `583bde2f03d1`) adds the nullable `platform_memory_settings.previous_model`, which `PlatformMemoryRepository.set_model` writes when the model changes. `PlatformMemoryRepository.runtime_models(default)` returns the saved model, else `MEMORY_DEFAULT_MODEL`, then the previous one while it is set. `LiteLLMClient.generate_memory_key(org_id, models)` creates a key with that list instead of `[]`. Every runtime read with a bank calls `set_key_models(key, models)` after the key is resolved, which writes only on a difference, so existing `[]` keys are narrowed at their next read; a `LiteLLMError` answers `503` "Memory processing credentials are unavailable.". The platform's own memory key is not changed.
+- Changed: the two existing `generate_memory_key` calls in `test_memory_litellm_budget_contract.py` pass `[SERVED_MODEL]`, as the plan allows. A new case there, against the pinned LiteLLM, expects a memory key listing another model to be refused `SERVED_MODEL` with `403`, as `test_agent_key_models_litellm_contract.py` does for Agent keys.
+- Verified: three new cases in `test_memory_key_lifecycle.py`, each seen failing first: a new key is created with `[current]`; a read sets the key to `[current]`, and after a change to `[current, previous]`; a failed `set_key_models` answers `503`. They pass, with `test_missing_memory_key_is_replaced_but_a_blocked_key_is_not` and the memory settings tests that read the runtime model and save one (6). `make check-migrations` shows one head; ruff passes; ty reports 23, none in the touched files.
+- Not verified: `test_memory_litellm_budget_contract.py`, new case included; locally its pinned LiteLLM didn't start within the 2-minute run limit twice, so it is left to CI. The rest of the suite, left to CI.
+
 ### 2026-12-02 — AF-503 — PR 3
 
 - Delivered: Hindsight accepts a memory model of any connection. `helm/hindsight/files/memory_model.py` checks the model from the runtime settings against `<slug>/<model_id>`, the API's `SLUG_PATTERN` and `MODEL_ID_PATTERN`, instead of `startswith("openrouter/")`. A model that doesn't match still fails the operation for a bank with "Organization memory processing settings unavailable".

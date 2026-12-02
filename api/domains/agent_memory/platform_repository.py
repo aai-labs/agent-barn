@@ -30,6 +30,14 @@ class PlatformMemoryRepository:
                 else PlatformMemorySettingsRead(model=default_model)
             )
 
+    def runtime_models(self, default_model: str) -> list[str]:
+        """The memory model, then the previous one while it is set."""
+        with Session(self.delegate.engine) as session:
+            row = session.get(PlatformMemorySettings, 1)
+            if row is None:
+                return [default_model]
+            return [row.model, row.previous_model] if row.previous_model else [row.model]
+
     def set_model(
         self,
         model: str,
@@ -49,7 +57,9 @@ class PlatformMemoryRepository:
             if row and previous == model:
                 return PlatformMemorySettingsRead(model=row.model, updated_at=row.updated_at), []
             now = datetime.now(UTC)
-            row = PlatformMemorySettings(id=1, model=model, updated_at=now, updated_by=actor_id)
+            row = PlatformMemorySettings(
+                id=1, model=model, previous_model=previous, updated_at=now, updated_by=actor_id
+            )
             session.merge(row)
             event = EVENT_REGISTRY.build_event(
                 event_name=PLATFORM_MEMORY_MODEL_CHANGED,

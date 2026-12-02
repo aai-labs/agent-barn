@@ -18,6 +18,7 @@ class PlatformMemorySettings(SQLModel, table=True):
     __table_args__ = (sa.CheckConstraint("id = 1", name="ck_platform_memory_settings_singleton"),)
     id: int = SqlField(default=1, primary_key=True)
     model: str
+    previous_model: str | None = None
     updated_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
     updated_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
 
