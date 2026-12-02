@@ -4,7 +4,8 @@
 // Usage: node openclaw_hook_driver.mjs <plugin-index.js> <steps.json>
 // where steps.json is [{ "hook": ..., "event": {...}, "ctx": {...} }, ...].
 // An optional third file gives { "pluginConfig": {...}, "slack": {...} }. "slack"
-// maps a Slack API method to its reply, or to { "throw": message }. Requests are
+// maps a Slack API method to its reply, or to { "throw": message }. "ingest" is the
+// HTTP status every other request gets, or { "throw": message }. Requests are
 // printed with the results, as { "results": [...], "requests": [...] }.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -12,9 +13,15 @@ import { pathToFileURL } from "node:url";
 const [, , pluginPath, stepsPath, setupPath] = process.argv;
 const setup = setupPath ? JSON.parse(readFileSync(setupPath, "utf8")) : {};
 const requests = [];
-if (setup.slack) {
+if (setup.slack || setup.ingest) {
   globalThis.fetch = async (url, options) => {
     const parsed = new URL(url);
+    if (parsed.hostname !== "slack.com") {
+      requests.push({ url, authorization: options?.headers?.Authorization, body: JSON.parse(options?.body ?? "null") });
+      if (setup.ingest?.throw) throw new Error(setup.ingest.throw);
+      const status = setup.ingest ?? 200;
+      return { ok: status < 400, status, json: async () => ({}) };
+    }
     const method = parsed.pathname.split("/").pop();
     requests.push({
       method,
@@ -47,4 +54,6 @@ for (const step of JSON.parse(readFileSync(stepsPath, "utf8"))) {
   const result = await handler(step.event ?? {}, step.ctx ?? {});
   results.push(result ?? null);
 }
+// Let work a hook started without awaiting, such as a report, finish first.
+await new Promise((resolve) => setTimeout(resolve, 20));
 console.log(JSON.stringify(setupPath ? { results, requests } : results));
