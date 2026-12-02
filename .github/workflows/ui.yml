@@ -42,15 +42,19 @@ jobs:
 
   test:
     if: inputs.run_checks
-    name: Test
+    name: Test (${{ matrix.shard }}/4)
     needs: [lint]
     runs-on: ubuntu-latest
+    # The e2e suite is ~1 hour of test time; one runner with 2 workers took
+    # ~30 min. Each shard builds the app once (~1 min) and runs a quarter.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     container:
       image: mcr.microsoft.com/playwright:v1.62.0-noble
     steps:
       - uses: actions/checkout@v5
-      - name: Install make
-        run: apt-get update && apt-get install -y --no-install-recommends make
       - uses: pnpm/action-setup@v5
         with:
           package_json_file: ui/package.json
@@ -66,12 +70,15 @@ jobs:
       - name: Install dependencies
         working-directory: ui
         run: pnpm install --frozen-lockfile
-      - run: make test-ui
+      - name: Run e2e tests
+        working-directory: ui
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/4
 
+  # Runs alongside the tests rather than after them; `push` still waits for both.
   build:
     if: inputs.run_checks
     name: Build
-    needs: [lint, test]
+    needs: [lint]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
