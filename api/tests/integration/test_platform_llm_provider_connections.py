@@ -8,6 +8,7 @@ from hamcrest import assert_that, equal_to, has_entries, has_length, is_not, non
 from sqlmodel import Session, col, select
 
 from api.core.config import Config
+from api.domains.agent_memory.platform_models import PlatformMemorySettings
 from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
 from api.domains.events.models import OutboxMessage
 from api.domains.llm_providers.litellm_deployments import key_fingerprint
@@ -20,6 +21,7 @@ from api.domains.llm_providers.models import (
 )
 from api.domains.llm_providers.service import PlatformLlmProviderService, RouteRepair
 from api.domains.organizations.models import Organization
+from api.domains.playbooks.platform_models import PlatformPlaybookSettings
 from api.infrastructure.crypto import decrypt_token, encrypt_token
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError, LiteLLMModelPrice
 from api.infrastructure.llm_provider_catalogue.catalogue import (
@@ -60,6 +62,10 @@ HAIKU_IN_USE = (
 ANTHROPIC_IN_USE = "Anthropic is still used by Test Organization (its default model). Nothing was saved."
 SONNET_DEFAULT = "litellm/anthropic/claude-sonnet-4-5"
 SONNET_IS_THE_DEFAULT = f"{SONNET_DEFAULT} is the platform default model. Choose another one first. Nothing was saved."
+SONNET_HELD = "anthropic/claude-sonnet-4-5"
+HELD_USES = {"memory": "Agent Memory", "playbook": "Playbook extraction"}
+HELD_FALLBACKS = {"memory": "MEMORY_DEFAULT_MODEL", "playbook": "PLAYBOOK_DEFAULT_MODEL"}
+HELD_ROWS = {"memory": PlatformMemorySettings, "playbook": PlatformPlaybookSettings}
 KNOWN_PROVIDERS = [
     (ProviderType.ANTHROPIC, "Anthropic"),
     (ProviderType.OPENAI, "OpenAI"),
@@ -2917,6 +2923,80 @@ def test_deleting_the_platform_defaults_connection_is_refused(source):
 
         assert_that(response.status_code, equal_to(409))
         assert_that(response.json()["detail"], equal_to(SONNET_IS_THE_DEFAULT))
+        [row] = _rows(context, "anthropic")
+        assert_that(row.deleted_at, none())
+        assert_that(context.routes, equal_to(routes_before))
+        assert_that(_deleted_events(context), has_length(0))
+
+
+def sonnet_is_the_saved_model_of(use: str):
+    def step(context):
+        with _session(context) as session:
+            session.add(HELD_ROWS[use](model=SONNET_HELD, updated_at=datetime.now(UTC)))
+            session.commit()
+
+    return step
+
+
+def _setup_with_a_held_model(use: str, source: str, *steps):
+    if source == "environment":
+        return [set_env_variable({HELD_FALLBACKS[use]: SONNET_HELD}), *_setup(*steps)]
+    return _setup(*steps, sonnet_is_the_saved_model_of(use))
+
+
+def _sonnet_is_held_by(use: str) -> str:
+    return f"{SONNET_HELD} is the {HELD_USES[use]} model. Choose another one first. Nothing was saved."
+
+
+@pytest.mark.parametrize(
+    ("use", "source"),
+    [("memory", "saved"), ("playbook", "saved"), ("memory", "environment"), ("playbook", "environment")],
+)
+def test_a_models_save_removing_a_held_model_is_refused(use, source):
+    with given(
+        _setup_with_a_held_model(
+            use, source, admin, anthropic_with_routes, provider_lists(SAVE_LISTED), _claude_prices()
+        )
+    ) as context:
+        _stored_claude(context, "claude-sonnet-4-5", SONNET_STORED)
+        _stored_claude(context, "claude-haiku-4-5", HAIKU_LISTED)
+        routes_before = dict(context.routes)
+        prices_before = _stored_prices(context)
+
+        response = _save(context, "anthropic", [{"model_id": "claude-haiku-4-5", "price": "stored"}])
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(response.json()["detail"], equal_to(_sonnet_is_held_by(use)))
+        assert_that(_stored_prices(context), equal_to(prices_before))
+        assert_that(context.routes, equal_to(routes_before))
+        assert_that(_models_changed_events(context), has_length(0))
+
+
+def test_a_models_save_removing_another_model_than_a_held_one_is_saved():
+    with given(
+        _setup_with_a_held_model(
+            "memory", "saved", admin, anthropic_with_routes, provider_lists(SAVE_LISTED), _claude_prices()
+        )
+    ) as context:
+        _stored_claude(context, "claude-sonnet-4-5", SONNET_STORED)
+        _stored_claude(context, "claude-haiku-4-5", HAIKU_LISTED)
+
+        response = _save(context, "anthropic", [{"model_id": "claude-sonnet-4-5", "price": "stored"}])
+
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(list(_stored_prices(context)), equal_to(["claude-sonnet-4-5"]))
+
+
+@pytest.mark.parametrize(("use", "source"), [("memory", "saved"), ("playbook", "environment")])
+def test_deleting_a_connection_holding_a_model_is_refused(use, source):
+    with given(_setup_with_a_held_model(use, source, admin, anthropic_with_routes)) as context:
+        _stored_claude(context, "claude-sonnet-4-5", SONNET_STORED)
+        routes_before = dict(context.routes)
+
+        response = _delete(context, "anthropic")
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(response.json()["detail"], equal_to(_sonnet_is_held_by(use)))
         [row] = _rows(context, "anthropic")
         assert_that(row.deleted_at, none())
         assert_that(context.routes, equal_to(routes_before))

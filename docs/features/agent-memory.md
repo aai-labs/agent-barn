@@ -321,10 +321,20 @@ Platform Admins choose the Hindsight model at **Platform Settings → Agent Memo
 (`/dashboard/platform/settings`, the default section beside Playbooks and Trials). The page uses the shared settings sidebar and
 card layout, with a read-only model summary and an Edit → Save/Cancel flow.
 It applies to all Organizations and Agents,
-separately from Agent chat models and Organization model allowlists. The catalog
-permits text models supporting structured responses and tools. Changes affect
+separately from Agent chat models and Organization model allowlists. Changes affect
 future extraction, consolidation, and reflection; existing memories are retained
 without re-extraction.
+
+The picker offers the models of every live connection with a key that is open to
+all Organizations, grouped by connection: OpenRouter's catalogue models with text
+output, tools, and structured responses, in catalogue order, then each other
+connection's stored models whose LiteLLM model map entry (the model's
+`litellm_price_key`, else the key derived from its provider and id) has
+`supports_function_calling` and `supports_response_schema`. Each option is
+`<slug>/<model_id>` and names its `connection`. While OpenRouter's catalogue can't
+be read the list leaves out OpenRouter's models, and while LiteLLM's map can't be
+read it leaves out the stored models. While a model is the Agent Memory model, its
+connection holds it ([LLM Providers](llm-providers.md#provider-access)).
 
 `GET/PUT /api/v1/platform/settings/agent-memory` and its `GET /models` catalog
 require a persisted Platform Admin user session, independent of Organization
@@ -332,6 +342,14 @@ membership. Organization Owners/Admins and Agent credentials have no authority.
 The singleton `platform_memory_settings` row stores the model, update time, and
 acting User. Without a row, `MEMORY_DEFAULT_MODEL` supplies the deployment default
 (`openrouter/openai/gpt-4.1-mini`).
+
+A save of a model the picker doesn't offer is refused with `422`; an OpenRouter
+model while the catalogue can't be read, or a stored model while LiteLLM's map
+can't be read, with `503` "The model catalog is unavailable.". Under the settings
+lock, the save checks the model's connection again under that connection's lock,
+taken shared: a connection deleted, without a key, no longer open to all
+Organizations, or no longer storing the model refuses it with `409` "{model} is no
+longer offered by {connection}. Nothing was saved.".
 
 Before committing a choice, the service enables it on the dedicated platform
 LiteLLM key, preserving budgets, spend, and previously allowed models. The active
@@ -347,7 +365,15 @@ listener (port 8004) alongside the product API, with a distinct
 capability. A five-second cache applies choices to new operations without Agent
 restarts; canonical bank requests also receive an encrypted-at-rest Organization
 LiteLLM team key, provisioned by the internal settings service using the API workload's existing
-LiteLLM access. Cached settings refreshes validate stored keys against LiteLLM.
+LiteLLM access. The bridge accepts a model of any connection, `<slug>/<model_id>`.
+An Organization key lists only the memory model and, once the model has changed,
+the previous one (`previous_model`), so operations started before a change keep
+their model; LiteLLM refuses any other model with `403`. Each bank read reads the
+model settings and sets that list under the Organization's key lock, writing only
+on a difference, so a read that stalls can't overwrite a later read's list and a
+key created before the list existed is narrowed at its next read. A new key whose
+list can't be set is revoked; a failure answers `503`
+"Memory processing credentials are unavailable.". Cached settings refreshes validate stored keys against LiteLLM.
 Confirmed missing keys or mismatched team assignments cause replacement; blocked
 keys and proxy outages return 503 without creating a replacement. Missing teams
 are recreated with the Organization's current cap. Encryption-key changes do not
@@ -376,6 +402,7 @@ fail before reaching the model, including calls on newly added upstream paths.
 Startup verification can retain its last model selection or startup default. The Agent gateway neither receives
 LiteLLM master credentials nor provisions memory keys.
 
-Migration `d83f291bc7a0` adds the singleton table. Upgrade the database before
+Migration `d83f291bc7a0` adds the singleton table, and `58be5b1ae52e` its
+nullable `previous_model` column, written when a save changes the model. Upgrade the database before
 starting the updated API and bridge; downgrade drops the choice and restores
 deployment-default selection. See [operations](../guidelines/operations.md#agent-memory-deployment).

@@ -157,8 +157,8 @@ export class PlaybookDataSupport {
     let current = model;
     await this.page.route("**/api/v1/platform/settings/playbooks/models", (route) =>
       json(route, 200, [
-        { value: "openrouter/openai/gpt-4.1-mini", label: "GPT-4.1 mini" },
-        { value: "openrouter/anthropic/claude-sonnet", label: "Claude Sonnet" },
+        { value: "openrouter/openai/gpt-4.1-mini", label: "GPT-4.1 mini", connection: "OpenRouter" },
+        { value: "openrouter/anthropic/claude-sonnet", label: "Claude Sonnet", connection: "OpenRouter" },
       ]),
     );
     await this.page.route("**/api/v1/platform/settings/playbooks", async (route) => {

@@ -1,4 +1,5 @@
 import hashlib
+import threading
 from datetime import UTC, datetime
 from unittest.mock import Mock
 from uuid import uuid4
@@ -12,17 +13,23 @@ from sqlmodel import Session, select
 from api.core.config import Config
 from api.domains.agent_memory.key_repository import MemoryKeyRepository
 from api.domains.agent_memory.models import MemoryKeyRevocation, OrganizationMemoryKey
+from api.domains.agent_memory.platform_repository import PlatformMemoryRepository
 from api.domains.agents.repository import AgentRepository
 from api.domains.costs.models import CostRecord
 from api.domains.costs.repository import CostRepository
 from api.domains.costs.sync import CostSynchronizer
 from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
-from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMKeyNotFound
+from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError, LiteLLMKeyNotFound
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given
 from api.tests.integration.test_memory_costs import MemoryGeneration, MemorySpendLogs
 from api.tests.integration.test_memory_team_budget import request, setup
 from api.tests.steps.agent_memory import agent_memory_api_setup
+
+MEMORY_DEFAULT = "openrouter/openai/gpt-4.1-mini"
+NEXT_MEMORY_MODEL = "anthropic/claude-haiku-4-5"
+NEWER_READ_WAIT_SECONDS = 2
+THREAD_TIMEOUT_SECONDS = 30
 
 
 def provision(context, monkeypatch):
@@ -238,3 +245,73 @@ def test_failed_replacement_preserves_original_key_and_revokes_only_the_new_key(
             assert_that(current.key_hash, equal_to(hashlib.sha256(b"sk-first").hexdigest()))
             assert_that(session.exec(select(MemoryKeyRevocation)).all(), equal_to([]))
         assert_that(client.delete_key.call_args.args[0], equal_to(hashlib.sha256(b"sk-second").hexdigest()))
+
+
+def test_a_new_memory_key_lists_only_the_memory_model(monkeypatch):
+    with given(agent_memory_api_setup(setup)) as context:
+        client, _ = provision(context, monkeypatch)
+
+        client.generate_memory_key.assert_called_once_with(str(context.organization.id), [MEMORY_DEFAULT])
+
+
+def test_every_read_sets_the_key_to_the_memory_model_and_the_previous_one(monkeypatch):
+    with given(agent_memory_api_setup(setup)) as context:
+        client, bank = provision(context, monkeypatch)
+        first = client.set_key_models.call_args_list[-1]
+        context.injector.get(PlatformMemoryRepository).set_model(
+            NEXT_MEMORY_MODEL, MEMORY_DEFAULT, context.user.id, "Platform Admin", lambda session, previous: None
+        )
+
+        response = request(context, bank)
+
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(first.args, equal_to(("sk-first", [MEMORY_DEFAULT])))
+        assert_that(client.set_key_models.call_args.args, equal_to(("sk-first", [NEXT_MEMORY_MODEL, MEMORY_DEFAULT])))
+
+
+def test_a_key_whose_models_cannot_be_set_is_not_returned(monkeypatch):
+    with given(agent_memory_api_setup(setup)) as context:
+        client, bank = provision(context, monkeypatch)
+        client.set_key_models.side_effect = LiteLLMError("update failed")
+
+        response = request(context, bank)
+
+        assert_that(response.status_code, equal_to(503))
+        assert_that(response.json()["detail"], equal_to("Memory processing credentials are unavailable."))
+
+
+def test_a_read_stalled_before_its_key_update_cannot_undo_a_newer_read(monkeypatch):
+    with given(agent_memory_api_setup(setup)) as context:
+        client, bank = provision(context, monkeypatch)
+        stalled, release, newer_started = threading.Event(), threading.Event(), threading.Event()
+        applied: list[list[str]] = []
+        responses = {}
+
+        def set_key_models(key, models):
+            if not stalled.is_set():
+                stalled.set()
+                release.wait(THREAD_TIMEOUT_SECONDS)
+            else:
+                newer_started.set()
+            applied.append(models)
+            return True
+
+        def read(name):
+            responses[name] = request(context, bank)
+
+        client.set_key_models.side_effect = set_key_models
+        stale = threading.Thread(target=read, args=("stale",))
+        stale.start()
+        assert_that(stalled.wait(THREAD_TIMEOUT_SECONDS), equal_to(True))
+        context.injector.get(PlatformMemoryRepository).set_model(
+            NEXT_MEMORY_MODEL, MEMORY_DEFAULT, context.user.id, "Platform Admin", lambda session, previous: None
+        )
+        newer = threading.Thread(target=read, args=("newer",))
+        newer.start()
+        newer_started.wait(NEWER_READ_WAIT_SECONDS)
+        release.set()
+        stale.join(THREAD_TIMEOUT_SECONDS)
+        newer.join(THREAD_TIMEOUT_SECONDS)
+
+        assert_that(applied[-1], equal_to([NEXT_MEMORY_MODEL, MEMORY_DEFAULT]))
+        assert_that(responses["newer"].json()["model"], equal_to(NEXT_MEMORY_MODEL))

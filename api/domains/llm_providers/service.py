@@ -64,6 +64,7 @@ from api.domains.llm_providers.repository import (
     LlmProviderRepository,
     OrganizationUse,
     PlatformDefaultInUse,
+    PlatformModelInUse,
     UnknownOrganization,
 )
 from api.domains.platform_admin.service import PlatformAdminService
@@ -124,6 +125,11 @@ NO_CHAT_PRICE = "LiteLLM has no chat price for one of these models; type its pri
 PRICES_NOT_STORED = "Only a stored model can keep its stored prices. Nothing was saved."
 MODELS_CHANGED_WHILE_READING = "The connection changed while its models were read. Nothing was saved."
 PLATFORM_DEFAULT_IN_USE = "{model} is the platform default model. Choose another one first. Nothing was saved."
+PLATFORM_MODEL_IN_USE = "{model} is the {use} model. Choose another one first. Nothing was saved."
+PLATFORM_MODEL_NEEDS_ALL = (
+    "{model} is the {use} model, so {connection} must stay open to all organizations."
+    " Choose another model first. Nothing was saved."
+)
 MODELS_NOT_ROUTED = "The model proxy could not be updated. Your models were not changed."
 LITELLM_PRICE = "litellm"
 STORED_PRICE = "stored"
@@ -357,6 +363,10 @@ def _what_it_uses(use: OrganizationUse) -> str:
     return ", ".join(uses)
 
 
+def _needs_all(refused: PlatformModelInUse) -> str:
+    return PLATFORM_MODEL_NEEDS_ALL.format(model=refused.model, use=refused.use, connection=refused.connection)
+
+
 def _in_use(refused: ConnectionInUse) -> str:
     named = "; ".join(f"{use.name} ({_what_it_uses(use)})" for use in refused.users[:MAX_NAMED_ORGANIZATIONS])
     more = len(refused.users) - MAX_NAMED_ORGANIZATIONS
@@ -438,11 +448,15 @@ class PlatformLlmProviderService:
                 organization_ids,
                 context.user.id,
                 context.user.full_name or context.user.email,
+                memory_default=self.config.memory_default_model,
+                playbook_default=self.config.playbook_default_model,
             )
         except ConnectionAlreadyExists:
             raise HTTPException(409, already_used) from None
         except UnknownOrganization:
             raise HTTPException(400, UNKNOWN_ORGANIZATION) from None
+        except PlatformModelInUse as refused:
+            raise HTTPException(409, _needs_all(refused)) from None
         self.dispatcher.enqueue_immediate(ids)
         found = self.repository.find_active(slug)
         if found is None:
@@ -551,6 +565,8 @@ class PlatformLlmProviderService:
                 wanted=wanted,
                 apply=partial(self._route_models, api_key),
                 platform_default=self.config.agent_default_model,
+                memory_default=self.config.memory_default_model,
+                playbook_default=self.config.playbook_default_model,
             )
         except ConnectionNotFound:
             raise HTTPException(404, NOT_FOUND) from None
@@ -558,6 +574,8 @@ class PlatformLlmProviderService:
             raise HTTPException(409, MODELS_CHANGED_WHILE_READING) from None
         except PlatformDefaultInUse as refused:
             raise HTTPException(409, PLATFORM_DEFAULT_IN_USE.format(model=refused.model)) from None
+        except PlatformModelInUse as refused:
+            raise HTTPException(409, PLATFORM_MODEL_IN_USE.format(model=refused.model, use=refused.use)) from None
         except ConnectionInUse as refused:
             raise HTTPException(409, _in_use(refused)) from None
         self.dispatcher.enqueue_immediate(ids)
@@ -586,11 +604,15 @@ class PlatformLlmProviderService:
                 context.user.id,
                 context.user.full_name or context.user.email,
                 self.config.agent_default_model,
+                memory_default=self.config.memory_default_model,
+                playbook_default=self.config.playbook_default_model,
             )
         except ConnectionNotFound:
             raise HTTPException(404, NOT_FOUND) from None
         except UnknownOrganization:
             raise HTTPException(400, UNKNOWN_ORGANIZATION) from None
+        except PlatformModelInUse as refused:
+            raise HTTPException(409, _needs_all(refused)) from None
         except ConnectionInUse as refused:
             raise HTTPException(409, _in_use(refused)) from None
         self.dispatcher.enqueue_immediate(ids)
@@ -607,11 +629,15 @@ class PlatformLlmProviderService:
                 context.user.full_name or context.user.email,
                 apply=self._remove_routes,
                 platform_default=self.config.agent_default_model,
+                memory_default=self.config.memory_default_model,
+                playbook_default=self.config.playbook_default_model,
             )
         except ConnectionNotFound:
             raise HTTPException(404, NOT_FOUND) from None
         except PlatformDefaultInUse as refused:
             raise HTTPException(409, PLATFORM_DEFAULT_IN_USE.format(model=refused.model)) from None
+        except PlatformModelInUse as refused:
+            raise HTTPException(409, PLATFORM_MODEL_IN_USE.format(model=refused.model, use=refused.use)) from None
         except ConnectionInUse as refused:
             raise HTTPException(409, _in_use(refused)) from None
         self.dispatcher.enqueue_immediate(ids)

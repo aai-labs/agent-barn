@@ -7,6 +7,8 @@ from hamcrest import assert_that, equal_to, has_entries, has_length
 from sqlalchemy import text
 from sqlmodel import Session, col, select
 
+from api.core.config import Config
+from api.domains.agent_memory.platform_models import PlatformMemorySettings
 from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
 from api.domains.agents.models import Agent, AgentStatus
 from api.domains.events.models import OutboxMessage
@@ -17,6 +19,7 @@ from api.domains.llm_providers.models import (
     ProviderType,
 )
 from api.domains.organizations.models import Organization
+from api.domains.playbooks.platform_models import PlatformPlaybookSettings
 from api.domains.usage.models import SuspensionReason
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.llm_provider_keys.checker import LlmProviderKeyChecker
@@ -43,11 +46,23 @@ TOO_MANY_ORGANIZATIONS = "A provider can list at most 1000 organizations. Nothin
 NOT_FOUND = "That connection does not exist."
 CREATED_EVENT = "platform.llm_provider.created"
 NEW_KEY = "sk-ant-new-key-g7h8"
+UNHELD_MEMORY_MODEL = "unheld/memory-model"
+UNHELD_PLAYBOOK_MODEL = "unheld/playbook-model"
+OPENROUTER_HELD = "openrouter/openai/gpt-4.1-mini"
+HELD_USES = {"memory": "Agent Memory", "playbook": "Playbook extraction"}
+HELD_ROWS = {"memory": PlatformMemorySettings, "playbook": PlatformPlaybookSettings}
 
 
 def _setup(*steps):
     return [
-        set_env_variable({"AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY, "SKIP_SLACK_TOKEN_VALIDATION": "true"}),
+        set_env_variable(
+            {
+                "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
+                "SKIP_SLACK_TOKEN_VALIDATION": "true",
+                "MEMORY_DEFAULT_MODEL": UNHELD_MEMORY_MODEL,
+                "PLAYBOOK_DEFAULT_MODEL": UNHELD_PLAYBOOK_MODEL,
+            }
+        ),
         prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule()]),
         prepare_api_server(),
         create_test_client(),
@@ -669,3 +684,63 @@ def test_the_connection_list_shows_each_connections_access_and_how_many_it_lists
             [(each["slug"], each["organization_access"], each["organization_count"]) for each in listed],
             equal_to([("openrouter", "all", 0), ("anthropic", "all_except", 2)]),
         )
+
+
+def the_saved_model_of(use: str, model: str):
+    def step(context):
+        with _session(context) as session:
+            session.add(HELD_ROWS[use](model=model, updated_at=datetime.now(UTC)))
+            session.commit()
+
+    return step
+
+
+@pytest.mark.parametrize("use", ["memory", "playbook"])
+def test_narrowing_openrouter_while_it_holds_a_model_is_refused(use):
+    with given(_setup(admin, the_saved_model_of(use, OPENROUTER_HELD))) as context:
+        unused = _organization(context, "Alpha Org")
+
+        response = _put(context, "openrouter", "all_except", [unused])
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(
+            response.json()["detail"],
+            equal_to(
+                f"{OPENROUTER_HELD} is the {HELD_USES[use]} model, so OpenRouter must stay open to all organizations."
+                " Choose another model first. Nothing was saved."
+            ),
+        )
+        assert_that(_stored(context, "openrouter"), equal_to(("all", [])))
+        assert_that(_events(context), has_length(0))
+
+
+def test_narrowing_openrouter_once_both_models_moved_off_it_is_saved():
+    with given(
+        _setup(admin, the_saved_model_of("memory", ANTHROPIC_ENTRY), the_saved_model_of("playbook", ANTHROPIC_ENTRY))
+    ) as context:
+        context.injector.get(Config).memory_default_model = OPENROUTER_HELD
+        context.injector.get(Config).playbook_default_model = OPENROUTER_HELD
+
+        unused = _organization(context, "Alpha Org")
+
+        response = _put(context, "openrouter", "all_except", [unused])
+
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(_stored(context, "openrouter"), equal_to(("all_except", [unused])))
+
+
+def test_adding_a_connection_a_held_fallback_names_with_narrowed_access_is_refused():
+    with given(_setup(admin, key_accepted)) as context:
+        context.injector.get(Config).memory_default_model = ANTHROPIC_ENTRY
+
+        response = _add(context, "only", [context.organization.id])
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(
+            response.json()["detail"],
+            equal_to(
+                f"{ANTHROPIC_ENTRY} is the Agent Memory model, so Anthropic must stay open to all organizations."
+                " Choose another model first. Nothing was saved."
+            ),
+        )
+        assert_that(_created_events(context), has_length(0))
