@@ -9,11 +9,28 @@ An Agent listens in chosen shared channels without being mentioned, keeps the co
 ## Current state
 
 - Delivered: the PR 0 spike on OpenClaw 2026.8.2, recorded below. Discord keeps its "Require @mention" setting; PR 1's removal was undone before it shipped, and migration `16ac819db080` is a no-op. PR 3: OpenClaw turns unmentioned chatter into room events, and Slack Connections have Listen-in channels. PR 4: Discord Connections have Listen-in channels. PR 5: Telegram Connections have Listen-in groups. PR 5b: OpenClaw transcripts record replies in their inbound channel and thread, with sender and channel names. O1: unmentioned OpenClaw turns are limited to posting and web lookups. H1: the Hermes guard plugin core ships in the ConfigMap, not enabled. H2: it adds `post_to_room` and the per-turn rules, still not enabled. H3: it limits tools on listening turns and keeps them out of memory, still not enabled. H3b: Conversations records busy Hermes turns on every Hermes Agent. H4: listen-in rooms are live on Hermes. H5: Hermes reads recent messages in Slack listen-in channels. H6: image tests pin the private Hermes code the guard and observer rely on.
-- In transition: nothing.
-- Next: PR 6, the end-to-end check with Agents built by the real builder, then close ticket 1. PR 2 (a telemetry fix) was dropped after the spike.
+- In transition: screening listen-in messages with a decision model before a turn. D0 (spike) and D1 (the API's screen route) are done; runtimes don't call it yet.
+- Next: D2, both guards ask the screen in shadow mode and act on nothing. Then D3 skips screened-out turns, and D4 covers Bots, docs and a live round. PR 6, the end-to-end check with Agents built by the real builder, then closes ticket 1. PR 2 (a telemetry fix) was dropped after the spike.
 - Blockers: none. Not verified: Hindsight memory on listen-in turns (the spike Agent had Memory off).
 
 ## Changes
+
+### 2026-12-02 — MDP-118 D1 — The API screens listen-in messages
+
+- Delivered: `POST /ingest/v1/agents/{agent_id}/listen-in/screen` asks the Platform's decision model whether an unaddressed room message is worth a turn, and why. See [Mention gating](../../architecture/runtime-and-deployment.md#mention-gating). Nothing calls it yet.
+- Decided: one choice question with a reason per kind of contribution, not a yes/no question. Speak when the reasons together hold at least half the probability, so silence can't win just by being the single likeliest answer. The Agent's profile is its name and its pinned template's description. A failed decision answers `speak: null`, and the runtime then runs the listening turn as before: an outage costs turns but never silences the Agent.
+- Decided: a turn the screen lets through still runs the current listening rules, so the model may still stay silent. Shadow data decides whether it becomes a writer only. Messages the screen skips will not count as Requests (D3).
+- Evidence: `test_listen_in_screen.py`. Replacing the summed rule with the single likeliest answer failed the test for it.
+
+### 2026-12-02 — MDP-118 D0 — spike: decision models as the listen-in screen
+
+- Delivered: evidence only, no product code. 70 hand-labelled room messages, including injection attempts and Spanish and German messages, went through LiteLLM v1.108.6's `/v1/systemone` with the repository's `decisions.py`.
+- Findings:
+  - **Accuracy.** With the D1 wording, jev-1.14 got all 70 right and gpt-6-luna-decisions missed one: "thanks tom!" after a person's wrong answer. Answers were the same across three repeats. A yes/no question did worse: OpenAI spoke on 12 of 84 silent cases at 0.5, including both injection attempts. The first wording let both models offer to answer internal questions such as "who's on call this weekend?"; naming the Agent's lack of internal facts fixed that. The wording was tuned on the harder batch and then scored on it, and the cases were written by us, so real rooms will be harder. D2 measures them.
+  - **Cost and latency.** About $0.00003 (jev) to $0.00004 (OpenAI) a message and 0.6–0.8 s p50, against $0.012–0.016 for an uncached listening turn (PR 0).
+  - **OpenClaw 2026.8.2.** `before_agent_reply` returning `{ handled: true }` skips the model call after `admitUserTurn` has written the message to the transcript, so later mentions keep it as history. Prompt hooks, `agent_end` (Hindsight) and the observer's model events don't run for a skipped turn. That hook's context has no room-event flag or mention state, and the room-event marker reaches plugins only in `before_agent_run`, which is too late, so D3 needs its own test for a room event or an upstream field. Room events may flash a typing indicator before the hook. `before_agent_run` blocking drops the original text, and `before_dispatch` never records the message, so both lose context.
+  - **Hermes v2026.8.19.** The only workable skip is not passing the message on in the guard's `handle_message` wrapper. `pre_gateway_dispatch` can skip, but plugin hooks are synchronous and it runs after the busy queue merges messages. A dropped message never reaches the transcript, so D3 buffers dropped messages per session and passes them as the next turn's `channel_context`. Awaiting the screen there is safe on Discord. On Telegram it can reorder text batches and delay the bot's later updates, so the call needs a per-session order and a hard timeout. The observer records the inbound row today only because plugins load alphabetically.
+- Not verified live: everything in the two runtime findings comes from the installed source.
 
 ### 2026-11-07 — MDP-118 — Require @mention with Hermes listen-in
 
