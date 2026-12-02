@@ -1,15 +1,28 @@
-from unittest.mock import Mock
+from decimal import Decimal
+from unittest.mock import Mock, patch
 from uuid import uuid7
 
 import pytest
 from fastapi import status
-from hamcrest import assert_that, contains_exactly, equal_to, has_entries, has_length
-from sqlmodel import Session, select
+from hamcrest import assert_that, contains_exactly, equal_to, has_entries, has_length, none
+from sqlalchemy import delete
+from sqlmodel import Session, col, select
 
+from api.core.config import Config
 from api.domains.events.models import OutboxMessage
+from api.domains.llm_providers.lookup import LlmProviderAccessLookup
+from api.domains.llm_providers.models import (
+    LlmProviderConnection,
+    LlmProviderModel,
+    OrganizationAccess,
+    PriceSource,
+    ProviderType,
+)
 from api.domains.playbooks.platform_models import PlatformPlaybookSettings
+from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.openrouter.client import OpenRouterClient, OpenRouterError
 from api.tests.core.givenpy import given, then, when
+from api.tests.steps.agent import TEST_ENCRYPTION_KEY
 from api.tests.steps.playbooks import playbooks_api_setup
 from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
 
@@ -19,6 +32,14 @@ CATALOG = [
     {"id": "anthropic/claude-sonnet", "name": "Claude Sonnet", "output_modalities": ["text"]},
     {"id": "image/only", "name": "Image model", "output_modalities": ["image"]},
 ]
+TEST_OPENROUTER_KEY = "sk-or-v1-test-key"
+ANTHROPIC_MODEL = "claude-haiku-4-5"
+ANTHROPIC_CHOICE = f"anthropic/{ANTHROPIC_MODEL}"
+OPENROUTER_OPTIONS = [
+    {"value": "openrouter/openai/gpt-4.1-mini", "label": "GPT-4.1 mini", "connection": "OpenRouter"},
+    {"value": "openrouter/anthropic/claude-sonnet", "label": "Claude Sonnet", "connection": "OpenRouter"},
+]
+ANTHROPIC_OPTION = {"value": ANTHROPIC_CHOICE, "label": ANTHROPIC_MODEL, "connection": "Anthropic"}
 
 
 def a_platform_admin_without_membership():
@@ -37,10 +58,50 @@ def a_platform_admin_without_membership():
 
 def the_model_catalog_is(models):
     def step(context):
+        context.injector.get(Config).openrouter_api_key = TEST_OPENROUTER_KEY
         context.catalog = Mock(return_value=models) if isinstance(models, list) else Mock(side_effect=models)
         context.injector.get(OpenRouterClient).list_models = context.catalog
 
     return step
+
+
+def a_connection(provider_type: ProviderType, name: str, access: OrganizationAccess, model_id: str, *, keyed=True):
+    def step(context):
+        with Session(context.postgres_delegate.engine) as session:
+            connection = LlmProviderConnection(
+                slug=provider_type.value,
+                name=name,
+                provider_type=provider_type,
+                organization_access=access,
+                api_key_encrypted=encrypt_token("sk-test-key-a1b2", TEST_ENCRYPTION_KEY) if keyed else None,
+                api_key_last4="a1b2" if keyed else None,
+            )
+            session.add(connection)
+            session.flush()
+            session.add(
+                LlmProviderModel(
+                    connection_id=connection.id,
+                    model_id=model_id,
+                    input_cost_per_token=Decimal("0.000003"),
+                    output_cost_per_token=Decimal("0.000015"),
+                    cache_read_input_token_cost=Decimal(0),
+                    cache_creation_input_token_cost=Decimal(0),
+                    price_source=PriceSource.MANUAL,
+                )
+            )
+            session.commit()
+
+    return step
+
+
+def anthropic_open_to_all():
+    return a_connection(ProviderType.ANTHROPIC, "Anthropic", OrganizationAccess.ALL, ANTHROPIC_MODEL)
+
+
+def _stored(context) -> str | None:
+    with Session(context.postgres_delegate.engine) as session:
+        row = session.get(PlatformPlaybookSettings, 1)
+        return row.model if row else None
 
 
 def _auth(context):
@@ -136,4 +197,91 @@ def test_an_unavailable_catalog_changes_nothing():
 
         with then("the request fails without changing the setting"):
             assert_that(response.status_code, equal_to(status.HTTP_503_SERVICE_UNAVAILABLE))
+            assert_that(_changed_events(context), has_length(0))
+
+
+def test_the_models_include_stored_models_of_connections_open_to_all_openrouter_first():
+    with given(
+        playbooks_api_setup(
+            a_platform_admin_without_membership(), anthropic_open_to_all(), the_model_catalog_is(CATALOG)
+        )
+    ) as context:
+        with when("a Platform Administrator lists the models"):
+            response = context.client.get(BASE + "/models", headers=_auth(context))
+
+        with then("OpenRouter's text models come first, then Anthropic's stored model"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that(response.json(), equal_to([*OPENROUTER_OPTIONS, ANTHROPIC_OPTION]))
+
+
+@pytest.mark.parametrize(
+    ("access", "keyed"),
+    [(OrganizationAccess.ONLY, True), (OrganizationAccess.NONE, True), (OrganizationAccess.ALL, False)],
+    ids=["only", "none", "no_key"],
+)
+def test_a_connection_not_open_to_all_or_without_a_key_is_left_out(access, keyed):
+    with given(
+        playbooks_api_setup(
+            a_platform_admin_without_membership(),
+            a_connection(ProviderType.ANTHROPIC, "Anthropic", access, ANTHROPIC_MODEL, keyed=keyed),
+            the_model_catalog_is(CATALOG),
+        )
+    ) as context:
+        with when("a Platform Administrator lists the models and saves the connection's model"):
+            listed = context.client.get(BASE + "/models", headers=_auth(context))
+            saved = context.client.put(BASE, headers=_auth(context), json={"model": ANTHROPIC_CHOICE})
+
+        with then("the connection's model is neither listed nor saved"):
+            assert_that(listed.json(), equal_to(OPENROUTER_OPTIONS))
+            assert_that(saved.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
+            assert_that(_stored(context), none())
+            assert_that(_changed_events(context), has_length(0))
+
+
+def test_choosing_a_stored_model_persists_it_with_one_audit_event():
+    with given(
+        playbooks_api_setup(
+            a_platform_admin_without_membership(), anthropic_open_to_all(), the_model_catalog_is(CATALOG)
+        )
+    ) as context:
+        with when("a Platform Administrator saves Anthropic's model twice"):
+            first = context.client.put(BASE, headers=_auth(context), json={"model": ANTHROPIC_CHOICE})
+            context.client.put(BASE, headers=_auth(context), json={"model": ANTHROPIC_CHOICE})
+
+        with then("the choice is stored once and audited once"):
+            assert_that(first.status_code, equal_to(status.HTTP_200_OK), first.text)
+            assert_that(_stored(context), equal_to(ANTHROPIC_CHOICE))
+            events = _changed_events(context)
+            assert_that(events, has_length(1))
+            assert_that(
+                events[0].payload, has_entries(previous="openrouter/openai/gpt-4.1-mini", current=ANTHROPIC_CHOICE)
+            )
+
+
+def test_a_model_removed_after_the_first_check_is_refused_under_the_lock():
+    with given(
+        playbooks_api_setup(
+            a_platform_admin_without_membership(), anthropic_open_to_all(), the_model_catalog_is(CATALOG)
+        )
+    ) as context:
+        original = LlmProviderAccessLookup.live_models
+
+        def then_removed(self):
+            found = original(self)
+            with Session(context.postgres_delegate.engine) as session:
+                session.exec(delete(LlmProviderModel).where(col(LlmProviderModel.model_id) == ANTHROPIC_MODEL))
+                session.commit()
+            return found
+
+        with when("Anthropic's model is removed after the first check"):
+            with patch.object(LlmProviderAccessLookup, "live_models", then_removed):
+                response = context.client.put(BASE, headers=_auth(context), json={"model": ANTHROPIC_CHOICE})
+
+        with then("the save is refused and nothing is stored"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+            assert_that(
+                response.json()["detail"],
+                equal_to(f"{ANTHROPIC_CHOICE} is no longer offered by Anthropic. Nothing was saved."),
+            )
+            assert_that(_stored(context), none())
             assert_that(_changed_events(context), has_length(0))

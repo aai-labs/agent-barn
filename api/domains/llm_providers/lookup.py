@@ -96,13 +96,24 @@ class LlmProviderAccessLookup:
         Read in the caller's transaction after taking the connection's lock shared, held until that
         transaction ends. Raises UnknownConnection unless the connection is live with a key, and
         ModelNotStored unless, off OpenRouter, it stores the model."""
+        connection = self._held_platform_connection(session, model)
+        return self.repository.stranded_organizations(session, connection)
+
+    def require_platform_model(self, session: Session, model: str) -> None:
+        """As `require_platform_default`, and raises ProviderNotOpen unless the connection is open to
+        all Organizations."""
+        connection = self._held_platform_connection(session, model)
+        if connection.organization_access != OrganizationAccess.ALL:
+            raise ProviderNotOpen(connection.name)
+
+    def _held_platform_connection(self, session: Session, model: str) -> LlmProviderConnection:
         found = self.repository.pool_connection_held(session, connection_slug(model), None)
         if found is None or not self._keyed(found[0]):
             raise UnknownConnection(model)
         connection, _, model_ids = found
         if connection.slug != OPENROUTER_SLUG and connection_model_id(model) not in model_ids:
             raise ModelNotStored(connection.name, model)
-        return self.repository.stranded_organizations(session, connection)
+        return connection
 
     def _keyed(self, connection: LlmProviderConnection) -> bool:
         return connection.api_key_encrypted is not None or (

@@ -7,12 +7,6 @@ from api.domains.llm_providers.models import MAX_MODEL_ID_LENGTH, MAX_SLUG_LENGT
 PLATFORM_DEFAULT_MODEL_PATTERN = f"^litellm/{SLUG_PATTERN.strip('^$')}/{MODEL_ID_PATTERN.strip('^$')}$"
 
 
-class PlatformDefaultModelOption(BaseModel):
-    value: str
-    label: str
-    connection: str
-
-
 class PlatformDefaultModelUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model: str = Field(

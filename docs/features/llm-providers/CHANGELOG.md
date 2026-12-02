@@ -24,6 +24,13 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-02 — AF-503 — PR 1
+
+- Delivered: the Playbook Extraction model can be any model of a live connection with a key that is open to all Organizations. `GET /platform/settings/playbooks/models` lists OpenRouter's text models in catalogue order, then the other connections' stored models, each option naming its `connection`; while OpenRouter's catalogue can't be read it lists the others instead of answering `503`. `PUT` takes `<slug>/<model_id>`; a model not listed is refused with `422`, an OpenRouter model while the catalogue can't be read with `503`. Under the Playbook settings lock, the save takes the connection's lock shared and re-checks it (`LlmProviderAccessLookup.require_platform_model`), refusing with `409` "{model} is no longer offered by {connection}. Nothing was saved." when the connection is gone or without a key, no longer stores the model, or isn't open to all Organizations.
+- Changed: the platform pool moved from `PlatformDefaultModelService._options` to `PlatformModelPool.options` in `llm_providers/platform_pool.py`, with its option class, now `PlatformModelOption`. The platform default keeps its behaviour: `litellm/` values and OpenRouter's catalogue sorted by id, as you chose over sorting every list. `PlatformPlaybookRepository.set_model` runs `in_transaction(session)` after its lock, as the platform default's does; the Playbook pipeline test's setup step passes a no-op, as you approved, and `agent_settings/platform_routes.py` imports the moved class, as you approved.
+- Verified: the six new cases in `test_platform_playbook_settings.py`, each seen failing first (no `connection`, no stored model listed, the `^openrouter/` pattern): the list includes Anthropic's stored model after OpenRouter's; a connection set to `only` or `none`, or without a key, is neither listed nor saved (`422`); saving Anthropic's model stores it with one event; a model removed after the first check is refused with `409`. The whole file (16), `test_platform_default_model.py` unchanged (19) and the three pipeline tests using the changed step pass. ruff passes; ty reports 23, none in the touched files.
+- Not verified: the rest of the suite, left to CI.
+
 ### 2026-12-02 — AF-501 — second review fixes
 
 - Fixed: merging `staging` left two Alembic heads, `c0080b8aab42` and `ccf1daffb6a9`; the merge revision `583bde2f03d1` joins them, made with `make merge-heads` and written in the style of the other merge revisions.
