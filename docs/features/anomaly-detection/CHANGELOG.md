@@ -21,6 +21,10 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 
 ## Changes
 
+### 2026-12-02 — AF-465 (agent summaries)
+
+- Fixed: the slim Agents list (`GET …/agents/summaries`), which the dashboard reads, left out `quarantined_at`, so a quarantined Agent's card never said it was stopped for unusual activity. `AgentSummaryRead` and the UI's `AgentSummarySchema` now carry it.
+
 ### 2026-12-01 — AF-464 (overlapping checks)
 
 - Fixed: a check overlapping another of the same Agent, such as a manual pass alongside the scheduled one, could give up on the first check's classification and send its alert as not classified before the answer came back. One check of an Agent now runs at a time (`AnomalyRepository.checking`); one that finds another under way skips the Agent.

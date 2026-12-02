@@ -1928,6 +1928,7 @@ class AgentSummaryRead(PydanticBaseModel):
     parent_agent_id: UUID | None = None
     created_at: datetime
     suspended_at: datetime | None = None
+    quarantined_at: datetime | None = None
     creator: AgentCreatorRead | None = None
     last_activity_at: datetime | None = None
     configured_platform_keys: list[str] = Field(default_factory=list)

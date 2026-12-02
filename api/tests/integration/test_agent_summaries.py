@@ -5,12 +5,14 @@ tests compare the two lists field by field rather than restate how each field is
 """
 
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from fastapi import status
 from hamcrest import assert_that, equal_to, greater_than, has_entries, has_item, not_none
 
 from api.domains.agents.models import AgentStatus
+from api.domains.agents.service import AgentService
 from api.domains.rbac.catalog import AGENT_VIEWER_ROLE_ID, PermissionKey
 from api.tests.core.givenpy import given
 from api.tests.integration.test_agent_bots import (
@@ -36,6 +38,7 @@ SUMMARY_FIELDS = {
     "parent_agent_id",
     "created_at",
     "suspended_at",
+    "quarantined_at",
     "creator",
     "last_activity_at",
     "configured_platform_keys",
@@ -48,8 +51,8 @@ SUMMARY_FIELDS = {
 
 
 def _a_mixed_team():
-    """A parent with bots, a running Agent on its own model with activity, and one made by
-    the signed-in user, so every summary field has a non-default value somewhere."""
+    """A parent with bots, a running Agent on its own model with activity, and a quarantined
+    one made by the signed-in user, so every summary field has a non-default value somewhere."""
 
     def step(context):
         _parent_with_bots(1, 2)(context)
@@ -60,6 +63,7 @@ def _a_mixed_team():
         there_is_a_recorded_message(datetime(2026, 10, 1, 9, 0, tzinfo=UTC))(context)
         there_are_cost_records(occurred_at=datetime(2026, 10, 1, 9, 0, tzinfo=UTC) + timedelta(days=2))(context)
         there_is_an_agent(name="Made by me", created_by_user_id=context.user.id)(context)
+        context.injector.get(AgentService).quarantine(context.agent.id, uuid4())
 
     return step
 
@@ -101,7 +105,9 @@ def test_a_summary_carries_only_the_list_fields():
         assert_that(by_name["Override"], has_entries(model_source="override", last_activity_at=not_none()))
         assert_that(by_name["Bot 1"]["parent_agent_id"], equal_to(str(context.parent.id)))
         assert_that(len(by_name["Parent"]["allowed_actions"]), greater_than(0))
-        assert_that(by_name["Made by me"]["creator"], has_entries(email=context.user.email))
+        assert_that(
+            by_name["Made by me"], has_entries(creator=has_entries(email=context.user.email), quarantined_at=not_none())
+        )
 
 
 def test_a_member_gets_the_summaries_and_permissions_of_what_they_can_read():

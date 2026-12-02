@@ -245,6 +245,7 @@ export const AgentSummarySchema = AgentSchema.pick({
   parentAgentId: true,
   createdAt: true,
   suspendedAt: true,
+  quarantinedAt: true,
   creator: true,
   lastActivityAt: true,
   configuredPlatformKeys: true,

@@ -2039,6 +2039,7 @@ class AgentService:
                     parent_agent_id=agent.parent_agent_id,
                     created_at=agent.created_at,
                     suspended_at=agent.suspended_at,
+                    quarantined_at=agent.quarantined_at,
                     creator=creators.get(agent.id),
                     last_activity_at=_latest(message_times.get(agent.id), call_times.get(agent.id)),
                     configured_platform_keys=platform_keys.get(agent.id, []),
