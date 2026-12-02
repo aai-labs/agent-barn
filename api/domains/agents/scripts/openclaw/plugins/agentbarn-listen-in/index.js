@@ -39,6 +39,17 @@ const SCREEN_RECENT_CHARS = 2000;
 const SCREEN_SENDER_CHARS = 200;
 // OpenClaw writes a room event as "#<message id> <sender>: <body>", in the prompt and in history.
 const ROOM_EVENT_LINE = /^#(\S+) ([^:\n]{1,200}): ([\s\S]*)$/;
+// Message tool actions that put something in the room (OpenClaw 2026.8.2 message-action-names).
+const POSTING_ACTIONS = new Set([
+  "send",
+  "reply",
+  "thread-reply",
+  "broadcast",
+  "sendWithEffect",
+  "sendAttachment",
+  "poll",
+  "sticker",
+]);
 
 const limitedRuns = new Map(); // runId -> the room-event run: agent, message, recent messages, posted
 const historyRead = new Map(); // sessionKey -> the channel lines read for it, once
@@ -197,6 +208,8 @@ export default {
     api.on("before_agent_run", (event, ctx) => {
       if (ctx.trigger !== "user" || !ctx.runId) return undefined;
       if (!messageText(event.messages?.at(-1)).includes(ROOM_EVENT_MARKER)) return undefined;
+      // A retried attempt runs this again for the same run; keep what an earlier attempt did.
+      if (limitedRuns.has(ctx.runId)) return undefined;
       remember(limitedRuns, ctx.runId, {
         agent: agentOf(ctx),
         message: roomMessage(String(event.prompt ?? "")),
@@ -230,12 +243,13 @@ export default {
     api.on("after_tool_call", (event, ctx) => {
       const run = limitedRuns.get(ctx.runId ?? event.runId);
       if (!run || event.toolName !== "message" || event.error) return;
-      if ((event.params?.action ?? "send") === "send") run.posted = true;
+      if (POSTING_ACTIONS.has(event.params?.action ?? "send")) run.posted = true;
     });
 
     api.on("agent_end", (event, ctx) => {
       const run = limitedRuns.get(event.runId ?? ctx.runId);
-      if (!run || run.reported || !run.message) return;
+      // A failed or aborted attempt says nothing about whether the Agent chose to speak; a retry may still report.
+      if (!run || run.reported || !run.message || event.success === false) return;
       run.reported = true;
       // Not awaited: the shadow screen never holds up the gateway.
       void reportShadow(run, api.logger);

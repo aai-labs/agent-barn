@@ -424,8 +424,8 @@ def _posted(run_id: str, action: str = "send", error: str | None = None) -> dict
     return {"hook": "after_tool_call", "event": event, "ctx": {"sessionKey": _SESSION, "runId": run_id}}
 
 
-def _end(run_id: str) -> dict:
-    return {"hook": "agent_end", "event": {"runId": run_id, "messages": [], "success": True}, "ctx": {}}
+def _end(run_id: str, success: bool = True) -> dict:
+    return {"hook": "agent_end", "event": {"runId": run_id, "messages": [], "success": success}, "ctx": {}}
 
 
 def test_a_room_event_run_reports_its_message_and_what_it_did_to_the_shadow_screen(tmp_path: Path) -> None:
@@ -483,6 +483,37 @@ def test_a_run_is_reported_once(tmp_path: Path) -> None:
     done = _with_ingest([_room_event("r1", "#1 ana: hi"), _end("r1"), _end("r1")], tmp_path)
 
     assert_that(len(done["requests"]), equal_to(1))
+
+
+@pytest.mark.parametrize(
+    "action", ["send", "reply", "thread-reply", "broadcast", "sendWithEffect", "sendAttachment", "poll", "sticker"]
+)
+def test_every_message_action_that_reaches_the_room_counts_as_a_post(action: str, tmp_path: Path) -> None:
+    done = _with_ingest([_room_event("r1", "#1 ana: hi"), _posted("r1", action=action), _end("r1")], tmp_path)
+
+    assert_that(done["requests"][0]["body"]["shadow"], has_entries(posted=True))
+
+
+def test_a_failed_or_aborted_run_is_not_reported(tmp_path: Path) -> None:
+    done = _with_ingest([_room_event("r1", "#1 ana: hi"), _end("r1", success=False)], tmp_path)
+
+    assert_that(done["requests"], equal_to([]))
+
+
+def test_a_retried_run_keeps_the_post_an_earlier_attempt_made(tmp_path: Path) -> None:
+    done = _with_ingest(
+        [
+            _room_event("r1", "#1 ana: hi"),
+            _posted("r1"),
+            _end("r1", success=False),
+            _room_event("r1", "#1 ana: hi"),
+            _end("r1"),
+        ],
+        tmp_path,
+    )
+
+    assert_that(len(done["requests"]), equal_to(1))
+    assert_that(done["requests"][0]["body"]["shadow"], has_entries(posted=True))
 
 
 def test_slack_history_this_plugin_read_is_the_recent_messages_not_part_of_the_message(tmp_path: Path) -> None:
