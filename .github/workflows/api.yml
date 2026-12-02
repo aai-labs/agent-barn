@@ -52,9 +52,15 @@ jobs:
 
   test:
     if: inputs.run_checks
-    name: Test
+    name: Test (${{ matrix.shard }}/4)
     needs: [lint]
     runs-on: ubuntu-latest
+    # The suite is ~10k tests; split across runners, each with its own
+    # Postgres per xdist worker (see --shard in tests/conftest.py).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -64,7 +70,7 @@ jobs:
       - name: Install dependencies
         working-directory: api
         run: uv sync --frozen
-      - run: make test-api
+      - run: make test-api SHARD=${{ matrix.shard }}/4
 
   test-k8s:
     if: inputs.run_checks
@@ -99,10 +105,11 @@ jobs:
           K8S_NAMESPACE: agent-farm
         run: make test-api-k8s
 
+  # Runs alongside the tests rather than after them; `push` still waits for both.
   build:
     if: inputs.run_checks
     name: Build
-    needs: [lint, test, test-k8s]
+    needs: [lint]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

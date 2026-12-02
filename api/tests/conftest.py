@@ -59,6 +59,37 @@ alembic_ini_path = alembic_dir / "alembic.ini"
 config = Config(alembic_ini_path)
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--shard",
+        default=None,
+        metavar="K/N",
+        help="Run only shard K of N (1-based), so CI can split the suite across runners.",
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    """Keep every Nth test of the suite, dealt by sorted node id.
+
+    Sorting makes the split identical on every runner and xdist worker whatever the
+    collection order. Dealing test by test, not file by file, spreads the slow contract
+    tests across shards, so shards finish close together without stored durations.
+    """
+    spec = config.getoption("--shard")
+    if not spec:
+        return
+    index, count = (int(part) for part in spec.split("/"))
+    if not 1 <= index <= count:
+        raise pytest.UsageError(f"--shard must be K/N with 1 <= K <= N, got {spec}")
+    position = {nodeid: i for i, nodeid in enumerate(sorted(item.nodeid for item in items))}
+    selected, deselected = [], []
+    for item in items:
+        (selected if position[item.nodeid] % count == index - 1 else deselected).append(item)
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+    items[:] = selected
+
+
 def pytest_sessionstart(session):
     # Once per run, on the controller only: xdist workers would race each other here.
     if not hasattr(session.config, "workerinput"):
