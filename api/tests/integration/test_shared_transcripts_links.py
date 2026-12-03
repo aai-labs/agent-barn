@@ -151,3 +151,31 @@ def test_who_may_restore_follows_who_may_revoke():
 
         with then("the Member is told it doesn't exist and the Agent Owner restores it"):
             assert_that([refused.status_code, allowed.status_code], equal_to([404, 200]))
+
+
+def test_the_list_says_who_may_restore_and_a_deleted_agents_share_reads_as_such():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        owners, member_token = _members_share(context)
+        _revoke(context, owners["shared_transcript"]["id"])
+        own = _shared(context, token=member_token)
+        own_id = own["shared_transcript"]["id"]
+
+        with when("the Member lists their shares after the Owner revoked one and they revoked another"):
+            _revoke(context, own_id, member_token)
+            listed = {item["id"]: item for item in _list(context, member_token).json()["items"]}
+
+        with then("only their own revocation offers Restore, while the Owner may restore both"):
+            assert_that(listed[owners["shared_transcript"]["id"]], has_entries(status="REVOKED", can_restore=False))
+            assert_that(listed[own_id], has_entries(status="REVOKED", can_restore=True))
+            assert_that([item["can_restore"] for item in _list(context).json()["items"]], equal_to([True, True]))
+
+        with when("the Agent is deleted"):
+            with Session(_delegate(context).engine) as session:
+                agent = session.exec(select(Agent).where(Agent.id == context.agent.id)).one()
+                agent.deleted_at = datetime.now(UTC)
+                session.add(agent)
+                session.commit()
+
+        with then("a revoked share of it reads as Agent deleted and can't be restored"):
+            items = _list(context).json()["items"]
+            assert_that([(i["status"], i["can_restore"]) for i in items], equal_to([("AGENT_DELETED", False)] * 2))

@@ -390,7 +390,7 @@ class SharedTranscriptService:
             offset=(page - 1) * page_size,
             limit=page_size,
         )
-        return self._page(context, rows, total, page, page_size)
+        return self._page(context, rows, total, page, page_size, restores_any=manages)
 
     def list_agent_shares(
         self, context: CurrentUserContext, agent_id: UUID, page: int, page_size: int
@@ -405,7 +405,7 @@ class SharedTranscriptService:
             offset=(page - 1) * page_size,
             limit=page_size,
         )
-        return self._page(context, rows, total, page, page_size)
+        return self._page(context, rows, total, page, page_size, restores_any=True)
 
     def _page(
         self,
@@ -414,26 +414,35 @@ class SharedTranscriptService:
         total: int,
         page: int,
         page_size: int,
+        *,
+        restores_any: bool,
     ) -> PaginatedItems[SharedTranscriptListItem]:
-        items = [
-            SharedTranscriptListItem(
-                **self._read(transcript).model_dump(),
-                agent_name=transcript.agent_name,
-                path=f"/s/{decrypt_token(transcript.token_encrypted, self.config.agent_token_encryption_key)}",
-                status=(
-                    SharedTranscriptStatus.TAKEN_DOWN
-                    if transcript.taken_down_at is not None
-                    else SharedTranscriptStatus.REVOKED
-                    if transcript.revoked_at is not None
-                    else SharedTranscriptStatus.AGENT_DELETED
-                    if agent_deleted
-                    else SharedTranscriptStatus.LIVE
-                ),
-                shared_by_display=transcript.shared_by_display,
-                shared_by_me=transcript.shared_by_user_id == context.user.id,
+        """``restores_any``: the caller may restore anyone's revocation in these rows (an
+        Owner or Admin, or an Agent Owner on their Agent's list), not only their own."""
+        items = []
+        for transcript, agent_deleted in rows:
+            # A takedown, then a deleted Agent, end a link for good, so they win over Revoked.
+            share_status = (
+                SharedTranscriptStatus.TAKEN_DOWN
+                if transcript.taken_down_at is not None
+                else SharedTranscriptStatus.AGENT_DELETED
+                if agent_deleted
+                else SharedTranscriptStatus.REVOKED
+                if transcript.revoked_at is not None
+                else SharedTranscriptStatus.LIVE
             )
-            for transcript, agent_deleted in rows
-        ]
+            items.append(
+                SharedTranscriptListItem(
+                    **self._read(transcript).model_dump(),
+                    agent_name=transcript.agent_name,
+                    path=f"/s/{decrypt_token(transcript.token_encrypted, self.config.agent_token_encryption_key)}",
+                    status=share_status,
+                    can_restore=share_status == SharedTranscriptStatus.REVOKED
+                    and (restores_any or transcript.revoked_by_user_id == context.user.id),
+                    shared_by_display=transcript.shared_by_display,
+                    shared_by_me=transcript.shared_by_user_id == context.user.id,
+                )
+            )
         return PaginatedItems(page=page, page_size=page_size, total=total, items=items)
 
     def revoke(self, context: CurrentUserContext, transcript_id: UUID) -> None:

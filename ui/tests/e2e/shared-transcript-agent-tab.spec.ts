@@ -21,6 +21,7 @@ const shares = [
     status: "LIVE",
     shared_by_display: "admin@example.com",
     shared_by_me: false,
+    can_restore: false,
     path: "/s/agentShareToken_0123456789abcdefghijklmnopqrstu",
   },
   {
@@ -36,6 +37,7 @@ const shares = [
     status: "REVOKED",
     shared_by_display: "member@example.com",
     shared_by_me: true,
+    can_restore: false,
     path: "/s/oldShareToken_0123456789abcdefghijklmnopqrstuv",
   },
 ];
@@ -64,7 +66,7 @@ async function openAgent(page: Page, allowedActions: string[], tab: string) {
     const id = new URL(request.url()).pathname.split("/").at(-1);
     sent.changes.push(`${request.method()} ${id}`);
     list = list.map((item) =>
-      item.id === id ? { ...item, status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z" } : item,
+      item.id === id ? { ...item, status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z", can_restore: true } : item,
     );
     return route.fulfill({ status: 204 });
   });

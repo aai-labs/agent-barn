@@ -22,6 +22,7 @@ function share(overrides: Record<string, unknown>) {
     status: "LIVE",
     shared_by_display: "member@example.com",
     shared_by_me: false,
+    can_restore: false,
     path: "/s/liveShareToken_0123456789abcdefghijklmnopqrstu",
     ...overrides,
   };
@@ -47,12 +48,14 @@ async function openSharedChats(page: Page, role: "OWNER" | "MEMBER", items: Reco
     const id = restoring ? segments.at(-2) : segments.at(-1);
     changes.push({ method: request.method(), url: request.url(), body: request.postDataJSON() ?? undefined });
     if (restoring) {
-      list = list.map((item) => (item.id === id ? { ...item, status: "LIVE", revoked_at: null } : item));
+      list = list.map((item) =>
+        item.id === id ? { ...item, status: "LIVE", revoked_at: null, can_restore: false } : item,
+      );
       return route.fulfill({ json: list.find((item) => item.id === id) });
     }
     if (request.method() === "DELETE") {
       list = list.map((item) =>
-        item.id === id ? { ...item, status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z" } : item,
+        item.id === id ? { ...item, status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z", can_restore: true } : item,
       );
       return route.fulfill({ status: 204 });
     }
@@ -120,7 +123,7 @@ test.describe("Settings → Shared chats", () => {
 
   test("a revoked share can be restored; a taken-down one can't", async ({ page }) => {
     const changes = await openSharedChats(page, "OWNER", [
-      share({ status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z" }),
+      share({ status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z", can_restore: true }),
       share({ id: REVOKED_ID, title: "Reported chat", status: "TAKEN_DOWN", revoked_at: "2026-12-03T11:00:00Z" }),
     ]);
 
@@ -138,6 +141,16 @@ test.describe("Settings → Shared chats", () => {
     expect(changes.map(({ method, url }) => `${method} ${new URL(url).pathname.split("/").slice(-2).join("/")}`)).toEqual([
       `POST ${LIVE_ID}/restore`,
     ]);
+  });
+
+  test("a Member can't restore a share someone who manages shared chats revoked", async ({ page }) => {
+    await openSharedChats(page, "MEMBER", [
+      share({ shared_by_me: true, status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z", can_restore: false }),
+    ]);
+
+    const list = page.getByRole("list", { name: "Shared chats" });
+    await expect(list).toContainText("Revoked by someone who manages shared chats. Ask them to restore it.");
+    await expect(page.getByRole("button", { name: "Restore Rotating API keys" })).toHaveCount(0);
   });
 
   test("says when nothing has been shared", async ({ page }) => {

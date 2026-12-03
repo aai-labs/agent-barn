@@ -150,6 +150,11 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
                       .join(" · ")}
                   </div>
                   {live && <ShareLink path={item.path} title={item.title} />}
+                  {item.status === "REVOKED" && !item.canRestore && (
+                    <div className="mt-1 text-xs text-[var(--ink-3)]">
+                      Revoked by someone who manages shared chats. Ask them to restore it.
+                    </div>
+                  )}
                   {item.status === "TAKEN_DOWN" && (
                     <div className="mt-1 text-xs text-[var(--ink-3)]">
                       A Platform Administrator took this link down. It can&apos;t be restored.
@@ -176,7 +181,7 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
                     </button>
                   </div>
                 )}
-                {item.status === "REVOKED" && (
+                {item.canRestore && (
                   <button
                     type="button"
                     className="af-btn af-btn-sm"

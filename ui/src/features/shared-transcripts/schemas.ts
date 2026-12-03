@@ -63,6 +63,8 @@ export const SharedTranscriptListItemSchema = SharedTranscriptSchema.extend({
   path: z.string(),
   // TAKEN_DOWN: revoked by a Platform Administrator, so it can't be restored.
   status: z.enum(["LIVE", "REVOKED", "TAKEN_DOWN", "AGENT_DELETED"]),
+  // Revoked, and this viewer may undo it: a sharer only their own revocation.
+  canRestore: z.boolean(),
   sharedByDisplay: z.string(),
   sharedByMe: z.boolean(),
 });
