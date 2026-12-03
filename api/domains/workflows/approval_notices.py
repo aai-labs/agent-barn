@@ -83,7 +83,8 @@ def card(view: ApprovalNoticeView, state: str, url: str, now: datetime) -> tuple
 def _command_card(view: ApprovalNoticeView, state: str, now: datetime) -> tuple[str, str, str, str, str]:
     workflow, agent = _escape(view.workflow_name), _escape(view.agent_name)
     where = f"*{agent}* wants to run a command in step {view.step_number} of *{workflow}*."
-    if state == "LIVE" and view.live_until is not None:
+    # Past its moment a live request is about to pause, so a late first post says it waits.
+    if state == "LIVE" and view.live_until is not None and view.live_until > now:
         minutes = max(1, math.ceil((view.live_until - now).total_seconds() / 60))
         epoch = int(view.live_until.timestamp())
         fallback = view.live_until.astimezone(UTC).strftime("%H:%M UTC")

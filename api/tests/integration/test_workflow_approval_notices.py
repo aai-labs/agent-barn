@@ -9,6 +9,7 @@ the command, and Slack's failures never touch the step or a decision.
 
 import json
 import time
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
@@ -281,6 +282,31 @@ def test_turning_it_on_stores_the_user_with_the_name_slack_gives() -> None:
         )
 
 
+@pytest.mark.parametrize("raised", ["command", "approval_step"])
+def test_turning_it_off_keeps_the_user_and_sends_nothing(raised) -> None:
+    with given(_GIVEN) as context:
+        slack_connection(context)
+        saved = workflow_sending_to_dana(context) if raised == "command" else step_workflow_sending_to_dana(context)
+        off = set_notice(context, saved, notice_setting(enabled=False))
+        assert_that(off.status_code, equal_to(200), off.text)
+        assert_that(off.json()["approval_notice"], has_entries(enabled=False, slack_user_id=USER))
+        if raised == "command":
+            row, _, _ = raise_request(context, off.json())
+            run_id = row.run_id
+        else:
+            run_id, _ = waiting_at_review(context, off.json())
+        send(context, run_id)
+        assert_that((notices(context), context.slack.posts), equal_to(([], [])))
+
+
+def test_keeping_the_user_in_another_workspace_is_checked_again() -> None:
+    with given(_GIVEN) as context:
+        slack_connection(context)
+        saved = workflow_sending_to_dana(context)
+        response = set_notice(context, saved, notice_setting(team=OTHER_TEAM))
+        assert_that(response.status_code, equal_to(400), response.text)
+
+
 def test_a_user_outside_every_workspace_the_author_reaches_is_refused() -> None:
     with given(_GIVEN) as context:
         slack_connection(context)
@@ -549,6 +575,22 @@ def test_a_parked_request_keeps_the_link_and_says_the_step_is_paused() -> None:
         decide(context, row.run_id, request_id, "approve")
         send(context, row.run_id)
         assert_that(has_button(context.slack.updates[-1]), is_(False))
+
+
+def test_a_first_post_after_the_live_window_says_the_step_is_paused() -> None:
+    with given(_GIVEN) as context:
+        slack_connection(context)
+        row, _, request_id = raise_request(context, workflow_sending_to_dana(context))
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            request = session.get_one(WorkflowApprovalRequest, UUID(request_id))
+            request.live_until = datetime.now(UTC) - timedelta(minutes=1)
+            session.add(request)
+            session.commit()
+        send(context, row.run_id)
+        [message] = context.slack.posts
+        assert_that(has_button(message), is_(True))
+        assert_that(card_text(message), contains_string("paused, waiting for your decision"))
+        assert_that(card_text(message), is_not(contains_string("Decide within")))
 
 
 def test_cancelling_the_run_closes_the_message_without_a_decision() -> None:

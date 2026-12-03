@@ -809,6 +809,11 @@ round at one of its [Approval steps](#approval-steps). It goes to one chosen Sla
 user, or to whoever started the run. Slack only tells them; the decision is made on
 the web, which checks their access when they decide.
 
+- **Slack app.** The messages are direct messages from the Agent's Slack app, which
+  Slack refuses with `messages_tab_disabled` (recorded as `FAILED`, see Failures)
+  unless the app's **App Home → Messages Tab** is on. The
+  [generated manifest](agents.md#invariants) turns it on; an app made from an older manifest
+  needs it turned on under the Slack app's settings.
 - **Setting.** `approval_notice` on the workflow, outside its versions: `enabled`
   (off by default), `platform` (`slack` only), `recipient` (`slack_user`, the default,
   or `run_initiator`), `slack_user_id`, `slack_user_name` (the name when chosen) and
@@ -828,7 +833,7 @@ the web, which checks their access when they decide.
   Saving a newly chosen user repeats the check on the server: the workspace must be
   one the author reaches that way and the user an active, human member of it, or the
   save is refused (400); the stored name is the one Slack reports. Keeping an
-  already-saved user is not re-checked. The person chosen needs no Slack link and is
+  already-saved user in the same workspace is not re-checked. The person chosen needs no Slack link and is
   not matched by email.
 - **The run's initiator.** With `run_initiator` the message goes to the run's
   initiating Membership (whoever started it, or requested the re-run) as their active
@@ -852,7 +857,7 @@ the web, which checks their access when they decide.
   message.
 - **The message.** For a command: a title, the Agent, the step number and the
   workflow's name, the time left while live (Slack shows the deadline in the reader's
-  time zone), and one link button, **Review and approve**. For an Approval step: a
+  time zone; a message first posted after it says the step is paused), and one link button, **Review and approve**. For an Approval step: a
   title, the Agent, the workflow, the step number and name, and **Review and decide**;
   never the step's instructions or the results under review. Both link to
   `{WEB_APP_URL}/dashboard/{organization_id}/workflows?workflowRun={run_id}`. The link
