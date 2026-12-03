@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+import enum
+from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID, uuid4
 
@@ -35,6 +36,20 @@ class TakeDown:
     organization_name: str
     already_revoked: bool
     delivery_ids: list[UUID]
+
+
+class RestoreOutcome(enum.Enum):
+    RESTORED = "restored"
+    NOT_FOUND = "not_found"
+    TAKEN_DOWN = "taken_down"
+    AGENT_DELETED = "agent_deleted"
+
+
+@dataclass(frozen=True)
+class Restore:
+    outcome: RestoreOutcome
+    transcript: SharedTranscript | None = None
+    delivery_ids: list[UUID] = field(default_factory=list)
 
 
 @inject
@@ -171,11 +186,44 @@ class SharedTranscriptRepository:
                 return TakeDown(transcript, organization_name, already_revoked=True, delivery_ids=[])
             transcript.revoked_at = now
             transcript.revoked_by_user_id = actor.user_id
+            transcript.taken_down_at = now
             session.add(transcript)
             session.flush()
             delivery_ids = self._stage_event(session, transcript, actor, event_name, now)
             session.commit()
             return TakeDown(transcript, organization_name, already_revoked=False, delivery_ids=delivery_ids)
+
+    def restore(
+        self, transcript_id: UUID, organization_id: UUID, actor: AuditActor, event_name: str, now: datetime
+    ) -> Restore:
+        """Reopen a revoked Shared Transcript's Share Link. A live one is left alone and
+        records nothing; a taken-down one, or one whose Agent is deleted, stays revoked."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            found = session.exec(
+                select(SharedTranscript, col(Agent.deleted_at).is_not(None))
+                .join(Agent, col(Agent.id) == col(SharedTranscript.agent_id))
+                .where(
+                    col(SharedTranscript.id) == transcript_id,
+                    col(SharedTranscript.organization_id) == organization_id,
+                )
+                .with_for_update(of=SharedTranscript)
+            ).one_or_none()
+            if found is None:
+                return Restore(RestoreOutcome.NOT_FOUND)
+            transcript, agent_deleted = found
+            if transcript.taken_down_at is not None:
+                return Restore(RestoreOutcome.TAKEN_DOWN, transcript)
+            if agent_deleted:
+                return Restore(RestoreOutcome.AGENT_DELETED, transcript)
+            if transcript.revoked_at is None:
+                return Restore(RestoreOutcome.RESTORED, transcript)
+            transcript.revoked_at = None
+            transcript.revoked_by_user_id = None
+            session.add(transcript)
+            session.flush()
+            delivery_ids = self._stage_event(session, transcript, actor, event_name, now)
+            session.commit()
+            return Restore(RestoreOutcome.RESTORED, transcript, delivery_ids)
 
     def read_public(self, token_hash: str) -> tuple[SharedTranscript, list[SharedTranscriptMessage]] | None:
         """Return a live Shared Transcript and its messages, counting the view.

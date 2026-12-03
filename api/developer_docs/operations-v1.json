@@ -1611,6 +1611,11 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/shared-transcripts/{shared_transcript_id}/restore",
+    "restore_shared_transcript_organizations__organization_id__shared_transcripts__shared_transcript_id__restore_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/skills",
     "create_skill_organizations__organization_id__skills_post"
   ],

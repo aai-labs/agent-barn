@@ -37,6 +37,7 @@ AGENT_FILE_SYNC_DISABLED = "agent.file_sync.disabled"
 SHARED_TRANSCRIPT_CREATED = "shared_transcript.created"
 SHARED_TRANSCRIPT_REVOKED = "shared_transcript.revoked"
 SHARED_TRANSCRIPT_TAKEN_DOWN = "shared_transcript.taken_down"
+SHARED_TRANSCRIPT_RESTORED = "shared_transcript.restored"
 PLAYBOOK_EXTRACTION_REQUESTED = "playbook.extraction.requested"
 TEMPLATE_CREATED = "template.created"
 TEMPLATE_UPDATED = "template.updated"
@@ -1275,6 +1276,7 @@ def build_default_event_registry() -> DomainEventRegistry:
         (SHARED_TRANSCRIPT_CREATED, SharedTranscriptChangedPayload),
         (SHARED_TRANSCRIPT_REVOKED, SharedTranscriptChangedPayload),
         (SHARED_TRANSCRIPT_TAKEN_DOWN, SharedTranscriptChangedPayload),
+        (SHARED_TRANSCRIPT_RESTORED, SharedTranscriptChangedPayload),
     ):
         registry.register(
             DomainEventDefinition(

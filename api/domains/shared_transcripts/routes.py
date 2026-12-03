@@ -144,6 +144,18 @@ def revoke_shared_transcript(
     service.revoke(context, shared_transcript_id)
 
 
+@shared_transcripts_router.post(
+    "/shared-transcripts/{shared_transcript_id}/restore",
+    response_model=SharedTranscriptRead,
+)
+def restore_shared_transcript(
+    shared_transcript_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Service,
+) -> SharedTranscriptRead:
+    return service.restore(context, shared_transcript_id)
+
+
 @public_shared_transcripts_router.get("/{token}", response_model=PublicSharedTranscript)
 def read_public_shared_transcript(
     token: Annotated[str, Path(max_length=64)],

@@ -30,8 +30,8 @@ class SharedTranscriptSourceKind(str, enum.Enum):
 class SharedTranscript(BaseModel, table=True):
     """An immutable snapshot of one Agent's Conversation Messages behind a Share Link.
 
-    Only the SHA-256 of the Share Link token is stored, like Personal API Keys.
-    The sharer is provenance, not ownership: no foreign key to the User or the
+    The Share Link token is found by its SHA-256 and kept encrypted, so the lists can
+    show the link again to those who may revoke it. The sharer is provenance, not ownership: no foreign key to the User or the
     Membership, so the record survives the sharer leaving the Organization.
     """
 
@@ -45,6 +45,7 @@ class SharedTranscript(BaseModel, table=True):
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
     agent_id: UUID = SqlField(foreign_key="agent.id", nullable=False, ondelete="CASCADE")
     token_hash: str = SqlField(nullable=False, max_length=64)
+    token_encrypted: str = SqlField(sa_column=Column(sa.Text, nullable=False))
     title: str = SqlField(nullable=False, max_length=MAX_TITLE_LENGTH)
     agent_name: str = SqlField(nullable=False, max_length=255)
     platform_key: str = SqlField(nullable=False, max_length=64)
@@ -58,6 +59,9 @@ class SharedTranscript(BaseModel, table=True):
     shared_by_display: str = SqlField(nullable=False, max_length=320)
     revoked_at: datetime | None = SqlField(default=None, sa_column=Column(sa.DateTime(timezone=True), nullable=True))
     revoked_by_user_id: UUID | None = SqlField(default=None, nullable=True)
+    # Set with ``revoked_at`` by a Platform Administrator's takedown, which the
+    # Organization cannot restore.
+    taken_down_at: datetime | None = SqlField(default=None, sa_column=Column(sa.DateTime(timezone=True), nullable=True))
 
 
 class SharedTranscriptMessage(BaseModel, table=True):
@@ -173,7 +177,6 @@ class SharedTranscriptRead(PydanticBaseModel):
 
 class SharedTranscriptCreated(PydanticBaseModel):
     shared_transcript: SharedTranscriptRead
-    # Shown once, like a Personal API Key: only its hash is stored.
     token: str
     path: str
 
@@ -181,15 +184,19 @@ class SharedTranscriptCreated(PydanticBaseModel):
 class SharedTranscriptStatus(str, enum.Enum):
     LIVE = "LIVE"
     REVOKED = "REVOKED"
+    # Revoked by a Platform Administrator; the Organization cannot restore it.
+    TAKEN_DOWN = "TAKEN_DOWN"
     # Its Agent was deleted, so the Share Link reads as not found for good.
     AGENT_DELETED = "AGENT_DELETED"
 
 
 class SharedTranscriptListItem(SharedTranscriptRead):
-    """One row of the Settings list. The sharer's display is shown to Owners and Admins,
-    who see everyone's; a Member sees only their own."""
+    """One row of a list: the Organization's (everyone's for Owners and Admins, a Member's
+    own otherwise) or one Agent's (for its Agent Owners). Everyone who sees a row may
+    revoke it, so each carries its Share Link's path."""
 
     agent_name: str
+    path: str
     status: SharedTranscriptStatus
     shared_by_display: str
     shared_by_me: bool

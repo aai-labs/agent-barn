@@ -12,6 +12,7 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from injector import inject, singleton
 
+from api.core.config import Config
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent
 from api.domains.auth.models import CurrentUserContext
@@ -23,6 +24,7 @@ from api.domains.conversations.repository import ConversationRepository
 from api.domains.conversations.service import group_threads
 from api.domains.events.catalog import (
     SHARED_TRANSCRIPT_CREATED,
+    SHARED_TRANSCRIPT_RESTORED,
     SHARED_TRANSCRIPT_REVOKED,
     SHARED_TRANSCRIPT_TAKEN_DOWN,
 )
@@ -53,8 +55,9 @@ from api.domains.shared_transcripts.models import (
     WebChatThreadSource,
 )
 from api.domains.shared_transcripts.rate_limit import PublicReadRateLimiter
-from api.domains.shared_transcripts.repository import AuditActor, SharedTranscriptRepository
+from api.domains.shared_transcripts.repository import AuditActor, RestoreOutcome, SharedTranscriptRepository
 from api.domains.web_chat.repository import WebChatRepository
+from api.infrastructure.crypto import decrypt_token, encrypt_token
 from api.infrastructure.shared.models import PaginatedItems
 
 DEFAULT_TITLE_LENGTH = 80
@@ -198,6 +201,7 @@ class SharedTranscriptService:
     trial_settings: TrialSettingsService
     dispatcher: EventDeliveryDispatcher
     rate_limiter: PublicReadRateLimiter
+    config: Config
 
     def preview_web_chat_thread(
         self, context: CurrentUserContext, agent_id: UUID, thread_id: str
@@ -344,6 +348,7 @@ class SharedTranscriptService:
             organization_id=agent.organization_id,
             agent_id=agent.id,
             token_hash=hash_token(token),
+            token_encrypted=encrypt_token(token, self.config.agent_token_encryption_key),
             title=title[:MAX_TITLE_LENGTH],
             agent_name=agent.name,
             platform_key=platform_key,
@@ -414,8 +419,11 @@ class SharedTranscriptService:
             SharedTranscriptListItem(
                 **self._read(transcript).model_dump(),
                 agent_name=transcript.agent_name,
+                path=f"/s/{decrypt_token(transcript.token_encrypted, self.config.agent_token_encryption_key)}",
                 status=(
-                    SharedTranscriptStatus.REVOKED
+                    SharedTranscriptStatus.TAKEN_DOWN
+                    if transcript.taken_down_at is not None
+                    else SharedTranscriptStatus.REVOKED
                     if transcript.revoked_at is not None
                     else SharedTranscriptStatus.AGENT_DELETED
                     if agent_deleted
@@ -459,6 +467,28 @@ class SharedTranscriptService:
             organization_name=taken.organization_name,
             already_revoked=taken.already_revoked,
         )
+
+    def restore(self, context: CurrentUserContext, transcript_id: UUID) -> SharedTranscriptRead:
+        """Reopen a revoked share's same Share Link, for whoever may revoke it. A Platform
+        Administrator's takedown, or a share of a deleted Agent, can't be restored."""
+        organization_id = context.require_current_user_organization().organization_id
+        transcript = self._changeable(context, organization_id, transcript_id)
+        restored = self.repository.restore(
+            transcript.id, organization_id, self._actor(context), SHARED_TRANSCRIPT_RESTORED, datetime.now(UTC)
+        )
+        if restored.outcome == RestoreOutcome.TAKEN_DOWN:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A Platform Administrator took this link down. It can't be restored.",
+            )
+        if restored.outcome == RestoreOutcome.AGENT_DELETED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Its Agent was deleted, so the link can't be restored."
+            )
+        if restored.transcript is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
+        self.dispatcher.enqueue_immediate(restored.delivery_ids)
+        return self._read(restored.transcript)
 
     def read_public(self, token: str) -> PublicSharedTranscript:
         """The unauthenticated read. Every reason it fails reads the same: not found."""
