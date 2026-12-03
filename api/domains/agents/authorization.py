@@ -119,6 +119,10 @@ class AgentAuthorization:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
         return action_scope
 
+    def allows(self, context: CurrentUserContext, agent_id: UUID, permission: PermissionKey) -> bool:
+        """Whether the caller holds ``permission`` on an active Agent, without raising."""
+        return self.repository.get_active_in_scope(agent_id, self._scope(context, permission)) is not None
+
     def membership_has_permission(self, membership_id: UUID, agent_id: UUID, permission: PermissionKey) -> bool:
         """Whether a Membership holds a Permission on an active Agent, outside any request.
 

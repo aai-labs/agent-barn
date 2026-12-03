@@ -125,7 +125,7 @@ def web_chat_thread_has_messages(texts: list[tuple[str, str]], *, thread_id: str
     return step
 
 
-def _member_token(context, role: OrganizationRole, agent_role=None) -> tuple[str, object]:
+def _member_token(context, role: OrganizationRole, agent_role=None) -> tuple[str, User]:
     """A second Member's access token, leaving the scenario's own user in place."""
     saved = (context.user, context.organization_user, context.access_token, context.current_user_context)
     member_id = uuid7()

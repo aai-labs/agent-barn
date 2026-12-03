@@ -536,6 +536,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/shared-transcripts",
+    "list_agent_shared_transcripts_organizations__organization_id__agents__agent_id__shared_transcripts_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/shared-transcripts/conversation-preview",
     "preview_conversation_shared_transcript_organizations__organization_id__agents__agent_id__shared_transcripts_conversation_preview_get"
   ],

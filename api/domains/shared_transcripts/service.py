@@ -385,6 +385,31 @@ class SharedTranscriptService:
             offset=(page - 1) * page_size,
             limit=page_size,
         )
+        return self._page(context, rows, total, page, page_size)
+
+    def list_agent_shares(
+        self, context: CurrentUserContext, agent_id: UUID, page: int, page_size: int
+    ) -> PaginatedItems[SharedTranscriptListItem]:
+        """Every share of one Agent, whoever made it, for its Agent Owners (and so the
+        Organization's Owners and Admins)."""
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_CONVERSATION_SHARE)
+        rows, total = self.repository.list_in_organization(
+            agent.organization_id,
+            shared_by_user_id=None,
+            agent_id=agent.id,
+            offset=(page - 1) * page_size,
+            limit=page_size,
+        )
+        return self._page(context, rows, total, page, page_size)
+
+    def _page(
+        self,
+        context: CurrentUserContext,
+        rows: list[tuple[SharedTranscript, bool]],
+        total: int,
+        page: int,
+        page_size: int,
+    ) -> PaginatedItems[SharedTranscriptListItem]:
         items = [
             SharedTranscriptListItem(
                 **self._read(transcript).model_dump(),
@@ -534,11 +559,14 @@ class SharedTranscriptService:
         )
 
     def _changeable(self, context: CurrentUserContext, organization_id: UUID, transcript_id: UUID) -> SharedTranscript:
-        """A Shared Transcript the caller may rename or revoke: their own, or any of the
-        Organization's for an Owner or Admin. Anything else is not found."""
+        """A Shared Transcript the caller may rename or revoke: their own, any of the
+        Organization's for an Owner or Admin, or any of an Agent's for its Agent Owners.
+        Anything else is not found."""
         transcript = self.repository.get_in_organization(transcript_id, organization_id)
-        if transcript is None or (
-            transcript.shared_by_user_id != context.user.id and not self._manages(context, organization_id)
+        if transcript is None or not (
+            transcript.shared_by_user_id == context.user.id
+            or self._manages(context, organization_id)
+            or self.authorization.allows(context, transcript.agent_id, PermissionKey.AGENT_CONVERSATION_SHARE)
         ):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
         return transcript

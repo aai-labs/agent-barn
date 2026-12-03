@@ -62,6 +62,20 @@ def list_shared_transcripts(
 
 
 @shared_transcripts_router.get(
+    "/agents/{agent_id}/shared-transcripts",
+    response_model=PaginatedItems[SharedTranscriptListItem],
+)
+def list_agent_shared_transcripts(
+    agent_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Service,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> PaginatedItems[SharedTranscriptListItem]:
+    return service.list_agent_shares(context, agent_id, page, page_size)
+
+
+@shared_transcripts_router.get(
     "/agents/{agent_id}/shared-transcripts/preview",
     response_model=SharedTranscriptPreview,
 )
