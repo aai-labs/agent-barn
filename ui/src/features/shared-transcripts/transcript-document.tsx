@@ -176,25 +176,28 @@ export async function transcriptDocument(
         </article>
       </main>
 
-      {transcript.show_signup_cta && (
-        <section className="cta-band" aria-label="Agent Barn">
-          <div className="wrap">
-            <div>
-              <h2>
-                Run your AI agents <span>from one place.</span>
-              </h2>
-              <p>{transcript.agent_name} runs on Agent Barn. Build your own and connect it to chat, email and Slack.</p>
-            </div>
-            <a className="button primary" href={`${home}/signup`}>
-              Get started
-            </a>
+      <section className="cta-band" aria-label="Agent Barn">
+        <div className="wrap">
+          <div>
+            <h2>
+              Run your AI agents <span>from one place.</span>
+            </h2>
+            <p>Agent Barn hosts, connects and watches your agents across chat, email and Slack.</p>
           </div>
-        </section>
-      )}
+          {/* Sign up here when this installation lets people; otherwise learn about Agent Barn. */}
+          <a
+            className="button primary"
+            href={transcript.show_signup_cta ? `${home}/signup` : AGENT_BARN_SITE}
+          >
+            Get started
+          </a>
+        </div>
+      </section>
 
       <footer className="site-footer">
         <div className="wrap">
-          Built on <a href={AGENT_BARN_SITE}>Agent Barn</a>
+          <span>Built on Agent Barn</span>
+          <a href={AGENT_BARN_SITE}>agentbarn.dev</a>
         </div>
       </footer>
     </Shell>,

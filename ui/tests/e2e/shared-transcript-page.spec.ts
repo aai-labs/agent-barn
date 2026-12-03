@@ -33,7 +33,7 @@ test.describe("Shared Transcript page", () => {
     await expect(page.getByText("with Support Bot", { exact: true })).toBeVisible();
     await expect(page.getByText("Web Chat", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Agent Barn" }).first()).toHaveAttribute("href", "https://agentbarn.dev");
-    await expect(page.getByRole("contentinfo").getByRole("link", { name: "Agent Barn" })).toHaveAttribute(
+    await expect(page.getByRole("contentinfo").getByRole("link", { name: "agentbarn.dev" })).toHaveAttribute(
       "href",
       "https://agentbarn.dev",
     );
@@ -138,6 +138,18 @@ test.describe("Shared Transcript page", () => {
     await threads.nth(0).locator("summary").click();
     await expect(threads.nth(0).getByText("Which account?")).toBeHidden();
     await expect(threads.nth(1).getByText("Thanks, @someone.")).toBeVisible();
+  });
+
+  test("always closes with the Agent Barn band, sending readers to sign up only where they can", async ({ page }) => {
+    await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+    const band = page.getByRole("region", { name: "Agent Barn" });
+    await expect(band.getByRole("heading")).toHaveText("Run your AI agents from one place.");
+    await expect(band.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/signup");
+
+    // This installation has self sign-up off, so the band leads to Agent Barn's site instead.
+    await page.goto(`/s/${SHARE_TOKENS.threads}`);
+    await expect(band.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "https://agentbarn.dev");
+    await expect(page.locator(".site-header").getByRole("link", { name: "Get started" })).toHaveCount(0);
   });
 
   test("answers unknown links with the same not-found page", async ({ page }) => {
