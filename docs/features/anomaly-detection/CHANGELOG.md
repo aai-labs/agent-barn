@@ -21,6 +21,10 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 
 ## Changes
 
+### 2026-12-03 — AF-465 (several critical items)
+
+- Fixed: when one check flagged several critical items, the handler picked the first and, if it was resolved before the Agent was locked, stopped there, leaving the Agent running with the others unresolved. The item is now chosen under the lock, the check's first still unresolved (`AgentService.quarantine(choose=…)`, was `still_applies`).
+
 ### 2026-12-02 — AF-465 (quarantine races)
 
 - Fixed: a quarantine retried because the Agent was busy reported success without stopping it, as the quarantine was already recorded; the retry now makes the stop, and the held-Agent sweep (`stop_running_held`, was `stop_running_suspended`) stops quarantined Agents left running too. A release checked for unresolved critical activity before locking the Agent, so activity flagged in between was released anyway; the check now runs under the lock (`ensure_releasable`). A replayed or racing delivery quarantined the Agent again for activity already resolved; the handler skips resolved items and asks again under the lock (`still_applies`).

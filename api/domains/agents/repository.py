@@ -1594,20 +1594,21 @@ class AgentRepository:
         return size
 
     def quarantine_with_event(
-        self, agent_id: UUID, anomaly_id: UUID, *, actor: ActorIdentity, still_applies: Callable[[], bool]
+        self, agent_id: UUID, *, actor: ActorIdentity, choose: Callable[[], UUID | None]
     ) -> list[UUID] | None:
-        """Mark a live Agent quarantined for `anomaly_id` and stage its audit Event, atomically,
-        returning the Event's deliveries. `still_applies` is asked once the Agent is locked, so
-        what it reads can't change before the quarantine is decided.
+        """Mark a live Agent quarantined and stage its audit Event, atomically, returning the
+        Event's deliveries. `choose` is asked once the Agent is locked for the activity to
+        quarantine it for, so what it reads can't change before the quarantine is decided.
 
-        None when it is deleted or the quarantine no longer applies: nothing to stop. Empty
-        when it is already quarantined: the first quarantine stands, and its stop may still be
-        owed."""
+        None when it is deleted or `choose` finds nothing that still applies: nothing to stop.
+        Empty when it is already quarantined: the first quarantine stands, and its stop may
+        still be owed."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             agent = session.exec(
                 select(Agent).where(col(Agent.id) == agent_id, col(Agent.deleted_at).is_(None)).with_for_update()
             ).one_or_none()
-            if agent is None or not still_applies():
+            anomaly_id = choose() if agent is not None else None
+            if agent is None or anomaly_id is None:
                 return None
             if agent.quarantined_at is not None:
                 return []

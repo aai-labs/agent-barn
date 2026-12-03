@@ -138,9 +138,10 @@ class AnomalyQuarantineHandler:
     resolves it and releases it (`alerts.quarantines`).
 
     Like the alert email it reads the check's Anomalies when it runs, and waits while the
-    check is still classifying one. The Agent is quarantined once, for the first critical item
-    still unresolved when the Agent is locked, so a delivery replayed or racing a resolution
-    can't undo it; a stop that another lifecycle operation is in the way of is retried.
+    check is still classifying one. The Agent is quarantined once, for the check's first
+    critical item still unresolved when the Agent is locked, so a delivery replayed or racing
+    a resolution can't undo it, and resolving one item leaves the others to quarantine it; a
+    stop that another lifecycle operation is in the way of is retried.
     """
 
     repository: AnomalyRepository
@@ -153,12 +154,13 @@ class AnomalyQuarantineHandler:
         anomalies = self.repository.anomalies_of_check(UUID(str(event.payload["check_id"])))
         if any(alert_decision(anomaly) is AlertDecision.WAIT for anomaly in anomalies):
             raise RetryableEventHandlerError("Flagged activity may still be being classified")
-        critical = next(
-            (anomaly for anomaly in anomalies if quarantines(anomaly) and anomaly.resolved_at is None), None
-        )
-        if critical is None:
+        critical = [anomaly.id for anomaly in anomalies if quarantines(anomaly) and anomaly.resolved_at is None]
+        if not critical:
             return
-        if not self.agent_service.quarantine(
-            critical.agent_id, critical.id, still_applies=lambda: self.repository.is_unresolved(critical.id)
-        ):
+
+        def still_unresolved() -> UUID | None:
+            # In the check's order, as it was read above.
+            return next((item.id for item in self.repository.get_anomalies(critical) if item.resolved_at is None), None)
+
+        if not self.agent_service.quarantine(anomalies[0].agent_id, choose=still_unresolved):
             raise RetryableEventHandlerError("The Agent is busy; it is stopped on the next attempt")

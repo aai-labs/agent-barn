@@ -3736,17 +3736,15 @@ class AgentService:
                 self._start_agent_unchecked(self._stop_agent_unchecked(pod, actor), actor)
             return True
 
-    def quarantine(self, agent_id: UUID, anomaly_id: UUID, *, still_applies: Callable[[], bool]) -> bool:
+    def quarantine(self, agent_id: UUID, *, choose: Callable[[], UUID | None]) -> bool:
         """Quarantine an Agent for critical unusual activity and stop it. Background work (the
         unusual activity checks): no caller and no authorization scope.
 
-        `still_applies` is asked once the Agent is locked, so activity resolved meanwhile
-        doesn't quarantine it. Recorded and audited once; a deleted Agent is left alone. False
+        `choose` is asked once the Agent is locked for the activity it is quarantined for,
+        None when none still applies, so activity resolved meanwhile doesn't quarantine it. Recorded and audited once; a deleted Agent is left alone. False
         when the stop could not be made yet because another lifecycle operation holds the
         Agent; the quarantine already refuses any start, and trying again makes the stop."""
-        delivery_ids = self.repository.quarantine_with_event(
-            agent_id, anomaly_id, actor=ANOMALY_CHECKS_ACTOR, still_applies=still_applies
-        )
+        delivery_ids = self.repository.quarantine_with_event(agent_id, actor=ANOMALY_CHECKS_ACTOR, choose=choose)
         if delivery_ids is None:
             return True
         self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)

@@ -348,9 +348,10 @@ by status, severity and Agent. A deleted Agent's Anomalies are not listed. The r
   (`alerts.quarantines`). Activity that could not be classified never quarantines: there
   is no severity to go on, and neither does resolved activity. Like the alert email it reads
   the check's Anomalies (`check_id`) and waits until the check has finished trying to
-  classify them. Whether the item is still unresolved is asked again once the Agent's row
-  is locked, so a delivery replayed after a resolution and release, or racing a
-  resolution, never quarantines the Agent again.
+  classify them. Which critical item to quarantine for is decided once the Agent's row is
+  locked: the check's first one still unresolved. A delivery replayed after a resolution
+  and release, or racing a resolution, never quarantines the Agent again, and resolving one
+  critical item leaves the check's others to quarantine it.
 - **What.** `agent.quarantined_at` and `quarantined_by_anomaly_id` (the first critical
   item; a later one leaves the quarantine as it is). The Agent is stopped through the same
   path as a tier hold, so it is the same for Hermes and OpenClaw, and a quarantined Bot

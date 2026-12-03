@@ -36,10 +36,10 @@ RELEASED = "agent.quarantine_released"
 OWNER = ActorIdentity(type=ActorIdentityType.USER, id=uuid4())
 
 
-def _quarantine(context, agent=None, anomaly_id=None, still_applies=lambda: True) -> bool:
+def _quarantine(context, agent=None, anomaly_id=None, still_applies=True) -> bool:
     context.anomaly_id = anomaly_id or uuid4()
     return context.injector.get(AgentService).quarantine(
-        (agent or context.parent).id, context.anomaly_id, still_applies=still_applies
+        (agent or context.parent).id, choose=lambda: context.anomaly_id if still_applies else None
     )
 
 
@@ -210,7 +210,7 @@ def test_a_quarantine_that_no_longer_applies_once_the_agent_is_locked_records_no
     with given([*_GIVEN, _parent_with_bots()]) as context:
         _start(context)
 
-        assert_that(_quarantine(context, still_applies=lambda: False), is_(True))
+        assert_that(_quarantine(context, still_applies=False), is_(True))
 
         agent = _stored(context, context.parent.id)
         assert_that(agent.quarantined_at, none())
