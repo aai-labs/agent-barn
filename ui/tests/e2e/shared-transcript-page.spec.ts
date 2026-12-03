@@ -32,6 +32,11 @@ test.describe("Shared Transcript page", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fixing the greeting <b>bug</b>");
     await expect(page.getByText("with Support Bot", { exact: true })).toBeVisible();
     await expect(page.getByText("Web Chat", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Agent Barn" }).first()).toHaveAttribute("href", "https://agentbarn.dev");
+    await expect(page.getByRole("contentinfo").getByRole("link", { name: "Agent Barn" })).toHaveAttribute(
+      "href",
+      "https://agentbarn.dev",
+    );
 
     const participant = page.locator(".message.participant");
     await expect(participant.getByText("User 1")).toBeVisible();

@@ -7,6 +7,9 @@ import type { ReactNode } from "react";
 import type { PublicSharedTranscript } from "./schemas";
 
 type TranscriptMessage = PublicSharedTranscript["messages"][number];
+
+/** Agent Barn's landing page: the brand and footer lead readers there, not into this installation. */
+const AGENT_BARN_SITE = "https://agentbarn.dev";
 import { fontFaces, TRANSCRIPT_FONTS, TRANSCRIPT_STYLES } from "./transcript-styles";
 import { TranscriptMarkdown } from "./transcript-markdown";
 import { formatShareDate, platformLabel } from "./utils";
@@ -111,7 +114,7 @@ export async function transcriptDocument(
         </>
       }
     >
-      <SiteHeader home={home}>
+      <SiteHeader>
         {variant === "page" && (
           <a className="button quiet" href={`/s/${token}/download`} rel="nofollow" download>
             <DownloadIcon />
@@ -191,7 +194,7 @@ export async function transcriptDocument(
 
       <footer className="site-footer">
         <div className="wrap">
-          Built on <a href={`${home}/`}>Agent Barn</a>
+          Built on <a href={AGENT_BARN_SITE}>Agent Barn</a>
         </div>
       </footer>
     </Shell>,
@@ -203,7 +206,7 @@ export async function transcriptDocument(
 export function unavailableDocument(busy: boolean) {
   return render(
     <Shell styles={PAGE_STYLESHEET} title="Shared chat · Agent Barn">
-      <SiteHeader home="" />
+      <SiteHeader />
       <main className="wrap unavailable">
         <h1>{busy ? "This page is busy" : "Shared chat not found"}</h1>
         <p>
@@ -245,13 +248,13 @@ export function downloadFilename(title: string): string {
   return `agent-barn-chat-${slug || "transcript"}.html`;
 }
 
-function SiteHeader({ home, children }: { home: string; children?: ReactNode }) {
+function SiteHeader({ children }: { children?: ReactNode }) {
   return (
     <>
       <div className="stripe" />
       <header className="site-header">
         <div className="wrap">
-          <a className="brand" href={`${home}/`}>
+          <a className="brand" href={AGENT_BARN_SITE}>
             <BarnMark />
             <span>Agent Barn</span>
           </a>
