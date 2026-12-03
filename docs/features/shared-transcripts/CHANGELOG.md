@@ -17,6 +17,12 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-03 — links in the lists, and restoring a revoked share
+
+- Changed by decision (reverses "the token is stored only as its SHA-256, shown once" and "revoking is permanent"): each share keeps its token encrypted (`token_encrypted`, the existing Fernet key) beside the hash, and both lists return the Share Link's `path`, shown with Open and Copy to everyone who may revoke the share. `POST …/shared-transcripts/{id}/restore` reopens the same link and records `shared_transcript.restored`. A Platform Administrator's takedown sets `taken_down_at`, shows as "Taken down" and can't be restored (409), nor can a deleted Agent's share. The migration `b3f1c7a2d940` gains both columns in place, since it is unreleased.
+- Risk accepted: a database leak together with the encryption key exposes every live link, as it already would the Agents' secrets. Restoring a share revoked because its link leaked reopens that link.
+- Evidence: 5 API integration tests (the path in both lists and no readable token in the row; restore reopens the link, is idempotent and recorded once; a takedown is `TAKEN_DOWN` and 409; a deleted Agent's share is 409; a Member without access 404, an Agent Owner 200). Removing the takedown check fails its test. 2 Playwright tests (open and copy the link; restore a revoked share, no Restore on a takedown); the full Playwright suite passed (1473). On the local stack the list returned both paths, `TAKEN_DOWN` for the takedown, and restoring it answered 409.
+
 ### 2026-12-03 — an Agent's Shared chats
 
 - Delivered: a Shared chats tab on the Agent page (after Conversations), listing every share of that Agent with who made it, for holders of `agent.conversation.share`; `GET /organizations/{org}/agents/{agent_id}/shared-transcripts`. Settings → Shared chats is unchanged.
