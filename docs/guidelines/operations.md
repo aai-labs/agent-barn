@@ -897,7 +897,8 @@ That editorial process does not change tag, image, or deployment rules.
   `STORAGE_CLASS`. Unset, Agents use `STORAGE_CLASS` too. It is an optional GitHub Variable with
   the same `STAGING_`, unprefixed and `PUBLIC_` naming as above. Choose a class that enforces
   volume sizes, such as Ceph RBD: on `local-path` a volume's size is not a limit. A change
-  applies to new volumes only; existing ones keep their class until they are moved.
+  applies to new volumes only; existing ones keep their class until they are
+  [moved](#moving-agent-volumes-to-another-storage-class).
 - **Scheduled snapshots** come from a `<release>-restore-point-schedule` CronJob
   (`restorePoints.schedule.*`: `cron` every 5 minutes, `intervalMinutes` 360 with 0 to turn
   snapshots off, `maxPerAgent` 4, `maxConcurrent` 2; disable the CronJob with
@@ -940,6 +941,47 @@ That editorial process does not change tag, image, or deployment rules.
   `RESTORE_POINT_ORPHAN_MIN_AGE_SECONDS` is left alone, deletions are capped at
   `RESTORE_POINT_ORPHAN_DELETE_LIMIT` per run, and a failed or empty PVC listing fails no rows at
   all. A large backlog therefore drains over several runs rather than one.
+
+### Moving Agent volumes to another storage class
+
+`python -m api.scripts.migrate_agent_storage` moves existing Agent volumes to another
+StorageClass, for example after setting `AGENT_STORAGE_CLASS` to leave `local-path`. Run it in
+the `agentbarn-api` pod. It is dry-run by default, printing what each Agent needs; `--apply`
+moves the volumes. `--namespace` must match the pod's `K8S_NAMESPACE`.
+
+```sh
+python -m api.scripts.migrate_agent_storage --namespace <namespace> \
+    --target-class <class> --all                      # dry run
+python -m api.scripts.migrate_agent_storage --namespace <namespace> \
+    --target-class <class> --agent <agent-id> --apply # one Agent first
+python -m api.scripts.migrate_agent_storage --namespace <namespace> \
+    --target-class <class> --all --apply
+```
+
+- **Running Agents are offline during their move.** Each one is stopped under its lifecycle
+  lock, moved, and started again; stopped Agents are moved and stay stopped. Agents are moved one
+  at a time, and each takes about a minute plus the time to copy its data twice. Tell their users
+  first.
+- **How a move works.** A volume's class can't change in place, so the volume is copied to a
+  temporary `agent-<id>-move` volume on the target class, the old volume is deleted, `agent-<id>`
+  is created again on the target class, and the data is copied back. Copies run as Jobs in the
+  API image and keep ownership, modes, timestamps and symlinks; Unix sockets are skipped. Each
+  copy is compared with its source file by file, and a source is deleted only after its copy
+  matches.
+- **Size.** The new volume is half again what the old one holds, rounded up to whole GiB and never
+  under 1Gi.
+- **Skipped Agents.** An Agent is left untouched while a lifecycle or restore point operation or a
+  managed update is in progress, when it is deleted, when it shares its parent's volume, or when it
+  isn't running but still has a pod. Run the command again later to pick it up.
+- **A failed or interrupted move is finished by running the command again.** Each Agent's next
+  step comes from the volumes the cluster holds, so the rerun resumes where the last run stopped.
+  The Agent stays stopped until then; start it again if it was running.
+- **Quota.** During a move the Agent has one extra volume, which counts against the namespace's
+  `persistentvolumeclaims` and `requests.storage` quotas. A namespace at its quota refuses the
+  temporary volume, and that Agent's move fails with its old volume untouched.
+- The command prints one line per Agent and a summary, and exits non-zero if any move failed. Its
+  temporary volumes and Jobs carry `agentbarn.io/component=storage-move`; none remain after a
+  successful run.
 
 ### Business Action backfill
 
