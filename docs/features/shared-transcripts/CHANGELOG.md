@@ -18,6 +18,13 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-03 — scoped review of the last fixes
+
+- Fixed: making the rewrite skip code had narrowed the "any other scheme" rule in prose too, so `<zoommtg://…&pwd=…|Join>`, `ftp:` and `webcal:` links showed their full target. Every other scheme again gives its label or "[link]" in prose. Inside code only `slack:`, `tel:`, `sms:`, `callto:` and `skype:` are hidden.
+- Fixed: a sharer restoring a share of a deleted Agent, or a taken-down one, was told they had lost access (403). The Permission verdict is now weighed after those checks, so they get the 409 that says why.
+- Kept as is: a lone ```` ``` ```` with no closing fence makes the rest of the message code, so its link brackets and `<!here>` stay as written. Nothing that carries an id is affected.
+- Evidence: 35 unit tests in `test_shared_transcript_snapshot.py` and 11 API tests in `test_shared_transcripts_links.py` passed. Before its fix, each new test failed: the scheme case and a Member restoring a deleted Agent's share (403, expected 409).
+
 ### 2026-12-03 — restoring follows Permission
 
 - Changed by decision (replaces "a sharer may restore only a revocation they made", below): restoring follows Permission, not who revoked. Owners, Admins and the Agent's Agent Owners may restore any share; its sharer may restore it while they still hold the Permission they shared with (`agent.update` for Web Chat, `agent.conversation.share` for a Conversation), else 403. A sharer who lost access can still revoke. `can_restore` uses the same rule, and Settings → Shared chats says "You no longer have access to share from this Agent". The repository's who-revoked check under the lock is gone with the rule, which also settles the open question about a manager's revoke of an already revoked share.
