@@ -7,6 +7,4 @@ export const PUBLIC_PATHS = [
   "/set-password",
   "/reset-password",
   "/forgot-password",
-  // Shared Transcripts: read by anyone holding the Share Link, never with dashboard credentials.
-  "/s",
 ];

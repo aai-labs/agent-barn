@@ -30,12 +30,14 @@ The feature is behind the deployment flag `SHARED_TRANSCRIPTS_ENABLED` (Helm `sh
 
 ## Public page
 
-`ui/src/app/s/[token]/page.tsx` is a Server Component. The web app's server fetches the public read with no cookie or token, so the page never depends on dashboard credentials, and `/s` is in `PUBLIC_PATHS` so no authenticated provider mounts. `ui/src/proxy.ts` gives `/s/*` (and only `/s/*`) its own headers:
+`/s/{token}` is a Route Handler (`ui/src/app/s/[token]/route.ts`) that returns one standalone HTML document, modelled on pi's session export (one file, styles inline) but rendered on the server with no script. The web app's server fetches the public read with no cookie or token, so the page never depends on dashboard credentials and no dashboard code or provider loads. `/s/{token}/download` returns the same document with `Content-Disposition: attachment`; a downloaded copy uses absolute links and has no download link. Both count a view.
 
-- a Content Security Policy with a per-request script nonce: `default-src 'none'`, scripts only from `'self'` with the nonce, `img-src 'self' data:`, `connect-src 'self'`, `base-uri 'none'`, `form-action 'none'`, `frame-ancestors 'none'`. Inline style attributes from shared root-layout widgets are blocked, which leaves the page itself unaffected;
-- `X-Robots-Tag: noindex, nofollow` (and a robots meta tag), `Referrer-Policy: no-referrer` so the token never leaves in a Referer, `Cache-Control: private, no-store`.
-
-Message text is rendered as text, never as HTML. The unfurl card carries the title, the Agent's name and a generic image (`opengraph-image.tsx`), never message text. The footer reads "Built on Agent Barn"; its sign-up link shows only while the Installation has self-signup enabled.
+- **Markdown** renders with `react-markdown`, GFM and `rehype-highlight` (highlight.js classes, guessed when a block names no language) in `transcript-markdown.tsx`. Raw HTML becomes visible text and is never parsed. Images become their alt text, so nothing loads from another origin. Links keep only absolute `http`, `https` and `mailto` targets, with `rel="nofollow noopener noreferrer"`; anything else renders as plain text.
+- **Headers** (`transcriptHeaders`): `Content-Security-Policy: default-src 'none'; style-src 'sha256-…'` (the inline stylesheet's hash), `img-src 'none'`, `base-uri 'none'`, `form-action 'none'`, `frame-ancestors 'none'`. No `script-src`, so nothing runs. The same policy minus `frame-ancestors` is repeated in a meta tag so a saved copy keeps it. Also `X-Robots-Tag: noindex, nofollow` (and a robots meta tag), `Referrer-Policy: no-referrer` so the token never leaves in a Referer, `Cache-Control: private, no-store`.
+- **Unfurl card**: Open Graph and Twitter tags carry the title, the Agent's name and the generic image at `/s/card`, never message text. Absolute URLs use the forwarded Host of the request.
+- **Not found and busy** render the same small document: 404 for every unknown, revoked or hidden link; 429 with the API's `Retry-After` when the read is rate-limited.
+- **Footer** reads "Built on Agent Barn"; its sign-up link shows only while the Installation has self-signup enabled.
+- Light and dark follow `prefers-color-scheme`. The stylesheet is a constant (`transcript-styles.ts`) because its hash is in the policy.
 
 ## Rate limiting and views
 
@@ -55,5 +57,5 @@ The public read is limited per API process: 100 reads at once then 20 per second
 | Public read limits | `../../api/domains/shared_transcripts/rate_limit.py` |
 | Routes, access-log redaction | `../../api/domains/shared_transcripts/routes.py` |
 | Share dialog and button | `../../ui/src/features/shared-transcripts/`, `../../ui/src/features/agents/components/chat-tab.tsx` |
-| Public page and its headers | `../../ui/src/app/s/[token]/`, `../../ui/src/proxy.ts` |
-| Tests | `../../api/tests/integration/test_shared_transcripts.py`, `test_shared_transcripts_schema.py`, `../../api/tests/unit/test_shared_transcript_snapshot.py` |
+| Public page, download, headers, markdown | `../../ui/src/app/s/`, `../../ui/src/features/shared-transcripts/transcript-*.ts(x)`, `share-link-response.ts` |
+| Tests | `../../api/tests/integration/test_shared_transcripts.py`, `test_shared_transcripts_schema.py`, `../../api/tests/unit/test_shared_transcript_snapshot.py`, `../../ui/tests/e2e/shared-transcript-page.spec.ts` (fixtures served by `ui/tests/support/stub-backend.mjs`) |

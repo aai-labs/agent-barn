@@ -1,0 +1,114 @@
+import { readFile } from "node:fs/promises";
+
+import { expect, test } from "@playwright/test";
+
+import { SHARE_TOKENS } from "../support/shared-transcript-fixtures.mjs";
+
+/**
+ * The public Share Link page (/s/{token}). The stub backend serves the transcript
+ * fixtures, because the page reads them from the web app's server, not the browser.
+ */
+test.describe("Shared Transcript page", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("renders a hostile transcript as text, with no script, image or unsafe link", async ({ page }) => {
+    const offOrigin: string[] = [];
+    page.on("request", (request) => {
+      if (!request.url().startsWith("http://127.0.0.1:3003/")) offOrigin.push(request.url());
+    });
+
+    const response = await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+
+    expect(response?.status()).toBe(200);
+    const headers = response?.headers() ?? {};
+    expect(headers["content-security-policy"]).toContain("default-src 'none'");
+    expect(headers["content-security-policy"]).not.toContain("script-src");
+    expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(headers["x-robots-tag"]).toBe("noindex, nofollow");
+    expect(headers["referrer-policy"]).toBe("no-referrer");
+
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fixing the greeting <b>bug</b>");
+    await expect(page.getByText("A conversation with Support Bot")).toBeVisible();
+    await expect(page.getByText("Web Chat", { exact: true })).toBeVisible();
+
+    const participant = page.locator(".message.participant");
+    await expect(participant.getByText("Participant 1")).toBeVisible();
+    await expect(participant).toContainText("<script>window.__pwned = true</script>");
+    await expect(participant).toContainText('<iframe src="https://evil.example"></iframe>');
+    await expect(participant).toContainText("[image: a cat photo]");
+
+    expect(await page.locator("script, img, iframe").count()).toBe(0);
+    expect(await page.evaluate(() => (window as { __pwned?: boolean }).__pwned)).toBeUndefined();
+    expect(offOrigin).toEqual([]);
+
+    const links = participant.locator("a");
+    await expect(links).toHaveCount(1);
+    await expect(links.first()).toHaveAttribute("href", "https://example.com/docs");
+    await expect(links.first()).toHaveAttribute("rel", "nofollow noopener noreferrer");
+    await expect(participant.getByText("click me")).toBeVisible();
+  });
+
+  test("highlights code and renders markdown in the Agent's reply", async ({ page }) => {
+    await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+
+    const reply = page.locator(".message.agent");
+    await expect(reply.getByRole("heading", { name: "Summary" })).toBeVisible();
+    await expect(reply.locator("code.language-python .hljs-keyword").first()).toHaveText("def");
+    await expect(reply.getByRole("table")).toContainText("Build");
+    await expect(reply.getByRole("checkbox")).toBeChecked();
+  });
+
+  test("shows the unfurl metadata without message text", async ({ page }) => {
+    await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
+      "content",
+      "Fixing the greeting <b>bug</b>",
+    );
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", /\/s\/card$/);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
+    const head = await page.locator("head").innerHTML();
+    expect(head).not.toContain("pwned");
+  });
+
+  test("downloads the same document as a standalone HTML file", async ({ page }) => {
+    await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("link", { name: "Download HTML" }).click();
+    const download = await downloadPromise;
+
+    expect(download.suggestedFilename()).toBe("agent-barn-chat-fixing-the-greeting-b-bug-b.html");
+    const html = await readFile(await download.path(), "utf8");
+    expect(html.startsWith("<!doctype html>")).toBe(true);
+    expect(html).toContain('http-equiv="Content-Security-Policy"');
+    expect(html).toContain("Participant 1");
+    expect(html).not.toContain("Download HTML");
+    expect(html).not.toMatch(/<script|<img|<iframe/i);
+    expect(html).toContain('href="http://127.0.0.1:3003/signup"');
+  });
+
+  test("answers unknown links with the same not-found page", async ({ page }) => {
+    for (const path of [`/s/${SHARE_TOKENS.unknown}`, "/s/not-a-token", `/s/${SHARE_TOKENS.unknown}/download`]) {
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(404);
+      await expect(page.getByRole("heading", { name: "Shared chat not found" })).toBeVisible();
+    }
+  });
+
+  test("tells readers to come back when the link is busy", async ({ page }) => {
+    const response = await page.goto(`/s/${SHARE_TOKENS.busy}`);
+
+    expect(response?.status()).toBe(429);
+    expect(response?.headers()["retry-after"]).toBe("7");
+    await expect(page.getByRole("heading", { name: "This page is busy" })).toBeVisible();
+  });
+
+  test("serves a generic unfurl image", async ({ request }) => {
+    const response = await request.get("/s/card");
+
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toBe("image/png");
+  });
+});
+

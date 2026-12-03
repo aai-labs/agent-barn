@@ -7,11 +7,17 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 ## Current state
 
 - Delivered: slice 1 behind `SHARED_TRANSCRIPTS_ENABLED` (off by default). A whole Web Chat thread can be shared and read at `/s/{token}`; the sharer can revoke.
-- In transition: message bodies on the public page render as plain text, not markdown, until rendering markdown is approved (it needs `react-markdown` as a direct UI dependency). No Playwright coverage yet.
-- Next: markdown rendering and its sanitizer tests, then slice 2 (preview: range, exclusions, title, show own name).
-- Blockers: approval to add `react-markdown`. Slice 3 depends on Organization suspension, which `CONTEXT.md` defines but the code does not implement.
+- The public page is a standalone, script-free HTML document with server-rendered markdown and syntax highlighting, downloadable as a file.
+- Next: slice 2 (preview: range, exclusions, title, show own name).
+- Blockers: slice 3 depends on Organization suspension, which `CONTEXT.md` defines but the code does not implement.
 
 ## Changes
+
+### 2026-12-03 — slice 1: standalone HTML page and download
+
+- Delivered: `/s/{token}` is now one standalone HTML document (styles inline, no script), modelled on pi's session export but rendered on the server; markdown with GFM and highlighted code; `/s/{token}/download` saves the same document. The generic unfurl image moved to `/s/card`.
+- Changed: added `react-markdown` and `rehype-highlight` to the UI (approved). The Next page, its `proxy.ts` nonce CSP and the `/s` entry in `PUBLIC_PATHS` are gone: the policy is now `default-src 'none'` with the stylesheet's hash and no `script-src`, set by the Route Handler.
+- Evidence: 7 Playwright tests against the stub backend (dev server and production build): hostile HTML, script, iframe and images shown as text with no `script`/`img`/`iframe` element and no off-origin request; `javascript:` and relative links dropped; safe links carry the `rel`; highlighted Python, a table and a task list; unfurl tags without message text; the download's filename, CSP meta tag and absolute links; uniform 404; 429 with `Retry-After`; the card is a PNG. Screenshots checked in light, dark and at phone width (no horizontal scroll).
 
 ### 2026-12-03 — slice 1: share a whole Web Chat thread
 
