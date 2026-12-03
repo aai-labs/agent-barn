@@ -76,6 +76,11 @@ class GarageProvisioner:
         if self.key(access_key) is not None:
             self.request("DeleteKey", params={"id": access_key})
 
+    def list_keys(self) -> list[dict[str, Any]]:
+        """Every key: id, name, created, expiration and whether it has expired."""
+        response: Any = self.request("ListKeys", method="GET")
+        return list(response or [])
+
     def create_key(self, name: str, expiration: datetime) -> dict[str, Any]:
         """A new key that stops working at ``expiration``, with its secret. It can reach no bucket yet."""
         response = self.request("CreateKey", body={"name": name, "expiration": expiration.isoformat()})

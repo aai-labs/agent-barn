@@ -187,6 +187,9 @@ restorePoints:
     intervalMinutes: 360
     maxPerAgent: 4
     maxConcurrent: 2
+  # Where new restore point archives go: "pvc" (a volume each) or "garage" (the
+  # Agent's bucket). Archives already stored stay readable either way.
+  storage: "pvc"
   # Garage bucket quota per Agent, and the most a capture may upload (bytes).
   # Empty keeps the API default (200 GiB).
   maxBytesPerAgent: ""

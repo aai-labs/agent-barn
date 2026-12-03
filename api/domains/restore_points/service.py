@@ -21,10 +21,14 @@ from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.builders.restore_point import (
     COMPONENT_LABEL,
     COMPONENT_LABEL_KEY,
+    GarageAccess,
+    JobCredentials,
     build_capture_job,
+    build_job_secret,
     build_restore_job,
     build_restore_point_pvc,
     capture_job_name,
+    job_secret_name,
     restore_job_name,
     restore_point_resource_name,
 )
@@ -34,8 +38,10 @@ from api.domains.agents.models import (
     Agent,
     AgentRestorePoint,
     AgentStatus,
+    RestorePointArchiveFormat,
     RestorePointOrigin,
     RestorePointStatus,
+    RestorePointStorage,
     managed_update_in_flight,
     storage_move_unfinished,
 )
@@ -44,6 +50,7 @@ from api.domains.agents.provisioning_errors import AgentProvisioningOperation
 from api.domains.agents.repository import AgentRepository
 from api.domains.agents.restore_point_job import (
     ENV_BACKUP,
+    ENV_BACKUP_OBJECT,
     EXIT_BACKUP_FAILED,
     EXIT_RESTORE_FAILED,
     EXIT_RESTORE_TOO_LARGE,
@@ -58,6 +65,8 @@ from api.domains.events.catalog import (
 )
 from api.domains.events.dispatch import EventDeliveryDispatcher, resolve_actor_identity
 from api.domains.rbac.catalog import PermissionKey
+from api.domains.restore_points.buckets import RestorePointBucketRepository
+from api.domains.restore_points.capacity import GarageCapacity, estimate_archive_bytes
 from api.domains.restore_points.constants import (
     RESTORE_POINT_ARCHIVE_MARGIN_BYTES,
     RESTORE_POINT_ARCHIVE_MARGIN_PERCENT,
@@ -66,6 +75,7 @@ from api.domains.restore_points.constants import (
     RESTORE_POINT_POD_TERMINATION_TIMEOUT_SECONDS,
     RESTORE_POINT_RECONCILIATION_PENDING_GRACE_SECONDS,
 )
+from api.domains.restore_points.garage import RestorePointBuckets, archive_object_key
 from api.domains.restore_points.models import (
     ACTIVE_CAPTURE_STATUSES,
     AUTOMATIC_BACKUP_ORIGINS,
@@ -77,6 +87,7 @@ from api.domains.restore_points.models import (
     AgentRestorePointRead,
     AgentRestorePointRestore,
     ContentMeasurement,
+    RestorePointBucket,
     RestorePointConfigManifest,
     RestorePointSkill,
     ScheduledBackupHealth,
@@ -86,6 +97,7 @@ from api.domains.restore_points.repository import RestorePointRepository
 from api.domains.skills.repository import SkillRepository
 from api.domains.templates.repository import TemplateRepository
 from api.infrastructure.kubernetes import KubernetesClient
+from api.infrastructure.s3.restore_points import RestorePointObjects
 from api.infrastructure.shared.models import Pagination
 
 logger = logging.getLogger(__name__)
@@ -143,6 +155,34 @@ def fits_storage(content_bytes: int | None, provisioned_storage_bytes: int | Non
     if content_bytes is None or provisioned_storage_bytes is None:
         return None
     return content_bytes <= provisioned_storage_bytes
+
+
+STORAGE_NOT_CONFIGURED_DETAIL = (
+    "Restore points are stored in Garage, which is not configured here (ARTIFACT_S3_ENDPOINT_URL)."
+)
+STORAGE_UNAVAILABLE_DETAIL = "Restore point storage is unavailable right now. Try again in a few minutes."
+AGENT_STORAGE_FULL_DETAIL = (
+    "This Agent's restore points have reached their storage limit. Delete older restore points first."
+)
+GARAGE_FULL_DETAIL = (
+    "Restore point storage is too full for another restore point of this Agent. Delete older restore points, "
+    "or ask a platform administrator to add storage."
+)
+ARCHIVE_NOT_STORED_DETAIL = "The capture finished, but its archive was not stored."
+# A Job's Garage key outlives the Job's own deadline by this much, for scheduling and start-up.
+_JOB_KEY_GRACE = timedelta(minutes=15)
+
+
+class RestorePointStorageRefused(HTTPException):
+    """Restore point storage can't take another archive right now."""
+
+
+@dataclass(frozen=True)
+class _GarageCapture:
+    """A capture into Garage that may go ahead, and the most its archive may take."""
+
+    bucket: RestorePointBucket
+    max_archive_bytes: int
 
 
 def _display(context: CurrentUserContext) -> str:
@@ -229,7 +269,9 @@ def _ran_safety_copy(job: V1Job) -> bool:
     """
     template = job.spec.template if job.spec is not None else None
     containers = template.spec.containers if template is not None and template.spec is not None else None
-    return any(env.name == ENV_BACKUP for container in containers or [] for env in container.env or [])
+    return any(
+        env.name in (ENV_BACKUP, ENV_BACKUP_OBJECT) for container in containers or [] for env in container.env or []
+    )
 
 
 # Missed turns before a running Agent's scheduled backup counts as overdue.
@@ -261,6 +303,9 @@ class RestorePointService:
     k8s: KubernetesClient
     event_delivery_dispatcher: EventDeliveryDispatcher
     agent_storage_sizes: AgentStorageSizeLookupService
+    buckets: RestorePointBuckets
+    bucket_repository: RestorePointBucketRepository
+    capacity: GarageCapacity
 
     def scheduled_backup_health(self, now: datetime, *, failure_window: timedelta) -> ScheduledBackupHealth:
         """Scheduled backups that failed within `failure_window`, and running Agents left without one.
@@ -425,6 +470,7 @@ class RestorePointService:
             self._resolve_untracked(
                 row, "The job that was running this operation is no longer available.", respect_grace
             )
+            self._revoke_job_key(row, row.job_name)
             return
 
         status_block = job.status
@@ -438,10 +484,12 @@ class RestorePointService:
                 self.repository.mark_restored(row.id)
             else:
                 self._succeed(row)
+            self._revoke_job_key(row, row.job_name)
             return
 
         if status_block.failed:
             self._resolve_failure(row, job, namespace)
+            self._revoke_job_key(row, row.job_name)
             return
 
         if row.status == RestorePointStatus.PENDING and status_block.active:
@@ -563,13 +611,29 @@ class RestorePointService:
 
     def _succeed(self, row: AgentRestorePoint) -> None:
         manifest = self._read_manifest(row)
+        archive_bytes = manifest.get("bytes")
+        sha256 = None
+        if row.storage_backend == RestorePointStorage.GARAGE:
+            # The manifest names the object it wrote. Without one (the Job's log is gone)
+            # the object itself says whether the archive was stored.
+            if manifest.get("object_key") == row.object_key and manifest.get("sha256"):
+                sha256 = manifest["sha256"]
+            else:
+                objects = self._objects_for(row)
+                stored = objects.head(row.object_key) if objects is not None and row.object_key else None
+                if stored is None:
+                    self._fail_capture(row, ARCHIVE_NOT_STORED_DETAIL)
+                    return
+                archive_bytes = stored.size
         self.repository.mark_ready(
             row.id,
-            archive_bytes=manifest.get("bytes"),
+            archive_bytes=archive_bytes,
             file_count=manifest.get("file_count"),
             changed_file_count=manifest.get("changed"),
             skipped_file_count=manifest.get("skipped"),
             content_bytes=manifest.get("content_bytes"),
+            archive_sha256=sha256,
+            verified=row.storage_backend == RestorePointStorage.GARAGE,
         )
 
     def _fail(self, row: AgentRestorePoint, reason: str) -> bool:
@@ -587,8 +651,56 @@ class RestorePointService:
         fail, and releasing storage on that basis destroys an archive something
         else still owns.
         """
-        if self._fail(row, reason) and row.pvc_name:
+        if not self._fail(row, reason):
+            return
+        if row.pvc_name:
             self.k8s.delete_pvc(row.pvc_name, self.config.k8s_namespace)
+        self._discard_object(row, strict=False)
+
+    def _objects_for(self, row: AgentRestorePoint) -> RestorePointObjects | None:
+        """The API's access to the bucket holding this row's archive, or None once that
+        bucket is being removed with its Agent."""
+        agent = self.agent_repository.get_by_id(row.agent_id)
+        if agent is None:
+            return None
+        bucket = self.bucket_repository.get(agent.id, agent.organization_id)
+        if bucket is None or bucket.state != "READY":
+            return None
+        return self.buckets.objects(self.bucket_repository.credentials(bucket))
+
+    def _discard_object(self, row: AgentRestorePoint, *, strict: bool) -> None:
+        """Delete a row's archive from Garage, with any upload of it left unfinished.
+
+        `strict` raises when Garage can't be reached, so a removal stays DELETING and
+        reconciliation retries it. Otherwise a leftover is only logged: an unfinished
+        upload expires by the bucket's lifecycle rule.
+        """
+        if row.storage_backend != RestorePointStorage.GARAGE or not row.object_key:
+            return
+        try:
+            objects = self._objects_for(row)
+            if objects is None:
+                return
+            for upload in objects.unfinished_uploads():
+                if upload.key == row.object_key:
+                    objects.abort(upload)
+            objects.delete(row.object_key)
+        except Exception:
+            if strict:
+                raise
+            logger.warning("Could not delete the archive of restore point %s", row.id, exc_info=True)
+
+    def _revoke_job_key(self, row: AgentRestorePoint, job_name: str | None) -> None:
+        """Revoke a finished Job's Garage key. Its expiry and reconciliation are the backstop."""
+        if not job_name or not self.config.artifact_s3_endpoint_url:
+            return
+        try:
+            agent = self.agent_repository.get_by_id(row.agent_id)
+            bucket = self.bucket_repository.get(agent.id, agent.organization_id) if agent is not None else None
+            if bucket is not None and bucket.state == "READY":
+                self.buckets.revoke_job_keys(bucket, job_name)
+        except Exception:
+            logger.warning("Could not revoke the Garage key of Job %s", job_name, exc_info=True)
 
     def _read_manifest(self, row: AgentRestorePoint) -> dict:
         if not row.job_name:
@@ -653,7 +765,7 @@ class RestorePointService:
             if not managed_update:
                 self._refuse_during_managed_update(current)
             refuse_during_storage_move(current)
-            self._assert_capturable(current, origin)
+            garage = self._assert_capturable(current, origin)
             restore_point, delivery_ids = self._begin_backup(
                 current,
                 origin=origin,
@@ -661,6 +773,7 @@ class RestorePointService:
                 created_by_user_id=context.user.id,
                 actor=resolve_actor_identity(context, current.organization_id),
                 actor_display=_display(context),
+                garage=garage,
             )
 
         self._dispatch(delivery_ids)
@@ -688,7 +801,7 @@ class RestorePointService:
         self._await_agent_volume_release(agent_id)
         with self._locked_agent(agent_id) as current:
             self._refuse_during_managed_update(current)
-            self._assert_capturable(current, RestorePointOrigin.PRE_STORAGE_MOVE)
+            garage = self._assert_capturable(current, RestorePointOrigin.PRE_STORAGE_MOVE)
             restore_point, delivery_ids = self._begin_backup(
                 current,
                 origin=RestorePointOrigin.PRE_STORAGE_MOVE,
@@ -697,6 +810,7 @@ class RestorePointService:
                 restore_point_id=restore_point_id,
                 actor=actor,
                 actor_display=actor_display,
+                garage=garage,
             )
         self._dispatch(delivery_ids)
         return restore_point
@@ -735,6 +849,7 @@ class RestorePointService:
             self._cancel_scheduled_captures(current)
             if self.repository.has_agent_volume_operation(agent_id):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CAPTURE_IN_FLIGHT_DETAIL)
+            bucket = self._ready_bucket(current) if target.storage_backend == RestorePointStorage.GARAGE else None
             job_name = restore_job_name(target.id)
             result = self.repository.update_status_with_event(
                 target.id,
@@ -748,7 +863,7 @@ class RestorePointService:
             )
             if result is None:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_READY_DETAIL)
-            self._provision_restore(current, target, None, job_name, recorded_owner=True)
+            self._provision_restore(current, target, None, job_name, bucket, None, recorded_owner=True)
         self._dispatch(result.delivery_ids)
 
     def discard_storage_move_backup(self, agent_id: UUID, restore_point_id: UUID) -> None:
@@ -798,6 +913,11 @@ class RestorePointService:
         # scheduled, and would hold a concurrency slot until its deadline.
         if self.k8s.get_pod_name_for_deployment(f"agent-{agent_id}", self.config.k8s_namespace) is None:
             return None
+        agent = self.agent_repository.get_by_id(agent_id)
+        if agent is None:
+            return None
+        # Raises RestorePointStorageRefused when there is no room; the schedule counts it.
+        garage = self._prepare_garage(agent)
 
         with self.agent_repository.lifecycle_lock(agent_id) as acquired:
             if not acquired:
@@ -813,6 +933,7 @@ class RestorePointService:
                     created_by_user_id=None,
                     actor=self._system_actor(current),
                     actor_display=SYSTEM_ACTOR_DISPLAY,
+                    garage=garage,
                     beside_running_agent=True,
                 )
             except IntegrityError:
@@ -858,6 +979,7 @@ class RestorePointService:
         created_by_user_id: UUID | None,
         actor: ActorIdentity,
         actor_display: str,
+        garage: _GarageCapture | None,
         beside_running_agent: bool = False,
         restore_point_id: UUID | None = None,
     ) -> tuple[AgentRestorePoint, list[UUID]]:
@@ -874,7 +996,7 @@ class RestorePointService:
             status=RestorePointStatus.PENDING,
             origin=origin,
             agent_type=agent.agent_type,
-            pvc_name=restore_point_resource_name(restore_point_id),
+            **self._storage_fields(restore_point_id, garage),
             job_name=capture_job_name(restore_point_id),
             config_manifest=self._build_config_manifest(agent).model_dump(mode="json"),
         )
@@ -884,7 +1006,9 @@ class RestorePointService:
             actor=actor,
             payload=self._event_payload(agent, restore_point, actor_display),
         )
-        self._provision_backup(agent, restore_point, self._capture_job(agent, restore_point, beside_running_agent))
+        self._provision_backup(
+            agent, restore_point, self._capture_job(agent, restore_point, beside_running_agent, garage), garage
+        )
         return restore_point, result.delivery_ids
 
     def _system_actor(self, agent: Agent) -> ActorIdentity:
@@ -1021,6 +1145,7 @@ class RestorePointService:
             self.k8s.delete_job(job_name, namespace)
         if row.pvc_name:
             self.k8s.delete_pvc(row.pvc_name, namespace)
+        self._discard_object(row, strict=True)
 
     def _finish_interrupted_prune(self, row: AgentRestorePoint, respect_grace: bool) -> None:
         grace = timedelta(seconds=RESTORE_POINT_RECONCILIATION_PENDING_GRACE_SECONDS)
@@ -1094,6 +1219,12 @@ class RestorePointService:
                 # must not cost the Agent its files first.
                 self._validate_recorded_configuration(current, target)
 
+            skip_backup = managed_update or payload.skip_backup
+            backup_garage = None if skip_backup else self._prepare_garage(current)
+            bucket = backup_garage.bucket if backup_garage is not None else None
+            if target.storage_backend == RestorePointStorage.GARAGE and bucket is None:
+                bucket = self._ready_bucket(current)
+
             # Last, once nothing else refuses: a refused restore never costs the schedule a snapshot.
             self._cancel_scheduled_captures(current)
             if self.repository.has_agent_volume_operation(agent_id):
@@ -1108,8 +1239,7 @@ class RestorePointService:
             # Without the copy a failed extraction has nothing to fall back to;
             # the caller keeps the target restorable instead (see
             # `reopen_failed_restore`).
-            skip_backup = managed_update or payload.skip_backup
-            backup = None if skip_backup else self._create_pre_restore_row(current, job_name)
+            backup = None if skip_backup else self._create_pre_restore_row(current, job_name, backup_garage)
             result = self.repository.update_status_with_event(
                 target.id,
                 RestorePointStatus.RESTORING,
@@ -1127,7 +1257,9 @@ class RestorePointService:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_READY_DETAIL)
 
             # A rollback puts back the backup it took of this same volume minutes earlier.
-            self._provision_restore(current, target, backup, job_name, check_fit=not managed_update)
+            self._provision_restore(
+                current, target, backup, job_name, bucket, backup_garage, check_fit=not managed_update
+            )
 
         self._dispatch(result.delivery_ids)
 
@@ -1276,7 +1408,7 @@ class RestorePointService:
     def _validate_recorded_configuration(self, agent: Agent, target: AgentRestorePoint) -> None:
         self.selection.resolve(agent, self._recorded_selection(agent, target), agent.organization_id)
 
-    def _create_pre_restore_row(self, agent: Agent, job_name: str) -> AgentRestorePoint:
+    def _create_pre_restore_row(self, agent: Agent, job_name: str, garage: _GarageCapture | None) -> AgentRestorePoint:
         backup_id = uuid7()
         backup = AgentRestorePoint(
             id=backup_id,
@@ -1285,7 +1417,7 @@ class RestorePointService:
             status=RestorePointStatus.PENDING,
             origin=RestorePointOrigin.PRE_RESTORE,
             agent_type=agent.agent_type,
-            pvc_name=restore_point_resource_name(backup_id),
+            **self._storage_fields(backup_id, garage),
             job_name=job_name,
             config_manifest=self._build_config_manifest(agent).model_dump(mode="json"),
         )
@@ -1297,13 +1429,17 @@ class RestorePointService:
         target: AgentRestorePoint,
         backup: AgentRestorePoint | None,
         job_name: str,
+        bucket: RestorePointBucket | None,
+        backup_garage: _GarageCapture | None,
         *,
         recorded_owner: bool = False,
         check_fit: bool = True,
     ) -> None:
         namespace = self.config.k8s_namespace
+        backup_in_garage = backup is not None and backup.storage_backend == RestorePointStorage.GARAGE
+        target_in_garage = target.storage_backend == RestorePointStorage.GARAGE
         try:
-            if backup is not None:
+            if backup is not None and not backup_in_garage:
                 self.k8s.create_pvc(
                     namespace,
                     build_restore_point_pvc(
@@ -1315,25 +1451,30 @@ class RestorePointService:
                         self.config.storage_class or None,
                     ),
                 )
-            self.k8s.create_job(
-                namespace,
-                build_restore_job(
-                    job_name=job_name,
-                    restore_point_id=target.id,
-                    agent_id=agent.id,
-                    org_id=agent.organization_id,
-                    namespace=namespace,
-                    image=self.config.api_image,
-                    runtime=agent.agent_type,
-                    agent_pvc=f"agent-{agent.id}",
-                    backup_pvc=_pvc_name(backup) if backup is not None else None,
-                    archive_pvc=_pvc_name(target),
-                    timeout_seconds=self.config.restore_point_restore_timeout_seconds,
-                    image_pull_secret=self.config.agent_image_pull_secret or None,
-                    recorded_owner=recorded_owner,
-                    check_fit=check_fit,
-                ),
+            job = build_restore_job(
+                job_name=job_name,
+                restore_point_id=target.id,
+                agent_id=agent.id,
+                org_id=agent.organization_id,
+                namespace=namespace,
+                image=self.config.api_image,
+                runtime=agent.agent_type,
+                agent_pvc=f"agent-{agent.id}",
+                timeout_seconds=self.config.restore_point_restore_timeout_seconds,
+                backup_pvc=_pvc_name(backup) if backup is not None and not backup_in_garage else None,
+                archive_pvc=None if target_in_garage else _pvc_name(target),
+                garage=self._garage_access(bucket, job_name) if bucket is not None else None,
+                backup_object=backup.object_key if backup is not None and backup_in_garage else None,
+                max_archive_bytes=backup_garage.max_archive_bytes if backup_garage is not None else 0,
+                archive_object=target.object_key if target_in_garage else None,
+                archive_format=target.archive_format.value if target_in_garage and target.archive_format else None,
+                archive_sha256=target.archive_sha256 if target_in_garage else None,
+                archive_content_bytes=target.content_bytes if target_in_garage else None,
+                image_pull_secret=self.config.agent_image_pull_secret or None,
+                recorded_owner=recorded_owner,
+                check_fit=check_fit,
             )
+            self._start_job(job, bucket, self.config.restore_point_restore_timeout_seconds)
         except Exception as exc:
             # The reason stored on the row is sanitized down to fixed copy; the
             # apiserver's account of what it rejected is kept only in the log.
@@ -1341,7 +1482,8 @@ class RestorePointService:
             reason = friendly_k8s_error(exc, operation=AgentProvisioningOperation.RESTORE)
             if backup is not None:
                 self.repository.mark_failed(backup.id, reason[:_MAX_FAILURE_REASON])
-                self.k8s.delete_pvc(_pvc_name(backup), namespace)
+                if backup.pvc_name:
+                    self.k8s.delete_pvc(backup.pvc_name, namespace)
             self.repository.mark_restored(target.id, cancel_replay=True)
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=reason) from exc
 
@@ -1446,9 +1588,11 @@ class RestorePointService:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=STILL_SHUTTING_DOWN_DETAIL)
             time.sleep(RESTORE_POINT_POD_TERMINATION_POLL_SECONDS)
 
-    def _assert_capturable(self, agent: Agent, origin: RestorePointOrigin) -> None:
+    def _assert_capturable(self, agent: Agent, origin: RestorePointOrigin) -> _GarageCapture | None:
         """Refuse a capture, or make room for it. A scheduled snapshot in progress is stopped
-        last, once nothing else refuses, so a refused capture never costs the schedule one."""
+        last, once nothing else refuses, so a refused capture never costs the schedule one.
+
+        Returns where in Garage the capture goes, or None when it goes to a volume."""
         if agent.status == AgentStatus.RUNNING:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=AGENT_RUNNING_DETAIL)
 
@@ -1467,13 +1611,116 @@ class RestorePointService:
 
         if self.repository.find_owing_replay_for_agent(agent.id):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CAPTURE_IN_FLIGHT_DETAIL)
+        garage = self._prepare_garage(agent)
         self._cancel_scheduled_captures(agent)
         if self.repository.has_agent_volume_operation(agent.id):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CAPTURE_IN_FLIGHT_DETAIL)
+        return garage
 
-    def _capture_job(self, agent: Agent, restore_point: AgentRestorePoint, beside_running_agent: bool) -> V1Job:
+    def _ready_bucket(self, agent: Agent) -> RestorePointBucket:
+        """The Agent's restore point bucket, created on its first use."""
+        if not self.config.artifact_s3_endpoint_url:
+            raise RestorePointStorageRefused(status_code=status.HTTP_409_CONFLICT, detail=STORAGE_NOT_CONFIGURED_DETAIL)
+        try:
+            return self.buckets.ready(agent.id, agent.organization_id)
+        except Exception as exc:
+            logger.warning("Could not prepare the restore point bucket of agent %s", agent.id, exc_info=True)
+            raise RestorePointStorageRefused(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=STORAGE_UNAVAILABLE_DETAIL
+            ) from exc
+
+    def _prepare_garage(self, agent: Agent) -> _GarageCapture | None:
+        """Where a new archive of this Agent goes in Garage, after checking there is room.
+
+        None while new archives still go to volumes. Captures already running are not
+        on disk yet, so Garage's free space can't show them; their estimates are
+        subtracted here instead.
+        """
+        if self.config.restore_point_storage != "garage":
+            return None
+        bucket = self._ready_bucket(agent)
+        stored = self.repository.garage_stored_bytes(agent.id)
+        estimate = estimate_archive_bytes(self.repository.last_ready_archive_bytes(agent.id))
+        in_flight = sum(
+            estimate_archive_bytes(self.repository.last_ready_archive_bytes(other))
+            for other in self.repository.find_agent_ids_capturing_into_garage()
+            if other != agent.id
+        )
+        try:
+            allowance = self.capacity.allowance(estimate=estimate, in_flight=in_flight, agent_stored_bytes=stored)
+        except Exception as exc:
+            logger.warning("Could not read Garage's free space", exc_info=True)
+            raise RestorePointStorageRefused(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=STORAGE_UNAVAILABLE_DETAIL
+            ) from exc
+        if not allowance.allowed:
+            agent_left = self.config.restore_point_max_bytes_per_agent - stored
+            detail = AGENT_STORAGE_FULL_DETAIL if agent_left <= 0 or estimate > agent_left else GARAGE_FULL_DETAIL
+            raise RestorePointStorageRefused(status_code=status.HTTP_409_CONFLICT, detail=detail)
+        return _GarageCapture(bucket, allowance.max_archive_bytes)
+
+    def _storage_fields(self, restore_point_id: UUID, garage: _GarageCapture | None) -> dict:
+        if garage is None:
+            return {
+                "storage_backend": RestorePointStorage.PVC,
+                "pvc_name": restore_point_resource_name(restore_point_id),
+                "archive_format": RestorePointArchiveFormat.TAR_GZ,
+            }
+        return {
+            "storage_backend": RestorePointStorage.GARAGE,
+            "pvc_name": None,
+            "object_key": archive_object_key(restore_point_id),
+            "archive_format": RestorePointArchiveFormat.TAR_ZST,
+        }
+
+    def _garage_access(self, bucket: RestorePointBucket, job_name: str) -> GarageAccess:
+        endpoint = self.config.restore_point_s3_job_endpoint_url or self.config.artifact_s3_endpoint_url
+        return GarageAccess(endpoint=endpoint, bucket=bucket.name, secret_name=job_secret_name(job_name))
+
+    def _start_job(self, job: V1Job, bucket: RestorePointBucket | None, timeout_seconds: int) -> None:
+        """Create the Job, and with Garage in play its own key and the Secret that carries it.
+
+        The Secret is created after the Job so the Job can own it; the pod waits for it.
+        Anything created here is undone when a later step fails.
+        """
+        namespace = self.config.k8s_namespace
+        if bucket is None:
+            self.k8s.create_job(namespace, job)
+            return
+        job_name = job.metadata.name if job.metadata is not None else None
+        if not job_name:
+            raise ValueError("A restore point Job needs a name")
+        key = self.buckets.issue_job_key(bucket, job_name, timedelta(seconds=timeout_seconds) + _JOB_KEY_GRACE)
+        created = False
+        try:
+            job_in_cluster = self.k8s.create_job(namespace, job)
+            created = True
+            self.k8s.create_secret(
+                namespace, build_job_secret(job_in_cluster, JobCredentials(key.access_key, key.secret_key))
+            )
+        except Exception:
+            if created:
+                self._quietly(self.k8s.delete_job, job_name, namespace)
+            self._quietly(self.buckets.revoke_job_key, key.access_key)
+            raise
+
+    @staticmethod
+    def _quietly(action: Callable[..., object], *args: object) -> None:
+        try:
+            action(*args)
+        except Exception:
+            logger.warning("Could not undo part of a restore point Job", exc_info=True)
+
+    def _capture_job(
+        self,
+        agent: Agent,
+        restore_point: AgentRestorePoint,
+        beside_running_agent: bool,
+        garage: _GarageCapture | None,
+    ) -> V1Job:
+        job_name = restore_point.job_name or capture_job_name(restore_point.id)
         return build_capture_job(
-            job_name=restore_point.job_name or capture_job_name(restore_point.id),
+            job_name=job_name,
             restore_point_id=restore_point.id,
             agent_id=agent.id,
             org_id=agent.organization_id,
@@ -1481,8 +1728,11 @@ class RestorePointService:
             image=self.config.api_image,
             runtime=agent.agent_type,
             agent_pvc=f"agent-{agent.id}",
-            dest_pvc=_pvc_name(restore_point),
             timeout_seconds=self.config.restore_point_capture_timeout_seconds,
+            dest_pvc=None if garage is not None else _pvc_name(restore_point),
+            garage=self._garage_access(garage.bucket, job_name) if garage is not None else None,
+            dest_object=restore_point.object_key if garage is not None else None,
+            max_archive_bytes=garage.max_archive_bytes if garage is not None else 0,
             image_pull_secret=self.config.agent_image_pull_secret or None,
             beside_running_agent=beside_running_agent,
         )
@@ -1502,22 +1752,27 @@ class RestorePointService:
             return self.config.restore_point_size
         return f"{archive // MIB}Mi"
 
-    def _provision_backup(self, agent: Agent, restore_point: AgentRestorePoint, job: V1Job) -> None:
-        """Create the volume a capture is written to, then the Job that writes it."""
+    def _provision_backup(
+        self, agent: Agent, restore_point: AgentRestorePoint, job: V1Job, garage: _GarageCapture | None
+    ) -> None:
+        """Create the volume a capture is written to, or its Garage key, then the Job that writes it."""
         namespace = self.config.k8s_namespace
         try:
-            self.k8s.create_pvc(
-                namespace,
-                build_restore_point_pvc(
-                    restore_point.id,
-                    agent.id,
-                    agent.organization_id,
+            if garage is None:
+                self.k8s.create_pvc(
                     namespace,
-                    self._backup_volume_size(agent),
-                    self.config.storage_class or None,
-                ),
+                    build_restore_point_pvc(
+                        restore_point.id,
+                        agent.id,
+                        agent.organization_id,
+                        namespace,
+                        self._backup_volume_size(agent),
+                        self.config.storage_class or None,
+                    ),
+                )
+            self._start_job(
+                job, garage.bucket if garage is not None else None, self.config.restore_point_capture_timeout_seconds
             )
-            self.k8s.create_job(namespace, job)
         except Exception as exc:
             # friendly_k8s_error drops the cluster's own text, and RESOURCE_REJECTED
             # carries no detail, so which field the apiserver refused survives only here.
@@ -1527,7 +1782,8 @@ class RestorePointService:
             restore_point.status = RestorePointStatus.FAILED
             restore_point.failure_reason = friendly_k8s_error(exc, operation=AgentProvisioningOperation.BACKUP)
             self.repository.save(restore_point)
-            self.k8s.delete_pvc(_pvc_name(restore_point), namespace)
+            if restore_point.pvc_name:
+                self.k8s.delete_pvc(restore_point.pvc_name, namespace)
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=restore_point.failure_reason,

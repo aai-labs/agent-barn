@@ -30,10 +30,29 @@ JOB_KEY_PREFIX = "rp-job-"
 # Garage drops the parts of an upload a killed Job never finished after this long.
 ABORT_INCOMPLETE_UPLOADS_DAYS = 1
 _PERMISSIONS = {"read": True, "write": True, "owner": False}
+ARCHIVE_OBJECT_NAME = "archive.tar.zst"
 
 
-def job_key_name(restore_point_id: UUID) -> str:
-    return f"{JOB_KEY_PREFIX}{restore_point_id}"
+def job_key_name(job_name: str) -> str:
+    """Keys are named after the Job that uses them, so a finished Job's key can be found."""
+    return f"{JOB_KEY_PREFIX}{job_name}"
+
+
+def job_name_of_key(key_name: str) -> str | None:
+    return key_name[len(JOB_KEY_PREFIX) :] if key_name.startswith(JOB_KEY_PREFIX) else None
+
+
+def archive_object_key(restore_point_id: UUID) -> str:
+    """The bucket is the Agent's own, so a restore point id is enough to name its archive."""
+    return f"{restore_point_id}/{ARCHIVE_OBJECT_NAME}"
+
+
+def restore_point_id_of_object(key: str) -> UUID | None:
+    head, _, _ = key.partition("/")
+    try:
+        return UUID(head)
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)
@@ -92,12 +111,12 @@ class RestorePointBuckets:
         if (info.get("quotas") or {}).get("maxSize") != limit:
             self.provider.set_bucket_quota(info["id"], limit)
 
-    def issue_job_key(self, row: RestorePointBucket, restore_point_id: UUID, lifetime: timedelta) -> JobKey:
+    def issue_job_key(self, row: RestorePointBucket, job_name: str, lifetime: timedelta) -> JobKey:
         """A key for one Job, allowed only on this Agent's bucket. Revoke it when the Job is done."""
         if row.state != "READY" or not row.provider_id:
             raise RestorePointStorageUnavailable("The Agent's restore point storage is not ready")
         expires_at = datetime.now(UTC) + lifetime
-        key = self.provider.create_key(job_key_name(restore_point_id), expires_at)
+        key = self.provider.create_key(job_key_name(job_name), expires_at)
         try:
             self.provider.allow_bucket_key(row.provider_id, key["accessKeyId"])
             self.provider.add_local_alias(row.provider_id, key["accessKeyId"], row.name)
@@ -108,6 +127,27 @@ class RestorePointBuckets:
 
     def revoke_job_key(self, access_key: str) -> None:
         self.provider.delete_key(access_key)
+
+    def job_keys(self, row: RestorePointBucket) -> list[tuple[str, str]]:
+        """(access key, Job name) of every Job key that can reach this bucket."""
+        info = self.provider.bucket(row.provider_id) if row.provider_id else None
+        if info is None:
+            return []
+        found = []
+        for key in info["keys"]:
+            job_name = job_name_of_key(key["name"])
+            if job_name is not None and key["accessKeyId"] != row.access_key:
+                found.append((key["accessKeyId"], job_name))
+        return found
+
+    def revoke_job_keys(self, row: RestorePointBucket, job_name: str) -> int:
+        """Revoke the key of one Job, once it has finished. Safe to run again."""
+        revoked = 0
+        for access_key, name in self.job_keys(row):
+            if name == job_name:
+                self.provider.delete_key(access_key)
+                revoked += 1
+        return revoked
 
     def key_bucket(self, row: RestorePointBucket) -> str | None:
         """The bucket the API's key reaches, after checking it reaches nothing else."""

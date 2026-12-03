@@ -97,6 +97,32 @@ class RestorePointBucketRepository:
                 )
             ).one_or_none()
 
+    def ready_for_agents(self, agent_ids: set[UUID]) -> dict[UUID, RestorePointBucket]:
+        """READY buckets by Agent. Reconciliation only: it reads ids from persisted rows."""
+        if not agent_ids:
+            return {}
+        with Session(self.delegate.engine) as session:
+            rows = session.exec(
+                select(RestorePointBucket).where(
+                    col(RestorePointBucket.agent_id).in_(agent_ids),
+                    col(RestorePointBucket.state) == "READY",
+                )
+            ).all()
+            return {row.agent_id: row for row in rows}
+
+    def sample_ready(self, limit: int) -> list[RestorePointBucket]:
+        """A few READY buckets, picked at random, so repeated passes reach every one.
+        Reconciliation only."""
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(RestorePointBucket)
+                    .where(col(RestorePointBucket.state) == "READY")
+                    .order_by(sa.func.random())
+                    .limit(limit)
+                ).all()
+            )
+
     def credentials(self, row: RestorePointBucket) -> BucketCredentials:
         if row.name != bucket_name(row.agent_id) or row.state not in {"READY", "DELETING"}:
             raise RestorePointStorageUnavailable("The Agent's restore point storage is not ready")

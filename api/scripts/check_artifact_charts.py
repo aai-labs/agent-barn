@@ -57,9 +57,10 @@ def main() -> None:
             pod = item["spec"]["template"]["spec"]
             for container in pod["containers"]:
                 names = [ref["secretRef"]["name"] for ref in container.get("envFrom", []) if "secretRef" in ref]
-                # The jobs worker runs artifact-purge, and storage-move-resume, which starts
-                # Agents and so reads the API's artifact settings: it takes the API's
-                # environment whole. The event worker's handlers restart Agents, so it reads
+                # The jobs worker runs artifact-purge, the restore point passes, which keep
+                # restore point buckets, Job keys and archives in Garage, and
+                # storage-move-resume, which starts Agents and so reads the API's artifact
+                # settings: it takes the API's environment whole. The event worker's handlers restart Agents, so it reads
                 # the artifact endpoint too, but holds no Garage management token.
                 name = item["metadata"]["name"]
                 manages = name in {"artifact-test", "artifact-test-jobs"}
