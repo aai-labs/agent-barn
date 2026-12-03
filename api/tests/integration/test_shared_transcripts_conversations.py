@@ -174,16 +174,17 @@ def test_sharing_a_thread_publishes_it_with_every_person_anonymized():
             assert_that(
                 [(message["sender_label"], message["content"]) for message in body["messages"]],
                 contains_exactly(
-                    ("Participant 1", "Billing export is failing"),
+                    ("User 1", "Billing export is failing"),
                     ("Helpful Agent", "Which account?"),
-                    ("Participant 2", "Acme, since Monday"),
-                    ("Participant 1", "Same for Globex"),
+                    ("User 2", "Acme, since Monday"),
+                    ("User 1", "Same for Globex"),
                 ),
             )
             assert_that(public.text, not_(contains_string("Alice")))
             assert_that(public.text, not_(contains_string("U-BOB")))
             assert_that(public.text, not_(contains_string("support-escalations")))
             assert_that(public.text, not_(contains_string(_CHANNEL)))
+            assert_that([message["thread"] for message in body["messages"]], contains_exactly(1, 1, 1, 1))
 
         with when("a message in the thread is edited afterwards"):
             edited = context.replies[1].model_copy(update={"content": "edited later"})
@@ -245,15 +246,21 @@ def test_sharing_a_channel_holds_each_thread_with_its_replies():
             assert_that(
                 [message["sender_label"] for message in body["messages"]],
                 contains_exactly(
-                    "Participant 1",
+                    "User 1",
                     "Helpful Agent",
-                    "Participant 2",
-                    "Participant 1",
+                    "User 2",
+                    "User 1",
                     "Helpful Agent",
-                    "Participant 3",
-                    "Participant 4",
+                    "User 3",
+                    "User 4",
                     "Helpful Agent",
                 ),
+            )
+
+        with then("the page can show which thread each message is in; a lone message is in none"):
+            assert_that(
+                [message["thread"] for message in body["messages"]],
+                contains_exactly(1, 1, 1, 1, 1, None, 2, 2),
             )
 
 
@@ -268,10 +275,10 @@ def test_the_preview_shows_the_sharer_who_each_participant_is():
             assert_that(
                 [(m["sender_label"], m["participant"], m["sender_name"], m["from_agent"]) for m in preview["messages"]],
                 contains_exactly(
-                    ("Participant 1", 1, "Alice", False),
+                    ("User 1", 1, "Alice", False),
                     ("Helpful Agent", None, None, True),
-                    ("Participant 2", 2, "Bob", False),
-                    ("Participant 1", 1, "Alice", False),
+                    ("User 2", 2, "Bob", False),
+                    ("User 1", 1, "Alice", False),
                 ),
             )
             assert_that(preview["own_name"], equal_to(None))
@@ -292,7 +299,7 @@ def test_a_shared_range_numbers_its_own_participants_from_one():
             body = _read_public(context, response.json()["token"]).json()
             assert_that(
                 [(m["sender_label"], m["content"]) for m in body["messages"]],
-                contains_exactly(("Participant 1", "Acme, since Monday")),
+                contains_exactly(("User 1", "Acme, since Monday")),
             )
 
 
@@ -319,7 +326,7 @@ def test_a_direct_message_is_shared_like_a_channel():
             assert_that(body["platform_key"], equal_to("telegram"))
             assert_that(
                 [(m["sender_label"], m["content"]) for m in body["messages"]],
-                contains_exactly(("Participant 1", "Can you reset my password?"), ("Helpful Agent", "Done.")),
+                contains_exactly(("User 1", "Can you reset my password?"), ("Helpful Agent", "Done.")),
             )
 
 
@@ -380,3 +387,28 @@ def test_a_location_outside_the_agents_conversations_is_not_found():
                 response = _share(context, source=source)
                 assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND), str(source))
                 assert_that(response.json()["detail"], equal_to("Conversation not found"))
+
+
+def test_a_shared_conversation_turns_mentions_into_names_without_ids():
+    with given([*_given()]) as context:
+        with when("people mention the Agent and each other in Slack markup, and the Owner shares the channel"):
+            context.connection = _connection(context)
+            at = _ROOT_AT
+            _message(context, context.connection, "<@U0BOT> can you check <@U0PERSON|dana>'s PR?", at, sender="Alice")
+            _message(context, context.connection, "Looking now, <@U0PERSON>.", at + timedelta(minutes=1))
+            _message(context, context.connection, "<@U0BOT> thanks", at + timedelta(minutes=2), sender="Bob")
+            preview = _preview(context, thread=False)
+            response = _share(context, thread=False)
+
+        with then("the Agent's mention reads as its name, anyone else's as @someone, in the preview and the share"):
+            expected = contains_exactly(
+                "@Helpful Agent can you check @someone's PR?",
+                "Looking now, @someone.",
+                "@Helpful Agent thanks",
+            )
+            assert_that([message["content"] for message in preview.json()["messages"]], expected)
+            assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+            public = _read_public(context, response.json()["token"])
+            assert_that([message["content"] for message in public.json()["messages"]], expected)
+            assert_that(public.text, not_(contains_string("U0PERSON")))
+            assert_that(public.text, not_(contains_string("dana")))

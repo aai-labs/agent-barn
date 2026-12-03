@@ -220,7 +220,7 @@ def test_sharing_a_web_chat_thread_publishes_its_messages_under_a_share_link():
             assert_that(
                 body["messages"],
                 contains_exactly(
-                    has_entries(from_agent=False, sender_label="Participant 1", content=_THREAD[0][1]),
+                    has_entries(from_agent=False, sender_label="User 1", content=_THREAD[0][1]),
                     has_entries(from_agent=True, sender_label="Helpful Agent", content=_THREAD[1][1]),
                 ),
             )
@@ -504,11 +504,11 @@ def test_the_preview_shows_the_thread_as_it_would_be_shared():
                 [(m["from_agent"], m["sender_label"], m["content"]) for m in body["messages"]],
                 equal_to(
                     [
-                        (False, "Participant 1", "Hi"),
+                        (False, "User 1", "Hi"),
                         (True, "Helpful Agent", "Hello! How can I help?"),
-                        (False, "Participant 1", "My password is hunter2, can you reset it?"),
+                        (False, "User 1", "My password is hunter2, can you reset it?"),
                         (True, "Helpful Agent", "I can't see passwords, but here is how to reset it."),
-                        (False, "Participant 1", "Thanks!"),
+                        (False, "User 1", "Thanks!"),
                     ]
                 ),
             )

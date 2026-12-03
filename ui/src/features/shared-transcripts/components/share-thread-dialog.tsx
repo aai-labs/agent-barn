@@ -46,7 +46,7 @@ interface ShareThreadDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const PARTICIPANT = "Participant 1";
+const SHARER = "User 1";
 
 /** What is being shared, in the dialog's words. */
 type Place = "chat" | "thread" | "channel" | "direct message";
@@ -171,7 +171,7 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
   }, [included, messages]);
 
   const tooLong = selection !== null && selection.span > maxMessages;
-  const sharerLabel = showOwnName && ownName ? ownName : PARTICIPANT;
+  const sharerLabel = showOwnName && ownName ? ownName : SHARER;
 
   // A share numbers its own participants from 1, in order of appearance among the
   // messages it holds, so the numbers follow the selection.
@@ -190,7 +190,7 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
     if (!anonymized) return sharerLabel;
     if (!included.has(message.id)) return "Left out";
     const number = message.participant != null ? participantNumbers.get(message.participant) : undefined;
-    const label = number ? `Participant ${number}` : message.senderLabel;
+    const label = number ? `User ${number}` : message.senderLabel;
     return message.senderName ? `${label} · ${message.senderName}` : label;
   }
 
@@ -320,7 +320,7 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
 
       {anonymized ? (
         <p className="text-xs text-muted-foreground">
-          {`Everyone except ${agentName} shows as a numbered participant. The names you see here and the channel's name are never published, but names written inside messages are, so leave out any message that names someone.`}
+          {`Everyone except ${agentName} shows as a numbered user: User 1, User 2 and so on. The names you see here and the channel's name are never published, but names written inside messages are. Platform mentions are published as @someone, or @${agentName} for the Agent, so leave out any message that names someone in its text.`}
         </p>
       ) : (
         <Field orientation="horizontal">
@@ -336,8 +336,8 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
             </FieldLabel>
             <FieldDescription>
               {ownName
-                ? `Otherwise your messages show as “${PARTICIPANT}”.`
-                : `Your profile has no name, so your messages show as “${PARTICIPANT}”.`}
+                ? `Otherwise your messages show as “${SHARER}”.`
+                : `Your profile has no name, so your messages show as “${SHARER}”.`}
             </FieldDescription>
           </div>
         </Field>

@@ -3,8 +3,9 @@ import math
 import re
 import secrets
 import time
+from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -25,6 +26,7 @@ from api.domains.events.dispatch import EventDeliveryDispatcher
 from api.domains.onboarding.settings_service import TrialSettingsService
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
+from api.domains.shared_transcripts.mentions import mention_rewriter
 from api.domains.shared_transcripts.models import (
     MAX_PREVIEW_MESSAGES,
     MAX_SHARED_MESSAGES,
@@ -54,7 +56,7 @@ DEFAULT_TITLE_LENGTH = 80
 _TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 _NOT_FOUND = "Shared Transcript not found"
 _CONVERSATION_NOT_FOUND = "Conversation not found"
-_PARTICIPANT = "Participant 1"
+_SHARER = "User 1"
 
 
 def hash_token(token: str) -> str:
@@ -73,18 +75,18 @@ def snapshot_messages(
     *,
     sharer_label: str | None = None,
 ) -> list[CopiedMessage]:
-    """Copy messages, labelling every sender but the Agent as a numbered participant.
+    """Copy messages, labelling every sender but the Agent as a numbered user.
 
-    Participants are numbered by first appearance. ``sharer_label`` is for a Web Chat
-    thread, which is the sharer's own: every message not from the Agent is theirs and
-    carries that label ("Participant 1", or their name when they chose to show it).
+    Users are numbered by first appearance. ``sharer_label`` is for a Web Chat thread,
+    which is the sharer's own: every message not from the Agent is theirs and carries
+    that label ("User 1", or their name when they chose to show it).
     """
     snapshot = []
     for message, number in zip(messages, participant_numbers(messages), strict=True):
         if number is None:
             snapshot.append(CopiedMessage(from_agent=True, sender_label="", content=message.content))
             continue
-        label = sharer_label if sharer_label is not None else f"Participant {number}"
+        label = sharer_label if sharer_label is not None else f"User {number}"
         snapshot.append(CopiedMessage(from_agent=False, sender_label=label, content=message.content))
     return snapshot
 
@@ -101,6 +103,31 @@ def participant_numbers(messages: Sequence[AgentChatMessage]) -> list[int | None
         sender_key = message.sender_id or message.sender_name or ""
         result.append(numbers.setdefault(sender_key, len(numbers) + 1))
     return result
+
+
+def thread_numbers(messages: Sequence[AgentChatMessage], thread_of: dict[UUID, UUID]) -> list[int | None]:
+    """Each message's thread in a share, numbered from 1 in order of appearance. A thread
+    counts only while the share holds two or more of its messages; a message outside a
+    thread, or left alone in one, has None. ``thread_of`` maps a message to its root."""
+    held = Counter(thread_of.get(message.id) for message in messages)
+    numbers: dict[UUID, int] = {}
+    result: list[int | None] = []
+    for message in messages:
+        root = thread_of.get(message.id)
+        result.append(None if root is None or held[root] < 2 else numbers.setdefault(root, len(numbers) + 1))
+    return result
+
+
+@dataclass(frozen=True)
+class _Location:
+    """The shareable messages of one Conversations location, oldest first."""
+
+    agent: Agent
+    connection: CommunicationConnection
+    messages: list[AgentChatMessage]
+    has_earlier: bool
+    # Every message in a thread with replies, mapped to the thread's root.
+    thread_of: dict[UUID, UUID]
 
 
 def select_messages(
@@ -163,7 +190,7 @@ class SharedTranscriptService:
         """The latest messages of the requester's own thread, labelled as they would be shared."""
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         window, has_earlier = self._web_chat_window(context, agent, thread_id)
-        labels = snapshot_messages(window, sharer_label=_PARTICIPANT)
+        labels = snapshot_messages(window, sharer_label=_SHARER)
         return SharedTranscriptPreview(
             messages=[
                 SharedTranscriptPreviewMessage(
@@ -184,21 +211,23 @@ class SharedTranscriptService:
     ) -> SharedTranscriptPreview:
         """The latest messages of a channel, direct message or thread, numbered as they
         would be shared. Each carries its sender's name for the sharer alone."""
-        agent, _, window, has_earlier = self._conversation_window(context, agent_id, source)
+        location = self._conversation_window(context, agent_id, source)
+        agent, window = location.agent, location.messages
+        rewrite = mention_rewriter(location.connection.platform_key, window, agent.name)
         return SharedTranscriptPreview(
             messages=[
                 SharedTranscriptPreviewMessage(
                     id=message.id,
                     from_agent=number is None,
-                    sender_label=agent.name if number is None else f"Participant {number}",
-                    content=message.content,
+                    sender_label=agent.name if number is None else f"User {number}",
+                    content=rewrite(message.content),
                     occurred_at=message.occurred_at,
                     participant=number,
                     sender_name=None if number is None else (message.sender_name or message.sender_id),
                 )
                 for message, number in zip(window, participant_numbers(window), strict=True)
             ],
-            has_earlier=has_earlier,
+            has_earlier=location.has_earlier,
             own_name=None,
         )
 
@@ -216,7 +245,7 @@ class SharedTranscriptService:
         thread_id = source.thread_id
         window, _ = self._web_chat_window(context, agent, thread_id)
         selected = self._select(window, data)
-        sharer_label = _PARTICIPANT
+        sharer_label = _SHARER
         if data.show_own_name:
             own_name = self._own_name(context)
             if own_name is None:
@@ -239,18 +268,26 @@ class SharedTranscriptService:
     def _share_conversation(
         self, context: CurrentUserContext, agent_id: UUID, data: SharedTranscriptCreate, source: ConversationSource
     ) -> SharedTranscriptCreated:
-        """Every sender but the Agent is a numbered participant: nobody in a channel chose to
-        be published, so no name is ever shown."""
+        """Every sender but the Agent is a numbered user: nobody in a channel chose to be
+        published, so no name is ever shown, and mentions lose their platform ids."""
         if data.show_own_name:
             raise _bad_request("Only a Web Chat sharer can show their name. Conversations are always anonymized.")
-        agent, connection, window, _ = self._conversation_window(context, agent_id, source)
-        selected = self._select(window, data)
+        location = self._conversation_window(context, agent_id, source)
+        agent, connection = location.agent, location.connection
+        selected = self._select(location.messages, data)
+        rewrite = mention_rewriter(connection.platform_key, location.messages, agent.name)
+        copied = [
+            replace(message, content=rewrite(message.content), thread=thread)
+            for message, thread in zip(
+                snapshot_messages(selected), thread_numbers(selected, location.thread_of), strict=True
+            )
+        ]
         return self._create(
             context,
             agent,
             data,
-            snapshot_messages(selected),
-            first_content=selected[0].content,
+            copied,
+            first_content=copied[0].content,
             platform_key=connection.platform_key,
             source_kind=(
                 SharedTranscriptSourceKind.CONVERSATION_CHANNEL
@@ -385,6 +422,7 @@ class SharedTranscriptService:
                     from_agent=message.from_agent,
                     sender_label=transcript.agent_name if message.from_agent else message.sender_label,
                     content=message.content,
+                    thread=message.thread,
                 )
                 for message in messages
             ],
@@ -412,7 +450,7 @@ class SharedTranscriptService:
 
     def _conversation_window(
         self, context: CurrentUserContext, agent_id: UUID, source: ConversationSource
-    ) -> tuple[Agent, CommunicationConnection, list[AgentChatMessage], bool]:
+    ) -> _Location:
         """The latest non-empty messages of one location, and whether older
         ones exist. A channel holds each thread, root then replies, in the order the
         Conversations tab shows them; a thread holds its root and replies. The
@@ -443,8 +481,13 @@ class SharedTranscriptService:
         if not threads:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
         location = [message for message in location if message.content.strip()]
-        has_earlier = len(location) > MAX_PREVIEW_MESSAGES
-        return agent, connection, location[-MAX_PREVIEW_MESSAGES:], has_earlier
+        return _Location(
+            agent=agent,
+            connection=connection,
+            messages=location[-MAX_PREVIEW_MESSAGES:],
+            has_earlier=len(location) > MAX_PREVIEW_MESSAGES,
+            thread_of={message.id: root.id for root, replies in threads if replies for message in (root, *replies)},
+        )
 
     @staticmethod
     def _own_name(context: CurrentUserContext) -> str | None:

@@ -11,11 +11,11 @@ const TOKEN = "createdTranscriptToken_0123456789abcdefghij";
 const messageId = (index: number) => `0000000${index}-0000-4000-8000-000000000000`;
 
 const previewMessages = [
-  { id: messageId(0), from_agent: false, sender_label: "Participant 1", content: "Hi" },
+  { id: messageId(0), from_agent: false, sender_label: "User 1", content: "Hi" },
   { id: messageId(1), from_agent: true, sender_label: "Maya", content: "Hello! How can I help?" },
-  { id: messageId(2), from_agent: false, sender_label: "Participant 1", content: "My password is hunter2" },
+  { id: messageId(2), from_agent: false, sender_label: "User 1", content: "My password is hunter2" },
   { id: messageId(3), from_agent: true, sender_label: "Maya", content: "I can't see passwords." },
-  { id: messageId(4), from_agent: false, sender_label: "Participant 1", content: "Thanks!" },
+  { id: messageId(4), from_agent: false, sender_label: "User 1", content: "Thanks!" },
 ].map((message, index) => ({ ...message, occurred_at: `2026-12-03T09:0${index}:00Z` }));
 
 function sharedTranscript(title: string, messageCount: number) {

@@ -39,7 +39,7 @@ def test_senders_are_numbered_by_first_appearance_and_the_agent_is_not_numbered(
 
     assert_that(
         labels,
-        equal_to([(False, "Participant 1"), (True, ""), (False, "Participant 2"), (False, "Participant 1")]),
+        equal_to([(False, "User 1"), (True, ""), (False, "User 2"), (False, "User 1")]),
     )
 
 

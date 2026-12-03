@@ -61,9 +61,10 @@ class SharedTranscript(BaseModel, table=True):
 
 
 class SharedTranscriptMessage(BaseModel, table=True):
-    """One copied message. ``sender_label`` is fixed at share time ("Participant 1", or
-    the Web Chat sharer's own name when they chose to show it); the sender's id and
-    name are never copied."""
+    """One copied message. ``sender_label`` is fixed at share time ("User 1", or the Web
+    Chat sharer's own name when they chose to show it); the sender's id and name are
+    never copied. ``thread`` numbers the threads of a Conversations share from 1; a
+    message outside a thread, or the only one of its thread in the share, has none."""
 
     __tablename__: str = "shared_transcript_message"
     __table_args__ = (
@@ -75,6 +76,7 @@ class SharedTranscriptMessage(BaseModel, table=True):
     from_agent: bool = SqlField(nullable=False)
     sender_label: str = SqlField(nullable=False, max_length=320)
     content: str = SqlField(sa_column=Column(sa.Text, nullable=False))
+    thread: int | None = SqlField(default=None, nullable=True)
 
 
 @dataclass(frozen=True)
@@ -82,6 +84,7 @@ class CopiedMessage:
     from_agent: bool
     sender_label: str
     content: str
+    thread: int | None = None
 
 
 class WebChatThreadSource(PydanticBaseModel):
@@ -94,8 +97,8 @@ class WebChatThreadSource(PydanticBaseModel):
 
 
 class ConversationSource(PydanticBaseModel):
-    """A location in the Agent's Conversations: a channel or direct message, whose
-    top-level messages are shared, or with ``thread_root_id`` one thread in it."""
+    """A location in the Agent's Conversations: a channel or direct message, shared
+    thread by thread, or with ``thread_root_id`` one thread in it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -119,7 +122,7 @@ class SharedTranscriptCreate(PydanticBaseModel):
     last_message_id: UUID | None = None
     excluded_message_ids: list[UUID] = Field(default_factory=list, max_length=MAX_SHARED_MESSAGES)
     title: str | None = Field(default=None, max_length=MAX_TITLE_LENGTH)
-    # Web Chat only: label the sharer's messages with their name instead of "Participant 1".
+    # Web Chat only: label the sharer's messages with their name instead of "User 1".
     show_own_name: bool = False
 
 
@@ -193,6 +196,8 @@ class PublicSharedTranscriptMessage(PydanticBaseModel):
     from_agent: bool
     sender_label: str
     content: str
+    # The thread it belongs to, numbered from 1; None outside a thread.
+    thread: int | None = None
 
 
 class PublicSharedTranscript(PydanticBaseModel):

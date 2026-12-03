@@ -54,14 +54,14 @@ const thread = {
 
 /** The preview the API gives for the thread: numbered across the thread, names for the sharer. */
 const threadPreview = [
-  { id: id(1), from_agent: false, sender_label: "Participant 1", participant: 1, sender_name: "Alice", content: "Billing export is failing" },
+  { id: id(1), from_agent: false, sender_label: "User 1", participant: 1, sender_name: "Alice", content: "Billing export is failing" },
   { id: id(2), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Which account?" },
-  { id: id(3), from_agent: false, sender_label: "Participant 2", participant: 2, sender_name: "Bob", content: "Acme, since Monday" },
-  { id: id(4), from_agent: false, sender_label: "Participant 1", participant: 1, sender_name: "Alice", content: "Same for Globex" },
+  { id: id(3), from_agent: false, sender_label: "User 2", participant: 2, sender_name: "Bob", content: "Acme, since Monday" },
+  { id: id(4), from_agent: false, sender_label: "User 1", participant: 1, sender_name: "Alice", content: "Same for Globex" },
 ].map((item, index) => ({ ...item, occurred_at: `2026-12-02T09:0${index + 1}:00Z` }));
 
 const dmPreview = [
-  { id: id(5), from_agent: false, sender_label: "Participant 1", participant: 1, sender_name: "Dana", content: "Can you reset my password?" },
+  { id: id(5), from_agent: false, sender_label: "User 1", participant: 1, sender_name: "Dana", content: "Can you reset my password?" },
   { id: id(6), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Done." },
 ].map((item, index) => ({ ...item, occurred_at: `2026-12-02T10:0${index}:00Z` }));
 
@@ -133,17 +133,17 @@ test.describe("Share from Conversations", () => {
 
     await page.getByRole("button", { name: "Share thread" }).click();
     const dialog = page.getByRole("dialog", { name: "Share this thread" });
-    await expect(dialog.getByText("Participant 1 · Alice").first()).toBeVisible();
-    await expect(dialog.getByText("Participant 2 · Bob")).toBeVisible();
+    await expect(dialog.getByText("User 1 · Alice").first()).toBeVisible();
+    await expect(dialog.getByText("User 2 · Bob")).toBeVisible();
     await expect(dialog.getByRole("checkbox", { name: /Show my name/ })).toHaveCount(0);
-    await expect(dialog.getByText("Everyone except Maya shows as a numbered participant.", { exact: false })).toBeVisible();
+    await expect(dialog.getByText("Everyone except Maya shows as a numbered user: User 1, User 2 and so on.", { exact: false })).toBeVisible();
     await expect(dialog.getByText("names written inside messages are", { exact: false })).toBeVisible();
 
     // Leaving Alice's opening message out makes Bob the first participant of this share.
     await dialog.getByRole("checkbox", { name: "Include message 1" }).click();
     await expect(dialog.getByText("Left out", { exact: true })).toBeVisible();
-    await expect(dialog.getByText("Participant 1 · Bob")).toBeVisible();
-    await expect(dialog.getByText("Participant 2 · Alice")).toBeVisible();
+    await expect(dialog.getByText("User 1 · Bob")).toBeVisible();
+    await expect(dialog.getByText("User 2 · Alice")).toBeVisible();
 
     await dialog.getByRole("button", { name: "Create link" }).click();
     await expect(page.getByRole("dialog", { name: "Share link ready" })).toBeVisible();
@@ -168,7 +168,7 @@ test.describe("Share from Conversations", () => {
     const dialog = page.getByRole("dialog", { name: "Share this direct message" });
     await expect(dialog.getByRole("alert").filter({ hasText: "This is a direct message" })).toBeVisible();
     await expect(dialog.getByText("Someone wrote to Maya privately.", { exact: false })).toBeVisible();
-    await expect(dialog.getByText("Participant 1 · Dana")).toBeVisible();
+    await expect(dialog.getByText("User 1 · Dana")).toBeVisible();
 
     expect(Object.fromEntries(sent.previews[0].searchParams)).toEqual({
       connection_id: TELEGRAM,

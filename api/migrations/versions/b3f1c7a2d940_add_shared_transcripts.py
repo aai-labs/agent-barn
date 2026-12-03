@@ -81,6 +81,7 @@ def upgrade() -> None:
         sa.Column("from_agent", sa.Boolean(), nullable=False),
         sa.Column("sender_label", sa.String(length=320), nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
+        sa.Column("thread", sa.Integer(), nullable=True),
         sa.ForeignKeyConstraint(["shared_transcript_id"], ["shared_transcript.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("shared_transcript_id", "position", name="uq_shared_transcript_message_position"),

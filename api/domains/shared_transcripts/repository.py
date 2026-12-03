@@ -52,6 +52,7 @@ class SharedTranscriptRepository:
                         from_agent=message.from_agent,
                         sender_label=message.sender_label,
                         content=message.content,
+                        thread=message.thread,
                     )
                 )
             delivery_ids = self._stage_event(session, transcript, actor, event_name, transcript.created_at)
