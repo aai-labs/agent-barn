@@ -194,23 +194,66 @@ def test_sharing_a_thread_publishes_it_with_every_person_anonymized():
             assert_that(again["messages"][2]["content"], equal_to("Acme, since Monday"))
 
 
-def test_sharing_a_channel_holds_its_top_level_messages_only():
-    with given([*_given(), a_slack_channel_with_a_thread()]) as context:
+def a_later_thread_whose_root_carries_its_own_thread_id():
+    """A third thread the way staging's Slack data stores most threads: the root carries
+    its own provider timestamp as its thread id. A late reply to the first thread comes
+    after it in time but belongs under the first thread."""
+
+    def step(context):
+        release_at = _ROOT_AT + timedelta(hours=2)
+        release_thread = f"{release_at.timestamp():.6f}"
+        _message(
+            context, context.connection, "Release notes are out", release_at, sender="Dan", thread_id=release_thread
+        )
+        _message(context, context.connection, "Thanks!", release_at + timedelta(minutes=5), thread_id=release_thread)
+        _message(
+            context,
+            context.connection,
+            "Fixed for both now",
+            _ROOT_AT + timedelta(hours=3),
+            thread_id=f"{_ROOT_AT.timestamp():.6f}",
+        )
+
+    return step
+
+
+def test_sharing_a_channel_holds_each_thread_with_its_replies():
+    with given([*_given(), a_slack_channel_with_a_thread(), a_later_thread_whose_root_carries_its_own_thread_id()]) as (
+        context
+    ):
         with when("the Owner previews and shares the whole channel"):
             preview = _preview(context, thread=False)
             response = _share(context, thread=False)
 
-        with then("thread replies stay out"):
+        with then("each thread follows its root, in the order the Conversations tab shows them"):
             assert_that(preview.status_code, equal_to(status.HTTP_200_OK), preview.text)
             assert_that(
                 [message["content"] for message in preview.json()["messages"]],
-                contains_exactly("Billing export is failing", "Deploy is done"),
+                contains_exactly(
+                    "Billing export is failing",
+                    "Which account?",
+                    "Acme, since Monday",
+                    "Same for Globex",
+                    "Fixed for both now",
+                    "Deploy is done",
+                    "Release notes are out",
+                    "Thanks!",
+                ),
             )
             assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
             body = _read_public(context, response.json()["token"]).json()
             assert_that(
-                [(message["sender_label"], message["content"]) for message in body["messages"]],
-                contains_exactly(("Participant 1", "Billing export is failing"), ("Participant 2", "Deploy is done")),
+                [message["sender_label"] for message in body["messages"]],
+                contains_exactly(
+                    "Participant 1",
+                    "Helpful Agent",
+                    "Participant 2",
+                    "Participant 1",
+                    "Helpful Agent",
+                    "Participant 3",
+                    "Participant 4",
+                    "Helpful Agent",
+                ),
             )
 
 

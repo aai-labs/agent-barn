@@ -413,8 +413,9 @@ class SharedTranscriptService:
     def _conversation_window(
         self, context: CurrentUserContext, agent_id: UUID, source: ConversationSource
     ) -> tuple[Agent, CommunicationConnection, list[AgentChatMessage], bool]:
-        """The latest non-empty messages of one location, oldest first, and whether older
-        ones exist. Threads are grouped exactly as the Conversations tab shows them. The
+        """The latest non-empty messages of one location, and whether older
+        ones exist. A channel holds each thread, root then replies, in the order the
+        Conversations tab shows them; a thread holds its root and replies. The
         Web Chat Connection is not a Conversation: it is shared from the Chat tab."""
         agent = self.authorization.require_visible(context, agent_id)
         scope = self.authorization.require_action_for_visible(context, agent, PermissionKey.AGENT_CONVERSATION_SHARE)
@@ -431,7 +432,9 @@ class SharedTranscriptService:
             )
         )
         if source.thread_root_id is None:
-            location = [root for root, _ in threads]
+            # Slack keeps nearly every exchange in a thread, so the roots alone would be
+            # the people's opening lines without the Agent's answers.
+            location = [message for root, replies in threads for message in (root, *replies)]
         else:
             thread = next((thread for thread in threads if thread[0].id == source.thread_root_id), None)
             if thread is None:
