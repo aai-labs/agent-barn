@@ -6,7 +6,7 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Current state
 
-- Delivered: slice 1 behind `SHARED_TRANSCRIPTS_ENABLED` (off by default). A whole Web Chat thread can be shared and read at `/s/{token}`; the sharer can revoke.
+- Delivered: slice 1. A Web Chat thread can be shared and read at `/s/{token}`; the sharer can revoke. (Its `SHARED_TRANSCRIPTS_ENABLED` flag was removed in slice 3.)
 - The public page is a standalone, script-free HTML document with server-rendered markdown and syntax highlighting, downloadable as a file.
 - Delivered: slice 2. The sharer previews the thread, picks a range minus exclusions (at most 500 in a row), may show their own name, and can rename the share after creating it.
 - Delivered: slice 3. Owners and Admins list, rename and revoke any share in Settings → Shared chats; Members see their own. The deployment flag is gone: sharing is on everywhere.
@@ -14,8 +14,26 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 - Delivered: slice 5. A Platform Administrator takes any Share Link down from its URL in Platform Settings → Shared chats, recorded as `shared_transcript.taken_down` in the Organization's audit. The epic's planned slices are done.
 - Deferred: hiding Share Links while an Organization is suspended. `CONTEXT.md` defines Organization suspension but the code does not implement it; when it lands, `SharedTranscriptRepository.read_public` needs one more condition.
 - Dropped by decision: an Organization switch for sharing. Sharing is always allowed.
+- Follow-up, shared with the Conversations tab: sharing from Conversations reads the channel's whole history to group it into threads, as each page of the Conversations tab already does (`find_all_channel_messages` with no bounds). Bounding it needs a thread-aware query for both; see the review fixes below.
 
 ## Changes
+
+### 2026-12-03 — review fixes
+
+A review of the branch found these; each fix has a test.
+
+- Fixed: a Platform Administrator's takedown of a link the Organization had already revoked recorded nothing and left it restorable. It now sets `taken_down_at` and records `shared_transcript.taken_down` on a revoked share too; a second takedown records nothing.
+- Changed by decision: a sharer may restore only a revocation they made. One by an Owner, Admin or Agent Owner answers 403 "Ask them to restore it"; those roles may restore any. The lists return `can_restore`, and Settings → Shared chats offers Restore only where it holds, saying who revoked the others.
+- Fixed: a message that arrived between the preview and Create link could be published unseen. The dialog sends `included_message_ids`, which must equal what the range holds, or the API answers 400 "The conversation changed since you previewed it".
+- Fixed: rendering a Share Link page had no bound. A share holds at most 1 MB of text; only code blocks that name a language and are at most 20,000 characters are highlighted (no guessing); rendered pages are cached per process (32 documents, 64 MB). Measured worst case: about 2.4 s for a first render, 25 ms cached.
+- Fixed: Slack channel, user-group, `<!here>`-style and link markup, and Discord role, channel and custom-emoji markup, reached the page with their ids. They are rewritten like mentions.
+- Fixed: a Conversations share with no title was named after its first message, quoting a person in the audit log, the unfurl card and a takedown answer. It is now "Conversation with {Agent}".
+- Fixed: when the API couldn't be reached a Share Link page was Next's 500, and an API 5xx showed "not found". Both now answer a 503 page that says the chat can't be shown right now, with `Retry-After: 30`.
+- Fixed: GFM table alignment was written as an inline style, which the page's policy blocks. It is an `align-*` class now.
+- Fixed: wording left from before links were kept (the dialog's comment, a test called "…is permanent", slice 1's flag in Current state).
+- Documented: one client reading a link in a loop keeps it busy for every reader, since the limit is per link and per process. Accepted until the ingress passes client addresses.
+- Not done, by question: bounding the channel read (see Current state). The Conversations tab loads the same whole history on each page, so bounding only sharing would not reduce the load, and a correct bound changes both.
+- Evidence: 92 API tests in the Shared Transcripts, snapshot and public API contract suites passed; ruff and ty clean. New: the takedown-of-a-revoked-link, restore-rule, `can_restore`, included-ids, 1 MB, markup and default-title tests. Playwright: the 503 page (500 and dropped connection), table alignment, highlighting limits, Restore offered only where allowed; removing the fetch guard fails the 503 tests (500 and 404), removing the alignment step fails its test. `tsc`, `pnpm lint` and the full Playwright suite passed (1478, 5 skipped).
 
 ### 2026-12-03 — links in the lists, and restoring a revoked share
 
@@ -35,7 +53,7 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 - Delivered: `POST /platform/shared-transcripts/takedowns` with `{"link"}` (page URL, download URL, path or bare token), Platform Administrators only. It revokes the share in whichever Organization holds it and answers with the title, Agent and Organization names and `already_revoked`; there is no list or search. Platform Settings → Shared chats has a paste field and a confirm step.
 - Decisions within the spec: a separate event, `shared_transcript.taken_down`, rather than `shared_transcript.revoked`, so the audit says the platform did it. It is Organization-scoped so the Organization's Owners and Admins see it; the actor is a User with no Organization and is displayed by email, as other Platform Administrator actions on an Organization are (Tier holds). A takedown of a link already revoked answers 200 with `already_revoked: true` and records nothing; an unknown token is 404 and a link without one is 400. In the Organization's list a taken-down share reads "Revoked".
 - Evidence: 7 API integration tests (takedown from each of the four link forms with the public read then 404, the list showing it revoked and one audit event whose actor has no Organization; a second takedown and a takedown of a Member-revoked link record nothing; unknown 404 and malformed 400; the sharing Owner and a Member 403). Removing the no-Organization actor or the already-revoked check fails 5 of them. 3 Playwright tests (confirm before the request, the trimmed link sent, the result line; already revoked; the API's 404 reason under the field with the link kept). On the local dev stack: a fresh share read 200, the takedown returned 200 then `already_revoked` on its `/download` URL, the link then read 404, a dashboard URL was 400, and the outbox held one `shared_transcript.taken_down` with no actor Organization.
-- Not done: a separate "Taken down" status in the Organization's list; a takedown shows as "Revoked".
+- Not done: a separate "Taken down" status in the Organization's list; a takedown shows as "Revoked". (Done later, with links in the lists.)
 - Delivered after: the not-found page in the page's look (404 badge, a panel listing every reason a link stops working without saying which, the Agent Barn band). A taken-down link answers it with 404 like any other. The not-found Playwright test checks the reasons, the band and the brand link.
 
 ### 2026-12-03 — threads, one-line messages and clean mentions on the public page
