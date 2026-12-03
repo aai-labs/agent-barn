@@ -5,26 +5,31 @@
 Read before changing how Agents are checked for unusual activity: the Organization
 opt-in, what counts as an Agent's normal and how it is learned, the scheduled check, how
 flagged activity is classified by the decision model and what is sent to it, who is
-alerted about it and when, Anomaly records, the per-Agent override, or who may see any of
-it.
+alerted about it and when, how Owners and Admins acknowledge and resolve it, the
+Organization-wide Unusual activity page, quarantining an Agent for critical activity,
+Anomaly records, the per-Agent override, or who may see any of it.
 
 ## Role in the system
 
 An Organization may turn on checks that compare each of its Agents' activity with what
 is normal for that Agent, learned from its own last 14 days. A check that sees something
-unusual records an **Anomaly**, shown on the Agent's Unusual activity tab, and Owners and
-Admins are emailed about what is worth a look ([Alerts](#alerts)). Nothing is stopped.
+unusual records an **Anomaly**, shown on the Agent's Unusual activity tab and on the
+Organization's Unusual activity page. Owners and Admins are emailed about what is worth a
+look ([Alerts](#alerts)), acknowledge and resolve it ([Review](#review)), and an Agent with
+critical activity is stopped until they release it ([Quarantine](#quarantine)).
 
 Anomaly detection is built in slices (epic AF-198). Statistics find candidates (AF-453),
 a decision model classifies each new one (AF-459, [Classification](#classification)),
-and Owners and Admins are alerted (AF-464, [Alerts](#alerts)). Later slices add off-hours
-signals, acknowledge and resolve, and quarantine.
+Owners and Admins are alerted (AF-464, [Alerts](#alerts)), and they review what was
+flagged while critical activity quarantines its Agent (AF-465). Off-hours signals are left
+for later.
 Delivery state across the epic's slices is in the [change log](anomaly-detection/CHANGELOG.md).
 
 ## Authorization
 
 - Everything here needs the Organization Permissions `anomaly.read` (see Anomalies, the
-  normal and the opt-in) or `anomaly.manage` (change the opt-in or an Agent's override).
+  normal and the opt-in) or `anomaly.manage` (change the opt-in or an Agent's override,
+  acknowledge or resolve an Anomaly, release a quarantined Agent).
   Only Owners and Admins hold them, and no Agent Access Role carries them: watching
   Agents is oversight of the Organization, so a Member who owns an Agent does not see its
   Anomalies. See the [RBAC brief](rbac/IMPLEMENTATION-BRIEF.md#agent-access-roles).
@@ -310,6 +315,68 @@ the Agent does next is judged at once; ask it to fetch a new host and run
 `make run-anomaly-checks`. `SEED_ARGS=--spike` also seeds and flags an unusual few
 minutes on every rate; `SEED_ARGS=--clear` removes the seed and the Agent's Anomalies.
 
+## Review
+
+- An Owner or Admin acknowledges an Anomaly (someone is looking into it), resolves it, or
+  both, each with an optional note of up to 2,000 characters. A resolution says what it
+  was: `EXPECTED` (ordinary for the Agent after all) or `PROBLEM`.
+- Acknowledged at most once, resolved at most once, and once resolved neither again. A
+  second attempt is a `409` and leaves the first review as it was; the row is locked
+  while it is written, so two reviewers can't both win.
+- Who did it is kept by user id (cleared if they are deleted) and by the name they had,
+  so the history still reads after they leave. The Agent's tab and the Organization page
+  show each item's history: who acknowledged and resolved it, when, and the notes.
+- Each review records `agent.anomaly.acknowledged` or `agent.anomaly.resolved` in the
+  security audit log, against the Agent, with the note and outcome.
+- The outcome is what [feeding confirmed Anomalies back into the
+  baseline](#deliberately-left-for-later) needs: a `PROBLEM` is activity to leave out.
+
+## Organization page
+
+**Unusual activity** in the Organization's navigation, for Owners and Admins only (gated on
+the Organization role, not on `useActiveOrgRole().canManage`, which also lets a Platform
+Administrator in who holds no `anomaly.read`). It lists every live Agent's Anomalies
+together, newest first, each naming and linking its Agent, with the same review actions
+as the Agent's tab. It starts on what needs review (`NEW` and `ACKNOWLEDGED`) and narrows
+by status, severity and Agent. A deleted Agent's Anomalies are not listed. The read uses
+`ix_agent_anomaly_organization_started`.
+
+## Quarantine
+
+- **When.** A second handler on `agent.anomaly.flagged`, `AnomalyQuarantineHandler`,
+  quarantines the Agent when an item is classified `CRITICAL` and is not probably fine
+  (`alerts.quarantines`). Activity that could not be classified never quarantines: there
+  is no severity to go on, and neither does resolved activity. Like the alert email it reads
+  the check's Anomalies (`check_id`) and waits until the check has finished trying to
+  classify them. Which critical item to quarantine for is decided once the Agent's row is
+  locked: the check's first one still unresolved. A delivery replayed after a resolution
+  and release, or racing a resolution, never quarantines the Agent again, and resolving one
+  critical item leaves the check's others to quarantine it.
+- **What.** `agent.quarantined_at` and `quarantined_by_anomaly_id` (the first critical
+  item; a later one leaves the quarantine as it is). The Agent is stopped through the same
+  path as a tier hold, so it is the same for Hermes and OpenClaw, and a quarantined Bot
+  leaves its parent running without it. Every start path refuses it with `409`
+  `AGENT_QUARANTINED`, an Owner's and a Platform Administrator's restart included, and a
+  quarantine that lands while it starts stops it once started. A stop another lifecycle
+  operation is in the way of is retried by the delivery, which makes the stop even though
+  the quarantine is already recorded (audited once); one still running after that, or
+  after a failed stop, is stopped by the sweep of held Agents
+  (`AgentService.stop_running_held`, run by the subscriptions sweep) as a suspended one is.
+- **Not a suspension.** It is kept apart from `suspended_at` on purpose: a quarantined
+  Agent keeps its place in the Agent Limit (so a release always has room), tier planning
+  doesn't count it as held, and a tier hold and a quarantine never lift each other.
+- **Release.** `POST …/agents/{agent_id}/quarantine/release`, `anomaly.manage`: Owners and
+  Admins, not an Agent's own Editor, who can start and stop it otherwise. Refused (`409`)
+  while any of the Agent's unresolved Anomalies would quarantine it, checked with the
+  Agent's row locked: critical activity flagged meanwhile either refuses the release, or
+  its handler, which takes the same lock, quarantines the Agent again after it. The Agent
+  stays stopped until someone starts it.
+- **Audit.** `agent.quarantined` (by the unusual activity checks) and
+  `agent.quarantine_released` (by the person), against the Agent.
+- **UI.** The Agent's page and card say "Stopped for unusual activity" and offer no Start;
+  its Unusual activity tab explains why and offers Release. The alert email for a critical
+  item says the Agent is being stopped.
+
 ## Anomaly records
 
 `agent_anomaly` keeps the signal, the subject (first use) or none (rates), the observed
@@ -318,8 +385,9 @@ was last seen and ended, and what the decision model made of it: `classification
 (`STATISTICS_ONLY` until classified, then `CLASSIFIED`), `classification_category`,
 `classification_severity`, the full answer in `classification`, when the check finished
 trying to classify it (`classification_attempted_at`), and the check that started it
-(`check_id`). See
-[Classification](#classification).
+(`check_id`). See [Classification](#classification). Then the review: `acknowledged_at`,
+`_by_user_id`, `_by_display` and `acknowledgement_note`; `resolved_at`, `_by_user_id`,
+`_by_display`, `resolution_outcome` and `resolution_note` ([Review](#review)).
 
 ## Override
 
@@ -337,6 +405,9 @@ are refused). An unchanged save records nothing.
 | `GET /organizations/{id}/agents/{agent_id}/anomalies` (newest first, paged) | `anomaly.read` |
 | `GET /organizations/{id}/agents/{agent_id}/normal-behaviour` | `anomaly.read` |
 | `PUT /organizations/{id}/agents/{agent_id}/anomaly-override` | `anomaly.manage` |
+| `POST /organizations/{id}/agents/{agent_id}/anomalies/{anomaly_id}/acknowledge` and `/resolve` | `anomaly.manage` |
+| `GET /organizations/{id}/anomalies` (every live Agent's, newest first, paged; `agent_id`, `status` (repeats), `severity`) | `anomaly.read` |
+| `POST /organizations/{id}/agents/{agent_id}/quarantine/release` | `anomaly.manage` |
 
 The normal-behaviour read works out the baseline exactly as the next check would: usual
 values and thresholds at the Agent's sensitivity, and the tools, integrations, actions and
@@ -355,6 +426,8 @@ tested with each runtime's argument shapes. Classification runs in the API on th
 records, so it is the same for both; it is tested with Hermes and OpenClaw destinations,
 and with each runtime's Agent getting its role and recent requests. Alerts follow the same
 records, so they are the same for both too, and are tested with an Agent of each runtime.
+Quarantine stops and refuses starts through the shared lifecycle path, and is tested
+stopping, refusing and releasing an Agent of each runtime.
 
 ## Deliberately left for later
 
@@ -364,9 +437,12 @@ records, so they are the same for both too, and are tested with an Agent of each
   can confirm an Anomaly, the baseline queries should leave out the matching activity:
   those hours for rates, that tool, integration, action or host for first use. Anomalies
   dismissed as fine stay in. The record already carries what that filter needs: signal,
-  subject, the hours it covers and a status the later slices can update.
-- Off-hours and business-hours signals, acknowledge and resolve, an Organization-wide
-  Anomalies page, and quarantine.
+  subject, the hours it covers, and `resolution_outcome` (`PROBLEM` to leave out,
+  `EXPECTED` to keep).
+- Off-hours and business-hours signals.
+- Quarantining on unclassified activity, such as a hard cap exceeded while classification
+  fails: it alerts, but only a `CRITICAL` classification stops the Agent.
+- Reopening a resolved Anomaly.
 - Choosing for oneself whether to get alerts, or getting them anywhere but email. The
   switch is the Organization's; there is no per-user setting.
 - Retrying a failed classification. It would need a state of its own so a spent budget is

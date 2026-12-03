@@ -19,6 +19,8 @@ export function mockAnomaly(overrides: Json = {}): Json {
     ended_at: null,
     classification_state: "STATISTICS_ONLY",
     classification: null,
+    acknowledgement: null,
+    resolution: null,
     ...overrides,
   };
 }
@@ -40,6 +42,19 @@ export function mockNormalBehaviour(overrides: Json = {}): Json {
     can_manage: true,
     ...overrides,
   };
+}
+
+/** A review the mock API records: the item's acknowledgement or resolution, by "Test User". */
+function review(anomalies: Json[], url: URL, body: Json): Json {
+  const [, id, action] = url.pathname.match(/anomalies\/([^/]+)\/(acknowledge|resolve)$/) ?? [];
+  const index = anomalies.findIndex((anomaly) => anomaly.id === id);
+  const decided = { by: "Test User", at: "2026-11-27T10:00:00Z", note: body.note ?? null };
+  const updated =
+    action === "resolve"
+      ? { ...anomalies[index], resolution: { ...decided, outcome: body.outcome } }
+      : { ...anomalies[index], acknowledgement: decided };
+  anomalies[index] = updated;
+  return updated;
 }
 
 function json(route: Route, status: number, body: unknown) {
@@ -79,12 +94,30 @@ export class AnomalyDataSupport {
     normal = mockNormalBehaviour(),
     agentId = MOCK_AGENT_ID,
     organizationId = TEST_ORG_ID,
-  }: { anomalies?: Json[]; normal?: Json; agentId?: string; organizationId?: string } = {}): Promise<AnomalyMock> {
+    refuseRelease,
+  }: {
+    anomalies?: Json[];
+    normal?: Json;
+    agentId?: string;
+    organizationId?: string;
+    /** Answer a release with this 409 reason instead of releasing. */
+    refuseRelease?: string;
+  } = {}): Promise<AnomalyMock> {
     const mock: AnomalyMock = { requests: [] };
     const base = `**/api/v1/organizations/${organizationId}/agents/${agentId}`;
+    await this.page.route(`${base}/quarantine/release`, async (route) => {
+      mock.requests.push({ method: "POST", url: new URL(route.request().url()), body: null });
+      if (refuseRelease) return json(route, 409, { detail: refuseRelease });
+      return route.fulfill({ status: 204 });
+    });
     let current = normal;
     await this.page.route(`${base}/anomalies**`, async (route) => {
       const url = new URL(route.request().url());
+      if (route.request().method() === "POST") {
+        const body = (route.request().postDataJSON() ?? {}) as Json;
+        mock.requests.push({ method: "POST", url, body });
+        return json(route, 200, review(anomalies, url, body));
+      }
       mock.requests.push({ method: route.request().method(), url, body: null });
       const page = Number(url.searchParams.get("page") ?? 1);
       const pageSize = Number(url.searchParams.get("page_size") ?? 50);
@@ -100,6 +133,33 @@ export class AnomalyDataSupport {
       mock.requests.push({ method: "PUT", url: new URL(route.request().url()), body });
       current = { ...current, override: body };
       return json(route, 200, body);
+    });
+    return mock;
+  }
+
+  /** The Organization's list of every Agent's flagged items, and reviews made from it. */
+  async interceptOrganization({
+    anomalies = [],
+    organizationId = TEST_ORG_ID,
+  }: { anomalies?: Json[]; organizationId?: string } = {}): Promise<AnomalyMock> {
+    const mock: AnomalyMock = { requests: [] };
+    const listPath = `/api/v1/organizations/${organizationId}/anomalies`;
+    await this.page.route(
+      (url) => url.pathname === listPath,
+      async (route) => {
+        const url = new URL(route.request().url());
+        mock.requests.push({ method: "GET", url, body: null });
+        const page = Number(url.searchParams.get("page") ?? 1);
+        const pageSize = Number(url.searchParams.get("page_size") ?? 50);
+        const items = anomalies.slice((page - 1) * pageSize, page * pageSize);
+        return json(route, 200, { page, page_size: pageSize, total: anomalies.length, items });
+      },
+    );
+    await this.page.route(/\/agents\/[^/]+\/anomalies\/[^/]+\/(acknowledge|resolve)$/, async (route) => {
+      const url = new URL(route.request().url());
+      const body = (route.request().postDataJSON() ?? {}) as Json;
+      mock.requests.push({ method: "POST", url, body });
+      return json(route, 200, review(anomalies, url, body));
     });
     return mock;
   }

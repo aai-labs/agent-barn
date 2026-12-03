@@ -168,7 +168,7 @@ insertion time.
 
 `GET /organizations/{organization_id}/agents/summaries` is the Agents list cut
 to what list screens show: `AgentSummaryRead` carries identity, status, type,
-parent, creation and suspension time, `creator`, `last_activity_at`,
+parent, creation, suspension and quarantine time, `creator`, `last_activity_at`,
 `configured_platform_keys`, the model fields and `allowed_actions`. It takes the
 same filters and pagination as `GET .../agents` and uses the same visibility
 query and `activity.read` rule, so every field says exactly what the full read

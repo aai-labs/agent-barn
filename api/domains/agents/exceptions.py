@@ -57,3 +57,17 @@ class BotTokenConflictHTTPException(HTTPException):
             f"This {platform} bot token is already in use by agent '{agent_name}'. "
             f"Each agent must use a distinct {platform} app."
         )
+
+
+class AgentQuarantined(HTTPException):
+    """An Agent stopped for critical unusual activity can't start until it is released."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "AGENT_QUARANTINED",
+                "message": "This agent was stopped because of critical unusual activity. "
+                "An owner or admin can release it once the activity is resolved.",
+            },
+        )

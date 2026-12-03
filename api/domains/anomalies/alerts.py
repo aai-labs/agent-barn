@@ -4,7 +4,7 @@ Pure: the alert handler reads the Anomalies a check started and asks this module
 about each one.
 
 Classified activity alerts from MEDIUM severity up, unless the decision model thinks
-it is probably fine. Activity it could not classify alerts too: classification most
+it is probably fine; CRITICAL also quarantines the Agent (`quarantines`). Activity it could not classify alerts too: classification most
 often fails because the Agent's spend has run out, and a runaway Agent is the one to
 hear about. The check classifies right after it records, and marks each Anomaly once it
 has finished trying (`classification_attempted_at`); until then the handler waits,
@@ -68,6 +68,17 @@ def alert_decision(anomaly: AgentAnomaly) -> AlertDecision:
     if is_probably_fine(anomaly):
         return AlertDecision.SKIP
     return AlertDecision.ALERT
+
+
+def quarantines(anomaly: AgentAnomaly) -> bool:
+    """Whether it stops its Agent until resolved and released: classified CRITICAL and not
+    probably fine. Unclassified activity never does: there is no severity to go on."""
+    return (
+        anomaly.classification_state == ClassificationState.CLASSIFIED.value
+        and anomaly.classification_severity is not None
+        and severity_level(anomaly.classification_severity) == "CRITICAL"
+        and not is_probably_fine(anomaly)
+    )
 
 
 def is_probably_fine(anomaly: AgentAnomaly) -> bool:
