@@ -224,6 +224,7 @@ class SharedTranscriptService:
                     occurred_at=message.occurred_at,
                     participant=number,
                     sender_name=None if number is None else (message.sender_name or message.sender_id),
+                    thread_root_id=location.thread_of.get(message.id),
                 )
                 for message, number in zip(window, participant_numbers(window), strict=True)
             ],

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useMemo, useRef, useState, type MouseEvent } from "react";
 import { CopyIcon, Link2Off, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
@@ -185,6 +185,26 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
     return numbers;
   }, [included, messages]);
 
+  // Like the share: a thread counts only while it holds two or more included messages,
+  // numbered from 1 in order of appearance.
+  const threads = useMemo(() => {
+    const held = new Map<string, number>();
+    for (const message of messages) {
+      if (message.threadRootId && included.has(message.id)) {
+        held.set(message.threadRootId, (held.get(message.threadRootId) ?? 0) + 1);
+      }
+    }
+    const numbers = new Map<string, number>();
+    for (const [root, count] of held) if (count >= 2) numbers.set(root, numbers.size + 1);
+    return { held, numbers };
+  }, [included, messages]);
+
+  function threadBar(root: string): string {
+    const number = threads.numbers.get(root);
+    if (number) return `Thread ${String(number).padStart(2, "0")} · ${threads.held.get(root)} messages`;
+    return threads.held.get(root) ? "Thread · shared as a single message" : "Thread · left out";
+  }
+
   function labelFor(message: SharedTranscriptPreviewMessage): string {
     if (message.fromAgent) return message.senderLabel;
     if (!anonymized) return sharerLabel;
@@ -283,24 +303,32 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
           {messages.map((message, index) => {
             const checked = included.has(message.id);
             const inputId = `shared-transcript-message-${message.id}`;
+            const root = message.threadRootId;
+            const startsThread = root != null && messages[index - 1]?.threadRootId !== root;
             return (
-              <li
-                key={message.id}
-                className="flex gap-3 border-b px-3 py-2 last:border-b-0 data-[excluded=true]:opacity-55"
-                data-excluded={!checked}
-              >
-                <Checkbox
-                  id={inputId}
-                  checked={checked}
-                  className="mt-0.5"
-                  aria-label={`Include message ${index + 1}`}
-                  onClick={(event) => toggle(index, event)}
-                />
-                <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer">
-                  <span className="block text-xs text-muted-foreground">{labelFor(message)}</span>
-                  <span className="line-clamp-3 text-sm break-words whitespace-pre-wrap">{message.content}</span>
-                </label>
-              </li>
+              <Fragment key={message.id}>
+                {startsThread && (
+                  <li className="border-b bg-muted px-3 py-1.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase">
+                    {threadBar(root)}
+                  </li>
+                )}
+                <li
+                  className="flex gap-3 border-b px-3 py-2 last:border-b-0 data-[excluded=true]:opacity-55"
+                  data-excluded={!checked}
+                >
+                  <Checkbox
+                    id={inputId}
+                    checked={checked}
+                    className="mt-0.5"
+                    aria-label={`Include message ${index + 1}`}
+                    onClick={(event) => toggle(index, event)}
+                  />
+                  <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer">
+                    <span className="block text-xs text-muted-foreground">{labelFor(message)}</span>
+                    <span className="line-clamp-3 text-sm break-words whitespace-pre-wrap">{message.content}</span>
+                  </label>
+                </li>
+              </Fragment>
             );
           })}
         </ol>

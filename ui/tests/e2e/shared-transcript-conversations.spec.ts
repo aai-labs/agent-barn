@@ -58,7 +58,7 @@ const threadPreview = [
   { id: id(2), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Which account?" },
   { id: id(3), from_agent: false, sender_label: "User 2", participant: 2, sender_name: "Bob", content: "Acme, since Monday" },
   { id: id(4), from_agent: false, sender_label: "User 1", participant: 1, sender_name: "Alice", content: "Same for Globex" },
-].map((item, index) => ({ ...item, occurred_at: `2026-12-02T09:0${index + 1}:00Z` }));
+].map((item, index) => ({ ...item, occurred_at: `2026-12-02T09:0${index + 1}:00Z`, thread_root_id: id(1) }));
 
 const dmPreview = [
   { id: id(5), from_agent: false, sender_label: "User 1", participant: 1, sender_name: "Dana", content: "Can you reset my password?" },
@@ -139,11 +139,14 @@ test.describe("Share from Conversations", () => {
     await expect(dialog.getByText("Everyone except Maya shows as a numbered user: User 1, User 2 and so on.", { exact: false })).toBeVisible();
     await expect(dialog.getByText("names written inside messages are", { exact: false })).toBeVisible();
 
+    await expect(dialog.getByText("Thread 01 · 4 messages")).toBeVisible();
+
     // Leaving Alice's opening message out makes Bob the first participant of this share.
     await dialog.getByRole("checkbox", { name: "Include message 1" }).click();
     await expect(dialog.getByText("Left out", { exact: true })).toBeVisible();
     await expect(dialog.getByText("User 1 · Bob")).toBeVisible();
     await expect(dialog.getByText("User 2 · Alice")).toBeVisible();
+    await expect(dialog.getByText("Thread 01 · 3 messages")).toBeVisible();
 
     await dialog.getByRole("button", { name: "Create link" }).click();
     await expect(page.getByRole("dialog", { name: "Share link ready" })).toBeVisible();
@@ -169,11 +172,27 @@ test.describe("Share from Conversations", () => {
     await expect(dialog.getByRole("alert").filter({ hasText: "This is a direct message" })).toBeVisible();
     await expect(dialog.getByText("Someone wrote to Maya privately.", { exact: false })).toBeVisible();
     await expect(dialog.getByText("User 1 · Dana")).toBeVisible();
+    await expect(dialog.getByText(/^Thread/)).toHaveCount(0);
 
     expect(Object.fromEntries(sent.previews[0].searchParams)).toEqual({
       connection_id: TELEGRAM,
       channel_id: "9001",
     });
+  });
+
+  test("a thread bar says how the share will show the thread as messages are left out", async ({ page }) => {
+    await openConversations(page, OWNER);
+
+    await page.getByRole("button", { name: "Share thread" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this thread" });
+    await expect(dialog.getByText("Thread 01 · 4 messages")).toBeVisible();
+
+    await dialog.getByRole("checkbox", { name: "Include message 1" }).click();
+    await dialog.getByRole("checkbox", { name: "Include message 3" }).click({ modifiers: ["Shift"] });
+    await expect(dialog.getByText("Thread · shared as a single message")).toBeVisible();
+
+    await dialog.getByRole("checkbox", { name: "Include message 4" }).click();
+    await expect(dialog.getByText("Thread · left out")).toBeVisible();
   });
 
   test("an Agent Editor sees no way to share", async ({ page }) => {

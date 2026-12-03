@@ -31,6 +31,8 @@ export const SharedTranscriptPreviewSchema = z.object({
       // name for the sharer's eyes. Neither is published.
       participant: z.number().nullable().optional(),
       senderName: z.string().nullable().optional(),
+      // Conversations only: the root of the message's thread, when that thread has replies.
+      threadRootId: z.string().nullable().optional(),
     }),
   ),
   hasEarlier: z.boolean(),

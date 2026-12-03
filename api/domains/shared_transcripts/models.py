@@ -144,6 +144,9 @@ class SharedTranscriptPreviewMessage(PydanticBaseModel):
     participant: int | None = None
     # Conversations only, for the sharer to tell participants apart. Never copied.
     sender_name: str | None = None
+    # Conversations only: the root of the thread it is in, when that thread has replies.
+    # A share numbers a thread only while it holds two or more of its messages.
+    thread_root_id: UUID | None = None
 
 
 class SharedTranscriptPreview(PydanticBaseModel):

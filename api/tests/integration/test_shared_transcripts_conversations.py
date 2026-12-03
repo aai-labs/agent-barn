@@ -257,6 +257,14 @@ def test_sharing_a_channel_holds_each_thread_with_its_replies():
                 ),
             )
 
+        with then("the preview tells the sharer which thread each message is in, by its root"):
+            roots = [message["thread_root_id"] for message in preview.json()["messages"]]
+            root = str(context.root.id)
+            assert_that(roots[:5], contains_exactly(root, root, root, root, root))
+            assert_that(roots[5], equal_to(None))
+            assert_that(roots[6], equal_to(roots[7]))
+            assert_that(roots[6], not_(equal_to(None)))
+
         with then("the page can show which thread each message is in; a lone message is in none"):
             assert_that(
                 [message["thread"] for message in body["messages"]],
