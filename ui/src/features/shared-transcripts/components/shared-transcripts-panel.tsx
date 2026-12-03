@@ -152,7 +152,7 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
                   {live && <ShareLink path={item.path} title={item.title} />}
                   {item.status === "REVOKED" && !item.canRestore && (
                     <div className="mt-1 text-xs text-[var(--ink-3)]">
-                      Revoked by someone who manages shared chats. Ask them to restore it.
+                      You no longer have access to share from this Agent, so you can&apos;t restore it.
                     </div>
                   )}
                   {item.status === "TAKEN_DOWN" && (

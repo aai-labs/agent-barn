@@ -143,13 +143,13 @@ test.describe("Settings → Shared chats", () => {
     ]);
   });
 
-  test("a Member can't restore a share someone who manages shared chats revoked", async ({ page }) => {
+  test("a Member who lost access to the Agent can't restore their share", async ({ page }) => {
     await openSharedChats(page, "MEMBER", [
       share({ shared_by_me: true, status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z", can_restore: false }),
     ]);
 
     const list = page.getByRole("list", { name: "Shared chats" });
-    await expect(list).toContainText("Revoked by someone who manages shared chats. Ask them to restore it.");
+    await expect(list).toContainText("You no longer have access to share from this Agent, so you can't restore it.");
     await expect(page.getByRole("button", { name: "Restore Rotating API keys" })).toHaveCount(0);
   });
 

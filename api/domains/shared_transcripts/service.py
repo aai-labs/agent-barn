@@ -402,19 +402,7 @@ class SharedTranscriptService:
             offset=(page - 1) * page_size,
             limit=page_size,
         )
-        # A Member who is an Agent Owner may restore any revocation of that Agent's shares.
-        agent_owner: dict[UUID, bool] = {}
-
-        def restores_any(transcript: SharedTranscript) -> bool:
-            if manages:
-                return True
-            if transcript.agent_id not in agent_owner:
-                agent_owner[transcript.agent_id] = self.authorization.allows(
-                    context, transcript.agent_id, PermissionKey.AGENT_CONVERSATION_SHARE
-                )
-            return agent_owner[transcript.agent_id]
-
-        return self._page(context, rows, total, page, page_size, restores_any=restores_any)
+        return self._page(context, rows, total, page, page_size, may_restore=self._restore_check(context, manages))
 
     def list_agent_shares(
         self, context: CurrentUserContext, agent_id: UUID, page: int, page_size: int
@@ -429,7 +417,7 @@ class SharedTranscriptService:
             offset=(page - 1) * page_size,
             limit=page_size,
         )
-        return self._page(context, rows, total, page, page_size, restores_any=lambda _: True)
+        return self._page(context, rows, total, page, page_size, may_restore=lambda _: True)
 
     def _page(
         self,
@@ -439,10 +427,9 @@ class SharedTranscriptService:
         page: int,
         page_size: int,
         *,
-        restores_any: Callable[[SharedTranscript], bool],
+        may_restore: Callable[[SharedTranscript], bool],
     ) -> PaginatedItems[SharedTranscriptListItem]:
-        """``restores_any``: whether the caller may restore anyone's revocation of a row (an
-        Owner or Admin, or one of its Agent's Agent Owners), not only their own."""
+        """``may_restore``: whether the caller may restore a row, were it revoked."""
         items = []
         for transcript, agent_deleted in rows:
             # A takedown, then a deleted Agent, end a link for good, so they win over Revoked.
@@ -461,8 +448,7 @@ class SharedTranscriptService:
                     agent_name=transcript.agent_name,
                     path=f"/s/{decrypt_token(transcript.token_encrypted, self.config.agent_token_encryption_key)}",
                     status=share_status,
-                    can_restore=share_status == SharedTranscriptStatus.REVOKED
-                    and (transcript.revoked_by_user_id == context.user.id or restores_any(transcript)),
+                    can_restore=share_status == SharedTranscriptStatus.REVOKED and may_restore(transcript),
                     shared_by_display=transcript.shared_by_display,
                     shared_by_me=transcript.shared_by_user_id == context.user.id,
                 )
@@ -502,29 +488,20 @@ class SharedTranscriptService:
         )
 
     def restore(self, context: CurrentUserContext, transcript_id: UUID) -> SharedTranscriptRead:
-        """Reopen a revoked share's same Share Link, for whoever may revoke it. A Platform
-        Administrator's takedown, or a share of a deleted Agent, can't be restored."""
+        """Reopen a revoked share's same Share Link. Who revoked it doesn't matter: anyone who
+        may revoke it may restore it, but a sharer only while they still hold the Permission
+        they shared with. A Platform Administrator's takedown, or a share of a deleted
+        Agent, can't be restored."""
         organization_id = context.require_current_user_organization().organization_id
         transcript = self._changeable(context, organization_id, transcript_id)
-        # A sharer undoes only their own revocation; one by an Owner, an Admin or an Agent
-        # Owner stays until one of them restores it. Checked under the row's lock, so a
-        # revocation made meanwhile is never undone by the wrong person.
-        restores_any = self._manages(context, organization_id) or self.authorization.allows(
-            context, transcript.agent_id, PermissionKey.AGENT_CONVERSATION_SHARE
-        )
-        restored = self.repository.restore(
-            transcript.id,
-            organization_id,
-            self._actor(context),
-            SHARED_TRANSCRIPT_RESTORED,
-            datetime.now(UTC),
-            only_revoked_by=None if restores_any else context.user.id,
-        )
-        if restored.outcome == RestoreOutcome.FORBIDDEN:
+        if not self._restore_check(context, self._manages(context, organization_id))(transcript):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Someone who manages shared chats revoked this link. Ask them to restore it.",
+                detail="You no longer have access to share from this Agent, so you can't restore its link.",
             )
+        restored = self.repository.restore(
+            transcript.id, organization_id, self._actor(context), SHARED_TRANSCRIPT_RESTORED, datetime.now(UTC)
+        )
         if restored.outcome == RestoreOutcome.TAKEN_DOWN:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -636,6 +613,30 @@ class SharedTranscriptService:
         return (
             self.permission_policy.resolve(context, organization_id, PermissionKey.SHARED_TRANSCRIPT_MANAGE) is not None
         )
+
+    def _restore_check(self, context: CurrentUserContext, manages: bool) -> Callable[[SharedTranscript], bool]:
+        """Whether the caller may restore a share: an Owner or Admin, one of its Agent's
+        Agent Owners, or its sharer while they still hold the Permission they shared with
+        (``agent.update`` for a Web Chat thread, ``agent.conversation.share`` otherwise).
+        Answers are kept per Agent and Permission, for a page of rows."""
+        held: dict[tuple[UUID, PermissionKey], bool] = {}
+
+        def allows(agent_id: UUID, permission: PermissionKey) -> bool:
+            if (agent_id, permission) not in held:
+                held[agent_id, permission] = self.authorization.allows(context, agent_id, permission)
+            return held[agent_id, permission]
+
+        def check(transcript: SharedTranscript) -> bool:
+            if manages or allows(transcript.agent_id, PermissionKey.AGENT_CONVERSATION_SHARE):
+                return True
+            sharing_permission = (
+                PermissionKey.AGENT_UPDATE
+                if transcript.source_kind == SharedTranscriptSourceKind.WEB_CHAT_THREAD
+                else PermissionKey.AGENT_CONVERSATION_SHARE
+            )
+            return transcript.shared_by_user_id == context.user.id and allows(transcript.agent_id, sharing_permission)
+
+        return check
 
     def _changeable(self, context: CurrentUserContext, organization_id: UUID, transcript_id: UUID) -> SharedTranscript:
         """A Shared Transcript the caller may rename or revoke: their own, any of the

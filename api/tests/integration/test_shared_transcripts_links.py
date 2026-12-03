@@ -1,4 +1,5 @@
-"""Shared Transcripts: the list keeps each Share Link, and a revoked share can be restored."""
+"""Shared Transcripts: the list keeps each Share Link, and a revoked share can be restored
+by anyone who may share from its Agent, whoever revoked it."""
 
 from datetime import UTC, datetime
 
@@ -6,10 +7,10 @@ from fastapi import status
 from hamcrest import assert_that, contains_string, equal_to, has_entries, has_length, not_
 from sqlmodel import Session, select
 
-from api.domains.agents.models import Agent
-from api.domains.rbac.catalog import AGENT_OWNER_ROLE_ID
+from api.domains.agents.models import Agent, AgentAccess
+from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_OWNER_ROLE_ID
 from api.domains.shared_transcripts.models import SharedTranscript
-from api.domains.users.organization_users.models import OrganizationRole
+from api.domains.users.organization_users.models import OrganizationRole, OrganizationUser
 from api.tests.core.givenpy import given, then, when
 from api.tests.integration.test_shared_transcripts import (
     _ORG,
@@ -28,6 +29,18 @@ from api.tests.integration.test_shared_transcripts import (
 )
 from api.tests.integration.test_shared_transcripts_agent import _list as _list_agent
 from api.tests.integration.test_shared_transcripts_takedown import _platform_admin_token, _take_down
+
+
+def _remove_agent_access(context, user) -> None:
+    with Session(_delegate(context).engine) as session:
+        membership = session.exec(
+            select(OrganizationUser).where(
+                OrganizationUser.user_id == user.id, OrganizationUser.organization_id == context.organization.id
+            )
+        ).one()
+        for access in session.exec(select(AgentAccess).where(AgentAccess.membership_id == membership.id)).all():
+            session.delete(access)
+        session.commit()
 
 
 def _restore(context, transcript_id: str, token: str | None = None):
@@ -110,17 +123,39 @@ def test_a_deleted_agents_share_cannot_be_restored():
             assert_that(_events(context, "shared_transcript.restored"), has_length(0))
 
 
-def test_a_sharer_cannot_restore_what_an_owner_revoked():
+def test_a_sharer_restores_what_an_owner_revoked_while_they_may_still_share():
     with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
         created, member_token = _members_share(context)
         transcript_id = created["shared_transcript"]["id"]
         _revoke(context, transcript_id)
 
-        with when("the Member who shared it tries to restore it"):
+        with when("the Member who shared it, still an Agent Editor, restores it"):
+            listed = _list(context, member_token).json()["items"]
             response = _restore(context, transcript_id, member_token)
 
-        with then("it is refused and the link stays down"):
-            assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN))
+        with then("who revoked it doesn't matter: the link reads again"):
+            assert_that(listed[0], has_entries(status="REVOKED", can_restore=True))
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_200_OK))
+
+
+def test_a_sharer_who_lost_access_to_the_agent_can_revoke_but_not_restore():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        member_token, member = _member_token(context, OrganizationRole.MEMBER, AGENT_EDITOR_ROLE_ID)
+        web_chat_thread_has_messages([("user", "a member's question"), ("agent", "an answer")], user=member)(context)
+        created = _shared(context, token=member_token)
+        transcript_id = created["shared_transcript"]["id"]
+        _remove_agent_access(context, member)
+
+        with when("they revoke it, list it, and try to restore it"):
+            revoked = _revoke(context, transcript_id, member_token)
+            listed = _list(context, member_token).json()["items"]
+            restored = _restore(context, transcript_id, member_token)
+
+        with then("taking it down works, bringing it back doesn't"):
+            assert_that(revoked.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that(listed[0], has_entries(status="REVOKED", can_restore=False))
+            assert_that(restored.status_code, equal_to(status.HTTP_403_FORBIDDEN))
             assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_404_NOT_FOUND))
 
 
@@ -164,8 +199,8 @@ def test_the_list_says_who_may_restore_and_a_deleted_agents_share_reads_as_such(
             _revoke(context, own_id, member_token)
             listed = {item["id"]: item for item in _list(context, member_token).json()["items"]}
 
-        with then("only their own revocation offers Restore, while the Owner may restore both"):
-            assert_that(listed[owners["shared_transcript"]["id"]], has_entries(status="REVOKED", can_restore=False))
+        with then("both offer Restore, whoever revoked them, to the Member and the Owner alike"):
+            assert_that(listed[owners["shared_transcript"]["id"]], has_entries(status="REVOKED", can_restore=True))
             assert_that(listed[own_id], has_entries(status="REVOKED", can_restore=True))
             assert_that([item["can_restore"] for item in _list(context).json()["items"]], equal_to([True, True]))
 

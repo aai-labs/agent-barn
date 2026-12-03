@@ -43,7 +43,6 @@ class RestoreOutcome(enum.Enum):
     NOT_FOUND = "not_found"
     TAKEN_DOWN = "taken_down"
     AGENT_DELETED = "agent_deleted"
-    FORBIDDEN = "forbidden"
 
 
 @dataclass(frozen=True)
@@ -206,12 +205,9 @@ class SharedTranscriptRepository:
         actor: AuditActor,
         event_name: str,
         now: datetime,
-        *,
-        only_revoked_by: UUID | None,
     ) -> Restore:
         """Reopen a revoked Shared Transcript's Share Link. A live one is left alone and
-        records nothing; a taken-down one, or one whose Agent is deleted, stays revoked.
-        With ``only_revoked_by``, a revocation by anyone else is FORBIDDEN."""
+        records nothing; a taken-down one, or one whose Agent is deleted, stays revoked."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             found = session.exec(
                 select(SharedTranscript, col(Agent.deleted_at).is_not(None))
@@ -231,8 +227,6 @@ class SharedTranscriptRepository:
                 return Restore(RestoreOutcome.AGENT_DELETED, transcript)
             if transcript.revoked_at is None:
                 return Restore(RestoreOutcome.RESTORED, transcript)
-            if only_revoked_by is not None and transcript.revoked_by_user_id != only_revoked_by:
-                return Restore(RestoreOutcome.FORBIDDEN, transcript)
             transcript.revoked_at = None
             transcript.revoked_by_user_id = None
             session.add(transcript)
