@@ -11,7 +11,8 @@ const MAX_BYTES = 64 * 1024 * 1024;
 
 type Rendered = { html: string; policy: string[] };
 
-const entries = new Map<string, Rendered>();
+// Each entry keeps its size in UTF-8 bytes, so non-Latin text is counted at its real cost.
+const entries = new Map<string, { rendered: Rendered; size: number }>();
 let bytes = 0;
 
 export function renderCacheKey(parts: unknown): string {
@@ -23,20 +24,20 @@ export async function cachedRender(key: string, render: () => Promise<Rendered>)
   if (hit) {
     entries.delete(key);
     entries.set(key, hit);
-    return hit;
+    return hit.rendered;
   }
   const rendered = await render();
-  const size = rendered.html.length;
+  const size = Buffer.byteLength(rendered.html);
   if (size > MAX_BYTES / 4) return rendered;
   // Two readers can miss the same key at once: count the entry once.
   const previous = entries.get(key);
-  if (previous) bytes -= previous.html.length;
-  entries.set(key, rendered);
+  if (previous) bytes -= previous.size;
+  entries.set(key, { rendered, size });
   bytes += size;
   for (const [oldest, value] of entries) {
     if (entries.size <= MAX_ENTRIES && bytes <= MAX_BYTES) break;
     entries.delete(oldest);
-    bytes -= value.html.length;
+    bytes -= value.size;
   }
   return rendered;
 }
