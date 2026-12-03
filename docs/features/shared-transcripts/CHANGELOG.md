@@ -16,6 +16,13 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-03 — the public page in the agentbarn.dev look
+
+- Delivered: direction D from the design exploration (A's landing hero and offset-shadow panel, B's numbered reading column). The header carries the barn mark, Download HTML and, with self-signup, Get started; a dark sign-up band closes the page. The not-found and busy pages and the `/s/card` unfurl image share the look.
+- Changed: the policy adds `font-src 'self'` for General Sans (400, 600, 700) and IBM Plex Mono (400, 600) in `ui/public/fonts/share/`, about 100 KB, copied from agentbarn.dev. The barn mark is redrawn as an inline SVG from the landing icon. The header line now reads "with {Agent}" instead of "A conversation with {Agent}".
+- Not done: the downloaded copy does not embed the fonts and uses system fonts; the unfurl card uses the image renderer's default font, which has no WOFF2 support.
+- Evidence: the 7 page tests plus one for the font route pass, including no off-origin request; screenshots checked in light, dark, at phone width (no horizontal scroll), the not-found page and the card, with both fonts reported loaded and no console errors.
+
 ### 2026-12-03 — slice 3: the Organization's shares
 
 - Delivered: `GET /organizations/{org}/shared-transcripts` (paged, newest first, status and views); the Organization Permission `shared_transcript.manage` (Owners and Admins), which lets them list everyone's shares and rename or revoke any; Settings → Shared chats, visible to every Member, with rename and revoke.

@@ -9,16 +9,17 @@ import { formatShareDate, platformLabel } from "./utils";
 
 /**
  * The Share Link page is one standalone HTML document with its styles inline and no
- * script, like pi's session export but rendered on the server. The same document is
+ * script, like pi's session export but rendered on the server, in the agentbarn.dev look. The same document is
  * served for reading and as a download, so a saved copy reads the same offline.
  */
 
 const STYLE_HASH = `'sha256-${createHash("sha256").update(TRANSCRIPT_STYLES).digest("base64")}'`;
 
-/** Nothing runs, nothing loads from anywhere, and the page can't be framed or submit forms. */
+/** Nothing runs, only our own fonts load, and the page can't be framed or submit forms. */
 const POLICY_DIRECTIVES = [
   "default-src 'none'",
   `style-src ${STYLE_HASH}`,
+  "font-src 'self'",
   "img-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -59,47 +60,81 @@ export function transcriptDocument(transcript: PublicSharedTranscript, { origin,
         </>
       }
     >
-      <main>
-        <header className="transcript-header">
-          <div className="meta-row">
-            <span className="badge">{platformLabel(transcript.platform_key)}</span>
-            <span>Shared {formatShareDate(transcript.shared_at)}</span>
+      <SiteHeader home={home}>
+        {variant === "page" && (
+          <a className="button quiet" href={`/s/${token}/download`} rel="nofollow" download>
+            <DownloadIcon />
+            Download HTML
+          </a>
+        )}
+        {transcript.show_signup_cta && (
+          <a className="button primary" href={`${home}/signup`}>
+            Get started
+          </a>
+        )}
+      </SiteHeader>
+
+      <main className="wrap">
+        <header>
+          <div className="kicker">
+            <span className="badge">Shared chat</span>
+            <span>{platformLabel(transcript.platform_key)}</span>
+            <span className="dot" aria-hidden="true">
+              ·
+            </span>
             <span>{transcript.messages.length} messages</span>
-            {variant === "page" && (
-              <a className="download" href={`/s/${token}/download`} rel="nofollow" download>
-                Download HTML
-              </a>
-            )}
+            <span className="dot" aria-hidden="true">
+              ·
+            </span>
+            <span>{formatShareDate(transcript.shared_at)}</span>
           </div>
           <h1>{transcript.title}</h1>
-          <p className="subtitle">
-            A conversation with <strong>{transcript.agent_name}</strong>
-          </p>
+          <p className="with">with {transcript.agent_name}</p>
         </header>
 
-        <ol className="messages" aria-label="Messages">
-          {transcript.messages.map((message, index) => (
-            <li key={index} className={message.from_agent ? "message agent" : "message participant"}>
-              <div className="sender">{message.sender_label}</div>
-              <div className="body">
-                <TranscriptMarkdown content={message.content} />
-              </div>
-            </li>
-          ))}
-        </ol>
+        <article className="transcript" aria-label="Conversation">
+          <ol className="messages">
+            {transcript.messages.map((message, index) => (
+              <li key={index} className={message.from_agent ? "message agent" : "message participant"}>
+                <span className="index" aria-hidden="true">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <div>
+                  <div className="sender">
+                    {message.sender_label}
+                    {message.from_agent && <span className="tag">Agent</span>}
+                  </div>
+                  <div className="body">
+                    <TranscriptMarkdown content={message.content} />
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="note">A copy taken when it was shared. Later messages in the chat are not included.</p>
+        </article>
       </main>
 
-      <footer>
-        <p>
-          Built on <a href={`${home}/`}>Agent Barn</a>
-        </p>
-        {transcript.show_signup_cta && (
-          <p>
-            <a className="cta" href={`${home}/signup`}>
-              Create your own agent — sign up free
+      {transcript.show_signup_cta && (
+        <section className="cta-band" aria-label="Agent Barn">
+          <div className="wrap">
+            <div>
+              <h2>
+                Run your AI agents <span>from one place.</span>
+              </h2>
+              <p>{transcript.agent_name} runs on Agent Barn. Build your own and connect it to chat, email and Slack.</p>
+            </div>
+            <a className="button primary" href={`${home}/signup`}>
+              Get started
             </a>
-          </p>
-        )}
+          </div>
+        </section>
+      )}
+
+      <footer className="site-footer">
+        <div className="wrap">
+          Built on <a href={`${home}/`}>Agent Barn</a>
+        </div>
       </footer>
     </Shell>,
   );
@@ -109,7 +144,8 @@ export function transcriptDocument(transcript: PublicSharedTranscript, { origin,
 export function unavailableDocument(busy: boolean) {
   return render(
     <Shell title="Shared chat · Agent Barn">
-      <main className="unavailable">
+      <SiteHeader home="" />
+      <main className="wrap unavailable">
         <h1>{busy ? "This page is busy" : "Shared chat not found"}</h1>
         <p>
           {busy
@@ -145,6 +181,44 @@ export function downloadFilename(title: string): string {
     .slice(0, 60)
     .replace(/-+$/, "");
   return `agent-barn-chat-${slug || "transcript"}.html`;
+}
+
+function SiteHeader({ home, children }: { home: string; children?: ReactNode }) {
+  return (
+    <>
+      <div className="stripe" />
+      <header className="site-header">
+        <div className="wrap">
+          <a className="brand" href={`${home}/`}>
+            <BarnMark />
+            <span>Agent Barn</span>
+          </a>
+          {children && <nav className="actions">{children}</nav>}
+        </div>
+      </header>
+    </>
+  );
+}
+
+/** The agentbarn.dev pixel barn, drawn inline: the page's policy loads no images. */
+function BarnMark() {
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden="true" shapeRendering="crispEdges">
+      <path
+        fill="#ee5a1c"
+        fillRule="evenodd"
+        d="M10 2h11v4h4v4h3v18H2V10h4V6h4zM10 17v4h15v-4zM10 25v3h15v-3z"
+      />
+    </svg>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true">
+      <path d="M12 3v12M6 10l6 6 6-6M4 21h16" />
+    </svg>
+  );
 }
 
 function Shell({ title, meta, children }: { title: string; meta?: ReactNode; children: ReactNode }) {

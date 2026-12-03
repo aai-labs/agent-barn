@@ -24,11 +24,12 @@ test.describe("Shared Transcript page", () => {
     expect(headers["content-security-policy"]).toContain("default-src 'none'");
     expect(headers["content-security-policy"]).not.toContain("script-src");
     expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(headers["content-security-policy"]).toContain("font-src 'self'");
     expect(headers["x-robots-tag"]).toBe("noindex, nofollow");
     expect(headers["referrer-policy"]).toBe("no-referrer");
 
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fixing the greeting <b>bug</b>");
-    await expect(page.getByText("A conversation with Support Bot")).toBeVisible();
+    await expect(page.getByText("with Support Bot", { exact: true })).toBeVisible();
     await expect(page.getByText("Web Chat", { exact: true })).toBeVisible();
 
     const participant = page.locator(".message.participant");
@@ -52,6 +53,7 @@ test.describe("Shared Transcript page", () => {
     await page.goto(`/s/${SHARE_TOKENS.hostile}`);
 
     const reply = page.locator(".message.agent");
+    await expect(reply.locator(".sender")).toHaveText("Support BotAgent");
     await expect(reply.getByRole("heading", { name: "Summary" })).toBeVisible();
     await expect(reply.locator("code.language-python .hljs-keyword").first()).toHaveText("def");
     await expect(reply.getByRole("table")).toContainText("Build");
@@ -102,6 +104,12 @@ test.describe("Shared Transcript page", () => {
     expect(response?.status()).toBe(429);
     expect(response?.headers()["retry-after"]).toBe("7");
     await expect(page.getByRole("heading", { name: "This page is busy" })).toBeVisible();
+  });
+
+  test("serves the page's fonts from its own origin", async ({ request }) => {
+    const response = await request.get("/fonts/share/general-sans-700.woff2");
+
+    expect(response.status()).toBe(200);
   });
 
   test("serves a generic unfurl image", async ({ request }) => {
