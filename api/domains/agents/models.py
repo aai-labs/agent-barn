@@ -17,6 +17,7 @@ from sqlmodel import Column, Enum, Index
 from sqlmodel import Field as SqlField
 
 from api.domains.agent_sizes.models import AgentSizeOption
+from api.domains.agent_storage_sizes.models import AgentStorageSizeOption
 from api.domains.agents.google_workspace_scopes import GMAIL_READONLY_SCOPE, required_service_scopes
 from api.domains.agents.provisioning_errors import AgentProvisioningErrorCategory
 from api.domains.custom_api.models import CustomApiConnectionsApply
@@ -700,6 +701,27 @@ class Agent(BaseModel, table=True):
     agent_size_set_by_platform: bool = SqlField(
         default=False,
         sa_column=Column(sa.Boolean, nullable=False, server_default=sa.false()),
+    )
+    # The Agent Storage Size the Organization, or a Platform Administrator, chose. None
+    # follows the platform default. See docs/features/agent-storage-sizes.md.
+    agent_storage_size_id: UUID | None = SqlField(
+        default=None,
+        foreign_key="agent_storage_sizes.id",
+        nullable=True,
+        ondelete="RESTRICT",
+        index=True,
+    )
+    # A Platform Administrator set `agent_storage_size_id`; the Organization cannot change
+    # it until the override is cleared.
+    agent_storage_size_set_by_platform: bool = SqlField(
+        default=False,
+        sa_column=Column(sa.Boolean, nullable=False, server_default=sa.false()),
+    )
+    # What the Agent's volume asks for, read from the volume each time the Agent starts.
+    # None until it has been. A volume only grows, so no smaller size can be chosen.
+    provisioned_storage_bytes: int | None = SqlField(
+        default=None,
+        sa_column=Column(sa.BigInteger(), nullable=True),
     )
     # The container requests and limits the running pod was started with, as
     # `RunningResources`; None means "not running". Like `running_model`, it stays put
@@ -1390,6 +1412,8 @@ class AgentCreate(AgentDefinition):
     # None, or the default's id, follows the platform default. Anything else needs
     # agent.size.manage and a size the Organization may choose.
     agent_size_id: UUID | None = None
+    # The same, for the storage size.
+    agent_storage_size_id: UUID | None = None
 
 
 class BotCreate(AgentDefinition):
@@ -1862,6 +1886,14 @@ class AgentRead(PydanticBaseModel):
     pending_size: bool = False
     #: A Platform Administrator set the size; the Organization cannot change it.
     agent_size_set_by_platform: bool = False
+    #: The stored storage choice: null means the Agent follows the platform default.
+    agent_storage_size_id: UUID | None = None
+    #: The storage size it gets now: its chosen one, else the default.
+    agent_storage_size: AgentStorageSizeOption | None = None
+    #: A Platform Administrator set the storage size; the Organization cannot change it.
+    agent_storage_size_set_by_platform: bool = False
+    #: What its volume asks for, as last read; null until it has started.
+    provisioned_storage_bytes: int | None = None
     update_available: bool = False
     #: A managed update is running. Lifecycle and restore point actions are
     #: refused until it ends; a client polls until this goes back to false.
@@ -1976,6 +2008,9 @@ class PlatformAgentRow(NamedTuple):
     agent_size_id: UUID | None
     agent_size_set_by_platform: bool
     running_resources: dict[str, int] | None
+    agent_storage_size_id: UUID | None
+    agent_storage_size_set_by_platform: bool
+    provisioned_storage_bytes: int | None
 
 
 class PlatformAgentRead(PydanticBaseModel):
@@ -1997,6 +2032,11 @@ class PlatformAgentRead(PydanticBaseModel):
     agent_size: AgentSizeOption
     agent_size_set_by_platform: bool
     pending_size: bool
+    agent_storage_size_id: UUID | None = None
+    agent_storage_size: AgentStorageSizeOption | None = None
+    agent_storage_size_set_by_platform: bool = False
+    #: What its volume asks for, as last read; null until it has started.
+    provisioned_storage_bytes: int | None = None
 
 
 class AgentRuntimeDiagnosticsRead(PydanticBaseModel):

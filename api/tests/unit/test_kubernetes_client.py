@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import yaml
 from hamcrest import assert_that, calling, equal_to, none, not_none, raises
@@ -652,3 +652,22 @@ def test_first_calls_from_several_threads_configure_the_client_once_and_all_see_
 
     assert_that(len(loads), equal_to(1))
     assert_that(all(api is not None for triple in apis for api in triple), equal_to(True))
+
+
+def test_resize_pvc_patches_only_the_requested_storage():
+    core = MagicMock()
+    k8s = _make_client(core_api=core)
+
+    k8s.resize_pvc("agent-x", "agent-farm", "20Gi")
+
+    core.patch_namespaced_persistent_volume_claim.assert_called_once_with(
+        "agent-x", "agent-farm", {"spec": {"resources": {"requests": {"storage": "20Gi"}}}}, _request_timeout=10
+    )
+
+
+def test_resize_pvc_propagates_a_refusal():
+    core = MagicMock()
+    core.patch_namespaced_persistent_volume_claim.side_effect = ApiException(status=403)
+    k8s = _make_client(core_api=core)
+
+    assert_that(calling(k8s.resize_pvc).with_args("agent-x", "agent-farm", "20Gi"), raises(ApiException))

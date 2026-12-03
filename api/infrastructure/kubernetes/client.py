@@ -310,6 +310,13 @@ class KubernetesClient:
             manifest,
         )
 
+    def resize_pvc(self, name: str, namespace: str, storage: str) -> None:
+        """Ask for more storage on an existing claim. Kubernetes refuses a smaller request,
+        and any request on storage that cannot grow (local-path), with an ApiException."""
+        self._core_v1.patch_namespaced_persistent_volume_claim(
+            name, namespace, {"spec": {"resources": {"requests": {"storage": storage}}}}, _request_timeout=10
+        )
+
     def delete_pvc(self, name: str, namespace: str) -> None:
         self._delete_ignoring_not_found(self._core_v1.delete_namespaced_persistent_volume_claim, name, namespace)
 

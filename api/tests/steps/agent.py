@@ -57,6 +57,8 @@ class MockK8sModule(Module):
         mock.get_pod_image.return_value = None
         # A MagicMock cannot be compared with an int, and a fresh pod has not restarted.
         mock.get_pod_restart_count.return_value = 0
+        # Creating a claim returns it, as the cluster does, so its requested size reads.
+        mock.create_pvc.side_effect = lambda namespace, manifest: manifest
         return mock
 
 

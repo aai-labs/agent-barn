@@ -12,9 +12,11 @@ from uuid import UUID, uuid7
 from fastapi import HTTPException, status
 from injector import inject, singleton
 from kubernetes.client import V1Job
+from kubernetes.utils import parse_quantity
 from sqlalchemy.exc import IntegrityError
 
 from api.core.config import Config
+from api.domains.agent_storage_sizes.lookup import AgentStorageSizeLookupService
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.builders.restore_point import (
     COMPONENT_LABEL,
@@ -51,6 +53,9 @@ from api.domains.events.catalog import (
 from api.domains.events.dispatch import EventDeliveryDispatcher, resolve_actor_identity
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.restore_points.constants import (
+    RESTORE_POINT_ARCHIVE_MARGIN_BYTES,
+    RESTORE_POINT_ARCHIVE_MARGIN_PERCENT,
+    RESTORE_POINT_ARCHIVE_ROUNDING_BYTES,
     RESTORE_POINT_POD_TERMINATION_POLL_SECONDS,
     RESTORE_POINT_POD_TERMINATION_TIMEOUT_SECONDS,
     RESTORE_POINT_RECONCILIATION_PENDING_GRACE_SECONDS,
@@ -175,6 +180,16 @@ def _ran_safety_copy(job: V1Job) -> bool:
 # Missed turns before a running Agent's scheduled backup counts as overdue.
 SCHEDULED_BACKUP_OVERDUE_INTERVALS = 2
 
+MIB = 1024**2
+
+
+def archive_volume_bytes(storage_bytes: int) -> int:
+    """A backup volume for this much Agent storage: it, a tenth more and 512MiB, rounded up to
+    256MiB. See `RESTORE_POINT_ARCHIVE_MARGIN_PERCENT`."""
+    wanted = storage_bytes + storage_bytes * RESTORE_POINT_ARCHIVE_MARGIN_PERCENT // 100
+    wanted += RESTORE_POINT_ARCHIVE_MARGIN_BYTES
+    return -(-wanted // RESTORE_POINT_ARCHIVE_ROUNDING_BYTES) * RESTORE_POINT_ARCHIVE_ROUNDING_BYTES
+
 
 @inject
 @singleton
@@ -190,6 +205,7 @@ class RestorePointService:
     selection: SelectionValidator
     k8s: KubernetesClient
     event_delivery_dispatcher: EventDeliveryDispatcher
+    agent_storage_sizes: AgentStorageSizeLookupService
 
     def scheduled_backup_health(self, now: datetime, *, failure_window: timedelta) -> ScheduledBackupHealth:
         """Scheduled backups that failed within `failure_window`, and running Agents left without one.
@@ -1077,7 +1093,7 @@ class RestorePointService:
                         agent.id,
                         agent.organization_id,
                         namespace,
-                        self.config.restore_point_size,
+                        self._backup_volume_size(agent),
                         self.config.storage_class or None,
                     ),
                 )
@@ -1249,6 +1265,21 @@ class RestorePointService:
             beside_running_agent=beside_running_agent,
         )
 
+    def _backup_volume_size(self, agent: Agent) -> str:
+        """How much a backup of this Agent's volume asks for: all the Agent can store and a margin.
+
+        What it can store is the larger of its storage size and what its volume asks for (an
+        Agent can have more than its size, since a volume never shrinks). The margin lets an
+        archive of a full volume of incompressible data fit; it is never less than
+        `restore_point_size`. On storage that does not enforce sizes (local-path) the request
+        is not enforced either.
+        """
+        size = self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
+        archive = archive_volume_bytes(max(size.storage_bytes, agent.provisioned_storage_bytes or 0))
+        if int(parse_quantity(self.config.restore_point_size)) >= archive:
+            return self.config.restore_point_size
+        return f"{archive // MIB}Mi"
+
     def _provision_backup(self, agent: Agent, restore_point: AgentRestorePoint, job: V1Job) -> None:
         """Create the volume a capture is written to, then the Job that writes it."""
         namespace = self.config.k8s_namespace
@@ -1260,7 +1291,7 @@ class RestorePointService:
                     agent.id,
                     agent.organization_id,
                     namespace,
-                    self.config.restore_point_size,
+                    self._backup_volume_size(agent),
                     self.config.storage_class or None,
                 ),
             )

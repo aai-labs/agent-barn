@@ -11,6 +11,7 @@ from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, or_, select
 
 from api.domains.agent_sizes.models import OrganizationAgentSize
+from api.domains.agent_storage_sizes.models import OrganizationAgentStorageSize
 from api.domains.events import ActorIdentity, ActorIdentityType, EventDelivery, SubjectIdentity, SubjectIdentityType
 from api.domains.events.catalog import (
     EVENT_REGISTRY,
@@ -142,6 +143,12 @@ class OrganizationRepository:
                     .order_by(col(OrganizationAgentSize.agent_size_id))
                     .scalar_subquery()
                 ).label("agent_size_ids"),
+                func.array(
+                    select(OrganizationAgentStorageSize.agent_storage_size_id)
+                    .where(col(OrganizationAgentStorageSize.organization_id) == Organization.id)
+                    .order_by(col(OrganizationAgentStorageSize.agent_storage_size_id))
+                    .scalar_subquery()
+                ).label("agent_storage_size_ids"),
                 col(Organization.trial_expired_at).label("trial_expired_at"),
                 col(Organization.agent_limit).label("agent_limit"),
                 col(Organization.tier_id).label("tier_id"),

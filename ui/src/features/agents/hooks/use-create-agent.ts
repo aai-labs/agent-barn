@@ -28,6 +28,8 @@ export type CreateAgentData = {
   fileSyncEnabled?: boolean;
   // Omitted hires on the platform default; Owners and Admins may name another allowed size.
   agentSizeId?: string;
+  // Likewise the storage size.
+  agentStorageSizeId?: string;
 };
 
 export function useCreateAgent() {
