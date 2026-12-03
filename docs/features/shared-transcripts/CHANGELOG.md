@@ -18,13 +18,18 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-03 — restoring follows Permission
+
+- Changed by decision (replaces "a sharer may restore only a revocation they made", below): restoring follows Permission, not who revoked. Owners, Admins and the Agent's Agent Owners may restore any share; its sharer may restore it while they still hold the Permission they shared with (`agent.update` for Web Chat, `agent.conversation.share` for a Conversation), else 403. A sharer who lost access can still revoke. `can_restore` uses the same rule, and Settings → Shared chats says "You no longer have access to share from this Agent". The repository's who-revoked check under the lock is gone with the rule, which also settles the open question about a manager's revoke of an already revoked share.
+- Evidence: 10 API tests in `test_shared_transcripts_links.py` passed, including a sharer restoring what an Owner revoked and a sharer without Agent access revoking (204) but not restoring (403, `can_restore` false); dropping the sharer's Permission check fails the latter. 8 Playwright tests in the Settings and Agent tab specs passed.
+
 ### 2026-12-03 — second review's fixes
 
 - Fixed: Slack workspace addresses (permalinks, files) and Discord message links still put the workspace or server and channel ids on the page, as did `<#D…>`, `slack://` and `tel:` links, Slack dates and Discord slash commands and sounds. All are rewritten.
 - Fixed: Settings → Shared chats told a Member who is an Agent Owner they couldn't restore a share of that Agent which the API would restore; `can_restore` now uses the same rule as restoring. Who revoked a share is now checked under the row lock, so a revocation made during a sharer's restore is never undone by them.
 - Fixed: two readers missing the same page at once counted its size twice, and enough of them emptied the render cache for good. A hung API now gives the 503 page after 10 seconds, and so does a 200 the page can't read.
 - Changed: the takedown form says a link that was already revoked is now taken down and can't be restored.
-- Open question: a manager's revoke of a share its sharer already revoked is a no-op, so the sharer can still restore it. Taking over the revocation would let the manager hold it down.
+- Open question, since settled (restoring follows Permission, above): a manager's revoke of a share its sharer already revoked is a no-op, so the sharer can still restore it.
 - Fixed after: inside code only markup that carries an id is rewritten, so `curl <https://…>` and XML keep their brackets; the other-scheme rule names its schemes (`slack`, `tel`, `sms`, `callto`, `skype`) rather than any `<word:…>`. The render cache sizes entries in UTF-8 bytes; a script filling it with 96 MB of non-Latin pages evicted the first under the new rule and kept all of them under the old.
 - Evidence: Shared Transcripts API suites and the snapshot unit tests passed; the new Agent Owner `can_restore` test fails with the old list rule. Playwright: the 503 page for a 200 that isn't JSON; the takedown form's wording. A script reproducing the cache drift rendered one key 5 times in 5 reads before the fix and once after. The 10-second timeout is not exercised by a test.
 
