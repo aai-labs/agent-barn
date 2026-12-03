@@ -276,7 +276,14 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
           id="shared-transcript-title"
           value={title}
           maxLength={200}
-          placeholder={selection ? defaultTitle(messages[selection.first].content) : "Defaults to the first message"}
+          placeholder={
+            // A conversation's default never quotes anyone: the API names it after the Agent.
+            anonymized
+              ? `Conversation with ${agentName}`
+              : selection
+                ? defaultTitle(messages[selection.first].content)
+                : "Defaults to the first message"
+          }
           onChange={(event) => setTitle(event.target.value)}
         />
       </Field>

@@ -280,7 +280,7 @@ class SharedTranscriptService:
             agent,
             data,
             snapshot_messages(selected, sharer_label=sharer_label),
-            first_content=selected[0].content,
+            fallback_title=default_title(selected[0].content),
             platform_key=WebPlatformPlugin.key,
             source_kind=SharedTranscriptSourceKind.WEB_CHAT_THREAD,
             source_connection_id=selected[0].connection_id,
@@ -311,7 +311,9 @@ class SharedTranscriptService:
             agent,
             data,
             copied,
-            first_content=copied[0].content,
+            # Never someone's words: the title reaches the audit log, the unfurl card and
+            # a Platform Administrator's takedown answer.
+            fallback_title=f"Conversation with {agent.name}",
             platform_key=connection.platform_key,
             source_kind=(
                 SharedTranscriptSourceKind.CONVERSATION_CHANNEL
@@ -340,7 +342,7 @@ class SharedTranscriptService:
         data: SharedTranscriptCreate,
         messages: list[CopiedMessage],
         *,
-        first_content: str,
+        fallback_title: str,
         platform_key: str,
         source_kind: SharedTranscriptSourceKind,
         source_connection_id: UUID | None,
@@ -352,7 +354,7 @@ class SharedTranscriptService:
                 f"A Shared Transcript holds at most {MAX_SHARED_TEXT_BYTES // 1_000_000} MB of text. "
                 "Choose a shorter range or leave out long messages."
             )
-        title = (data.title or "").strip() or default_title(first_content)
+        title = (data.title or "").strip() or fallback_title
         token = secrets.token_urlsafe(32)
         transcript = SharedTranscript(
             organization_id=agent.organization_id,

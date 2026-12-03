@@ -159,7 +159,7 @@ def test_sharing_a_thread_publishes_it_with_every_person_anonymized():
             created = response.json()
             assert_that(
                 created["shared_transcript"],
-                has_entries(title="Billing export is failing", platform_key="slack", message_count=4),
+                has_entries(title="Conversation with Helpful Agent", platform_key="slack", message_count=4),
             )
             with Session(_delegate(context).engine) as session:
                 stored = session.get(SharedTranscript, created["shared_transcript"]["id"])
@@ -465,3 +465,13 @@ def test_the_included_ids_must_be_what_the_range_holds():
         with then("it is shared"):
             assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
             assert_that(response.json()["shared_transcript"]["message_count"], equal_to(len(previewed) - 1))
+
+
+def test_a_conversation_without_a_title_is_named_after_the_agent_not_a_message():
+    with given([*_given(), a_slack_channel_with_a_thread()]) as context:
+        with when("the Owner shares the thread without a title"):
+            response = _share(context)
+
+        with then("the title names the Agent and quotes no one"):
+            assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+            assert_that(response.json()["shared_transcript"]["title"], equal_to("Conversation with Helpful Agent"))
