@@ -18,6 +18,16 @@ createServer((request, response) => {
       response.end(JSON.stringify({ detail: "Too many requests" }));
       return;
     }
+    if (token === SHARE_TOKENS.failing) {
+      response.writeHead(500, { "Content-Type": "text/plain" });
+      response.end("Internal Server Error");
+      return;
+    }
+    if (token === SHARE_TOKENS.unreachable) {
+      // Drops the connection, as a backend that is down would: the web app's fetch throws.
+      request.socket.destroy();
+      return;
+    }
     const transcript = PUBLIC_TRANSCRIPTS[token];
     response.writeHead(transcript ? 200 : 404, { "Content-Type": "application/json" });
     response.end(JSON.stringify(transcript ?? { detail: "Shared Transcript not found" }));

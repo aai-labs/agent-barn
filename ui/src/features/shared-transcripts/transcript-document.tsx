@@ -183,29 +183,58 @@ export async function transcriptDocument(
   return { html, policy: styles.policy };
 }
 
-/** One page for every unknown, revoked or hidden link, so none can be told apart. */
+/** Why a Share Link page shows no chat. */
+export type Unavailable = "not-found" | "busy" | "down";
+
+const UNAVAILABLE: Record<Unavailable, { status: string; title: string; heading: string; lede: string; panel: string }> = {
+  "not-found": {
+    status: "404",
+    title: "Not found",
+    heading: "Shared chat not found",
+    lede: "This link doesn't open a chat.",
+    panel: "Why the link doesn't open",
+  },
+  busy: {
+    status: "429",
+    title: "Busy",
+    heading: "This page is busy",
+    lede: "Try again in a moment.",
+    panel: "Why the page is busy",
+  },
+  down: {
+    status: "503",
+    title: "Unavailable",
+    heading: "This chat can't be shown right now",
+    lede: "Try again in a moment.",
+    panel: "Why the chat can't be shown",
+  },
+};
+
 /**
  * The page for a link that doesn't open: one page for every reason (unknown, revoked,
  * taken down, Agent deleted), so it never tells a reader which it was. No transcript was
  * read, so the band can't know whether this installation takes sign-ups: it goes to
  * agentbarn.dev.
  */
-export function unavailableDocument(busy: boolean) {
+export function unavailableDocument(reason: Unavailable) {
+  const copy = UNAVAILABLE[reason];
   return render(
-    <Shell styles={PAGE_STYLESHEET} title={`${busy ? "Busy" : "Not found"} · Agent Barn`}>
+    <Shell styles={PAGE_STYLESHEET} title={`${copy.title} · Agent Barn`}>
       <SiteHeader />
       <main className="wrap unavailable">
         <header>
           <div className="kicker">
-            <span className="badge">{busy ? "429" : "404"}</span>
+            <span className="badge">{copy.status}</span>
             <span>Shared chat</span>
           </div>
-          <h1>{busy ? "This page is busy" : "Shared chat not found"}</h1>
-          <p className="with">{busy ? "Try again in a moment." : "This link doesn't open a chat."}</p>
+          <h1>{copy.heading}</h1>
+          <p className="with">{copy.lede}</p>
         </header>
-        <section className="panel" aria-label={busy ? "Why the page is busy" : "Why the link doesn't open"}>
-          {busy ? (
+        <section className="panel" aria-label={copy.panel}>
+          {reason === "busy" ? (
             <p>Too many people are reading this chat right now. Reload the page in a few seconds.</p>
+          ) : reason === "down" ? (
+            <p>{"Agent Barn couldn't load this chat. The link still works: reload the page in a little while."}</p>
           ) : (
             <>
               <h2>Why a link stops working</h2>

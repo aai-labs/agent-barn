@@ -18,10 +18,16 @@ export async function shareLinkResponse(
 ): Promise<Response> {
   const result = await readPublicTranscript(token);
   if (result.kind === "not-found") {
-    return new Response(await unavailableDocument(false), { status: 404, headers: transcriptHeaders() });
+    return new Response(await unavailableDocument("not-found"), { status: 404, headers: transcriptHeaders() });
+  }
+  if (result.kind === "down") {
+    return new Response(await unavailableDocument("down"), {
+      status: 503,
+      headers: transcriptHeaders({ "Retry-After": "30" }),
+    });
   }
   if (result.kind === "busy") {
-    return new Response(await unavailableDocument(true), {
+    return new Response(await unavailableDocument("busy"), {
       status: 429,
       headers: transcriptHeaders({ "Retry-After": result.retryAfter }),
     });

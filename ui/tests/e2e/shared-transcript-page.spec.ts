@@ -187,6 +187,19 @@ test.describe("Shared Transcript page", () => {
     await expect(page.getByRole("heading", { name: "This page is busy" })).toBeVisible();
   });
 
+  for (const token of [SHARE_TOKENS.failing, SHARE_TOKENS.unreachable]) {
+    test(`says the chat can't be shown, not that the link is gone, when the API fails (${token.slice(0, 7)})`, async ({
+      page,
+    }) => {
+      const response = await page.goto(`/s/${token}`);
+
+      expect(response?.status()).toBe(503);
+      expect(response?.headers()["retry-after"]).toBe("30");
+      await expect(page.getByRole("heading", { name: "This chat can't be shown right now" })).toBeVisible();
+      await expect(page.getByRole("list", { name: "Why a link stops working" })).toHaveCount(0);
+    });
+  }
+
   test("serves the page's fonts from its own origin", async ({ request }) => {
     const response = await request.get("/fonts/share/general-sans-700.woff2");
 
