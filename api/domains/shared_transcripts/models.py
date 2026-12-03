@@ -145,8 +145,21 @@ class SharedTranscriptCreated(PydanticBaseModel):
     path: str
 
 
-class SharedTranscriptAvailability(PydanticBaseModel):
-    available: bool
+class SharedTranscriptStatus(str, enum.Enum):
+    LIVE = "LIVE"
+    REVOKED = "REVOKED"
+    # Its Agent was deleted, so the Share Link reads as not found for good.
+    AGENT_DELETED = "AGENT_DELETED"
+
+
+class SharedTranscriptListItem(SharedTranscriptRead):
+    """One row of the Settings list. The sharer's display is shown to Owners and Admins,
+    who see everyone's; a Member sees only their own."""
+
+    agent_name: str
+    status: SharedTranscriptStatus
+    shared_by_display: str
+    shared_by_me: bool
 
 
 class PublicSharedTranscriptMessage(PydanticBaseModel):

@@ -3,9 +3,14 @@
 Revision ID: b3f1c7a2d940
 Revises: 58be5b1ae52e
 Create Date: 2026-12-03
+
+Shared Transcripts and their copied messages, and the `shared_transcript.manage`
+Permission, which Owners and Admins hold to list, rename and revoke any of the
+Organization's Shared Transcripts.
 """
 
 from collections.abc import Sequence
+from uuid import UUID
 
 import sqlalchemy as sa
 from alembic import op
@@ -14,6 +19,19 @@ revision: str = "b3f1c7a2d940"
 down_revision: str | Sequence[str] | None = "58be5b1ae52e"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
+
+# Frozen here rather than imported: a migration must keep meaning what it meant when it
+# shipped, whatever the catalogue in code says later.
+SHARED_TRANSCRIPT_MANAGE_ID = UUID("81c2b029-90f8-406e-b4eb-2f1d5a0c3c18")
+SHARED_TRANSCRIPT_MANAGE_KEY = "shared_transcript.manage"
+
+
+def _with_catalogue_unlocked(statement: sa.TextClause, **params: object) -> None:
+    """The Permission catalogue is immutable by trigger; a migration is the one place
+    allowed to change it, and it locks it again in the same transaction."""
+    op.execute("ALTER TABLE permissions DISABLE TRIGGER trg_permission_catalogue_immutability")
+    op.get_bind().execute(statement, params)
+    op.execute("ALTER TABLE permissions ENABLE TRIGGER trg_permission_catalogue_immutability")
 
 
 def upgrade() -> None:
@@ -60,8 +78,18 @@ def upgrade() -> None:
         sa.UniqueConstraint("shared_transcript_id", "position", name="uq_shared_transcript_message_position"),
     )
 
+    _with_catalogue_unlocked(
+        sa.text(
+            "INSERT INTO permissions (id, created_at, updated_at, key) "
+            "VALUES (:id, now(), now(), :key) ON CONFLICT DO NOTHING"
+        ),
+        id=SHARED_TRANSCRIPT_MANAGE_ID,
+        key=SHARED_TRANSCRIPT_MANAGE_KEY,
+    )
+
 
 def downgrade() -> None:
+    _with_catalogue_unlocked(sa.text("DELETE FROM permissions WHERE id = :id"), id=SHARED_TRANSCRIPT_MANAGE_ID)
     op.drop_table("shared_transcript_message")
     op.drop_index("ix_shared_transcript_organization_created", table_name="shared_transcript")
     op.drop_index("ix_shared_transcript_agent", table_name="shared_transcript")

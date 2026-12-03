@@ -44,6 +44,7 @@ class PermissionKey(str, Enum):
     ANOMALY_READ = "anomaly.read"
     ANOMALY_MANAGE = "anomaly.manage"
     MCP_SERVER_MANAGE = "mcp_server.manage"
+    SHARED_TRANSCRIPT_MANAGE = "shared_transcript.manage"
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,7 @@ PERMISSIONS: tuple[PermissionSeed, ...] = (
     PermissionSeed(UUID("6508f7e2-8def-5582-92bd-88cde6051e36"), PermissionKey.ANOMALY_READ),
     PermissionSeed(UUID("3daa360b-a401-5882-9d4b-f6230ed2b217"), PermissionKey.ANOMALY_MANAGE),
     PermissionSeed(UUID("9649cb6a-fc1a-51b1-9160-8b13c09de27a"), PermissionKey.MCP_SERVER_MANAGE),
+    PermissionSeed(UUID("81c2b029-90f8-406e-b4eb-2f1d5a0c3c18"), PermissionKey.SHARED_TRANSCRIPT_MANAGE),
 )
 PERMISSION_ID_BY_KEY = {permission.key: permission.id for permission in PERMISSIONS}
 
@@ -152,6 +154,9 @@ _OWNER_ORGANIZATION_KEYS = frozenset(
         # Organization-scoped only: an Organization MCP Server lends one Organization
         # credential to many Agents, so choosing it is not an Agent Owner's call.
         PermissionKey.MCP_SERVER_MANAGE,
+        # Organization-scoped only: Shared Transcripts belong to the Organization, so its
+        # Owners and Admins list, rename and revoke any of them, whoever shared them.
+        PermissionKey.SHARED_TRANSCRIPT_MANAGE,
     }
 )
 _ADMIN_ORGANIZATION_KEYS = _OWNER_ORGANIZATION_KEYS - {

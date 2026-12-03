@@ -1,6 +1,7 @@
 """Shared Transcripts: sharing a Web Chat thread and reading it through its Share Link."""
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 from uuid import UUID, uuid7
 
 from fastapi import status
@@ -22,7 +23,6 @@ from api.domains.conversations.models import AgentChatMessage, ConversationType,
 from api.domains.events.models import OutboxMessage
 from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_VIEWER_ROLE_ID
 from api.domains.shared_transcripts.models import SharedTranscript
-from api.domains.shared_transcripts.service import SharedTranscriptService
 from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationRole
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -52,9 +52,9 @@ _ENV = {
 }
 
 
-def _given(enabled: bool = True) -> list:
+def _given() -> list:
     return [
-        set_env_variable({**_ENV, "SHARED_TRANSCRIPTS_ENABLED": "true" if enabled else "false"}),
+        set_env_variable(_ENV),
         prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule()]),
         prepare_api_server(),
         create_test_client(),
@@ -384,7 +384,7 @@ def test_a_member_without_agent_access_cannot_see_the_agent_to_share():
             assert_that(_share(context, token=member_token).status_code, equal_to(status.HTTP_404_NOT_FOUND))
 
 
-def test_only_the_sharer_can_revoke_in_this_slice():
+def test_another_member_cannot_revoke_a_share_that_is_not_theirs():
     with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
         created = _shared(context)
         editor_token, _ = _member_token(context, OrganizationRole.MEMBER, AGENT_EDITOR_ROLE_ID)
@@ -393,6 +393,33 @@ def test_only_the_sharer_can_revoke_in_this_slice():
         with then("it is not found, and the link still works"):
             assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND))
             assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_200_OK))
+
+
+def _members_share(context, role: OrganizationRole = OrganizationRole.MEMBER) -> tuple[dict, str]:
+    """A share made by another Agent Editor of the scenario's Agent, and their token."""
+    token, member = _member_token(context, role, AGENT_EDITOR_ROLE_ID)
+    web_chat_thread_has_messages([("user", "a member's question"), ("agent", "an answer")], user=member)(context)
+    return _shared(context, token=token), token
+
+
+def test_an_owner_or_admin_can_revoke_and_rename_a_members_share():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        created, _ = _members_share(context)
+        admin_token, _ = _member_token(context, OrganizationRole.ADMIN)
+        transcript_id = created["shared_transcript"]["id"]
+        with when("an Admin renames it"):
+            renamed = _rename(context, transcript_id, "Reviewed by an Admin", token=admin_token)
+        with then("the new title is public"):
+            assert_that(renamed.status_code, equal_to(status.HTTP_200_OK), renamed.text)
+            assert_that(_read_public(context, created["token"]).json()["title"], equal_to("Reviewed by an Admin"))
+        with when("the Owner revokes it"):
+            response = _revoke(context, transcript_id)
+        with then("the link is gone, and the audit record names the Owner"):
+            assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_404_NOT_FOUND))
+            with Session(_delegate(context).engine) as session:
+                revoked = session.exec(select(SharedTranscript).where(col(SharedTranscript.id) == transcript_id)).one()
+            assert_that(revoked.revoked_by_user_id, equal_to(context.user.id))
 
 
 def test_another_organization_can_neither_share_from_nor_revoke_in_this_one():
@@ -438,33 +465,15 @@ def test_a_deleted_agents_share_links_are_not_found():
 def test_a_busy_link_is_rate_limited():
     with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
         created = _shared(context)
-        with when("one link is read more often than its burst allows"):
-            codes = [_read_public(context, created["token"]).status_code for _ in range(31)]
+        with when("one link is read more often than its burst allows, all in the same instant"):
+            # A frozen clock: a slow run must not refill the bucket between reads.
+            with patch("api.domains.shared_transcripts.service.time.monotonic", return_value=1_000_000.0):
+                codes = [_read_public(context, created["token"]).status_code for _ in range(31)]
+                retry_after = _read_public(context, created["token"]).headers.get("retry-after")
         with then("the extra read is refused with a retry hint"):
             assert_that(codes[:30], equal_to([200] * 30))
             assert_that(codes[30], equal_to(status.HTTP_429_TOO_MANY_REQUESTS))
-            assert_that(_read_public(context, created["token"]).headers["retry-after"], is_(not_(None)))
-
-
-def test_the_feature_is_off_by_default():
-    with given([*_given(enabled=False), web_chat_thread_has_messages(_THREAD)]) as context:
-        with then("it reports unavailable and refuses to share"):
-            availability = context.client.get(
-                _ORG.format(organization_id=context.organization.id) + "/shared-transcripts/availability",
-                headers=_auth(context.access_token),
-            )
-            assert_that(availability.json(), equal_to({"available": False}))
-            assert_that(_share(context).status_code, equal_to(status.HTTP_404_NOT_FOUND))
-
-
-def test_turning_the_feature_off_hides_existing_links():
-    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
-        created = _shared(context)
-        with when("the deployment flag is off"):
-            service = context.injector.get(SharedTranscriptService)
-            service.config = service.config.model_copy(update={"shared_transcripts_enabled": False})
-        with then("the link reads as not found"):
-            assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_404_NOT_FOUND))
+            assert_that(retry_after, is_(not_(None)))
 
 
 # Slice 2: choosing what to share.
@@ -622,3 +631,85 @@ def test_only_the_sharer_renames_and_a_revoked_one_cannot_be_renamed():
         with then("after revoking, renaming is not found too"):
             _revoke(context, transcript_id)
             assert_that(_rename(context, transcript_id, "Too late").status_code, equal_to(status.HTTP_404_NOT_FOUND))
+
+
+# Slice 3: the Organization's list of shares.
+
+
+def _list(context, token: str | None = None, **params):
+    return context.client.get(
+        _ORG.format(organization_id=context.organization.id) + "/shared-transcripts",
+        headers=_auth(token or context.access_token),
+        params=params,
+    )
+
+
+def test_an_owner_lists_every_share_in_the_organization_newest_first():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        mine = _shared(context, title="Mine")
+        theirs, _ = _members_share(context)
+        _revoke(context, mine["shared_transcript"]["id"])
+        with when("the Owner lists shares"):
+            response = _list(context)
+        with then("both are listed with who shared them and their state"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            body = response.json()
+            assert_that(body, has_entries(page=1, page_size=25, total=2))
+            assert_that(
+                body["items"],
+                contains_exactly(
+                    has_entries(
+                        id=theirs["shared_transcript"]["id"],
+                        title="a member's question",
+                        agent_name="Helpful Agent",
+                        status="LIVE",
+                        shared_by_me=False,
+                        shared_by_display=contains_string("member-"),
+                        message_count=2,
+                    ),
+                    has_entries(id=mine["shared_transcript"]["id"], status="REVOKED", shared_by_me=True),
+                ),
+            )
+
+
+def test_a_member_lists_only_their_own_shares():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        _shared(context)
+        theirs, member_token = _members_share(context)
+        with then("the Member sees just theirs"):
+            items = _list(context, token=member_token).json()["items"]
+            assert_that([item["id"] for item in items], equal_to([theirs["shared_transcript"]["id"]]))
+
+
+def test_the_list_pages_and_counts_views():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        first = _shared(context, title="First")
+        _shared(context, title="Second")
+        _read_public(context, first["token"])
+        with then("a page of one holds the newest, and the total counts both"):
+            body = _list(context, page=1, page_size=1).json()
+            assert_that(body, has_entries(total=2, page_size=1))
+            assert_that([item["title"] for item in body["items"]], equal_to(["Second"]))
+            older = _list(context, page=2, page_size=1).json()["items"]
+            assert_that(older, contains_exactly(has_entries(title="First", view_count=1)))
+
+
+def test_a_deleted_agents_shares_are_listed_as_such():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        _shared(context)
+        with Session(_delegate(context).engine) as session:
+            agent = session.exec(select(Agent).where(Agent.id == context.agent.id)).one()
+            agent.deleted_at = datetime.now(UTC)
+            session.add(agent)
+            session.commit()
+        with then("the share shows its Agent was deleted"):
+            assert_that(_list(context).json()["items"], contains_exactly(has_entries(status="AGENT_DELETED")))
+
+
+def test_another_organizations_shares_are_not_listed():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        _shared(context)
+        del context.organization
+        there_is_an_organization_with_user_and_access_token(email="other-owner@example.com", name="Other")(context)
+        with then("the other Owner's list is empty"):
+            assert_that(_list(context).json(), has_entries(total=0, items=[]))

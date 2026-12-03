@@ -10,15 +10,16 @@ from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.routes import get_current_user
 from api.domains.shared_transcripts.models import (
     PublicSharedTranscript,
-    SharedTranscriptAvailability,
     SharedTranscriptCreate,
     SharedTranscriptCreated,
+    SharedTranscriptListItem,
     SharedTranscriptPreview,
     SharedTranscriptRead,
     SharedTranscriptUpdate,
 )
 from api.domains.shared_transcripts.service import SharedTranscriptService
 from api.domains.web_chat.models import MAIN_THREAD_ID
+from api.infrastructure.shared.models import PaginatedItems
 
 
 class ShareLinkAccessLogFilter(logging.Filter):
@@ -45,12 +46,14 @@ shared_transcripts_router = APIRouter(prefix="/organizations/{organization_id}",
 public_shared_transcripts_router = APIRouter(prefix="/public/shared-transcripts", tags=["shared-transcripts"])
 
 
-@shared_transcripts_router.get("/shared-transcripts/availability", response_model=SharedTranscriptAvailability)
-def get_shared_transcript_availability(
+@shared_transcripts_router.get("/shared-transcripts", response_model=PaginatedItems[SharedTranscriptListItem])
+def list_shared_transcripts(
     context: Annotated[CurrentUserContext, Depends(get_current_user())],
     service: Service,
-) -> SharedTranscriptAvailability:
-    return service.availability(context)
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> PaginatedItems[SharedTranscriptListItem]:
+    return service.list_shares(context, page, page_size)
 
 
 @shared_transcripts_router.get(

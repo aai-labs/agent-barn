@@ -235,10 +235,6 @@ class Config(BaseSettings):
     agent_firecrawl_base_url: str = ""
     agent_firecrawl_api_key: str = ""
 
-    # Shared Transcripts (public Share Links on /s/{token}) while the epic is in
-    # delivery. Off hides the feature: no new shares, and every Share Link is not found.
-    shared_transcripts_enabled: bool = False
-
     analytics_enabled: bool = True
     analytics_posthog_host: str = DEFAULT_POSTHOG_HOST
     analytics_posthog_project_token: str = DEFAULT_POSTHOG_PROJECT_TOKEN

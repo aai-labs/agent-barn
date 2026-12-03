@@ -11,7 +11,6 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from injector import inject, singleton
 
-from api.core.config import Config
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent
 from api.domains.auth.models import CurrentUserContext
@@ -22,6 +21,7 @@ from api.domains.events.catalog import SHARED_TRANSCRIPT_CREATED, SHARED_TRANSCR
 from api.domains.events.dispatch import EventDeliveryDispatcher
 from api.domains.onboarding.settings_service import TrialSettingsService
 from api.domains.rbac.catalog import PermissionKey
+from api.domains.rbac.policy import PermissionPolicy
 from api.domains.shared_transcripts.models import (
     MAX_PREVIEW_MESSAGES,
     MAX_SHARED_MESSAGES,
@@ -30,18 +30,20 @@ from api.domains.shared_transcripts.models import (
     PublicSharedTranscript,
     PublicSharedTranscriptMessage,
     SharedTranscript,
-    SharedTranscriptAvailability,
     SharedTranscriptCreate,
     SharedTranscriptCreated,
+    SharedTranscriptListItem,
     SharedTranscriptPreview,
     SharedTranscriptPreviewMessage,
     SharedTranscriptRead,
     SharedTranscriptSourceKind,
+    SharedTranscriptStatus,
     SharedTranscriptUpdate,
 )
 from api.domains.shared_transcripts.rate_limit import PublicReadRateLimiter
 from api.domains.shared_transcripts.repository import AuditActor, SharedTranscriptRepository
 from api.domains.web_chat.repository import WebChatRepository
+from api.infrastructure.shared.models import PaginatedItems
 
 DEFAULT_TITLE_LENGTH = 80
 _TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -130,8 +132,8 @@ def _bad_request(detail: str) -> HTTPException:
 @singleton
 @dataclass
 class SharedTranscriptService:
-    config: Config
     authorization: AgentAuthorization
+    permission_policy: PermissionPolicy
     repository: SharedTranscriptRepository
     connections: CommunicationConnectionRepository
     web_chat: WebChatRepository
@@ -139,15 +141,10 @@ class SharedTranscriptService:
     dispatcher: EventDeliveryDispatcher
     rate_limiter: PublicReadRateLimiter
 
-    def availability(self, context: CurrentUserContext) -> SharedTranscriptAvailability:
-        context.require_current_user_organization()
-        return SharedTranscriptAvailability(available=self.config.shared_transcripts_enabled)
-
     def preview_web_chat_thread(
         self, context: CurrentUserContext, agent_id: UUID, thread_id: str
     ) -> SharedTranscriptPreview:
         """The latest messages of the requester's own thread, labelled as they would be shared."""
-        self._require_enabled()
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         window, has_earlier = self._web_chat_window(context, agent, thread_id)
         labels = snapshot_messages(window, sharer_label=_PARTICIPANT)
@@ -169,7 +166,6 @@ class SharedTranscriptService:
     def share_web_chat_thread(
         self, context: CurrentUserContext, agent_id: UUID, data: SharedTranscriptCreate
     ) -> SharedTranscriptCreated:
-        self._require_enabled()
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         thread_id = data.source.thread_id
         window, _ = self._web_chat_window(context, agent, thread_id)
@@ -221,19 +217,46 @@ class SharedTranscriptService:
         title = data.title.strip()
         if not title:
             raise _bad_request("The title can't be empty.")
-        transcript = self.repository.get_in_organization(transcript_id, organization_id)
-        if transcript is None or transcript.shared_by_user_id != context.user.id or transcript.revoked_at is not None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
+        transcript = self._changeable(context, organization_id, transcript_id)
         updated = self.repository.update_title(transcript.id, organization_id, title)
         if updated is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
         return self._read(updated)
 
-    def revoke(self, context: CurrentUserContext, transcript_id: UUID) -> None:
+    def list_shares(
+        self, context: CurrentUserContext, page: int, page_size: int
+    ) -> PaginatedItems[SharedTranscriptListItem]:
+        """Everyone's for an Owner or Admin; a Member's own otherwise."""
         organization_id = context.require_current_user_organization().organization_id
-        transcript = self.repository.get_in_organization(transcript_id, organization_id)
-        if transcript is None or transcript.shared_by_user_id != context.user.id:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
+        manages = self._manages(context, organization_id)
+        rows, total = self.repository.list_in_organization(
+            organization_id,
+            shared_by_user_id=None if manages else context.user.id,
+            offset=(page - 1) * page_size,
+            limit=page_size,
+        )
+        items = [
+            SharedTranscriptListItem(
+                **self._read(transcript).model_dump(),
+                agent_name=transcript.agent_name,
+                status=(
+                    SharedTranscriptStatus.REVOKED
+                    if transcript.revoked_at is not None
+                    else SharedTranscriptStatus.AGENT_DELETED
+                    if agent_deleted
+                    else SharedTranscriptStatus.LIVE
+                ),
+                shared_by_display=transcript.shared_by_display,
+                shared_by_me=transcript.shared_by_user_id == context.user.id,
+            )
+            for transcript, agent_deleted in rows
+        ]
+        return PaginatedItems(page=page, page_size=page_size, total=total, items=items)
+
+    def revoke(self, context: CurrentUserContext, transcript_id: UUID) -> None:
+        """By the sharer, or an Owner or Admin. Anyone else reads it as not found."""
+        organization_id = context.require_current_user_organization().organization_id
+        transcript = self._changeable(context, organization_id, transcript_id)
         delivery_ids = self.repository.revoke(
             transcript.id,
             organization_id,
@@ -245,7 +268,7 @@ class SharedTranscriptService:
 
     def read_public(self, token: str) -> PublicSharedTranscript:
         """The unauthenticated read. Every reason it fails reads the same: not found."""
-        if not self.config.shared_transcripts_enabled or _TOKEN_PATTERN.fullmatch(token) is None:
+        if _TOKEN_PATTERN.fullmatch(token) is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
         token_hash = hash_token(token)
         now = time.monotonic()
@@ -294,9 +317,20 @@ class SharedTranscriptService:
     def _own_name(context: CurrentUserContext) -> str | None:
         return (context.user.full_name or "").strip() or None
 
-    def _require_enabled(self) -> None:
-        if not self.config.shared_transcripts_enabled:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    def _manages(self, context: CurrentUserContext, organization_id: UUID) -> bool:
+        return (
+            self.permission_policy.resolve(context, organization_id, PermissionKey.SHARED_TRANSCRIPT_MANAGE) is not None
+        )
+
+    def _changeable(self, context: CurrentUserContext, organization_id: UUID, transcript_id: UUID) -> SharedTranscript:
+        """A Shared Transcript the caller may rename or revoke: their own, or any of the
+        Organization's for an Owner or Admin. Anything else is not found."""
+        transcript = self.repository.get_in_organization(transcript_id, organization_id)
+        if transcript is None or (
+            transcript.shared_by_user_id != context.user.id and not self._manages(context, organization_id)
+        ):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
+        return transcript
 
     @staticmethod
     def _raise_if_limited(wait: float) -> None:

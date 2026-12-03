@@ -67,6 +67,31 @@ class SharedTranscriptRepository:
                 )
             ).one_or_none()
 
+    def list_in_organization(
+        self,
+        organization_id: UUID,
+        *,
+        shared_by_user_id: UUID | None,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[tuple[SharedTranscript, bool]], int]:
+        """Newest first, each with whether its Agent is deleted, and the total count.
+        ``shared_by_user_id`` narrows the list to one sharer's."""
+        conditions = [col(SharedTranscript.organization_id) == organization_id]
+        if shared_by_user_id is not None:
+            conditions.append(col(SharedTranscript.shared_by_user_id) == shared_by_user_id)
+        with Session(self.delegate.engine) as session:
+            total = session.exec(select(sa.func.count()).select_from(SharedTranscript).where(*conditions)).one()
+            rows = session.exec(
+                select(SharedTranscript, col(Agent.deleted_at).is_not(None))
+                .join(Agent, col(Agent.id) == col(SharedTranscript.agent_id))
+                .where(*conditions)
+                .order_by(col(SharedTranscript.created_at).desc(), col(SharedTranscript.id).desc())
+                .offset(offset)
+                .limit(limit)
+            ).all()
+            return [(transcript, bool(agent_deleted)) for transcript, agent_deleted in rows], total
+
     def update_title(self, transcript_id: UUID, organization_id: UUID, title: str) -> SharedTranscript | None:
         """Rename a live Shared Transcript; a revoked or missing one is left alone."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
