@@ -18,7 +18,15 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
-### 2026-12-03 — review fixes
+### 2026-12-03 — second review's fixes
+
+- Fixed: Slack workspace addresses (permalinks, files) and Discord message links still put the workspace or server and channel ids on the page, as did `<#D…>`, `slack://` and `tel:` links, Slack dates and Discord slash commands and sounds. All are rewritten.
+- Fixed: Settings → Shared chats told a Member who is an Agent Owner they couldn't restore a share of that Agent which the API would restore; `can_restore` now uses the same rule as restoring. Who revoked a share is now checked under the row lock, so a revocation made during a sharer's restore is never undone by them.
+- Fixed: two readers missing the same page at once counted its size twice, and enough of them emptied the render cache for good. A hung API now gives the 503 page after 10 seconds, and so does a 200 the page can't read.
+- Changed: the takedown form says a link that was already revoked is now taken down and can't be restored.
+- Open question: a manager's revoke of a share its sharer already revoked is a no-op, so the sharer can still restore it. Taking over the revocation would let the manager hold it down.
+- Not done: the rewrite also runs inside code blocks, and the render cache counts characters, not bytes (Nits).
+- Evidence: Shared Transcripts API suites and the snapshot unit tests passed; the new Agent Owner `can_restore` test fails with the old list rule. Playwright: the 503 page for a 200 that isn't JSON; the takedown form's wording. A script reproducing the cache drift rendered one key 5 times in 5 reads before the fix and once after. The 10-second timeout is not exercised by a test.
 
 A review of the branch found these; each fix has a test.
 
