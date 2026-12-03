@@ -104,9 +104,9 @@ STORAGE_ENFORCES_SIZE=false
 # excludes. In Kubernetes the chart wires this from its own image values; set it
 # by hand only when running the API outside the chart.
 API_IMAGE=
-# The smallest a restore point's own PVC may be. Each one is otherwise as large
-# as the Agent's storage (its Agent Storage Size, or more if its volume already
-# has more), so a capture always fits where sizes are enforced.
+# The smallest a restore point's own PVC may be. Each one otherwise holds the
+# Agent's storage (its Agent Storage Size, or more if its volume already has
+# more) plus a margin, so a capture fits where sizes are enforced.
 RESTORE_POINT_SIZE=1Gi
 # Restore points kept per Agent outside the schedule. A user's own capture is
 # refused at the limit; backups taken before an update or a restore are never

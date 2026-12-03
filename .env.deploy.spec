@@ -172,8 +172,8 @@ AGENT_STORAGE_CLASS=
 STORAGE_ENFORCES_SIZE=false
 
 # ── Restore points ───────────────────────────────────────────────────────────
-# The smallest a restore point's own PVC may be; each is otherwise as large as
-# the Agent's storage. On local-path these volumes are node-local and unreplicated:
+# The smallest a restore point's own PVC may be; each otherwise holds the
+# Agent's storage plus a margin. On local-path these volumes are node-local and unreplicated:
 # a restore point does not survive loss of the node holding the agent's volume.
 RESTORE_POINT_SIZE=1Gi
 # Manual restore points retained per Agent. The Job image is not configured here
