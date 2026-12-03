@@ -114,7 +114,6 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 .messages + .thread > summary, .thread + .messages { border-top: 1px solid var(--frame); }
 .message { display: grid; grid-template-columns: 52px 128px minmax(0, 1fr); align-items: baseline; padding: 10px 28px 10px 0; }
 .message + .message { border-top: 1px solid var(--rule); }
-.message.reply { background: linear-gradient(90deg, transparent 52px, var(--rule) 52px, var(--rule) 54px, transparent 54px); }
 .index { font-family: var(--mono); font-size: 11px; color: var(--stone); text-align: right; padding-right: 14px; }
 .agent .index { color: var(--orange-text); font-weight: 600; }
 .sender { font-weight: 600; font-size: 13.5px; padding-right: 12px; overflow-wrap: anywhere; }
@@ -181,7 +180,6 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
   main { padding-top: 32px; padding-bottom: 48px; }
   .transcript { margin-top: 24px; box-shadow: 6px 6px 0 var(--orange); margin-right: 6px; }
   .message { grid-template-columns: 36px minmax(0, 1fr); padding-right: 16px; }
-  .message.reply { background: linear-gradient(90deg, transparent 36px, var(--rule) 36px, var(--rule) 38px, transparent 38px); }
   .index { padding-right: 10px; }
   .sender, .body { grid-column: 2; }
   .body { margin-top: 2px; }
