@@ -8,10 +8,18 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 - Delivered: slice 1 behind `SHARED_TRANSCRIPTS_ENABLED` (off by default). A whole Web Chat thread can be shared and read at `/s/{token}`; the sharer can revoke.
 - The public page is a standalone, script-free HTML document with server-rendered markdown and syntax highlighting, downloadable as a file.
-- Next: slice 2 (preview: range, exclusions, title, show own name).
+- Delivered: slice 2. The sharer previews the thread, picks a range minus exclusions (at most 500 in a row), may show their own name, and can rename the share after creating it.
+- Next: slice 3 (Organization controls, then turn on or remove the flag).
 - Blockers: slice 3 depends on Organization suspension, which `CONTEXT.md` defines but the code does not implement.
 
 ## Changes
+
+### 2026-12-03 — slice 2: preview before sharing
+
+- Delivered: `GET …/agents/{agent_id}/shared-transcripts/preview` (the latest 1,000 non-empty messages of the requester's own thread, labelled as shared, with `own_name`); `first_message_id`, `last_message_id`, `excluded_message_ids` and `show_own_name` on create; `PATCH …/shared-transcripts/{id}` to rename (sharer only, not revoked). The Share dialog lists the messages with checkboxes (shift-click selects a run), a title field defaulting to the first selected message, and "Show my name"; after creating, the title can be edited.
+- Changed: the chat header button reads "Share chat", since the page already has a "Share" button for Agent access. The 500 cap now counts the chosen range after empty messages are dropped, not the raw thread. `snapshot_messages` takes one `sharer_label` for Web Chat instead of matching a sender id, because every non-Agent message in a Web Chat thread is the sharer's.
+- Evidence: 9 more API integration tests (preview labels and empties, range with exclusion and own name, no name refused, a 500 range from 600 messages and a 501 range refused, the 1,000 reach, another person's message id refused, preview permissions, rename and its refusals; 28 in all) and unit tests for the selection rules. 3 Playwright tests for the dialog against mocked routes check the exact request body (range, exclusion, own name), shift-click, the rename request and the disabled name option; screenshots of both dialog steps checked. Not run against a live API this slice: the API tests and the Playwright request-body assertion cover the two sides of the contract.
+- Follow-up: renaming has no audit event; a Settings list of shares (slice 3) is the only way to rename after closing the dialog.
 
 ### 2026-12-03 — slice 1: standalone HTML page and download
 

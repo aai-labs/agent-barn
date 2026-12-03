@@ -19,6 +19,32 @@ export const SharedTranscriptCreatedSchema = z.object({
 });
 export type SharedTranscriptCreated = z.infer<typeof SharedTranscriptCreatedSchema>;
 
+export const SharedTranscriptPreviewSchema = z.object({
+  messages: z.array(
+    z.object({
+      id: z.string(),
+      fromAgent: z.boolean(),
+      senderLabel: z.string(),
+      content: z.string(),
+      occurredAt: z.string(),
+    }),
+  ),
+  hasEarlier: z.boolean(),
+  maxMessages: z.number(),
+  ownName: z.string().nullable(),
+});
+export type SharedTranscriptPreview = z.infer<typeof SharedTranscriptPreviewSchema>;
+export type SharedTranscriptPreviewMessage = SharedTranscriptPreview["messages"][number];
+
+export interface ShareSelection {
+  threadId: string;
+  firstMessageId: string;
+  lastMessageId: string;
+  excludedMessageIds: string[];
+  title?: string;
+  showOwnName: boolean;
+}
+
 export const SharedTranscriptAvailabilitySchema = z.object({
   available: z.boolean(),
 });

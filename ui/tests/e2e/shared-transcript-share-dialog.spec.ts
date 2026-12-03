@@ -1,0 +1,156 @@
+import { expect, test, type Page, type Request } from "@playwright/test";
+
+import { MOCK_AGENT_ID } from "../pages/data-support/agent-data-support.po";
+import { DataSupport } from "../pages/data-support/data-support.po";
+import { AgentDetailPage } from "../pages/agent-detail-page.po";
+
+const SHARE_ID = "5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a";
+const TOKEN = "createdTranscriptToken_0123456789abcdefghij";
+
+/** Web Chat message ids are UUIDs. */
+const messageId = (index: number) => `0000000${index}-0000-4000-8000-000000000000`;
+
+const previewMessages = [
+  { id: messageId(0), from_agent: false, sender_label: "Participant 1", content: "Hi" },
+  { id: messageId(1), from_agent: true, sender_label: "Maya", content: "Hello! How can I help?" },
+  { id: messageId(2), from_agent: false, sender_label: "Participant 1", content: "My password is hunter2" },
+  { id: messageId(3), from_agent: true, sender_label: "Maya", content: "I can't see passwords." },
+  { id: messageId(4), from_agent: false, sender_label: "Participant 1", content: "Thanks!" },
+].map((message, index) => ({ ...message, occurred_at: `2026-12-03T09:0${index}:00Z` }));
+
+function sharedTranscript(title: string, messageCount: number) {
+  return {
+    id: SHARE_ID,
+    agent_id: MOCK_AGENT_ID,
+    title,
+    platform_key: "web",
+    message_count: messageCount,
+    view_count: 0,
+    created_at: "2026-12-03T10:00:00Z",
+    revoked_at: null,
+  };
+}
+
+/** Mocks the chat and the Shared Transcript endpoints; returns the requests the dialog sent. */
+async function interceptSharing(page: Page, { ownName = "Ada Lovelace" }: { ownName?: string | null } = {}) {
+  const sent: { create?: Record<string, unknown>; rename?: Record<string, unknown> } = {};
+
+  await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const messages = previewMessages.map((message) => ({
+      id: message.id,
+      direction: message.from_agent ? "OUTBOUND" : "INBOUND",
+      content: message.content,
+      occurred_at: message.occurred_at,
+      delivery_status: "SUCCEEDED",
+      cancel_requested_at: null,
+      error_message: null,
+    }));
+    await route.fulfill({
+      status: 200,
+      contentType: path.endsWith("/stream") ? "text/event-stream" : "application/json",
+      body: path.endsWith("/stream") ? ": keep-alive\n\n" : JSON.stringify(path.endsWith("/messages") ? messages : []),
+    });
+  });
+  await page.route("**/api/v1/organizations/*/shared-transcripts/availability", (route) =>
+    route.fulfill({ json: { available: true } }),
+  );
+  await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/preview**", (route) =>
+    route.fulfill({
+      json: { messages: previewMessages, has_earlier: false, max_messages: 500, own_name: ownName },
+    }),
+  );
+  await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts", async (route, request: Request) => {
+    sent.create = request.postDataJSON();
+    await route.fulfill({
+      status: 201,
+      json: { shared_transcript: sharedTranscript("Hello! How can I help?", 3), token: TOKEN, path: `/s/${TOKEN}` },
+    });
+  });
+  await page.route(`**/api/v1/organizations/*/shared-transcripts/${SHARE_ID}`, async (route, request) => {
+    sent.rename = request.postDataJSON();
+    await route.fulfill({ json: sharedTranscript(String(sent.rename?.title), 3) });
+  });
+  return sent;
+}
+
+test.describe("Share a Web Chat thread", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test.beforeEach(async ({ page }) => {
+    const dataSupportPage = new DataSupport(page);
+    await dataSupportPage.auth.interceptRefreshRequest();
+    await dataSupportPage.users.interceptGetUserContextRequest();
+    await dataSupportPage.users.interceptGetOrganizationsRequest();
+    await dataSupportPage.agents.interceptGetAgentRequest();
+    await dataSupportPage.agents.interceptGetAgentTemplateRequest();
+    await dataSupportPage.agents.interceptGetAgentHealthRequest();
+    await dataSupportPage.agents.interceptGetConversationChannelsRequest();
+    await dataSupportPage.agents.interceptGetTemplatesRequest();
+    await dataSupportPage.agents.interceptGetAgentConfigurationRequest();
+    await dataSupportPage.agents.interceptGetModelsRequest();
+  });
+
+  test("shares a chosen range without an excluded message, under my name, then renames it", async ({ page }) => {
+    const sent = await interceptSharing(page);
+    await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
+
+    await page.getByRole("button", { name: "Share chat" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this chat" });
+    await expect(dialog.getByText("My password is hunter2")).toBeVisible();
+    await expect(dialog.getByText("5 of 5 messages selected.", { exact: false })).toBeVisible();
+
+    await dialog.getByRole("checkbox", { name: "Include message 1" }).click();
+    await dialog.getByRole("checkbox", { name: "Include message 3" }).click();
+    await expect(dialog.getByText("3 of 5 messages selected.", { exact: false })).toBeVisible();
+    await expect(dialog.getByLabel("Title (optional)")).toHaveAttribute("placeholder", "Hello! How can I help?");
+
+    await dialog.getByRole("checkbox", { name: "Show my name, Ada Lovelace" }).click();
+    await expect(dialog.getByText("Ada Lovelace", { exact: true }).first()).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Create link" }).click();
+
+    const created = page.getByRole("dialog", { name: "Share link ready" });
+    await expect(created.getByLabel("Share link")).toHaveValue(new RegExp(`/s/${TOKEN}$`));
+    expect(sent.create).toEqual({
+      source: { kind: "WEB_CHAT_THREAD", thread_id: "main" },
+      first_message_id: messageId(1),
+      last_message_id: messageId(4),
+      excluded_message_ids: [messageId(2)],
+      show_own_name: true,
+    });
+
+    await created.getByLabel("Title", { exact: true }).fill("Password help");
+    await created.getByRole("button", { name: "Save title" }).click();
+    await expect(page.getByText("Title saved")).toBeVisible();
+    expect(sent.rename).toEqual({ title: "Password help" });
+    await expect(created.getByRole("button", { name: "Save title" })).toBeDisabled();
+  });
+
+  test("selects a run with shift-click and needs at least one message", async ({ page }) => {
+    await interceptSharing(page);
+    await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
+
+    await page.getByRole("button", { name: "Share chat" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this chat" });
+    await dialog.getByRole("button", { name: "Clear" }).click();
+    await expect(dialog.getByText("No messages selected.")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Create link" })).toBeDisabled();
+
+    await dialog.getByRole("checkbox", { name: "Include message 2" }).click();
+    await dialog.getByRole("checkbox", { name: "Include message 4" }).click({ modifiers: ["Shift"] });
+    await expect(dialog.getByText("3 of 5 messages selected.", { exact: false })).toBeVisible();
+    await expect(dialog.getByRole("checkbox", { name: "Include message 3" })).toBeChecked();
+    await expect(dialog.getByRole("button", { name: "Create link" })).toBeEnabled();
+  });
+
+  test("can't show a name the profile doesn't have", async ({ page }) => {
+    await interceptSharing(page, { ownName: null });
+    await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
+
+    await page.getByRole("button", { name: "Share chat" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this chat" });
+    await expect(dialog.getByRole("checkbox", { name: "Show my name" })).toBeDisabled();
+    await expect(dialog.getByText("Your profile has no name", { exact: false })).toBeVisible();
+  });
+});

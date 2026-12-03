@@ -6,15 +6,17 @@ Read before changing how Conversation Messages are shared publicly: the snapshot
 
 ## Role in the system
 
-A Shared Transcript is a frozen, public copy of one Agent's Conversation Messages from one place. Anyone holding its Share Link reads it at `/s/{token}` on the dashboard's own origin without signing in. Today only a whole Web Chat thread can be shared; ranges, Conversations sources and Organization controls are later slices.
+A Shared Transcript is a frozen, public copy of one Agent's Conversation Messages from one place. Anyone holding its Share Link reads it at `/s/{token}` on the dashboard's own origin without signing in. Today a Web Chat thread, or a chosen range of it, can be shared; Conversations sources and Organization controls are later slices.
 
 The feature is behind the deployment flag `SHARED_TRANSCRIPTS_ENABLED` (Helm `sharedTranscriptsEnabled`), off by default. Off means: `GET …/shared-transcripts/availability` answers `available: false` and the UI shows no Share button, creating answers 404, and every Share Link reads as not found.
 
 ## Invariants
 
 - **Snapshot.** Sharing copies each message's text into `shared_transcript_message`. Later edits, deletions or new messages in the source never change it. Only messages are copied: no Tool Calls, no Web Chat approval parts, and no empty messages.
-- **At most 500 messages.** A source with more is refused with 400 and a message naming the limit.
-- **Anonymized senders.** The Agent's messages carry the Agent's name. Every other sender is "Participant N", numbered by first appearance; sender ids and names are never copied. (A Web Chat sharer choosing to show their own name is slice 2.)
+- **Chosen from a preview.** The sharer previews the latest 1,000 non-empty messages of their own thread, labelled as they would appear publicly, and picks a consecutive range (`first_message_id` to `last_message_id`, the whole preview when absent) minus `excluded_message_ids`. Exclusions must be inside the range, at least one message must remain, and a message id no longer in the preview is refused.
+- **At most 500 messages in a row.** The range may span at most 500 messages, counting excluded ones; a longer range is refused with 400 and a message naming the limit.
+- **Anonymized senders.** The Agent's messages carry the Agent's name. Every other sender is "Participant N", numbered by first appearance; sender ids and names are never copied. A Web Chat thread is the sharer's own, so every message not from the Agent is theirs: "Participant 1", or their profile's full name when they choose `show_own_name` (refused with 400 when the profile has no name; the email is never used).
+- **Only the title changes.** The sharer can rename a live Shared Transcript (`PATCH`); its messages never change. Renaming records no audit event.
 - **What the public read returns:** title, the Agent's name (a snapshot taken at share time), the source Platform, the share date and the messages. Never the Organization, the channel, sender identities, the sharer or message times.
 - **Owned by the Organization.** `shared_transcript.organization_id` and `agent_id` scope every authenticated query. The sharer is provenance (`shared_by_user_id`, `shared_by_display`) with no foreign key, so the record survives the sharer leaving.
 - **The token is stored only as its SHA-256**, like a Personal API Key, and is shown once when created. Access logs redact it.
@@ -24,6 +26,8 @@ The feature is behind the deployment flag `SHARED_TRANSCRIPTS_ENABLED` (Helm `sh
 ## Authorization
 
 - **Share a Web Chat thread** (`POST /organizations/{org}/agents/{agent_id}/shared-transcripts`): `agent.update` through `AgentAuthorization.require_action` (concealed Agent 404, visible without the grant 403). Only the requester's own thread can be shared: the channel is always the caller's user id, so no request value can name another person's thread.
+- **Preview** (`GET /organizations/{org}/agents/{agent_id}/shared-transcripts/preview?thread_id=`): the same check and the same own-thread rule as sharing.
+- **Rename** (`PATCH /organizations/{org}/shared-transcripts/{id}`): the sharer only, while not revoked; anyone else gets 404.
 - **Revoke** (`DELETE /organizations/{org}/shared-transcripts/{id}`): the sharer only, for now (Owners/Admins in slice 3). Anyone else, or another Organization, gets 404. The sharer can revoke after losing access to the Agent.
 - **Read** (`GET /public/shared-transcripts/{token}`): no authentication. It is not background work and not an Agent surface: the token is the whole capability, and it resolves exactly one live Shared Transcript.
 - Sharing is available on every Tier; it is not a Tier Entitlement.
@@ -56,6 +60,6 @@ The public read is limited per API process: 100 reads at once then 20 per second
 | Queries, view count, staged events | `../../api/domains/shared_transcripts/repository.py` |
 | Public read limits | `../../api/domains/shared_transcripts/rate_limit.py` |
 | Routes, access-log redaction | `../../api/domains/shared_transcripts/routes.py` |
-| Share dialog and button | `../../ui/src/features/shared-transcripts/`, `../../ui/src/features/agents/components/chat-tab.tsx` |
+| Share dialog (preview, selection, rename) and the Share chat button | `../../ui/src/features/shared-transcripts/`, `../../ui/src/features/agents/components/chat-tab.tsx` |
 | Public page, download, headers, markdown | `../../ui/src/app/s/`, `../../ui/src/features/shared-transcripts/transcript-*.ts(x)`, `share-link-response.ts` |
 | Tests | `../../api/tests/integration/test_shared_transcripts.py`, `test_shared_transcripts_schema.py`, `../../api/tests/unit/test_shared_transcript_snapshot.py`, `../../ui/tests/e2e/shared-transcript-page.spec.ts` (fixtures served by `ui/tests/support/stub-backend.mjs`) |

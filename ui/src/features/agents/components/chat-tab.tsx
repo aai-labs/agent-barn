@@ -436,7 +436,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
                   className="af-btn af-btn-ghost af-btn-sm flex items-center gap-1.5"
                   onClick={() => setIsShareOpen(true)}
                 >
-                  <Share2 size={14} /> Share
+                  <Share2 size={14} /> Share chat
                 </button>
               )}
               {/* Wrapped: .af-btn sets its own display, which would win over lg:hidden. */}
