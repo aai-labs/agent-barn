@@ -713,3 +713,17 @@ def test_another_organizations_shares_are_not_listed():
         there_is_an_organization_with_user_and_access_token(email="other-owner@example.com", name="Other")(context)
         with then("the other Owner's list is empty"):
             assert_that(_list(context).json(), has_entries(total=0, items=[]))
+
+
+def test_a_share_is_limited_to_a_megabyte_of_text():
+    big = "x" * 400_000
+    with given([*_given(), web_chat_thread_has_messages([("user", big), ("agent", big), ("user", big)])]) as context:
+        with when("I share all three 400 KB messages, then only two"):
+            too_long = _share(context)
+            preview = _preview(context).json()["messages"]
+            fits = _share(context, first_message_id=preview[0]["id"], last_message_id=preview[1]["id"])
+
+        with then("the first is refused with the limit, and the second is shared"):
+            assert_that(too_long.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(too_long.json()["detail"], contains_string("1 MB"))
+            assert_that(fits.status_code, equal_to(status.HTTP_201_CREATED), fits.text)

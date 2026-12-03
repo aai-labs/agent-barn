@@ -148,6 +148,18 @@ test.describe("Shared Transcript page", () => {
     await expect(page.locator(".site-header").getByRole("link", { name: "Get started" })).toHaveCount(0);
   });
 
+  test("highlights only blocks that name a language and are not too long", async ({ page }) => {
+    await page.goto(`/s/${SHARE_TOKENS.code}`);
+    const bodies = page.locator(".message .body");
+
+    // No guessing: a block without a language stays plain, which keeps rendering cheap.
+    await expect(bodies.nth(0).locator("code [class^='hljs-']")).toHaveCount(0);
+    await expect(bodies.nth(1).locator("code .hljs-keyword").first()).toHaveText("const");
+    // Over 20,000 characters, a named block is shown plain too.
+    await expect(bodies.nth(2).locator("code")).toContainText("reduce((a, b) => a + b, 0)");
+    await expect(bodies.nth(2).locator("code [class^='hljs-']")).toHaveCount(0);
+  });
+
   test("answers unknown links with the same not-found page", async ({ page }) => {
     for (const path of [`/s/${SHARE_TOKENS.unknown}`, "/s/not-a-token", `/s/${SHARE_TOKENS.unknown}/download`]) {
       const response = await page.goto(path);

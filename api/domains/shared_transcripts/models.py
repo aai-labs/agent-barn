@@ -14,6 +14,9 @@ from api.domains.web_chat.models import MAIN_THREAD_ID
 from api.infrastructure.postgres.models import BaseModel
 
 MAX_SHARED_MESSAGES = 500
+# The public page is rendered on the web app's server for each reader, so a share's text
+# is bounded too, not only its message count.
+MAX_SHARED_TEXT_BYTES = 1_000_000
 MAX_TITLE_LENGTH = 200
 # How far back a preview reaches: the latest messages of a thread. A range is chosen inside it.
 MAX_PREVIEW_MESSAGES = 1000

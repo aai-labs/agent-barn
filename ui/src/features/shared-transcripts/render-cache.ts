@@ -1,0 +1,39 @@
+import { createHash } from "node:crypto";
+
+/**
+ * Rendered Share Link documents, kept in this server's memory so a popular or very long
+ * transcript is rendered once rather than on every view. A snapshot never changes except
+ * its title, and the key covers everything the document is built from, so an entry is
+ * never stale: a rename simply makes a new key. Least recently used entries go first.
+ */
+const MAX_ENTRIES = 32;
+const MAX_BYTES = 64 * 1024 * 1024;
+
+type Rendered = { html: string; policy: string[] };
+
+const entries = new Map<string, Rendered>();
+let bytes = 0;
+
+export function renderCacheKey(parts: unknown): string {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
+export async function cachedRender(key: string, render: () => Promise<Rendered>): Promise<Rendered> {
+  const hit = entries.get(key);
+  if (hit) {
+    entries.delete(key);
+    entries.set(key, hit);
+    return hit;
+  }
+  const rendered = await render();
+  const size = rendered.html.length;
+  if (size > MAX_BYTES / 4) return rendered;
+  entries.set(key, rendered);
+  bytes += size;
+  for (const [oldest, value] of entries) {
+    if (entries.size <= MAX_ENTRIES && bytes <= MAX_BYTES) break;
+    entries.delete(oldest);
+    bytes -= value.html.length;
+  }
+  return rendered;
+}

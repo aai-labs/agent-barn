@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 
+import { cachedRender, renderCacheKey } from "./render-cache";
 import { readPublicTranscript } from "./server";
 import {
   downloadFilename,
@@ -25,7 +26,10 @@ export async function shareLinkResponse(
       headers: transcriptHeaders({ "Retry-After": result.retryAfter }),
     });
   }
-  const { html, policy } = await transcriptDocument(result.transcript, { origin: requestOrigin(request), token, variant });
+  const origin = requestOrigin(request);
+  const { html, policy } = await cachedRender(renderCacheKey([variant, origin, token, result.transcript]), () =>
+    transcriptDocument(result.transcript, { origin, token, variant }),
+  );
   const extra: Record<string, string> =
     variant === "download"
       ? { "Content-Disposition": `attachment; filename="${downloadFilename(result.transcript.title)}"` }

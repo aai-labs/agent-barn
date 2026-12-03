@@ -36,6 +36,7 @@ from api.domains.shared_transcripts.mentions import mention_rewriter
 from api.domains.shared_transcripts.models import (
     MAX_PREVIEW_MESSAGES,
     MAX_SHARED_MESSAGES,
+    MAX_SHARED_TEXT_BYTES,
     MAX_TITLE_LENGTH,
     ConversationSource,
     CopiedMessage,
@@ -346,6 +347,11 @@ class SharedTranscriptService:
         source_channel_id: str,
         source_thread_id: str | None,
     ) -> SharedTranscriptCreated:
+        if sum(len(message.content.encode()) for message in messages) > MAX_SHARED_TEXT_BYTES:
+            raise _bad_request(
+                f"A Shared Transcript holds at most {MAX_SHARED_TEXT_BYTES // 1_000_000} MB of text. "
+                "Choose a shorter range or leave out long messages."
+            )
         title = (data.title or "").strip() or default_title(first_content)
         token = secrets.token_urlsafe(32)
         transcript = SharedTranscript(

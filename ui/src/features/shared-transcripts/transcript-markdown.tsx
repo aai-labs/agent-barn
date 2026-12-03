@@ -10,12 +10,16 @@ import remarkGfm from "remark-gfm";
  * their alt text, so nothing loads from another origin; links keep only http, https and
  * mailto targets and carry rel="nofollow noopener noreferrer". Code blocks are highlighted
  * on the server, so the document needs no script.
+ *
+ * The page is rendered on the web app's server for every reader, so highlighting stays
+ * cheap: only blocks that name their language, and only up to MAX_HIGHLIGHTED_CHARACTERS.
+ * Guessing a language, or highlighting one huge block, can take seconds.
  */
 export function TranscriptMarkdown({ content }: { content: string }) {
   return (
     <Markdown
       remarkPlugins={[remarkGfm, remarkHtmlAsText]}
-      rehypePlugins={[[rehypeHighlight, { detect: true }]]}
+      rehypePlugins={[rehypeSkipLongCode, [rehypeHighlight, { detect: false }]]}
       urlTransform={safeUrl}
       components={COMPONENTS}
     >
@@ -46,6 +50,33 @@ const COMPONENTS: Components = {
     return alt ? <span className="image-alt">[image: {alt}]</span> : null;
   },
 };
+
+export const MAX_HIGHLIGHTED_CHARACTERS = 20_000;
+
+type HastNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: { className?: string[] | string };
+  children?: HastNode[];
+};
+
+/** Marks code blocks longer than MAX_HIGHLIGHTED_CHARACTERS `no-highlight`, which rehype-highlight skips. */
+function rehypeSkipLongCode() {
+  const length = (node: HastNode): number =>
+    node.type === "text" ? (node.value?.length ?? 0) : (node.children ?? []).reduce((sum, child) => sum + length(child), 0);
+  return (tree: HastNode) => {
+    const visit = (node: HastNode, parent: HastNode | null) => {
+      if (node.tagName === "code" && parent?.tagName === "pre" && length(node) > MAX_HIGHLIGHTED_CHARACTERS) {
+        const current = node.properties?.className;
+        const classes = Array.isArray(current) ? current : current ? [current] : [];
+        node.properties = { ...node.properties, className: [...classes, "no-highlight"] };
+      }
+      node.children?.forEach((child) => visit(child, node));
+    };
+    visit(tree, null);
+  };
+}
 
 type MdastNode = { type: string; value?: string; children?: MdastNode[] };
 

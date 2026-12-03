@@ -6,7 +6,10 @@ export const SHARE_TOKENS = {
   busy: "busyTranscriptToken_0123456789abcdefghijklm",
   unknown: "unknownTranscriptToken_0123456789abcdefghi",
   threads: "threadTranscriptToken_0123456789abcdefghijk",
+  code: "codeTranscriptToken_0123456789abcdefghijklm",
 };
+
+const LONG_LINE = "const total = items.filter((x) => x.ok).map((x) => x.value).reduce((a, b) => a + b, 0);\n";
 
 const HOSTILE_PARTICIPANT_MESSAGE = [
   "Here is my page: <script>window.__pwned = true</script>",
@@ -63,6 +66,18 @@ export const PUBLIC_TRANSCRIPTS = {
       { from_agent: false, sender_label: "User 2", content: "Acme", thread: 1 },
       { from_agent: false, sender_label: "User 1", content: "@Ella deploy is done", thread: 2 },
       { from_agent: true, sender_label: "Ella", content: "Thanks, @someone.", thread: 2 },
+    ],
+    show_signup_cta: false,
+  },
+  [SHARE_TOKENS.code]: {
+    title: "Code blocks",
+    agent_name: "Ella",
+    platform_key: "web",
+    shared_at: "2026-12-03T09:30:00Z",
+    messages: [
+      { from_agent: true, sender_label: "Ella", content: "```\nconst unnamed = 1;\n```" },
+      { from_agent: true, sender_label: "Ella", content: "```js\nconst named = 1;\n```" },
+      { from_agent: true, sender_label: "Ella", content: "```js\n" + LONG_LINE.repeat(300) + "```" },
     ],
     show_signup_cta: false,
   },
