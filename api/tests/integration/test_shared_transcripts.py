@@ -284,7 +284,7 @@ def test_unknown_revoked_and_malformed_links_read_the_same():
             assert_that({r.text for r in responses}, has_length(1))
 
 
-def test_revoking_is_recorded_once_and_is_permanent():
+def test_revoking_twice_is_recorded_once():
     with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
         created = _shared(context)
         transcript_id = created["shared_transcript"]["id"]

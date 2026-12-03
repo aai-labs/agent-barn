@@ -60,8 +60,8 @@ function placeOf(source: ShareSource, directMessage: boolean): Place {
 /**
  * Shares a Web Chat thread, or a channel, direct message or thread from Conversations,
  * as a Shared Transcript. The sharer first previews the messages exactly as they would
- * appear publicly and picks which to include; the Share Link is then shown once, like a
- * Personal API Key, since only its hash is stored.
+ * appear publicly and picks which to include. The Share Link it then shows stays in the
+ * lists for whoever may revoke it.
  */
 export function ShareThreadDialog({
   agentId,
