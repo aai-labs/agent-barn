@@ -34,7 +34,7 @@ test.describe("Shared Transcript page", () => {
     await expect(page.getByText("Web Chat", { exact: true })).toBeVisible();
 
     const participant = page.locator(".message.participant");
-    await expect(participant.getByText("Participant 1")).toBeVisible();
+    await expect(participant.getByText("User 1")).toBeVisible();
     await expect(participant).toContainText("<script>window.__pwned = true</script>");
     await expect(participant).toContainText('<iframe src="https://evil.example"></iframe>');
     await expect(participant).toContainText("[image: a cat photo]");
@@ -85,7 +85,7 @@ test.describe("Shared Transcript page", () => {
     const html = await readFile(await download.path(), "utf8");
     expect(html.startsWith("<!doctype html>")).toBe(true);
     expect(html).toContain('http-equiv="Content-Security-Policy"');
-    expect(html).toContain("Participant 1");
+    expect(html).toContain("User 1");
     expect(html).not.toContain("Download HTML");
     expect(html).not.toMatch(/<script|<img|<iframe/i);
     expect(html).toContain(`href="${baseURL}/signup"`);
@@ -109,6 +109,30 @@ test.describe("Shared Transcript page", () => {
       [...document.fonts].filter((font) => font.status === "loaded").length,
     ]);
     expect(loaded).toEqual([true, true, 5]);
+  });
+
+  test("groups a channel's threads, each message on one line under its thread", async ({ page }) => {
+    await page.goto(`/s/${SHARE_TOKENS.threads}`);
+
+    const threads = page.locator("details.thread");
+    await expect(threads).toHaveCount(2);
+    await expect(threads.nth(0).locator("summary")).toHaveText("Thread 01·3 messages");
+    await expect(threads.nth(1).locator("summary")).toHaveText("Thread 02·2 messages");
+    await expect(page.locator(".message").first()).toContainText("Morning all");
+    await expect(threads.nth(0).locator(".message .index")).toHaveText(["02", "03", "04"]);
+    await expect(threads.nth(0).locator(".message.reply")).toHaveCount(2);
+
+    // The sender and the message share a line.
+    const row = threads.nth(0).locator(".message").first();
+    const sender = await row.locator(".sender").boundingBox();
+    const body = await row.locator(".body p").boundingBox();
+    expect(Math.abs((sender?.y ?? 0) - (body?.y ?? 100))).toBeLessThan(6);
+    expect(body?.x ?? 0).toBeGreaterThan((sender?.x ?? 0) + (sender?.width ?? 0) - 1);
+
+    // A thread folds away without any script.
+    await threads.nth(0).locator("summary").click();
+    await expect(threads.nth(0).getByText("Which account?")).toBeHidden();
+    await expect(threads.nth(1).getByText("Thanks, @someone.")).toBeVisible();
   });
 
   test("answers unknown links with the same not-found page", async ({ page }) => {

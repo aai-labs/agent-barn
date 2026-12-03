@@ -82,6 +82,8 @@ export const PublicSharedTranscriptSchema = z.object({
       from_agent: z.boolean(),
       sender_label: z.string(),
       content: z.string(),
+      // The thread it belongs to, numbered from 1; null outside a thread.
+      thread: z.number().int().nullable().optional(),
     }),
   ),
   show_signup_cta: z.boolean(),

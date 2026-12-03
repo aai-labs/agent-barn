@@ -5,6 +5,7 @@ export const SHARE_TOKENS = {
   hostile: "hostileTranscriptToken_0123456789abcdefghij",
   busy: "busyTranscriptToken_0123456789abcdefghijklm",
   unknown: "unknownTranscriptToken_0123456789abcdefghi",
+  threads: "threadTranscriptToken_0123456789abcdefghijk",
 };
 
 const HOSTILE_PARTICIPANT_MESSAGE = [
@@ -45,9 +46,24 @@ export const PUBLIC_TRANSCRIPTS = {
     platform_key: "web",
     shared_at: "2026-12-03T09:30:00Z",
     messages: [
-      { from_agent: false, sender_label: "Participant 1", content: HOSTILE_PARTICIPANT_MESSAGE },
+      { from_agent: false, sender_label: "User 1", content: HOSTILE_PARTICIPANT_MESSAGE },
       { from_agent: true, sender_label: "Support Bot", content: AGENT_REPLY },
     ],
     show_signup_cta: true,
+  },
+  [SHARE_TOKENS.threads]: {
+    title: "Billing export",
+    agent_name: "Ella",
+    platform_key: "slack",
+    shared_at: "2026-12-03T09:30:00Z",
+    messages: [
+      { from_agent: false, sender_label: "User 1", content: "Morning all", thread: null },
+      { from_agent: false, sender_label: "User 2", content: "@Ella billing export is failing", thread: 1 },
+      { from_agent: true, sender_label: "Ella", content: "Which account?", thread: 1 },
+      { from_agent: false, sender_label: "User 2", content: "Acme", thread: 1 },
+      { from_agent: false, sender_label: "User 1", content: "@Ella deploy is done", thread: 2 },
+      { from_agent: true, sender_label: "Ella", content: "Thanks, @someone.", thread: 2 },
+    ],
+    show_signup_cta: false,
   },
 };

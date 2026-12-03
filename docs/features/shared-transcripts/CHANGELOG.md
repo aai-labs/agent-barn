@@ -17,6 +17,13 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-03 — threads, one-line messages and clean mentions on the public page
+
+- Delivered: mockup C2 from trying slice 4 on staging data, where the page read as a long column of separate rows. Threads keep their shape: each message is stored with its thread's number in the share, and the page groups them under a "Thread NN · N messages" bar that folds with `<details>`. Each message is one compact row (number, sender, text); the title and type are smaller.
+- Changed: people are "User N" instead of "Participant N", everywhere (Web Chat too). Slack and Discord mentions in a Conversations share become "@someone" or "@{Agent}"; the Agent's id is inferred because it isn't stored. The migration `b3f1c7a2d940` gains `shared_transcript_message.thread` in place, since it is unreleased.
+- Evidence: integration tests for thread numbers (a thread share, a channel with a lone message and two threads) and mentions (preview and share, no id or `|name` left); both fail when the change is removed. A Playwright test checks thread bars, numbering, reply rows, sender and text on one line, and folding without script. On the local copy of Ella's `#qa-ttest` (67 messages): 16 threads and one lone message, no raw mention left, fonts loaded, no horizontal scroll.
+- Not done: the share dialog's preview still lists messages without thread bars. Phone width not checked in a browser this time; the stacked layout is CSS only.
+
 ### 2026-12-03 — slice 4: share from Conversations
 
 - Delivered: the Agent Permission `agent.conversation.share` on the locked Agent Owner role (seeded in migration `b3f1c7a2d940`, reported in `allowed_actions`, phrased "Share conversations" and listed as sensitive in the access dialog); `source.kind = "CONVERSATION"` on create (`connection_id`, `channel_id`, optional `thread_root_id`) and `GET …/shared-transcripts/conversation-preview`; "Share channel", "Share direct message" and "Share thread" in the Conversations tab, opening the same dialog with participant numbers and the sharer-only names, renumbered as messages are left out.

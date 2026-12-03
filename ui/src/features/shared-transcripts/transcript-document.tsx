@@ -5,6 +5,8 @@ import path from "node:path";
 import type { ReactNode } from "react";
 
 import type { PublicSharedTranscript } from "./schemas";
+
+type TranscriptMessage = PublicSharedTranscript["messages"][number];
 import { fontFaces, TRANSCRIPT_FONTS, TRANSCRIPT_STYLES } from "./transcript-styles";
 import { TranscriptMarkdown } from "./transcript-markdown";
 import { formatShareDate, platformLabel } from "./utils";
@@ -142,24 +144,31 @@ export async function transcriptDocument(
         </header>
 
         <article className="transcript" aria-label="Conversation">
-          <ol className="messages">
-            {transcript.messages.map((message, index) => (
-              <li key={index} className={message.from_agent ? "message agent" : "message participant"}>
-                <span className="index" aria-hidden="true">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <div>
-                  <div className="sender">
-                    {message.sender_label}
-                    {message.from_agent && <span className="tag">Agent</span>}
-                  </div>
-                  <div className="body">
-                    <TranscriptMarkdown content={message.content} />
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ol>
+          {groupByThread(transcript.messages).map((group) =>
+            group.thread === null ? (
+              <ol key={group.start} className="messages" start={group.start + 1}>
+                {group.messages.map((message, offset) => (
+                  <MessageRow key={offset} message={message} index={group.start + offset} reply={false} />
+                ))}
+              </ol>
+            ) : (
+              <details key={group.start} className="thread" open>
+                <summary>
+                  <span className="caret" aria-hidden="true" />
+                  Thread {String(group.thread).padStart(2, "0")}
+                  <span className="dot" aria-hidden="true">
+                    ·
+                  </span>
+                  {group.messages.length} messages
+                </summary>
+                <ol className="messages" start={group.start + 1}>
+                  {group.messages.map((message, offset) => (
+                    <MessageRow key={offset} message={message} index={group.start + offset} reply={offset > 0} />
+                  ))}
+                </ol>
+              </details>
+            ),
+          )}
           <p className="note">A copy taken when it was shared. Later messages in the chat are not included.</p>
         </article>
       </main>
@@ -311,4 +320,43 @@ async function render(element: ReactNode): Promise<string> {
   // Handlers included; loading it on demand is the supported way to render a whole document.
   const { renderToStaticMarkup } = await import("react-dom/server");
   return `<!doctype html>${renderToStaticMarkup(element)}`;
+}
+
+interface MessageGroup {
+  /** The thread's number, or null for a run of messages outside any thread. */
+  thread: number | null;
+  /** The position of its first message in the transcript. */
+  start: number;
+  messages: TranscriptMessage[];
+}
+
+/** Consecutive messages of one thread together, and runs outside a thread together. */
+function groupByThread(messages: TranscriptMessage[]): MessageGroup[] {
+  const groups: MessageGroup[] = [];
+  messages.forEach((message, index) => {
+    const thread = message.thread ?? null;
+    const last = groups.at(-1);
+    if (last && last.thread === thread) last.messages.push(message);
+    else groups.push({ thread, start: index, messages: [message] });
+  });
+  return groups;
+}
+
+/** One message on one line: its number, who sent it, then what they wrote. */
+function MessageRow({ message, index, reply }: { message: TranscriptMessage; index: number; reply: boolean }) {
+  const kind = message.from_agent ? "agent" : "participant";
+  return (
+    <li className={reply ? `message ${kind} reply` : `message ${kind}`}>
+      <span className="index" aria-hidden="true">
+        {String(index + 1).padStart(2, "0")}
+      </span>
+      <span className="sender">
+        {message.sender_label}
+        {message.from_agent && <span className="tag">Agent</span>}
+      </span>
+      <div className="body">
+        <TranscriptMarkdown content={message.content} />
+      </div>
+    </li>
+  );
 }
