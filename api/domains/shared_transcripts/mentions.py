@@ -48,7 +48,9 @@ _OTHER_MARKUP: dict[str, list[tuple[re.Pattern[str], str, bool]]] = {
         (re.compile(r"<mailto:([^|>]+)>"), r"\1", False),
         (re.compile(r"<(https?:[^|>]+)>"), r"\1", False),
         # Any other scheme (slack://, tel:): its label, or a placeholder, never the target.
-        (re.compile(r"<(?:slack|tel|sms|callto|skype):[^|>]*\|([^>]+)>"), r"\1", False),
+        (re.compile(r"<[a-z][\w+.-]*:[^|>]*\|([^>]+)>"), r"\1", False),
+        (re.compile(r"<[a-z][\w+.-]*:[^>]*>"), "[link]", False),
+        # In code, only the schemes that name a workspace or a person are hidden.
         (re.compile(r"<(?:slack|tel|sms|callto|skype):[^>]*>"), "[link]", True),
         # A workspace address names the workspace and its channels: a permalink, a file.
         (_SLACK_WORKSPACE_URL, "[Slack link]", True),

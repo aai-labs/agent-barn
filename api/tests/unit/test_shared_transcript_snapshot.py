@@ -171,6 +171,11 @@ def test_shared_transcript_events_reach_only_the_security_audit(event_name):
         ),
         ("slack", "<https://acme-corp.slack.com/files/U1/F2|the deck>", "the deck"),
         ("slack", "<slack://channel?team=T0123&id=C0123|open it> or <tel:+15551234>", "open it or [link]"),
+        (
+            "slack",
+            "<zoommtg://zoom.us/join?confno=1&pwd=secret|Join> or <ftp://files.internal/x>",
+            "Join or [link]",
+        ),
         ("slack", "in <#D0123ABCD>", "in #a-channel"),
         ("slack", "<!date^1392734382^{date_short}|Feb 18> and <!date^1392734382^{date}>", "Feb 18 and "),
         (
