@@ -7,8 +7,8 @@ Create Date: 2026-12-03
 `platform_decision_settings.model` held a name from `DECISION_MODELS`, which is gone; it now holds
 the model as `{connection slug}/{model id}`. The saved name becomes the slug it mapped to: by
 `DECISION_MODELS` when it is set while this runs, laid over the default map, else by the default
-map. A value already shaped as a slug is kept. Any other name stops the upgrade with nothing
-written, so the deployment sets `DECISION_MODELS` as it was and runs it again.
+map. A name either map lacks, one containing `/` included, stops the upgrade with nothing written,
+so the deployment sets `DECISION_MODELS` as it was and runs it again.
 
 The downgrade turns a slug back into its name, a name from `DECISION_MODELS` before a default one,
 and any other model into `jev`, the name that answered by default.
@@ -46,7 +46,7 @@ def _save(model: str) -> None:
 
 def upgrade() -> None:
     chosen = _chosen()
-    if chosen is None or "/" in chosen:
+    if chosen is None:
         return
     slugs = {**_SLUGS, **_configured()}
     if chosen not in slugs:

@@ -16,7 +16,10 @@ BEFORE_REVISION = "d6d200ac64d0"
 SLUG_REVISION = "870d30e44441"
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 SLUGS = {"jev": "openrouter/typesafe/jev-1.14", "openai": "openrouter/openai/gpt-6-luna-decisions"}
-CUSTOM_MODELS = '{"fast": "openrouter/openai/gpt-6-luna-decisions", "jev": "openrouter/typesafe/jev-1.15"}'
+CUSTOM_MODELS = (
+    '{"fast": "openrouter/openai/gpt-6-luna-decisions", "jev": "openrouter/typesafe/jev-1.15",'
+    ' "openrouter/fast": "openrouter/typesafe/jev-1.15"}'
+)
 
 
 @pytest.fixture
@@ -96,7 +99,12 @@ def test_the_downgrade_turns_any_other_slug_into_the_default_name(database_befor
 
 
 @pytest.mark.parametrize(
-    "name,slug", [("fast", "openrouter/openai/gpt-6-luna-decisions"), ("jev", "openrouter/typesafe/jev-1.15")]
+    "name,slug",
+    [
+        ("fast", "openrouter/openai/gpt-6-luna-decisions"),
+        ("jev", "openrouter/typesafe/jev-1.15"),
+        ("openrouter/fast", "openrouter/typesafe/jev-1.15"),
+    ],
 )
 def test_a_name_the_deployment_mapped_becomes_its_mapped_slug(database_before_slugs, monkeypatch, name, slug):
     database = database_before_slugs
@@ -108,14 +116,15 @@ def test_a_name_the_deployment_mapped_becomes_its_mapped_slug(database_before_sl
     assert_that(_chosen(database), equal_to(slug))
 
 
-def test_a_name_no_mapping_knows_stops_the_upgrade_and_keeps_the_choice(database_before_slugs, monkeypatch):
+@pytest.mark.parametrize("name", ["fast", "openrouter/fast"])
+def test_a_name_no_mapping_knows_stops_the_upgrade_and_keeps_the_choice(database_before_slugs, monkeypatch, name):
     database = database_before_slugs
-    _choose(database, "fast")
+    _choose(database, name)
     monkeypatch.delenv("DECISION_MODELS", raising=False)
 
-    assert_that(calling(command.upgrade).with_args(database.config, SLUG_REVISION), raises(RuntimeError, "fast"))
+    assert_that(calling(command.upgrade).with_args(database.config, SLUG_REVISION), raises(RuntimeError, name))
 
-    assert_that(_chosen(database), equal_to("fast"))
+    assert_that(_chosen(database), equal_to(name))
 
 
 def test_the_downgrade_turns_a_mapped_slug_back_into_the_deployments_name(database_before_slugs, monkeypatch):
