@@ -154,6 +154,7 @@ def select_messages(
     first_id: UUID | None,
     last_id: UUID | None,
     excluded_ids: Sequence[UUID],
+    included_ids: Sequence[UUID] | None = None,
 ) -> list[AgentChatMessage]:
     """The messages a share holds: a consecutive range of ``window``, minus exclusions.
 
@@ -181,6 +182,8 @@ def select_messages(
     selected = [message for message in span if message.id not in excluded]
     if not selected:
         raise _bad_request("Choose at least one message to share.")
+    if included_ids is not None and [message.id for message in selected] != list(included_ids):
+        raise _bad_request("The conversation changed since you previewed it. Reopen the preview and try again.")
     return selected
 
 
@@ -326,6 +329,7 @@ class SharedTranscriptService:
             first_id=data.first_message_id,
             last_id=data.last_message_id,
             excluded_ids=data.excluded_message_ids,
+            included_ids=data.included_message_ids,
         )
 
     def _create(

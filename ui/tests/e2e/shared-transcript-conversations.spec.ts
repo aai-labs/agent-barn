@@ -159,6 +159,7 @@ test.describe("Share from Conversations", () => {
       first_message_id: id(2),
       last_message_id: id(4),
       excluded_message_ids: [],
+      included_message_ids: [id(2), id(3), id(4)],
       show_own_name: false,
     });
   });

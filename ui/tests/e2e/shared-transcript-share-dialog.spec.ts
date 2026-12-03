@@ -116,6 +116,7 @@ test.describe("Share a Web Chat thread", () => {
       first_message_id: messageId(1),
       last_message_id: messageId(4),
       excluded_message_ids: [messageId(2)],
+      included_message_ids: [messageId(1), messageId(3), messageId(4)],
       show_own_name: true,
     });
 

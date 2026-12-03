@@ -167,6 +167,9 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
         .slice(first, last + 1)
         .filter((message) => !included.has(message.id))
         .map((message) => message.id),
+      // Exactly what the sharer saw and kept: the API refuses the share if the range now
+      // holds anything else, such as a reply that arrived after the preview.
+      includedMessageIds: indexes.map((index) => messages[index].id),
     };
   }, [included, messages]);
 
@@ -239,6 +242,7 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
       firstMessageId: messages[selection.first].id,
       lastMessageId: messages[selection.last].id,
       excludedMessageIds: selection.excludedMessageIds,
+      includedMessageIds: selection.includedMessageIds,
       title: title.trim() || undefined,
       showOwnName: anonymized ? false : showOwnName,
     });

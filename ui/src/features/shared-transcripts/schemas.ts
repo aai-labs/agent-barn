@@ -53,6 +53,7 @@ export interface ShareSelection {
   firstMessageId: string;
   lastMessageId: string;
   excludedMessageIds: string[];
+  includedMessageIds: string[];
   title?: string;
   showOwnName: boolean;
 }

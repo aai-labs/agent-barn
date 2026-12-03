@@ -125,6 +125,11 @@ class SharedTranscriptCreate(PydanticBaseModel):
     first_message_id: UUID | None = None
     last_message_id: UUID | None = None
     excluded_message_ids: list[UUID] = Field(default_factory=list, max_length=MAX_SHARED_MESSAGES)
+    # The ids the sharer saw and kept, in preview order. When given, the share is refused
+    # unless the range minus exclusions holds exactly these, so a message that arrived
+    # after the preview (a late reply lands inside a channel's range) is never published.
+    # The share dialog always sends it.
+    included_message_ids: list[UUID] | None = Field(default=None, max_length=MAX_SHARED_MESSAGES)
     title: str | None = Field(default=None, max_length=MAX_TITLE_LENGTH)
     # Web Chat only: label the sharer's messages with their name instead of "User 1".
     show_own_name: bool = False

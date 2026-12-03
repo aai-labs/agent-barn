@@ -420,3 +420,48 @@ def test_a_shared_conversation_turns_mentions_into_names_without_ids():
             assert_that([message["content"] for message in public.json()["messages"]], expected)
             assert_that(public.text, not_(contains_string("U0PERSON")))
             assert_that(public.text, not_(contains_string("dana")))
+
+
+def test_a_reply_that_arrives_after_the_preview_is_never_published():
+    with given([*_given(), a_slack_channel_with_a_thread()]) as context:
+        previewed = [message["id"] for message in _preview(context, thread=False).json()["messages"]]
+
+        with when("someone replies in the first thread before the Owner creates the link"):
+            _message(
+                context,
+                context.connection,
+                "SECRET: card 4242",
+                _ROOT_AT + timedelta(minutes=4),
+                sender="Bob",
+                thread_id=f"{_ROOT_AT.timestamp():.6f}",
+            )
+            response = _share(
+                context,
+                thread=False,
+                first_message_id=previewed[0],
+                last_message_id=previewed[-1],
+                included_message_ids=previewed,
+            )
+
+        with then("the share is refused, so nothing unseen goes out"):
+            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(response.json()["detail"], contains_string("Reopen the preview"))
+
+
+def test_the_included_ids_must_be_what_the_range_holds():
+    with given([*_given(), a_slack_channel_with_a_thread()]) as context:
+        previewed = [message["id"] for message in _preview(context, thread=False).json()["messages"]]
+
+        with when("the Owner shares with the included ids matching the range minus one left out"):
+            response = _share(
+                context,
+                thread=False,
+                first_message_id=previewed[0],
+                last_message_id=previewed[-1],
+                excluded_message_ids=[previewed[1]],
+                included_message_ids=[previewed[0], *previewed[2:]],
+            )
+
+        with then("it is shared"):
+            assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+            assert_that(response.json()["shared_transcript"]["message_count"], equal_to(len(previewed) - 1))
