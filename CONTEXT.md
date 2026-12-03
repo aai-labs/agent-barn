@@ -459,6 +459,14 @@ _Avoid_: sync rule, file type
 An inbound or outbound chat message ingested from an agent runtime and associated with a channel, direct message, session, and optional thread.
 _Avoid_: conversation
 
+**Shared Transcript**:
+An immutable public snapshot of a contiguous range of one Agent's Conversation Messages from one location: a Web Chat thread, a channel, a direct message, or a thread. The sharer previews it and may exclude individual messages before sharing. It holds messages only, never Tool Calls. Senders other than the Agent appear as numbered participants, except that a Web Chat sharer may show their own name. Later messages, edits, or deletions in the source never change it; only its title may be edited. It belongs to the Organization, not the sharer, and outlives the sharer's Membership.
+_Avoid_: shared conversation, published conversation, public chat
+
+**Share Link**:
+The unguessable public URL through which anyone, without signing in, reads one Shared Transcript. It stays live until revoked. Revocation is permanent and is done by the sharer, an Organization Owner or Admin, or a Platform Administrator as a takedown; deleting the Agent also revokes it. Turning the Organization's sharing off, or suspending the Organization, makes it unavailable only for as long as that lasts.
+_Avoid_: public link, publish link
+
 **Telemetry Event**:
 A runtime-originated operational fact received through Ingest and used to maintain product activity records such as Conversation Messages and Tool Calls.
 _Avoid_: domain event, outbox message, audit event
