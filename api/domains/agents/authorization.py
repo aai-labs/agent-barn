@@ -26,6 +26,7 @@ _AGENT_ACTION_PERMISSIONS: tuple[PermissionKey, ...] = (
     PermissionKey.AGENT_ACCESS_MANAGE,
     PermissionKey.AGENT_SECRET_MANAGE,
     PermissionKey.AGENT_MEMORY_MANAGE,
+    PermissionKey.AGENT_CONVERSATION_SHARE,
     PermissionKey.ACTIVITY_READ,
     PermissionKey.COST_READ,
     PermissionKey.AGENT_SIZE_MANAGE,

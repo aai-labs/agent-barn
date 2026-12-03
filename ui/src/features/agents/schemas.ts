@@ -73,6 +73,7 @@ export const AgentPermissionKeySchema = z.enum([
   "agent.access.manage",
   "agent.secret.manage",
   "agent.memory.manage",
+  "agent.conversation.share",
   "activity.read",
   "cost.read",
   // Held by Organization Owners and Admins through their role; no Agent Access Role grants it.
