@@ -56,6 +56,7 @@ AF464_ATTEMPTED_REVISION = "6ca28643a235"
 AF464_CHECK_REVISION = "ccf1daffb6a9"
 # AF-465: acknowledging and resolving flagged activity.
 AF465_REVIEW_REVISION = "fb090be5dbcb"
+PRE_AF465_REVISION = "870d30e44441"
 AF465_REVIEW_COLUMNS = {
     "acknowledged_at",
     "acknowledged_by_user_id",
@@ -232,7 +233,7 @@ def test_the_review_migration_adds_its_columns_and_removes_them_on_downgrade(scr
     command.upgrade(scratch_database.config, AF465_REVIEW_REVISION)
     assert_that(review_columns(), equal_to(AF465_REVIEW_COLUMNS))
 
-    command.downgrade(scratch_database.config, AF464_CHECK_REVISION)
+    command.downgrade(scratch_database.config, PRE_AF465_REVISION)
     assert_that(review_columns(), equal_to(set()))
 
 

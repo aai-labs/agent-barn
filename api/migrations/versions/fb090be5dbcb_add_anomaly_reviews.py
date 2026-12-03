@@ -1,7 +1,7 @@
 """Add acknowledging and resolving flagged activity
 
 Revision ID: fb090be5dbcb
-Revises: ccf1daffb6a9
+Revises: 870d30e44441
 Create Date: 2026-11-27
 
 Owners and Admins acknowledge and resolve Anomalies with a note; a resolution says
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "fb090be5dbcb"
-down_revision: str | Sequence[str] | None = "ccf1daffb6a9"
+down_revision: str | Sequence[str] | None = "870d30e44441"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
