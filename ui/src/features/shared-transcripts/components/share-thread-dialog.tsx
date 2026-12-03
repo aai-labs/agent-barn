@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useRef, useState, type MouseEvent } from "react";
-import { CopyIcon, Link2Off } from "lucide-react";
+import { CopyIcon, Link2Off, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -25,29 +26,54 @@ import {
   useRenameSharedTranscript,
   useRevokeSharedTranscript,
   useSharePreview,
-  useShareWebChatThread,
+  useShareTranscript,
 } from "../hooks/use-shared-transcripts";
-import type { SharedTranscriptCreated, SharedTranscriptPreview } from "../schemas";
+import type {
+  ShareSource,
+  SharedTranscriptCreated,
+  SharedTranscriptPreview,
+  SharedTranscriptPreviewMessage,
+} from "../schemas";
 import { defaultTitle } from "../utils";
 
 interface ShareThreadDialogProps {
   agentId: string;
   agentName: string;
-  threadId: string;
+  source: ShareSource;
+  /** A Conversations source that is a direct message, which earns a warning. */
+  directMessage?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
 const PARTICIPANT = "Participant 1";
 
+/** What is being shared, in the dialog's words. */
+type Place = "chat" | "thread" | "channel" | "direct message";
+
+function placeOf(source: ShareSource, directMessage: boolean): Place {
+  if (source.kind === "WEB_CHAT_THREAD") return "chat";
+  if (source.threadRootId) return "thread";
+  return directMessage ? "direct message" : "channel";
+}
+
 /**
- * Shares a Web Chat thread as a Shared Transcript. The sharer first previews the thread
- * exactly as it would appear publicly and picks which messages to include; the Share
- * Link is then shown once, like a Personal API Key, since only its hash is stored.
+ * Shares a Web Chat thread, or a channel, direct message or thread from Conversations,
+ * as a Shared Transcript. The sharer first previews the messages exactly as they would
+ * appear publicly and picks which to include; the Share Link is then shown once, like a
+ * Personal API Key, since only its hash is stored.
  */
-export function ShareThreadDialog({ agentId, agentName, threadId, open, onOpenChange }: ShareThreadDialogProps) {
+export function ShareThreadDialog({
+  agentId,
+  agentName,
+  source,
+  directMessage = false,
+  open,
+  onOpenChange,
+}: ShareThreadDialogProps) {
   const [created, setCreated] = useState<SharedTranscriptCreated | null>(null);
-  const preview = useSharePreview(agentId, threadId, open && !created);
+  const preview = useSharePreview(agentId, source, open && !created);
+  const place = placeOf(source, directMessage);
 
   function handleOpenChange(next: boolean) {
     if (!next) setCreated(null);
@@ -60,11 +86,11 @@ export function ShareThreadDialog({ agentId, agentName, threadId, open, onOpenCh
         {created ? (
           <CreatedStep created={created} onDone={() => handleOpenChange(false)} />
         ) : preview.isPending ? (
-          <LoadingStep />
+          <LoadingStep place={place} />
         ) : preview.isError ? (
           <>
             <DialogHeader>
-              <DialogTitle>Share this chat</DialogTitle>
+              <DialogTitle>Share this {place}</DialogTitle>
               <DialogDescription role="alert">{getErrorDisplay(preview.error).description}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -79,7 +105,8 @@ export function ShareThreadDialog({ agentId, agentName, threadId, open, onOpenCh
             key={preview.dataUpdatedAt}
             agentId={agentId}
             agentName={agentName}
-            threadId={threadId}
+            source={source}
+            place={place}
             preview={preview.data}
             onCreated={setCreated}
             onCancel={() => handleOpenChange(false)}
@@ -90,12 +117,12 @@ export function ShareThreadDialog({ agentId, agentName, threadId, open, onOpenCh
   );
 }
 
-function LoadingStep() {
+function LoadingStep({ place }: { place: Place }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Share this chat</DialogTitle>
-        <DialogDescription>Loading the chat…</DialogDescription>
+        <DialogTitle>Share this {place}</DialogTitle>
+        <DialogDescription>Loading the messages…</DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2" aria-hidden>
         <Skeleton className="h-9 w-full" />
@@ -108,20 +135,23 @@ function LoadingStep() {
 interface ChooseStepProps {
   agentId: string;
   agentName: string;
-  threadId: string;
+  source: ShareSource;
+  place: Place;
   preview: SharedTranscriptPreview;
   onCreated: (created: SharedTranscriptCreated) => void;
   onCancel: () => void;
 }
 
-function ChooseStep({ agentId, agentName, threadId, preview, onCreated, onCancel }: ChooseStepProps) {
+function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onCancel }: ChooseStepProps) {
   const { messages, maxMessages, ownName, hasEarlier } = preview;
   // Everything by default, or the latest messages that fit when the thread is longer.
   const [included, setIncluded] = useState(() => new Set(messages.slice(-maxMessages).map((m) => m.id)));
   const [title, setTitle] = useState("");
   const [showOwnName, setShowOwnName] = useState(false);
   const lastToggled = useRef<number | null>(null);
-  const share = useShareWebChatThread(agentId);
+  const share = useShareTranscript(agentId);
+  // Everyone in a Conversation is anonymized; only a Web Chat sharer may show their name.
+  const anonymized = source.kind === "CONVERSATION";
 
   const selection = useMemo(() => {
     const indexes = messages.flatMap((message, index) => (included.has(message.id) ? [index] : []));
@@ -142,6 +172,27 @@ function ChooseStep({ agentId, agentName, threadId, preview, onCreated, onCancel
 
   const tooLong = selection !== null && selection.span > maxMessages;
   const sharerLabel = showOwnName && ownName ? ownName : PARTICIPANT;
+
+  // A share numbers its own participants from 1, in order of appearance among the
+  // messages it holds, so the numbers follow the selection.
+  const participantNumbers = useMemo(() => {
+    const numbers = new Map<number, number>();
+    for (const message of messages) {
+      if (included.has(message.id) && message.participant != null && !numbers.has(message.participant)) {
+        numbers.set(message.participant, numbers.size + 1);
+      }
+    }
+    return numbers;
+  }, [included, messages]);
+
+  function labelFor(message: SharedTranscriptPreviewMessage): string {
+    if (message.fromAgent) return message.senderLabel;
+    if (!anonymized) return sharerLabel;
+    if (!included.has(message.id)) return "Left out";
+    const number = message.participant != null ? participantNumbers.get(message.participant) : undefined;
+    const label = number ? `Participant ${number}` : message.senderLabel;
+    return message.senderName ? `${label} · ${message.senderName}` : label;
+  }
 
   function toggle(index: number, event: MouseEvent) {
     event.preventDefault();
@@ -164,12 +215,12 @@ function ChooseStep({ agentId, agentName, threadId, preview, onCreated, onCancel
   async function createLink() {
     if (!selection) return;
     const result = await share.mutateAsync({
-      threadId,
+      source,
       firstMessageId: messages[selection.first].id,
       lastMessageId: messages[selection.last].id,
       excludedMessageIds: selection.excludedMessageIds,
       title: title.trim() || undefined,
-      showOwnName,
+      showOwnName: anonymized ? false : showOwnName,
     });
     onCreated(result);
   }
@@ -177,12 +228,23 @@ function ChooseStep({ agentId, agentName, threadId, preview, onCreated, onCancel
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Share this chat</DialogTitle>
+        <DialogTitle>Share this {place}</DialogTitle>
         <DialogDescription>
-          Creates a public, read-only copy of the messages you choose with {agentName}. Later messages are not
-          added. Tool calls and approvals are left out.
+          {anonymized
+            ? `Creates a public, read-only copy of the messages you choose from this ${place}. Later messages are not added. Tool calls are left out.`
+            : `Creates a public, read-only copy of the messages you choose with ${agentName}. Later messages are not added. Tool calls and approvals are left out.`}
         </DialogDescription>
       </DialogHeader>
+
+      {place === "direct message" && (
+        <Alert>
+          <TriangleAlert />
+          <AlertTitle>This is a direct message</AlertTitle>
+          <AlertDescription>
+            {`Someone wrote to ${agentName} privately. Share it only if they would be comfortable with anyone reading it.`}
+          </AlertDescription>
+        </Alert>
+      )}
 
       <Field>
         <FieldLabel htmlFor="shared-transcript-title">Title (optional)</FieldLabel>
@@ -235,9 +297,7 @@ function ChooseStep({ agentId, agentName, threadId, preview, onCreated, onCancel
                   onClick={(event) => toggle(index, event)}
                 />
                 <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer">
-                  <span className="block text-xs text-muted-foreground">
-                    {message.fromAgent ? message.senderLabel : sharerLabel}
-                  </span>
+                  <span className="block text-xs text-muted-foreground">{labelFor(message)}</span>
                   <span className="line-clamp-3 text-sm break-words whitespace-pre-wrap">{message.content}</span>
                 </label>
               </li>
@@ -258,24 +318,30 @@ function ChooseStep({ agentId, agentName, threadId, preview, onCreated, onCancel
         )}
       </div>
 
-      <Field orientation="horizontal">
-        <Checkbox
-          id="shared-transcript-own-name"
-          checked={showOwnName}
-          disabled={!ownName}
-          onCheckedChange={(value) => setShowOwnName(value === true)}
-        />
-        <div className="flex flex-col gap-0.5">
-          <FieldLabel htmlFor="shared-transcript-own-name">
-            {ownName ? `Show my name, ${ownName}` : "Show my name"}
-          </FieldLabel>
-          <FieldDescription>
-            {ownName
-              ? `Otherwise your messages show as “${PARTICIPANT}”.`
-              : `Your profile has no name, so your messages show as “${PARTICIPANT}”.`}
-          </FieldDescription>
-        </div>
-      </Field>
+      {anonymized ? (
+        <p className="text-xs text-muted-foreground">
+          {`Everyone except ${agentName} shows as a numbered participant. The names you see here and the channel's name are never published, but names written inside messages are, so leave out any message that names someone.`}
+        </p>
+      ) : (
+        <Field orientation="horizontal">
+          <Checkbox
+            id="shared-transcript-own-name"
+            checked={showOwnName}
+            disabled={!ownName}
+            onCheckedChange={(value) => setShowOwnName(value === true)}
+          />
+          <div className="flex flex-col gap-0.5">
+            <FieldLabel htmlFor="shared-transcript-own-name">
+              {ownName ? `Show my name, ${ownName}` : "Show my name"}
+            </FieldLabel>
+            <FieldDescription>
+              {ownName
+                ? `Otherwise your messages show as “${PARTICIPANT}”.`
+                : `Your profile has no name, so your messages show as “${PARTICIPANT}”.`}
+            </FieldDescription>
+          </div>
+        </Field>
+      )}
 
       {share.isError && (
         <p role="alert" className="text-sm text-destructive">
@@ -335,7 +401,7 @@ function CreatedStep({ created, onDone }: { created: SharedTranscriptCreated; on
         <DialogDescription>
           {revoked
             ? "The link is revoked. Anyone who opens it now sees that it was not found."
-            : "Anyone with this link can read the chat without signing in. Copy it now: it is shown only once."}
+            : "Anyone with this link can read it without signing in. Copy it now: it is shown only once."}
         </DialogDescription>
       </DialogHeader>
 

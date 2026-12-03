@@ -11,16 +11,18 @@ import {
   SharedTranscriptPreviewSchema,
   SharedTranscriptSchema,
   type ShareSelection,
+  type ShareSource,
   type SharedTranscriptPage,
   type SharedTranscript,
   type SharedTranscriptCreated,
 } from "../schemas";
 
 export const sharedTranscriptsKey = {
-  all: (orgApiBase: string) => ["shared-transcripts", orgApiBase] as const,
+  // Every page of the Settings list; a change refreshes these, never an open preview.
+  lists: (orgApiBase: string) => ["shared-transcripts", orgApiBase, "list"] as const,
   list: (orgApiBase: string, page: number) => ["shared-transcripts", orgApiBase, "list", page] as const,
-  preview: (orgApiBase: string, agentId: string, threadId: string) =>
-    ["shared-transcripts", orgApiBase, "preview", agentId, threadId] as const,
+  preview: (orgApiBase: string, agentId: string, source: ShareSource) =>
+    ["shared-transcripts", orgApiBase, "preview", agentId, source] as const,
 };
 
 export const SHARED_TRANSCRIPTS_PAGE_SIZE = 25;
@@ -42,16 +44,27 @@ export function useSharedTranscripts(page: number) {
   });
 }
 
-/** The thread as it would be shared, read fresh each time the Share dialog opens. */
-export function useSharePreview(agentId: string, threadId: string, enabled: boolean) {
+/** The messages as they would be shared, read fresh each time the Share dialog opens. */
+export function useSharePreview(agentId: string, source: ShareSource, enabled: boolean) {
   const orgApiBase = useOrganizationApiBase();
   return useQuery({
-    queryKey: sharedTranscriptsKey.preview(orgApiBase, agentId, threadId),
+    queryKey: sharedTranscriptsKey.preview(orgApiBase, agentId, source),
     queryFn: async () => {
-      const response = await api.get(`${orgApiBase}/agents/${agentId}/shared-transcripts/preview`, {
-        params: { thread_id: threadId },
-        schema: SharedTranscriptPreviewSchema,
-      });
+      // Query params are not decamelized by the API client, so they are written in snake_case.
+      const response =
+        source.kind === "WEB_CHAT_THREAD"
+          ? await api.get(`${orgApiBase}/agents/${agentId}/shared-transcripts/preview`, {
+              params: { thread_id: source.threadId },
+              schema: SharedTranscriptPreviewSchema,
+            })
+          : await api.get(`${orgApiBase}/agents/${agentId}/shared-transcripts/conversation-preview`, {
+              params: {
+                connection_id: source.connectionId,
+                channel_id: source.channelId,
+                ...(source.threadRootId ? { thread_root_id: source.threadRootId } : {}),
+              },
+              schema: SharedTranscriptPreviewSchema,
+            });
       return response.data;
     },
     enabled: enabled && !!orgApiBase,
@@ -60,15 +73,15 @@ export function useSharePreview(agentId: string, threadId: string, enabled: bool
   });
 }
 
-export function useShareWebChatThread(agentId: string) {
+export function useShareTranscript(agentId: string) {
   const orgApiBase = useOrganizationApiBase();
   const queryClient = useQueryClient();
   return useMutation({
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.all(orgApiBase) }),
-    mutationFn: async ({ threadId, title, ...selection }: ShareSelection) => {
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.lists(orgApiBase) }),
+    mutationFn: async ({ title, ...selection }: ShareSelection) => {
       const response = await api.post<SharedTranscriptCreated>(
         `${orgApiBase}/agents/${agentId}/shared-transcripts`,
-        { source: { kind: "WEB_CHAT_THREAD", threadId }, ...selection, ...(title ? { title } : {}) },
+        { ...selection, ...(title ? { title } : {}) },
         { schema: SharedTranscriptCreatedSchema },
       );
       return response.data;
@@ -80,7 +93,7 @@ export function useRenameSharedTranscript() {
   const orgApiBase = useOrganizationApiBase();
   const queryClient = useQueryClient();
   return useMutation({
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.all(orgApiBase) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.lists(orgApiBase) }),
     mutationFn: async ({ id, title }: { id: string; title: string }): Promise<SharedTranscript> => {
       const response = await api.patch<SharedTranscript>(
         `${orgApiBase}/shared-transcripts/${id}`,
@@ -96,7 +109,7 @@ export function useRevokeSharedTranscript() {
   const orgApiBase = useOrganizationApiBase();
   const queryClient = useQueryClient();
   return useMutation({
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.all(orgApiBase) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.lists(orgApiBase) }),
     mutationFn: async (sharedTranscriptId: string) => {
       await api.delete(`${orgApiBase}/shared-transcripts/${sharedTranscriptId}`);
     },

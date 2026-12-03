@@ -473,7 +473,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
         <ShareThreadDialog
           agentId={agent.id}
           agentName={agent.name}
-          threadId={threadId}
+          source={{ kind: "WEB_CHAT_THREAD", threadId }}
           open={isShareOpen}
           onOpenChange={setIsShareOpen}
         />

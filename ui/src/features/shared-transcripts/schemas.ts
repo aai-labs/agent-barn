@@ -27,6 +27,10 @@ export const SharedTranscriptPreviewSchema = z.object({
       senderLabel: z.string(),
       content: z.string(),
       occurredAt: z.string(),
+      // Conversations only: the participant's number across the preview, and their
+      // name for the sharer's eyes. Neither is published.
+      participant: z.number().nullable().optional(),
+      senderName: z.string().nullable().optional(),
     }),
   ),
   hasEarlier: z.boolean(),
@@ -36,8 +40,14 @@ export const SharedTranscriptPreviewSchema = z.object({
 export type SharedTranscriptPreview = z.infer<typeof SharedTranscriptPreviewSchema>;
 export type SharedTranscriptPreviewMessage = SharedTranscriptPreview["messages"][number];
 
+/** Where a Shared Transcript is copied from. */
+export type ShareSource =
+  | { kind: "WEB_CHAT_THREAD"; threadId: string }
+  /** A channel's or direct message's top-level messages, or with `threadRootId` one thread. */
+  | { kind: "CONVERSATION"; connectionId: string; channelId: string; threadRootId?: string };
+
 export interface ShareSelection {
-  threadId: string;
+  source: ShareSource;
   firstMessageId: string;
   lastMessageId: string;
   excludedMessageIds: string[];

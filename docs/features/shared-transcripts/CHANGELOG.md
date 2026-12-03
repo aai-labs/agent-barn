@@ -10,11 +10,20 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 - The public page is a standalone, script-free HTML document with server-rendered markdown and syntax highlighting, downloadable as a file.
 - Delivered: slice 2. The sharer previews the thread, picks a range minus exclusions (at most 500 in a row), may show their own name, and can rename the share after creating it.
 - Delivered: slice 3. Owners and Admins list, rename and revoke any share in Settings → Shared chats; Members see their own. The deployment flag is gone: sharing is on everywhere.
-- Next: slice 4 (share from the Conversations tab).
+- Delivered: slice 4. Agent Owners and Organization Owners/Admins share a channel, direct message or thread from the Conversations tab, always anonymized, with a warning for direct messages.
+- Next: slice 5 (Platform Administrator takedown).
 - Deferred: hiding Share Links while an Organization is suspended. `CONTEXT.md` defines Organization suspension but the code does not implement it; when it lands, `SharedTranscriptRepository.read_public` needs one more condition.
 - Dropped by decision: an Organization switch for sharing. Sharing is always allowed.
 
 ## Changes
+
+### 2026-12-03 — slice 4: share from Conversations
+
+- Delivered: the Agent Permission `agent.conversation.share` on the locked Agent Owner role (seeded in migration `b3f1c7a2d940`, reported in `allowed_actions`, phrased "Share conversations" and listed as sensitive in the access dialog); `source.kind = "CONVERSATION"` on create (`connection_id`, `channel_id`, optional `thread_root_id`) and `GET …/shared-transcripts/conversation-preview`; "Share channel", "Share direct message" and "Share thread" in the Conversations tab, opening the same dialog with participant numbers and the sharer-only names, renumbered as messages are left out.
+- Decisions within the spec: a new Agent Permission rather than reusing `agent.update`, following `agent.memory.manage`; a channel or DM share holds top-level messages and a thread is named by its root message id; retired Connections can be shared; the preview window is the latest 1,000 messages, as for Web Chat.
+- Changed: the share request's `source` is a union on `kind` (`WEB_CHAT_THREAD` or `CONVERSATION`). `operations-v1.json` now lists the Shared Transcript operations; it had been missing them since slice 1, which failed `test_public_api_contract.py`.
+- Not done: names or platform mentions written inside a message (for example Slack's `<@U…>`) are copied as written. The dialog tells the sharer to leave such messages out.
+- Evidence: 8 API integration tests (thread share anonymized and frozen, a channel's top-level messages, preview names and numbers, a range renumbered from 1, a Telegram DM, the permission matrix with Editor and Viewer 403, no access 404 and Agent Owner, Member Owner and Admin 201, `show_own_name` refused, unknown sources 404); the permission test fails when the Owner grant is removed. 3 Playwright tests (an Owner shares part of a thread with the exact preview params and request body, a DM shows the warning, an Editor sees no share button) plus the existing dialog and Settings specs.
 
 ### 2026-12-03 — the public page in the agentbarn.dev look
 

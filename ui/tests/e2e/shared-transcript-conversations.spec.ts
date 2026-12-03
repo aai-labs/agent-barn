@@ -1,0 +1,185 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { TEST_ORG_ID } from "../constants";
+import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "../pages/data-support/agent-data-support.po";
+import { DataSupport } from "../pages/data-support/data-support.po";
+
+const SLACK = "11111111-aaaa-4aaa-8aaa-111111111111";
+const TELEGRAM = "22222222-bbbb-4bbb-8bbb-222222222222";
+const SHARE_ID = "5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a";
+const TOKEN = "conversationShareToken_0123456789abcdefghij";
+
+const id = (index: number) => `0000000${index}-0000-4000-8000-000000000000`;
+
+const channels = [
+  {
+    connection_id: SLACK,
+    connection_name: "Acme Slack",
+    platform_key: "slack",
+    channel_id: "C0SUPPORT",
+    channel_name: "support",
+    conversation_type: "CHANNEL",
+  },
+  {
+    connection_id: TELEGRAM,
+    connection_name: "Support bot",
+    platform_key: "telegram",
+    channel_id: "9001",
+    channel_name: "Dana",
+    conversation_type: "DM",
+  },
+];
+
+function message(index: number, sender: string | null, content: string, threadId: string | null = null) {
+  return {
+    id: id(index),
+    connection_id: SLACK,
+    direction: sender ? "INBOUND" : "OUTBOUND",
+    thread_id: threadId,
+    sender_id: sender ? `U-${sender.toUpperCase()}` : null,
+    sender_name: sender,
+    content,
+    occurred_at: `2026-12-02T09:0${index}:00Z`,
+  };
+}
+
+const thread = {
+  root: message(1, "Alice", "Billing export is failing"),
+  replies: [
+    message(2, null, "Which account?", "1764666060.000000"),
+    message(3, "Bob", "Acme, since Monday", "1764666060.000000"),
+    message(4, "Alice", "Same for Globex", "1764666060.000000"),
+  ],
+};
+
+/** The preview the API gives for the thread: numbered across the thread, names for the sharer. */
+const threadPreview = [
+  { id: id(1), from_agent: false, sender_label: "Participant 1", participant: 1, sender_name: "Alice", content: "Billing export is failing" },
+  { id: id(2), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Which account?" },
+  { id: id(3), from_agent: false, sender_label: "Participant 2", participant: 2, sender_name: "Bob", content: "Acme, since Monday" },
+  { id: id(4), from_agent: false, sender_label: "Participant 1", participant: 1, sender_name: "Alice", content: "Same for Globex" },
+].map((item, index) => ({ ...item, occurred_at: `2026-12-02T09:0${index + 1}:00Z` }));
+
+const dmPreview = [
+  { id: id(5), from_agent: false, sender_label: "Participant 1", participant: 1, sender_name: "Dana", content: "Can you reset my password?" },
+  { id: id(6), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Done." },
+].map((item, index) => ({ ...item, occurred_at: `2026-12-02T10:0${index}:00Z` }));
+
+/** Opens the Agent's Conversations with the given actions; returns the sharing requests. */
+async function openConversations(page: Page, allowedActions: string[]) {
+  const data = new DataSupport(page);
+  await data.auth.interceptRefreshRequest();
+  await data.users.interceptGetUserContextRequest();
+  await data.users.interceptGetOrganizationsRequest();
+  await data.agents.interceptGetAgentRequest({ body: { ...mockAgent, allowed_actions: allowedActions } });
+  await data.agents.interceptGetAgentTemplateRequest();
+  await data.agents.interceptGetAgentHealthRequest();
+  await data.agents.interceptGetConversationChannelsRequest({ body: channels });
+  await data.agents.interceptGetTemplatesRequest();
+  await data.agents.interceptGetAgentConfigurationRequest();
+  await data.agents.interceptGetModelsRequest();
+
+  await page.route(`**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/conversations/connections/**`, (route) => {
+    const isSlack = route.request().url().includes(SLACK);
+    const dm = {
+      root: { ...message(5, "Dana", "Can you reset my password?"), connection_id: TELEGRAM },
+      replies: [],
+    };
+    const dmReply = { root: { ...message(6, null, "Done."), connection_id: TELEGRAM }, replies: [] };
+    return route.fulfill({
+      json: { threads: isSlack ? [thread] : [dm, dmReply], has_more: false, next_cursor: null },
+    });
+  });
+
+  const sent: { previews: URL[]; create?: Record<string, unknown> } = { previews: [] };
+  await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/conversation-preview**", (route) => {
+    const url = new URL(route.request().url());
+    sent.previews.push(url);
+    const messages = url.searchParams.get("connection_id") === SLACK ? threadPreview : dmPreview;
+    return route.fulfill({ json: { messages, has_earlier: false, max_messages: 500, own_name: null } });
+  });
+  await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts", (route) => {
+    sent.create = route.request().postDataJSON();
+    return route.fulfill({
+      status: 201,
+      json: {
+        shared_transcript: {
+          id: SHARE_ID,
+          agent_id: MOCK_AGENT_ID,
+          title: "Acme, since Monday",
+          platform_key: "slack",
+          message_count: 3,
+          view_count: 0,
+          created_at: "2026-12-03T10:00:00Z",
+          revoked_at: null,
+        },
+        token: TOKEN,
+        path: `/s/${TOKEN}`,
+      },
+    });
+  });
+
+  await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}?tab=conversations`);
+  return sent;
+}
+
+const OWNER = [...mockAgentAllowedActions, "agent.conversation.share"];
+
+test.describe("Share from Conversations", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("an Owner shares part of a thread with every person anonymized", async ({ page }) => {
+    const sent = await openConversations(page, OWNER);
+
+    await page.getByRole("button", { name: "Share thread" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this thread" });
+    await expect(dialog.getByText("Participant 1 · Alice").first()).toBeVisible();
+    await expect(dialog.getByText("Participant 2 · Bob")).toBeVisible();
+    await expect(dialog.getByRole("checkbox", { name: /Show my name/ })).toHaveCount(0);
+    await expect(dialog.getByText("Everyone except Maya shows as a numbered participant.", { exact: false })).toBeVisible();
+    await expect(dialog.getByText("names written inside messages are", { exact: false })).toBeVisible();
+
+    // Leaving Alice's opening message out makes Bob the first participant of this share.
+    await dialog.getByRole("checkbox", { name: "Include message 1" }).click();
+    await expect(dialog.getByText("Left out", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Participant 1 · Bob")).toBeVisible();
+    await expect(dialog.getByText("Participant 2 · Alice")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await expect(page.getByRole("dialog", { name: "Share link ready" })).toBeVisible();
+
+    expect(sent.previews.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+      { connection_id: SLACK, channel_id: "C0SUPPORT", thread_root_id: id(1) },
+    ]);
+    expect(sent.create).toEqual({
+      source: { kind: "CONVERSATION", connection_id: SLACK, channel_id: "C0SUPPORT", thread_root_id: id(1) },
+      first_message_id: id(2),
+      last_message_id: id(4),
+      excluded_message_ids: [],
+      show_own_name: false,
+    });
+  });
+
+  test("sharing a direct message warns that it was written privately", async ({ page }) => {
+    const sent = await openConversations(page, OWNER);
+
+    await page.getByRole("button", { name: /Dana/ }).first().click();
+    await page.getByRole("button", { name: "Share direct message" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this direct message" });
+    await expect(dialog.getByRole("alert").filter({ hasText: "This is a direct message" })).toBeVisible();
+    await expect(dialog.getByText("Someone wrote to Maya privately.", { exact: false })).toBeVisible();
+    await expect(dialog.getByText("Participant 1 · Dana")).toBeVisible();
+
+    expect(Object.fromEntries(sent.previews[0].searchParams)).toEqual({
+      connection_id: TELEGRAM,
+      channel_id: "9001",
+    });
+  });
+
+  test("an Agent Editor sees no way to share", async ({ page }) => {
+    await openConversations(page, mockAgentAllowedActions);
+
+    await expect(page.getByText("Billing export is failing")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Share (thread|channel|direct message)$/ })).toHaveCount(0);
+  });
+});

@@ -3,14 +3,18 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useQueryState, parseAsString } from "nuqs";
+import { Share2 } from "lucide-react";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { ShareThreadDialog } from "@/features/shared-transcripts/components/share-thread-dialog";
+import type { ShareSource } from "@/features/shared-transcripts/schemas";
 
 import type { Agent, ConversationChannel, ConversationMessage, ConversationThread } from "../schemas";
 import {
   useChannelMessages,
   useConversationChannels,
 } from "../hooks/use-conversations";
+import { canAgent } from "../utils";
 
 interface ConversationsTabProps {
   agent: Agent;
@@ -106,6 +110,7 @@ export function ConversationsTab({ agent }: ConversationsTabProps) {
         agentId={agent.id}
         agentName={agent.name}
         channel={activeChannel}
+        canShare={canAgent(agent, "agent.conversation.share")}
       />
     </div>
   );
@@ -265,11 +270,16 @@ function MessagePanel({
   agentId,
   agentName,
   channel,
+  canShare,
 }: {
   agentId: string;
   agentName: string;
   channel: ConversationChannel;
+  /** Sharing publishes other people's messages, so only the Agent's Owners may. */
+  canShare: boolean;
 }) {
+  const [sharing, setSharing] = useState<ShareSource | null>(null);
+  const directMessage = channel.conversationType === "DM";
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const filters = useMemo(
@@ -328,6 +338,17 @@ function MessagePanel({
         >
           {channelLabel(channel)}
         </div>
+        {canShare && allThreads.length > 0 && (
+          <button
+            type="button"
+            className="af-btn af-btn-sm"
+            onClick={() =>
+              setSharing({ kind: "CONVERSATION", connectionId: channel.connectionId, channelId: channel.channelId })
+            }
+          >
+            <Share2 size={13} aria-hidden /> {directMessage ? "Share direct message" : "Share channel"}
+          </button>
+        )}
         <div className="flex items-center gap-2 ml-auto">
           <label className="text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
             From
@@ -403,11 +424,35 @@ function MessagePanel({
           <div key={thread.root.id}>
             <MessageRow message={thread.root} agentName={agentName} />
             {thread.replies.length > 0 && (
-              <ThreadBlock messages={thread.replies} agentName={agentName} />
+              <ThreadBlock
+                messages={thread.replies}
+                agentName={agentName}
+                onShare={
+                  canShare
+                    ? () =>
+                        setSharing({
+                          kind: "CONVERSATION",
+                          connectionId: channel.connectionId,
+                          channelId: channel.channelId,
+                          threadRootId: thread.root.id,
+                        })
+                    : undefined
+                }
+              />
             )}
           </div>
         ))}
       </div>
+      {sharing && (
+        <ShareThreadDialog
+          agentId={agentId}
+          agentName={agentName}
+          source={sharing}
+          directMessage={directMessage}
+          open
+          onOpenChange={(open) => !open && setSharing(null)}
+        />
+      )}
     </div>
   );
 }
@@ -464,9 +509,12 @@ function MessageRow({
 function ThreadBlock({
   messages,
   agentName,
+  onShare,
 }: {
   messages: ConversationMessage[];
   agentName: string;
+  /** Shares the thread, root included; absent for anyone who may not share. */
+  onShare?: () => void;
 }) {
   const [expanded, setExpanded] = useState(true);
   return (
@@ -474,18 +522,24 @@ function ThreadBlock({
       className="ml-4 mt-1 mb-1 rounded-lg overflow-hidden"
       style={{ border: "1px solid var(--line-strong)" }}
     >
-      <button
-        onClick={() => setExpanded((e) => !e)}
-        className="w-full flex items-center gap-2 px-3 py-2 text-left"
-        style={{ background: "var(--bg-soft)" }}
-      >
-        <span className="text-[0.7rem]" style={{ color: "var(--ink-3)" }}>
-          {expanded ? "▾" : "▸"}
-        </span>
-        <span className="text-[0.75rem] font-medium" style={{ color: "var(--ink-3)" }}>
-          Thread · {messages.length} {messages.length === 1 ? "message" : "messages"}
-        </span>
-      </button>
+      <div className="flex items-center gap-2 pr-2" style={{ background: "var(--bg-soft)" }}>
+        <button
+          onClick={() => setExpanded((e) => !e)}
+          className="flex flex-1 items-center gap-2 px-3 py-2 text-left"
+        >
+          <span className="text-[0.7rem]" style={{ color: "var(--ink-3)" }}>
+            {expanded ? "▾" : "▸"}
+          </span>
+          <span className="text-[0.75rem] font-medium" style={{ color: "var(--ink-3)" }}>
+            Thread · {messages.length} {messages.length === 1 ? "message" : "messages"}
+          </span>
+        </button>
+        {onShare && (
+          <button type="button" className="af-btn af-btn-sm" onClick={onShare}>
+            <Share2 size={13} aria-hidden /> Share thread
+          </button>
+        )}
+      </div>
       {expanded && (
         <div className="px-2 py-1 flex flex-col gap-0.5" style={{ background: "var(--bg)" }}>
           {messages.map((msg) => (
