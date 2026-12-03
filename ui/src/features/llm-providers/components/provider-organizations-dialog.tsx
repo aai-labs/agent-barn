@@ -104,6 +104,37 @@ export function OrganizationAccessFields({
   );
 }
 
+export function PlatformFeaturesField({
+  title,
+  checked,
+  onChange,
+}: {
+  title: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const hintId = useId();
+
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex items-center gap-2.5 text-sm">
+        <input
+          type="checkbox"
+          style={{ accentColor: "var(--ink)" }}
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+          aria-describedby={hintId}
+        />
+        Platform features
+      </label>
+      <p id={hintId} className="m-0 text-[0.75rem]" style={MUTED}>
+        Decisions, Agent Memory and Playbook extraction may use {title} for every Organization, whatever is chosen
+        above.
+      </p>
+    </div>
+  );
+}
+
 export function ProviderOrganizationsDialog({
   connection,
   open,
@@ -177,9 +208,15 @@ function OrganizationsForm({
     connection.slug,
   );
   const state = useOrganizationAccess(initial.organizationAccess, initial.organizations);
+  const [platformFeatures, setPlatformFeatures] = useState(initial.platformFeatures);
+  const title = providerTitle(connection);
 
   async function save() {
-    await saveOrganizations({ organizationAccess: state.access, organizationIds: state.organizationIds })
+    await saveOrganizations({
+      organizationAccess: state.access,
+      organizationIds: state.organizationIds,
+      platformFeatures,
+    })
       .then(onSaved)
       .catch(() => undefined);
   }
@@ -192,12 +229,15 @@ function OrganizationsForm({
         void save();
       }}
     >
-      <OrganizationAccessFields state={state} legend={`Who may use ${providerTitle(connection)}`} />
-      {saveOrganizationsError ? (
-        <p className="m-0 text-[0.8rem]" style={ERROR} role="alert">
-          {failureMessage(saveOrganizationsError)}
-        </p>
-      ) : null}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        <OrganizationAccessFields state={state} legend={`Who may use ${title}`} />
+        <PlatformFeaturesField title={title} checked={platformFeatures} onChange={setPlatformFeatures} />
+        {saveOrganizationsError ? (
+          <p className="m-0 text-[0.8rem]" style={ERROR} role="alert">
+            {failureMessage(saveOrganizationsError)}
+          </p>
+        ) : null}
+      </div>
       <DialogFooter>
         <button type="button" className="af-btn" onClick={onCancel}>
           Cancel

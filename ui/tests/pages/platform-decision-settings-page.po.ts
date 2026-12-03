@@ -17,9 +17,17 @@ export class PlatformDecisionSettingsPage {
     return this.page.getByTestId("saved-decision-model");
   }
 
-  async chooseModel(name: string) {
+  warning(): Locator {
+    return this.page.getByRole("alert").filter({ hasText: "Decisions are not running." });
+  }
+
+  async openPicker() {
     await this.page.getByRole("button", { name: "Edit", exact: true }).click();
     await this.page.getByRole("combobox", { name: "Decision model" }).click();
+  }
+
+  async chooseModel(name: string) {
+    await this.openPicker();
     await this.page.getByPlaceholder("Search decision models…").fill(name);
     await this.page.getByRole("option", { name }).click();
     await this.page.getByRole("button", { name: "Save", exact: true }).click();
