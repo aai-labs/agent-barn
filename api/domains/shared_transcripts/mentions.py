@@ -9,8 +9,11 @@ inferred: the id that opens people's messages to the Agent but never sends one.
 
 The rest of the platform's markup is rewritten too, so no channel, group or role is
 named and no id is left: channel links read "#a-channel", user groups "@a-group",
-Discord roles "@a-role". Slack links keep their label (or the address), and Discord
-custom emoji their name. Text people typed is not markup and is copied as written.
+Discord roles "@a-role". Links keep their label (or the address), except an address in
+the Slack workspace or a Discord message link, which names the workspace or server and
+its channels: those become "[Slack link]" and "[Discord link]". Discord custom emoji keep
+their name and slash commands theirs. The rewrite also reaches code, since a pasted
+permalink there names the same things.
 """
 
 import re
@@ -24,19 +27,35 @@ _MENTIONS = {
     "discord": re.compile(r"<@!?(\d+)>"),
 }
 
+_SLACK_WORKSPACE_URL = re.compile(r"https?://(?:[\w-]+\.)+slack\.com/[^\s<>|]*")
+_DISCORD_CHANNEL_URL = re.compile(r"https?://(?:[\w-]+\.)?discord(?:app)?\.com/channels/[^\s<>|]*")
+
 _OTHER_MARKUP: dict[str, list[tuple[re.Pattern[str], str]]] = {
     "slack": [
-        (re.compile(r"<#[CG][A-Z0-9]+(?:\|[^>]*)?>"), "#a-channel"),
+        (re.compile(r"<#[CGD][A-Z0-9]+(?:\|[^>]*)?>"), "#a-channel"),
         (re.compile(r"<!subteam\^[A-Z0-9]+(?:\|[^>]*)?>"), "@a-group"),
         (re.compile(r"<!(here|channel|everyone)(?:\|[^>]*)?>"), r"@\1"),
+        # Any other special: its fallback text (a date's "Feb 18"), or nothing.
+        (re.compile(r"<![^|>]*\|([^>]+)>"), r"\1"),
+        (re.compile(r"<![^>]*>"), ""),
         (re.compile(r"<(?:https?|mailto):[^|>]+\|([^>]+)>"), r"\1"),
         (re.compile(r"<mailto:([^|>]+)>"), r"\1"),
         (re.compile(r"<(https?:[^|>]+)>"), r"\1"),
+        # Any other scheme (slack://, tel:): its label, or a placeholder, never the target.
+        (re.compile(r"<[a-z][\w+.-]*:[^|>]*\|([^>]+)>"), r"\1"),
+        (re.compile(r"<[a-z][\w+.-]*:[^>]*>"), "[link]"),
+        # A workspace address names the workspace and its channels: a permalink, a file.
+        (_SLACK_WORKSPACE_URL, "[Slack link]"),
     ],
     "discord": [
         (re.compile(r"<@&\d+>"), "@a-role"),
         (re.compile(r"<#\d+>"), "#a-channel"),
         (re.compile(r"<a?:(\w+):\d+>"), r":\1:"),
+        (re.compile(r"</([\w -]+):\d+>"), r"/\1"),
+        (re.compile(r"<sound:\d+:\d+>"), "[sound]"),
+        (re.compile(r"<(https?:[^>]+)>"), r"\1"),
+        # A message link names the server and channel by id.
+        (_DISCORD_CHANNEL_URL, "[Discord link]"),
     ],
 }
 

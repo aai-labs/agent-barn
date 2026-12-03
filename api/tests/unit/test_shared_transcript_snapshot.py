@@ -161,6 +161,24 @@ def test_shared_transcript_events_reach_only_the_security_audit(event_name):
         ("slack", "<https://acme.com/x>", "https://acme.com/x"),
         ("discord", "ping <@&123456> in <#789012>", "ping @a-role in #a-channel"),
         ("discord", "<:party:123456789> done", ":party: done"),
+        (
+            "slack",
+            (
+                "see <https://acme-corp.slack.com/archives/C0123ABCD/p1700000000000100> and "
+                "<https://acme-corp.slack.com/archives/C0123ABCD/p17|https://acme-corp.slack.com/archives/C0123ABCD/p17>"
+            ),
+            "see [Slack link] and [Slack link]",
+        ),
+        ("slack", "<https://acme-corp.slack.com/files/U1/F2|the deck>", "the deck"),
+        ("slack", "<slack://channel?team=T0123&id=C0123|open it> or <tel:+15551234>", "open it or [link]"),
+        ("slack", "in <#D0123ABCD>", "in #a-channel"),
+        ("slack", "<!date^1392734382^{date_short}|Feb 18> and <!date^1392734382^{date}>", "Feb 18 and "),
+        (
+            "discord",
+            "<https://discord.com/channels/111/222/333> and https://discordapp.com/channels/1/2",
+            "[Discord link] and [Discord link]",
+        ),
+        ("discord", "run </deploy:1099> <sound:1:2>", "run /deploy [sound]"),
     ],
 )
 def test_platform_markup_other_than_people_never_names_a_channel_or_group(platform_key, text, expected):
