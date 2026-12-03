@@ -154,6 +154,17 @@ test.describe("Shared Transcript page", () => {
       expect(response?.status()).toBe(404);
       await expect(page.getByRole("heading", { name: "Shared chat not found" })).toBeVisible();
     }
+
+    // Every reason reads the same, so the page lists them all and never says which one it was.
+    await expect(page.getByRole("list", { name: "Why a link stops working" }).getByRole("listitem")).toHaveText([
+      "The link was mistyped or cut short.",
+      "The person who shared it revoked it.",
+      "It was taken down.",
+      "The Agent it came from was deleted.",
+    ]);
+    const band = page.getByRole("region", { name: "Agent Barn" });
+    await expect(band.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "https://agentbarn.dev");
+    await expect(page.getByRole("link", { name: "Agent Barn", exact: true })).toHaveAttribute("href", "https://agentbarn.dev");
   });
 
   test("tells readers to come back when the link is busy", async ({ page }) => {

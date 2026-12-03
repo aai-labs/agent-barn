@@ -176,42 +176,71 @@ export async function transcriptDocument(
         </article>
       </main>
 
-      <section className="cta-band" aria-label="Agent Barn">
-        <div className="wrap">
-          <div>
-            <h2>
-              Run your AI agents <span>from one place.</span>
-            </h2>
-            <p>Agent Barn hosts, connects and watches your agents across chat, email and Slack.</p>
-          </div>
-          {/* Sign up here when this installation lets people; otherwise learn about Agent Barn. */}
-          <a
-            className="button primary"
-            href={transcript.show_signup_cta ? `${home}/signup` : AGENT_BARN_SITE}
-          >
-            Get started
-          </a>
-        </div>
-      </section>
+      {/* Sign up here when this installation lets people; otherwise learn about Agent Barn. */}
+      <CtaBand href={transcript.show_signup_cta ? `${home}/signup` : AGENT_BARN_SITE} />
     </Shell>,
   );
   return { html, policy: styles.policy };
 }
 
 /** One page for every unknown, revoked or hidden link, so none can be told apart. */
+/**
+ * The page for a link that doesn't open: one page for every reason (unknown, revoked,
+ * taken down, Agent deleted), so it never tells a reader which it was. No transcript was
+ * read, so the band can't know whether this installation takes sign-ups: it goes to
+ * agentbarn.dev.
+ */
 export function unavailableDocument(busy: boolean) {
   return render(
-    <Shell styles={PAGE_STYLESHEET} title="Shared chat · Agent Barn">
+    <Shell styles={PAGE_STYLESHEET} title={`${busy ? "Busy" : "Not found"} · Agent Barn`}>
       <SiteHeader />
       <main className="wrap unavailable">
-        <h1>{busy ? "This page is busy" : "Shared chat not found"}</h1>
-        <p>
-          {busy
-            ? "Too many people are reading it right now. Try again in a moment."
-            : "The link may be mistyped, or the chat is no longer shared."}
-        </p>
+        <header>
+          <div className="kicker">
+            <span className="badge">{busy ? "429" : "404"}</span>
+            <span>Shared chat</span>
+          </div>
+          <h1>{busy ? "This page is busy" : "Shared chat not found"}</h1>
+          <p className="with">{busy ? "Try again in a moment." : "This link doesn't open a chat."}</p>
+        </header>
+        <section className="panel" aria-label={busy ? "Why the page is busy" : "Why the link doesn't open"}>
+          {busy ? (
+            <p>Too many people are reading this chat right now. Reload the page in a few seconds.</p>
+          ) : (
+            <>
+              <h2>Why a link stops working</h2>
+              <ul aria-label="Why a link stops working">
+                <li>The link was mistyped or cut short.</li>
+                <li>The person who shared it revoked it.</li>
+                <li>It was taken down.</li>
+                <li>The Agent it came from was deleted.</li>
+              </ul>
+              <p className="hint">If someone sent it to you, ask them for a new link.</p>
+            </>
+          )}
+        </section>
       </main>
+      <CtaBand href={AGENT_BARN_SITE} />
     </Shell>,
+  );
+}
+
+/** Closes every Share Link page: what Agent Barn is, and where to start. */
+function CtaBand({ href }: { href: string }) {
+  return (
+    <section className="cta-band" aria-label="Agent Barn">
+      <div className="wrap">
+        <div>
+          <h2>
+            Run your AI agents <span>from one place.</span>
+          </h2>
+          <p>Agent Barn hosts, connects and watches your agents across chat, email and Slack.</p>
+        </div>
+        <a className="button primary" href={href}>
+          Get started
+        </a>
+      </div>
+    </section>
   );
 }
 

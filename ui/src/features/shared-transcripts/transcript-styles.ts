@@ -176,9 +176,15 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 
 .cta-band h2 span { display: block; }
 
-.unavailable { display: flex; flex-direction: column; justify-content: center; min-height: 60vh; }
-.unavailable h1 { margin-top: 0; }
-.unavailable p { color: var(--stone); margin-top: 16px; max-width: 40ch; }
+.unavailable { padding-top: 72px; padding-bottom: 96px; }
+.panel { margin-top: 36px; margin-right: 10px; max-width: 640px; padding: 24px 28px; background: var(--paper); border: 1px solid var(--frame); box-shadow: 10px 10px 0 var(--orange); }
+.panel h2 { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--stone); }
+.panel ul { list-style: none; margin-top: 12px; }
+.panel li { position: relative; padding: 8px 0 8px 22px; font-size: 16px; line-height: 1.45; }
+.panel li + li { border-top: 1px solid var(--rule); }
+.panel li::before { content: ""; position: absolute; left: 0; top: 16px; width: 8px; height: 8px; background: var(--orange); }
+.panel p { font-size: 16px; line-height: 1.5; }
+.panel .hint { margin-top: 16px; font-size: 14px; color: var(--stone); }
 
 @media (max-width: 640px) {
   main { padding-top: 32px; padding-bottom: 48px; }
@@ -189,6 +195,7 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
   .body { margin-top: 2px; }
   .thread > summary { padding-left: 14px; padding-right: 16px; }
   .note { padding-left: 18px; padding-right: 18px; }
+  .panel { margin-top: 28px; padding: 18px 18px; box-shadow: 6px 6px 0 var(--orange); margin-right: 6px; }
 }
 
 @media print {
