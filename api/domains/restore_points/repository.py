@@ -430,6 +430,7 @@ class RestorePointRepository:
         file_count: int | None,
         changed_file_count: int | None,
         skipped_file_count: int | None,
+        content_bytes: int | None = None,
     ) -> bool:
         return self._conditional_update(
             restore_point_id,
@@ -440,6 +441,7 @@ class RestorePointRepository:
                 "file_count": file_count,
                 "changed_file_count": changed_file_count,
                 "skipped_file_count": skipped_file_count,
+                "content_bytes": content_bytes,
                 "captured_at": datetime.now(UTC),
                 "failure_reason": None,
                 "job_name": None,

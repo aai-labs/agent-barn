@@ -34,6 +34,9 @@ EXIT_RESTORE_FAILED = 3
 
 _READ_CHUNK_BYTES = 1024 * 1024
 
+# The block size ext4 and xfs give a volume this size by default.
+CONTENT_BLOCK_BYTES = 4096
+
 HERMES_EXCLUDED = (
     ".cache",
     ".config/aai-cli",
@@ -176,6 +179,15 @@ def _open_regular_file(path: Path):
     return stream
 
 
+def _whole_blocks(size: int) -> int:
+    return -(-size // CONTENT_BLOCK_BYTES) * CONTENT_BLOCK_BYTES
+
+
+def _parent_directories(rel_path: str) -> list[str]:
+    parts = rel_path.split("/")[:-1]
+    return ["/".join(parts[: depth + 1]) for depth in range(len(parts))]
+
+
 def capture(source: Path, dest: Path, runtime: str) -> dict:
     archive_path = dest / ARCHIVE_NAME
     file_count = 0
@@ -185,6 +197,11 @@ def capture(source: Path, dest: Path, runtime: str) -> dict:
     # Entries no extraction could ever accept, such as a link pointing outside the volume.
     # They are left out of every capture, so they say nothing about the Agent writing.
     left_out = 0
+    # What extracting the archive writes, counted the way a filesystem allocates it: each file
+    # in whole blocks, each link and each directory a block. Moving an Agent to a smaller volume
+    # reads it to tell whether the files fit; the archive's own size is compressed.
+    content_bytes = 0
+    directories: set[str] = set()
     try:
         with tarfile.open(archive_path, "w:gz") as tar:
             for path, rel_path in _walk_included_files(source, runtime):
@@ -210,7 +227,11 @@ def capture(source: Path, dest: Path, runtime: str) -> dict:
                     changed += reader.shrank
                 else:
                     tar.addfile(info)
+                    content_bytes += CONTENT_BLOCK_BYTES
                 file_count += 1
+                if info.isreg():
+                    content_bytes += _whole_blocks(info.size)
+                directories.update(_parent_directories(rel_path))
     except OSError as exc:
         if exc.errno == errno.ENOSPC:
             archive_path.unlink(missing_ok=True)
@@ -225,6 +246,7 @@ def capture(source: Path, dest: Path, runtime: str) -> dict:
         "skipped": skipped,
         "changed": changed,
         "left_out": left_out,
+        "content_bytes": content_bytes + len(directories) * CONTENT_BLOCK_BYTES,
     }
     (dest / MANIFEST_NAME).write_text(json.dumps(manifest))
     return manifest

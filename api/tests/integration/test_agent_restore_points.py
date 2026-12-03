@@ -489,6 +489,35 @@ def test_a_succeeded_job_moves_the_row_to_ready_with_its_manifest():
             assert_that(body["captured_at"], not_none())
 
 
+def test_a_ready_row_carries_how_much_its_files_take_once_restored():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        seeded = _reconcilable(context)
+        k8s = context.injector.get(KubernetesClient)
+        k8s.get_job.return_value = _job_with({"succeeded": 1})
+        k8s.read_job_logs.return_value = '{"bytes": 4096, "file_count": 12, "content_bytes": 6442450944}\n'
+
+        with when("I read the restore point"):
+            body = context.client.get(f"{_url(context)}/{seeded.id}", headers=_auth(context)).json()
+
+        with then("it says how much its files take on a volume, not just the compressed archive"):
+            assert_that(body["status"], equal_to(RestorePointStatus.READY.value))
+            assert_that(body["content_bytes"], equal_to(6442450944))
+
+
+def test_a_manifest_without_content_bytes_leaves_it_unknown():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        seeded = _reconcilable(context)
+        k8s = context.injector.get(KubernetesClient)
+        k8s.get_job.return_value = _job_with({"succeeded": 1})
+        k8s.read_job_logs.return_value = '{"bytes": 4096, "file_count": 12}\n'
+
+        with when("I read a capture from a Job that did not measure its files"):
+            body = context.client.get(f"{_url(context)}/{seeded.id}", headers=_auth(context)).json()
+
+        with then("how much they take is unknown, not zero"):
+            assert_that(body["content_bytes"], none())
+
+
 def test_a_ready_row_carries_the_files_that_changed_while_it_was_taken():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
         seeded = _reconcilable(context)

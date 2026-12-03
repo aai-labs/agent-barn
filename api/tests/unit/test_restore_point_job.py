@@ -15,6 +15,7 @@ from api.domains.agents import restore_point_job
 from api.domains.agents.builders.openclaw import build_config_map
 from api.domains.agents.restore_point_job import (
     ARCHIVE_NAME,
+    CONTENT_BLOCK_BYTES,
     ENV_ARCHIVE,
     ENV_BACKUP,
     ENV_MODE,
@@ -347,6 +348,45 @@ def test_capture_writes_a_manifest_with_byte_size_and_file_count(tmp_path):
     assert_that(manifest["bytes"], equal_to((dest / ARCHIVE_NAME).stat().st_size))
     assert_that(manifest["bytes"], greater_than(0))
     assert_that((dest / MANIFEST_NAME).exists(), equal_to(True))
+
+
+def test_capture_estimates_what_a_restore_writes_in_whole_blocks(tmp_path):
+    source, dest = tmp_path / "src", tmp_path / "dst"
+    source.mkdir()
+    dest.mkdir()
+    _write(source, "a.txt", "x")
+    _write(source, "empty.txt", "")
+    _write(source, "notes/b.txt", "x" * 5000)
+
+    manifest = capture(source, dest, _HERMES)
+
+    # a.txt one block, empty.txt none, b.txt two blocks, the notes directory one.
+    assert_that(manifest["content_bytes"], equal_to(4 * CONTENT_BLOCK_BYTES))
+
+
+def test_a_link_counts_one_block_whatever_it_points_at(tmp_path):
+    source, dest = tmp_path / "src", tmp_path / "dst"
+    source.mkdir()
+    dest.mkdir()
+    _write(source, "big.txt", "x" * 3 * CONTENT_BLOCK_BYTES)
+    os.symlink("big.txt", source / "link.txt")
+
+    manifest = capture(source, dest, _HERMES)
+
+    assert_that(manifest["content_bytes"], equal_to(4 * CONTENT_BLOCK_BYTES))
+
+
+def test_content_bytes_leaves_out_what_the_capture_leaves_out(tmp_path):
+    source, dest = tmp_path / "src", tmp_path / "dst"
+    source.mkdir()
+    dest.mkdir()
+    _write(source, ".cache/huge.bin", "x" * 100_000)
+    _write(source, "workspace/notes.md", "agent work")
+
+    manifest = capture(source, dest, _HERMES)
+
+    # notes.md and the workspace directory that holds it.
+    assert_that(manifest["content_bytes"], equal_to(2 * CONTENT_BLOCK_BYTES))
 
 
 def test_a_volume_holding_only_excluded_state_captures_zero_files(tmp_path):

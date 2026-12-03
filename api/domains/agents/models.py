@@ -1069,6 +1069,8 @@ class AgentRestorePoint(BaseModel, table=True):
     # Files that shrank (zero-padded) or vanished while a live capture read them.
     changed_file_count: int | None = SqlField(default=None, nullable=True)
     skipped_file_count: int | None = SqlField(default=None, nullable=True)
+    # What the archive's files take once extracted, in whole blocks; the archive is compressed.
+    content_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
     config_manifest: dict[str, Any] = SqlField(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False),
