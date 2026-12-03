@@ -8,6 +8,7 @@ from fastapi_injector import Injected
 
 from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.routes import get_current_user
+from api.domains.auth.utils import require_platform_admin
 from api.domains.shared_transcripts.models import (
     ConversationSource,
     PublicSharedTranscript,
@@ -16,6 +17,8 @@ from api.domains.shared_transcripts.models import (
     SharedTranscriptListItem,
     SharedTranscriptPreview,
     SharedTranscriptRead,
+    SharedTranscriptTakedown,
+    SharedTranscriptTakenDown,
     SharedTranscriptUpdate,
 )
 from api.domains.shared_transcripts.service import SharedTranscriptService
@@ -45,6 +48,7 @@ Service = Annotated[SharedTranscriptService, Injected(SharedTranscriptService)]
 
 shared_transcripts_router = APIRouter(prefix="/organizations/{organization_id}", tags=["shared-transcripts"])
 public_shared_transcripts_router = APIRouter(prefix="/public/shared-transcripts", tags=["shared-transcripts"])
+platform_shared_transcripts_router = APIRouter(prefix="/platform/shared-transcripts", tags=["shared-transcripts"])
 
 
 @shared_transcripts_router.get("/shared-transcripts", response_model=PaginatedItems[SharedTranscriptListItem])
@@ -136,3 +140,12 @@ def read_public_shared_transcript(
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
     response.headers["Referrer-Policy"] = "no-referrer"
     return service.read_public(token)
+
+
+@platform_shared_transcripts_router.post("/takedowns", response_model=SharedTranscriptTakenDown)
+def take_down_shared_transcript(
+    body: SharedTranscriptTakedown,
+    context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
+    service: Service,
+) -> SharedTranscriptTakenDown:
+    return service.take_down(context, body.link)

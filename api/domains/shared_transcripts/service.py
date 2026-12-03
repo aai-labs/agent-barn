@@ -21,7 +21,11 @@ from api.domains.communications.repository import CommunicationConnectionReposit
 from api.domains.conversations.models import AgentChatMessage, ConversationsFilter, MessageDirection
 from api.domains.conversations.repository import ConversationRepository
 from api.domains.conversations.service import group_threads
-from api.domains.events.catalog import SHARED_TRANSCRIPT_CREATED, SHARED_TRANSCRIPT_REVOKED
+from api.domains.events.catalog import (
+    SHARED_TRANSCRIPT_CREATED,
+    SHARED_TRANSCRIPT_REVOKED,
+    SHARED_TRANSCRIPT_TAKEN_DOWN,
+)
 from api.domains.events.dispatch import EventDeliveryDispatcher
 from api.domains.onboarding.settings_service import TrialSettingsService
 from api.domains.rbac.catalog import PermissionKey
@@ -44,6 +48,7 @@ from api.domains.shared_transcripts.models import (
     SharedTranscriptRead,
     SharedTranscriptSourceKind,
     SharedTranscriptStatus,
+    SharedTranscriptTakenDown,
     SharedTranscriptUpdate,
     WebChatThreadSource,
 )
@@ -54,6 +59,7 @@ from api.infrastructure.shared.models import PaginatedItems
 
 DEFAULT_TITLE_LENGTH = 80
 _TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
+_LINK_TOKEN = re.compile(r"/s/([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])")
 _NOT_FOUND = "Shared Transcript not found"
 _CONVERSATION_NOT_FOUND = "Conversation not found"
 _SHARER = "User 1"
@@ -61,6 +67,15 @@ _SHARER = "User 1"
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+def token_from_link(link: str) -> str | None:
+    """The token in a pasted Share Link: its page or download URL, its path or the bare token."""
+    link = link.strip()
+    if _TOKEN_PATTERN.fullmatch(link):
+        return link
+    match = _LINK_TOKEN.search(link)
+    return match.group(1) if match else None
 
 
 def default_title(first_content: str) -> str:
@@ -400,6 +415,25 @@ class SharedTranscriptService:
             datetime.now(UTC),
         )
         self.dispatcher.enqueue_immediate(delivery_ids)
+
+    def take_down(self, context: CurrentUserContext, link: str) -> SharedTranscriptTakenDown:
+        """A Platform Administrator revokes a Shared Transcript from its Share Link, in any
+        Organization. Only the link finds it, so there is nothing to browse."""
+        context.require_platform_admin()
+        token = token_from_link(link)
+        if token is None:
+            raise _bad_request("That isn't a Share Link. Paste the whole link, like https://…/s/….")
+        actor = AuditActor(user_id=context.user.id, display=context.user.email, platform=True)
+        taken = self.repository.take_down(hash_token(token), actor, SHARED_TRANSCRIPT_TAKEN_DOWN, datetime.now(UTC))
+        if taken is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No Shared Transcript has that link.")
+        self.dispatcher.enqueue_immediate(taken.delivery_ids)
+        return SharedTranscriptTakenDown(
+            title=taken.transcript.title,
+            agent_name=taken.transcript.agent_name,
+            organization_name=taken.organization_name,
+            already_revoked=taken.already_revoked,
+        )
 
     def read_public(self, token: str) -> PublicSharedTranscript:
         """The unauthenticated read. Every reason it fails reads the same: not found."""

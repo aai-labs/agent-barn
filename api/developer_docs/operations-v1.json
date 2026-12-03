@@ -1776,6 +1776,11 @@
   ],
   [
     "POST",
+    "/platform/shared-transcripts/takedowns",
+    "take_down_shared_transcript_platform_shared_transcripts_takedowns_post"
+  ],
+  [
+    "POST",
     "/platform/skills",
     "create_platform_skill_platform_skills_post"
   ],

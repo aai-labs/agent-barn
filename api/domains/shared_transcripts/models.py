@@ -213,3 +213,21 @@ class PublicSharedTranscript(PydanticBaseModel):
     shared_at: datetime
     messages: list[PublicSharedTranscriptMessage]
     show_signup_cta: bool
+
+
+class SharedTranscriptTakedown(PydanticBaseModel):
+    """A Share Link as a Platform Administrator pastes it: the page URL, its download URL,
+    its path or the bare token."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    link: str = Field(min_length=1, max_length=2048)
+
+
+class SharedTranscriptTakenDown(PydanticBaseModel):
+    """Only enough to confirm which Share Link was taken down; nothing to browse."""
+
+    title: str
+    agent_name: str
+    organization_name: str
+    already_revoked: bool

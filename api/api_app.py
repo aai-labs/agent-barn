@@ -77,7 +77,11 @@ from api.domains.resource_usage.platform_routes import platform_resource_usage_r
 from api.domains.resource_usage.routes import agent_overview_router, resource_usage_router
 from api.domains.restore_points.routes import restore_points_router
 from api.domains.shared_credentials.routes import shared_credentials_router
-from api.domains.shared_transcripts.routes import public_shared_transcripts_router, shared_transcripts_router
+from api.domains.shared_transcripts.routes import (
+    platform_shared_transcripts_router,
+    public_shared_transcripts_router,
+    shared_transcripts_router,
+)
 from api.domains.skills.repository import SkillRepository
 from api.domains.skills.routes import agent_skills_router, platform_skills_router, skills_router
 from api.domains.skills.skill_seeder import seed_aai_cli_skills
@@ -212,6 +216,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(web_chat_router)
     subapi.include_router(shared_transcripts_router)
     subapi.include_router(public_shared_transcripts_router)
+    subapi.include_router(platform_shared_transcripts_router)
     subapi.include_router(costs_router)
     subapi.include_router(platform_costs_router)
     subapi.include_router(discovery_router)

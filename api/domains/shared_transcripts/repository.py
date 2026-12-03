@@ -16,6 +16,7 @@ from api.domains.events.models import (
     SubjectIdentityType,
 )
 from api.domains.events.repository import OutboxMessageRepository
+from api.domains.organizations.models import Organization
 from api.domains.shared_transcripts.models import CopiedMessage, SharedTranscript, SharedTranscriptMessage
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
@@ -24,6 +25,16 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 class AuditActor:
     user_id: UUID
     display: str
+    platform: bool = False
+    """A Platform Administrator acting from outside the Organization, so the actor holds no Organization."""
+
+
+@dataclass(frozen=True)
+class TakeDown:
+    transcript: SharedTranscript
+    organization_name: str
+    already_revoked: bool
+    delivery_ids: list[UUID]
 
 
 @inject
@@ -140,6 +151,29 @@ class SharedTranscriptRepository:
             session.commit()
             return delivery_ids
 
+    def take_down(self, token_hash: str, actor: AuditActor, event_name: str, now: datetime) -> TakeDown | None:
+        """Revoke the Shared Transcript holding this token, in any Organization. One already
+        revoked is left as it is and records nothing."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            found = session.exec(
+                select(SharedTranscript, Organization.name)
+                .join(Organization, col(Organization.id) == col(SharedTranscript.organization_id))
+                .where(col(SharedTranscript.token_hash) == token_hash)
+                .with_for_update(of=SharedTranscript)
+            ).one_or_none()
+            if found is None:
+                return None
+            transcript, organization_name = found
+            if transcript.revoked_at is not None:
+                return TakeDown(transcript, organization_name, already_revoked=True, delivery_ids=[])
+            transcript.revoked_at = now
+            transcript.revoked_by_user_id = actor.user_id
+            session.add(transcript)
+            session.flush()
+            delivery_ids = self._stage_event(session, transcript, actor, event_name, now)
+            session.commit()
+            return TakeDown(transcript, organization_name, already_revoked=False, delivery_ids=delivery_ids)
+
     def read_public(self, token_hash: str) -> tuple[SharedTranscript, list[SharedTranscriptMessage]] | None:
         """Return a live Shared Transcript and its messages, counting the view.
 
@@ -187,7 +221,9 @@ class SharedTranscriptRepository:
             occurred_at=occurred_at,
             organization_id=transcript.organization_id,
             actor=ActorIdentity(
-                type=ActorIdentityType.USER, id=actor.user_id, organization_id=transcript.organization_id
+                type=ActorIdentityType.USER,
+                id=actor.user_id,
+                organization_id=None if actor.platform else transcript.organization_id,
             ),
             subject=SubjectIdentity(
                 type=SubjectIdentityType.AGENT, id=transcript.agent_id, organization_id=transcript.organization_id

@@ -137,7 +137,9 @@ def test_a_link_is_limited_to_its_burst_and_then_refills():
     assert_that(limiter.take_link("other", now=0.0), equal_to(0.0))
 
 
-@pytest.mark.parametrize("event_name", ["shared_transcript.created", "shared_transcript.revoked"])
+@pytest.mark.parametrize(
+    "event_name", ["shared_transcript.created", "shared_transcript.revoked", "shared_transcript.taken_down"]
+)
 def test_shared_transcript_events_reach_only_the_security_audit(event_name):
     handler_names = {d.event_name: d.handler_names for d in EVENT_REGISTRY.list_definitions() if d.schema_version == 1}
 
