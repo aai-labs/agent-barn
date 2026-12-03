@@ -1,4 +1,16 @@
-import { Brain, FileCode2, FolderSync, KeyRound, Layers, PlugZap, ShieldAlert, Sparkles, UserRound, Wallet } from "lucide-react";
+import {
+  Brain,
+  FileCode2,
+  FolderSync,
+  KeyRound,
+  Layers,
+  PlugZap,
+  Share2,
+  ShieldAlert,
+  Sparkles,
+  UserRound,
+  Wallet,
+} from "lucide-react";
 
 export type OrganizationSettingsSectionKey =
   | "agents"
@@ -11,7 +23,8 @@ export type OrganizationSettingsSectionKey =
   | "mcp-servers"
   | "sync"
   | "tier"
-  | "unusual-activity";
+  | "unusual-activity"
+  | "shared-chats";
 
 export type OrganizationSettingsSection = {
   key: OrganizationSettingsSectionKey;
@@ -87,6 +100,12 @@ export const ORGANIZATION_SETTINGS_SECTIONS: OrganizationSettingsSection[] = [
     adminOnly: false,
   },
   {
+    key: "shared-chats",
+    label: "Shared chats",
+    description: "Public, read-only links to chats with your Agents, and how often each was opened.",
+    adminOnly: false,
+  },
+  {
     key: "unusual-activity",
     label: "Unusual activity",
     description: "Check each Agent's activity against what is normal for it, and flag what is not.",
@@ -118,6 +137,7 @@ export const ORGANIZATION_SETTINGS_ICONS = {
   sync: FolderSync,
   tier: Layers,
   "unusual-activity": ShieldAlert,
+  "shared-chats": Share2,
 } as const;
 
 export function visibleOrganizationSettingsSections(canManage: boolean, isMembershipAdmin = canManage) {

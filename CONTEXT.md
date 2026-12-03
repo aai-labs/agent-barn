@@ -464,7 +464,7 @@ An immutable public snapshot of a contiguous range of one Agent's Conversation M
 _Avoid_: shared conversation, published conversation, public chat
 
 **Share Link**:
-The unguessable public URL through which anyone, without signing in, reads one Shared Transcript. It stays live until revoked. Revocation is permanent and is done by the sharer, an Organization Owner or Admin, or a Platform Administrator as a takedown; deleting the Agent also revokes it. Turning the Organization's sharing off, or suspending the Organization, makes it unavailable only for as long as that lasts.
+The unguessable public URL through which anyone, without signing in, reads one Shared Transcript. It stays live until revoked. Revocation is permanent and is done by the sharer, an Organization Owner or Admin, or a Platform Administrator as a takedown; deleting the Agent also revokes it. Suspending the Organization is meant to make it unavailable only for as long as that lasts (not yet enforced: Organization suspension is not implemented). Sharing is always allowed; there is no Organization switch.
 _Avoid_: public link, publish link
 
 **Telemetry Event**:

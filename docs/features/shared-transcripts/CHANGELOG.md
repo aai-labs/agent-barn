@@ -9,10 +9,19 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 - Delivered: slice 1 behind `SHARED_TRANSCRIPTS_ENABLED` (off by default). A whole Web Chat thread can be shared and read at `/s/{token}`; the sharer can revoke.
 - The public page is a standalone, script-free HTML document with server-rendered markdown and syntax highlighting, downloadable as a file.
 - Delivered: slice 2. The sharer previews the thread, picks a range minus exclusions (at most 500 in a row), may show their own name, and can rename the share after creating it.
-- Next: slice 3 (Organization controls, then turn on or remove the flag).
-- Blockers: slice 3 depends on Organization suspension, which `CONTEXT.md` defines but the code does not implement.
+- Delivered: slice 3. Owners and Admins list, rename and revoke any share in Settings → Shared chats; Members see their own. The deployment flag is gone: sharing is on everywhere.
+- Next: slice 4 (share from the Conversations tab).
+- Deferred: hiding Share Links while an Organization is suspended. `CONTEXT.md` defines Organization suspension but the code does not implement it; when it lands, `SharedTranscriptRepository.read_public` needs one more condition.
+- Dropped by decision: an Organization switch for sharing. Sharing is always allowed.
 
 ## Changes
+
+### 2026-12-03 — slice 3: the Organization's shares
+
+- Delivered: `GET /organizations/{org}/shared-transcripts` (paged, newest first, status and views); the Organization Permission `shared_transcript.manage` (Owners and Admins), which lets them list everyone's shares and rename or revoke any; Settings → Shared chats, visible to every Member, with rename and revoke.
+- Changed: removed `SHARED_TRANSCRIPTS_ENABLED`, its Helm value and `.env.spec` entry, and `GET …/shared-transcripts/availability`; the Share chat button now needs only `agent.update` and a non-empty thread. The permission is seeded in the feature's own (unreleased) migration `b3f1c7a2d940`. The rate-limit test now freezes the clock, since a slow run refilled the bucket and failed it.
+- Decisions: no Organization sharing switch (sharing is always allowed); Organization suspension deferred until it exists; the deploy flag removed.
+- Evidence: API integration tests for Admin rename, Owner revoke (audit actor is the Owner), another Member refused, the Owner's list (statuses, sharer, order), a Member's own list, paging and views, a deleted Agent's share, another Organization's empty list; the exact role-permission matrix test updated. 3 Playwright tests for the Settings panel (Owner renames and revokes with the exact requests, Member view without sharer names, empty state), plus the existing dialog and page specs and 209 neighbouring specs (agent detail, Agent sharing, navigation, settings panels, RBAC UI) passing.
 
 ### 2026-12-03 — slice 2: preview before sharing
 

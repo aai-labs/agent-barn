@@ -45,9 +45,21 @@ export interface ShareSelection {
   showOwnName: boolean;
 }
 
-export const SharedTranscriptAvailabilitySchema = z.object({
-  available: z.boolean(),
+export const SharedTranscriptListItemSchema = SharedTranscriptSchema.extend({
+  agentName: z.string(),
+  status: z.enum(["LIVE", "REVOKED", "AGENT_DELETED"]),
+  sharedByDisplay: z.string(),
+  sharedByMe: z.boolean(),
 });
+export type SharedTranscriptListItem = z.infer<typeof SharedTranscriptListItemSchema>;
+
+export const SharedTranscriptPageSchema = z.object({
+  page: z.number(),
+  pageSize: z.number(),
+  total: z.number(),
+  items: z.array(SharedTranscriptListItemSchema),
+});
+export type SharedTranscriptPage = z.infer<typeof SharedTranscriptPageSchema>;
 
 /** The public read, fetched by the web app's server with no credentials. Its keys stay snake_case. */
 export const PublicSharedTranscriptSchema = z.object({

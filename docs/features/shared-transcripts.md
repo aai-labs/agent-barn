@@ -6,9 +6,9 @@ Read before changing how Conversation Messages are shared publicly: the snapshot
 
 ## Role in the system
 
-A Shared Transcript is a frozen, public copy of one Agent's Conversation Messages from one place. Anyone holding its Share Link reads it at `/s/{token}` on the dashboard's own origin without signing in. Today a Web Chat thread, or a chosen range of it, can be shared; Conversations sources and Organization controls are later slices.
+A Shared Transcript is a frozen, public copy of one Agent's Conversation Messages from one place. Anyone holding its Share Link reads it at `/s/{token}` on the dashboard's own origin without signing in. Today a Web Chat thread, or a chosen range of it, can be shared; Conversations sources and Platform Administrator takedowns are later slices.
 
-The feature is behind the deployment flag `SHARED_TRANSCRIPTS_ENABLED` (Helm `sharedTranscriptsEnabled`), off by default. Off means: `GET …/shared-transcripts/availability` answers `available: false` and the UI shows no Share button, creating answers 404, and every Share Link reads as not found.
+Sharing is always on: there is no deployment flag and no Organization switch. Organization suspension should hide Share Links while it lasts, but suspension is not implemented yet (see the epic log).
 
 ## Invariants
 
@@ -20,15 +20,15 @@ The feature is behind the deployment flag `SHARED_TRANSCRIPTS_ENABLED` (Helm `sh
 - **What the public read returns:** title, the Agent's name (a snapshot taken at share time), the source Platform, the share date and the messages. Never the Organization, the channel, sender identities, the sharer or message times.
 - **Owned by the Organization.** `shared_transcript.organization_id` and `agent_id` scope every authenticated query. The sharer is provenance (`shared_by_user_id`, `shared_by_display`) with no foreign key, so the record survives the sharer leaving.
 - **The token is stored only as its SHA-256**, like a Personal API Key, and is shown once when created. Access logs redact it.
-- **Not found is uniform.** An unknown, malformed or revoked token, a deleted Agent's link, and the flag being off all answer the same 404.
+- **Not found is uniform.** An unknown, malformed or revoked token, and a deleted Agent's link all answer the same 404.
 - **Revoking is permanent** and recorded once; revoking again is a no-op 204.
 
 ## Authorization
 
 - **Share a Web Chat thread** (`POST /organizations/{org}/agents/{agent_id}/shared-transcripts`): `agent.update` through `AgentAuthorization.require_action` (concealed Agent 404, visible without the grant 403). Only the requester's own thread can be shared: the channel is always the caller's user id, so no request value can name another person's thread.
 - **Preview** (`GET /organizations/{org}/agents/{agent_id}/shared-transcripts/preview?thread_id=`): the same check and the same own-thread rule as sharing.
-- **Rename** (`PATCH /organizations/{org}/shared-transcripts/{id}`): the sharer only, while not revoked; anyone else gets 404.
-- **Revoke** (`DELETE /organizations/{org}/shared-transcripts/{id}`): the sharer only, for now (Owners/Admins in slice 3). Anyone else, or another Organization, gets 404. The sharer can revoke after losing access to the Agent.
+- **List** (`GET /organizations/{org}/shared-transcripts?page=&page_size=`): newest first with view counts and a status (`LIVE`, `REVOKED`, `AGENT_DELETED`). Holders of the Organization Permission `shared_transcript.manage` (Owners and Admins only; no Agent Access Role carries it) see every share with its sharer's display; anyone else sees only their own. Links are never listed: only their hash is stored.
+- **Rename** (`PATCH /organizations/{org}/shared-transcripts/{id}`) and **Revoke** (`DELETE …`): the sharer, or a holder of `shared_transcript.manage`. Anyone else, or another Organization, gets 404. Renaming a revoked share is 404; revoking it again is a no-op 204. The sharer can still act after losing access to the Agent. The audit event's actor is whoever revoked.
 - **Read** (`GET /public/shared-transcripts/{token}`): no authentication. It is not background work and not an Agent surface: the token is the whole capability, and it resolves exactly one live Shared Transcript.
 - Sharing is available on every Tier; it is not a Tier Entitlement.
 
@@ -60,6 +60,6 @@ The public read is limited per API process: 100 reads at once then 20 per second
 | Queries, view count, staged events | `../../api/domains/shared_transcripts/repository.py` |
 | Public read limits | `../../api/domains/shared_transcripts/rate_limit.py` |
 | Routes, access-log redaction | `../../api/domains/shared_transcripts/routes.py` |
-| Share dialog (preview, selection, rename) and the Share chat button | `../../ui/src/features/shared-transcripts/`, `../../ui/src/features/agents/components/chat-tab.tsx` |
+| Share dialog (preview, selection, rename), the Share chat button, Settings → Shared chats | `../../ui/src/features/shared-transcripts/`, `../../ui/src/features/agents/components/chat-tab.tsx`, `../../ui/src/app/dashboard/[orgId]/settings/page.tsx` |
 | Public page, download, headers, markdown | `../../ui/src/app/s/`, `../../ui/src/features/shared-transcripts/transcript-*.ts(x)`, `share-link-response.ts` |
 | Tests | `../../api/tests/integration/test_shared_transcripts.py`, `test_shared_transcripts_schema.py`, `../../api/tests/unit/test_shared_transcript_snapshot.py`, `../../ui/tests/e2e/shared-transcript-page.spec.ts` (fixtures served by `ui/tests/support/stub-backend.mjs`) |

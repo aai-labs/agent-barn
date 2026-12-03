@@ -30,7 +30,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { ShareThreadDialog } from "@/features/shared-transcripts/components/share-thread-dialog";
-import { useSharedTranscriptAvailability } from "@/features/shared-transcripts/hooks/use-shared-transcripts";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 
@@ -368,10 +367,8 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
   const isLive = streamStatus === "streaming";
   const { tier, allowsPlatform } = useTierEntitlements();
   const canSend = allowsPlatform("web");
-  const { isSharingAvailable } = useSharedTranscriptAvailability();
   const [isShareOpen, setIsShareOpen] = useState(false);
-  const canShare =
-    isSharingAvailable && agent.allowedActions.includes("agent.update") && messages.length > 0;
+  const canShare = agent.allowedActions.includes("agent.update") && messages.length > 0;
 
   return (
       <div

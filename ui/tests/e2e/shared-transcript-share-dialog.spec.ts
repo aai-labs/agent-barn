@@ -52,9 +52,6 @@ async function interceptSharing(page: Page, { ownName = "Ada Lovelace" }: { ownN
       body: path.endsWith("/stream") ? ": keep-alive\n\n" : JSON.stringify(path.endsWith("/messages") ? messages : []),
     });
   });
-  await page.route("**/api/v1/organizations/*/shared-transcripts/availability", (route) =>
-    route.fulfill({ json: { available: true } }),
-  );
   await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/preview**", (route) =>
     route.fulfill({
       json: { messages: previewMessages, has_earlier: false, max_messages: 500, own_name: ownName },

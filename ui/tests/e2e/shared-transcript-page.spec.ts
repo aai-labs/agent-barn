@@ -11,10 +11,10 @@ import { SHARE_TOKENS } from "../support/shared-transcript-fixtures.mjs";
 test.describe("Shared Transcript page", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("renders a hostile transcript as text, with no script, image or unsafe link", async ({ page }) => {
+  test("renders a hostile transcript as text, with no script, image or unsafe link", async ({ page, baseURL }) => {
     const offOrigin: string[] = [];
     page.on("request", (request) => {
-      if (!request.url().startsWith("http://127.0.0.1:3003/")) offOrigin.push(request.url());
+      if (!request.url().startsWith(`${baseURL}/`)) offOrigin.push(request.url());
     });
 
     const response = await page.goto(`/s/${SHARE_TOKENS.hostile}`);
@@ -71,7 +71,7 @@ test.describe("Shared Transcript page", () => {
     expect(head).not.toContain("pwned");
   });
 
-  test("downloads the same document as a standalone HTML file", async ({ page }) => {
+  test("downloads the same document as a standalone HTML file", async ({ page, baseURL }) => {
     await page.goto(`/s/${SHARE_TOKENS.hostile}`);
 
     const downloadPromise = page.waitForEvent("download");
@@ -85,7 +85,7 @@ test.describe("Shared Transcript page", () => {
     expect(html).toContain("Participant 1");
     expect(html).not.toContain("Download HTML");
     expect(html).not.toMatch(/<script|<img|<iframe/i);
-    expect(html).toContain('href="http://127.0.0.1:3003/signup"');
+    expect(html).toContain(`href="${baseURL}/signup"`);
   });
 
   test("answers unknown links with the same not-found page", async ({ page }) => {
