@@ -6,6 +6,11 @@ so each mention becomes "@someone", or "@{Agent}" for the Agent's own.
 
 The Agent's own platform id is not stored for runtime-owned Connections, so it is
 inferred: the id that opens people's messages to the Agent but never sends one.
+
+The rest of the platform's markup is rewritten too, so no channel, group or role is
+named and no id is left: channel links read "#a-channel", user groups "@a-group",
+Discord roles "@a-role". Slack links keep their label (or the address), and Discord
+custom emoji their name. Text people typed is not markup and is copied as written.
 """
 
 import re
@@ -19,6 +24,22 @@ _MENTIONS = {
     "discord": re.compile(r"<@!?(\d+)>"),
 }
 
+_OTHER_MARKUP: dict[str, list[tuple[re.Pattern[str], str]]] = {
+    "slack": [
+        (re.compile(r"<#[CG][A-Z0-9]+(?:\|[^>]*)?>"), "#a-channel"),
+        (re.compile(r"<!subteam\^[A-Z0-9]+(?:\|[^>]*)?>"), "@a-group"),
+        (re.compile(r"<!(here|channel|everyone)(?:\|[^>]*)?>"), r"@\1"),
+        (re.compile(r"<(?:https?|mailto):[^|>]+\|([^>]+)>"), r"\1"),
+        (re.compile(r"<mailto:([^|>]+)>"), r"\1"),
+        (re.compile(r"<(https?:[^|>]+)>"), r"\1"),
+    ],
+    "discord": [
+        (re.compile(r"<@&\d+>"), "@a-role"),
+        (re.compile(r"<#\d+>"), "#a-channel"),
+        (re.compile(r"<a?:(\w+):\d+>"), r":\1:"),
+    ],
+}
+
 
 def mention_rewriter(platform_key: str, messages: Sequence[AgentChatMessage], agent_name: str) -> Callable[[str], str]:
     """A function that rewrites ``platform_key``'s mentions in a message's text, with the
@@ -26,6 +47,7 @@ def mention_rewriter(platform_key: str, messages: Sequence[AgentChatMessage], ag
     pattern = _MENTIONS.get(platform_key)
     if pattern is None:
         return lambda text: text
+    other_markup = _OTHER_MARKUP.get(platform_key, [])
     senders = {message.sender_id for message in messages if message.sender_id}
     openers = Counter(
         match.group(1)
@@ -37,6 +59,9 @@ def mention_rewriter(platform_key: str, messages: Sequence[AgentChatMessage], ag
     agent_id = openers.most_common(1)[0][0] if openers else None
 
     def rewrite(text: str) -> str:
-        return pattern.sub(lambda match: f"@{agent_name}" if match.group(1) == agent_id else "@someone", text)
+        text = pattern.sub(lambda match: f"@{agent_name}" if match.group(1) == agent_id else "@someone", text)
+        for markup, replacement in other_markup:
+            text = markup.sub(replacement, text)
+        return text
 
     return rewrite

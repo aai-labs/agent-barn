@@ -7,6 +7,7 @@ from hamcrest import assert_that, contains_string, equal_to
 
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
 from api.domains.events.catalog import EVENT_REGISTRY, SECURITY_AUDIT_HANDLER
+from api.domains.shared_transcripts.mentions import mention_rewriter
 from api.domains.shared_transcripts.models import MAX_SHARED_MESSAGES
 from api.domains.shared_transcripts.rate_limit import PER_LINK_BURST, PublicReadRateLimiter
 from api.domains.shared_transcripts.service import default_title, select_messages, snapshot_messages
@@ -144,3 +145,23 @@ def test_shared_transcript_events_reach_only_the_security_audit(event_name):
     handler_names = {d.event_name: d.handler_names for d in EVENT_REGISTRY.list_definitions() if d.schema_version == 1}
 
     assert_that(handler_names.get(event_name), equal_to((SECURITY_AUDIT_HANDLER,)))
+
+
+@pytest.mark.parametrize(
+    ("platform_key", "text", "expected"),
+    [
+        ("slack", "see <#C0123ABCD|acme-incident-war-room> and <#C0456>", "see #a-channel and #a-channel"),
+        ("slack", "<!subteam^S0123|@acme-oncall> please look", "@a-group please look"),
+        ("slack", "<!here> <!channel> <!everyone>", "@here @channel @everyone"),
+        (
+            "slack",
+            "mail <mailto:bob@acme.com|bob@acme.com> or <https://acme.com/x|the doc>",
+            "mail bob@acme.com or the doc",
+        ),
+        ("slack", "<https://acme.com/x>", "https://acme.com/x"),
+        ("discord", "ping <@&123456> in <#789012>", "ping @a-role in #a-channel"),
+        ("discord", "<:party:123456789> done", ":party: done"),
+    ],
+)
+def test_platform_markup_other_than_people_never_names_a_channel_or_group(platform_key, text, expected):
+    assert_that(mention_rewriter(platform_key, [], "Ella")(text), equal_to(expected))
