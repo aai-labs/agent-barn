@@ -29,6 +29,15 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-03 — AF-514 — review of PR #444
+
+- Delivered: as you asked, while the saved decision model can't run and the models list has loaded empty, the Decisions alert says "Decisions are not running, and no provider offers decision models. Save an OpenRouter key, or turn on platform features for a provider whose stored models support decisions." in place of "Choose another model", which the empty picker couldn't satisfy.
+- Fixed CI: `test_agents.py`'s `_PLATFORM_KEY_MODELS` still listed `openrouter/openai/gpt-6-luna-decisions`, which Agent keys no longer carry since PR 3 lists only the decision model in force; the five key tests it fed failed on `ci-api` shards 3 and 4.
+- Changed tests: the Decisions mock takes `options`, and the page object's `warning()` matches both texts.
+- Documented: [`decisions.md`](../decisions.md#models).
+- Verified: the new Decisions test, seen failing first (the old text), and the other four in `platform-decision-settings.spec.ts` pass; the five `test_agents.py` key tests pass; ESLint, `tsc` and ruff pass.
+- Not verified: the rest of the suites, left to CI.
+
 ### 2026-12-03 — AF-514 — PR 4 follow-up
 
 - Changed: as you asked, "Platform features" in the Organizations and Add dialogs is a switch (`role="switch"`, labelled by its name and described by its hint), styled like the other switches in the app, in place of the checkbox. It still saves with the dialog's button. The page object's `platformFeaturesCheckbox()` is now `platformFeaturesSwitch()`.

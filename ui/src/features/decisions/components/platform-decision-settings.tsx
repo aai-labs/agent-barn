@@ -23,6 +23,7 @@ export function PlatformDecisionSettings() {
     saveError,
     resetSave,
   } = usePlatformDecisionSettings();
+  const noModels = !isLoadingModels && !modelsError && availableModels.length === 0;
   if (isLoadingSettings) return <p className="m-0">Loading Decision settings…</p>;
   if (settingsError)
     return (
@@ -39,8 +40,17 @@ export function PlatformDecisionSettings() {
         <Alert variant="destructive" className="mb-4 items-start border-destructive/30 bg-destructive/5 px-4 py-3">
           <CircleAlert aria-hidden />
           <AlertDescription>
-            Decisions are not running. {settings.model}&apos;s provider has no key, has platform features off, or no
-            longer offers it. Choose another model.
+            {noModels ? (
+              <>
+                Decisions are not running, and no provider offers decision models. Save an OpenRouter key, or turn on
+                platform features for a provider whose stored models support decisions.
+              </>
+            ) : (
+              <>
+                Decisions are not running. {settings.model}&apos;s provider has no key, has platform features off, or
+                no longer offers it. Choose another model.
+              </>
+            )}
           </AlertDescription>
         </Alert>
       )}

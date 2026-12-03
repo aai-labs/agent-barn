@@ -6,10 +6,15 @@ import { JEV, LUNA } from "../pages/data-support/decision-data-support.po";
 import { PlatformDecisionSettingsPage } from "../pages/platform-decision-settings-page.po";
 
 const NOT_RUNNING = `Decisions are not running. ${JEV}'s provider has no key, has platform features off, or no longer offers it. Choose another model.`;
+const NO_MODELS =
+  "Decisions are not running, and no provider offers decision models. Save an OpenRouter key, or turn on platform features for a provider whose stored models support decisions.";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
-async function platformAdmin(page: Page, options: { available?: boolean } = {}) {
+async function platformAdmin(
+  page: Page,
+  options: { available?: boolean; options?: { value: string; label: string; connection: string }[] } = {},
+) {
   const data = new DataSupport(page);
   await data.auth.interceptRefreshRequest();
   await data.users.interceptGetUserContextRequest({ userContext: { ...UserContext, is_platform_admin: true } });
@@ -62,4 +67,12 @@ test("no warning is shown while the model can run", async ({ page }) => {
 
   await expect(decisions.modelSummary()).toContainText("TypeSafe: Jev 1.14");
   await expect(decisions.warning()).toHaveCount(0);
+});
+
+test("the warning says no provider offers decision models while there are none to choose", async ({ page }) => {
+  await platformAdmin(page, { available: false, options: [] });
+  const decisions = new PlatformDecisionSettingsPage(page);
+  await decisions.goto();
+
+  await expect(decisions.warning()).toHaveText(NO_MODELS);
 });

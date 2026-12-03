@@ -18,7 +18,7 @@ export class PlatformDecisionSettingsPage {
   }
 
   warning(): Locator {
-    return this.page.getByRole("alert").filter({ hasText: "Decisions are not running." });
+    return this.page.getByRole("alert").filter({ hasText: "Decisions are not running" });
   }
 
   async openPicker() {
