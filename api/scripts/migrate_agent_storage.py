@@ -27,7 +27,6 @@ import re
 import secrets
 import time
 from collections.abc import Callable, Sequence
-from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -50,8 +49,8 @@ _MAX_STEPS = 6
 
 COMPONENT_LABEL_KEY = "agentbarn.io/component"
 COMPONENT = "storage-move"
-# The copy Job runs this source with `python -c`, so it needs nothing installed beyond the image.
-COPY_PROGRAM = (Path(__file__).parent / "agent_volume_copy.py").read_text()
+# Run in the copy Job from the API image, which ships this package.
+COPY_COMMAND = ["python", "-m", "api.scripts.agent_volume_copy"]
 SOURCE_MOUNT_PATH = "/source"
 DEST_MOUNT_PATH = "/dest"
 JOB_TIMEOUT_SECONDS = 3600
@@ -189,7 +188,7 @@ def build_copy_job(
                         client.V1Container(
                             name="copy",
                             image=image,
-                            command=["python", "-c", COPY_PROGRAM],
+                            command=COPY_COMMAND,
                             env=env,
                             # Root, to read files of any owner and give the copy the same owners.
                             security_context=client.V1SecurityContext(run_as_user=0),

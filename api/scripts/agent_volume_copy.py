@@ -1,8 +1,9 @@
 """Copy one Agent volume into another and check the copy, inside a Job that mounts both.
 
-`migrate_agent_storage` runs this file's source with `python -c` in the API image, so it
-uses the standard library only. It reads SOURCE_DIR and DEST_DIR (and MODE=measure to only
-count what the source holds), and prints one JSON line with the files and bytes it saw.
+`migrate_agent_storage` runs it with `python -m` in a Job on the API image. It uses the
+standard library only and loads nothing else from the API. It reads SOURCE_DIR and DEST_DIR
+(and MODE=measure to only count what the source holds), and prints one JSON line with the
+files and bytes it saw.
 
 The destination is cleared first, so a rerun after a partial copy starts clean. Ownership,
 modes, timestamps and symlinks are kept. Unix sockets are skipped: a runtime recreates them,

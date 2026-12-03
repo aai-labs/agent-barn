@@ -167,7 +167,7 @@ def test_the_copy_job_mounts_the_source_read_only_and_runs_the_copy_program_as_r
     assert claims["source"].claim_name == "agent-1" and claims["source"].read_only is True
     assert claims["dest"].claim_name == "agent-1-move" and not claims["dest"].read_only
     assert mounts["/source"].read_only is True
-    assert container.command == ["python", "-c", migrate.COPY_PROGRAM]
+    assert container.command == ["python", "-m", "api.scripts.agent_volume_copy"]
     assert {env.name: env.value for env in container.env} == {"SOURCE_DIR": "/source", "DEST_DIR": "/dest"}
     assert container.security_context.run_as_user == 0
     assert container.image == "registry/api:1"
