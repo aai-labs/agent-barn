@@ -123,6 +123,24 @@ def test_a_deleted_agents_share_cannot_be_restored():
             assert_that(_events(context, "shared_transcript.restored"), has_length(0))
 
 
+def test_a_sharer_is_told_the_agent_was_deleted_rather_than_that_they_lost_access():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        created, member_token = _members_share(context)
+        _revoke(context, created["shared_transcript"]["id"], member_token)
+        with Session(_delegate(context).engine) as session:
+            agent = session.exec(select(Agent).where(Agent.id == context.agent.id)).one()
+            agent.deleted_at = datetime.now(UTC)
+            session.add(agent)
+            session.commit()
+
+        with when("the Member who shared it tries to restore it"):
+            response = _restore(context, created["shared_transcript"]["id"], member_token)
+
+        with then("it is refused because the Agent is gone"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT), response.text)
+            assert_that(response.json()["detail"], contains_string("Agent was deleted"))
+
+
 def test_a_sharer_restores_what_an_owner_revoked_while_they_may_still_share():
     with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
         created, member_token = _members_share(context)

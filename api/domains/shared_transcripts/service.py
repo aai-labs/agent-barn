@@ -494,13 +494,14 @@ class SharedTranscriptService:
         Agent, can't be restored."""
         organization_id = context.require_current_user_organization().organization_id
         transcript = self._changeable(context, organization_id, transcript_id)
-        if not self._restore_check(context, self._manages(context, organization_id))(transcript):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You no longer have access to share from this Agent, so you can't restore its link.",
-            )
+        allowed = self._restore_check(context, self._manages(context, organization_id))(transcript)
         restored = self.repository.restore(
-            transcript.id, organization_id, self._actor(context), SHARED_TRANSCRIPT_RESTORED, datetime.now(UTC)
+            transcript.id,
+            organization_id,
+            self._actor(context),
+            SHARED_TRANSCRIPT_RESTORED,
+            datetime.now(UTC),
+            allowed=allowed,
         )
         if restored.outcome == RestoreOutcome.TAKEN_DOWN:
             raise HTTPException(
@@ -510,6 +511,11 @@ class SharedTranscriptService:
         if restored.outcome == RestoreOutcome.AGENT_DELETED:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail="Its Agent was deleted, so the link can't be restored."
+            )
+        if restored.outcome == RestoreOutcome.FORBIDDEN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You no longer have access to share from this Agent, so you can't restore its link.",
             )
         if restored.transcript is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
