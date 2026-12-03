@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
@@ -340,7 +341,26 @@ function CreatedStep({ created, onDone }: { created: SharedTranscriptCreated; on
 
       <Field>
         <FieldLabel htmlFor="shared-transcript-link">Share link</FieldLabel>
-        <Input id="shared-transcript-link" value={shareUrl} readOnly disabled={revoked} />
+        {/* Read-only, and styled so: muted, monospace, selected whole on focus, copied inline. */}
+        <InputGroup className="bg-muted/60">
+          <InputGroupInput
+            id="shared-transcript-link"
+            value={shareUrl}
+            readOnly
+            disabled={revoked}
+            aria-readonly
+            className="cursor-text font-mono text-[0.8125rem] text-muted-foreground"
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          {!revoked && (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton size="sm" onClick={() => void copyLink()}>
+                <CopyIcon data-icon="inline-start" />
+                Copy link
+              </InputGroupButton>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
         <FieldDescription>{created.sharedTranscript.messageCount} messages</FieldDescription>
       </Field>
 
@@ -375,12 +395,6 @@ function CreatedStep({ created, onDone }: { created: SharedTranscriptCreated; on
           <Button type="button" variant="outline" onClick={() => setConfirmRevokeOpen(true)}>
             <Link2Off data-icon="inline-start" />
             Revoke link
-          </Button>
-        )}
-        {!revoked && (
-          <Button type="button" variant="outline" onClick={() => void copyLink()}>
-            <CopyIcon data-icon="inline-start" />
-            Copy link
           </Button>
         )}
         <Button type="button" onClick={onDone}>

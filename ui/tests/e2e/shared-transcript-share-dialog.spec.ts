@@ -112,6 +112,8 @@ test.describe("Share a Web Chat thread", () => {
 
     const created = page.getByRole("dialog", { name: "Share link ready" });
     await expect(created.getByLabel("Share link")).toHaveValue(new RegExp(`/s/${TOKEN}$`));
+    await expect(created.getByLabel("Share link")).not.toBeEditable();
+    await expect(created.getByRole("button", { name: "Copy link" })).toBeVisible();
     expect(sent.create).toEqual({
       source: { kind: "WEB_CHAT_THREAD", thread_id: "main" },
       first_message_id: messageId(1),
