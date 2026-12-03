@@ -11,6 +11,7 @@ from sqlmodel import Session, col, select
 from api.domains.agent_memory.platform_models import PlatformMemorySettings
 from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
 from api.domains.agents.models import Agent
+from api.domains.decisions.models import PlatformDecisionSettings
 from api.domains.events import ActorIdentity, ActorIdentityType, EventDelivery, SubjectIdentity, SubjectIdentityType
 from api.domains.events.catalog import (
     EVENT_REGISTRY,
@@ -100,6 +101,7 @@ ListedOrganizations = tuple[OrganizationAccess, bool, list[tuple[UUID, str]]]
 _GATEWAY_PREFIX = "litellm/"
 AGENT_MEMORY_USE = "Agent Memory"
 PLAYBOOK_USE = "Playbook extraction"
+DECISIONS_USE = "Decisions"
 
 
 def _reprice(model: LlmProviderModel, prices: LlmProviderModelPrices) -> None:
@@ -330,6 +332,7 @@ class LlmProviderRepository:
         platform_features: bool | None,
         memory_default: str,
         playbook_default: str,
+        decision_default: str,
     ) -> tuple[ListedOrganizations, list[UUID]]:
         """Store the connection's Provider Access, listed Organizations and, unless `platform_features`
         is None, its platform features, each change with its event, under its lock, unless nothing
@@ -337,8 +340,8 @@ class LlmProviderRepository:
 
         Raises ConnectionNotFound when no connection with this slug is live, UnknownOrganization when
         an id names no Organization, PlatformFeaturesHeld when platform features are turned off while
-        the connection holds the Agent Memory or Playbook Extraction model (the saved one, else
-        `memory_default` or `playbook_default`), and ConnectionInUse when an Organization losing access
+        the connection holds the Agent Memory, Playbook Extraction or decision model (the saved one,
+        else `memory_default`, `playbook_default` or `decision_default`), and ConnectionInUse when an Organization losing access
         still uses the connection, read with `platform_default` as the default of Organizations without
         their own. The key's save time is left as it was.
         """
@@ -350,7 +353,7 @@ class LlmProviderRepository:
             if not self._organizations_known(session, organization_ids):
                 raise UnknownOrganization
             if platform_features is False:
-                for model, use in self._held_models(session, slug, memory_default, playbook_default):
+                for model, use in self._held_models(session, slug, memory_default, playbook_default, decision_default):
                     raise PlatformFeaturesHeld(model, use, connection.name)
             previous_access = connection.organization_access
             previous = frozenset(
@@ -499,6 +502,7 @@ class LlmProviderRepository:
         platform_default: str,
         memory_default: str,
         playbook_default: str,
+        decision_default: str,
     ) -> list[UUID]:
         """Make the connection's models exactly `wanted`, calling `apply` first under its lock.
 
@@ -510,8 +514,8 @@ class LlmProviderRepository:
         live, ConnectionChanged when its key or base URL is no longer the one read before the
         provider's list was, or a model to keep is no longer stored, PlatformDefaultInUse, before
         `apply`, when it would remove the platform default model (the saved one, else
-        `platform_default`), PlatformModelInUse, before `apply`, when it would remove the Agent Memory
-        or Playbook Extraction model, and ConnectionInUse, before `apply`, when a model it would
+        `platform_default`), PlatformModelInUse, before `apply`, when it would remove the Agent Memory,
+        Playbook Extraction or decision model, and ConnectionInUse, before `apply`, when a model it would
         remove is still used, read as `replace_organizations` reads use.
         """
         with Session(self.delegate.engine) as session:
@@ -552,7 +556,7 @@ class LlmProviderRepository:
             models.sort(key=lambda model: model.model_id)
             removed = sorted(stored.keys() - {model.model_id for model in models})
             default = self.stored_platform_default(session) or platform_default
-            held = self._held_models(session, connection.slug, memory_default, playbook_default)
+            held = self._held_models(session, connection.slug, memory_default, playbook_default, decision_default)
             for model_id in removed:
                 if default == f"{_GATEWAY_PREFIX}{connection.slug}/{model_id}":
                     raise PlatformDefaultInUse(default)
@@ -607,6 +611,7 @@ class LlmProviderRepository:
         platform_features: bool,
         memory_default: str,
         playbook_default: str,
+        decision_default: str,
     ) -> list[UUID]:
         """Store a new connection with its key, Provider Access and platform features, or bring a
         deleted known provider's connection back with them. Access other than "all" is recorded as a
@@ -615,7 +620,7 @@ class LlmProviderRepository:
         Raises ConnectionAlreadyExists when a connection with this slug is not deleted, or when an
         Azure or Custom slug was used before, deleted or not, UnknownOrganization when an id names
         no Organization, and PlatformFeaturesHeld when platform features are off while the Agent
-        Memory or Playbook Extraction model names this slug.
+        Memory, Playbook Extraction or decision model names this slug.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -627,7 +632,7 @@ class LlmProviderRepository:
             if not self._organizations_known(session, organization_ids):
                 raise UnknownOrganization
             if not platform_features:
-                for model, use in self._held_models(session, slug, memory_default, playbook_default):
+                for model, use in self._held_models(session, slug, memory_default, playbook_default, decision_default):
                     raise PlatformFeaturesHeld(model, use, name)
             now = datetime.now(UTC)
             connection = existing or LlmProviderConnection(
@@ -711,6 +716,7 @@ class LlmProviderRepository:
         platform_default: str,
         memory_default: str,
         playbook_default: str,
+        decision_default: str,
     ) -> list[UUID]:
         """Delete the connection's models and listed Organizations, soft-delete the connection and
         purge its key, calling `apply` first under the connection's lock.
@@ -718,8 +724,8 @@ class LlmProviderRepository:
         `apply` removes the connection's routes from LiteLLM; if it raises, nothing is deleted.
         Raises ConnectionNotFound when no connection with this slug is live, PlatformDefaultInUse,
         before `apply`, while the platform default model (the saved one, else `platform_default`) is
-        one of its models, PlatformModelInUse, before `apply`, while it holds the Agent Memory or
-        Playbook Extraction model, and ConnectionInUse, before `apply`, while any Organization still
+        one of its models, PlatformModelInUse, before `apply`, while it holds the Agent Memory,
+        Playbook Extraction or decision model, and ConnectionInUse, before `apply`, while any Organization still
         uses it, read as `replace_organizations` reads use.
         """
         with Session(self.delegate.engine) as session:
@@ -734,7 +740,9 @@ class LlmProviderRepository:
             default = self.stored_platform_default(session) or platform_default
             if default.startswith(f"{_GATEWAY_PREFIX}{connection.slug}/"):
                 raise PlatformDefaultInUse(default)
-            for model, use in self._held_models(session, connection.slug, memory_default, playbook_default):
+            for model, use in self._held_models(
+                session, connection.slug, memory_default, playbook_default, decision_default
+            ):
                 raise PlatformModelInUse(model, use)
             users = self._uses(session, connection, platform_default)
             if users:
@@ -769,12 +777,16 @@ class LlmProviderRepository:
             return ids
 
     @staticmethod
-    def _held_models(session: Session, slug: str, memory_default: str, playbook_default: str) -> list[tuple[str, str]]:
+    def _held_models(
+        session: Session, slug: str, memory_default: str, playbook_default: str, decision_default: str
+    ) -> list[tuple[str, str]]:
         memory = session.get(PlatformMemorySettings, 1)
         playbook = session.get(PlatformPlaybookSettings, 1)
+        decision = session.get(PlatformDecisionSettings, 1)
         held = [
             (memory.model if memory else memory_default, AGENT_MEMORY_USE),
             (playbook.model if playbook else playbook_default, PLAYBOOK_USE),
+            (decision.model if decision else decision_default, DECISIONS_USE),
         ]
         return [(model, use) for model, use in held if model.startswith(f"{slug}/")]
 

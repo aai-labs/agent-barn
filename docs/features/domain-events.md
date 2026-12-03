@@ -141,7 +141,7 @@ Organization MCP Servers add the Organization-scoped `organization.mcp_server.cr
 
 Playbooks add the Platform-scoped `platform.playbook_model.changed` event, carrying previous/current model IDs and display snapshots, and the Organization-scoped `playbook.extraction.requested` event, both projected by `security_audit.projection`. It commits with the queued run; its Subject is the source Agent whose transcripts the run reads, and its payload carries IDs, the target Skill name, the window length, the session bound, and display snapshots, never transcript or playbook content. See [`Playbooks`](playbooks.md).
 
-Decisions add the Platform-scoped `platform.decision_model.changed` event, carrying the previous/current decision model names and display snapshots, projected by `security_audit.projection`. See [`Decisions`](decisions.md).
+Decisions add the Platform-scoped `platform.decision_model.changed` event, carrying the previous/current decision models as `{connection slug}/{model id}` (names such as `jev` before AF-514) and display snapshots, projected by `security_audit.projection`. See [`Decisions`](decisions.md).
 
 Agent Settings add the Platform-scoped `platform.default_model.changed` event, version 1, emitted atomically when a Platform Administrator saves a different platform default model and projected by `security_audit.projection`. Its Subject is `SYSTEM` `platform-default-model`. The payload carries the `previous` and `current` model and actor/subject display snapshots (`subject_display` "Default model"). Saving the current model emits nothing. See [`Agent Settings`](agent-settings.md#platform-default-model).
 

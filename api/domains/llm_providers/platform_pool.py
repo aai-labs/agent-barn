@@ -48,6 +48,7 @@ class PlatformModelPool:
         gateway_prefix: str = "",
         platform_features_only: bool = False,
         sort_catalogue: bool = False,
+        catalogue: Callable[[], list[dict]] | None = None,
         catalogue_filter: Callable[[dict], bool] = _every_model,
         stored_filter: StoredFilter | None = None,
         price_map_required: bool = False,
@@ -56,7 +57,8 @@ class PlatformModelPool:
         or can't be read, then the others' stored models. Raises 503 when the catalogue is required and
         can't be read. With `stored_filter`, LiteLLM's model map is read once, when a connection other
         than OpenRouter has models; while it can't be read the stored models are left out, or 503 is
-        raised when `price_map_required`."""
+        raised when `price_map_required`. `catalogue` reads OpenRouter's catalogue in place of
+        `list_models`."""
         options: list[PlatformModelOption] = []
         prices: Mapping[str, LiteLLMModelPrice] | None = None
         for connection, models in self.llm_provider_access.live_models():
@@ -66,13 +68,13 @@ class PlatformModelPool:
                 if not with_catalogue:
                     continue
                 try:
-                    catalogue = self.catalog.list_models()
+                    entries = (catalogue or self.catalog.list_models)()
                 except OpenRouterError as e:
                     if catalogue_required:
                         raise HTTPException(503, CATALOGUE_UNAVAILABLE) from None
                     logger.warning("OpenRouter catalog unavailable, leaving its models out of the platform pool: %s", e)
                     continue
-                listed = sorted(catalogue, key=lambda model: model["id"]) if sort_catalogue else catalogue
+                listed = sorted(entries, key=lambda model: model["id"]) if sort_catalogue else entries
                 options.extend(
                     PlatformModelOption(
                         value=f"{gateway_prefix}{OPENROUTER_SLUG}/{model['id']}",

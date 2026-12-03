@@ -167,11 +167,8 @@ TIERS_MOCK_PAYMENTS=false
 # their own default, until a Platform Administrator saves one in Platform Settings; after that
 # it is no longer read. Format: litellm/openrouter/<slug>
 AGENT_DEFAULT_MODEL=litellm/openrouter/z-ai/glm-5.2
-# Decision models Platform Administrators choose from, as JSON mapping a name to a LiteLLM
-# slug, and the name used until they choose. The default must be a key of the map, or the
-# API refuses to start. Unset uses the values below.
-# DECISION_MODELS={"jev": "openrouter/typesafe/jev-1.14", "openai": "openrouter/openai/gpt-6-luna-decisions"}
-# DECISION_DEFAULT_MODEL=jev
+# Decision model used until a Platform Administrator chooses one, as {connection slug}/{model id}.
+# DECISION_DEFAULT_MODEL=openrouter/typesafe/jev-1.14
 # API callback address Agent pods use to report workflow step outcomes. Local compose
 # derives it from API_PORT; deployments default to the in-cluster API service.
 # WORKFLOW_RUNTIME_BASE_URL=

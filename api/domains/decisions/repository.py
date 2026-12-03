@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -30,9 +31,15 @@ class PlatformDecisionRepository:
             )
 
     def set_model(
-        self, model: str, default_model: str, actor_id: UUID, actor_display: str
+        self,
+        model: str,
+        default_model: str,
+        actor_id: UUID,
+        actor_display: str,
+        prepare: Callable[[Session, str], None],
     ) -> tuple[PlatformDecisionSettingsRead, list[UUID]]:
-        """Persist the choice and its audit event; saving the current choice records nothing."""
+        """Persist the choice and its audit event after `prepare` passes under the lock; saving the
+        current choice records nothing."""
         with Session(self.delegate.engine) as session:
             # Serializes global changes, including creation of the singleton row.
             session.connection().execute(
@@ -41,6 +48,7 @@ class PlatformDecisionRepository:
             )
             row = session.get(PlatformDecisionSettings, 1)
             previous = row.model if row else default_model
+            prepare(session, previous)
             if previous == model:
                 return PlatformDecisionSettingsRead(model=model, updated_at=row.updated_at if row else None), []
             now = datetime.now(UTC)

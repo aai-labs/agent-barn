@@ -453,6 +453,7 @@ class PlatformLlmProviderService:
                 platform_features=data.platform_features,
                 memory_default=self.config.memory_default_model,
                 playbook_default=self.config.playbook_default_model,
+                decision_default=self.config.decision_default_model,
             )
         except ConnectionAlreadyExists:
             raise HTTPException(409, already_used) from None
@@ -570,6 +571,7 @@ class PlatformLlmProviderService:
                 platform_default=self.config.agent_default_model,
                 memory_default=self.config.memory_default_model,
                 playbook_default=self.config.playbook_default_model,
+                decision_default=self.config.decision_default_model,
             )
         except ConnectionNotFound:
             raise HTTPException(404, NOT_FOUND) from None
@@ -610,6 +612,7 @@ class PlatformLlmProviderService:
                 platform_features=data.platform_features,
                 memory_default=self.config.memory_default_model,
                 playbook_default=self.config.playbook_default_model,
+                decision_default=self.config.decision_default_model,
             )
         except ConnectionNotFound:
             raise HTTPException(404, NOT_FOUND) from None
@@ -635,6 +638,7 @@ class PlatformLlmProviderService:
                 platform_default=self.config.agent_default_model,
                 memory_default=self.config.memory_default_model,
                 playbook_default=self.config.playbook_default_model,
+                decision_default=self.config.decision_default_model,
             )
         except ConnectionNotFound:
             raise HTTPException(404, NOT_FOUND) from None

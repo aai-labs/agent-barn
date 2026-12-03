@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 # with no budget_duration simply never resets, so the window is sent as None.
 ONE_OFF_BUDGET_WINDOW = "once"
 PRICE_LIST_PATH = "/public/litellm_model_cost_map"
+DECISIONS_ENDPOINT = "/v1/decisions"
 BARE_PRICE_KEY_PROVIDERS = frozenset({ProviderType.OPENAI, ProviderType.ANTHROPIC})
 PRICE_KEY_PREFIXES = {
     ProviderType.GEMINI: "gemini",
@@ -58,6 +59,7 @@ class LiteLLMModelPrice:
     cache_creation_input_token_cost: Decimal | None
     supports_function_calling: bool = False
     supports_response_schema: bool = False
+    supports_decisions: bool = False
 
 
 def _price(value: object) -> Decimal | None:
@@ -85,6 +87,7 @@ def _model_price(key: str, entry: object) -> LiteLLMModelPrice | None:
     if input_price is None or output_price is None or input_price <= 0 or output_price <= 0:
         return None
     mode = entry.get("mode")
+    endpoints = entry.get("supported_endpoints")
     return LiteLLMModelPrice(
         key=key,
         mode=mode if isinstance(mode, str) else None,
@@ -94,6 +97,7 @@ def _model_price(key: str, entry: object) -> LiteLLMModelPrice | None:
         cache_creation_input_token_cost=_non_negative_price(entry.get("cache_creation_input_token_cost")),
         supports_function_calling=entry.get("supports_function_calling") is True,
         supports_response_schema=entry.get("supports_response_schema") is True,
+        supports_decisions=isinstance(endpoints, list) and DECISIONS_ENDPOINT in endpoints,
     )
 
 

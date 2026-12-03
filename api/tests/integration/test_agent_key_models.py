@@ -1,4 +1,3 @@
-import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import UUID
@@ -15,6 +14,7 @@ from api.domains.agent_settings.models import OrganizationAgentSettings
 from api.domains.agents.key_models import AgentKeyModelService
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import AgentRepository
+from api.domains.decisions.models import PlatformDecisionSettings
 from api.domains.playbooks.models import PlaybookExtraction, PlaybookExtractionStatus
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError
 from api.tests.core.givenpy import given, then, when
@@ -30,9 +30,10 @@ from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
 
 PLATFORM_DEFAULT = "litellm/openrouter/z-ai/glm-5.2"
-DECISION_MODELS = {"jev": "openrouter/typesafe/jev-1.14", "openai": "openrouter/openai/gpt-6-luna-decisions"}
+DECISION_DEFAULT = "openrouter/typesafe/jev-1.14"
+SAVED_DECISION_MODEL = "openai/gpt-6-luna"
 PLAYBOOK_MODEL = "openrouter/openai/gpt-4.1-mini"
-PLATFORM_MODELS = [PLAYBOOK_MODEL, *DECISION_MODELS.values()]
+PLATFORM_MODELS = [PLAYBOOK_MODEL, DECISION_DEFAULT]
 EXPLICIT_MODEL = "litellm/openrouter/openai/gpt-5-nano"
 ORGANIZATION_DEFAULT = "litellm/openrouter/qwen/qwen3.6-plus"
 RUNNING_MODEL = "litellm/openrouter/openrouter/free"
@@ -52,7 +53,6 @@ def _setup(model: str = "", *steps):
                 "LITELLM_BASE_URL": "http://litellm:4000",
                 "LITELLM_SECRET_NAME": "litellm",
                 "AGENT_DEFAULT_MODEL": PLATFORM_DEFAULT,
-                "DECISION_MODELS": json.dumps(DECISION_MODELS),
                 "PLAYBOOK_DEFAULT_MODEL": PLAYBOOK_MODEL,
             }
         ),
@@ -137,6 +137,21 @@ def test_an_inheriting_agent_lists_its_organizations_default():
 def test_an_inheriting_agent_without_an_organization_default_lists_the_platform_default():
     with given(_setup()) as context:
         assert_that(_models_for(context), equal_to(_with("openrouter/z-ai/glm-5.2")))
+
+
+def test_a_saved_decision_model_replaces_the_default():
+    with given(_setup(EXPLICIT_MODEL)) as context:
+        with Session(context.postgres_delegate.engine) as session:
+            session.add(PlatformDecisionSettings(model=SAVED_DECISION_MODEL, updated_at=datetime.now(UTC)))
+            session.commit()
+
+        with when("the Agent's key models are read"):
+            models = _models_for(context)
+
+        with then("the saved decision model is listed in place of the default"):
+            assert_that(
+                models, equal_to(sorted(["openrouter/openai/gpt-5-nano", PLAYBOOK_MODEL, SAVED_DECISION_MODEL]))
+            )
 
 
 def test_a_running_model_that_differs_is_listed_too():

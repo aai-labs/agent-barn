@@ -11,6 +11,7 @@ from api.core.config import Config
 from api.domains.agent_memory.platform_models import PlatformMemorySettings
 from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
 from api.domains.agents.models import Agent, AgentStatus
+from api.domains.decisions.models import PlatformDecisionSettings
 from api.domains.events.models import OutboxMessage
 from api.domains.llm_providers.models import (
     OPENROUTER_CONNECTION_ID,
@@ -49,9 +50,14 @@ CREATED_EVENT = "platform.llm_provider.created"
 NEW_KEY = "sk-ant-new-key-g7h8"
 UNHELD_MEMORY_MODEL = "unheld/memory-model"
 UNHELD_PLAYBOOK_MODEL = "unheld/playbook-model"
+UNHELD_DECISION_MODEL = "unheld/decision-model"
 OPENROUTER_HELD = "openrouter/openai/gpt-4.1-mini"
-HELD_USES = {"memory": "Agent Memory", "playbook": "Playbook extraction"}
-HELD_ROWS = {"memory": PlatformMemorySettings, "playbook": PlatformPlaybookSettings}
+HELD_USES = {"memory": "Agent Memory", "playbook": "Playbook extraction", "decision": "Decisions"}
+HELD_ROWS = {
+    "memory": PlatformMemorySettings,
+    "playbook": PlatformPlaybookSettings,
+    "decision": PlatformDecisionSettings,
+}
 
 
 def _setup(*steps):
@@ -62,6 +68,7 @@ def _setup(*steps):
                 "SKIP_SLACK_TOKEN_VALIDATION": "true",
                 "MEMORY_DEFAULT_MODEL": UNHELD_MEMORY_MODEL,
                 "PLAYBOOK_DEFAULT_MODEL": UNHELD_PLAYBOOK_MODEL,
+                "DECISION_DEFAULT_MODEL": UNHELD_DECISION_MODEL,
             }
         ),
         prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule()]),
@@ -841,7 +848,7 @@ def _platform_features_needed(model: str, use: str, connection: str) -> str:
     )
 
 
-@pytest.mark.parametrize("use", ["memory", "playbook"])
+@pytest.mark.parametrize("use", ["memory", "playbook", "decision"])
 @pytest.mark.parametrize("source", ["saved", "fallback"])
 def test_switching_platform_features_off_while_the_connection_holds_a_model_is_refused(use, source):
     with given(_setup(admin)) as context:
