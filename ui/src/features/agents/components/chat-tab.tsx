@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Maximize2, MoreHorizontal, Minimize2, Pencil, Plus } from "lucide-react";
+import { Archive, Maximize2, MoreHorizontal, Minimize2, Pencil, Plus, Share2 } from "lucide-react";
 import { useQueryState, parseAsString } from "nuqs";
 import {
   AssistantRuntimeProvider,
@@ -29,6 +29,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { ShareThreadDialog } from "@/features/shared-transcripts/components/share-thread-dialog";
+import { useSharedTranscriptAvailability } from "@/features/shared-transcripts/hooks/use-shared-transcripts";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 
@@ -366,6 +368,10 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
   const isLive = streamStatus === "streaming";
   const { tier, allowsPlatform } = useTierEntitlements();
   const canSend = allowsPlatform("web");
+  const { isSharingAvailable } = useSharedTranscriptAvailability();
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const canShare =
+    isSharingAvailable && agent.allowedActions.includes("agent.update") && messages.length > 0;
 
   return (
       <div
@@ -424,6 +430,15 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
                     ? "Connecting…"
                     : "Updates paused"}
               </span>
+              {canShare && (
+                <button
+                  type="button"
+                  className="af-btn af-btn-ghost af-btn-sm flex items-center gap-1.5"
+                  onClick={() => setIsShareOpen(true)}
+                >
+                  <Share2 size={14} /> Share
+                </button>
+              )}
               {/* Wrapped: .af-btn sets its own display, which would win over lg:hidden. */}
               <span className="lg:hidden">
                 <button
@@ -458,6 +473,13 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
             />
           </div>
         </div>
+        <ShareThreadDialog
+          agentId={agent.id}
+          agentName={agent.name}
+          threadId={threadId}
+          open={isShareOpen}
+          onOpenChange={setIsShareOpen}
+        />
       </div>
   );
 }
