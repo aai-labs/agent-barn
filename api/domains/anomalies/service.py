@@ -54,6 +54,8 @@ from api.domains.anomalies.models import (
     AnomalySignal,
     ClassificationState,
     OrganizationAnomalyRead,
+    PlatformAnomalySettingsRead,
+    PlatformAnomalySettingsUpdate,
     RateBaselineRead,
     ResolutionOutcome,
     ReviewStatus,
@@ -65,6 +67,7 @@ from api.domains.anomalies.repository import (
     AnomalyRepository,
     AnomalySettingsRepository,
     OverrideValues,
+    PlatformAnomalyRepository,
     Review,
     SeenUse,
 )
@@ -75,6 +78,7 @@ from api.domains.costs.service import CostService
 from api.domains.decisions.service import DecisionService
 from api.domains.events import EventDeliveryDispatcher, resolve_actor_identity
 from api.domains.organizations.lookup import OrganizationLookupService
+from api.domains.platform_admin.service import PlatformAdminService
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
 from api.domains.tool_calls.service import ToolCallService
@@ -638,6 +642,24 @@ class AnomalyService:
     organization_lookup: OrganizationLookupService
     event_delivery_dispatcher: EventDeliveryDispatcher
     agent_service: AgentService
+    platform_repository: PlatformAnomalyRepository
+    platform_admin_service: PlatformAdminService
+
+    def get_platform_settings(self, context: CurrentUserContext) -> PlatformAnomalySettingsRead:
+        self.platform_admin_service.require_platform_admin(context.user)
+        return self.platform_repository.read()
+
+    def update_platform_settings(
+        self, data: PlatformAnomalySettingsUpdate, context: CurrentUserContext
+    ) -> PlatformAnomalySettingsRead:
+        """Turn anomaly detection on or off for every Organization. The next scheduled check
+        stops or starts it; nothing is checked or ended here."""
+        self.platform_admin_service.require_platform_admin(context.user)
+        settings, delivery_ids = self.platform_repository.set_enabled(
+            data.enabled, context.user.id, context.user.full_name or context.user.email
+        )
+        self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
+        return settings
 
     def get_settings(self, organization_id: UUID, context: CurrentUserContext) -> AnomalyDetectionSettingsRead:
         self.permission_policy.require(context, organization_id, PermissionKey.ANOMALY_READ, detail=READ_DENIED_DETAIL)

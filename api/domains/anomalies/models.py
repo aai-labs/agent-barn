@@ -8,6 +8,7 @@ from pydantic import BaseModel as PydanticBaseModel
 from pydantic import ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field as SqlField
+from sqlmodel import SQLModel
 
 from api.domains.anomalies.detection import RateSignal, Sensitivity
 from api.infrastructure.postgres.models import BaseModel
@@ -76,6 +77,19 @@ def _agent_in_organization(table: str) -> sa.ForeignKeyConstraint:
 def _check_in(column: str, values: type[StrEnum]) -> str:
     allowed = ", ".join(f"'{value.value}'" for value in values)
     return f"{column} IN ({allowed})"
+
+
+class PlatformAnomalySettings(SQLModel, table=True):
+    """Whether anomaly detection is on for the platform, set by Platform Administrators.
+    No row means off."""
+
+    __tablename__: str = "platform_anomaly_settings"
+    __table_args__ = (sa.CheckConstraint("id = 1", name="ck_platform_anomaly_settings_singleton"),)
+
+    id: int = SqlField(default=1, primary_key=True)
+    enabled: bool = SqlField(default=False, nullable=False)
+    updated_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
+    updated_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
 
 
 class OrganizationAnomalySettings(BaseModel, table=True):
@@ -272,6 +286,17 @@ class AgentAnomaly(BaseModel, table=True):
     resolved_by_display: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
     resolution_outcome: str | None = SqlField(default=None, nullable=True, max_length=16)
     resolution_note: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+
+
+class PlatformAnomalySettingsRead(PydanticBaseModel):
+    enabled: bool
+    updated_at: datetime | None = None
+
+
+class PlatformAnomalySettingsUpdate(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
 
 
 class AnomalyDetectionSettingsRead(PydanticBaseModel):

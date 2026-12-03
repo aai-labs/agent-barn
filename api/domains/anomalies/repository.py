@@ -22,6 +22,8 @@ from api.domains.anomalies.models import (
     AnomalySignal,
     ClassificationState,
     OrganizationAnomalySettings,
+    PlatformAnomalySettings,
+    PlatformAnomalySettingsRead,
     ResolutionOutcome,
     ReviewStatus,
     SeenKind,
@@ -42,6 +44,7 @@ from api.domains.events.catalog import (
     EVENT_REGISTRY,
     ORGANIZATION_ANOMALY_ALERTS_CHANGED,
     ORGANIZATION_ANOMALY_DETECTION_CHANGED,
+    PLATFORM_ANOMALY_DETECTION_CHANGED,
 )
 from api.domains.events.repository import OutboxMessageRepository
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -90,6 +93,59 @@ class Review:
 class Actor:
     identity: ActorIdentity
     display: str
+
+
+@inject
+@singleton
+@dataclass
+class PlatformAnomalyRepository:
+    """Whether anomaly detection is on for the platform, written with its audit Event."""
+
+    delegate: PostgresRepositoryDelegate
+    outbox_repository: OutboxMessageRepository
+
+    def read(self) -> PlatformAnomalySettingsRead:
+        with Session(self.delegate.engine) as session:
+            row = session.get(PlatformAnomalySettings, 1)
+            return PlatformAnomalySettingsRead(
+                enabled=row is not None and row.enabled, updated_at=row.updated_at if row else None
+            )
+
+    def set_enabled(
+        self, enabled: bool, actor_id: UUID, actor_display: str
+    ) -> tuple[PlatformAnomalySettingsRead, list[UUID]]:
+        """Persist the switch and its audit Event; saving the current value records nothing."""
+        with Session(self.delegate.engine) as session:
+            # Serializes changes, including creation of the singleton row.
+            session.connection().execute(
+                sa.text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": "platform-anomaly-settings"},
+            )
+            row = session.get(PlatformAnomalySettings, 1)
+            previous = row is not None and row.enabled
+            if previous == enabled:
+                return PlatformAnomalySettingsRead(enabled=enabled, updated_at=row.updated_at if row else None), []
+            now = datetime.now(UTC)
+            session.merge(PlatformAnomalySettings(id=1, enabled=enabled, updated_at=now, updated_by=actor_id))
+            event = EVENT_REGISTRY.build_event(
+                event_name=PLATFORM_ANOMALY_DETECTION_CHANGED,
+                schema_version=1,
+                occurred_at=now,
+                organization_id=None,
+                actor=ActorIdentity(type=ActorIdentityType.USER, id=actor_id),
+                subject=SubjectIdentity(type=SubjectIdentityType.SYSTEM, id="platform-anomaly-detection"),
+                correlation_id=uuid4(),
+                payload={
+                    "enabled": enabled,
+                    "previous_enabled": previous,
+                    "actor_display": actor_display,
+                    "subject_display": "Unusual activity",
+                },
+            )
+            self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
+            session.commit()
+            return PlatformAnomalySettingsRead(enabled=enabled, updated_at=now), delivery_ids
 
 
 @inject
