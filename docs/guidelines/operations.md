@@ -380,11 +380,11 @@ Set `MEMORY_DEFAULT_MODEL` in `.env` (Compose) or `.env.deploy` (Helmfile) to
 customize the initial model. Both deployments use that one setting for the API
 default and Hindsight startup model. When using charts directly, set API
 `memory.defaultModel` and Hindsight `llm.model` to the same value. It may name a
-model of any connection, `<slug>/<model_id>`; choose one whose connection is open
-to all Organizations and, off OpenRouter, stores it, since LiteLLM serves only the
-models a connection stores. While it is the model in force, that connection can't
-be narrowed or deleted and the model can't be removed
-([LLM Providers](../features/llm-providers.md#provider-access)). The same holds
+model of any connection, `<slug>/<model_id>`; choose one whose connection has
+platform features on and, off OpenRouter, stores it, since LiteLLM serves only the
+models a connection stores. While it is the model in force, that connection's
+platform features can't be turned off, the connection can't be deleted and the
+model can't be removed ([LLM Providers](../features/llm-providers.md#provider-access)). The same holds
 for `PLAYBOOK_DEFAULT_MODEL`. Gateway outages
 retain the last known selection,
 or the startup model before the first successful fetch. A schema downgrade drops

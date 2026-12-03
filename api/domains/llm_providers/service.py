@@ -127,10 +127,6 @@ PRICES_NOT_STORED = "Only a stored model can keep its stored prices. Nothing was
 MODELS_CHANGED_WHILE_READING = "The connection changed while its models were read. Nothing was saved."
 PLATFORM_DEFAULT_IN_USE = "{model} is the platform default model. Choose another one first. Nothing was saved."
 PLATFORM_MODEL_IN_USE = "{model} is the {use} model. Choose another one first. Nothing was saved."
-PLATFORM_MODEL_NEEDS_ALL = (
-    "{model} is the {use} model, so {connection} must stay open to all organizations."
-    " Choose another model first. Nothing was saved."
-)
 PLATFORM_FEATURES_NEEDED = (
     "{model} is the {use} model, so {connection} must keep platform features on."
     " Choose another model first. Nothing was saved."
@@ -369,10 +365,6 @@ def _what_it_uses(use: OrganizationUse) -> str:
     return ", ".join(uses)
 
 
-def _needs_all(refused: PlatformModelInUse) -> str:
-    return PLATFORM_MODEL_NEEDS_ALL.format(model=refused.model, use=refused.use, connection=refused.connection)
-
-
 def _platform_features_needed(refused: PlatformFeaturesHeld) -> str:
     return PLATFORM_FEATURES_NEEDED.format(model=refused.model, use=refused.use, connection=refused.connection)
 
@@ -468,8 +460,6 @@ class PlatformLlmProviderService:
             raise HTTPException(400, UNKNOWN_ORGANIZATION) from None
         except PlatformFeaturesHeld as refused:
             raise HTTPException(409, _platform_features_needed(refused)) from None
-        except PlatformModelInUse as refused:
-            raise HTTPException(409, _needs_all(refused)) from None
         self.dispatcher.enqueue_immediate(ids)
         found = self.repository.find_active(slug)
         if found is None:
@@ -627,8 +617,6 @@ class PlatformLlmProviderService:
             raise HTTPException(400, UNKNOWN_ORGANIZATION) from None
         except PlatformFeaturesHeld as refused:
             raise HTTPException(409, _platform_features_needed(refused)) from None
-        except PlatformModelInUse as refused:
-            raise HTTPException(409, _needs_all(refused)) from None
         except ConnectionInUse as refused:
             raise HTTPException(409, _in_use(refused)) from None
         self.dispatcher.enqueue_immediate(ids)

@@ -11,7 +11,6 @@ from api.domains.llm_providers.models import (
     OPENROUTER_SLUG,
     LlmProviderConnection,
     LlmProviderModel,
-    OrganizationAccess,
 )
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError, LiteLLMModelPrice
 from api.infrastructure.openrouter.client import OpenRouterClient, OpenRouterError
@@ -47,7 +46,7 @@ class PlatformModelPool:
         with_catalogue: bool,
         catalogue_required: bool,
         gateway_prefix: str = "",
-        all_organizations_only: bool = False,
+        platform_features_only: bool = False,
         sort_catalogue: bool = False,
         catalogue_filter: Callable[[dict], bool] = _every_model,
         stored_filter: StoredFilter | None = None,
@@ -61,7 +60,7 @@ class PlatformModelPool:
         options: list[PlatformModelOption] = []
         prices: Mapping[str, LiteLLMModelPrice] | None = None
         for connection, models in self.llm_provider_access.live_models():
-            if all_organizations_only and connection.organization_access != OrganizationAccess.ALL:
+            if platform_features_only and not connection.platform_features:
                 continue
             if connection.slug == OPENROUTER_SLUG:
                 if not with_catalogue:

@@ -706,22 +706,16 @@ def the_saved_model_of(use: str, model: str):
 
 
 @pytest.mark.parametrize("use", ["memory", "playbook"])
-def test_narrowing_openrouter_while_it_holds_a_model_is_refused(use):
+def test_narrowing_openrouter_while_it_holds_a_model_is_saved(use):
     with given(_setup(admin, the_saved_model_of(use, OPENROUTER_HELD))) as context:
         unused = _organization(context, "Alpha Org")
 
         response = _put(context, "openrouter", "all_except", [unused])
 
-        assert_that(response.status_code, equal_to(409))
-        assert_that(
-            response.json()["detail"],
-            equal_to(
-                f"{OPENROUTER_HELD} is the {HELD_USES[use]} model, so OpenRouter must stay open to all organizations."
-                " Choose another model first. Nothing was saved."
-            ),
-        )
-        assert_that(_stored(context, "openrouter"), equal_to(("all", [])))
-        assert_that(_events(context), has_length(0))
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(response.json(), has_entries(organization_access="all_except", platform_features=True))
+        assert_that(_stored(context, "openrouter"), equal_to(("all_except", [unused])))
+        assert_that(_events(context), has_length(1))
 
 
 def test_narrowing_openrouter_once_both_models_moved_off_it_is_saved():
@@ -739,21 +733,15 @@ def test_narrowing_openrouter_once_both_models_moved_off_it_is_saved():
         assert_that(_stored(context, "openrouter"), equal_to(("all_except", [unused])))
 
 
-def test_adding_a_connection_a_held_fallback_names_with_narrowed_access_is_refused():
+def test_adding_a_connection_a_held_fallback_names_with_narrowed_access_and_platform_features_on_is_saved():
     with given(_setup(admin, key_accepted)) as context:
         context.injector.get(Config).memory_default_model = ANTHROPIC_ENTRY
 
         response = _add(context, "only", [context.organization.id], platform_features=True)
 
-        assert_that(response.status_code, equal_to(409))
-        assert_that(
-            response.json()["detail"],
-            equal_to(
-                f"{ANTHROPIC_ENTRY} is the Agent Memory model, so Anthropic must stay open to all organizations."
-                " Choose another model first. Nothing was saved."
-            ),
-        )
-        assert_that(_created_events(context), has_length(0))
+        assert_that(response.status_code, equal_to(201), response.text)
+        assert_that(response.json(), has_entries(organization_access="only", platform_features=True))
+        assert_that(_stored(context, "anthropic"), equal_to(("only", [context.organization.id])))
 
 
 def _platform_features_events(context) -> list[OutboxMessage]:

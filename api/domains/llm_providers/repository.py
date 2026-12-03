@@ -82,11 +82,10 @@ class PlatformDefaultInUse(Exception):
 
 
 class PlatformModelInUse(Exception):
-    def __init__(self, model: str, use: str, connection: str) -> None:
+    def __init__(self, model: str, use: str) -> None:
         super().__init__(model)
         self.model = model
         self.use = use
-        self.connection = connection
 
 
 class PlatformFeaturesHeld(Exception):
@@ -339,10 +338,9 @@ class LlmProviderRepository:
         Raises ConnectionNotFound when no connection with this slug is live, UnknownOrganization when
         an id names no Organization, PlatformFeaturesHeld when platform features are turned off while
         the connection holds the Agent Memory or Playbook Extraction model (the saved one, else
-        `memory_default` or `playbook_default`), PlatformModelInUse when the access isn't "all" while
-        it holds one, and ConnectionInUse when an Organization losing access still uses the
-        connection, read with `platform_default` as the default of Organizations without their own.
-        The key's save time is left as it was.
+        `memory_default` or `playbook_default`), and ConnectionInUse when an Organization losing access
+        still uses the connection, read with `platform_default` as the default of Organizations without
+        their own. The key's save time is left as it was.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -354,9 +352,6 @@ class LlmProviderRepository:
             if platform_features is False:
                 for model, use in self._held_models(session, slug, memory_default, playbook_default):
                     raise PlatformFeaturesHeld(model, use, connection.name)
-            if organization_access != OrganizationAccess.ALL:
-                for model, use in self._held_models(session, slug, memory_default, playbook_default):
-                    raise PlatformModelInUse(model, use, connection.name)
             previous_access = connection.organization_access
             previous = frozenset(
                 session.exec(
@@ -563,7 +558,7 @@ class LlmProviderRepository:
                     raise PlatformDefaultInUse(default)
                 for model, use in held:
                     if model == f"{connection.slug}/{model_id}":
-                        raise PlatformModelInUse(model, use, connection.name)
+                        raise PlatformModelInUse(model, use)
                 users = self._uses(session, connection, platform_default, [model_id])
                 if users:
                     raise ConnectionInUse(f"{connection.name} model {model_id}", users)
@@ -619,9 +614,8 @@ class LlmProviderRepository:
 
         Raises ConnectionAlreadyExists when a connection with this slug is not deleted, or when an
         Azure or Custom slug was used before, deleted or not, UnknownOrganization when an id names
-        no Organization, PlatformFeaturesHeld when platform features are off while the Agent Memory
-        or Playbook Extraction model names this slug, and PlatformModelInUse when the access isn't
-        "all" while one does.
+        no Organization, and PlatformFeaturesHeld when platform features are off while the Agent
+        Memory or Playbook Extraction model names this slug.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -635,9 +629,6 @@ class LlmProviderRepository:
             if not platform_features:
                 for model, use in self._held_models(session, slug, memory_default, playbook_default):
                     raise PlatformFeaturesHeld(model, use, name)
-            if organization_access != OrganizationAccess.ALL:
-                for model, use in self._held_models(session, slug, memory_default, playbook_default):
-                    raise PlatformModelInUse(model, use, name)
             now = datetime.now(UTC)
             connection = existing or LlmProviderConnection(
                 slug=slug, name=name, provider_type=provider_type, base_url=base_url
@@ -744,7 +735,7 @@ class LlmProviderRepository:
             if default.startswith(f"{_GATEWAY_PREFIX}{connection.slug}/"):
                 raise PlatformDefaultInUse(default)
             for model, use in self._held_models(session, connection.slug, memory_default, playbook_default):
-                raise PlatformModelInUse(model, use, connection.name)
+                raise PlatformModelInUse(model, use)
             users = self._uses(session, connection, platform_default)
             if users:
                 raise ConnectionInUse(connection.name, users)

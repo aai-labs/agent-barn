@@ -325,8 +325,9 @@ separately from Agent chat models and Organization model allowlists. Changes aff
 future extraction, consolidation, and reflection; existing memories are retained
 without re-extraction.
 
-The picker offers the models of every live connection with a key that is open to
-all Organizations, grouped by connection: OpenRouter's catalogue models with text
+The picker offers the models of every live connection with a key and [platform
+features](llm-providers.md#the-connection) on, whatever its Provider Access, grouped
+by connection: OpenRouter's catalogue models with text
 output, tools, and structured responses, in catalogue order, then each other
 connection's stored models whose LiteLLM model map entry (the model's
 `litellm_price_key`, else the key derived from its provider and id) has
@@ -347,8 +348,8 @@ A save of a model the picker doesn't offer is refused with `422`; an OpenRouter
 model while the catalogue can't be read, or a stored model while LiteLLM's map
 can't be read, with `503` "The model catalog is unavailable.". Under the settings
 lock, the save checks the model's connection again under that connection's lock,
-taken shared: a connection deleted, without a key, no longer open to all
-Organizations, or no longer storing the model refuses it with `409` "{model} is no
+taken shared: a connection deleted, without a key, with platform features off, or
+no longer storing the model refuses it with `409` "{model} is no
 longer offered by {connection}. Nothing was saved.".
 
 Before committing a choice, the service enables it on the dedicated platform
