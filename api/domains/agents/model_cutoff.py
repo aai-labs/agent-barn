@@ -10,12 +10,14 @@ from api.domains.agents.models import Agent, AgentStatus, managed_update_in_flig
 from api.domains.agents.provisioning_errors import model_unavailable_failure
 from api.domains.agents.repository import AgentRepository
 from api.domains.agents.service import AgentService, record_stop
-from api.domains.events import ActorIdentity
+from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.llm_providers.access import ModelNotStored, ProviderNotOpen, UnknownConnection
 from api.domains.llm_providers.lookup import LlmProviderAccessLookup
 from api.domains.restore_points.service import RestorePointService
 
 logger = logging.getLogger(__name__)
+
+SWEEP_ACTOR = ActorIdentity(type=ActorIdentityType.SYSTEM, id="llm-provider-access")
 
 
 @dataclass

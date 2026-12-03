@@ -9,7 +9,7 @@ from fastapi import status
 from hamcrest import assert_that, equal_to, has_length
 from sqlmodel import Session, col, select
 
-from api.domains.agents.model_cutoff import AgentModelCutoffService
+from api.domains.agents.model_cutoff import SWEEP_ACTOR, AgentModelCutoffService
 from api.domains.agents.models import Agent, AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.events import ActorIdentity, ActorIdentityType
@@ -23,6 +23,7 @@ from api.domains.llm_providers.models import (
     PriceSource,
     ProviderType,
 )
+from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
 from api.domains.organizations.models import Organization
 from api.domains.restore_points.service import RestorePointService
 from api.infrastructure.crypto import encrypt_token
@@ -329,3 +330,37 @@ def test_re_opening_openrouter_stops_nothing():
         assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
         assert_that(_outcome(context, acme), equal_to(RUNNING))
         assert_that(_stopped_events(context, context.organization.id), has_length(0))
+
+
+def test_the_llm_reconciliation_stops_an_agent_a_save_missed():
+    with given(_GIVEN) as context:
+        acme = _running(context, "Acme Agent")
+        _close_openrouter_to_acme(context)
+
+        context.injector.get(OrganizationLlmBudgetService).reconcile_llm_budgets()
+
+        assert_that(_outcome(context, acme), equal_to(CUT_OFF))
+        [event] = _stopped_events(context, context.organization.id)
+        assert_that((event.actor["type"], event.actor["id"]), equal_to((SWEEP_ACTOR.type.value, SWEEP_ACTOR.id)))
+
+
+def test_the_llm_reconciliation_stops_the_parent_of_a_cut_off_bot_instead_of_restarting_it():
+    with given([*_GIVEN, anthropic_connected]) as context:
+        parent = _running(context, "Parent")
+        bot = _running(context, "Bot", model=SONNET_STORED, running_model=SONNET_STORED, parent=parent, slot=1)
+        with _session(context) as session:
+            connection = session.exec(
+                select(LlmProviderConnection).where(col(LlmProviderConnection.slug) == "anthropic")
+            ).one()
+            connection.organization_access = OrganizationAccess.ALL_EXCEPT
+            session.add(connection)
+            session.add(
+                LlmProviderConnectionOrganization(connection_id=connection.id, organization_id=context.organization.id)
+            )
+            session.commit()
+
+        context.injector.get(OrganizationLlmBudgetService).reconcile_llm_budgets()
+
+        assert_that(
+            (_outcome(context, parent), _outcome(context, bot)), equal_to(((AgentStatus.STOPPED, None), CUT_OFF))
+        )

@@ -21,6 +21,7 @@ from api.domains.agent_memory.key_repository import MemoryKeyRepository
 from api.domains.agent_settings.service import AgentSettingsService
 from api.domains.agents.key_models import AgentKeyModelService
 from api.domains.agents.llm_budget import AgentLlmBudgetService
+from api.domains.agents.model_cutoff import SWEEP_ACTOR, AgentModelCutoffService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.costs.memory_budget import MemoryBudgetAccounting
 from api.domains.events import (
@@ -93,6 +94,7 @@ class OrganizationLlmBudgetService:
     organization_repository: OrganizationRepository
     agent_budgets: AgentLlmBudgetService
     agent_key_models: AgentKeyModelService
+    agent_cutoff: AgentModelCutoffService
     agent_settings: AgentSettingsService
     litellm: LiteLLMClient
     permission_policy: PermissionPolicy
@@ -156,6 +158,7 @@ class OrganizationLlmBudgetService:
         # Organization's must be right first.
         self.agent_budgets.reconcile_key_budgets()
         self.agent_key_models.reconcile()
+        self.agent_cutoff.stop_cut_off(None, lambda _: SWEEP_ACTOR, False)
 
     def apply_healed_spend(self, organization_ids: set[UUID]) -> None:
         """Push the limit of each Organization on credit that healing found spend for:
