@@ -94,7 +94,7 @@ def test_a_job_key_reaches_its_own_agents_bucket_and_nothing_else(storage):
         other = buckets.ready(context.agent.id, context.agent.organization_id)
         restore_point_id = uuid7()
 
-        key = buckets.issue_job_key(mine, restore_point_id, timedelta(minutes=30))
+        key = buckets.issue_job_key(mine, f"rp-cap-{restore_point_id}", timedelta(minutes=30))
         client = job_client(env, key)
         data = b"archive " * (PART // 4)
         uploaded = upload(client, key.bucket, f"{restore_point_id}/archive.tar.zst", data)
@@ -102,7 +102,7 @@ def test_a_job_key_reaches_its_own_agents_bucket_and_nothing_else(storage):
         stored = buckets.objects(buckets.buckets.credentials(mine)).head(f"{restore_point_id}/archive.tar.zst")
         assert stored is not None
         assert_that((stored.size, stored.etag), equal_to((len(data), uploaded.etag)))
-        assert_that(provider.key(key.access_key)["name"], equal_to(JOB_KEY_PREFIX + str(restore_point_id)))
+        assert_that(provider.key(key.access_key)["name"], equal_to(f"{JOB_KEY_PREFIX}rp-cap-{restore_point_id}"))
         for target in (other.name, other.provider_id):
             assert_denied(lambda target=target: client.put_object(Bucket=target, Key="x", Body=b"x"))
             assert_denied(lambda target=target: client.list_objects_v2(Bucket=target))
@@ -120,7 +120,7 @@ def test_an_expired_job_key_is_refused(storage):
         buckets = restore_point_buckets(context, provider)
         row = buckets.ready(context.agent.id, context.agent.organization_id)
 
-        key = buckets.issue_job_key(row, uuid7(), timedelta(seconds=-1))
+        key = buckets.issue_job_key(row, f"rp-cap-{uuid7()}", timedelta(seconds=-1))
 
         assert_denied(lambda: job_client(env, key).put_object(Bucket=key.bucket, Key="late", Body=b"x"))
 
@@ -131,7 +131,7 @@ def test_garage_refuses_an_over_quota_archive_only_once_every_byte_is_sent(stora
         buckets = restore_point_buckets(context, provider)
         row = buckets.ready(context.agent.id, context.agent.organization_id)
         provider.set_bucket_quota(row.provider_id, 2 * PART)
-        key = buckets.issue_job_key(row, uuid7(), timedelta(minutes=30))
+        key = buckets.issue_job_key(row, f"rp-cap-{uuid7()}", timedelta(minutes=30))
         client = job_client(env, key)
         objects = buckets.objects(buckets.buckets.credentials(row))
 
@@ -152,7 +152,7 @@ def test_a_deleted_agents_bucket_is_emptied_and_removed_with_every_key(storage):
     with given([set_env_variable(env), *_GIVEN]) as context:
         buckets = restore_point_buckets(context, provider)
         row = buckets.ready(context.agent.id, context.agent.organization_id)
-        key = buckets.issue_job_key(row, uuid7(), timedelta(minutes=30))
+        key = buckets.issue_job_key(row, f"rp-cap-{uuid7()}", timedelta(minutes=30))
         client = job_client(env, key)
         upload(client, key.bucket, "kept/archive", b"x" * 100)
         client.create_multipart_upload(Bucket=key.bucket, Key="abandoned/archive")

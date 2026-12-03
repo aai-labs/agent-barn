@@ -57,9 +57,10 @@ def main() -> None:
             pod = item["spec"]["template"]["spec"]
             for container in pod["containers"]:
                 names = [ref["secretRef"]["name"] for ref in container.get("envFrom", []) if "secretRef" in ref]
-                # The jobs worker runs artifact-purge, and storage-move-resume, which starts
-                # Agents and so reads the API's artifact settings: it takes the API's
-                # environment whole.
+                # The jobs worker runs artifact-purge, the restore point passes, which keep
+                # restore point buckets, Job keys and archives in Garage, and
+                # storage-move-resume, which starts Agents and so reads the API's artifact
+                # settings: it takes the API's environment whole.
                 expected = item["metadata"]["name"] in {"artifact-test", "artifact-test-jobs"}
                 assert ("private-artifact-storage" in names) == expected, item["metadata"]["name"]
                 assert ("private-artifact-provisioner" in names) == expected, item["metadata"]["name"]

@@ -1,0 +1,339 @@
+"""Restore points stored in Garage: capture, restore and delete through the service, against a real Garage.
+
+Kubernetes is a mock. Each test plays the Job's part itself, with the key the API put in
+the Job's Secret, so the bucket, the Job key and its revocation are all real.
+"""
+
+import json
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+from uuid import uuid7
+
+import pytest
+from fastapi import status
+from hamcrest import assert_that, contains_string, equal_to, has_length, none, not_none
+from injector import Module
+from kubernetes.client import V1Job, V1JobStatus
+from sqlmodel import Session, select
+
+from api.domains.agents.models import AgentRestorePoint, AgentStatus, RestorePointStatus, RestorePointStorage
+from api.domains.agents.restore_point_job import (
+    ENV_ARCHIVE_FORMAT,
+    ENV_ARCHIVE_OBJECT,
+    ENV_ARCHIVE_SHA256,
+    ENV_BACKUP_OBJECT,
+    ENV_DEST_OBJECT,
+    ENV_MAX_ARCHIVE_BYTES,
+    ENV_S3_ACCESS_KEY_ID,
+    ENV_S3_BUCKET,
+    ENV_S3_ENDPOINT,
+    ENV_S3_SECRET_ACCESS_KEY,
+    apply_object,
+    capture_to_object,
+)
+from api.domains.restore_points import garage_maintenance
+from api.domains.restore_points.buckets import RestorePointBucketRepository
+from api.domains.restore_points.garage import RestorePointBuckets
+from api.domains.restore_points.garage_maintenance import RestorePointGarageMaintenance
+from api.domains.restore_points.service import AGENT_STORAGE_FULL_DETAIL, STORAGE_NOT_CONFIGURED_DETAIL
+from api.infrastructure.kubernetes import KubernetesClient
+from api.infrastructure.s3.connection import garage_s3_client
+from api.infrastructure.s3.provisioner import GarageProvisioner
+from api.tests.core.givenpy import given, then, when
+from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector, set_env_variable
+from api.tests.helpers.artifacts import garage_storage
+from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLLMModule, there_is_an_agent
+from api.tests.steps.database import database_is_clean, database_repo_is_ready
+from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
+
+_BASE = "/api/v1/organizations/{organization_id}/agents"
+_ENV = {
+    "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
+    "LITELLM_BASE_URL": "http://litellm:4000",
+    "LITELLM_SECRET_NAME": "litellm",
+    "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
+    "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
+    "API_IMAGE": "registry.example.com/agentbarn-api:test",
+    "RESTORE_POINT_STORAGE": "garage",
+    "RESTORE_POINT_GARAGE_MIN_FREE_BYTES": "0",
+}
+
+
+class _GarageModule(Module):
+    def __init__(self, garage: GarageProvisioner) -> None:
+        self.garage = garage
+
+    def configure(self, binder) -> None:
+        binder.bind(GarageProvisioner, to=self.garage)
+
+
+@pytest.fixture(scope="module")
+def storage():
+    with garage_storage() as fixture:
+        yield fixture
+
+
+def _given(storage, **env):
+    garage_env, garage = storage
+    return [
+        set_env_variable({**_ENV, **garage_env, **env}),
+        prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule(), _GarageModule(garage)]),
+        prepare_api_server(),
+        create_test_client(),
+        database_repo_is_ready(),
+        database_is_clean(),
+        there_is_an_organization_with_user_and_access_token(),
+        there_is_an_agent(status=AgentStatus.STOPPED),
+        _jobs_get_a_uid,
+    ]
+
+
+def _jobs_get_a_uid(context) -> None:
+    def created(namespace, job):
+        job.metadata.uid = f"uid-{job.metadata.name}"
+        return job
+
+    context.injector.get(KubernetesClient).create_job.side_effect = created
+
+
+def _auth(context) -> dict:
+    return {"Authorization": f"Bearer {context.access_token}"}
+
+
+def _url(context) -> str:
+    return f"{_BASE.format(organization_id=context.organization.id)}/{context.agent.id}/restore-points"
+
+
+def _volume(root: Path, note: str) -> Path:
+    (root / "workspace").mkdir(parents=True, exist_ok=True)
+    (root / "workspace" / "notes.md").write_text(note)
+    return root
+
+
+class _RunningJob:
+    """The last Job the API created, with the Garage access its Secret gives it."""
+
+    def __init__(self, context) -> None:
+        k8s = context.injector.get(KubernetesClient)
+        self.k8s = k8s
+        self.job: V1Job = k8s.create_job.call_args.args[1]
+        secret = k8s.create_secret.call_args.args[1]
+        self.access_key = secret.string_data[ENV_S3_ACCESS_KEY_ID]
+        self.env = {e.name: e.value for e in self.job.spec.template.spec.containers[0].env}
+        self.client: Any = garage_s3_client(
+            self.env[ENV_S3_ENDPOINT], self.access_key, secret.string_data[ENV_S3_SECRET_ACCESS_KEY]
+        )
+        self.bucket = self.env[ENV_S3_BUCKET]
+
+    def capture(self, source: Path, key_env: str = ENV_DEST_OBJECT) -> dict:
+        return capture_to_object(
+            source, "hermes", self.client, self.bucket, self.env[key_env], int(self.env[ENV_MAX_ARCHIVE_BYTES])
+        )
+
+    def succeed(self, manifest: dict | None) -> None:
+        self.k8s.get_job.return_value = V1Job(status=V1JobStatus(succeeded=1))
+        self.k8s.read_job_logs.return_value = json.dumps(manifest) if manifest else ""
+
+
+def _rows(context) -> list[AgentRestorePoint]:
+    with Session(context.postgres_delegate.engine) as session:
+        return list(session.exec(select(AgentRestorePoint)).all())
+
+
+def _stored_keys(context) -> list[str]:
+    buckets = context.injector.get(RestorePointBuckets)
+    repository = context.injector.get(RestorePointBucketRepository)
+    row = repository.get(context.agent.id, context.agent.organization_id)
+    assert row is not None
+    return [item.key for item in buckets.objects(repository.credentials(row)).objects()]
+
+
+def test_a_restore_point_is_captured_into_garage_restored_from_it_and_deleted(storage, tmp_path):
+    garage = storage[1]
+    with given(_given(storage)) as context:
+        k8s = context.injector.get(KubernetesClient)
+        source = _volume(tmp_path / "agent", "as captured")
+
+        with when("I capture a restore point and its Job archives the volume"):
+            response = context.client.post(_url(context), json={"label": "in garage"}, headers=_auth(context))
+            assert_that(response.status_code, equal_to(status.HTTP_202_ACCEPTED))
+            capture = _RunningJob(context)
+            manifest = capture.capture(source)
+            capture.succeed(manifest)
+            listed = context.client.get(_url(context), headers=_auth(context)).json()["items"]
+
+        with then("it is ready, stored in the Agent's bucket, and no volume was made for it"):
+            assert_that(listed[0]["status"], equal_to(RestorePointStatus.READY.value))
+            (row,) = _rows(context)
+            assert_that(row.storage_backend, equal_to(RestorePointStorage.GARAGE))
+            assert_that((row.pvc_name, row.archive_sha256), equal_to((None, manifest["sha256"])))
+            assert_that(row.verified_at, not_none())
+            assert_that(_stored_keys(context), equal_to([row.object_key]))
+            k8s.create_pvc.assert_not_called()
+
+        with then("the capture Job's key was revoked once the Job finished"):
+            assert_that(garage.key(capture.access_key), none())
+
+        with when("the volume changes and I restore the restore point"):
+            _volume(source, "changed since")
+            response = context.client.post(f"{_url(context)}/{row.id}/restore", headers=_auth(context))
+            assert_that(response.status_code, equal_to(status.HTTP_202_ACCEPTED))
+            restore = _RunningJob(context)
+            backup_manifest = restore.capture(source, ENV_BACKUP_OBJECT)
+            apply_object(
+                restore.client,
+                restore.bucket,
+                restore.env[ENV_ARCHIVE_OBJECT],
+                restore.env[ENV_ARCHIVE_FORMAT],
+                restore.env[ENV_ARCHIVE_SHA256],
+                source,
+            )
+            restore.succeed(backup_manifest)
+            context.client.get(_url(context), headers=_auth(context))
+
+        with then("the volume is back, and the safety copy is a second ready archive"):
+            assert_that((source / "workspace" / "notes.md").read_text(), equal_to("as captured"))
+            rows = _rows(context)
+            assert_that([r.status for r in rows], equal_to([RestorePointStatus.READY] * 2))
+            assert_that(sorted(_stored_keys(context)), equal_to(sorted(r.object_key or "" for r in rows)))
+            assert_that(garage.key(restore.access_key), none())
+
+        with when("I delete the restored restore point"):
+            response = context.client.delete(f"{_url(context)}/{row.id}", headers=_auth(context))
+
+        with then("its archive is gone from Garage and the safety copy is kept"):
+            assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            (kept,) = _rows(context)
+            assert_that(_stored_keys(context), equal_to([kept.object_key]))
+
+
+def test_a_capture_that_left_no_log_is_settled_from_the_object_itself(storage, tmp_path):
+    with given(_given(storage)) as context:
+        context.client.post(_url(context), json={}, headers=_auth(context))
+        job = _RunningJob(context)
+        manifest = job.capture(_volume(tmp_path / "agent", "kept"))
+
+        with when("the Job succeeds but its log can no longer be read"):
+            job.succeed(None)
+            context.client.get(_url(context), headers=_auth(context))
+
+        with then("the archive's size is read from Garage, with no checksum to vouch for it"):
+            (row,) = _rows(context)
+            assert_that(row.status, equal_to(RestorePointStatus.READY))
+            assert_that((row.archive_bytes, row.archive_sha256), equal_to((manifest["bytes"], None)))
+
+
+def test_a_capture_whose_archive_never_arrived_fails(storage):
+    with given(_given(storage)) as context:
+        context.client.post(_url(context), json={}, headers=_auth(context))
+
+        with when("the Job reports success without having stored anything"):
+            _RunningJob(context).succeed(None)
+            context.client.get(_url(context), headers=_auth(context))
+
+        with then("the restore point fails instead of pointing at nothing"):
+            (row,) = _rows(context)
+            assert_that(row.status, equal_to(RestorePointStatus.FAILED))
+            assert_that(row.failure_reason or "", contains_string("not stored"))
+
+
+def test_an_agent_at_its_storage_limit_gets_no_new_restore_point(storage):
+    with given(_given(storage, RESTORE_POINT_MAX_BYTES_PER_AGENT=str(1024**3))) as context:
+        with Session(context.postgres_delegate.engine) as session:
+            session.add(
+                AgentRestorePoint(
+                    agent_id=context.agent.id,
+                    status=RestorePointStatus.READY,
+                    agent_type=context.agent.agent_type,
+                    storage_backend=RestorePointStorage.GARAGE,
+                    object_key="old/archive.tar.zst",
+                    archive_bytes=1024**3,
+                    config_manifest={},
+                )
+            )
+            session.commit()
+        k8s = context.injector.get(KubernetesClient)
+
+        with when("I capture a restore point"):
+            response = context.client.post(_url(context), json={}, headers=_auth(context))
+
+        with then("it is refused before anything is created"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+            assert_that(response.json()["detail"], equal_to(AGENT_STORAGE_FULL_DETAIL))
+            assert_that(_rows(context), has_length(1))
+            k8s.create_job.assert_not_called()
+
+
+def test_restore_points_in_garage_need_garage_configured(storage):
+    with given(_given(storage, ARTIFACT_S3_ENDPOINT_URL="")) as context:
+        with when("I capture a restore point"):
+            response = context.client.post(_url(context), json={}, headers=_auth(context))
+
+        with then("it is refused, saying Garage is missing"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+            assert_that(response.json()["detail"], equal_to(STORAGE_NOT_CONFIGURED_DETAIL))
+            assert_that(_rows(context), has_length(0))
+
+
+def _maintenance(context, live_job_names: set[str] | None):
+    return context.injector.get(RestorePointGarageMaintenance).run(live_job_names, lambda: False)
+
+
+def test_reconciliation_fails_a_ready_restore_point_whose_archive_is_gone_and_vouches_for_the_rest(storage, tmp_path):
+    with given(_given(storage)) as context:
+        context.client.post(_url(context), json={}, headers=_auth(context))
+        job = _RunningJob(context)
+        job.succeed(job.capture(_volume(tmp_path / "agent", "kept")))
+        context.client.get(_url(context), headers=_auth(context))
+        (kept,) = _rows(context)
+        with Session(context.postgres_delegate.engine) as session:
+            session.add(
+                AgentRestorePoint(
+                    agent_id=context.agent.id,
+                    status=RestorePointStatus.READY,
+                    agent_type=context.agent.agent_type,
+                    storage_backend=RestorePointStorage.GARAGE,
+                    object_key="gone/archive.tar.zst",
+                    config_manifest={},
+                )
+            )
+            session.commit()
+
+        with when("reconciliation checks the archives"):
+            result = _maintenance(context, set())
+
+        with then("only the restore point without an archive fails"):
+            statuses = {row.object_key: row.status for row in _rows(context)}
+            assert_that(
+                statuses,
+                equal_to(
+                    {kept.object_key: RestorePointStatus.READY, "gone/archive.tar.zst": RestorePointStatus.FAILED}
+                ),
+            )
+            assert_that(result.archives_missing, equal_to(1))
+
+
+def test_reconciliation_removes_archives_and_job_keys_nothing_owns(storage, tmp_path):
+    garage = storage[1]
+    with given(_given(storage)) as context:
+        context.client.post(_url(context), json={}, headers=_auth(context))
+        running = _RunningJob(context)
+        running.client.put_object(Bucket=running.bucket, Key=f"{uuid7()}/archive.tar.zst", Body=b"left behind")
+        buckets = context.injector.get(RestorePointBuckets)
+        repository = context.injector.get(RestorePointBucketRepository)
+        bucket = repository.get(context.agent.id, context.agent.organization_id)
+        assert bucket is not None
+        stale = buckets.issue_job_key(bucket, "rp-cap-finished", timedelta(minutes=30))
+
+        with when("reconciliation sweeps, with only the running capture's Job still live"):
+            with patch.object(garage_maintenance, "RESTORE_POINT_ORPHAN_MIN_AGE_SECONDS", -60):
+                result = _maintenance(context, {running.job.metadata.name})
+
+        with then("the stray archive and the finished Job's key are gone; the running Job keeps its key"):
+            assert_that(_stored_keys(context), equal_to([]))
+            assert_that(garage.key(stale.access_key), none())
+            assert_that(garage.key(running.access_key), not_none())
+            # Garage is shared by the module, so keys other tests left count towards keys_revoked too.
+            assert_that(result.orphan_objects_deleted, equal_to(1))
