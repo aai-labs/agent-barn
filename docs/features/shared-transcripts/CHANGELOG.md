@@ -1,6 +1,6 @@
 # Shared Transcripts — change log
 
-Status: Active
+Status: Active (all slices delivered on the branch; awaiting review)
 Epic: no ticket yet
 Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr/2026-12-03-shared-transcripts-are-snapshots-on-the-dashboard-origin.md), [`CONTEXT.md`](../../../CONTEXT.md), [RBAC brief](../rbac/IMPLEMENTATION-BRIEF.md)
 
@@ -11,11 +11,18 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 - Delivered: slice 2. The sharer previews the thread, picks a range minus exclusions (at most 500 in a row), may show their own name, and can rename the share after creating it.
 - Delivered: slice 3. Owners and Admins list, rename and revoke any share in Settings → Shared chats; Members see their own. The deployment flag is gone: sharing is on everywhere.
 - Delivered: slice 4. Agent Owners and Organization Owners/Admins share a channel, direct message or thread from the Conversations tab, always anonymized, with a warning for direct messages.
-- Next: slice 5 (Platform Administrator takedown).
+- Delivered: slice 5. A Platform Administrator takes any Share Link down from its URL in Platform Settings → Shared chats, recorded as `shared_transcript.taken_down` in the Organization's audit. The epic's planned slices are done.
 - Deferred: hiding Share Links while an Organization is suspended. `CONTEXT.md` defines Organization suspension but the code does not implement it; when it lands, `SharedTranscriptRepository.read_public` needs one more condition.
 - Dropped by decision: an Organization switch for sharing. Sharing is always allowed.
 
 ## Changes
+
+### 2026-12-03 — slice 5: Platform Administrator takedown
+
+- Delivered: `POST /platform/shared-transcripts/takedowns` with `{"link"}` (page URL, download URL, path or bare token), Platform Administrators only. It revokes the share in whichever Organization holds it and answers with the title, Agent and Organization names and `already_revoked`; there is no list or search. Platform Settings → Shared chats has a paste field and a confirm step.
+- Decisions within the spec: a separate event, `shared_transcript.taken_down`, rather than `shared_transcript.revoked`, so the audit says the platform did it. It is Organization-scoped so the Organization's Owners and Admins see it; the actor is a User with no Organization and is displayed by email, as other Platform Administrator actions on an Organization are (Tier holds). A takedown of a link already revoked answers 200 with `already_revoked: true` and records nothing; an unknown token is 404 and a link without one is 400. In the Organization's list a taken-down share reads "Revoked".
+- Evidence: 7 API integration tests (takedown from each of the four link forms with the public read then 404, the list showing it revoked and one audit event whose actor has no Organization; a second takedown and a takedown of a Member-revoked link record nothing; unknown 404 and malformed 400; the sharing Owner and a Member 403). Removing the no-Organization actor or the already-revoked check fails 5 of them. 3 Playwright tests (confirm before the request, the trimmed link sent, the result line; already revoked; the API's 404 reason under the field with the link kept). On the local dev stack: a fresh share read 200, the takedown returned 200 then `already_revoked` on its `/download` URL, the link then read 404, a dashboard URL was 400, and the outbox held one `shared_transcript.taken_down` with no actor Organization.
+- Not done: a separate "Taken down" status in the Organization's list; a takedown shows as "Revoked".
 
 ### 2026-12-03 — threads, one-line messages and clean mentions on the public page
 

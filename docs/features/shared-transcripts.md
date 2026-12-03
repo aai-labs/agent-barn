@@ -6,7 +6,7 @@ Read before changing how Conversation Messages are shared publicly: the snapshot
 
 ## Role in the system
 
-A Shared Transcript is a frozen, public copy of one Agent's Conversation Messages from one place. Anyone holding its Share Link reads it at `/s/{token}` on the dashboard's own origin without signing in. A Web Chat thread can be shared, and so can a channel, direct message or thread from the Conversations tab, in each case a chosen range of it. Platform Administrator takedowns are a later slice.
+A Shared Transcript is a frozen, public copy of one Agent's Conversation Messages from one place. Anyone holding its Share Link reads it at `/s/{token}` on the dashboard's own origin without signing in. A Web Chat thread can be shared, and so can a channel, direct message or thread from the Conversations tab, in each case a chosen range of it. A Platform Administrator can take any Share Link down from its URL.
 
 Sharing is always on: there is no deployment flag and no Organization switch. Organization suspension should hide Share Links while it lasts, but suspension is not implemented yet (see the epic log).
 
@@ -24,7 +24,7 @@ Sharing is always on: there is no deployment flag and no Organization switch. Or
 - **Owned by the Organization.** `shared_transcript.organization_id` and `agent_id` scope every authenticated query. The sharer is provenance (`shared_by_user_id`, `shared_by_display`) with no foreign key, so the record survives the sharer leaving.
 - **The token is stored only as its SHA-256**, like a Personal API Key, and is shown once when created. Access logs redact it.
 - **Not found is uniform.** An unknown, malformed or revoked token, and a deleted Agent's link all answer the same 404.
-- **Revoking is permanent** and recorded once; revoking again is a no-op 204.
+- **Revoking is permanent** and recorded once; revoking again is a no-op 204. A takedown is a revocation, so it is permanent too and the Organization's list shows the share as revoked.
 
 ## Authorization
 
@@ -33,6 +33,7 @@ Sharing is always on: there is no deployment flag and no Organization switch. Or
 - **Share from Conversations** (the same `POST` with `source.kind = "CONVERSATION"`) and its **preview** (`GET …/shared-transcripts/conversation-preview?connection_id=&channel_id=&thread_root_id=`): the Agent Permission `agent.conversation.share`, held only by the locked Agent Owner role, so Agent Owners and, through implicit Agent Owner authority, Organization Owners and Admins. A concealed Agent is 404, a visible one without it 403. An unknown Connection, channel or thread root is 404. The preview shows the sharer each person's name beside their number; only the numbers are published. Each preview message carries `thread_root_id` when it is in a thread with replies, so the dialog draws the same thread bars as the page, numbered the same way ("Thread 02 · 5 messages", "shared as a single message" or "left out" as messages are left out). Direct messages are allowed; the dialog warns that someone wrote privately.
 - **List** (`GET /organizations/{org}/shared-transcripts?page=&page_size=`): newest first with view counts and a status (`LIVE`, `REVOKED`, `AGENT_DELETED`). Holders of the Organization Permission `shared_transcript.manage` (Owners and Admins only; no Agent Access Role carries it) see every share with its sharer's display; anyone else sees only their own. Links are never listed: only their hash is stored.
 - **Rename** (`PATCH /organizations/{org}/shared-transcripts/{id}`) and **Revoke** (`DELETE …`): the sharer, or a holder of `shared_transcript.manage`. Anyone else, or another Organization, gets 404. Renaming a revoked share is 404; revoking it again is a no-op 204. The sharer can still act after losing access to the Agent. The audit event's actor is whoever revoked.
+- **Take down** (`POST /platform/shared-transcripts/takedowns` with `{"link"}`): Platform Administrators only (403 for anyone else, Organization Owners included). The link may be the page URL, its `/download` URL, the `/s/{token}` path or the bare token; anything else is 400. The token's hash finds the share in any Organization; an unknown one is 404. One already revoked, by anyone, answers 200 with `already_revoked: true` and records nothing. The answer is only the title, the Agent's name, the Organization's name and `already_revoked`: there is no list or search, so a Platform Administrator can't browse Shared Transcripts. Platform Settings → Shared chats has the paste-and-confirm form.
 - **Read** (`GET /public/shared-transcripts/{token}`): no authentication. It is not background work and not an Agent surface: the token is the whole capability, and it resolves exactly one live Shared Transcript.
 - Sharing is available on every Tier; it is not a Tier Entitlement.
 
@@ -54,7 +55,7 @@ The public read is limited per API process: 100 reads at once then 20 per second
 
 ## Audit
 
-`shared_transcript.created` and `shared_transcript.revoked` are Organization-scoped Domain Events handled only by `security_audit.projection`. The Subject is the Agent; the payload holds the Organization, Agent and Shared Transcript ids, the title, the message count and display snapshots, never message text.
+`shared_transcript.created`, `shared_transcript.revoked` and `shared_transcript.taken_down` are Organization-scoped Domain Events handled only by `security_audit.projection`, so the Organization's Owners and Admins see a takedown in their audit log. The Subject is the Agent; the payload holds the Organization, Agent and Shared Transcript ids, the title, the message count and display snapshots, never message text. A takedown's actor is the Platform Administrator as a User with no Organization, displayed by email, as for other Platform Administrator actions on an Organization.
 
 ## Source map
 
@@ -65,6 +66,6 @@ The public read is limited per API process: 100 reads at once then 20 per second
 | Queries, view count, staged events | `../../api/domains/shared_transcripts/repository.py` |
 | Public read limits | `../../api/domains/shared_transcripts/rate_limit.py` |
 | Routes, access-log redaction | `../../api/domains/shared_transcripts/routes.py` |
-| Share dialog (preview, selection, rename), the Share chat button, the Conversations share buttons, Settings → Shared chats | `../../ui/src/features/shared-transcripts/`, `../../ui/src/features/agents/components/chat-tab.tsx`, `conversations-tab.tsx`, `../../ui/src/app/dashboard/[orgId]/settings/page.tsx` |
+| Share dialog (preview, selection, rename), the Share chat button, the Conversations share buttons, Settings → Shared chats, Platform Settings → Shared chats (takedown) | `../../ui/src/features/shared-transcripts/`, `../../ui/src/features/agents/components/chat-tab.tsx`, `conversations-tab.tsx`, `../../ui/src/app/dashboard/[orgId]/settings/page.tsx`, `../../ui/src/features/platform-settings/components/platform-settings.tsx` |
 | Public page, download, headers, markdown | `../../ui/src/app/s/`, `../../ui/src/features/shared-transcripts/transcript-*.ts(x)`, `share-link-response.ts` |
-| Tests | `../../api/tests/integration/test_shared_transcripts.py`, `test_shared_transcripts_conversations.py`, `test_shared_transcripts_schema.py`, `../../api/tests/unit/test_shared_transcript_snapshot.py`, `../../ui/tests/e2e/shared-transcript-*.spec.ts` (fixtures served by `ui/tests/support/stub-backend.mjs`) |
+| Tests | `../../api/tests/integration/test_shared_transcripts.py`, `test_shared_transcripts_conversations.py`, `test_shared_transcripts_takedown.py`, `test_shared_transcripts_schema.py`, `../../api/tests/unit/test_shared_transcript_snapshot.py`, `../../ui/tests/e2e/shared-transcript-*.spec.ts`, `platform-shared-transcript-takedown.spec.ts` (fixtures served by `ui/tests/support/stub-backend.mjs`) |
