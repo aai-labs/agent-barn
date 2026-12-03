@@ -190,8 +190,8 @@ def test_platform_markup_other_than_people_never_names_a_channel_or_group(platfo
     [
         ("run `curl <https://api.example.com/v1>` <!here>", "run `curl <https://api.example.com/v1>` @here"),
         (
-            "```\nxml <xsl:template match=\"/\"> and <!-- note -->\n```",
-            "```\nxml <xsl:template match=\"/\"> and <!-- note -->\n```",
+            '```\nxml <xsl:template match="/"> and <!-- note -->\n```',
+            '```\nxml <xsl:template match="/"> and <!-- note -->\n```',
         ),
         (
             "```\nping <@U0123> in <#C0456> at https://acme.slack.com/archives/C0456\n```",
