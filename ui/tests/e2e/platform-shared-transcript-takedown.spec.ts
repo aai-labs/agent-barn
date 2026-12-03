@@ -62,7 +62,7 @@ test("a link that was already revoked says so", async ({ page }) => {
   await page.getByRole("button", { name: "Take down" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Take down link" }).click();
 
-  await expect(page.getByRole("status")).toContainText("was already revoked");
+  await expect(page.getByRole("status")).toContainText("was already revoked. It is taken down now, so it can't be restored.");
 });
 
 test("an unknown link shows the API's reason and keeps what was pasted", async ({ page }) => {

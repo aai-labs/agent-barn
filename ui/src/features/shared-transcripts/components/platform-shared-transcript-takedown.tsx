@@ -81,7 +81,7 @@ export function PlatformSharedTranscriptTakedown() {
         {result && (
           <p className="mb-0 mt-3 text-sm" role="status">
             {result.alreadyRevoked
-              ? `“${result.title}” from ${result.agentName} in ${result.organizationName} was already revoked.`
+              ? `“${result.title}” from ${result.agentName} in ${result.organizationName} was already revoked. It is taken down now, so it can't be restored.`
               : `Taken down: “${result.title}” from ${result.agentName} in ${result.organizationName}.`}
           </p>
         )}
