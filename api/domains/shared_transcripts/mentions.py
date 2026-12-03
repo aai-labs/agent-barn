@@ -12,8 +12,12 @@ named and no id is left: channel links read "#a-channel", user groups "@a-group"
 Discord roles "@a-role". Links keep their label (or the address), except an address in
 the Slack workspace or a Discord message link, which names the workspace or server and
 its channels: those become "[Slack link]" and "[Discord link]". Discord custom emoji keep
-their name and slash commands theirs. The rewrite also reaches code, since a pasted
-permalink there names the same things.
+their name and slash commands theirs.
+
+Inside code (a fenced block or an inline span) text is meant literally, so only markup
+that carries an id is rewritten there: a mention, channel, group, role, emoji, command,
+workspace address or message link. Brackets around a link, ``<!here>`` and the like are
+left as written.
 """
 
 import re
@@ -27,35 +31,37 @@ _MENTIONS = {
     "discord": re.compile(r"<@!?(\d+)>"),
 }
 
+_CODE = re.compile(r"(```[\s\S]*?(?:```|$)|`[^`\n]*`)")
+
 _SLACK_WORKSPACE_URL = re.compile(r"https?://(?:[\w-]+\.)+slack\.com/[^\s<>|]*")
 _DISCORD_CHANNEL_URL = re.compile(r"https?://(?:[\w-]+\.)?discord(?:app)?\.com/channels/[^\s<>|]*")
 
-_OTHER_MARKUP: dict[str, list[tuple[re.Pattern[str], str]]] = {
+_OTHER_MARKUP: dict[str, list[tuple[re.Pattern[str], str, bool]]] = {
     "slack": [
-        (re.compile(r"<#[CGD][A-Z0-9]+(?:\|[^>]*)?>"), "#a-channel"),
-        (re.compile(r"<!subteam\^[A-Z0-9]+(?:\|[^>]*)?>"), "@a-group"),
-        (re.compile(r"<!(here|channel|everyone)(?:\|[^>]*)?>"), r"@\1"),
+        (re.compile(r"<#[CGD][A-Z0-9]+(?:\|[^>]*)?>"), "#a-channel", True),
+        (re.compile(r"<!subteam\^[A-Z0-9]+(?:\|[^>]*)?>"), "@a-group", True),
+        (re.compile(r"<!(here|channel|everyone)(?:\|[^>]*)?>"), r"@\1", False),
         # Any other special: its fallback text (a date's "Feb 18"), or nothing.
-        (re.compile(r"<![^|>]*\|([^>]+)>"), r"\1"),
-        (re.compile(r"<![^>]*>"), ""),
-        (re.compile(r"<(?:https?|mailto):[^|>]+\|([^>]+)>"), r"\1"),
-        (re.compile(r"<mailto:([^|>]+)>"), r"\1"),
-        (re.compile(r"<(https?:[^|>]+)>"), r"\1"),
+        (re.compile(r"<![^|>]*\|([^>]+)>"), r"\1", False),
+        (re.compile(r"<![^>]*>"), "", False),
+        (re.compile(r"<(?:https?|mailto):[^|>]+\|([^>]+)>"), r"\1", False),
+        (re.compile(r"<mailto:([^|>]+)>"), r"\1", False),
+        (re.compile(r"<(https?:[^|>]+)>"), r"\1", False),
         # Any other scheme (slack://, tel:): its label, or a placeholder, never the target.
-        (re.compile(r"<[a-z][\w+.-]*:[^|>]*\|([^>]+)>"), r"\1"),
-        (re.compile(r"<[a-z][\w+.-]*:[^>]*>"), "[link]"),
+        (re.compile(r"<(?:slack|tel|sms|callto|skype):[^|>]*\|([^>]+)>"), r"\1", False),
+        (re.compile(r"<(?:slack|tel|sms|callto|skype):[^>]*>"), "[link]", True),
         # A workspace address names the workspace and its channels: a permalink, a file.
-        (_SLACK_WORKSPACE_URL, "[Slack link]"),
+        (_SLACK_WORKSPACE_URL, "[Slack link]", True),
     ],
     "discord": [
-        (re.compile(r"<@&\d+>"), "@a-role"),
-        (re.compile(r"<#\d+>"), "#a-channel"),
-        (re.compile(r"<a?:(\w+):\d+>"), r":\1:"),
-        (re.compile(r"</([\w -]+):\d+>"), r"/\1"),
-        (re.compile(r"<sound:\d+:\d+>"), "[sound]"),
-        (re.compile(r"<(https?:[^>]+)>"), r"\1"),
+        (re.compile(r"<@&\d+>"), "@a-role", True),
+        (re.compile(r"<#\d+>"), "#a-channel", True),
+        (re.compile(r"<a?:(\w+):\d+>"), r":\1:", True),
+        (re.compile(r"</([\w -]+):\d+>"), r"/\1", True),
+        (re.compile(r"<sound:\d+:\d+>"), "[sound]", True),
+        (re.compile(r"<(https?:[^>]+)>"), r"\1", False),
         # A message link names the server and channel by id.
-        (_DISCORD_CHANNEL_URL, "[Discord link]"),
+        (_DISCORD_CHANNEL_URL, "[Discord link]", True),
     ],
 }
 
@@ -77,10 +83,16 @@ def mention_rewriter(platform_key: str, messages: Sequence[AgentChatMessage], ag
     )
     agent_id = openers.most_common(1)[0][0] if openers else None
 
-    def rewrite(text: str) -> str:
+    def rewrite_part(text: str, in_code: bool) -> str:
         text = pattern.sub(lambda match: f"@{agent_name}" if match.group(1) == agent_id else "@someone", text)
-        for markup, replacement in other_markup:
-            text = markup.sub(replacement, text)
+        for markup, replacement, carries_id in other_markup:
+            if carries_id or not in_code:
+                text = markup.sub(replacement, text)
         return text
+
+    def rewrite(text: str) -> str:
+        parts = _CODE.split(text)
+        # split() with one group alternates text and code: odd indexes are code.
+        return "".join(rewrite_part(part, in_code=index % 2 == 1) for index, part in enumerate(parts))
 
     return rewrite

@@ -183,3 +183,22 @@ def test_shared_transcript_events_reach_only_the_security_audit(event_name):
 )
 def test_platform_markup_other_than_people_never_names_a_channel_or_group(platform_key, text, expected):
     assert_that(mention_rewriter(platform_key, [], "Ella")(text), equal_to(expected))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("run `curl <https://api.example.com/v1>` <!here>", "run `curl <https://api.example.com/v1>` @here"),
+        (
+            "```\nxml <xsl:template match=\"/\"> and <!-- note -->\n```",
+            "```\nxml <xsl:template match=\"/\"> and <!-- note -->\n```",
+        ),
+        (
+            "```\nping <@U0123> in <#C0456> at https://acme.slack.com/archives/C0456\n```",
+            "```\nping @someone in #a-channel at [Slack link]\n```",
+        ),
+        ("an unclosed ```\n<https://x.dev> <@U0123>", "an unclosed ```\n<https://x.dev> @someone"),
+    ],
+)
+def test_code_is_left_as_written_except_for_markup_carrying_an_id(text, expected):
+    assert_that(mention_rewriter("slack", [], "Ella")(text), equal_to(expected))
