@@ -25,12 +25,12 @@ export async function shareLinkResponse(
       headers: transcriptHeaders({ "Retry-After": result.retryAfter }),
     });
   }
-  const html = await transcriptDocument(result.transcript, { origin: requestOrigin(request), token, variant });
+  const { html, policy } = await transcriptDocument(result.transcript, { origin: requestOrigin(request), token, variant });
   const extra: Record<string, string> =
     variant === "download"
       ? { "Content-Disposition": `attachment; filename="${downloadFilename(result.transcript.title)}"` }
       : {};
-  return new Response(html, { status: 200, headers: transcriptHeaders(extra) });
+  return new Response(html, { status: 200, headers: transcriptHeaders(extra, policy) });
 }
 
 /**

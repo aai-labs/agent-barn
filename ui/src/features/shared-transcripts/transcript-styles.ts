@@ -2,18 +2,32 @@
  * Inline styles for the standalone Share Link document, in the agentbarn.dev look:
  * General Sans and IBM Plex Mono, ink on stone, square corners, an orange offset shadow
  * on the transcript, numbered messages in a reading column. Allowed by its hash in the
- * Content Security Policy, so it must stay a constant string.
+ * Content Security Policy, so it holds no per-transcript values.
  *
- * The fonts are served from /fonts/share on the page's own origin. A downloaded copy
- * can't reach them and falls back to the system stacks below.
+ * The fonts come first, from `fontFaces`: the page links them from /fonts/share on its
+ * own origin, and a downloaded copy embeds them so it reads the same offline.
  */
-export const TRANSCRIPT_STYLES = `
-@font-face { font-family: "General Sans"; src: url(/fonts/share/general-sans-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "General Sans"; src: url(/fonts/share/general-sans-600.woff2) format("woff2"); font-weight: 600; font-display: swap; }
-@font-face { font-family: "General Sans"; src: url(/fonts/share/general-sans-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "IBM Plex Mono"; src: url(/fonts/share/ibm-plex-mono-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "IBM Plex Mono"; src: url(/fonts/share/ibm-plex-mono-600.woff2) format("woff2"); font-weight: 600; font-display: swap; }
 
+/** The font files in `ui/public/fonts/share`. */
+export const TRANSCRIPT_FONTS = [
+  { family: "General Sans", weight: 400, file: "general-sans-400.woff2" },
+  { family: "General Sans", weight: 600, file: "general-sans-600.woff2" },
+  { family: "General Sans", weight: 700, file: "general-sans-700.woff2" },
+  { family: "IBM Plex Mono", weight: 400, file: "ibm-plex-mono-400.woff2" },
+  { family: "IBM Plex Mono", weight: 600, file: "ibm-plex-mono-600.woff2" },
+] as const;
+
+export type TranscriptFont = (typeof TRANSCRIPT_FONTS)[number];
+
+/** One @font-face rule per font, each loaded from the URL `source` gives it. */
+export function fontFaces(source: (font: TranscriptFont) => string): string {
+  return TRANSCRIPT_FONTS.map(
+    (font) =>
+      `@font-face { font-family: "${font.family}"; src: url(${source(font)}) format("woff2"); font-weight: ${font.weight}; font-display: swap; }`,
+  ).join("\n");
+}
+
+export const TRANSCRIPT_STYLES = `
 :root {
   --sans: "General Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;

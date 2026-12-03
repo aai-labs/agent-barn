@@ -20,8 +20,9 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 - Delivered: direction D from the design exploration (A's landing hero and offset-shadow panel, B's numbered reading column). The header carries the barn mark, Download HTML and, with self-signup, Get started; a dark sign-up band closes the page. The not-found and busy pages and the `/s/card` unfurl image share the look.
 - Changed: the policy adds `font-src 'self'` for General Sans (400, 600, 700) and IBM Plex Mono (400, 600) in `ui/public/fonts/share/`, about 100 KB, copied from agentbarn.dev. The barn mark is redrawn as an inline SVG from the landing icon. The header line now reads "with {Agent}" instead of "A conversation with {Agent}".
-- Not done: the downloaded copy does not embed the fonts and uses system fonts; the unfurl card uses the image renderer's default font, which has no WOFF2 support.
-- Evidence: the 7 page tests plus one for the font route pass, including no off-origin request; screenshots checked in light, dark, at phone width (no horizontal scroll), the not-found page and the card, with both fonts reported loaded and no console errors.
+- Changed: a downloaded copy embeds the five fonts as data URIs (about 140 KB) under its own policy (`font-src data:` and that stylesheet's hash), so it reads the same offline.
+- Not done: the unfurl card uses the image renderer's default font, which has no WOFF2 support.
+- Evidence: the page tests pass (9, including the font route and a download opened offline with all five fonts loaded; that test fails when the embedding is removed), on the dev server and a production build, including no off-origin request; screenshots checked in light, dark, at phone width (no horizontal scroll), the not-found page and the card, with both fonts reported loaded and no console errors.
 
 ### 2026-12-03 — slice 3: the Organization's shares
 

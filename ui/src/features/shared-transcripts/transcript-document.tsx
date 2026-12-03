@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 
 import type { ReactNode } from "react";
 
 import type { PublicSharedTranscript } from "./schemas";
-import { TRANSCRIPT_STYLES } from "./transcript-styles";
+import { fontFaces, TRANSCRIPT_FONTS, TRANSCRIPT_STYLES } from "./transcript-styles";
 import { TranscriptMarkdown } from "./transcript-markdown";
 import { formatShareDate, platformLabel } from "./utils";
 
@@ -13,17 +15,58 @@ import { formatShareDate, platformLabel } from "./utils";
  * served for reading and as a download, so a saved copy reads the same offline.
  */
 
-const STYLE_HASH = `'sha256-${createHash("sha256").update(TRANSCRIPT_STYLES).digest("base64")}'`;
+interface Stylesheet {
+  css: string;
+  /** The Content Security Policy that allows exactly this stylesheet and its fonts. */
+  policy: string[];
+}
 
-/** Nothing runs, only our own fonts load, and the page can't be framed or submit forms. */
-const POLICY_DIRECTIVES = [
-  "default-src 'none'",
-  `style-src ${STYLE_HASH}`,
-  "font-src 'self'",
-  "img-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-];
+/** Nothing runs, only the stylesheet's fonts load, and the page can't be framed or submit forms. */
+function stylesheet(css: string, fontSrc: string): Stylesheet {
+  const hash = createHash("sha256").update(css).digest("base64");
+  return {
+    css,
+    policy: [
+      "default-src 'none'",
+      `style-src 'sha256-${hash}'`,
+      `font-src ${fontSrc}`,
+      "img-src 'none'",
+      "base-uri 'none'",
+      "form-action 'none'",
+    ],
+  };
+}
+
+/** The page links the fonts from its own origin. */
+const PAGE_STYLESHEET = stylesheet(fontFaces((font) => `/fonts/share/${font.file}`) + TRANSCRIPT_STYLES, "'self'");
+
+let downloadStylesheet: Promise<Stylesheet> | undefined;
+
+/**
+ * A downloaded copy has no origin to load fonts from, so it carries them as data URIs
+ * (about 140 KB). Read once per process from `public/`, which the image ships beside the
+ * server. If they can't be read, the copy falls back to system fonts rather than failing.
+ */
+function loadDownloadStylesheet(): Promise<Stylesheet> {
+  downloadStylesheet ??= Promise.all(
+    TRANSCRIPT_FONTS.map(async (font) => {
+      const bytes = await readFile(path.join(process.cwd(), "public", "fonts", "share", font.file));
+      return [font.file, bytes.toString("base64")] as const;
+    }),
+  ).then(
+    (entries) => {
+      const embedded = new Map<string, string>(entries);
+      const faces = fontFaces((font) => `data:font/woff2;base64,${embedded.get(font.file)}`);
+      return stylesheet(faces + TRANSCRIPT_STYLES, "data:");
+    },
+    (error: unknown) => {
+      console.error("Shared transcript fonts could not be read; downloads use system fonts.", error);
+      downloadStylesheet = undefined;
+      return stylesheet(TRANSCRIPT_STYLES, "'none'");
+    },
+  );
+  return downloadStylesheet;
+}
 
 export type TranscriptVariant = "page" | "download";
 
@@ -34,13 +77,19 @@ interface DocumentOptions {
   variant: TranscriptVariant;
 }
 
-export function transcriptDocument(transcript: PublicSharedTranscript, { origin, token, variant }: DocumentOptions) {
+/** The document and the policy it needs, which differs between the page and a download. */
+export async function transcriptDocument(
+  transcript: PublicSharedTranscript,
+  { origin, token, variant }: DocumentOptions,
+): Promise<{ html: string; policy: string[] }> {
+  const styles = variant === "download" ? await loadDownloadStylesheet() : PAGE_STYLESHEET;
   const description = `A conversation with ${transcript.agent_name}, shared from Agent Barn.`;
   const cardUrl = `${origin}/s/card`;
   // A downloaded copy has no origin of its own, so its links are absolute.
   const home = variant === "download" ? origin : "";
-  return render(
+  const html = await render(
     <Shell
+      styles={styles}
       title={`${transcript.title} · Agent Barn`}
       meta={
         <>
@@ -138,12 +187,13 @@ export function transcriptDocument(transcript: PublicSharedTranscript, { origin,
       </footer>
     </Shell>,
   );
+  return { html, policy: styles.policy };
 }
 
 /** One page for every unknown, revoked or hidden link, so none can be told apart. */
 export function unavailableDocument(busy: boolean) {
   return render(
-    <Shell title="Shared chat · Agent Barn">
+    <Shell styles={PAGE_STYLESHEET} title="Shared chat · Agent Barn">
       <SiteHeader home="" />
       <main className="wrap unavailable">
         <h1>{busy ? "This page is busy" : "Shared chat not found"}</h1>
@@ -157,11 +207,14 @@ export function unavailableDocument(busy: boolean) {
   );
 }
 
-/** Response headers for every Share Link document. */
-export function transcriptHeaders(extra: Record<string, string> = {}): Headers {
+/** Response headers for every Share Link document; `policy` comes with the document. */
+export function transcriptHeaders(
+  extra: Record<string, string> = {},
+  policy: string[] = PAGE_STYLESHEET.policy,
+): Headers {
   return new Headers({
     "Content-Type": "text/html; charset=utf-8",
-    "Content-Security-Policy": [...POLICY_DIRECTIVES, "frame-ancestors 'none'"].join("; "),
+    "Content-Security-Policy": [...policy, "frame-ancestors 'none'"].join("; "),
     "X-Robots-Tag": "noindex, nofollow",
     // The token is the whole credential: never send it to a site a link points to.
     "Referrer-Policy": "no-referrer",
@@ -221,7 +274,17 @@ function DownloadIcon() {
   );
 }
 
-function Shell({ title, meta, children }: { title: string; meta?: ReactNode; children: ReactNode }) {
+function Shell({
+  styles,
+  title,
+  meta,
+  children,
+}: {
+  styles: Stylesheet;
+  title: string;
+  meta?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <html lang="en">
       {/* A whole document returned by a Route Handler, not a Next page: next/head does not apply. */}
@@ -229,14 +292,14 @@ function Shell({ title, meta, children }: { title: string; meta?: ReactNode; chi
       <head>
         <meta charSet="utf-8" />
         {/* Repeated in the document so a downloaded copy keeps the same policy offline. */}
-        <meta httpEquiv="Content-Security-Policy" content={POLICY_DIRECTIVES.join("; ")} />
+        <meta httpEquiv="Content-Security-Policy" content={styles.policy.join("; ")} />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="robots" content="noindex, nofollow" />
         <meta name="referrer" content="no-referrer" />
         <meta name="color-scheme" content="light dark" />
         <title>{title}</title>
         {meta}
-        <style dangerouslySetInnerHTML={{ __html: TRANSCRIPT_STYLES }} />
+        <style dangerouslySetInnerHTML={{ __html: styles.css }} />
       </head>
       <body>{children}</body>
     </html>

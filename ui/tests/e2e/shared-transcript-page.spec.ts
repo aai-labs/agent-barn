@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
@@ -88,6 +89,26 @@ test.describe("Shared Transcript page", () => {
     expect(html).not.toContain("Download HTML");
     expect(html).not.toMatch(/<script|<img|<iframe/i);
     expect(html).toContain(`href="${baseURL}/signup"`);
+    expect(html).toContain("font-src data:");
+    expect(html).toContain("data:font/woff2;base64,");
+  });
+
+  test("a downloaded copy shows its embedded fonts offline", async ({ page, context }, testInfo) => {
+    await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("link", { name: "Download HTML" }).click();
+    const file = testInfo.outputPath("copy.html");
+    await (await downloadPromise).saveAs(file);
+
+    await context.setOffline(true);
+    await page.goto(pathToFileURL(file).href);
+    await page.evaluate(() => document.fonts.ready);
+    const loaded = await page.evaluate(() => [
+      document.fonts.check('700 40px "General Sans"'),
+      document.fonts.check('400 13px "IBM Plex Mono"'),
+      [...document.fonts].filter((font) => font.status === "loaded").length,
+    ]);
+    expect(loaded).toEqual([true, true, 5]);
   });
 
   test("answers unknown links with the same not-found page", async ({ page }) => {
