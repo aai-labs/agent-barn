@@ -67,6 +67,25 @@ class SharedTranscriptRepository:
                 )
             ).one_or_none()
 
+    def update_title(self, transcript_id: UUID, organization_id: UUID, title: str) -> SharedTranscript | None:
+        """Rename a live Shared Transcript; a revoked or missing one is left alone."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            transcript = session.exec(
+                select(SharedTranscript)
+                .where(
+                    col(SharedTranscript.id) == transcript_id,
+                    col(SharedTranscript.organization_id) == organization_id,
+                    col(SharedTranscript.revoked_at).is_(None),
+                )
+                .with_for_update()
+            ).one_or_none()
+            if transcript is None:
+                return None
+            transcript.title = title
+            session.add(transcript)
+            session.commit()
+            return transcript
+
     def revoke(
         self,
         transcript_id: UUID,

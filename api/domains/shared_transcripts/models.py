@@ -14,6 +14,8 @@ from api.infrastructure.postgres.models import BaseModel
 
 MAX_SHARED_MESSAGES = 500
 MAX_TITLE_LENGTH = 200
+# How far back a preview reaches: the latest messages of a thread. A range is chosen inside it.
+MAX_PREVIEW_MESSAGES = 1000
 
 
 class SharedTranscriptSourceKind(str, enum.Enum):
@@ -85,10 +87,44 @@ class WebChatThreadSource(PydanticBaseModel):
 
 
 class SharedTranscriptCreate(PydanticBaseModel):
+    """What to share. Without a range the whole thread is shared. The range counts at most
+    ``MAX_SHARED_MESSAGES`` consecutive messages, and only messages inside it can be left out."""
+
     model_config = ConfigDict(extra="forbid")
 
     source: WebChatThreadSource
+    first_message_id: UUID | None = None
+    last_message_id: UUID | None = None
+    excluded_message_ids: list[UUID] = Field(default_factory=list, max_length=MAX_SHARED_MESSAGES)
     title: str | None = Field(default=None, max_length=MAX_TITLE_LENGTH)
+    # Web Chat only: label the sharer's messages with their name instead of "Participant 1".
+    show_own_name: bool = False
+
+
+class SharedTranscriptUpdate(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=MAX_TITLE_LENGTH)
+
+
+class SharedTranscriptPreviewMessage(PydanticBaseModel):
+    id: UUID
+    from_agent: bool
+    # As the public page would show it, with the sharer anonymized.
+    sender_label: str
+    content: str
+    occurred_at: datetime
+
+
+class SharedTranscriptPreview(PydanticBaseModel):
+    """The messages a share can be chosen from, oldest first, already filtered and labelled."""
+
+    messages: list[SharedTranscriptPreviewMessage]
+    # True when the thread has older messages than the preview reaches.
+    has_earlier: bool
+    max_messages: int = MAX_SHARED_MESSAGES
+    # The sharer's own name, offered for "show my name". None when their profile has none.
+    own_name: str | None
 
 
 class SharedTranscriptRead(PydanticBaseModel):

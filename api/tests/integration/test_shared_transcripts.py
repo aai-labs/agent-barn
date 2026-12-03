@@ -23,6 +23,7 @@ from api.domains.events.models import OutboxMessage
 from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_VIEWER_ROLE_ID
 from api.domains.shared_transcripts.models import SharedTranscript
 from api.domains.shared_transcripts.service import SharedTranscriptService
+from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationRole
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
@@ -139,8 +140,8 @@ def _member_token(context, role: OrganizationRole, agent_role=None) -> tuple[str
     return token, member
 
 
-def _share(context, token: str | None = None, thread_id: str = "main", title: str | None = None):
-    body: dict = {"source": {"kind": "WEB_CHAT_THREAD", "thread_id": thread_id}}
+def _share(context, token: str | None = None, thread_id: str = "main", title: str | None = None, **selection):
+    body: dict = {"source": {"kind": "WEB_CHAT_THREAD", "thread_id": thread_id}, **selection}
     if title is not None:
         body["title"] = title
     return context.client.post(
@@ -154,6 +155,31 @@ def _shared(context, **kwargs) -> dict:
     response = _share(context, **kwargs)
     assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
     return response.json()
+
+
+def _preview(context, token: str | None = None, thread_id: str = "main"):
+    return context.client.get(
+        _AGENT.format(organization_id=context.organization.id, agent_id=context.agent.id)
+        + f"/shared-transcripts/preview?thread_id={thread_id}",
+        headers=_auth(token or context.access_token),
+    )
+
+
+def _rename(context, transcript_id: str, title: str, token: str | None = None):
+    return context.client.patch(
+        _ORG.format(organization_id=context.organization.id) + f"/shared-transcripts/{transcript_id}",
+        headers=_auth(token or context.access_token),
+        json={"title": title},
+    )
+
+
+def _set_full_name(context, full_name: str | None) -> None:
+    with Session(_delegate(context).engine) as session:
+        user = session.get(User, context.user.id)
+        assert user is not None
+        user.full_name = full_name
+        session.add(user)
+        session.commit()
 
 
 def _read_public(context, token: str):
@@ -439,3 +465,160 @@ def test_turning_the_feature_off_hides_existing_links():
             service.config = service.config.model_copy(update={"shared_transcripts_enabled": False})
         with then("the link reads as not found"):
             assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_404_NOT_FOUND))
+
+
+# Slice 2: choosing what to share.
+
+_LONG_THREAD = [
+    ("user", "Hi"),
+    ("agent", "Hello! How can I help?"),
+    ("user", "My password is hunter2, can you reset it?"),
+    ("agent", "I can't see passwords, but here is how to reset it."),
+    ("user", "   "),
+    ("user", "Thanks!"),
+]
+
+
+def _ids(preview: dict) -> list[str]:
+    return [message["id"] for message in preview["messages"]]
+
+
+def test_the_preview_shows_the_thread_as_it_would_be_shared():
+    with given([*_given(), web_chat_thread_has_messages(_LONG_THREAD)]) as context:
+        _set_full_name(context, "Ada Lovelace")
+        with when("I preview my thread"):
+            response = _preview(context)
+        with then("empty messages are left out and senders are labelled as on the public page"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            body = response.json()
+            assert_that(
+                [(m["from_agent"], m["sender_label"], m["content"]) for m in body["messages"]],
+                equal_to(
+                    [
+                        (False, "Participant 1", "Hi"),
+                        (True, "Helpful Agent", "Hello! How can I help?"),
+                        (False, "Participant 1", "My password is hunter2, can you reset it?"),
+                        (True, "Helpful Agent", "I can't see passwords, but here is how to reset it."),
+                        (False, "Participant 1", "Thanks!"),
+                    ]
+                ),
+            )
+            assert_that(body, has_entries(has_earlier=False, max_messages=500, own_name="Ada Lovelace"))
+
+
+def test_sharing_a_range_without_some_messages_and_with_my_name():
+    with given([*_given(), web_chat_thread_has_messages(_LONG_THREAD)]) as context:
+        _set_full_name(context, "Ada Lovelace")
+        ids = _ids(_preview(context).json())
+        with when("I share from my second to my last message, leaving out the one with my password"):
+            created = _shared(
+                context,
+                first_message_id=ids[1],
+                last_message_id=ids[4],
+                excluded_message_ids=[ids[2]],
+                show_own_name=True,
+            )
+        with then("only the chosen messages are shared, under my name"):
+            assert_that(created["shared_transcript"]["message_count"], equal_to(3))
+            body = _read_public(context, created["token"]).json()
+            assert_that(
+                [(m["sender_label"], m["content"]) for m in body["messages"]],
+                equal_to(
+                    [
+                        ("Helpful Agent", "Hello! How can I help?"),
+                        ("Helpful Agent", "I can't see passwords, but here is how to reset it."),
+                        ("Ada Lovelace", "Thanks!"),
+                    ]
+                ),
+            )
+            assert_that(body["title"], equal_to("Hello! How can I help?"))
+            assert_that(_read_public(context, created["token"]).text, not_(contains_string("hunter2")))
+
+
+def test_my_name_cannot_be_shown_when_my_profile_has_none():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        _set_full_name(context, None)
+        with then("the preview offers no name, and asking to show it is refused"):
+            assert_that(_preview(context).json()["own_name"], is_(None))
+            response = _share(context, show_own_name=True)
+            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(response.json()["detail"], contains_string("Add your name"))
+
+
+def test_a_range_of_500_can_be_shared_from_a_longer_thread():
+    texts = [("user" if i % 2 == 0 else "agent", f"message {i}") for i in range(600)]
+    with given([*_given(), web_chat_thread_has_messages(texts)]) as context:
+        ids = _ids(_preview(context).json())
+        with when("I share the last 500 messages"):
+            created = _shared(context, first_message_id=ids[100])
+        with then("they are shared"):
+            assert_that(created["shared_transcript"]["message_count"], equal_to(500))
+        with then("a range of 501 is refused, even with messages left out"):
+            response = _share(context, first_message_id=ids[99], excluded_message_ids=[ids[99]])
+            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(response.json()["detail"], contains_string("at most 500 messages"))
+
+
+def test_the_preview_reaches_back_1000_messages():
+    texts = [("user", f"message {i}") for i in range(1001)]
+    with given([*_given(), web_chat_thread_has_messages(texts)]) as context:
+        with then("it holds the latest 1000 and says there are older ones"):
+            body = _preview(context).json()
+            assert_that(body["messages"], has_length(1000))
+            assert_that(body["messages"][0]["content"], equal_to("message 1"))
+            assert_that(body["has_earlier"], is_(True))
+
+
+def test_a_message_from_someone_elses_thread_cannot_be_chosen():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        editor_token, editor = _member_token(context, OrganizationRole.MEMBER, AGENT_EDITOR_ROLE_ID)
+        web_chat_thread_has_messages([("user", "editor's own message")], user=editor)(context)
+        mine = _ids(_preview(context).json())
+        with when("another Agent Editor names one of my messages"):
+            response = _share(context, token=editor_token, first_message_id=mine[0])
+        with then("it is not in their thread, so it is refused"):
+            assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(response.json()["detail"], contains_string("no longer in this thread"))
+        with then("their preview shows only their own thread"):
+            assert_that(
+                [m["content"] for m in _preview(context, token=editor_token).json()["messages"]],
+                equal_to(["editor's own message"]),
+            )
+
+
+def test_previewing_needs_agent_update():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        viewer_token, _ = _member_token(context, OrganizationRole.MEMBER, AGENT_VIEWER_ROLE_ID)
+        member_token, _ = _member_token(context, OrganizationRole.MEMBER)
+        with then("a viewer is forbidden and a Member without access cannot see the Agent"):
+            assert_that(_preview(context, token=viewer_token).status_code, equal_to(status.HTTP_403_FORBIDDEN))
+            assert_that(_preview(context, token=member_token).status_code, equal_to(status.HTTP_404_NOT_FOUND))
+
+
+def test_the_sharer_can_rename_a_shared_transcript():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        created = _shared(context)
+        transcript_id = created["shared_transcript"]["id"]
+        with when("I rename it"):
+            response = _rename(context, transcript_id, "  Key rotation, step by step ")
+        with then("the Share Link shows the new title"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that(response.json()["title"], equal_to("Key rotation, step by step"))
+            assert_that(_read_public(context, created["token"]).json()["title"], equal_to("Key rotation, step by step"))
+        with then("a blank title is refused"):
+            assert_that(_rename(context, transcript_id, "   ").status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+
+
+def test_only_the_sharer_renames_and_a_revoked_one_cannot_be_renamed():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        created = _shared(context)
+        transcript_id = created["shared_transcript"]["id"]
+        editor_token, _ = _member_token(context, OrganizationRole.MEMBER, AGENT_EDITOR_ROLE_ID)
+        with then("another Member gets not found"):
+            assert_that(
+                _rename(context, transcript_id, "Mine now", token=editor_token).status_code,
+                equal_to(status.HTTP_404_NOT_FOUND),
+            )
+        with then("after revoking, renaming is not found too"):
+            _revoke(context, transcript_id)
+            assert_that(_rename(context, transcript_id, "Too late").status_code, equal_to(status.HTTP_404_NOT_FOUND))

@@ -2,12 +2,14 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from hamcrest import assert_that, equal_to
+from fastapi import HTTPException
+from hamcrest import assert_that, contains_string, equal_to
 
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
 from api.domains.events.catalog import EVENT_REGISTRY, SECURITY_AUDIT_HANDLER
+from api.domains.shared_transcripts.models import MAX_SHARED_MESSAGES
 from api.domains.shared_transcripts.rate_limit import PER_LINK_BURST, PublicReadRateLimiter
-from api.domains.shared_transcripts.service import default_title, snapshot_messages
+from api.domains.shared_transcripts.service import default_title, select_messages, snapshot_messages
 
 
 def _message(direction: MessageDirection, sender_id: str | None, content: str = "hi") -> AgentChatMessage:
@@ -41,12 +43,83 @@ def test_senders_are_numbered_by_first_appearance_and_the_agent_is_not_numbered(
     )
 
 
-def test_only_the_chosen_sender_shows_their_name():
-    messages = [_message(MessageDirection.INBOUND, "me"), _message(MessageDirection.INBOUND, "other")]
+def test_in_a_web_chat_thread_every_message_not_from_the_agent_is_the_sharers():
+    messages = [
+        _message(MessageDirection.INBOUND, "me"),
+        _message(MessageDirection.OUTBOUND, None),
+        _message(MessageDirection.INBOUND, None),
+    ]
 
-    labels = [m.sender_label for m in snapshot_messages(messages, shown_sender_id="me", shown_sender_name="Ada")]
+    labels = [m.sender_label for m in snapshot_messages(messages, sharer_label="Ada")]
 
-    assert_that(labels, equal_to(["Ada", "Participant 1"]))
+    assert_that(labels, equal_to(["Ada", "", "Ada"]))
+
+
+def _window(count: int) -> list[AgentChatMessage]:
+    return [_message(MessageDirection.INBOUND, "me", content=f"m{i}") for i in range(count)]
+
+
+def _contents(messages: list[AgentChatMessage]) -> list[str]:
+    return [m.content for m in messages]
+
+
+def test_without_a_range_the_whole_window_is_selected():
+    window = _window(3)
+    assert_that(
+        _contents(select_messages(window, first_id=None, last_id=None, excluded_ids=[])), equal_to(["m0", "m1", "m2"])
+    )
+
+
+def test_a_range_selects_consecutive_messages_minus_exclusions():
+    window = _window(6)
+    selected = select_messages(window, first_id=window[1].id, last_id=window[4].id, excluded_ids=[window[2].id])
+    assert_that(_contents(selected), equal_to(["m1", "m3", "m4"]))
+
+
+def test_a_range_spans_at_most_500_messages_even_with_exclusions():
+    window = _window(MAX_SHARED_MESSAGES + 1)
+    with pytest.raises(HTTPException) as error:
+        select_messages(window, first_id=None, last_id=None, excluded_ids=[window[0].id])
+    assert_that(error.value.detail, contains_string("at most 500 messages"))
+    assert_that(
+        len(select_messages(window, first_id=window[1].id, last_id=None, excluded_ids=[])),
+        equal_to(MAX_SHARED_MESSAGES),
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "excluded", "detail"),
+    [
+        (3, 1, [], "start before it ends"),
+        (None, None, ["outside"], "inside the range"),
+        (1, 2, [0], "inside the range"),
+        (1, 1, [1], "at least one message"),
+        ("gone", None, [], "no longer in this thread"),
+    ],
+)
+def test_an_invalid_selection_is_refused(first, last, excluded, detail):
+    window = _window(4)
+
+    def resolve(value):
+        if value is None:
+            return None
+        return window[value].id if isinstance(value, int) else uuid4()
+
+    with pytest.raises(HTTPException) as error:
+        select_messages(
+            window,
+            first_id=resolve(first),
+            last_id=resolve(last),
+            excluded_ids=[resolve(value) for value in excluded],
+        )
+    assert_that(error.value.status_code, equal_to(400))
+    assert_that(error.value.detail, contains_string(detail))
+
+
+def test_an_empty_window_has_nothing_to_share():
+    with pytest.raises(HTTPException) as error:
+        select_messages([], first_id=None, last_id=None, excluded_ids=[])
+    assert_that(error.value.detail, contains_string("no messages"))
 
 
 def test_the_default_title_is_the_first_message_collapsed_and_shortened():
