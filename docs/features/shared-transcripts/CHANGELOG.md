@@ -14,7 +14,7 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 - Delivered: slice 5. A Platform Administrator takes any Share Link down from its URL in Platform Settings → Shared chats, recorded as `shared_transcript.taken_down` in the Organization's audit. The epic's planned slices are done.
 - Deferred: hiding Share Links while an Organization is suspended. `CONTEXT.md` defines Organization suspension but the code does not implement it; when it lands, `SharedTranscriptRepository.read_public` needs one more condition.
 - Dropped by decision: an Organization switch for sharing. Sharing is always allowed.
-- Follow-up, shared with the Conversations tab: sharing from Conversations reads the channel's whole history to group it into threads, as each page of the Conversations tab already does (`find_all_channel_messages` with no bounds). Bounding it needs a thread-aware query for both; see the review fixes below.
+- Follow-up, shared with the Conversations tab: sharing from Conversations reads the channel's whole history to group it into threads, as each page of the Conversations tab already does (`find_all_channel_messages` with no bounds). Bounding it needs a thread-aware query for both; it goes in a separate PR after this branch.
 
 ## Changes
 
@@ -25,7 +25,7 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 - Fixed: two readers missing the same page at once counted its size twice, and enough of them emptied the render cache for good. A hung API now gives the 503 page after 10 seconds, and so does a 200 the page can't read.
 - Changed: the takedown form says a link that was already revoked is now taken down and can't be restored.
 - Open question: a manager's revoke of a share its sharer already revoked is a no-op, so the sharer can still restore it. Taking over the revocation would let the manager hold it down.
-- Not done: the rewrite also runs inside code blocks, and the render cache counts characters, not bytes (Nits).
+- Fixed after: inside code only markup that carries an id is rewritten, so `curl <https://…>` and XML keep their brackets; the other-scheme rule names its schemes (`slack`, `tel`, `sms`, `callto`, `skype`) rather than any `<word:…>`. The render cache sizes entries in UTF-8 bytes; a script filling it with 96 MB of non-Latin pages evicted the first under the new rule and kept all of them under the old.
 - Evidence: Shared Transcripts API suites and the snapshot unit tests passed; the new Agent Owner `can_restore` test fails with the old list rule. Playwright: the 503 page for a 200 that isn't JSON; the takedown form's wording. A script reproducing the cache drift rendered one key 5 times in 5 reads before the fix and once after. The 10-second timeout is not exercised by a test.
 
 A review of the branch found these; each fix has a test.
