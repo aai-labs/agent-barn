@@ -33,6 +33,7 @@ export const TRANSCRIPT_STYLES = `
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --bg: #f5f5f3;
   --paper: #ffffff;
+  --stripe: #f9f9f7;
   --ink: #17181b;
   --stone: #5d5f65;
   --line: rgba(23, 24, 27, 0.16);
@@ -63,6 +64,7 @@ export const TRANSCRIPT_STYLES = `
   :root {
     --bg: #17181b;
     --paper: #202125;
+    --stripe: #25262b;
     --ink: #f5f5f3;
     --stone: #a5a7ad;
     --line: rgba(245, 245, 243, 0.16);
@@ -115,6 +117,7 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 .message { display: grid; grid-template-columns: 52px 128px minmax(0, 1fr); align-items: baseline; padding: 10px 28px 10px 0; }
 .message + .message { border-top: 1px solid var(--rule); }
 .thread .message + .message { border-top: 0; }
+.messages > .message:nth-child(even) { background: var(--stripe); }
 .index { font-family: var(--mono); font-size: 11px; color: var(--stone); text-align: right; padding-right: 14px; }
 .agent .index { color: var(--orange-text); font-weight: 600; }
 .sender { font-weight: 600; font-size: 13.5px; padding-right: 12px; overflow-wrap: anywhere; }
