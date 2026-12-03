@@ -73,6 +73,7 @@ from api.domains.agents.exceptions import (
     AgentLimitReached,
     AgentProvisioningPrecondition,
     AgentSuspended,
+    ModelUnavailable,
     refuse_on_bot,
 )
 from api.domains.agents.key_models import AgentKeyModelService
@@ -146,6 +147,7 @@ from api.domains.agents.override_repository import (
 from api.domains.agents.provisioning_errors import (
     AgentProvisioningErrorCategory,
     NormalizedAgentProvisioningError,
+    model_unavailable_failure,
     normalize_agent_provisioning_error,
     persisted_provisioning_error,
 )
@@ -289,6 +291,7 @@ _PROVISIONING_FAILURE_STATUS: dict[AgentProvisioningErrorCategory, int] = {
     AgentProvisioningErrorCategory.QUOTA_EXHAUSTED: status.HTTP_503_SERVICE_UNAVAILABLE,
     AgentProvisioningErrorCategory.CLUSTER_PERMISSION_DENIED: status.HTTP_503_SERVICE_UNAVAILABLE,
     AgentProvisioningErrorCategory.CLUSTER_UNAVAILABLE: status.HTTP_503_SERVICE_UNAVAILABLE,
+    AgentProvisioningErrorCategory.MODEL_UNAVAILABLE: status.HTTP_400_BAD_REQUEST,
     AgentProvisioningErrorCategory.RESOURCE_REJECTED: status.HTTP_500_INTERNAL_SERVER_ERROR,
     AgentProvisioningErrorCategory.UNKNOWN: status.HTTP_500_INTERNAL_SERVER_ERROR,
 }
@@ -545,7 +548,7 @@ class AgentService:
         try:
             self._require_pool(org_id, check)
         except HTTPException as refused:
-            raise AgentProvisioningPrecondition(status_code=refused.status_code, detail=refused.detail) from None
+            raise ModelUnavailable(status_code=refused.status_code, detail=refused.detail) from None
 
     def _require_size_manage(self, context: CurrentUserContext, org_id: UUID) -> None:
         self.authorization.policy.require(
@@ -2709,7 +2712,11 @@ class AgentService:
             logger.exception("Could not terminate failed runtime for agent %s", agent.id)
         self.integrations.set_state(agent.id, "failed")
         self.credential_gateway.revoke_for_agent(agent.id, agent.organization_id)
-        normalized = normalize_agent_provisioning_error(exc)
+        normalized = (
+            model_unavailable_failure()
+            if isinstance(exc, ModelUnavailable)
+            else normalize_agent_provisioning_error(exc)
+        )
         agent.status = AgentStatus.ERROR
         agent.last_error = normalized.display_message
         agent.last_error_code = normalized.code
