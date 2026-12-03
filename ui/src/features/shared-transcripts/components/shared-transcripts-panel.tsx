@@ -38,14 +38,21 @@ const STATUS_BADGE = {
 } as const;
 
 /**
- * Organization settings → Shared chats. Owners and Admins (who hold
- * `shared_transcript.manage`) see every share in the Organization and can rename or
- * revoke any of them; a Member sees and manages only their own. Links are never listed:
- * only their hash is stored.
+ * Where the list is shown:
+ * - Organization settings → Shared chats. Owners and Admins (who hold
+ *   `shared_transcript.manage`, `canManage`) see every share in the Organization and can
+ *   rename or revoke any of them; a Member sees and manages only their own.
+ * - An Agent's Shared chats tab. Its Agent Owners (`agent.conversation.share`) see every
+ *   share of that Agent and can rename or revoke any of them.
  */
-export function SharedTranscriptsPanel({ canManage }: { canManage: boolean }) {
+export type SharedTranscriptsScope = { kind: "organization"; canManage: boolean } | { kind: "agent"; agentId: string };
+
+/** Links are never listed: only their hash is stored. */
+export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScope }) {
+  const onAgent = scope.kind === "agent";
+  const showSharer = onAgent || scope.canManage;
   const [page, setPage] = useState(1);
-  const { data, isLoading, error, refetch } = useSharedTranscripts(page);
+  const { data, isLoading, error, refetch } = useSharedTranscripts(page, onAgent ? scope.agentId : undefined);
   const [renaming, setRenaming] = useState<SharedTranscriptListItem | null>(null);
   const [revoking, setRevoking] = useState<SharedTranscriptListItem | null>(null);
   const revoke = useRevokeSharedTranscript();
@@ -68,9 +75,11 @@ export function SharedTranscriptsPanel({ canManage }: { canManage: boolean }) {
       <SettingsHint>
         <Share2 size={15} style={{ flexShrink: 0, marginTop: 2 }} />
         <span>
-          {canManage
-            ? "Every chat shared from this organization. Anyone with a link can read it without signing in until it is revoked. Links are shown only once, when they are created."
-            : "The chats you have shared. Anyone with a link can read it without signing in until you revoke it. Links are shown only once, when they are created."}
+          {onAgent
+            ? "Every chat with this Agent that anyone has shared. Anyone with a link can read it without signing in until it is revoked. Links are shown only once, when they are created."
+            : scope.canManage
+              ? "Every chat shared from this organization. Anyone with a link can read it without signing in until it is revoked. Links are shown only once, when they are created."
+              : "The chats you have shared. Anyone with a link can read it without signing in until you revoke it. Links are shown only once, when they are created."}
         </span>
       </SettingsHint>
 
@@ -93,7 +102,11 @@ export function SharedTranscriptsPanel({ canManage }: { canManage: boolean }) {
           <p className="m-0 font-medium" style={{ color: "var(--ink)" }}>
             No shared chats yet
           </p>
-          <p className="mt-1 mb-0">Use Share chat in an Agent&apos;s chat to publish a read-only copy.</p>
+          <p className="mt-1 mb-0">
+            {onAgent
+              ? "Use Share chat in Chat, or the share buttons in Conversations, to publish a read-only copy."
+              : "Use Share chat in an Agent's chat to publish a read-only copy."}
+          </p>
         </div>
       )}
 
@@ -111,12 +124,12 @@ export function SharedTranscriptsPanel({ canManage }: { canManage: boolean }) {
                   </div>
                   <div className="mt-1 text-xs text-[var(--ink-3)]">
                     {[
-                      item.agentName,
+                      onAgent ? null : item.agentName,
                       platformLabel(item.platformKey),
                       `${item.messageCount} messages`,
                       `${item.viewCount} ${item.viewCount === 1 ? "view" : "views"}`,
                       `Shared ${formatShareDate(item.createdAt)}`,
-                      canManage ? (item.sharedByMe ? "by you" : `by ${item.sharedByDisplay}`) : null,
+                      showSharer ? (item.sharedByMe ? "by you" : `by ${item.sharedByDisplay}`) : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}

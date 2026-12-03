@@ -6,6 +6,7 @@ import { canAgent } from "./utils";
 export type AgentPageTab =
   | "chat"
   | "conversations"
+  | "shared-chats"
   | "tool-calls"
   | "logs"
   | "memory"
@@ -23,6 +24,7 @@ export type AgentPageTab =
 export const AGENT_PAGE_TABS: AgentPageTab[] = [
   "chat",
   "conversations",
+  "shared-chats",
   "tool-calls",
   "logs",
   "memory",
@@ -41,6 +43,7 @@ export const AGENT_PAGE_TABS: AgentPageTab[] = [
 export const AGENT_PAGE_TAB_LABELS: Record<AgentPageTab, string> = {
   chat: "Chat",
   conversations: "Conversations",
+  "shared-chats": "Shared chats",
   "tool-calls": "Tool calls",
   logs: "Logs",
   memory: "Memory",
@@ -81,6 +84,9 @@ export function visibleAgentPageTabs(
       : []),
     // The Agent's workflow runs are readable with agent.read. Workflows themselves belong
     // to the Organization.
+    // Every share of this Agent, for those who may publish its conversations: Agent Owners
+    // and, through implicit Agent Owner authority, Organization Owners and Admins.
+    ...(canAgent(agent, "agent.conversation.share") ? (["shared-chats"] as AgentPageTab[]) : []),
     ...(canAgent(agent, "agent.read") ? (["workflows", "files"] as AgentPageTab[]) : []),
     ...(canExtractPlaybooks ? (["playbooks"] as AgentPageTab[]) : []),
     ...(canAgent(agent, "task.read") ? (["tasks"] as AgentPageTab[]) : []),

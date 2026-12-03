@@ -22,20 +22,25 @@ import {
 export const sharedTranscriptsKey = {
   // Every page of the Settings list; a change refreshes these, never an open preview.
   lists: (orgApiBase: string) => ["shared-transcripts", orgApiBase, "list"] as const,
-  list: (orgApiBase: string, page: number) => ["shared-transcripts", orgApiBase, "list", page] as const,
+  list: (orgApiBase: string, page: number, agentId?: string) =>
+    ["shared-transcripts", orgApiBase, "list", agentId ?? "organization", page] as const,
   preview: (orgApiBase: string, agentId: string, source: ShareSource) =>
     ["shared-transcripts", orgApiBase, "preview", agentId, source] as const,
 };
 
 export const SHARED_TRANSCRIPTS_PAGE_SIZE = 25;
 
-/** The Organization's shares for an Owner or Admin; the caller's own for a Member. */
-export function useSharedTranscripts(page: number) {
+/**
+ * The Organization's shares for an Owner or Admin, the caller's own for a Member; or,
+ * given an Agent, every share of that Agent for its Agent Owners.
+ */
+export function useSharedTranscripts(page: number, agentId?: string) {
   const orgApiBase = useOrganizationApiBase();
   return useQuery({
-    queryKey: sharedTranscriptsKey.list(orgApiBase, page),
+    queryKey: sharedTranscriptsKey.list(orgApiBase, page, agentId),
     queryFn: async () => {
-      const response = await api.get<SharedTranscriptPage>(`${orgApiBase}/shared-transcripts`, {
+      const path = agentId ? `${orgApiBase}/agents/${agentId}/shared-transcripts` : `${orgApiBase}/shared-transcripts`;
+      const response = await api.get<SharedTranscriptPage>(path, {
         params: { page, page_size: SHARED_TRANSCRIPTS_PAGE_SIZE },
         schema: SharedTranscriptPageSchema,
       });

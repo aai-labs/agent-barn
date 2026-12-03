@@ -69,7 +69,7 @@ export default function SettingsPage() {
           {section.key === "mcp-servers" && <McpServersPanel canManage={isMembershipAdmin} />}
           {section.key === "unusual-activity" && <UnusualActivityPanel />}
           {/* shared_transcript.manage belongs to Owner and Admin Memberships; Members see their own shares. */}
-          {section.key === "shared-chats" && <SharedTranscriptsPanel canManage={isMembershipAdmin} />}
+          {section.key === "shared-chats" && <SharedTranscriptsPanel scope={{ kind: "organization", canManage: isMembershipAdmin }} />}
           {section.key === "sync" && <SyncProvidersPanel canManage={canManage} />}
           {section.key === "tier" && selectedOrganization && (
             <TierHoldsPanel organizationId={selectedOrganization.id} canManage={isMembershipAdmin} />

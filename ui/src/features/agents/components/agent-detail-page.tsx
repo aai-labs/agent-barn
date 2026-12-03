@@ -33,6 +33,7 @@ import { AgentTasksTab } from "@/features/tasks/components/agent-tasks-tab";
 import { FileSyncTab } from "@/features/file-sync/components/file-sync-tab";
 import { AboutTab } from "./about-tab";
 import { ShareDialog } from "./share-dialog";
+import { SharedTranscriptsPanel } from "@/features/shared-transcripts/components/shared-transcripts-panel";
 import { AgentDetailHeaderSkeleton } from "./agent-detail-header-skeleton";
 import { useIsDesktop } from "@/features/navigation/hooks/use-is-desktop";
 import { cn } from "@/lib/utils";
@@ -206,6 +207,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
             {resolvedTab === "conversations" && (
               <ConversationsTab agent={agent} />
             )}
+            {resolvedTab === "shared-chats" && <SharedTranscriptsPanel scope={{ kind: "agent", agentId: agent.id }} />}
             {resolvedTab === "tool-calls" && <ToolCallsTab agent={agent} />}
             {resolvedTab === "logs" && <LogsTab agent={agent} />}
             {resolvedTab === "memory" && canReadActivity && <AgentMemoryTab agent={agent} />}
