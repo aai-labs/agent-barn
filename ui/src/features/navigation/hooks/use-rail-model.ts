@@ -9,6 +9,7 @@ import {
   ListChecks,
   Receipt,
   Settings2,
+  ShieldAlert,
   Target,
   Users,
   Workflow,
@@ -16,6 +17,7 @@ import {
 
 import { useOrganizationBilling } from "@/features/billing/hooks/use-organization-billing";
 import { usePlatformView } from "@/features/organizations/hooks/use-platform-view";
+import { useCanReadAnomalies } from "@/features/anomalies/hooks/use-can-read-anomalies";
 import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-role";
 import { useAwaitingApprovals } from "@/features/workflows/hooks/use-workflow-runs";
 import { waitsOnViewer } from "@/features/workflows/run-schemas";
@@ -41,6 +43,7 @@ export function useRailModel(): RailModel {
   const pathname = usePathname() ?? "";
   // Owners/admins (and platform admins) manage members and see org spend; plain members can't.
   const { canManage, role, selectedOrganization } = useActiveOrgRole();
+  const canReadAnomalies = useCanReadAnomalies();
   // From the view you are in, which a page outside both (your Account) keeps.
   const isPlatformView = usePlatformView();
   // Only the owner buys credit, and only where this organization can.
@@ -135,6 +138,19 @@ export function useRailModel(): RailModel {
       icon: ListChecks,
       active: pathname.startsWith(`${orgBase}/tasks`),
     },
+    // Owners and Admins only, through anomaly.read; a Platform Administrator outside the
+    // Organization has no access to it, unlike the Owner/Admin pages above.
+    ...(canReadAnomalies
+      ? [
+          {
+            key: "unusual-activity",
+            label: "Unusual activity",
+            href: `${orgBase}/unusual-activity`,
+            icon: ShieldAlert,
+            active: pathname.startsWith(`${orgBase}/unusual-activity`),
+          },
+        ]
+      : []),
     ...(billing?.available || billing?.subscriptionsAvailable || billing?.subscription
       ? [
           {

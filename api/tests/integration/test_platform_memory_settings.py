@@ -4,7 +4,7 @@ from uuid import uuid7
 
 import pytest
 from hamcrest import assert_that, equal_to, has_entries, has_length, none
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlmodel import Session, col, select
 from starlette.testclient import TestClient
 
@@ -110,7 +110,9 @@ def _price(key: str, *, tools: bool, schema: bool) -> LiteLLMModelPrice:
     )
 
 
-def anthropic_connected(access: OrganizationAccess = OrganizationAccess.ALL):
+def anthropic_connected(
+    access: OrganizationAccess = OrganizationAccess.ALL, *, platform_features: bool = True, keyed: bool = True
+):
     def step(context):
         with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
             connection = LlmProviderConnection(
@@ -118,8 +120,9 @@ def anthropic_connected(access: OrganizationAccess = OrganizationAccess.ALL):
                 name="Anthropic",
                 provider_type=ProviderType.ANTHROPIC,
                 organization_access=access,
-                api_key_encrypted=encrypt_token("sk-test-key-a1b2", TEST_ENCRYPTION_KEY),
-                api_key_last4="a1b2",
+                platform_features=platform_features,
+                api_key_encrypted=encrypt_token("sk-test-key-a1b2", TEST_ENCRYPTION_KEY) if keyed else None,
+                api_key_last4="a1b2" if keyed else None,
             )
             session.add(connection)
             session.flush()
@@ -296,11 +299,55 @@ def test_an_unreadable_model_map_refuses_stored_models_and_keeps_openrouter_list
         assert_that(_stored_model(context), none())
 
 
-def test_a_model_on_a_connection_not_open_to_all_is_refused():
-    with given(agent_memory_api_setup(setup, admin, anthropic_connected(OrganizationAccess.ONLY))) as context:
+@pytest.mark.parametrize(
+    "connection",
+    [anthropic_connected(platform_features=False), anthropic_connected(keyed=False)],
+    ids=["platform_features_off", "no_key"],
+)
+def test_a_connection_with_platform_features_off_or_without_a_key_is_left_out_and_refused(connection):
+    with given(agent_memory_api_setup(setup, admin, connection)) as context:
+        listed = context.client.get(BASE + "/models", headers=auth(context))
         response = context.client.put(BASE, headers=auth(context), json={"model": MEMORY_CHOICE})
 
+        assert_that(listed.json(), equal_to(OPENROUTER_OPTIONS))
         assert_that(response.status_code, equal_to(422))
+        assert_that(_stored_model(context), none())
+        context.injector.get(LiteLLMClient).allow_memory_models.assert_not_called()
+
+
+def test_a_connection_open_only_to_listed_organizations_with_platform_features_on_is_listed_and_saved():
+    with given(agent_memory_api_setup(setup, admin, anthropic_connected(OrganizationAccess.ONLY))) as context:
+        listed = context.client.get(BASE + "/models", headers=auth(context))
+        response = context.client.put(BASE, headers=auth(context), json={"model": MEMORY_CHOICE})
+
+        assert_that(listed.json(), equal_to([*OPENROUTER_OPTIONS, MEMORY_OPTION]))
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(_stored_model(context), equal_to(MEMORY_CHOICE))
+
+
+def test_platform_features_turned_off_after_the_first_check_are_refused_under_the_lock():
+    with given(agent_memory_api_setup(setup, admin, anthropic_connected())) as context:
+        original = LlmProviderAccessLookup.live_models
+
+        def then_turned_off(self):
+            found = original(self)
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                session.exec(
+                    update(LlmProviderConnection)
+                    .where(col(LlmProviderConnection.slug) == ProviderType.ANTHROPIC.value)
+                    .values(platform_features=False)
+                )
+                session.commit()
+            return found
+
+        with patch.object(LlmProviderAccessLookup, "live_models", then_turned_off):
+            response = context.client.put(BASE, headers=auth(context), json={"model": MEMORY_CHOICE})
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(
+            response.json()["detail"],
+            equal_to(f"{MEMORY_CHOICE} is no longer offered by Anthropic. Nothing was saved."),
+        )
         assert_that(_stored_model(context), none())
         context.injector.get(LiteLLMClient).allow_memory_models.assert_not_called()
 

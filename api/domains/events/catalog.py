@@ -64,6 +64,7 @@ PLATFORM_LLM_PROVIDER_CHANGED = "platform.llm_provider.changed"
 PLATFORM_LLM_PROVIDER_DELETED = "platform.llm_provider.deleted"
 PLATFORM_LLM_PROVIDER_MODELS_CHANGED = "platform.llm_provider.models_changed"
 PLATFORM_LLM_PROVIDER_ORGANIZATIONS_CHANGED = "platform.llm_provider.organizations_changed"
+PLATFORM_LLM_PROVIDER_PLATFORM_FEATURES_CHANGED = "platform.llm_provider.platform_features_changed"
 PLATFORM_USER_PRIVILEGE_GRANTED = "platform.user_privilege.granted"
 PLATFORM_USER_PRIVILEGE_REVOKED = "platform.user_privilege.revoked"
 PLATFORM_RESOURCE_LIMITS_CHANGED = "platform.resource_limits.changed"
@@ -106,6 +107,10 @@ ORGANIZATION_SUBSCRIPTION_RENEWED = "organization.subscription.renewed"
 ORGANIZATION_SUBSCRIPTION_ENDED = "organization.subscription.ended"
 AGENT_LLM_BUDGET_CHANGED = "agent.llm_budget.changed"
 AGENT_ANOMALY_OVERRIDE_CHANGED = "agent.anomaly_override.changed"
+AGENT_ANOMALY_ACKNOWLEDGED = "agent.anomaly.acknowledged"
+AGENT_ANOMALY_RESOLVED = "agent.anomaly.resolved"
+AGENT_QUARANTINED = "agent.quarantined"
+AGENT_QUARANTINE_RELEASED = "agent.quarantine_released"
 AGENT_LLM_BUDGET_THRESHOLD_REACHED = "agent.llm_budget.threshold_reached"
 AGENT_LLM_BUDGET_EXHAUSTED = "agent.llm_budget.exhausted"
 ORGANIZATION_MCP_SERVER_CREATED = "organization.mcp_server.created"
@@ -119,6 +124,7 @@ ORGANIZATION_LLM_BUDGET_EMAIL_HANDLER = "organization.llm_budget_email.notificat
 ORGANIZATION_TRIAL_EXPIRY_HANDLER = "organization.trial_expiry.projection"
 AGENT_LLM_BUDGET_EMAIL_HANDLER = "agent.llm_budget_email.notification"
 AGENT_ANOMALY_ALERT_EMAIL_HANDLER = "agent.anomaly_alert_email.notification"
+AGENT_ANOMALY_QUARANTINE_HANDLER = "agent.anomaly_quarantine.action"
 PRODUCT_ANALYTICS_HANDLER = "product_analytics.posthog"
 WORKFLOW_RUN_CHANGED = "workflow.run.changed"
 WORKFLOW_CONTROLLER_HANDLER = "workflow.controller"
@@ -473,6 +479,15 @@ class PlatformLlmProviderOrganizationsChangedPayload(BaseModel):
     subject_display: str
 
 
+class PlatformLlmProviderPlatformFeaturesChangedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    connection_id: UUID
+    slug: str
+    platform_features: bool
+    actor_display: str
+    subject_display: str
+
+
 class PlaybookExtractionRequestedPayload(BaseModel):
     """The Subject is the source Agent whose transcripts and memories the run reads.
 
@@ -746,6 +761,50 @@ class OrganizationAnomalyAlertsChangedPayload(BaseModel):
     organization_id: UUID
     alerts_enabled: bool
     previous_alerts_enabled: bool
+    actor_display: str
+    subject_display: str
+
+
+class AgentAnomalyAcknowledgedPayload(BaseModel):
+    """An Owner or Admin acknowledged an Agent's flagged activity."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    anomaly_id: UUID
+    signal: str
+    note: str | None
+    actor_display: str
+    subject_display: str
+
+
+class AgentAnomalyResolvedPayload(AgentAnomalyAcknowledgedPayload):
+    """An Owner or Admin resolved an Agent's flagged activity as expected or a problem."""
+
+    outcome: str
+
+
+class AgentQuarantinedPayload(BaseModel):
+    """An Agent stopped for critical unusual activity until it is released."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    anomaly_id: UUID
+    actor_display: str
+    subject_display: str
+
+
+class AgentQuarantineReleasedPayload(BaseModel):
+    """An Owner or Admin released a quarantined Agent; it stays stopped until started."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    anomaly_id: UUID | None
     actor_display: str
     subject_display: str
 
@@ -1187,6 +1246,10 @@ def build_default_event_registry() -> DomainEventRegistry:
         (ORGANIZATION_ANOMALY_DETECTION_CHANGED, OrganizationAnomalyDetectionChangedPayload),
         (ORGANIZATION_ANOMALY_ALERTS_CHANGED, OrganizationAnomalyAlertsChangedPayload),
         (AGENT_ANOMALY_OVERRIDE_CHANGED, AgentAnomalyOverrideChangedPayload),
+        (AGENT_ANOMALY_ACKNOWLEDGED, AgentAnomalyAcknowledgedPayload),
+        (AGENT_ANOMALY_RESOLVED, AgentAnomalyResolvedPayload),
+        (AGENT_QUARANTINED, AgentQuarantinedPayload),
+        (AGENT_QUARANTINE_RELEASED, AgentQuarantineReleasedPayload),
         (ORGANIZATION_VALUE_SETTINGS_CHANGED, OrganizationValueSettingsChangedPayload),
         (ORGANIZATION_LLM_BUDGET_CHANGED, OrganizationLlmBudgetChangedPayload),
         (AGENT_LLM_BUDGET_CHANGED, AgentLlmBudgetChangedPayload),
@@ -1337,7 +1400,7 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_name=AGENT_ANOMALY_FLAGGED,
             schema_version=1,
             payload_model=AgentAnomalyFlaggedPayload,
-            handler_names=(AGENT_ANOMALY_ALERT_EMAIL_HANDLER,),
+            handler_names=(AGENT_ANOMALY_ALERT_EMAIL_HANDLER, AGENT_ANOMALY_QUARANTINE_HANDLER),
             event_scope=EventScope.ORGANIZATION,
         )
     )
@@ -1480,6 +1543,15 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_name=PLATFORM_LLM_PROVIDER_ORGANIZATIONS_CHANGED,
             schema_version=1,
             payload_model=PlatformLlmProviderOrganizationsChangedPayload,
+            handler_names=(SECURITY_AUDIT_HANDLER,),
+            event_scope=EventScope.PLATFORM,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=PLATFORM_LLM_PROVIDER_PLATFORM_FEATURES_CHANGED,
+            schema_version=1,
+            payload_model=PlatformLlmProviderPlatformFeaturesChangedPayload,
             handler_names=(SECURITY_AUDIT_HANDLER,),
             event_scope=EventScope.PLATFORM,
         )

@@ -1,7 +1,7 @@
 """Add Shared Transcripts
 
 Revision ID: b3f1c7a2d940
-Revises: 58be5b1ae52e
+Revises: 0e7a4c9bfd8d
 Create Date: 2026-12-03
 
 Shared Transcripts and their copied messages, the `shared_transcript.manage`
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "b3f1c7a2d940"
-down_revision: str | Sequence[str] | None = "58be5b1ae52e"
+down_revision: str | Sequence[str] | None = "0e7a4c9bfd8d"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

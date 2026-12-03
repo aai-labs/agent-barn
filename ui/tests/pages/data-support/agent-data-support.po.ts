@@ -362,6 +362,15 @@ export const mockRbacProvisioningError = {
   detail: "cannot create deployments",
 };
 
+export const mockModelUnavailableError = {
+  code: "MODEL_UNAVAILABLE",
+  category: "model_unavailable",
+  summary:
+    "The agent can't run — its model is no longer available to this organization. " +
+    "Choose another model, or ask a Platform Administrator.",
+  detail: null,
+};
+
 export const mockAgentInError = {
   ...mockAgent,
   status: "ERROR",

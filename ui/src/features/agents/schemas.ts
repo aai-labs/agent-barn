@@ -169,6 +169,8 @@ export const AgentSchema = z.object({
   // A suspended agent can't start until it is resumed.
   suspendedAt: z.string().nullable().optional(),
   suspensionReason: z.string().nullable().optional(),
+  // Stopped for critical unusual activity; it can't start until an owner or admin releases it.
+  quarantinedAt: z.string().nullable().optional(),
   memorySuspendedAt: z.string().nullable().optional(),
   memorySuspensionReason: z.string().nullable().optional(),
   lastError: AgentProvisioningErrorSchema.nullish(),
@@ -244,6 +246,7 @@ export const AgentSummarySchema = AgentSchema.pick({
   parentAgentId: true,
   createdAt: true,
   suspendedAt: true,
+  quarantinedAt: true,
   creator: true,
   lastActivityAt: true,
   configuredPlatformKeys: true,

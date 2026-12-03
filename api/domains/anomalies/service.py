@@ -1,6 +1,6 @@
 import logging
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import batched
@@ -11,6 +11,7 @@ from injector import inject, singleton
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent
 from api.domains.agents.service import AgentService
+from api.domains.anomalies.alerts import quarantines
 from api.domains.anomalies.classification import (
     MAX_ITEMS_PER_DECISION,
     AgentContext,
@@ -34,6 +35,7 @@ from api.domains.anomalies.detection import (
     rate_baseline,
     rate_threshold,
 )
+from api.domains.anomalies.exceptions import QuarantineNotReleasable
 from api.domains.anomalies.models import (
     NEW_SIGNAL_BY_KIND,
     AgentAnomaly,
@@ -42,19 +44,28 @@ from api.domains.anomalies.models import (
     AgentAnomalyOverrideUpdate,
     AgentAnomalyRead,
     AgentNormalBehaviourRead,
+    AnomalyAcknowledge,
+    AnomalyAcknowledgementRead,
     AnomalyClassificationRead,
     AnomalyDetectionSettingsRead,
     AnomalyDetectionSettingsUpdate,
+    AnomalyResolutionRead,
+    AnomalyResolve,
     AnomalySignal,
     ClassificationState,
+    OrganizationAnomalyRead,
     RateBaselineRead,
+    ResolutionOutcome,
+    ReviewStatus,
     SeenKind,
+    SeverityLevel,
 )
 from api.domains.anomalies.repository import (
     Actor,
     AnomalyRepository,
     AnomalySettingsRepository,
     OverrideValues,
+    Review,
     SeenUse,
 )
 from api.domains.auth.models import CurrentUserContext
@@ -74,6 +85,7 @@ logger = logging.getLogger(__name__)
 
 READ_DENIED_DETAIL = "You don't have permission to view unusual activity in this organization."
 MANAGE_DENIED_DETAIL = "You don't have permission to change how unusual activity is detected."
+REVIEW_DENIED_DETAIL = "You don't have permission to review unusual activity in this organization."
 
 
 def override_read(override: AgentAnomalyOverride | None) -> AgentAnomalyOverrideRead:
@@ -113,6 +125,23 @@ def anomaly_read(anomaly: AgentAnomaly) -> AgentAnomalyRead:
         ended_at=anomaly.ended_at,
         classification_state=ClassificationState(anomaly.classification_state),
         classification=classification,
+        acknowledgement=(
+            AnomalyAcknowledgementRead(
+                by=anomaly.acknowledged_by_display, at=anomaly.acknowledged_at, note=anomaly.acknowledgement_note
+            )
+            if anomaly.acknowledged_at is not None
+            else None
+        ),
+        resolution=(
+            AnomalyResolutionRead(
+                by=anomaly.resolved_by_display,
+                at=anomaly.resolved_at,
+                note=anomaly.resolution_note,
+                outcome=ResolutionOutcome(anomaly.resolution_outcome),
+            )
+            if anomaly.resolved_at is not None and anomaly.resolution_outcome is not None
+            else None
+        ),
     )
 
 
@@ -608,6 +637,7 @@ class AnomalyService:
     agent_authorization: AgentAuthorization
     organization_lookup: OrganizationLookupService
     event_delivery_dispatcher: EventDeliveryDispatcher
+    agent_service: AgentService
 
     def get_settings(self, organization_id: UUID, context: CurrentUserContext) -> AnomalyDetectionSettingsRead:
         self.permission_policy.require(context, organization_id, PermissionKey.ANOMALY_READ, detail=READ_DENIED_DETAIL)
@@ -658,6 +688,90 @@ class AnomalyService:
             total=total,
             items=[anomaly_read(item) for item in items],
         )
+
+    def list_organization_anomalies(
+        self,
+        organization_id: UUID,
+        context: CurrentUserContext,
+        pagination: Pagination,
+        *,
+        agent_id: UUID | None = None,
+        statuses: Collection[ReviewStatus] = (),
+        severity: SeverityLevel | None = None,
+    ) -> PaginatedItems[OrganizationAnomalyRead]:
+        """Every live Agent's flagged activity, for those who may see the Organization's
+        unusual activity (who see all its Agents)."""
+        self.permission_policy.require(context, organization_id, PermissionKey.ANOMALY_READ, detail=READ_DENIED_DETAIL)
+        names = self.agent_service.live_agent_names(organization_id)
+        if agent_id is None:
+            agent_ids = list(names)
+        else:
+            # Another Organization's or a deleted Agent's id narrows to nothing.
+            agent_ids = [agent_id] if agent_id in names else []
+        items, total = self.anomaly_repository.list_organization_anomalies(
+            organization_id, agent_ids, statuses, severity, pagination
+        )
+        return PaginatedItems(
+            page=pagination.page,
+            page_size=pagination.size,
+            total=total,
+            items=[
+                OrganizationAnomalyRead(
+                    **anomaly_read(item).model_dump(), agent_id=item.agent_id, agent_name=names[item.agent_id]
+                )
+                for item in items
+            ],
+        )
+
+    def acknowledge(
+        self, agent_id: UUID, anomaly_id: UUID, data: AnomalyAcknowledge, context: CurrentUserContext
+    ) -> AgentAnomalyRead:
+        agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_MANAGE, REVIEW_DENIED_DETAIL)
+        anomaly, delivery_ids = self.settings_repository.acknowledge_with_event(
+            agent.id,
+            anomaly_id,
+            Review(user_id=context.user.id, note=data.note),
+            actor=self._actor(context, agent.organization_id),
+            subject_display=agent.name,
+        )
+        self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
+        return anomaly_read(anomaly)
+
+    def resolve(
+        self, agent_id: UUID, anomaly_id: UUID, data: AnomalyResolve, context: CurrentUserContext
+    ) -> AgentAnomalyRead:
+        agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_MANAGE, REVIEW_DENIED_DETAIL)
+        anomaly, delivery_ids = self.settings_repository.resolve_with_event(
+            agent.id,
+            anomaly_id,
+            Review(user_id=context.user.id, note=data.note),
+            data.outcome,
+            actor=self._actor(context, agent.organization_id),
+            subject_display=agent.name,
+        )
+        self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
+        return anomaly_read(anomaly)
+
+    def release_quarantine(self, agent_id: UUID, context: CurrentUserContext) -> None:
+        """Let a quarantined Agent start again, once its critical activity is resolved. It
+        stays stopped until someone starts it. Owners and Admins only: an Agent's own Editor
+        can start and stop it, but not this."""
+        agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_MANAGE, REVIEW_DENIED_DETAIL)
+
+        def ensure_resolved() -> None:
+            # Asked with the Agent locked: critical activity flagged after this looks is
+            # quarantined again once the release commits, rather than lost to it.
+            if any(quarantines(anomaly) for anomaly in self.anomaly_repository.unresolved_anomalies(agent.id)):
+                raise QuarantineNotReleasable("Resolve the critical activity before releasing this agent.")
+
+        released = self.agent_service.release_quarantine(
+            agent.id,
+            resolve_actor_identity(context, agent.organization_id),
+            actor_display=context.user.full_name or context.user.email,
+            ensure_releasable=ensure_resolved,
+        )
+        if not released:
+            raise QuarantineNotReleasable("This agent isn't stopped for unusual activity.")
 
     def normal_behaviour(self, agent_id: UUID, context: CurrentUserContext) -> AgentNormalBehaviourRead:
         """What the check currently counts as normal for the Agent, worked out now

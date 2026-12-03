@@ -104,7 +104,9 @@ def sent(monkeypatch) -> list[Email]:
     return emails
 
 
-def _delivery(context) -> tuple[DomainEventEnvelope, EventDeliveryContext]:
+def _delivery(
+    context, handler_name: str = AGENT_ANOMALY_ALERT_EMAIL_HANDLER
+) -> tuple[DomainEventEnvelope, EventDeliveryContext]:
     with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
         message = session.exec(
             select(OutboxMessage).where(col(OutboxMessage.event_name) == AGENT_ANOMALY_FLAGGED)
@@ -112,7 +114,7 @@ def _delivery(context) -> tuple[DomainEventEnvelope, EventDeliveryContext]:
         delivery = session.exec(
             select(EventDelivery).where(
                 col(EventDelivery.event_id) == message.event_id,
-                col(EventDelivery.handler_name) == AGENT_ANOMALY_ALERT_EMAIL_HANDLER,
+                col(EventDelivery.handler_name) == handler_name,
             )
         ).one()
     event = DomainEventEnvelope(
@@ -131,7 +133,7 @@ def _delivery(context) -> tuple[DomainEventEnvelope, EventDeliveryContext]:
     return event, EventDeliveryContext(
         delivery_id=delivery.id,
         event_id=message.event_id,
-        handler_name=AGENT_ANOMALY_ALERT_EMAIL_HANDLER,
+        handler_name=handler_name,
         attempt_count=1,
         correlation_id=message.correlation_id,
         organization_id=message.organization_id,

@@ -92,8 +92,8 @@ class TierHoldService:
         return self.repository.list_holds(organization_id)
 
     def stop_running_held(self, actor: ActorIdentity) -> None:
-        """Stop held Agents still running, for the Tier sweep."""
-        self.agents.stop_running_suspended(actor)
+        """Stop held Agents still running, quarantined ones included, for the Tier sweep."""
+        self.agents.stop_running_held(actor)
 
     def preview(self, organization_id: UUID, tier: Tier) -> TierHoldPreviewRead:
         """What moving the Organization to `tier` would hold. The caller authorizes."""

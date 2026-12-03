@@ -90,20 +90,17 @@ class LlmProviderAccessLookup:
         first and then by name, each with its stored models by model id."""
         return [(connection, models) for connection, models in self.repository.live_models() if self._keyed(connection)]
 
-    def require_platform_default(self, session: Session, model: str) -> list[str]:
-        """The names of the Organizations a platform default of this model would strand: those that
-        follow the platform default, have a live Agent inheriting it, and can't use its connection.
-        Read in the caller's transaction after taking the connection's lock shared, held until that
-        transaction ends. Raises UnknownConnection unless the connection is live with a key, and
-        ModelNotStored unless, off OpenRouter, it stores the model."""
-        connection = self._held_platform_connection(session, model)
-        return self.repository.stranded_organizations(session, connection)
+    def require_platform_default(self, session: Session, model: str) -> None:
+        """Take the connection's lock shared in the caller's transaction, held until that transaction
+        ends. Raises UnknownConnection unless the connection is live with a key, and ModelNotStored
+        unless, off OpenRouter, it stores the model."""
+        self._held_platform_connection(session, model)
 
     def require_platform_model(self, session: Session, model: str) -> None:
-        """As `require_platform_default`, and raises ProviderNotOpen unless the connection is open to
-        all Organizations."""
+        """As `require_platform_default`, and raises ProviderNotOpen unless the connection has platform
+        features on."""
         connection = self._held_platform_connection(session, model)
-        if connection.organization_access != OrganizationAccess.ALL:
+        if not connection.platform_features:
             raise ProviderNotOpen(connection.name)
 
     def _held_platform_connection(self, session: Session, model: str) -> LlmProviderConnection:

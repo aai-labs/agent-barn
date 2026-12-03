@@ -636,6 +636,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/anomalies",
+    "list_organization_anomalies_organizations__organization_id__anomalies_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/anomaly-detection",
     "get_anomaly_detection_organizations__organization_id__anomaly_detection_get"
   ],
@@ -1351,6 +1356,16 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/anomalies/{anomaly_id}/acknowledge",
+    "acknowledge_anomaly_organizations__organization_id__agents__agent_id__anomalies__anomaly_id__acknowledge_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/anomalies/{anomaly_id}/resolve",
+    "resolve_anomaly_organizations__organization_id__agents__agent_id__anomalies__anomaly_id__resolve_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/agents/{agent_id}/artifacts",
     "create_artifact_organizations__organization_id__agents__agent_id__artifacts_post"
   ],
@@ -1473,6 +1488,11 @@
     "POST",
     "/organizations/{organization_id}/agents/{agent_id}/playbook-extractions/{extraction_id}/cancel",
     "cancel_playbook_extraction_organizations__organization_id__agents__agent_id__playbook_extractions__extraction_id__cancel_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/quarantine/release",
+    "release_quarantine_organizations__organization_id__agents__agent_id__quarantine_release_post"
   ],
   [
     "POST",

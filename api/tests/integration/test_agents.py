@@ -130,7 +130,6 @@ _VALID_CREATE = {
 }
 _PLATFORM_KEY_MODELS = [
     "openrouter/openai/gpt-4.1-mini",
-    "openrouter/openai/gpt-6-luna-decisions",
     "openrouter/typesafe/jev-1.14",
 ]
 _ORGANIZATION_DEFAULT = "litellm/openrouter/qwen/qwen3.6-plus"

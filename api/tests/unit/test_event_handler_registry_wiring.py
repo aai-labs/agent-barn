@@ -175,6 +175,7 @@ def test_file_sync_switch_events_reach_only_the_security_audit(event_name):
         "platform.llm_provider.deleted",
         "platform.llm_provider.models_changed",
         "platform.llm_provider.organizations_changed",
+        "platform.llm_provider.platform_features_changed",
     ],
 )
 def test_the_llm_provider_events_reach_only_the_security_audit(event_name):

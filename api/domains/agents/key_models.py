@@ -9,6 +9,7 @@ from api.core.config import Config
 from api.domains.agent_settings.lookup import AgentSettingsLookupService
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import AgentRepository
+from api.domains.decisions.repository import PlatformDecisionRepository
 from api.domains.playbooks.platform_repository import PlatformPlaybookRepository
 from api.domains.playbooks.repository import PlaybookExtractionRepository
 from api.infrastructure.crypto import decrypt_token
@@ -34,6 +35,7 @@ class AgentKeyModelService:
     repository: AgentRepository
     agent_settings_lookup: AgentSettingsLookupService
     playbook_settings: PlatformPlaybookRepository
+    decision_settings: PlatformDecisionRepository
     playbook_extractions: PlaybookExtractionRepository
     litellm: LiteLLMClient
     config: Config
@@ -43,7 +45,7 @@ class AgentKeyModelService:
 
     def _platform_models(self, agent: Agent) -> list[str]:
         return [
-            *self.config.decision_models.values(),
+            self.decision_settings.read(self.config.decision_default_model).model,
             self.playbook_settings.read(self.config.playbook_default_model).model,
             *self.playbook_extractions.running_models(agent.id),
         ]

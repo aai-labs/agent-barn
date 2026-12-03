@@ -287,36 +287,12 @@ def test_a_model_removed_after_the_first_check_is_refused_under_the_lock():
         assert_that(_stored(context), none())
 
 
-def test_a_save_that_strands_an_organizations_inheriting_agents_is_refused():
-    with given(_setup(admin, the_catalogue_is(CATALOGUE))) as context:
-        organization_id = _organization_inheriting(context, own_default=False, inheriting_agent=True)
-        _connection(
-            context,
-            ProviderType.ANTHROPIC,
-            "Anthropic",
-            OrganizationAccess.ALL_EXCEPT,
-            ANTHROPIC_MODEL,
-            listed=(organization_id,),
-        )
-
-        response = _put(context, ANTHROPIC_DEFAULT)
-
-        assert_that(response.status_code, equal_to(409))
-        assert_that(
-            response.json()["detail"],
-            equal_to(
-                f"Anthropic isn't open to {context.organization.name}, whose Agents follow the platform default."
-                " Nothing was saved."
-            ),
-        )
-        assert_that(_stored(context), none())
-        assert_that(_events(context), empty())
-
-
 @pytest.mark.parametrize(
-    ("own_default", "inheriting_agent"), [(True, True), (False, False)], ids=["own_default", "no_inheriting_agent"]
+    ("own_default", "inheriting_agent"),
+    [(False, True), (True, True), (False, False)],
+    ids=["inheriting_agent", "own_default", "no_inheriting_agent"],
 )
-def test_an_organization_that_does_not_follow_the_default_does_not_block_it(own_default, inheriting_agent):
+def test_a_default_an_organization_can_not_use_is_saved(own_default, inheriting_agent):
     with given(_setup(admin, the_catalogue_is(CATALOGUE))) as context:
         organization_id = _organization_inheriting(context, own_default=own_default, inheriting_agent=inheriting_agent)
         _connection(
@@ -332,6 +308,7 @@ def test_an_organization_that_does_not_follow_the_default_does_not_block_it(own_
 
         assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
         assert_that(_stored(context), equal_to(ANTHROPIC_DEFAULT))
+        assert_that(_events(context), has_length(1))
 
 
 def test_a_deleted_inheriting_agent_does_not_block_it():

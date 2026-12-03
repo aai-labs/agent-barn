@@ -269,7 +269,9 @@ organizationLlmBudgets:
     # Every 15 minutes. Limits are applied when someone saves them, and an Agent key's
     # model list at each start; this pass only repairs drift (a push that failed while
     # the proxy was down, a team or Agent key edited by hand, or a key whose Agent has
-    # not started since its models changed). Runs under Forbid like the other reconcilers.
+    # not started since its models changed). It then stops any running Agent its
+    # Organization can no longer run, which a provider save skipped while it was busy; it
+    # never restarts one. Runs under Forbid like the other reconcilers.
     schedule: "12-59/15 * * * *"
   alerts:
     enabled: true

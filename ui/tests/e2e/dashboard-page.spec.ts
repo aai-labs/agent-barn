@@ -62,6 +62,18 @@ test.describe("Dashboard Page", () => {
     await expect(page.getByText("Maya")).toBeVisible();
   });
 
+  test("an agent stopped for unusual activity says so on its card", async ({ page }) => {
+    const quarantined = { ...mockAgent, status: "STOPPED", quarantined_at: "2026-11-27T09:00:00Z" };
+    await dataSupportPage.agents.interceptGetAgentsRequest({
+      body: { page: 1, page_size: 50, total: 1, items: [quarantined] },
+    });
+
+    await dashboardPage.goto();
+
+    await expect(page.getByRole("heading", { name: mockAgent.name })).toBeVisible();
+    await expect(page.getByText("Stopped for unusual activity", { exact: true })).toBeVisible();
+  });
+
   test("shows running and idle counts", async ({ page }) => {
     await dashboardPage.goto();
 

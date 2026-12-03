@@ -289,10 +289,12 @@ class EmailService:
         items: list[dict[str, str]],
         link: str,
         reason: str,
+        stopping: str | None = None,
     ) -> None:
         """Propagates EmailSendingException like the lifecycle send: the handler runs
         under the delivery framework and needs the retryable/terminal distinction.
-        Each item has `what`, `detail` and `classification`."""
+        Each item has `what`, `detail` and `classification`. `stopping`, when given, says
+        the Agent is being stopped."""
         if not self._email_enabled_or_log(
             action="send_anomaly_alert_email",
             receiver_email=receiver_email,
@@ -314,6 +316,7 @@ class EmailService:
                 EmailTemplateAttribute(name="items", value=items),
                 EmailTemplateAttribute(name="link", value=link),
                 EmailTemplateAttribute(name="reason", value=reason),
+                EmailTemplateAttribute(name="stopping", value=stopping or ""),
             ],
         )
         try:

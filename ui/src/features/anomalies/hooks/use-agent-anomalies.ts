@@ -9,11 +9,20 @@ import { useOrganizationContext } from "@/features/organizations/providers/organ
 import {
   AnomalyOverrideSchema,
   AnomalyPageSchema,
+  AnomalySchema,
   NormalBehaviourSchema,
+  type Anomaly,
   type AnomalyOverride,
   type AnomalyPage,
   type NormalBehaviour,
+  OrganizationAnomalyPageSchema,
+  type AnomalySeverity,
+  type OrganizationAnomalyPage,
+  type ResolutionOutcome,
+  type ReviewStatus,
 } from "../schemas";
+import { agentsKey } from "@/features/agents/utils";
+
 import { anomaliesKey } from "../utils";
 
 export const ANOMALY_PAGE_SIZE = 50;
@@ -86,6 +95,89 @@ export function useUpdateAnomalyOverride(agentId: string) {
     onSuccess: () => {
       // Sensitivity moves every threshold the Normal behaviour section shows.
       void queryClient.invalidateQueries({ queryKey: anomaliesKey.agent(organizationId, agentId) });
+    },
+  });
+}
+
+export type AnomalyReview =
+  | { action: "acknowledge"; note: string | null }
+  | { action: "resolve"; outcome: ResolutionOutcome; note: string | null };
+
+/** Acknowledge or resolve one of an Agent's flagged items. */
+export function useReviewAnomaly(agentId: string, anomalyId: string) {
+  const orgApiBase = useOrganizationApiBase();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ action, ...body }: AnomalyReview) => {
+      const response = await api.post<Anomaly>(
+        `${orgApiBase}/agents/${agentId}/anomalies/${anomalyId}/${action}`,
+        body,
+        { schema: AnomalySchema },
+      );
+      return response.data;
+    },
+    onSuccess: () => {
+      // The item shows in the Agent's tab and in the Organization's list.
+      void queryClient.invalidateQueries({ queryKey: anomaliesKey.all });
+    },
+  });
+}
+
+export interface OrganizationAnomalyFilters {
+  agentId: string | null;
+  /** Any of these; every item when empty. */
+  statuses: readonly ReviewStatus[];
+  severity: AnomalySeverity | null;
+}
+
+/** Every Agent's flagged activity in the active Organization, most recent first. */
+export function useOrganizationAnomalies(filters: OrganizationAnomalyFilters) {
+  const orgApiBase = useOrganizationApiBase();
+  const { selectedOrganization } = useOrganizationContext();
+  const organizationId = selectedOrganization?.id ?? "";
+
+  const query = useInfiniteQuery({
+    queryKey: anomaliesKey.organization(organizationId, filters),
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams({ page: String(pageParam), page_size: String(ANOMALY_PAGE_SIZE) });
+      if (filters.agentId) params.set("agent_id", filters.agentId);
+      if (filters.severity) params.set("severity", filters.severity);
+      for (const status of filters.statuses) params.append("status", status);
+      const response = await api.get<OrganizationAnomalyPage>(`${orgApiBase}/anomalies?${params}`, {
+        schema: OrganizationAnomalyPageSchema,
+      });
+      return response.data;
+    },
+    getNextPageParam: (lastPage) =>
+      lastPage.page * lastPage.pageSize < lastPage.total ? lastPage.page + 1 : undefined,
+    enabled: Boolean(organizationId),
+  });
+
+  return {
+    anomalies: query.data?.pages.flatMap((page) => page.items),
+    isLoading: query.isPending,
+    error: query.error,
+    refetch: query.refetch,
+    hasMore: query.hasNextPage,
+    loadMore: query.fetchNextPage,
+    isLoadingMore: query.isFetchingNextPage,
+  };
+}
+
+/** Let a quarantined Agent start again; the API refuses while its critical activity is unresolved. */
+export function useReleaseQuarantine(agentId: string) {
+  const orgApiBase = useOrganizationApiBase();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async () => {
+      await api.post(`${orgApiBase}/agents/${agentId}/quarantine/release`, {});
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: agentsKey.detail(agentId) });
+      void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
     },
   });
 }

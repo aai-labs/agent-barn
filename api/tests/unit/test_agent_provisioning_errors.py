@@ -7,8 +7,14 @@ from hamcrest import assert_that, contains_string, equal_to, is_, is_not, none
 from api.domains.agents.provisioning_errors import (
     AgentProvisioningErrorCategory,
     AgentProvisioningOperation,
+    model_unavailable_failure,
     normalize_agent_provisioning_error,
     persisted_provisioning_error,
+)
+
+MODEL_UNAVAILABLE_SUMMARY = (
+    "The agent can't run — its model is no longer available to this organization. "
+    "Choose another model, or ask a Platform Administrator."
 )
 
 
@@ -421,3 +427,24 @@ def test_a_counted_quota_axis_keeps_its_api_group() -> None:
 
     assert normalized.detail is not None
     assert_that(normalized.detail, contains_string("count/deployments.apps"))
+
+
+def test_a_model_no_longer_available_says_the_agent_cant_run_and_what_to_do() -> None:
+    failure = model_unavailable_failure()
+
+    assert_that(
+        (failure.code, failure.category, failure.summary, failure.detail),
+        equal_to(
+            ("MODEL_UNAVAILABLE", AgentProvisioningErrorCategory.MODEL_UNAVAILABLE, MODEL_UNAVAILABLE_SUMMARY, None)
+        ),
+    )
+
+
+def test_a_stored_model_unavailable_failure_is_rebuilt_from_its_code_without_a_detail() -> None:
+    stored = persisted_provisioning_error(code="MODEL_UNAVAILABLE", detail="ValueError", legacy_message=None)
+
+    assert stored is not None
+    assert_that(
+        (stored.category, stored.summary, stored.detail),
+        equal_to((AgentProvisioningErrorCategory.MODEL_UNAVAILABLE, MODEL_UNAVAILABLE_SUMMARY, None)),
+    )
