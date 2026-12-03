@@ -9,6 +9,7 @@ export const SHARE_TOKENS = {
   code: "codeTranscriptToken_0123456789abcdefghijklm",
   failing: "failingTranscriptToken_0123456789abcdefghij",
   unreachable: "unreachTranscriptToken_0123456789abcdefghij",
+  garbled: "garbledTranscriptToken_0123456789abcdefghij",
 };
 
 const LONG_LINE = "const total = items.filter((x) => x.ok).map((x) => x.value).reduce((a, b) => a + b, 0);\n";

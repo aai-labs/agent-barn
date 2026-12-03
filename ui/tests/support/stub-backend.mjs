@@ -23,6 +23,11 @@ createServer((request, response) => {
       response.end("Internal Server Error");
       return;
     }
+    if (token === SHARE_TOKENS.garbled) {
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end("<html>a proxy's error page</html>");
+      return;
+    }
     if (token === SHARE_TOKENS.unreachable) {
       // Drops the connection, as a backend that is down would: the web app's fetch throws.
       request.socket.destroy();

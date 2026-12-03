@@ -198,7 +198,7 @@ test.describe("Shared Transcript page", () => {
     await expect(page.getByRole("heading", { name: "This page is busy" })).toBeVisible();
   });
 
-  for (const token of [SHARE_TOKENS.failing, SHARE_TOKENS.unreachable]) {
+  for (const token of [SHARE_TOKENS.failing, SHARE_TOKENS.unreachable, SHARE_TOKENS.garbled]) {
     test(`says the chat can't be shown, not that the link is gone, when the API fails (${token.slice(0, 7)})`, async ({
       page,
     }) => {
