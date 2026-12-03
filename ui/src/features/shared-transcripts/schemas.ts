@@ -59,7 +59,10 @@ export interface ShareSelection {
 
 export const SharedTranscriptListItemSchema = SharedTranscriptSchema.extend({
   agentName: z.string(),
-  status: z.enum(["LIVE", "REVOKED", "AGENT_DELETED"]),
+  // The Share Link's path, /s/{token}: everyone who sees a row may revoke it.
+  path: z.string(),
+  // TAKEN_DOWN: revoked by a Platform Administrator, so it can't be restored.
+  status: z.enum(["LIVE", "REVOKED", "TAKEN_DOWN", "AGENT_DELETED"]),
   sharedByDisplay: z.string(),
   sharedByMe: z.boolean(),
 });
@@ -73,7 +76,6 @@ export const SharedTranscriptPageSchema = z.object({
 });
 export type SharedTranscriptPage = z.infer<typeof SharedTranscriptPageSchema>;
 
-/** The public read, fetched by the web app's server with no credentials. Its keys stay snake_case. */
 /** A Platform Administrator's takedown: only enough to confirm which link it was. */
 export const SharedTranscriptTakenDownSchema = z.object({
   title: z.string(),
@@ -83,6 +85,7 @@ export const SharedTranscriptTakenDownSchema = z.object({
 });
 export type SharedTranscriptTakenDown = z.infer<typeof SharedTranscriptTakenDownSchema>;
 
+/** The public read, fetched by the web app's server with no credentials. Its keys stay snake_case. */
 export const PublicSharedTranscriptSchema = z.object({
   title: z.string(),
   agent_name: z.string(),

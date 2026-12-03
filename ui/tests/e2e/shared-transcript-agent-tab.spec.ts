@@ -21,6 +21,7 @@ const shares = [
     status: "LIVE",
     shared_by_display: "admin@example.com",
     shared_by_me: false,
+    path: "/s/agentShareToken_0123456789abcdefghijklmnopqrstu",
   },
   {
     id: REVOKED_ID,
@@ -35,6 +36,7 @@ const shares = [
     status: "REVOKED",
     shared_by_display: "member@example.com",
     shared_by_me: true,
+    path: "/s/oldShareToken_0123456789abcdefghijklmnopqrstuv",
   },
 ];
 

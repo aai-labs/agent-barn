@@ -429,7 +429,7 @@ function CreatedStep({ created, onDone }: { created: SharedTranscriptCreated; on
         <DialogDescription>
           {revoked
             ? "The link is revoked. Anyone who opens it now sees that it was not found."
-            : "Anyone with this link can read it without signing in. Copy it now: it is shown only once."}
+            : "Anyone with this link can read it without signing in. You can find it again in Shared chats."}
         </DialogDescription>
       </DialogHeader>
 
@@ -500,7 +500,7 @@ function CreatedStep({ created, onDone }: { created: SharedTranscriptCreated; on
         open={confirmRevokeOpen}
         onOpenChange={setConfirmRevokeOpen}
         title="Revoke this share link?"
-        description="Anyone who opens it will see that it was not found. This can't be undone; to share again, create a new link."
+        description="Anyone who opens it will see that it was not found, until it is restored from Shared chats."
         confirmLabel="Revoke link"
         pendingLabel="Revoking…"
         variant="destructive"

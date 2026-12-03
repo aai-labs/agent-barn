@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Link2Off, Pencil, Share2 } from "lucide-react";
+import { Copy, ExternalLink, Link2Off, Pencil, RotateCcw, Share2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { Badge } from "@/components/badge";
@@ -25,6 +26,7 @@ import { toastError } from "@/shared/toast";
 import {
   SHARED_TRANSCRIPTS_PAGE_SIZE,
   useRenameSharedTranscript,
+  useRestoreSharedTranscript,
   useRevokeSharedTranscript,
   useSharedTranscripts,
 } from "../hooks/use-shared-transcripts";
@@ -34,6 +36,7 @@ import { formatShareDate, platformLabel } from "../utils";
 const STATUS_BADGE = {
   LIVE: { label: "Live", variant: "ok" },
   REVOKED: { label: "Revoked", variant: "neutral" },
+  TAKEN_DOWN: { label: "Taken down", variant: "danger" },
   AGENT_DELETED: { label: "Agent deleted", variant: "neutral" },
 } as const;
 
@@ -47,7 +50,7 @@ const STATUS_BADGE = {
  */
 export type SharedTranscriptsScope = { kind: "organization"; canManage: boolean } | { kind: "agent"; agentId: string };
 
-/** Links are never listed: only their hash is stored. */
+/** Each live share shows its link: everyone who sees a row may revoke it. */
 export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScope }) {
   const onAgent = scope.kind === "agent";
   const showSharer = onAgent || scope.canManage;
@@ -56,9 +59,21 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
   const [renaming, setRenaming] = useState<SharedTranscriptListItem | null>(null);
   const [revoking, setRevoking] = useState<SharedTranscriptListItem | null>(null);
   const revoke = useRevokeSharedTranscript();
+  const [restoring, setRestoring] = useState<SharedTranscriptListItem | null>(null);
+  const restore = useRestoreSharedTranscript();
 
   const items = data?.items ?? [];
   const totalPages = data ? Math.max(1, Math.ceil(data.total / SHARED_TRANSCRIPTS_PAGE_SIZE)) : 1;
+
+  async function confirmRestore() {
+    if (!restoring) return;
+    try {
+      await restore.mutateAsync(restoring.id);
+      setRestoring(null);
+    } catch (failure) {
+      toastError(failure);
+    }
+  }
 
   async function confirmRevoke() {
     if (!revoking) return;
@@ -76,10 +91,10 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
         <Share2 size={15} style={{ flexShrink: 0, marginTop: 2 }} />
         <span>
           {onAgent
-            ? "Every chat with this Agent that anyone has shared. Anyone with a link can read it without signing in until it is revoked. Links are shown only once, when they are created."
+            ? "Every chat with this Agent that anyone has shared. Anyone with a link can read it without signing in until it is revoked."
             : scope.canManage
-              ? "Every chat shared from this organization. Anyone with a link can read it without signing in until it is revoked. Links are shown only once, when they are created."
-              : "The chats you have shared. Anyone with a link can read it without signing in until you revoke it. Links are shown only once, when they are created."}
+              ? "Every chat shared from this organization. Anyone with a link can read it without signing in until it is revoked."
+              : "The chats you have shared. Anyone with a link can read it without signing in until you revoke it."}
         </span>
       </SettingsHint>
 
@@ -134,6 +149,12 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
                       .filter(Boolean)
                       .join(" · ")}
                   </div>
+                  {live && <ShareLink path={item.path} title={item.title} />}
+                  {item.status === "TAKEN_DOWN" && (
+                    <div className="mt-1 text-xs text-[var(--ink-3)]">
+                      A Platform Administrator took this link down. It can&apos;t be restored.
+                    </div>
+                  )}
                 </div>
                 {live && (
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -155,6 +176,16 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
                     </button>
                   </div>
                 )}
+                {item.status === "REVOKED" && (
+                  <button
+                    type="button"
+                    className="af-btn af-btn-sm"
+                    aria-label={`Restore ${item.title}`}
+                    onClick={() => setRestoring(item)}
+                  >
+                    <RotateCcw size={13} /> Restore
+                  </button>
+                )}
               </li>
             );
           })}
@@ -170,12 +201,22 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
         open={revoking !== null}
         onOpenChange={(open) => !open && setRevoking(null)}
         title="Revoke this share link?"
-        description={`Anyone who opens the link to “${revoking?.title ?? ""}” will see that it was not found. This can't be undone.`}
+        description={`Anyone who opens the link to “${revoking?.title ?? ""}” will see that it was not found, until you restore it.`}
         confirmLabel="Revoke link"
         pendingLabel="Revoking…"
         variant="destructive"
         isPending={revoke.isPending}
         onConfirm={() => void confirmRevoke()}
+      />
+      <ConfirmationDialog
+        open={restoring !== null}
+        onOpenChange={(open) => !open && setRestoring(null)}
+        title="Restore this share link?"
+        description={`The same link to “${restoring?.title ?? ""}” opens again, for anyone who has it.`}
+        confirmLabel="Restore link"
+        pendingLabel="Restoring…"
+        isPending={restore.isPending}
+        onConfirm={() => void confirmRestore()}
       />
     </>
   );
@@ -226,5 +267,38 @@ function RenameDialog({ item, onClose }: { item: SharedTranscriptListItem; onClo
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The live link: opens in a new tab, and copies as a full URL. */
+function ShareLink({ path, title }: { path: string; title: string }) {
+  const url = new URL(path, window.location.origin).toString();
+
+  async function copy() {
+    await navigator.clipboard.writeText(url);
+    toast.success("Share link copied");
+  }
+
+  return (
+    <div className="mt-2 flex min-w-0 items-center gap-1.5">
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex min-w-0 items-center gap-1.5 font-mono text-xs text-[var(--ink-3)] hover:text-[var(--ink)]"
+        aria-label={`Open ${title}`}
+      >
+        <ExternalLink size={12} className="shrink-0" />
+        <span className="truncate">{url}</span>
+      </a>
+      <button
+        type="button"
+        className="af-btn af-btn-sm shrink-0"
+        aria-label={`Copy link to ${title}`}
+        onClick={() => void copy().catch(toastError)}
+      >
+        <Copy size={12} /> Copy
+      </button>
+    </div>
   );
 }

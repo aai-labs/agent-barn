@@ -22,6 +22,7 @@ function share(overrides: Record<string, unknown>) {
     status: "LIVE",
     shared_by_display: "member@example.com",
     shared_by_me: false,
+    path: "/s/liveShareToken_0123456789abcdefghijklmnopqrstu",
     ...overrides,
   };
 }
@@ -41,8 +42,14 @@ async function openSharedChats(page: Page, role: "OWNER" | "MEMBER", items: Reco
     if (request.method() === "GET") {
       return route.fulfill({ json: { page: 1, page_size: 25, total: list.length, items: list } });
     }
-    const id = new URL(request.url()).pathname.split("/").at(-1);
+    const segments = new URL(request.url()).pathname.split("/");
+    const restoring = segments.at(-1) === "restore";
+    const id = restoring ? segments.at(-2) : segments.at(-1);
     changes.push({ method: request.method(), url: request.url(), body: request.postDataJSON() ?? undefined });
+    if (restoring) {
+      list = list.map((item) => (item.id === id ? { ...item, status: "LIVE", revoked_at: null } : item));
+      return route.fulfill({ json: list.find((item) => item.id === id) });
+    }
     if (request.method() === "DELETE") {
       list = list.map((item) =>
         item.id === id ? { ...item, status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z" } : item,
@@ -97,6 +104,40 @@ test.describe("Settings → Shared chats", () => {
     const list = page.getByRole("list", { name: "Shared chats" });
     await expect(list).toContainText("Rotating API keys");
     await expect(list).not.toContainText("member@example.com");
+  });
+
+  test("a live share shows its link to open or copy", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await openSharedChats(page, "OWNER", [share({})]);
+
+    const url = `${new URL(page.url()).origin}/s/liveShareToken_0123456789abcdefghijklmnopqrstu`;
+    const open = page.getByRole("link", { name: "Open Rotating API keys" });
+    await expect(open).toHaveAttribute("href", url);
+    await expect(open).toHaveAttribute("target", "_blank");
+    await page.getByRole("button", { name: "Copy link to Rotating API keys" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+  });
+
+  test("a revoked share can be restored; a taken-down one can't", async ({ page }) => {
+    const changes = await openSharedChats(page, "OWNER", [
+      share({ status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z" }),
+      share({ id: REVOKED_ID, title: "Reported chat", status: "TAKEN_DOWN", revoked_at: "2026-12-03T11:00:00Z" }),
+    ]);
+
+    const list = page.getByRole("list", { name: "Shared chats" });
+    await expect(list).toContainText("Taken down");
+    await expect(list).toContainText("A Platform Administrator took this link down. It can't be restored.");
+    await expect(page.getByRole("button", { name: "Restore Reported chat" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Open Rotating API keys" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Restore Rotating API keys" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Restore link" }).click();
+
+    await expect(page.getByRole("link", { name: "Open Rotating API keys" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Revoke Rotating API keys" })).toBeVisible();
+    expect(changes.map(({ method, url }) => `${method} ${new URL(url).pathname.split("/").slice(-2).join("/")}`)).toEqual([
+      `POST ${LIVE_ID}/restore`,
+    ]);
   });
 
   test("says when nothing has been shared", async ({ page }) => {

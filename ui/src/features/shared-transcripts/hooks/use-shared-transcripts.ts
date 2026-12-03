@@ -123,6 +123,18 @@ export function useRevokeSharedTranscript() {
   });
 }
 
+/** Reopens a revoked share's same Share Link. A takedown or a deleted Agent's share is refused. */
+export function useRestoreSharedTranscript() {
+  const orgApiBase = useOrganizationApiBase();
+  const queryClient = useQueryClient();
+  return useMutation({
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.lists(orgApiBase) }),
+    mutationFn: async (sharedTranscriptId: string) => {
+      await api.post(`${orgApiBase}/shared-transcripts/${sharedTranscriptId}/restore`);
+    },
+  });
+}
+
 /** Platform Administrators only: revoke a Shared Transcript in any Organization from its Share Link. */
 export function useTakeDownSharedTranscript() {
   return useMutation({
