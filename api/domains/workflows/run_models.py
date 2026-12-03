@@ -418,3 +418,55 @@ class AgentWorkflowRunRead(DTO):
     # The same page as a full link, to share in chat.
     run_page_url: str
     started_from_chat: bool
+
+
+ApprovalNoticeState = Literal["PENDING", "SENT", "SKIPPED", "FAILED"]
+
+
+class WorkflowApprovalNotice(BaseModel, table=True):
+    """The Slack direct message about one approval request or Approval step round, when the
+    workflow sends approval requests.
+
+    Recorded when the request is raised or the round opens, with the recipient chosen on the
+    workflow at that moment; Agent Barn posts and updates it in the background. It never holds
+    the command.
+    """
+
+    __tablename__: str = "workflow_approval_notice"
+    __table_args__ = (
+        sa.CheckConstraint("state IN ('PENDING','SENT','SKIPPED','FAILED')", name="ck_workflow_approval_notice_state"),
+        sa.CheckConstraint(
+            "(request_id IS NULL) <> (step_approval_id IS NULL)", name="ck_workflow_approval_notice_subject"
+        ),
+        sa.CheckConstraint(
+            "recipient = 'run_initiator' OR (recipient = 'slack_user' "
+            "AND slack_user_id IS NOT NULL AND slack_team_id IS NOT NULL)",
+            name="ck_workflow_approval_notice_recipient",
+        ),
+    )
+    # What waits for a decision: a command's approval request, or an Approval step round.
+    request_id: UUID | None = SqlField(
+        default=None, foreign_key="workflow_approval_request.id", ondelete="CASCADE", unique=True
+    )
+    step_approval_id: UUID | None = SqlField(
+        default=None, foreign_key="workflow_step_approval.id", ondelete="CASCADE", unique=True
+    )
+    run_id: UUID = SqlField(foreign_key="workflow_run.id", ondelete="CASCADE", index=True)
+    platform: str = "slack"
+    recipient: str = SqlField(
+        default="slack_user", sa_column=sa.Column(sa.String(), nullable=False, server_default="slack_user")
+    )
+    # The run's initiator, when they are the recipient; their Slack user is found when the message is sent.
+    membership_id: UUID | None = SqlField(default=None, foreign_key="user_organization.id", ondelete="SET NULL")
+    # The chosen user, or the initiator's linked Slack user once found.
+    slack_user_id: str | None = None
+    slack_team_id: str | None = None
+    state: str = "PENDING"
+    # The run's Agent's Slack Connection that posted it; later updates use the same bot.
+    connection_id: UUID | None = SqlField(default=None, foreign_key="communication_connection.id", ondelete="SET NULL")
+    channel_id: str | None = None
+    message_ts: str | None = None
+    # The request or round state the message currently shows.
+    shown_state: str | None = None
+    # Why nothing was sent, or why sending failed: a short code, never message content.
+    outcome: str | None = SqlField(default=None, max_length=100)

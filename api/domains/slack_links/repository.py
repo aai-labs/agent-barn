@@ -6,7 +6,6 @@ import sqlalchemy as sa
 from injector import inject, singleton
 from sqlmodel import Session, col, select, update
 
-from api.domains.communications.models import CommunicationConnection
 from api.domains.slack_links.models import SlackLink, SlackLinkMethod, SlackLinkRequest
 from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
@@ -173,18 +172,6 @@ class SlackLinkRepository:
             session.add(request)
             session.commit()
             return link
-
-    def remember_workspace(self, connection_id: UUID, team_id: str) -> None:
-        with Session(self.delegate.engine) as session:
-            session.exec(
-                update(CommunicationConnection)
-                .where(
-                    col(CommunicationConnection.id) == connection_id,
-                    col(CommunicationConnection.external_workspace_id).is_(None),
-                )
-                .values(external_workspace_id=team_id)
-            )
-            session.commit()
 
     @staticmethod
     def _link(

@@ -263,6 +263,11 @@ class SlackLinkService:
         )
         return membership
 
+    def linked_slack_user(self, organization_id: UUID, team_id: str, membership_id: UUID) -> str | None:
+        """The Slack user the Member is linked as in this workspace; never found by email."""
+        link = self.repository.link_of_member(organization_id, team_id, membership_id)
+        return link.slack_user_id if link is not None else None
+
     def member_conversation(
         self, agent_id: UUID, connection_id: UUID, membership_id: UUID, channel_id: str
     ) -> SlackMemberConversation | None:
@@ -356,7 +361,7 @@ class SlackLinkService:
             raise
         if connection.external_workspace_id:
             return connection.external_workspace_id, workspace["team"] or None
-        self.repository.remember_workspace(connection.id, workspace["team_id"])
+        self.connections.remember_workspace(connection.id, workspace["team_id"])
         return workspace["team_id"], workspace["team"] or None
 
     @staticmethod

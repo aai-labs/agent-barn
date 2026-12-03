@@ -1052,6 +1052,21 @@ owns the product contract.
 No runtime image, worker, storage service or cluster permission is added for
 workflow authoring.
 
+Migration `cb14de9a231b` (after `463f987cd60d`) adds the Send approval requests
+setting, off for every existing workflow, and the per-request Slack message table.
+The event worker posts the messages with the run's Agent's Slack Connection; it
+reaches Slack as the API already does and builds the link from `WEB_APP_URL` in the
+shared Secret, so no chart change is needed. Rolling it back drops the setting and the table; messages already posted
+stay in Slack unchanged. See the [feature specification](../features/agent-workflows.md#send-approval-requests).
+
+Migration `e4b7c2a91d53` (after `7d1e5a9c3b20`) extends it to Approval steps and to
+the run's initiator: it adds `approval_notice_recipient` (`slack_user` for every
+existing workflow) and the notice's `step_approval_id`, `recipient` and
+`membership_id`. No chart or Agent change is needed. Rolling it back deletes
+notices about Approval steps or the run's initiator and turns off workflows that send
+to the run's initiator without a chosen user; messages already posted stay in Slack. Merge revision
+`cedffd50dc9e` joins it with the workflows via Agent head `2f13caf07d0d`, so the history keeps a single head.
+
 Migration `a38801c6e001` adds the authoring tables and immutable-version trigger
 after `c42e91b7a603`, preserving existing Agent data. Use `make check-migrations`
 and the migrated WF01 API contracts before rollout. Migration `a38802d7f002`

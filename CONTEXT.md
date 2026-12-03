@@ -625,6 +625,15 @@ carry verbatim guidance. A late Decision does not release the command; it
 continues the step's session with that context, and the Agent may ask again.
 _Avoid_: grant, verdict, allowlist entry
 
+**Approval Notice**:
+A Slack direct message telling one person that a Workflow Approval Request or a Step
+Approval waits for a decision: the Slack user chosen on a Workflow (under Send
+approval requests), or the run's initiator through their Slack Link. It shows the
+workflow, Agent and step (and time left for a command), never the command or what to
+check, and links to the run, where the person decides if they hold `agent.update` on
+the run's Agent. Agent Barn sends and updates it; it records no Approval Decision.
+_Avoid_: approval DM button, Slack approval, notification decision
+
 **Awaiting Approval**:
 The run state in which the run waits for a person: either a step's session has
 been stopped with a Workflow Approval Request unanswered, or the run reached an
