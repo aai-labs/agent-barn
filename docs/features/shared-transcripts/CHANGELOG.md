@@ -17,6 +17,13 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-03 — an Agent's Shared chats
+
+- Delivered: a Shared chats tab on the Agent page (after Conversations), listing every share of that Agent with who made it, for holders of `agent.conversation.share`; `GET /organizations/{org}/agents/{agent_id}/shared-transcripts`. Settings → Shared chats is unchanged.
+- Changed by decision (amends the brief's "the sharer, Organization Owners/Admins and Platform Administrators can revoke"): an Agent Owner may revoke any share of their Agent, since they can already publish its conversations. They may also rename them, under the same rule. The audit event's actor is the Agent Owner.
+- Evidence: 4 API integration tests (an Agent Owner who is a Member sees a share made by someone else and nothing of another Agent; Editor 403, no access 404, Admin 200; an Agent Owner renames and revokes someone else's share, recorded as theirs; another Agent's share is 404). Removing the Agent Owner rule fails the rename-and-revoke test. 2 Playwright tests (the tab lists and revokes, an Editor has no tab); the full Playwright suite passed (1471).
+- Fixed: `app-navigation.spec.ts` counted 9 Platform Settings sections; the takedown section makes 10. Slice 5's run missed it.
+
 ### 2026-12-03 — slice 5: Platform Administrator takedown
 
 - Delivered: `POST /platform/shared-transcripts/takedowns` with `{"link"}` (page URL, download URL, path or bare token), Platform Administrators only. It revokes the share in whichever Organization holds it and answers with the title, Agent and Organization names and `already_revoked`; there is no list or search. Platform Settings → Shared chats has a paste field and a confirm step.
