@@ -51,14 +51,14 @@ class PlatformPlaybookService:
 
     def models(self, context: CurrentUserContext) -> list[PlatformModelOption]:
         """OpenRouter's text models unless its catalogue can't be read, then the stored models of the
-        other live connections with a key, among those open to all Organizations."""
+        other live connections with a key, among those with platform features on."""
         self.authority.require_platform_admin(context.user)
         return self._options(with_catalogue=True, catalogue_required=False)
 
     def update(self, data: PlatformPlaybookSettingsUpdate, context: CurrentUserContext) -> PlatformPlaybookSettingsRead:
         """Refused with 503 for an OpenRouter model while the catalogue can't be read, 422 for a model
-        not listed, and 409 when, under the connection's lock, it is no longer offered to all
-        Organizations."""
+        not listed, and 409 when, under the connection's lock, it is no longer offered or its
+        connection's platform features are off."""
         self.authority.require_platform_admin(context.user)
         on_openrouter = connection_slug(data.model) == OPENROUTER_SLUG
         options = self._options(with_catalogue=on_openrouter, catalogue_required=on_openrouter)
@@ -88,6 +88,6 @@ class PlatformPlaybookService:
         return self.pool.options(
             with_catalogue=with_catalogue,
             catalogue_required=catalogue_required,
-            all_organizations_only=True,
+            platform_features_only=True,
             catalogue_filter=_writes_text,
         )

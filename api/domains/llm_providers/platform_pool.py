@@ -11,7 +11,6 @@ from api.domains.llm_providers.models import (
     OPENROUTER_SLUG,
     LlmProviderConnection,
     LlmProviderModel,
-    OrganizationAccess,
 )
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError, LiteLLMModelPrice
 from api.infrastructure.openrouter.client import OpenRouterClient, OpenRouterError
@@ -47,8 +46,9 @@ class PlatformModelPool:
         with_catalogue: bool,
         catalogue_required: bool,
         gateway_prefix: str = "",
-        all_organizations_only: bool = False,
+        platform_features_only: bool = False,
         sort_catalogue: bool = False,
+        catalogue: Callable[[], list[dict]] | None = None,
         catalogue_filter: Callable[[dict], bool] = _every_model,
         stored_filter: StoredFilter | None = None,
         price_map_required: bool = False,
@@ -57,23 +57,24 @@ class PlatformModelPool:
         or can't be read, then the others' stored models. Raises 503 when the catalogue is required and
         can't be read. With `stored_filter`, LiteLLM's model map is read once, when a connection other
         than OpenRouter has models; while it can't be read the stored models are left out, or 503 is
-        raised when `price_map_required`."""
+        raised when `price_map_required`. `catalogue` reads OpenRouter's catalogue in place of
+        `list_models`."""
         options: list[PlatformModelOption] = []
         prices: Mapping[str, LiteLLMModelPrice] | None = None
         for connection, models in self.llm_provider_access.live_models():
-            if all_organizations_only and connection.organization_access != OrganizationAccess.ALL:
+            if platform_features_only and not connection.platform_features:
                 continue
             if connection.slug == OPENROUTER_SLUG:
                 if not with_catalogue:
                     continue
                 try:
-                    catalogue = self.catalog.list_models()
+                    entries = (catalogue or self.catalog.list_models)()
                 except OpenRouterError as e:
                     if catalogue_required:
                         raise HTTPException(503, CATALOGUE_UNAVAILABLE) from None
                     logger.warning("OpenRouter catalog unavailable, leaving its models out of the platform pool: %s", e)
                     continue
-                listed = sorted(catalogue, key=lambda model: model["id"]) if sort_catalogue else catalogue
+                listed = sorted(entries, key=lambda model: model["id"]) if sort_catalogue else entries
                 options.extend(
                     PlatformModelOption(
                         value=f"{gateway_prefix}{OPENROUTER_SLUG}/{model['id']}",

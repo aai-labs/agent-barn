@@ -60,6 +60,7 @@ PLATFORM_LLM_PROVIDER_CHANGED = "platform.llm_provider.changed"
 PLATFORM_LLM_PROVIDER_DELETED = "platform.llm_provider.deleted"
 PLATFORM_LLM_PROVIDER_MODELS_CHANGED = "platform.llm_provider.models_changed"
 PLATFORM_LLM_PROVIDER_ORGANIZATIONS_CHANGED = "platform.llm_provider.organizations_changed"
+PLATFORM_LLM_PROVIDER_PLATFORM_FEATURES_CHANGED = "platform.llm_provider.platform_features_changed"
 PLATFORM_USER_PRIVILEGE_GRANTED = "platform.user_privilege.granted"
 PLATFORM_USER_PRIVILEGE_REVOKED = "platform.user_privilege.revoked"
 PLATFORM_RESOURCE_LIMITS_CHANGED = "platform.resource_limits.changed"
@@ -447,6 +448,15 @@ class PlatformLlmProviderOrganizationsChangedPayload(BaseModel):
     added_organization_ids: list[UUID] = Field(max_length=MAX_LISTED_ORGANIZATION_IDS)
     removed_organization_ids: list[UUID] = Field(max_length=MAX_LISTED_ORGANIZATION_IDS)
     organization_ids_truncated: bool
+    actor_display: str
+    subject_display: str
+
+
+class PlatformLlmProviderPlatformFeaturesChangedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    connection_id: UUID
+    slug: str
+    platform_features: bool
     actor_display: str
     subject_display: str
 
@@ -1454,6 +1464,15 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_name=PLATFORM_LLM_PROVIDER_ORGANIZATIONS_CHANGED,
             schema_version=1,
             payload_model=PlatformLlmProviderOrganizationsChangedPayload,
+            handler_names=(SECURITY_AUDIT_HANDLER,),
+            event_scope=EventScope.PLATFORM,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=PLATFORM_LLM_PROVIDER_PLATFORM_FEATURES_CHANGED,
+            schema_version=1,
+            payload_model=PlatformLlmProviderPlatformFeaturesChangedPayload,
             handler_names=(SECURITY_AUDIT_HANDLER,),
             event_scope=EventScope.PLATFORM,
         )

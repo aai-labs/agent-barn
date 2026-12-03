@@ -32,6 +32,7 @@ export const LlmProviderConnectionSchema = z.object({
   envKeyLast4: z.string().nullable(),
   organizationAccess: OrganizationAccessSchema,
   organizationCount: z.number(),
+  platformFeatures: z.boolean(),
 });
 
 export type LlmProviderConnection = z.infer<typeof LlmProviderConnectionSchema>;
@@ -46,10 +47,12 @@ export type NewLlmProviderConnection = {
   baseUrl?: string;
   organizationAccess?: OrganizationAccess;
   organizationIds?: string[];
+  platformFeatures: boolean;
 };
 
 export const LlmProviderOrganizationsSchema = z.object({
   organizationAccess: OrganizationAccessSchema,
+  platformFeatures: z.boolean(),
   organizations: z.array(z.object({ id: z.string(), name: z.string() })),
 });
 
@@ -58,6 +61,7 @@ export type LlmProviderOrganizations = z.infer<typeof LlmProviderOrganizationsSc
 export type OrganizationsReplacement = {
   organizationAccess: OrganizationAccess;
   organizationIds: string[];
+  platformFeatures: boolean;
 };
 
 export type KeyReplacement = {

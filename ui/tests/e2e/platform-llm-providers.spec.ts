@@ -30,6 +30,8 @@ const OPENROUTER_ACTIONS = ["Organizations", "Replace key"];
 const ORGANIZATIONS = platformOrganizations(15);
 const BETA_LABS = { id: "00000000-0000-4000-8000-0000000000be", name: "Beta Labs" };
 const IN_USE_DETAIL = "Anthropic is still used by 1 Organization: Org 03 (allowed models). Change that first.";
+const PLATFORM_FEATURES_HELD =
+  "openrouter/typesafe/jev-1.14 is the Decisions model, so OpenRouter must keep platform features on. Choose another model first. Nothing was saved.";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -287,6 +289,68 @@ test("each provider card says which Organizations may use it", async ({ page }) 
   await expect(settings.providerCard("Aardvark lab")).toContainText("1 organization ticked");
 });
 
+test("each provider card says whether platform features are on", async ({ page }) => {
+  await signIn(page);
+  await new PlatformLlmProviderDataSupport(page).intercept({
+    connections: [{ ...ANTHROPIC_CONNECTION, platform_features: true }, AZURE_CONNECTION],
+  });
+  const settings = new PlatformLlmProvidersPage(page);
+  await settings.goto();
+
+  await expect(settings.card()).toContainText("Platform features on");
+  await expect(settings.providerCard("Anthropic")).toContainText("Platform features on");
+  await expect(settings.providerCard("Azure Europe")).toContainText("Platform features off");
+});
+
+test("the Organizations dialog opens with platform features as stored and saves them", async ({ page }) => {
+  await signIn(page);
+  const data = new PlatformLlmProviderDataSupport(page);
+  await data.intercept({ connections: [ANTHROPIC_CONNECTION] });
+  const mock = await data.interceptOrganizations({ organizations: ORGANIZATIONS });
+  const settings = new PlatformLlmProvidersPage(page);
+  await settings.goto();
+
+  await settings.openOrganizations("Anthropic");
+  await expect(settings.platformFeaturesSwitch()).not.toBeChecked();
+  await expect(settings.dialog()).toContainText(
+    "Decisions, Agent Memory and Playbook extraction may use Anthropic for every Organization, whatever is chosen above.",
+  );
+  await settings.platformFeaturesSwitch().check();
+  await settings.saveOrganizationsButton().click();
+
+  await expect(settings.dialog()).toHaveCount(0);
+  await expect(settings.providerCard("Anthropic")).toContainText("Platform features on");
+  expect(mock.saves).toEqual([
+    { slug: "anthropic", body: { organization_access: "all", organization_ids: [], platform_features: true } },
+  ]);
+});
+
+test("a refused switch-off shows the server's reason and keeps the dialog open", async ({ page }) => {
+  await signIn(page);
+  const data = new PlatformLlmProviderDataSupport(page);
+  await data.intercept();
+  const mock = await data.interceptOrganizations({
+    organizations: ORGANIZATIONS,
+    saveStatus: 409,
+    saveDetail: PLATFORM_FEATURES_HELD,
+  });
+  const settings = new PlatformLlmProvidersPage(page);
+  await settings.goto();
+
+  await settings.openOrganizations("OpenRouter");
+  await expect(settings.platformFeaturesSwitch()).toBeChecked();
+  await settings.platformFeaturesSwitch().uncheck();
+  await settings.saveOrganizationsButton().click();
+
+  await expect(settings.dialog().getByRole("alert")).toHaveText(PLATFORM_FEATURES_HELD);
+  await expect(settings.dialog()).toHaveCount(1);
+  expect(mock.saves).toEqual([
+    { slug: "openrouter", body: { organization_access: "all", organization_ids: [], platform_features: false } },
+  ]);
+  await settings.cancelDialog();
+  await expect(settings.card()).toContainText("Platform features on");
+});
+
 test("Platform Admin limits a provider to ticked Organizations, searching and paging the list", async ({ page }) => {
   await signIn(page);
   const data = new PlatformLlmProviderDataSupport(page);
@@ -320,7 +384,11 @@ test("Platform Admin limits a provider to ticked Organizations, searching and pa
   expect(mock.saves).toEqual([
     {
       slug: "anthropic",
-      body: { organization_access: "only", organization_ids: [ORGANIZATIONS[0].id, ORGANIZATIONS[13].id, BETA_LABS.id] },
+      body: {
+        organization_access: "only",
+        organization_ids: [ORGANIZATIONS[0].id, ORGANIZATIONS[13].id, BETA_LABS.id],
+        platform_features: false,
+      },
     },
   ]);
 });
@@ -351,7 +419,9 @@ test("the Organizations dialog opens on the stored access and its ticked Organiz
 
   await expect(settings.dialog()).toHaveCount(0);
   await expect(settings.providerCard("Azure Europe")).toContainText("No organizations");
-  expect(mock.saves).toEqual([{ slug: "azure-eu", body: { organization_access: "none", organization_ids: [] } }]);
+  expect(mock.saves).toEqual([
+    { slug: "azure-eu", body: { organization_access: "none", organization_ids: [], platform_features: false } },
+  ]);
 });
 
 test("a ticked Organization on a later page is listed first, once, and searched like the rest", async ({ page }) => {
@@ -532,7 +602,27 @@ test("Platform Admin adds a known provider and sees only its last four character
   await expect(settings.providerList()).not.toContainText("added");
   await expect(settings.providerCard("OpenAI")).toContainText("*******g7h8");
   await expect(page.getByText(PROVIDER_KEY)).toHaveCount(0);
-  expect(mock.adds).toEqual([{ provider_type: "openai", api_key: PROVIDER_KEY }]);
+  expect(mock.adds).toEqual([{ provider_type: "openai", api_key: PROVIDER_KEY, platform_features: false }]);
+});
+
+test("Platform Admin adds a provider with platform features on", async ({ page }) => {
+  await signIn(page);
+  const mock = await new PlatformLlmProviderDataSupport(page).intercept({ connections: [ANTHROPIC_CONNECTION] });
+  const settings = new PlatformLlmProvidersPage(page);
+  await settings.goto();
+
+  await settings.addKeyButton("OpenAI").click();
+  await expect(settings.platformFeaturesSwitch()).not.toBeChecked();
+  await expect(settings.dialog()).toContainText(
+    "Decisions, Agent Memory and Playbook extraction may use OpenAI for every Organization, whatever is chosen above.",
+  );
+  await settings.platformFeaturesSwitch().check();
+  await settings.apiKeyInput().fill(PROVIDER_KEY);
+  await settings.dialog().getByRole("button", { name: "Add provider" }).click();
+
+  await expect(settings.dialog()).toHaveCount(0);
+  await expect(settings.providerCard("OpenAI")).toContainText("Platform features on");
+  expect(mock.adds).toEqual([{ provider_type: "openai", api_key: PROVIDER_KEY, platform_features: true }]);
 });
 
 test("Platform Admin adds an Azure connection with its name, slug and base URL", async ({ page }) => {
@@ -560,6 +650,7 @@ test("Platform Admin adds an Azure connection with its name, slug and base URL",
       slug: "azure-eu",
       base_url: "https://contoso.openai.azure.com/",
       api_key: PROVIDER_KEY,
+      platform_features: false,
     },
   ]);
 });
@@ -772,6 +863,7 @@ test("OpenRouter under Set by this deployment has Manage too, and shows its Orga
   await settings.goto();
 
   await expect(settings.deploymentCard()).toContainText("All organizations");
+  await expect(settings.deploymentCard()).toContainText("Platform features on");
   await expect(settings.deploymentCardButtons()).toHaveText(["Manage"]);
   await settings.deploymentManageButton().click();
   await expect(settings.manageActions()).toHaveText(OPENROUTER_ACTIONS);
@@ -783,7 +875,9 @@ test("OpenRouter under Set by this deployment has Manage too, and shows its Orga
   await expect(settings.toast("OpenRouter organizations saved")).toBeVisible();
   await expect(settings.deploymentCard()).toContainText("No organizations");
   await expect(settings.deploymentManageButton()).toBeFocused();
-  expect(mock.saves).toEqual([{ slug: "openrouter", body: { organization_access: "none", organization_ids: [] } }]);
+  expect(mock.saves).toEqual([
+    { slug: "openrouter", body: { organization_access: "none", organization_ids: [], platform_features: true } },
+  ]);
 });
 
 test("Platform Admin adds a provider open only to two ticked Organizations", async ({ page }) => {
@@ -812,6 +906,7 @@ test("Platform Admin adds a provider open only to two ticked Organizations", asy
       api_key: PROVIDER_KEY,
       organization_access: "only",
       organization_ids: [ORGANIZATIONS[1].id, ORGANIZATIONS[4].id],
+      platform_features: false,
     },
   ]);
 });

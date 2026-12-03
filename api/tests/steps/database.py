@@ -104,7 +104,7 @@ def database_is_clean():
                 Tier.__table__.insert(),  # ty: ignore[unresolved-attribute]
                 [{**seed, "enabled": False, "created_at": now, "updated_at": now} for seed in SEED_TIERS],
             )
-            # The LLM Provider Connections back to what the migration seeded: OpenRouter, no key.
+            # The LLM Provider Connections back to what the migrations left: OpenRouter, no key, platform features on.
             conn.execute(text("DELETE FROM llm_provider_model"))
             conn.execute(text("DELETE FROM llm_provider_connection"))
             conn.execute(
@@ -114,6 +114,7 @@ def database_is_clean():
                     "slug": OPENROUTER_SLUG,
                     "name": OPENROUTER_NAME,
                     "provider_type": ProviderType.OPENROUTER,
+                    "platform_features": True,
                     "created_at": now,
                     "updated_at": now,
                 },

@@ -17,7 +17,7 @@ import { providerTitle } from "../utils";
 
 const MUTED = { color: "var(--ink-3)" };
 const DASHED = { borderStyle: "dashed" } as const;
-const CARD_MIN_HEIGHT = "min-h-[15.625rem]";
+const CARD_MIN_HEIGHT = "min-h-[17.125rem]";
 
 export function ProviderInitials({ providerType }: { providerType: ProviderType }) {
   return (
@@ -90,6 +90,10 @@ export function organizationsLabel({ organizationAccess, organizationCount }: Ll
   }
 }
 
+export function platformFeaturesLabel({ platformFeatures }: LlmProviderConnection): string {
+  return platformFeatures ? "Platform features on" : "Platform features off";
+}
+
 function connectionSubtitle(connection: LlmProviderConnection): string {
   return BASE_URL_PROVIDER_TYPES.includes(connection.providerType)
     ? `${PROVIDER_TYPE_LABELS[connection.providerType]} · ${connection.baseUrl}`
@@ -115,6 +119,9 @@ export function ProviderCard({ connection, manage }: { connection: LlmProviderCo
       )}
       <p className="mb-0 mt-1 text-sm" style={MUTED}>
         {organizationsLabel(connection)}
+      </p>
+      <p className="mb-0 mt-1 text-sm" style={MUTED}>
+        {platformFeaturesLabel(connection)}
       </p>
       {saved && (
         <p className="mb-0 mt-1 text-sm" style={MUTED}>

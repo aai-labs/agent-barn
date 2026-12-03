@@ -251,6 +251,7 @@ def test_a_fresh_platform_lists_openrouter_alone_without_a_key():
                         "env_key_last4": None,
                         "organization_access": "all",
                         "organization_count": 0,
+                        "platform_features": True,
                     }
                 ]
             ),

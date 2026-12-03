@@ -58,14 +58,14 @@ class PlatformMemoryService:
     def models(self, context: CurrentUserContext) -> list[PlatformModelOption]:
         """OpenRouter's models with text, tools and structured responses unless its catalogue can't be
         read, then the stored models LiteLLM's map says support tools and structured responses, unless
-        it can't be read, among the live connections with a key open to all Organizations."""
+        it can't be read, among the live connections with a key and platform features on."""
         self.authority.require_platform_admin(context.user)
         return self._options(with_catalogue=True, catalogue_required=False, price_map_required=False)
 
     def update(self, data: PlatformMemorySettingsUpdate, context: CurrentUserContext) -> PlatformMemorySettingsRead:
         """Refused with 503 while the catalogue an OpenRouter model needs, or the map a stored model
         needs, can't be read, 422 for a model not listed, and 409 when, under the connection's lock, it
-        is no longer offered to all Organizations."""
+        is no longer offered or its connection's platform features are off."""
         self.authority.require_platform_admin(context.user)
         on_openrouter = connection_slug(data.model) == OPENROUTER_SLUG
         options = self._options(
@@ -109,7 +109,7 @@ class PlatformMemoryService:
         return self.pool.options(
             with_catalogue=with_catalogue,
             catalogue_required=catalogue_required,
-            all_organizations_only=True,
+            platform_features_only=True,
             catalogue_filter=_catalogue_supports_memory,
             stored_filter=_stored_supports_memory,
             price_map_required=price_map_required,

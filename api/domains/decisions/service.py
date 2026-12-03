@@ -2,19 +2,22 @@
 
 A feature asks through `DecisionService.decide` with the question types from
 `api.infrastructure.litellm.decisions` and gets typed answers back. Which model answers
-is a setting, not code: Platform Administrators choose the default by name, a caller
-may name another for one call, and `DECISION_MODELS` maps each name to its slug.
+is a setting, not code: Platform Administrators choose it from OpenRouter's decision models
+and the stored models LiteLLM's map says serve decisions, and `DECISION_DEFAULT_MODEL` answers
+until they do.
 
 The state goes to the model provider exactly as given; what it contains is the caller's choice.
 """
 
 import logging
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import HTTPException
 from injector import inject, singleton
+from sqlmodel import Session
 
 from api.core.config import Config
 from api.domains.agents.key_models import AgentKeyModelService
@@ -23,7 +26,23 @@ from api.domains.auth.models import CurrentUserContext
 from api.domains.decisions.models import PlatformDecisionSettingsRead, PlatformDecisionSettingsUpdate
 from api.domains.decisions.repository import PlatformDecisionRepository
 from api.domains.events import EventDeliveryDispatcher
+from api.domains.llm_providers.access import (
+    ModelNotStored,
+    ProviderNotOpen,
+    UnknownConnection,
+    connection_model_id,
+    connection_slug,
+)
+from api.domains.llm_providers.lookup import LlmProviderAccessLookup
+from api.domains.llm_providers.models import (
+    MODEL_ID_PATTERN,
+    OPENROUTER_SLUG,
+    LlmProviderConnection,
+    LlmProviderModel,
+)
+from api.domains.llm_providers.platform_pool import PlatformModelOption, PlatformModelPool
 from api.domains.platform_admin.service import PlatformAdminService
+from api.infrastructure.litellm.client import LiteLLMModelPrice, litellm_price_key
 from api.infrastructure.litellm.decisions import (
     DEFAULT_TIMEOUT_SECONDS,
     DecisionError,
@@ -32,8 +51,24 @@ from api.infrastructure.litellm.decisions import (
     LiteLLMDecisionClient,
     Question,
 )
+from api.infrastructure.openrouter.client import OpenRouterClient, OpenRouterError
 
 logger = logging.getLogger(__name__)
+
+NOT_LISTED = "Choose one of the available decision models."
+NO_LONGER_OFFERED = "{model} is no longer offered by {connection}. Nothing was saved."
+
+
+def _savable_id(model: dict) -> bool:
+    return re.fullmatch(MODEL_ID_PATTERN, model["id"]) is not None
+
+
+def _stored_supports_decisions(
+    connection: LlmProviderConnection, model: LlmProviderModel, prices: Mapping[str, LiteLLMModelPrice]
+) -> bool:
+    key = model.litellm_price_key or litellm_price_key(connection.provider_type, model.model_id)
+    price = prices.get(key) if key else None
+    return price is not None and price.supports_decisions
 
 
 @inject
@@ -50,6 +85,9 @@ class DecisionService:
     authority: PlatformAdminService
     agent_keys: AgentLlmBudgetService
     key_models: AgentKeyModelService
+    pool: PlatformModelPool
+    llm_provider_access: LlmProviderAccessLookup
+    catalog: OpenRouterClient
     client: LiteLLMDecisionClient
     config: Config
     dispatcher: EventDeliveryDispatcher
@@ -60,19 +98,14 @@ class DecisionService:
         state: str | Mapping[str, object] | Sequence[object],
         questions: Mapping[str, Question],
         *,
-        model: str | None = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     ) -> DecisionResult:
-        """Ask every question about `state`, billed to the Agent.
+        """Ask every question about `state` of the Platform's decision model, billed to the Agent.
 
-        `model` names an entry of DECISION_MODELS for this call only; an unknown name is
-        a ValueError. `timeout_seconds` bounds each request to the model; a caller on a busy
-        request path passes a short one. Failures raise DecisionError and never carry
-        request content.
+        `timeout_seconds` bounds each request to the model; a caller on a busy request path
+        passes a short one. Failures raise DecisionError and never carry request content.
         """
-        if model is not None and model not in self.config.decision_models:
-            raise ValueError(f"Unknown decision model: {model}")
-        slug = self.config.decision_models[model or self.current_model()]
+        slug = self.current_model()
         if not self.config.litellm_base_url:
             raise DecisionError(DecisionFailure.UNAVAILABLE)
         api_key = self.agent_keys.agent_key(agent_id)
@@ -93,39 +126,86 @@ class DecisionService:
             return False
 
     def current_model(self) -> str:
-        """The Platform's chosen name, or the deployment default if that is no longer configured."""
-        return self._effective_settings().model
+        """The Platform's chosen slug, or the deployment default before one is chosen."""
+        return self.repository.read(self.config.decision_default_model).model
 
     def read_settings(self, context: CurrentUserContext) -> PlatformDecisionSettingsRead:
-        """The model that answers now, which is the default when the saved choice is no longer configured."""
+        """The model that answers, and whether it can: its connection is live with a key and platform
+        features on, and OpenRouter's decision list offers it or, off OpenRouter, the connection stores
+        it. While OpenRouter's list can't be read, an OpenRouter model counts as offered."""
         self.authority.require_platform_admin(context.user)
-        return self._effective_settings()
+        return self._with_availability(self.repository.read(self.config.decision_default_model))
 
-    def _effective_settings(self) -> PlatformDecisionSettingsRead:
-        settings = self.repository.read(self.config.decision_default_model)
-        if settings.model in self.config.decision_models:
-            return settings
-        logger.warning("The chosen decision model is no longer configured; using the deployment default")
-        return PlatformDecisionSettingsRead(model=self.config.decision_default_model)
-
-    def models(self, context: CurrentUserContext) -> list[dict[str, str]]:
+    def models(self, context: CurrentUserContext) -> list[PlatformModelOption]:
+        """OpenRouter's decision models unless its list can't be read, then the stored models LiteLLM's
+        map says serve decisions, unless it can't be read, among the live connections with a key and
+        platform features on."""
         self.authority.require_platform_admin(context.user)
-        return [
-            {"value": name, "label": f"{name} ({slug.removeprefix('openrouter/')})"}
-            for name, slug in self.config.decision_models.items()
-        ]
+        return self._options(with_catalogue=True, catalogue_required=False, price_map_required=False)
 
     def update_settings(
         self, data: PlatformDecisionSettingsUpdate, context: CurrentUserContext
     ) -> PlatformDecisionSettingsRead:
+        """Refused with 503 while the list an OpenRouter model needs, or the map a stored model needs,
+        can't be read, 422 for a model not listed, and 409 when, under the connection's lock, it is no
+        longer offered or its connection's platform features are off."""
         self.authority.require_platform_admin(context.user)
-        if data.model not in self.config.decision_models:
-            raise HTTPException(422, "Choose one of the available decision models.")
+        on_openrouter = connection_slug(data.model) == OPENROUTER_SLUG
+        options = self._options(
+            with_catalogue=on_openrouter, catalogue_required=on_openrouter, price_map_required=not on_openrouter
+        )
+        option = next((option for option in options if option.value == data.model), None)
+        if option is None:
+            raise HTTPException(422, NOT_LISTED)
+
+        def prepare(session: Session, _previous: str) -> None:
+            try:
+                self.llm_provider_access.require_platform_model(session, data.model)
+            except UnknownConnection, ModelNotStored, ProviderNotOpen:
+                raise HTTPException(
+                    409, NO_LONGER_OFFERED.format(model=data.model, connection=option.connection)
+                ) from None
+
         result, ids = self.repository.set_model(
             data.model,
             self.config.decision_default_model,
             context.user.id,
             context.user.full_name or context.user.email,
+            prepare,
         )
         self.dispatcher.enqueue_immediate(ids)
-        return result
+        return self._with_availability(result)
+
+    def _options(
+        self, *, with_catalogue: bool, catalogue_required: bool, price_map_required: bool
+    ) -> list[PlatformModelOption]:
+        return self.pool.options(
+            with_catalogue=with_catalogue,
+            catalogue_required=catalogue_required,
+            platform_features_only=True,
+            catalogue=self.catalog.list_decision_models,
+            catalogue_filter=_savable_id,
+            stored_filter=_stored_supports_decisions,
+            price_map_required=price_map_required,
+        )
+
+    def _with_availability(self, settings: PlatformDecisionSettingsRead) -> PlatformDecisionSettingsRead:
+        slug = connection_slug(settings.model)
+        model_id = connection_model_id(settings.model)
+        available = any(
+            connection.platform_features
+            and (
+                self._openrouter_lists(model_id)
+                if slug == OPENROUTER_SLUG
+                else any(model.model_id == model_id for model in models)
+            )
+            for connection, models in self.llm_provider_access.live_models()
+            if connection.slug == slug
+        )
+        return settings.model_copy(update={"available": available})
+
+    def _openrouter_lists(self, model_id: str) -> bool:
+        try:
+            return any(model["id"] == model_id for model in self.catalog.list_decision_models())
+        except OpenRouterError:
+            return True

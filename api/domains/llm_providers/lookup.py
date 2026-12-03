@@ -100,10 +100,10 @@ class LlmProviderAccessLookup:
         return self.repository.stranded_organizations(session, connection)
 
     def require_platform_model(self, session: Session, model: str) -> None:
-        """As `require_platform_default`, and raises ProviderNotOpen unless the connection is open to
-        all Organizations."""
+        """As `require_platform_default`, and raises ProviderNotOpen unless the connection has platform
+        features on."""
         connection = self._held_platform_connection(session, model)
-        if connection.organization_access != OrganizationAccess.ALL:
+        if not connection.platform_features:
             raise ProviderNotOpen(connection.name)
 
     def _held_platform_connection(self, session: Session, model: str) -> LlmProviderConnection:

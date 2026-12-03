@@ -5,7 +5,7 @@ from uuid import uuid7
 import pytest
 from fastapi import status
 from hamcrest import assert_that, contains_exactly, equal_to, has_entries, has_length, none
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlmodel import Session, col, select
 
 from api.core.config import Config
@@ -65,7 +65,15 @@ def the_model_catalog_is(models):
     return step
 
 
-def a_connection(provider_type: ProviderType, name: str, access: OrganizationAccess, model_id: str, *, keyed=True):
+def a_connection(
+    provider_type: ProviderType,
+    name: str,
+    access: OrganizationAccess,
+    model_id: str,
+    *,
+    keyed=True,
+    platform_features=True,
+):
     def step(context):
         with Session(context.postgres_delegate.engine) as session:
             connection = LlmProviderConnection(
@@ -73,6 +81,7 @@ def a_connection(provider_type: ProviderType, name: str, access: OrganizationAcc
                 name=name,
                 provider_type=provider_type,
                 organization_access=access,
+                platform_features=platform_features,
                 api_key_encrypted=encrypt_token("sk-test-key-a1b2", TEST_ENCRYPTION_KEY) if keyed else None,
                 api_key_last4="a1b2" if keyed else None,
             )
@@ -200,7 +209,7 @@ def test_an_unavailable_catalog_changes_nothing():
             assert_that(_changed_events(context), has_length(0))
 
 
-def test_the_models_include_stored_models_of_connections_open_to_all_openrouter_first():
+def test_the_models_include_stored_models_of_connections_with_platform_features_on_openrouter_first():
     with given(
         playbooks_api_setup(
             a_platform_admin_without_membership(), anthropic_open_to_all(), the_model_catalog_is(CATALOG)
@@ -215,15 +224,20 @@ def test_the_models_include_stored_models_of_connections_open_to_all_openrouter_
 
 
 @pytest.mark.parametrize(
-    ("access", "keyed"),
-    [(OrganizationAccess.ONLY, True), (OrganizationAccess.NONE, True), (OrganizationAccess.ALL, False)],
-    ids=["only", "none", "no_key"],
+    ("platform_features", "keyed"), [(False, True), (True, False)], ids=["platform_features_off", "no_key"]
 )
-def test_a_connection_not_open_to_all_or_without_a_key_is_left_out(access, keyed):
+def test_a_connection_with_platform_features_off_or_without_a_key_is_left_out(platform_features, keyed):
     with given(
         playbooks_api_setup(
             a_platform_admin_without_membership(),
-            a_connection(ProviderType.ANTHROPIC, "Anthropic", access, ANTHROPIC_MODEL, keyed=keyed),
+            a_connection(
+                ProviderType.ANTHROPIC,
+                "Anthropic",
+                OrganizationAccess.ALL,
+                ANTHROPIC_MODEL,
+                keyed=keyed,
+                platform_features=platform_features,
+            ),
             the_model_catalog_is(CATALOG),
         )
     ) as context:
@@ -234,6 +248,58 @@ def test_a_connection_not_open_to_all_or_without_a_key_is_left_out(access, keyed
         with then("the connection's model is neither listed nor saved"):
             assert_that(listed.json(), equal_to(OPENROUTER_OPTIONS))
             assert_that(saved.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
+            assert_that(_stored(context), none())
+            assert_that(_changed_events(context), has_length(0))
+
+
+@pytest.mark.parametrize("access", [OrganizationAccess.ONLY, OrganizationAccess.NONE])
+def test_a_connection_not_open_to_all_with_platform_features_on_is_listed_and_saved(access):
+    with given(
+        playbooks_api_setup(
+            a_platform_admin_without_membership(),
+            a_connection(ProviderType.ANTHROPIC, "Anthropic", access, ANTHROPIC_MODEL),
+            the_model_catalog_is(CATALOG),
+        )
+    ) as context:
+        with when("a Platform Administrator lists the models and saves the connection's model"):
+            listed = context.client.get(BASE + "/models", headers=_auth(context))
+            saved = context.client.put(BASE, headers=_auth(context), json={"model": ANTHROPIC_CHOICE})
+
+        with then("the connection's model is listed and saved"):
+            assert_that(listed.json(), equal_to([*OPENROUTER_OPTIONS, ANTHROPIC_OPTION]))
+            assert_that(saved.status_code, equal_to(status.HTTP_200_OK), saved.text)
+            assert_that(_stored(context), equal_to(ANTHROPIC_CHOICE))
+
+
+def test_platform_features_turned_off_after_the_first_check_are_refused_under_the_lock():
+    with given(
+        playbooks_api_setup(
+            a_platform_admin_without_membership(), anthropic_open_to_all(), the_model_catalog_is(CATALOG)
+        )
+    ) as context:
+        original = LlmProviderAccessLookup.live_models
+
+        def then_turned_off(self):
+            found = original(self)
+            with Session(context.postgres_delegate.engine) as session:
+                session.exec(
+                    update(LlmProviderConnection)
+                    .where(col(LlmProviderConnection.slug) == ProviderType.ANTHROPIC.value)
+                    .values(platform_features=False)
+                )
+                session.commit()
+            return found
+
+        with when("Anthropic's platform features are turned off after the first check"):
+            with patch.object(LlmProviderAccessLookup, "live_models", then_turned_off):
+                response = context.client.put(BASE, headers=_auth(context), json={"model": ANTHROPIC_CHOICE})
+
+        with then("the save is refused and nothing is stored"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+            assert_that(
+                response.json()["detail"],
+                equal_to(f"{ANTHROPIC_CHOICE} is no longer offered by Anthropic. Nothing was saved."),
+            )
             assert_that(_stored(context), none())
             assert_that(_changed_events(context), has_length(0))
 
