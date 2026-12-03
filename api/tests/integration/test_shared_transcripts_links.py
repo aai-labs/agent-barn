@@ -179,3 +179,19 @@ def test_the_list_says_who_may_restore_and_a_deleted_agents_share_reads_as_such(
         with then("a revoked share of it reads as Agent deleted and can't be restored"):
             items = _list(context).json()["items"]
             assert_that([(i["status"], i["can_restore"]) for i in items], equal_to([("AGENT_DELETED", False)] * 2))
+
+
+def test_an_agent_owner_who_is_a_member_may_restore_what_an_admin_revoked():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        agent_owner, member = _member_token(context, OrganizationRole.MEMBER, AGENT_OWNER_ROLE_ID)
+        web_chat_thread_has_messages([("user", "an owner's question"), ("agent", "an answer")], user=member)(context)
+        transcript_id = _shared(context, token=agent_owner)["shared_transcript"]["id"]
+        _revoke(context, transcript_id)
+
+        with when("they list their shares, then restore it"):
+            listed = _list(context, agent_owner).json()["items"]
+            response = _restore(context, transcript_id, agent_owner)
+
+        with then("the list offers what the API allows"):
+            assert_that(listed[0], has_entries(status="REVOKED", can_restore=True))
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
