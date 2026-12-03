@@ -14,9 +14,12 @@ from injector import inject, singleton
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent
 from api.domains.auth.models import CurrentUserContext
+from api.domains.communications.models import CommunicationConnection
 from api.domains.communications.plugins.web import WebPlatformPlugin
 from api.domains.communications.repository import CommunicationConnectionRepository
-from api.domains.conversations.models import AgentChatMessage, MessageDirection
+from api.domains.conversations.models import AgentChatMessage, ConversationsFilter, MessageDirection
+from api.domains.conversations.repository import ConversationRepository
+from api.domains.conversations.service import group_threads
 from api.domains.events.catalog import SHARED_TRANSCRIPT_CREATED, SHARED_TRANSCRIPT_REVOKED
 from api.domains.events.dispatch import EventDeliveryDispatcher
 from api.domains.onboarding.settings_service import TrialSettingsService
@@ -26,6 +29,7 @@ from api.domains.shared_transcripts.models import (
     MAX_PREVIEW_MESSAGES,
     MAX_SHARED_MESSAGES,
     MAX_TITLE_LENGTH,
+    ConversationSource,
     CopiedMessage,
     PublicSharedTranscript,
     PublicSharedTranscriptMessage,
@@ -39,6 +43,7 @@ from api.domains.shared_transcripts.models import (
     SharedTranscriptSourceKind,
     SharedTranscriptStatus,
     SharedTranscriptUpdate,
+    WebChatThreadSource,
 )
 from api.domains.shared_transcripts.rate_limit import PublicReadRateLimiter
 from api.domains.shared_transcripts.repository import AuditActor, SharedTranscriptRepository
@@ -48,6 +53,7 @@ from api.infrastructure.shared.models import PaginatedItems
 DEFAULT_TITLE_LENGTH = 80
 _TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 _NOT_FOUND = "Shared Transcript not found"
+_CONVERSATION_NOT_FOUND = "Conversation not found"
 _PARTICIPANT = "Participant 1"
 
 
@@ -73,19 +79,28 @@ def snapshot_messages(
     thread, which is the sharer's own: every message not from the Agent is theirs and
     carries that label ("Participant 1", or their name when they chose to show it).
     """
-    numbers: dict[str, int] = {}
     snapshot = []
-    for message in messages:
-        if message.direction == MessageDirection.OUTBOUND:
+    for message, number in zip(messages, participant_numbers(messages), strict=True):
+        if number is None:
             snapshot.append(CopiedMessage(from_agent=True, sender_label="", content=message.content))
             continue
-        if sharer_label is not None:
-            label = sharer_label
-        else:
-            sender_key = message.sender_id or message.sender_name or ""
-            label = f"Participant {numbers.setdefault(sender_key, len(numbers) + 1)}"
+        label = sharer_label if sharer_label is not None else f"Participant {number}"
         snapshot.append(CopiedMessage(from_agent=False, sender_label=label, content=message.content))
     return snapshot
+
+
+def participant_numbers(messages: Sequence[AgentChatMessage]) -> list[int | None]:
+    """Each message's participant number, counting senders from 1 by first appearance;
+    None for the Agent's own messages."""
+    numbers: dict[str, int] = {}
+    result: list[int | None] = []
+    for message in messages:
+        if message.direction == MessageDirection.OUTBOUND:
+            result.append(None)
+            continue
+        sender_key = message.sender_id or message.sender_name or ""
+        result.append(numbers.setdefault(sender_key, len(numbers) + 1))
+    return result
 
 
 def select_messages(
@@ -136,6 +151,7 @@ class SharedTranscriptService:
     permission_policy: PermissionPolicy
     repository: SharedTranscriptRepository
     connections: CommunicationConnectionRepository
+    conversations: ConversationRepository
     web_chat: WebChatRepository
     trial_settings: TrialSettingsService
     dispatcher: EventDeliveryDispatcher
@@ -163,26 +179,113 @@ class SharedTranscriptService:
             own_name=self._own_name(context),
         )
 
-    def share_web_chat_thread(
+    def preview_conversation(
+        self, context: CurrentUserContext, agent_id: UUID, source: ConversationSource
+    ) -> SharedTranscriptPreview:
+        """The latest messages of a channel, direct message or thread, numbered as they
+        would be shared. Each carries its sender's name for the sharer alone."""
+        agent, _, window, has_earlier = self._conversation_window(context, agent_id, source)
+        return SharedTranscriptPreview(
+            messages=[
+                SharedTranscriptPreviewMessage(
+                    id=message.id,
+                    from_agent=number is None,
+                    sender_label=agent.name if number is None else f"Participant {number}",
+                    content=message.content,
+                    occurred_at=message.occurred_at,
+                    participant=number,
+                    sender_name=None if number is None else (message.sender_name or message.sender_id),
+                )
+                for message, number in zip(window, participant_numbers(window), strict=True)
+            ],
+            has_earlier=has_earlier,
+            own_name=None,
+        )
+
+    def share(
         self, context: CurrentUserContext, agent_id: UUID, data: SharedTranscriptCreate
     ) -> SharedTranscriptCreated:
+        if isinstance(data.source, ConversationSource):
+            return self._share_conversation(context, agent_id, data, data.source)
+        return self._share_web_chat_thread(context, agent_id, data, data.source)
+
+    def _share_web_chat_thread(
+        self, context: CurrentUserContext, agent_id: UUID, data: SharedTranscriptCreate, source: WebChatThreadSource
+    ) -> SharedTranscriptCreated:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
-        thread_id = data.source.thread_id
+        thread_id = source.thread_id
         window, _ = self._web_chat_window(context, agent, thread_id)
-        selected = select_messages(
-            window,
-            first_id=data.first_message_id,
-            last_id=data.last_message_id,
-            excluded_ids=data.excluded_message_ids,
-        )
+        selected = self._select(window, data)
         sharer_label = _PARTICIPANT
         if data.show_own_name:
             own_name = self._own_name(context)
             if own_name is None:
                 raise _bad_request("Add your name to your profile to show it on a Shared Transcript.")
             sharer_label = own_name
+        return self._create(
+            context,
+            agent,
+            data,
+            snapshot_messages(selected, sharer_label=sharer_label),
+            first_content=selected[0].content,
+            platform_key=WebPlatformPlugin.key,
+            source_kind=SharedTranscriptSourceKind.WEB_CHAT_THREAD,
+            source_connection_id=selected[0].connection_id,
+            # A Web Chat thread belongs to the person chatting: their user id is its channel.
+            source_channel_id=str(context.user.id),
+            source_thread_id=thread_id,
+        )
 
-        title = (data.title or "").strip() or default_title(selected[0].content)
+    def _share_conversation(
+        self, context: CurrentUserContext, agent_id: UUID, data: SharedTranscriptCreate, source: ConversationSource
+    ) -> SharedTranscriptCreated:
+        """Every sender but the Agent is a numbered participant: nobody in a channel chose to
+        be published, so no name is ever shown."""
+        if data.show_own_name:
+            raise _bad_request("Only a Web Chat sharer can show their name. Conversations are always anonymized.")
+        agent, connection, window, _ = self._conversation_window(context, agent_id, source)
+        selected = self._select(window, data)
+        return self._create(
+            context,
+            agent,
+            data,
+            snapshot_messages(selected),
+            first_content=selected[0].content,
+            platform_key=connection.platform_key,
+            source_kind=(
+                SharedTranscriptSourceKind.CONVERSATION_CHANNEL
+                if source.thread_root_id is None
+                else SharedTranscriptSourceKind.CONVERSATION_THREAD
+            ),
+            source_connection_id=connection.id,
+            source_channel_id=source.channel_id,
+            source_thread_id=None if source.thread_root_id is None else str(source.thread_root_id),
+        )
+
+    @staticmethod
+    def _select(window: Sequence[AgentChatMessage], data: SharedTranscriptCreate) -> list[AgentChatMessage]:
+        return select_messages(
+            window,
+            first_id=data.first_message_id,
+            last_id=data.last_message_id,
+            excluded_ids=data.excluded_message_ids,
+        )
+
+    def _create(
+        self,
+        context: CurrentUserContext,
+        agent: Agent,
+        data: SharedTranscriptCreate,
+        messages: list[CopiedMessage],
+        *,
+        first_content: str,
+        platform_key: str,
+        source_kind: SharedTranscriptSourceKind,
+        source_connection_id: UUID | None,
+        source_channel_id: str,
+        source_thread_id: str | None,
+    ) -> SharedTranscriptCreated:
+        title = (data.title or "").strip() or default_title(first_content)
         token = secrets.token_urlsafe(32)
         transcript = SharedTranscript(
             organization_id=agent.organization_id,
@@ -190,22 +293,16 @@ class SharedTranscriptService:
             token_hash=hash_token(token),
             title=title[:MAX_TITLE_LENGTH],
             agent_name=agent.name,
-            platform_key=WebPlatformPlugin.key,
-            source_kind=SharedTranscriptSourceKind.WEB_CHAT_THREAD,
-            source_connection_id=selected[0].connection_id,
-            # A Web Chat thread belongs to the person chatting: their user id is its channel.
-            source_channel_id=str(context.user.id),
-            source_thread_id=thread_id,
-            message_count=len(selected),
+            platform_key=platform_key,
+            source_kind=source_kind,
+            source_connection_id=source_connection_id,
+            source_channel_id=source_channel_id,
+            source_thread_id=source_thread_id,
+            message_count=len(messages),
             shared_by_user_id=context.user.id,
             shared_by_display=context.user.email,
         )
-        delivery_ids = self.repository.create(
-            transcript,
-            snapshot_messages(selected, sharer_label=sharer_label),
-            self._actor(context),
-            SHARED_TRANSCRIPT_CREATED,
-        )
+        delivery_ids = self.repository.create(transcript, messages, self._actor(context), SHARED_TRANSCRIPT_CREATED)
         self.dispatcher.enqueue_immediate(delivery_ids)
         return SharedTranscriptCreated(shared_transcript=self._read(transcript), token=token, path=f"/s/{token}")
 
@@ -312,6 +409,39 @@ class SharedTranscriptService:
         has_earlier = len(messages) > MAX_PREVIEW_MESSAGES
         window = messages[1:] if has_earlier else messages
         return [message for message in window if message.content.strip()], has_earlier
+
+    def _conversation_window(
+        self, context: CurrentUserContext, agent_id: UUID, source: ConversationSource
+    ) -> tuple[Agent, CommunicationConnection, list[AgentChatMessage], bool]:
+        """The latest non-empty messages of one location, oldest first, and whether older
+        ones exist. Threads are grouped exactly as the Conversations tab shows them. The
+        Web Chat Connection is not a Conversation: it is shared from the Chat tab."""
+        agent = self.authorization.require_visible(context, agent_id)
+        scope = self.authorization.require_action_for_visible(context, agent, PermissionKey.AGENT_CONVERSATION_SHARE)
+        connection = self.connections.get_for_agent(source.connection_id, agent.id)
+        if connection is None or connection.platform_key == WebPlatformPlugin.key:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
+        threads = group_threads(
+            self.conversations.find_all_channel_messages(
+                agent_id=agent.id,
+                connection_id=connection.id,
+                channel_id=source.channel_id,
+                filter=ConversationsFilter(),
+                authorization_scope=scope,
+            )
+        )
+        if source.thread_root_id is None:
+            location = [root for root, _ in threads]
+        else:
+            thread = next((thread for thread in threads if thread[0].id == source.thread_root_id), None)
+            if thread is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
+            location = [thread[0], *thread[1]]
+        if not threads:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
+        location = [message for message in location if message.content.strip()]
+        has_earlier = len(location) > MAX_PREVIEW_MESSAGES
+        return agent, connection, location[-MAX_PREVIEW_MESSAGES:], has_earlier
 
     @staticmethod
     def _own_name(context: CurrentUserContext) -> str | None:

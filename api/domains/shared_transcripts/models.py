@@ -1,6 +1,7 @@
 import enum
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -20,6 +21,10 @@ MAX_PREVIEW_MESSAGES = 1000
 
 class SharedTranscriptSourceKind(str, enum.Enum):
     WEB_CHAT_THREAD = "WEB_CHAT_THREAD"
+    # From the Conversations tab: a channel's or direct message's top-level messages,
+    # or one thread (its root and replies).
+    CONVERSATION_CHANNEL = "CONVERSATION_CHANNEL"
+    CONVERSATION_THREAD = "CONVERSATION_THREAD"
 
 
 class SharedTranscript(BaseModel, table=True):
@@ -80,10 +85,27 @@ class CopiedMessage:
 
 
 class WebChatThreadSource(PydanticBaseModel):
+    """The requester's own Web Chat thread."""
+
     model_config = ConfigDict(extra="forbid")
 
-    kind: SharedTranscriptSourceKind = SharedTranscriptSourceKind.WEB_CHAT_THREAD
+    kind: Literal["WEB_CHAT_THREAD"] = "WEB_CHAT_THREAD"
     thread_id: str = Field(default=MAIN_THREAD_ID, min_length=1, max_length=128)
+
+
+class ConversationSource(PydanticBaseModel):
+    """A location in the Agent's Conversations: a channel or direct message, whose
+    top-level messages are shared, or with ``thread_root_id`` one thread in it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["CONVERSATION"] = "CONVERSATION"
+    connection_id: UUID
+    channel_id: str = Field(min_length=1, max_length=512)
+    thread_root_id: UUID | None = None
+
+
+SharedTranscriptSource = Annotated[WebChatThreadSource | ConversationSource, Field(discriminator="kind")]
 
 
 class SharedTranscriptCreate(PydanticBaseModel):
@@ -92,7 +114,7 @@ class SharedTranscriptCreate(PydanticBaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    source: WebChatThreadSource
+    source: SharedTranscriptSource
     first_message_id: UUID | None = None
     last_message_id: UUID | None = None
     excluded_message_ids: list[UUID] = Field(default_factory=list, max_length=MAX_SHARED_MESSAGES)
@@ -114,6 +136,11 @@ class SharedTranscriptPreviewMessage(PydanticBaseModel):
     sender_label: str
     content: str
     occurred_at: datetime
+    # Conversations only. The participant's number across the whole preview: a share
+    # renumbers its own participants from 1 in order of appearance.
+    participant: int | None = None
+    # Conversations only, for the sharer to tell participants apart. Never copied.
+    sender_name: str | None = None
 
 
 class SharedTranscriptPreview(PydanticBaseModel):

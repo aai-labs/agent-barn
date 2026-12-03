@@ -97,11 +97,9 @@ class ConversationService:
         )
 
 
-def _group_into_threads(
-    messages: list[AgentChatMessage],
-    cursor: ConversationsCursor,
-    page_size: int,
-) -> tuple[list[ConversationThreadRead], bool, ConversationsCursor | None]:
+def group_threads(messages: list[AgentChatMessage]) -> list[tuple[AgentChatMessage, list[AgentChatMessage]]]:
+    """A channel's messages as (root, replies) threads, oldest root first, the way the
+    Conversations tab shows them. A message outside any thread is a root with no replies."""
     by_thread: dict[str | None, list[AgentChatMessage]] = {}
     for m in messages:
         by_thread.setdefault(m.thread_id, []).append(m)
@@ -153,6 +151,16 @@ def _group_into_threads(
         if nm.id not in used_null_ids:
             raw_threads.append((nm, []))
 
+    raw_threads.sort(key=lambda t: (t[0].occurred_at, t[0].id))
+    return raw_threads
+
+
+def _group_into_threads(
+    messages: list[AgentChatMessage],
+    cursor: ConversationsCursor,
+    page_size: int,
+) -> tuple[list[ConversationThreadRead], bool, ConversationsCursor | None]:
+    raw_threads = group_threads(messages)
     raw_threads.sort(key=lambda t: (t[0].occurred_at, t[0].id), reverse=True)
 
     if cursor.before_occurred_at is not None:

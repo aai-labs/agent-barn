@@ -121,6 +121,16 @@ class CommunicationConnectionRepository:
                 .limit(1)
             ).one_or_none()
 
+    def get_for_agent(self, connection_id: UUID, agent_id: UUID) -> CommunicationConnection | None:
+        """One of an Agent's Connections, retired or not: its history stays readable."""
+        with Session(self.delegate.engine) as session:
+            return session.exec(
+                select(CommunicationConnection).where(
+                    col(CommunicationConnection.id) == connection_id,
+                    col(CommunicationConnection.agent_id) == agent_id,
+                )
+            ).one_or_none()
+
     def get_active(self, connection_id: UUID) -> CommunicationConnection | None:
         with Session(self.delegate.engine) as session:
             return session.exec(

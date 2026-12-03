@@ -28,6 +28,7 @@ class PermissionKey(str, Enum):
     AGENT_ACCESS_MANAGE = "agent.access.manage"
     AGENT_SECRET_MANAGE = "agent.secret.manage"
     AGENT_MEMORY_MANAGE = "agent.memory.manage"
+    AGENT_CONVERSATION_SHARE = "agent.conversation.share"
     MEMORY_ACCESS_MANAGE = "memory.access.manage"
     TEMPLATE_READ = "template.read"
     TEMPLATE_MANAGE = "template.manage"
@@ -94,6 +95,7 @@ PERMISSIONS: tuple[PermissionSeed, ...] = (
     PermissionSeed(UUID("8c5ae860-1a12-52e0-8902-de39b94e8145"), PermissionKey.AGENT_ACCESS_MANAGE),
     PermissionSeed(UUID("4412d59f-4e8c-5e7e-81a9-b257f99f9dbf"), PermissionKey.AGENT_SECRET_MANAGE),
     PermissionSeed(UUID("a0a4981e-d2da-534e-9258-e7fb8e76e08e"), PermissionKey.AGENT_MEMORY_MANAGE),
+    PermissionSeed(UUID("57b4d22d-71f3-4e49-9fd1-4330c6cd33e3"), PermissionKey.AGENT_CONVERSATION_SHARE),
     PermissionSeed(UUID("77c885cb-06d0-5fd3-a990-60c129c273f6"), PermissionKey.MEMORY_ACCESS_MANAGE),
     PermissionSeed(UUID("a07c3af3-17d6-53cf-841a-80d509b94de4"), PermissionKey.TEMPLATE_READ),
     PermissionSeed(UUID("7b44d5da-b324-586b-9d32-d9c49c293037"), PermissionKey.TEMPLATE_MANAGE),
@@ -197,10 +199,12 @@ _EDITOR_KEYS = _VIEWER_KEYS | {
     PermissionKey.AGENT_SECRET_MANAGE,
 }
 # Memory is Owner-only: enabling it starts paid Hindsight model calls for the Agent.
+# Sharing a Conversation publishes other people's messages, so it is Owner-only too.
 _OWNER_KEYS = _EDITOR_KEYS | {
     PermissionKey.AGENT_DELETE,
     PermissionKey.AGENT_ACCESS_MANAGE,
     PermissionKey.AGENT_MEMORY_MANAGE,
+    PermissionKey.AGENT_CONVERSATION_SHARE,
 }
 SYSTEM_AGENT_ACCESS_ROLE_GRANTS: dict[UUID, frozenset[PermissionKey]] = {
     AGENT_VIEWER_ROLE_ID: _VIEWER_KEYS,

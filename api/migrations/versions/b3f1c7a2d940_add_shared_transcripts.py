@@ -4,9 +4,10 @@ Revision ID: b3f1c7a2d940
 Revises: 58be5b1ae52e
 Create Date: 2026-12-03
 
-Shared Transcripts and their copied messages, and the `shared_transcript.manage`
+Shared Transcripts and their copied messages, the `shared_transcript.manage`
 Permission, which Owners and Admins hold to list, rename and revoke any of the
-Organization's Shared Transcripts.
+Organization's Shared Transcripts, and the Agent Permission `agent.conversation.share`,
+granted to the locked Agent Owner role, to share from an Agent's Conversations.
 """
 
 from collections.abc import Sequence
@@ -24,13 +25,20 @@ depends_on: str | Sequence[str] | None = None
 # shipped, whatever the catalogue in code says later.
 SHARED_TRANSCRIPT_MANAGE_ID = UUID("81c2b029-90f8-406e-b4eb-2f1d5a0c3c18")
 SHARED_TRANSCRIPT_MANAGE_KEY = "shared_transcript.manage"
+AGENT_CONVERSATION_SHARE_ID = UUID("57b4d22d-71f3-4e49-9fd1-4330c6cd33e3")
+AGENT_CONVERSATION_SHARE_KEY = "agent.conversation.share"
+AGENT_OWNER_ROLE_ID = UUID("8f2a47ff-7caf-5ded-9027-4a16b85620b3")
 
 
-def _with_catalogue_unlocked(statement: sa.TextClause, **params: object) -> None:
-    """The Permission catalogue is immutable by trigger; a migration is the one place
-    allowed to change it, and it locks it again in the same transaction."""
+def _with_catalogue_unlocked(*statements: sa.TextClause) -> None:
+    """The Permission catalogue and the locked roles' grants are immutable by trigger; a
+    migration is the one place allowed to change them, and it locks them again in the
+    same transaction."""
     op.execute("ALTER TABLE permissions DISABLE TRIGGER trg_permission_catalogue_immutability")
-    op.get_bind().execute(statement, params)
+    op.execute("ALTER TABLE agent_access_role_permissions DISABLE TRIGGER trg_system_agent_role_grant_immutability")
+    for statement in statements:
+        op.get_bind().execute(statement)
+    op.execute("ALTER TABLE agent_access_role_permissions ENABLE TRIGGER trg_system_agent_role_grant_immutability")
     op.execute("ALTER TABLE permissions ENABLE TRIGGER trg_permission_catalogue_immutability")
 
 
@@ -78,18 +86,27 @@ def upgrade() -> None:
         sa.UniqueConstraint("shared_transcript_id", "position", name="uq_shared_transcript_message_position"),
     )
 
+    insert_permission = "INSERT INTO permissions (id, created_at, updated_at, key) VALUES (:id, now(), now(), :key) ON CONFLICT DO NOTHING"
     _with_catalogue_unlocked(
+        sa.text(insert_permission).bindparams(id=SHARED_TRANSCRIPT_MANAGE_ID, key=SHARED_TRANSCRIPT_MANAGE_KEY),
+        sa.text(insert_permission).bindparams(id=AGENT_CONVERSATION_SHARE_ID, key=AGENT_CONVERSATION_SHARE_KEY),
         sa.text(
-            "INSERT INTO permissions (id, created_at, updated_at, key) "
-            "VALUES (:id, now(), now(), :key) ON CONFLICT DO NOTHING"
-        ),
-        id=SHARED_TRANSCRIPT_MANAGE_ID,
-        key=SHARED_TRANSCRIPT_MANAGE_KEY,
+            "INSERT INTO agent_access_role_permissions (role_id, permission_id) "
+            "VALUES (:role_id, :permission_id) ON CONFLICT DO NOTHING"
+        ).bindparams(role_id=AGENT_OWNER_ROLE_ID, permission_id=AGENT_CONVERSATION_SHARE_ID),
     )
 
 
 def downgrade() -> None:
-    _with_catalogue_unlocked(sa.text("DELETE FROM permissions WHERE id = :id"), id=SHARED_TRANSCRIPT_MANAGE_ID)
+    _with_catalogue_unlocked(
+        # Custom Agent Access Roles may also hold it; drop every grant of it.
+        sa.text("DELETE FROM agent_access_role_permissions WHERE permission_id = :id").bindparams(
+            id=AGENT_CONVERSATION_SHARE_ID
+        ),
+        sa.text("DELETE FROM permissions WHERE id IN (:manage, :share)").bindparams(
+            manage=SHARED_TRANSCRIPT_MANAGE_ID, share=AGENT_CONVERSATION_SHARE_ID
+        ),
+    )
     op.drop_table("shared_transcript_message")
     op.drop_index("ix_shared_transcript_organization_created", table_name="shared_transcript")
     op.drop_index("ix_shared_transcript_agent", table_name="shared_transcript")

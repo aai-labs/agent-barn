@@ -9,6 +9,7 @@ from fastapi_injector import Injected
 from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.routes import get_current_user
 from api.domains.shared_transcripts.models import (
+    ConversationSource,
     PublicSharedTranscript,
     SharedTranscriptCreate,
     SharedTranscriptCreated,
@@ -69,6 +70,23 @@ def preview_shared_transcript(
     return service.preview_web_chat_thread(context, agent_id, thread_id)
 
 
+@shared_transcripts_router.get(
+    "/agents/{agent_id}/shared-transcripts/conversation-preview",
+    response_model=SharedTranscriptPreview,
+)
+def preview_conversation_shared_transcript(
+    agent_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Service,
+    connection_id: UUID,
+    channel_id: Annotated[str, Query(min_length=1, max_length=512)],
+    thread_root_id: UUID | None = None,
+) -> SharedTranscriptPreview:
+    """A channel's or direct message's top-level messages, or with ``thread_root_id`` one thread."""
+    source = ConversationSource(connection_id=connection_id, channel_id=channel_id, thread_root_id=thread_root_id)
+    return service.preview_conversation(context, agent_id, source)
+
+
 @shared_transcripts_router.post(
     "/agents/{agent_id}/shared-transcripts",
     status_code=status.HTTP_201_CREATED,
@@ -80,7 +98,7 @@ def create_shared_transcript(
     context: Annotated[CurrentUserContext, Depends(get_current_user())],
     service: Service,
 ) -> SharedTranscriptCreated:
-    return service.share_web_chat_thread(context, agent_id, data)
+    return service.share(context, agent_id, data)
 
 
 @shared_transcripts_router.patch(
