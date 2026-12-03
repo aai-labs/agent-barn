@@ -105,23 +105,40 @@ def test_a_platform_administrator_takes_a_share_link_down_from_what_they_paste(a
             assert_that(_events(context, "shared_transcript.revoked"), has_length(0))
 
 
-def test_taking_down_a_revoked_link_changes_nothing_and_records_nothing():
+def test_taking_down_again_changes_nothing_and_records_nothing():
     with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
         created = _shared(context)
         admin_token, _ = _platform_admin_token(context)
         _take_down(context, created["path"], admin_token)
-        revoked_by_member = _shared(context)
-        _revoke(context, revoked_by_member["shared_transcript"]["id"])
 
-        with when("the Platform Administrator takes down both again"):
+        with when("the Platform Administrator takes it down again"):
             again = _take_down(context, created["path"], admin_token)
-            member_revoked = _take_down(context, revoked_by_member["path"], admin_token)
 
-        with then("each says it was already revoked, and only the first takedown is recorded"):
-            assert_that([again.status_code, member_revoked.status_code], equal_to([200, 200]))
+        with then("it says it was already revoked, and only the first takedown is recorded"):
+            assert_that(again.status_code, equal_to(200))
             assert_that(again.json()["already_revoked"], is_(True))
-            assert_that(member_revoked.json()["already_revoked"], is_(True))
             assert_that(_events(context, "shared_transcript.taken_down"), has_length(1))
+
+
+def test_taking_down_a_link_its_sharer_revoked_still_holds_it_down():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        created = _shared(context)
+        transcript_id = created["shared_transcript"]["id"]
+        _revoke(context, transcript_id)
+        admin_token, _ = _platform_admin_token(context)
+
+        with when("a Platform Administrator takes it down, then the sharer tries to restore it"):
+            taken = _take_down(context, created["path"], admin_token)
+            restored = context.client.post(
+                f"/api/v1/organizations/{context.organization.id}/shared-transcripts/{transcript_id}/restore",
+                headers=_auth(context.access_token),
+            )
+
+        with then("the takedown is recorded, the restore refused, and the link stays down"):
+            assert_that(taken.json()["already_revoked"], is_(True))
+            assert_that(_events(context, "shared_transcript.taken_down"), has_length(1))
+            assert_that(restored.status_code, equal_to(status.HTTP_409_CONFLICT))
+            assert_that(context.client.get(_PUBLIC.format(token=created["token"])).status_code, equal_to(404))
 
 
 def test_an_unknown_link_is_not_found_and_anything_else_is_rejected():

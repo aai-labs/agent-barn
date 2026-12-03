@@ -473,6 +473,16 @@ class SharedTranscriptService:
         Administrator's takedown, or a share of a deleted Agent, can't be restored."""
         organization_id = context.require_current_user_organization().organization_id
         transcript = self._changeable(context, organization_id, transcript_id)
+        # A sharer undoes only their own revocation; one by an Owner, an Admin or an Agent
+        # Owner stays until one of them restores it.
+        if transcript.revoked_by_user_id not in (None, context.user.id) and not (
+            self._manages(context, organization_id)
+            or self.authorization.allows(context, transcript.agent_id, PermissionKey.AGENT_CONVERSATION_SHARE)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Someone who manages shared chats revoked this link. Ask them to restore it.",
+            )
         restored = self.repository.restore(
             transcript.id, organization_id, self._actor(context), SHARED_TRANSCRIPT_RESTORED, datetime.now(UTC)
         )

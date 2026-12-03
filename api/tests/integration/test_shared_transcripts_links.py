@@ -20,6 +20,7 @@ from api.tests.integration.test_shared_transcripts import (
     _given,
     _list,
     _member_token,
+    _members_share,
     _read_public,
     _revoke,
     _shared,
@@ -107,6 +108,34 @@ def test_a_deleted_agents_share_cannot_be_restored():
         with then("it is refused"):
             assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
             assert_that(_events(context, "shared_transcript.restored"), has_length(0))
+
+
+def test_a_sharer_cannot_restore_what_an_owner_revoked():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        created, member_token = _members_share(context)
+        transcript_id = created["shared_transcript"]["id"]
+        _revoke(context, transcript_id)
+
+        with when("the Member who shared it tries to restore it"):
+            response = _restore(context, transcript_id, member_token)
+
+        with then("it is refused and the link stays down"):
+            assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN))
+            assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_404_NOT_FOUND))
+
+
+def test_a_sharer_restores_their_own_revocation():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        created, member_token = _members_share(context)
+        transcript_id = created["shared_transcript"]["id"]
+        _revoke(context, transcript_id, member_token)
+
+        with when("the Member restores it"):
+            response = _restore(context, transcript_id, member_token)
+
+        with then("the link reads again"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_200_OK))
 
 
 def test_who_may_restore_follows_who_may_revoke():

@@ -170,8 +170,9 @@ class SharedTranscriptRepository:
             return delivery_ids
 
     def take_down(self, token_hash: str, actor: AuditActor, event_name: str, now: datetime) -> TakeDown | None:
-        """Revoke the Shared Transcript holding this token, in any Organization. One already
-        revoked is left as it is and records nothing."""
+        """Take down the Shared Transcript holding this token, in any Organization, so it
+        can't be restored. One already revoked is taken down too; one already taken down is
+        left as it is and records nothing."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             found = session.exec(
                 select(SharedTranscript, Organization.name)
@@ -182,16 +183,20 @@ class SharedTranscriptRepository:
             if found is None:
                 return None
             transcript, organization_name = found
-            if transcript.revoked_at is not None:
+            already_revoked = transcript.revoked_at is not None
+            if transcript.taken_down_at is not None:
                 return TakeDown(transcript, organization_name, already_revoked=True, delivery_ids=[])
-            transcript.revoked_at = now
-            transcript.revoked_by_user_id = actor.user_id
+            # Revoked by the Organization or not, a takedown holds it down: the Organization
+            # can restore its own revocation, never a takedown.
+            if not already_revoked:
+                transcript.revoked_at = now
+                transcript.revoked_by_user_id = actor.user_id
             transcript.taken_down_at = now
             session.add(transcript)
             session.flush()
             delivery_ids = self._stage_event(session, transcript, actor, event_name, now)
             session.commit()
-            return TakeDown(transcript, organization_name, already_revoked=False, delivery_ids=delivery_ids)
+            return TakeDown(transcript, organization_name, already_revoked=already_revoked, delivery_ids=delivery_ids)
 
     def restore(
         self, transcript_id: UUID, organization_id: UUID, actor: AuditActor, event_name: str, now: datetime
