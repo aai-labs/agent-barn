@@ -74,6 +74,7 @@ from api.domains.agents.exceptions import (
     AgentProvisioningPrecondition,
     AgentQuarantined,
     AgentSuspended,
+    ModelUnavailable,
     refuse_on_bot,
 )
 from api.domains.agents.key_models import AgentKeyModelService
@@ -147,6 +148,7 @@ from api.domains.agents.override_repository import (
 from api.domains.agents.provisioning_errors import (
     AgentProvisioningErrorCategory,
     NormalizedAgentProvisioningError,
+    model_unavailable_failure,
     normalize_agent_provisioning_error,
     persisted_provisioning_error,
 )
@@ -293,9 +295,24 @@ _PROVISIONING_FAILURE_STATUS: dict[AgentProvisioningErrorCategory, int] = {
     AgentProvisioningErrorCategory.QUOTA_EXHAUSTED: status.HTTP_503_SERVICE_UNAVAILABLE,
     AgentProvisioningErrorCategory.CLUSTER_PERMISSION_DENIED: status.HTTP_503_SERVICE_UNAVAILABLE,
     AgentProvisioningErrorCategory.CLUSTER_UNAVAILABLE: status.HTTP_503_SERVICE_UNAVAILABLE,
+    AgentProvisioningErrorCategory.MODEL_UNAVAILABLE: status.HTTP_400_BAD_REQUEST,
     AgentProvisioningErrorCategory.RESOURCE_REJECTED: status.HTTP_500_INTERNAL_SERVER_ERROR,
     AgentProvisioningErrorCategory.UNKNOWN: status.HTTP_500_INTERNAL_SERVER_ERROR,
 }
+
+
+def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) -> None:
+    """Mark a stopped Agent STOPPED, or ERROR with `failure`, with nothing running."""
+    agent.running_model = ""
+    agent.running_resources = None
+    agent.running_config_digest = ""
+    if failure is None:
+        agent.status = AgentStatus.STOPPED
+        return
+    agent.status = AgentStatus.ERROR
+    agent.last_error = failure.display_message
+    agent.last_error_code = failure.code
+    agent.last_error_detail = failure.detail
 
 
 def _provisioning_error_dto(normalized: NormalizedAgentProvisioningError) -> AgentProvisioningErrorRead:
@@ -549,7 +566,7 @@ class AgentService:
         try:
             self._require_pool(org_id, check)
         except HTTPException as refused:
-            raise AgentProvisioningPrecondition(status_code=refused.status_code, detail=refused.detail) from None
+            raise ModelUnavailable(status_code=refused.status_code, detail=refused.detail) from None
 
     def _require_size_manage(self, context: CurrentUserContext, org_id: UUID) -> None:
         self.authorization.policy.require(
@@ -2718,7 +2735,11 @@ class AgentService:
             logger.exception("Could not terminate failed runtime for agent %s", agent.id)
         self.integrations.set_state(agent.id, "failed")
         self.credential_gateway.revoke_for_agent(agent.id, agent.organization_id)
-        normalized = normalize_agent_provisioning_error(exc)
+        normalized = (
+            model_unavailable_failure()
+            if isinstance(exc, ModelUnavailable)
+            else normalize_agent_provisioning_error(exc)
+        )
         agent.status = AgentStatus.ERROR
         agent.last_error = normalized.display_message
         agent.last_error_code = normalized.code
@@ -3793,8 +3814,15 @@ class AgentService:
                 current = self._stop_agent_unchecked(current, actor)
             return self._start_agent_unchecked(current, actor)
 
-    def _stop_agent_unchecked(self, agent: Agent, actor: ActorIdentity) -> Agent:
-        """Stop a known Agent after its caller has established authority."""
+    def _stop_agent_unchecked(
+        self,
+        agent: Agent,
+        actor: ActorIdentity,
+        failure: NormalizedAgentProvisioningError | None = None,
+        failed_ids: Collection[UUID] = (),
+    ) -> Agent:
+        """Stop a known Agent after its caller has established authority. The Agent and each of its
+        Bots named in `failed_ids` end in ERROR with `failure`; the others stop."""
 
         if agent.status != AgentStatus.RUNNING:
             raise HTTPException(
@@ -3815,24 +3843,27 @@ class AgentService:
         # the Secret was taken while it ran.
         self.credential_gateway.revoke_for_agent(agent.id, agent.organization_id)
         if agent.parent_agent_id is None:
-            self._stop_bots(agent)
+            self._stop_bots(agent, failure, failed_ids)
 
-        self.integrations.set_state(agent.id, "stopped")
-        agent.status = AgentStatus.STOPPED
-        agent.running_model = ""
-        agent.running_resources = None
-        agent.running_config_digest = ""
+        agent_failure = failure if agent.id in failed_ids else None
+        record_stop(agent, agent_failure)
+        self.integrations.set_state(agent.id, "stopped" if agent_failure is None else "failed")
         result = self.repository.save_with_lifecycle_event(
             agent,
             event_name=AGENT_STOPPED,
             actor=actor,
             previous_status=previous_status,
-            new_status=AgentStatus.STOPPED.value,
+            new_status=agent.status.value,
         )
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return result.agent
 
-    def _stop_bots(self, parent: Agent) -> None:
+    def _stop_bots(
+        self,
+        parent: Agent,
+        failure: NormalizedAgentProvisioningError | None = None,
+        failed_ids: Collection[UUID] = (),
+    ) -> None:
         ns = self.config.k8s_namespace
         for bot in self.repository.find_deleted_bots(parent.id):
             self.k8s.delete_config_map(f"agent-{bot.id}", ns)
@@ -3843,11 +3874,9 @@ class AgentService:
             self.k8s.delete_config_map(f"agent-{bot.id}", ns)
             self.k8s.delete_secret(f"agent-{bot.id}", ns)
             self.credential_gateway.revoke_for_agent(bot.id, bot.organization_id)
-            self.integrations.set_state(bot.id, "stopped")
-            bot.status = AgentStatus.STOPPED
-            bot.running_model = ""
-            bot.running_resources = None
-            bot.running_config_digest = ""
+            bot_failure = failure if bot.id in failed_ids else None
+            record_stop(bot, bot_failure)
+            self.integrations.set_state(bot.id, "stopped" if bot_failure is None else "failed")
             self.repository.save(bot)
 
     def _fail_bots(self, parent: Agent) -> None:

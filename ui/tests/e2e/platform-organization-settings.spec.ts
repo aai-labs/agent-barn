@@ -12,8 +12,7 @@ const POOL = [
   { value: "litellm/openrouter/openai/gpt-4o", label: "GPT-4o", connection: "OpenRouter" },
   { value: SONNET, label: "claude-sonnet-4-5", connection: "Anthropic" },
 ];
-const STRANDED =
-  "Anthropic isn't open to Beta Org, whose Agents follow the platform default. Nothing was saved.";
+const NO_LONGER_STORED = `${SONNET} is no longer one of Anthropic's models. Nothing was saved.`;
 
 async function defaultModel(page: Page, refusal?: { status: number; detail: string }) {
   let current: Record<string, unknown> = { model: GLM, updated_at: null };
@@ -130,7 +129,7 @@ test.describe("Platform · Organization settings", () => {
 
   test("a refused default model save shows why", async ({ page }) => {
     await platformAdmin(page, { default_agent_limit: 10, updated_at: null });
-    await defaultModel(page, { status: 409, detail: STRANDED });
+    await defaultModel(page, { status: 409, detail: NO_LONGER_STORED });
     const card = await openOrganizations(page);
 
     await card.getByRole("button", { name: "Edit" }).click();
@@ -138,6 +137,6 @@ test.describe("Platform · Organization settings", () => {
     await page.getByRole("option", { name: "claude-sonnet-4-5" }).click();
     await card.getByRole("button", { name: "Save", exact: true }).click();
 
-    await expect(card.getByRole("alert")).toHaveText(STRANDED);
+    await expect(card.getByRole("alert")).toHaveText(NO_LONGER_STORED);
   });
 });

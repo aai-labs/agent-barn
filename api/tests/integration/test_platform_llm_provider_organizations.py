@@ -371,62 +371,32 @@ def _has_a_suspended_agent(context, organization_id):
 
 
 @pytest.mark.parametrize(
-    ("use", "what"),
-    [
-        (_uses_its_allowlist, "allowed models"),
-        (_uses_its_own_default, "its default model"),
-        (_has_a_live_agent, "1 Agent"),
-        (_has_a_bot, "1 Agent"),
-        (_has_a_suspended_agent, "1 Agent"),
-    ],
+    "use", [_uses_its_allowlist, _uses_its_own_default, _has_a_live_agent, _has_a_bot, _has_a_suspended_agent]
 )
-def test_withdrawing_openrouter_from_an_organization_that_uses_it_is_refused(use, what):
+def test_narrowing_openrouter_away_from_an_organization_that_uses_it_is_saved(use):
     with given(_setup(admin)) as context:
         beta = _organization(context, "Beta Org")
         use(context, beta)
 
         response = _put(context, "openrouter", "all_except", [beta])
 
-        assert_that(response.status_code, equal_to(409))
-        assert_that(
-            response.json()["detail"], equal_to(f"OpenRouter is still used by Beta Org ({what}). Nothing was saved.")
-        )
-        assert_that(_stored(context, "openrouter"), equal_to(("all", [])))
-        assert_that(_events(context), has_length(0))
-
-
-def test_an_organization_with_only_deleted_agents_does_not_use_openrouter():
-    with given(_setup(admin)) as context:
-        beta = _organization(context, "Beta Org")
-        there_is_an_agent(name="Retired Agent", organization_id=beta, deleted=True)(context)
-
-        response = _put(context, "openrouter", "all_except", [beta])
-
-        assert_that(response.status_code, equal_to(200))
+        assert_that(response.status_code, equal_to(200), response.text)
         assert_that(_stored(context, "openrouter"), equal_to(("all_except", [beta])))
+        assert_that(_events(context), has_length(1))
 
 
-def test_the_refusal_names_what_each_organization_uses_and_at_most_10_of_them():
+def test_closing_openrouter_to_every_organization_that_uses_it_is_saved():
     with given(_setup(admin)) as context:
         _uses_its_allowlist(context, context.organization.id)
-        users = [_organization(context, f"User {index:02d}", [OPENROUTER_ENTRY]) for index in range(11)]
-        _uses_its_own_default(context, users[0])
-        _has_a_live_agent(context, users[0])
-        _has_a_live_agent(context, users[0])
-        _organization(context, "Idle Org")
+        beta = _organization(context, "Beta Org", [OPENROUTER_ENTRY])
+        _uses_its_own_default(context, beta)
+        _has_a_live_agent(context, beta)
 
         response = _put(context, "openrouter", "none", [])
 
-        named = [
-            "Test Organization (allowed models)",
-            "User 00 (allowed models, its default model, 2 Agents)",
-            *(f"User {index:02d} (allowed models)" for index in range(1, 9)),
-        ]
-        assert_that(response.status_code, equal_to(409))
-        assert_that(
-            response.json()["detail"],
-            equal_to(f"OpenRouter is still used by {'; '.join(named)} and 2 more organizations. Nothing was saved."),
-        )
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(_stored(context, "openrouter"), equal_to(("none", [])))
+        assert_that(_events(context), has_length(1))
 
 
 def test_opening_openrouter_to_more_organizations_is_never_refused():
@@ -439,18 +409,6 @@ def test_opening_openrouter_to_more_organizations_is_never_refused():
         response = _put(context, "openrouter", "only", [beta])
 
         assert_that(response.status_code, equal_to(200))
-
-
-def test_only_withdrawing_from_an_organization_checks_whether_it_uses_openrouter():
-    with given(_setup(admin)) as context:
-        beta = _organization(context, "Beta Org", [OPENROUTER_ENTRY])
-        gamma = _organization(context, "Gamma Org")
-        _put(context, "openrouter", "all_except", [gamma])
-
-        response = _put(context, "openrouter", "all_except", [])
-
-        assert_that(response.status_code, equal_to(200))
-        assert_that(_put(context, "openrouter", "all_except", [beta]).status_code, equal_to(409))
 
 
 def _allows_anthropic(context, organization_id):
@@ -486,31 +444,28 @@ def _has_an_agent_still_running_on_anthropic(context, organization_id):
 
 
 @pytest.mark.parametrize(
-    ("use", "what"),
+    "use",
     [
-        (_allows_anthropic, "allowed models"),
-        (_defaults_to_anthropic, "its default model"),
-        (_has_an_agent_on_anthropic, "1 Agent"),
-        (_has_an_agent_inheriting_anthropic, "its default model, 1 Agent"),
-        (_has_an_agent_still_running_on_anthropic, "1 Agent"),
+        _allows_anthropic,
+        _defaults_to_anthropic,
+        _has_an_agent_on_anthropic,
+        _has_an_agent_inheriting_anthropic,
+        _has_an_agent_still_running_on_anthropic,
     ],
 )
-def test_withdrawing_another_connection_from_an_organization_that_uses_it_is_refused(use, what):
+def test_narrowing_another_connection_away_from_an_organization_that_uses_it_is_saved(use):
     with given(_setup(admin, anthropic_connected)) as context:
         beta = _organization(context, "Beta Org")
         use(context, beta)
 
         response = _put(context, "anthropic", "all_except", [beta])
 
-        assert_that(response.status_code, equal_to(409))
-        assert_that(
-            response.json()["detail"], equal_to(f"Anthropic is still used by Beta Org ({what}). Nothing was saved.")
-        )
-        assert_that(_stored(context, "anthropic"), equal_to(("all", [])))
-        assert_that(_events(context), has_length(0))
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(_stored(context, "anthropic"), equal_to(("all_except", [beta])))
+        assert_that(_events(context), has_length(1))
 
 
-def test_an_agent_inheriting_a_platform_default_on_another_connection_holds_it():
+def test_narrowing_away_an_organization_whose_agent_inherits_a_platform_default_on_it_is_saved():
     with given(
         [set_env_variable({"AGENT_DEFAULT_MODEL": ANTHROPIC_STORED}), *_setup(admin, anthropic_connected)]
     ) as context:
@@ -519,13 +474,12 @@ def test_an_agent_inheriting_a_platform_default_on_another_connection_holds_it()
 
         response = _put(context, "anthropic", "all_except", [beta])
 
-        assert_that(response.status_code, equal_to(409))
-        assert_that(
-            response.json()["detail"], equal_to("Anthropic is still used by Beta Org (1 Agent). Nothing was saved.")
-        )
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(_stored(context, "anthropic"), equal_to(("all_except", [beta])))
+        assert_that(_events(context), has_length(1))
 
 
-def test_an_agent_inheriting_a_stored_platform_default_on_another_connection_holds_it():
+def test_narrowing_away_an_organization_whose_agent_inherits_a_stored_platform_default_on_it_is_saved():
     with given(_setup(admin, anthropic_connected)) as context:
         with _session(context) as session:
             session.add(PlatformAgentSettings(model=ANTHROPIC_STORED, updated_at=datetime.now(UTC)))
@@ -535,33 +489,9 @@ def test_an_agent_inheriting_a_stored_platform_default_on_another_connection_hol
 
         response = _put(context, "anthropic", "all_except", [beta])
 
-        assert_that(response.status_code, equal_to(409))
-        assert_that(
-            response.json()["detail"], equal_to("Anthropic is still used by Beta Org (1 Agent). Nothing was saved.")
-        )
-
-
-def test_an_organization_using_only_openrouter_does_not_hold_another_connection():
-    with given(_setup(admin, anthropic_connected)) as context:
-        beta = _organization(context, "Beta Org", [OPENROUTER_ENTRY])
-        _uses_its_own_default(context, beta)
-        _has_a_live_agent(context, beta)
-
-        response = _put(context, "anthropic", "all_except", [beta])
-
         assert_that(response.status_code, equal_to(200), response.text)
         assert_that(_stored(context, "anthropic"), equal_to(("all_except", [beta])))
-
-
-def test_an_agent_on_another_connection_does_not_hold_openrouter():
-    with given(_setup(admin, anthropic_connected)) as context:
-        beta = _organization(context, "Beta Org")
-        _has_an_agent_on_anthropic(context, beta)
-
-        response = _put(context, "openrouter", "all_except", [beta])
-
-        assert_that(response.status_code, equal_to(200), response.text)
-        assert_that(_stored(context, "openrouter"), equal_to(("all_except", [beta])))
+        assert_that(_events(context), has_length(1))
 
 
 def test_changing_access_leaves_when_the_key_was_saved():

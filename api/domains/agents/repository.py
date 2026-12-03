@@ -408,6 +408,22 @@ class AgentRepository:
             ).all()
             return [(agent_id, organization_id) for agent_id, organization_id in rows]
 
+    def list_running_models(self) -> list[tuple[UUID, UUID | None, UUID, str, str]]:
+        """(Agent, parent Agent, Organization, model, running model) for every live running Agent and
+        Bot."""
+        query = sa.select(
+            col(Agent.id),
+            col(Agent.parent_agent_id),
+            col(Agent.organization_id),
+            col(Agent.model),
+            col(Agent.running_model),
+        ).where(col(Agent.deleted_at).is_(None), col(Agent.status) == AgentStatus.RUNNING)
+        with self.delegate.engine.connect() as connection:
+            return [
+                (agent_id, parent_id, organization_id, model, running_model)
+                for agent_id, parent_id, organization_id, model, running_model in connection.execute(query).all()
+            ]
+
     def count_toward_agent_limit(self, org_id: UUID) -> int:
         """Live Agents that take a place in the Agent Limit: a suspended Agent doesn't."""
         with Session(self.delegate.engine) as session:

@@ -29,7 +29,6 @@ const MANAGE_ACTIONS = ["Models", "Organizations", "Replace key", "Delete"];
 const OPENROUTER_ACTIONS = ["Organizations", "Replace key"];
 const ORGANIZATIONS = platformOrganizations(15);
 const BETA_LABS = { id: "00000000-0000-4000-8000-0000000000be", name: "Beta Labs" };
-const IN_USE_DETAIL = "Anthropic is still used by 1 Organization: Org 03 (allowed models). Change that first.";
 const PLATFORM_FEATURES_HELD =
   "openrouter/typesafe/jev-1.14 is the Decisions model, so OpenRouter must keep platform features on. Choose another model first. Nothing was saved.";
 
@@ -468,26 +467,6 @@ test("in a short window the Organizations dialog keeps its buttons inside and sc
   }).toPass();
   await settings.organizationCheckbox("Org 12").check();
   await expect(settings.tickedOrganizations()).toHaveText("1 ticked");
-});
-
-test("a refused Organizations change shows the server's reason and keeps the dialog open", async ({ page }) => {
-  await signIn(page);
-  const data = new PlatformLlmProviderDataSupport(page);
-  await data.intercept({ connections: [ANTHROPIC_CONNECTION] });
-  await data.interceptOrganizations({ organizations: ORGANIZATIONS, saveStatus: 409, saveDetail: IN_USE_DETAIL });
-  const settings = new PlatformLlmProvidersPage(page);
-  await settings.goto();
-
-  await settings.openOrganizations("Anthropic");
-  await settings.accessOption("No organizations").check();
-  await settings.saveOrganizationsButton().click();
-
-  await expect(settings.dialog().getByRole("alert")).toHaveText(IN_USE_DETAIL);
-  await expect(settings.dialog()).toHaveCount(1);
-  await settings.cancelDialog();
-  await expect(settings.dialog()).toHaveCount(0);
-  await expect(settings.manageButton("Anthropic")).toBeFocused();
-  await expect(settings.providerCard("Anthropic")).toContainText("All organizations");
 });
 
 test("a platform with only OpenRouter shows every provider as not connected, with no Add provider button", async ({

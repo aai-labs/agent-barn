@@ -13,6 +13,10 @@ class AgentProvisioningPrecondition(HTTPException):
     """
 
 
+class ModelUnavailable(AgentProvisioningPrecondition):
+    """The model the Agent would run is one its Organization can't use."""
+
+
 def refuse_on_bot(agent: Agent) -> None:
     if agent.parent_agent_id is not None:
         raise HTTPException(

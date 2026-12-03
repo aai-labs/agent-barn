@@ -474,7 +474,10 @@ Agent key every 15 minutes to repair exactly that kind of drift, logging
 list ([LLM Providers](../features/llm-providers.md#provider-access)), logging
 `Agent key models reconciled (<keys> keys, <changed> updated)`, or how many failed with
 each failure logged by Agent id. So a changed default, decision model or Playbook
-model reaches the keys of Agents not started since within one interval. Like the
+model reaches the keys of Agents not started since within one interval. Last, it
+stops each running Agent and Bot its Organization can no longer run, which a provider
+save skipped while it was busy, and never starts one
+([LLM Providers](../features/llm-providers.md#provider-access)). Like the
 other reconcilers it runs under `concurrencyPolicy: Forbid`, so one runner regardless
 of API replica count, and the API itself never contacts the proxy at startup. A
 budget saved while the proxy was unreachable is therefore applied within one interval

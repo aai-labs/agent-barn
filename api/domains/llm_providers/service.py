@@ -58,11 +58,9 @@ from api.domains.llm_providers.models import (
 from api.domains.llm_providers.repository import (
     ConnectionAlreadyExists,
     ConnectionChanged,
-    ConnectionInUse,
     ConnectionNotFound,
     ListedOrganizations,
     LlmProviderRepository,
-    OrganizationUse,
     PlatformDefaultInUse,
     PlatformFeaturesHeld,
     PlatformModelInUse,
@@ -151,7 +149,6 @@ ORGANIZATIONS_NOT_TAKEN = 'Organizations are listed only for "all_except" and "o
 UNKNOWN_ORGANIZATION = "One of these organizations does not exist. Nothing was saved."
 TOO_MANY_ORGANIZATIONS = f"A provider can list at most {MAX_LISTED_ORGANIZATIONS} organizations. Nothing was saved."
 LISTING_ACCESS = frozenset({OrganizationAccess.ALL_EXCEPT, OrganizationAccess.ONLY})
-MAX_NAMED_ORGANIZATIONS = 10
 
 
 def _own_connection_fields(data: LlmProviderConnectionCreate) -> tuple[str, str, str]:
@@ -354,26 +351,8 @@ def _organizations_read(found: ListedOrganizations) -> LlmProviderOrganizationsR
     )
 
 
-def _what_it_uses(use: OrganizationUse) -> str:
-    uses = []
-    if use.allowlist:
-        uses.append("allowed models")
-    if use.own_default:
-        uses.append("its default model")
-    if use.agents:
-        uses.append(f"{use.agents} Agent{'' if use.agents == 1 else 's'}")
-    return ", ".join(uses)
-
-
 def _platform_features_needed(refused: PlatformFeaturesHeld) -> str:
     return PLATFORM_FEATURES_NEEDED.format(model=refused.model, use=refused.use, connection=refused.connection)
-
-
-def _in_use(refused: ConnectionInUse) -> str:
-    named = "; ".join(f"{use.name} ({_what_it_uses(use)})" for use in refused.users[:MAX_NAMED_ORGANIZATIONS])
-    more = len(refused.users) - MAX_NAMED_ORGANIZATIONS
-    rest = f" and {more} more organization{'' if more == 1 else 's'}" if more > 0 else ""
-    return f"{refused.name} is still used by {named}{rest}. Nothing was saved."
 
 
 def _route_matches(route: dict | None, deployment: LiteLLMDeployment) -> bool:
@@ -581,8 +560,6 @@ class PlatformLlmProviderService:
             raise HTTPException(409, PLATFORM_DEFAULT_IN_USE.format(model=refused.model)) from None
         except PlatformModelInUse as refused:
             raise HTTPException(409, PLATFORM_MODEL_IN_USE.format(model=refused.model, use=refused.use)) from None
-        except ConnectionInUse as refused:
-            raise HTTPException(409, _in_use(refused)) from None
         self.dispatcher.enqueue_immediate(ids)
         return [
             LlmProviderModelRead.model_validate(model, from_attributes=True)
@@ -608,7 +585,6 @@ class PlatformLlmProviderService:
                 organization_ids,
                 context.user.id,
                 context.user.full_name or context.user.email,
-                self.config.agent_default_model,
                 platform_features=data.platform_features,
                 memory_default=self.config.memory_default_model,
                 playbook_default=self.config.playbook_default_model,
@@ -620,8 +596,6 @@ class PlatformLlmProviderService:
             raise HTTPException(400, UNKNOWN_ORGANIZATION) from None
         except PlatformFeaturesHeld as refused:
             raise HTTPException(409, _platform_features_needed(refused)) from None
-        except ConnectionInUse as refused:
-            raise HTTPException(409, _in_use(refused)) from None
         self.dispatcher.enqueue_immediate(ids)
         return _organizations_read(found)
 
@@ -646,8 +620,6 @@ class PlatformLlmProviderService:
             raise HTTPException(409, PLATFORM_DEFAULT_IN_USE.format(model=refused.model)) from None
         except PlatformModelInUse as refused:
             raise HTTPException(409, PLATFORM_MODEL_IN_USE.format(model=refused.model, use=refused.use)) from None
-        except ConnectionInUse as refused:
-            raise HTTPException(409, _in_use(refused)) from None
         self.dispatcher.enqueue_immediate(ids)
 
     @staticmethod
