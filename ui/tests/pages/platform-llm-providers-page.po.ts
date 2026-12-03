@@ -137,8 +137,8 @@ export class PlatformLlmProvidersPage {
     return this.dialog().getByRole("list", { name: "Organizations", exact: true }).getByRole("checkbox");
   }
 
-  platformFeaturesCheckbox() {
-    return this.dialog().getByRole("checkbox", { name: "Platform features", exact: true });
+  platformFeaturesSwitch() {
+    return this.dialog().getByRole("switch", { name: "Platform features", exact: true });
   }
 
   showMoreOrganizations() {

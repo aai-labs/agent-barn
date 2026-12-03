@@ -311,11 +311,11 @@ test("the Organizations dialog opens with platform features as stored and saves 
   await settings.goto();
 
   await settings.openOrganizations("Anthropic");
-  await expect(settings.platformFeaturesCheckbox()).not.toBeChecked();
+  await expect(settings.platformFeaturesSwitch()).not.toBeChecked();
   await expect(settings.dialog()).toContainText(
     "Decisions, Agent Memory and Playbook extraction may use Anthropic for every Organization, whatever is chosen above.",
   );
-  await settings.platformFeaturesCheckbox().check();
+  await settings.platformFeaturesSwitch().check();
   await settings.saveOrganizationsButton().click();
 
   await expect(settings.dialog()).toHaveCount(0);
@@ -338,8 +338,8 @@ test("a refused switch-off shows the server's reason and keeps the dialog open",
   await settings.goto();
 
   await settings.openOrganizations("OpenRouter");
-  await expect(settings.platformFeaturesCheckbox()).toBeChecked();
-  await settings.platformFeaturesCheckbox().uncheck();
+  await expect(settings.platformFeaturesSwitch()).toBeChecked();
+  await settings.platformFeaturesSwitch().uncheck();
   await settings.saveOrganizationsButton().click();
 
   await expect(settings.dialog().getByRole("alert")).toHaveText(PLATFORM_FEATURES_HELD);
@@ -612,11 +612,11 @@ test("Platform Admin adds a provider with platform features on", async ({ page }
   await settings.goto();
 
   await settings.addKeyButton("OpenAI").click();
-  await expect(settings.platformFeaturesCheckbox()).not.toBeChecked();
+  await expect(settings.platformFeaturesSwitch()).not.toBeChecked();
   await expect(settings.dialog()).toContainText(
     "Decisions, Agent Memory and Playbook extraction may use OpenAI for every Organization, whatever is chosen above.",
   );
-  await settings.platformFeaturesCheckbox().check();
+  await settings.platformFeaturesSwitch().check();
   await settings.apiKeyInput().fill(PROVIDER_KEY);
   await settings.dialog().getByRole("button", { name: "Add provider" }).click();
 

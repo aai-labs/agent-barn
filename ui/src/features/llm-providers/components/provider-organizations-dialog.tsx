@@ -113,20 +113,30 @@ export function PlatformFeaturesField({
   checked: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  const labelId = useId();
   const hintId = useId();
 
   return (
     <div className="flex flex-col gap-1">
-      <label className="flex items-center gap-2.5 text-sm">
-        <input
-          type="checkbox"
-          style={{ accentColor: "var(--ink)" }}
-          checked={checked}
-          onChange={(event) => onChange(event.target.checked)}
+      <div className="flex items-center justify-between gap-4">
+        <span id={labelId} className="text-sm font-medium">
+          Platform features
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-labelledby={labelId}
           aria-describedby={hintId}
-        />
-        Platform features
-      </label>
+          aria-checked={checked}
+          onClick={() => onChange(!checked)}
+          className="relative h-5 w-9 shrink-0 rounded-full transition-colors"
+          style={{ backgroundColor: checked ? "var(--ink)" : "var(--line)" }}
+        >
+          <span
+            className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform ${checked ? "translate-x-4" : ""}`}
+          />
+        </button>
+      </div>
       <p id={hintId} className="m-0 text-[0.75rem]" style={MUTED}>
         Decisions, Agent Memory and Playbook extraction may use {title} for every Organization, whatever is chosen
         above.

@@ -29,6 +29,13 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-03 — AF-514 — PR 4 follow-up
+
+- Changed: as you asked, "Platform features" in the Organizations and Add dialogs is a switch (`role="switch"`, labelled by its name and described by its hint), styled like the other switches in the app, in place of the checkbox. It still saves with the dialog's button. The page object's `platformFeaturesCheckbox()` is now `platformFeaturesSwitch()`.
+- Documented: [`llm-providers.md`](../llm-providers.md#ui).
+- Verified: seen failing first (no switch found): the 3 tests that use it. Now they, the card line test and the short-window test pass; ESLint and `tsc` pass.
+- Not verified: the rest of the UI suite, left to CI.
+
 ### 2026-12-03 — AF-514 — PR 4
 
 - Delivered: the switch in the UI. Each provider card, OpenRouter's under "Set by this deployment" included, shows "Platform features on" or "Platform features off" below its Provider Access, and the shared minimum card height grows by that line (`min-h-[17.125rem]`). The Organizations dialog has a "Platform features" checkbox below the access options, as stored, described as "Decisions, Agent Memory and Playbook extraction may use {title} for every Organization, whatever is chosen above.", and its save sends it with the access; a refusal shows the API's message and keeps the dialog open. The options, list and checkbox now scroll above the buttons, so the list keeps its height in a short window. The Add dialog has the same checkbox, unticked, and sends `platform_features`.
