@@ -9,6 +9,7 @@ from fastapi import status
 from hamcrest import assert_that, equal_to, has_length
 from sqlmodel import Session, col, select
 
+from api.domains.agent_settings.models import OrganizationAgentSettings
 from api.domains.agents.model_cutoff import SWEEP_ACTOR, AgentModelCutoffService
 from api.domains.agents.models import Agent, AgentStatus
 from api.domains.agents.repository import AgentRepository
@@ -26,6 +27,7 @@ from api.domains.llm_providers.models import (
 from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
 from api.domains.organizations.models import Organization
 from api.domains.restore_points.service import RestorePointService
+from api.domains.usage.models import SuspensionReason
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.litellm.client import LiteLLMClient
 from api.infrastructure.llm_provider_catalogue.catalogue import LlmProviderCatalogue
@@ -310,7 +312,7 @@ def test_stopping_cut_off_agents_again_changes_nothing():
         acme = _running(context, "Acme Agent")
         _narrow(context, "openrouter", context.organization.id)
 
-        context.injector.get(AgentModelCutoffService).stop_cut_off(None, lambda _: _SYSTEM, True)
+        context.injector.get(AgentModelCutoffService).stop_cut_off(lambda _: _SYSTEM, True)
 
         assert_that(_outcome(context, acme), equal_to(CUT_OFF))
         assert_that(_stopped_events(context, context.organization.id), has_length(1))
@@ -361,6 +363,80 @@ def test_the_llm_reconciliation_stops_the_parent_of_a_cut_off_bot_instead_of_res
 
         context.injector.get(OrganizationLlmBudgetService).reconcile_llm_budgets()
 
+        assert_that(
+            (_outcome(context, parent), _outcome(context, bot)), equal_to(((AgentStatus.STOPPED, None), CUT_OFF))
+        )
+
+
+def _set(context, agent_id: UUID, **fields) -> None:
+    with _session(context) as session:
+        agent = session.get_one(Agent, agent_id)
+        for name, value in fields.items():
+            setattr(agent, name, value)
+        session.add(agent)
+        session.commit()
+
+
+def test_a_parent_pinned_to_a_model_taken_away_stops_with_its_bot_and_why():
+    with given([*_GIVEN, anthropic_connected]) as context:
+        parent = _running(context, "Parent", model=SONNET_STORED)
+        bot = _running(context, "Bot", model=SONNET_STORED, running_model=SONNET_STORED, parent=parent, slot=1)
+
+        response = _narrow(context, "anthropic", context.organization.id)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that((_outcome(context, parent), _outcome(context, bot)), equal_to((CUT_OFF, CUT_OFF)))
+
+
+def test_an_agent_pinned_to_a_model_taken_away_stops_though_it_runs_another():
+    with given([*_GIVEN, anthropic_connected]) as context:
+        pinned = _running(context, "Pinned Agent", model=SONNET_STORED)
+
+        _narrow(context, "anthropic", context.organization.id)
+
+        assert_that(_outcome(context, pinned), equal_to(CUT_OFF))
+
+
+def test_an_inheriting_agent_running_another_connection_stops_when_its_default_is_taken_away():
+    with given([*_GIVEN, anthropic_connected]) as context:
+        inheriting = _running(context, "Inheriting Agent")
+        with _session(context) as session:
+            session.add(OrganizationAgentSettings(organization_id=context.organization.id, default_model=SONNET_STORED))
+            session.commit()
+
+        _narrow(context, "anthropic", context.organization.id)
+
+        assert_that(_outcome(context, inheriting), equal_to(CUT_OFF))
+        [event] = _stopped_events(context, context.organization.id)
+        assert_that(
+            (event.actor["type"], event.actor["id"]), equal_to((ActorIdentityType.USER.value, str(context.admin_id)))
+        )
+
+
+def test_a_running_bot_of_a_stopped_parent_is_marked_cut_off_and_the_parent_left():
+    with given(_GIVEN) as context:
+        parent = _running(context, "Parent", running_model=SONNET_STORED)
+        bot = _running(context, "Bot", parent=parent, slot=1)
+        _set(context, parent, status=AgentStatus.STOPPED, running_model="")
+
+        _narrow(context, "openrouter", context.organization.id)
+
+        assert_that(
+            (_outcome(context, parent), _outcome(context, bot)), equal_to(((AgentStatus.STOPPED, None), CUT_OFF))
+        )
+
+
+def test_a_suspended_parent_of_a_cut_off_bot_stops_instead_of_restarting():
+    with given([*_GIVEN, anthropic_connected]) as context:
+        parent = _running(context, "Parent")
+        bot = _running(context, "Bot", model=SONNET_STORED, running_model=SONNET_STORED, parent=parent, slot=1)
+        _set(context, parent, suspended_at=datetime.now(UTC), suspension_reason=SuspensionReason.TIER)
+        agents = context.injector.get(AgentModelCutoffService).agents
+
+        with patch.object(agents, "_start_agent_unchecked") as start:
+            _narrow(context, "anthropic", context.organization.id)
+
+        start.assert_not_called()
         assert_that(
             (_outcome(context, parent), _outcome(context, bot)), equal_to(((AgentStatus.STOPPED, None), CUT_OFF))
         )

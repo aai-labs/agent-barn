@@ -41,5 +41,5 @@ def update_default_model(
     cutoff: Annotated[AgentModelCutoffService, Injected(AgentModelCutoffService)],
 ):
     default_model = service.update(data, context)
-    background_tasks.add_task(cutoff.stop_cut_off, None, partial(resolve_actor_identity, context), True)
+    background_tasks.add_task(cutoff.stop_cut_off, partial(resolve_actor_identity, context), True)
     return default_model

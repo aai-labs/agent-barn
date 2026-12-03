@@ -31,6 +31,15 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-03 — AF-515 — review of PR #447
+
+- Fixed: an Agent counts as cut off when its running model, or the model it would start on, its own or its default, can no longer be used. Before, a pinned model was never checked. So a Parent Agent pinned to a model taken away, while still running another, was restarted for its cut-off Bot, its start was refused, and both ended `STOPPED` with no reason. Now both end `ERROR` with `MODEL_UNAVAILABLE`, and a pinned Agent like it stops even with no Bots.
+- Fixed: a save no longer looks only at Agents running a model of the connection it changed. It checks every running Agent, so an inheriting Agent still running another connection while its default is on the one narrowed stops at once, with the administrator as actor, instead of at the next reconciliation.
+- Changed: a Parent Agent restarted for its cut-off Bots records their failure as it stops, so a start refused for another reason leaves them their reason. `AgentRepository.list_running_models()` and `AgentModelCutoffService.stop_cut_off(actor_for, restart)` lose the slug.
+- Documented: the [ADR](../../adr/2026-12-03-platform-administrators-take-providers-away.md) and [`llm-providers.md`](../llm-providers.md#provider-access) state the start model in the rule.
+- Verified: three new tests in `test_agent_model_cutoff.py` seen failing first: the review's case (`STOPPED`, no reason, for both), a pinned Agent and an inheriting Agent left `RUNNING`. Two more cover a running Bot of a stopped Parent Agent and a suspended Parent Agent; each failed with its guard removed. All 18 tests of the file pass, in four runs; the reconcile unit tests pass.
+- Not changed: a save's stops run one pod after another in one background task, so many cut-off pods can hold a worker thread for minutes; a pod not reached is left to the reconciliation. Pre-existing and left for a follow-up: `_stop_bots` sets every live Bot `STOPPED`, wiping the failure of a Bot already in `ERROR`.
+
 ### 2026-12-03 — AF-515 — PR 5
 
 - Delivered: an Agent in `ERROR` with `MODEL_UNAVAILABLE` shows the banner title "Model no longer available" above the API's summary, instead of the fallback "The agent couldn't start".

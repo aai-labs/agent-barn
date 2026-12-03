@@ -267,8 +267,8 @@ def test_reconcile_stops_cut_off_agents_last_without_restarting_them():
     with configured():
         service.reconcile_llm_budgets()
     assert_that([name for name, _, _ in steps.mock_calls][-1], equal_to("agent_cutoff.stop_cut_off"))
-    slug, actor_for, restart = steps.agent_cutoff.stop_cut_off.call_args.args
-    assert_that((slug, actor_for(uuid4()), restart), equal_to((None, SWEEP_ACTOR, False)))
+    actor_for, restart = steps.agent_cutoff.stop_cut_off.call_args.args
+    assert_that((actor_for(uuid4()), restart), equal_to((SWEEP_ACTOR, False)))
 
 
 def test_reconcile_lowers_a_default_agent_limit_left_above_its_organizations():

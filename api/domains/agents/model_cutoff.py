@@ -22,8 +22,8 @@ SWEEP_ACTOR = ActorIdentity(type=ActorIdentityType.SYSTEM, id="llm-provider-acce
 
 @dataclass
 class _CutOff:
-    """Whether an Agent's Organization can no longer use the model it runs, or, inheriting, its
-    default, each answer read once per call."""
+    """Whether an Agent's Organization can no longer use the model it runs or the one it would start
+    on, its own or its default, each answer read once per call."""
 
     access: LlmProviderAccessLookup
     settings: AgentSettingsLookupService
@@ -33,11 +33,9 @@ class _CutOff:
     def __call__(self, organization_id: UUID, model: str, running_model: str) -> bool:
         if running_model and self._refused(running_model, organization_id):
             return True
-        if model:
-            return False
-        if organization_id not in self.defaults:
+        if not model and organization_id not in self.defaults:
             self.defaults[organization_id] = self.settings.resolve_default_model(organization_id)
-        return self._refused(self.defaults[organization_id], organization_id)
+        return self._refused(model or self.defaults[organization_id], organization_id)
 
     def _refused(self, model: str, organization_id: UUID) -> bool:
         key = (model, organization_id)
@@ -65,16 +63,15 @@ class AgentModelCutoffService:
     agent_settings_lookup: AgentSettingsLookupService
     restore_points: RestorePointService
 
-    def stop_cut_off(self, slug: str | None, actor_for: Callable[[UUID], ActorIdentity], restart: bool) -> None:
-        """Stop every running Agent, or only those running a model of the connection with this slug,
-        that its Organization can no longer use, recording why: its model, or, when it has none of
-        its own, its default, is on a connection that is gone, closed to the Organization or no
-        longer stores it. A pod whose lock is busy, or that is mid managed update or restore, is left
+    def stop_cut_off(self, actor_for: Callable[[UUID], ActorIdentity], restart: bool) -> None:
+        """Stop every running Agent its Organization can no longer run, recording why: the model it
+        runs, or the one it would start on, its own or its default, is on a connection that is gone,
+        closed to the Organization or no longer stores it. A pod whose lock is busy, or that is mid managed update or restore, is left
         to the next call. A pod running only cut-off Bots restarts without them when `restart`, and
         otherwise stops with them."""
         cut_off = _CutOff(self.llm_provider_access, self.agent_settings_lookup)
         pods: dict[UUID, UUID] = {}
-        for agent_id, parent_id, organization_id, model, running_model in self.repository.list_running_models(slug):
+        for agent_id, parent_id, organization_id, model, running_model in self.repository.list_running_models():
             if cut_off(organization_id, model, running_model):
                 pods.setdefault(parent_id or agent_id, organization_id)
         for pod_id, organization_id in pods.items():
@@ -111,6 +108,8 @@ class AgentModelCutoffService:
             elif not bots:
                 return
             elif restart and pod.suspended_at is None:
-                self.agents._start_agent_unchecked(self.agents._stop_agent_unchecked(pod, actor), actor)
+                self.agents._start_agent_unchecked(
+                    self.agents._stop_agent_unchecked(pod, actor, failure, failed_ids), actor
+                )
             else:
                 self.agents._stop_agent_unchecked(pod, actor, failure, failed_ids)

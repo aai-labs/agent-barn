@@ -405,9 +405,9 @@ class AgentRepository:
             ).all()
             return [(agent_id, organization_id) for agent_id, organization_id in rows]
 
-    def list_running_models(self, slug: str | None) -> list[tuple[UUID, UUID | None, UUID, str, str]]:
+    def list_running_models(self) -> list[tuple[UUID, UUID | None, UUID, str, str]]:
         """(Agent, parent Agent, Organization, model, running model) for every live running Agent and
-        Bot, or only those whose running model is on the connection with this slug."""
+        Bot."""
         query = sa.select(
             col(Agent.id),
             col(Agent.parent_agent_id),
@@ -415,8 +415,6 @@ class AgentRepository:
             col(Agent.model),
             col(Agent.running_model),
         ).where(col(Agent.deleted_at).is_(None), col(Agent.status) == AgentStatus.RUNNING)
-        if slug is not None:
-            query = query.where(col(Agent.running_model).startswith(f"litellm/{slug}/", autoescape=True))
         with self.delegate.engine.connect() as connection:
             return [
                 (agent_id, parent_id, organization_id, model, running_model)

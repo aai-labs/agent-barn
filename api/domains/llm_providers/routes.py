@@ -88,7 +88,7 @@ def replace_models(
     cutoff: Annotated[AgentModelCutoffService, Injected(AgentModelCutoffService)],
 ):
     models = service.replace_models(slug, data, context)
-    background_tasks.add_task(cutoff.stop_cut_off, slug, partial(resolve_actor_identity, context), True)
+    background_tasks.add_task(cutoff.stop_cut_off, partial(resolve_actor_identity, context), True)
     return models
 
 
@@ -120,7 +120,7 @@ def replace_organizations(
     cutoff: Annotated[AgentModelCutoffService, Injected(AgentModelCutoffService)],
 ):
     organizations = service.replace_organizations(slug, data, context)
-    background_tasks.add_task(cutoff.stop_cut_off, slug, partial(resolve_actor_identity, context), True)
+    background_tasks.add_task(cutoff.stop_cut_off, partial(resolve_actor_identity, context), True)
     return organizations
 
 
@@ -133,4 +133,4 @@ def delete_connection(
     cutoff: Annotated[AgentModelCutoffService, Injected(AgentModelCutoffService)],
 ):
     service.delete_connection(slug, context)
-    background_tasks.add_task(cutoff.stop_cut_off, slug, partial(resolve_actor_identity, context), True)
+    background_tasks.add_task(cutoff.stop_cut_off, partial(resolve_actor_identity, context), True)
