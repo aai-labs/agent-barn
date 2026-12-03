@@ -8,7 +8,7 @@ import type { PublicSharedTranscript } from "./schemas";
 
 type TranscriptMessage = PublicSharedTranscript["messages"][number];
 
-/** Agent Barn's landing page: the brand and footer lead readers there, not into this installation. */
+/** Agent Barn's landing page: the barn mark leads readers there, not into this installation. */
 const AGENT_BARN_SITE = "https://agentbarn.dev";
 import { fontFaces, TRANSCRIPT_FONTS, TRANSCRIPT_STYLES } from "./transcript-styles";
 import { TranscriptMarkdown } from "./transcript-markdown";
@@ -193,13 +193,6 @@ export async function transcriptDocument(
           </a>
         </div>
       </section>
-
-      <footer className="site-footer">
-        <div className="wrap">
-          <span>Built on Agent Barn</span>
-          <a href={AGENT_BARN_SITE}>agentbarn.dev</a>
-        </div>
-      </footer>
     </Shell>,
   );
   return { html, policy: styles.policy };

@@ -174,7 +174,6 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 .cta-band p { margin-top: 10px; font-size: 16px; line-height: 1.5; color: var(--band-dim); }
 .cta-band .button.primary { min-height: 48px; padding: 0 24px; font-size: 16px; border-color: #f5f5f3; box-shadow: 5px 5px 0 #f5f5f3; }
 
-.site-footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding-top: 20px; padding-bottom: 24px; font-size: 14px; color: var(--stone); }
 .cta-band h2 span { display: block; }
 
 .unavailable { display: flex; flex-direction: column; justify-content: center; min-height: 60vh; }
