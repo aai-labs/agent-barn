@@ -56,6 +56,8 @@ class FakeSlack:
         self.posted: list[tuple[str, str | None, str]] = []
         self.post_error: str | None = None
         self.blocks: list[list[dict] | None] = []
+        # What the bot changed of its own messages: (channel, ts, text).
+        self.updated: list[tuple[str, str, str]] = []
         # A set error makes opening a direct message fail.
         self.dm_error: str | None = None
 
@@ -87,6 +89,9 @@ class FakeSlack:
         self.posted.append((channel_id, thread_ts, text))
         self.blocks.append(blocks)
         return f"1790{len(self.posted):06d}.000100"
+
+    def update_message(self, channel_id: str, ts: str, text: str, blocks: list[dict] | None = None) -> None:
+        self.updated.append((channel_id, ts, text))
 
     def open_dm(self, user_id: str) -> str:
         if self.dm_error:

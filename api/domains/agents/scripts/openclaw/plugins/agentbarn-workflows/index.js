@@ -18,7 +18,7 @@ const MAIN_AGENT = "main";
 const SECRET_ROOT = process.env.BOT_SECRET_ROOT || "/run/agentbarn/bots";
 const AGENT_NAME = /^[A-Za-z0-9-]+$/;
 const IDENTITY_NAMES = ["AGENT_ID", "INGEST_URL", "INGEST_API_KEY", "ARTIFACT_URL", "ARTIFACT_API_KEY", "ARTIFACT_MAX_BYTES"];
-const ACTIONS = ["list", "show", "create", "start", "runs", "run", "decide"];
+const ACTIONS = ["list", "show", "create", "start", "proposal", "confirm", "runs", "run", "decide"];
 const RUN_STATUSES = ["active", "settled"];
 // A Communications conversation's session key names its Connection; others cannot carry a Member's authority.
 const CONVERSATION = "connection:";
@@ -30,9 +30,7 @@ const NO_CONVERSATION =
   "Workflows can only be managed for a person who asked in Agent Barn Web Chat or in Slack. " +
   "Ask them to make the request there, or to use the Workflows page in the dashboard.";
 const UNAVAILABLE = "Agent Barn workflows are unavailable right now, so nothing was confirmed.";
-const NO_ANSWER =
-  "Agent Barn workflows did not answer in time, so whether this happened is unknown. Check before trying " +
-  "again; for a start, list this Agent's runs.";
+const NO_ANSWER = "Agent Barn workflows did not answer in time, so whether this happened is unknown. Check before trying again.";
 const COMMAND_NAME = "agentbarn";
 const SLACK_USER = /^[UW][A-Z0-9]{1,63}$/;
 const LINK_TIMEOUT_MS = 60_000;
@@ -53,7 +51,7 @@ const PARAMETERS = {
     title: { type: "string", description: "For start: a short title for this run." },
     request_id: {
       type: "string",
-      description: "For start: only when trying again a start that was not confirmed, the request id that answer gave. Leave it out otherwise.",
+      description: "For create and start: only when trying again one whose answer was lost, the request id that answer gave. Leave it out otherwise.",
     },
     inputs: { type: "object", description: "For start: each input key from show, with the value the person gave." },
     workflow: {
@@ -63,6 +61,7 @@ const PARAMETERS = {
         "['approve','request_changes','reject']}], inputs?: [{description, type?: 'text'|'number'|'boolean'|'file', " +
         "required?}]}. An Approval step's goal is what the person deciding should check, and it must follow an Agent step.",
     },
+    proposal_id: { type: "string", description: "The proposal's id, for proposal and confirm." },
     run_id: { type: "string", description: "The run's id, for run and decide." },
     decision: {
       type: "string",
@@ -181,7 +180,8 @@ function argvFor(params) {
   }
   if (action === "create") {
     if (!isObject(params.workflow)) return "create needs the workflow: a name and its steps.";
-    return [["create"], JSON.stringify(params.workflow)];
+    const options = params.request_id ? [`--request-id=${params.request_id}`] : [];
+    return [["create", ...options], JSON.stringify(params.workflow)];
   }
   if (action === "start") {
     if (!params.workflow_id) return "start needs a workflow_id.";
@@ -192,6 +192,10 @@ function argvFor(params) {
       if (params[name]) options.push(`--${name.replace("_", "-")}=${params[name]}`);
     }
     return [["start", ...options, "--", String(params.workflow_id)], JSON.stringify(inputs)];
+  }
+  if (action === "proposal" || action === "confirm") {
+    if (!params.proposal_id) return `${action} needs a proposal_id.`;
+    return [[action, "--", String(params.proposal_id)], ""];
   }
   if (action === "runs") {
     return [
@@ -295,10 +299,13 @@ export default {
       label: "Agent Barn Workflow",
       description:
         "Manage Agent Barn workflows for the person you are chatting with, with their authority: `list` and " +
-        "`show` workflows, `create` one they confirmed, `start` a run as you with the inputs they gave, and follow " +
-        "runs with `runs` and `run`. In Slack, when the person replies to a run waiting at an Approval step with " +
-        "approve, reject or changes, `decide` passes that on; Agent Barn reads their reply itself. You cannot " +
-        "decide on your own, cancel or re-run: otherwise give the person the run's `run_page_url`.",
+        "`show` workflows, `create` a workflow and `start` a run as you, and follow runs with `runs` and `run`. " +
+        "`create` and `start` only propose: Agent Barn shows the proposal in the conversation, and nothing happens " +
+        "until the person confirms it themselves, on its card in Web Chat or by replying `confirm` in Slack, which " +
+        "`confirm` passes on; `proposal` shows what became of one. In Slack, when the person replies to a run " +
+        "waiting at an Approval step with approve, reject or changes, `decide` passes that on. Agent Barn reads " +
+        "their replies itself. You cannot confirm or decide on your own, cancel or re-run: otherwise give the " +
+        "person the proposal's `page_url` or the run's `run_page_url`.",
       parameters: PARAMETERS,
       execute: (_toolCallId, params) => executeTool(ctx, params),
     }), { name: TOOL });

@@ -19,15 +19,15 @@ from urllib.parse import quote, urlencode, urlsplit
 
 GRANT_HEADER = "X-Agentbarn-Chat-Grant"
 UNCONFIRMED = "Agent Barn workflows are unavailable right now, so nothing was confirmed. Try again shortly."
-START_UNCONFIRMED = (
-    "Agent Barn did not confirm whether the run started (request id {request_id}). Check this Agent's runs "
-    "(`runs`) before starting it again; to try again, start it with this request id, so it never starts twice."
+PROPOSAL_UNCONFIRMED = (
+    "Agent Barn did not confirm whether it took the proposal (request id {request_id}). To try again, repeat the "
+    "same command with this request id, so it is proposed only once."
 )
 # The runtimes stop this command after 150 seconds; every request together stays well inside that.
 TIME_BUDGET_SECONDS = 120
 REQUEST_TIMEOUT_SECONDS = 40
 _DEADLINE = time.monotonic() + TIME_BUDGET_SECONDS
-# Request ids of starts are derived in this namespace, so the same request always gets the same id.
+# Request ids of proposals are derived in this namespace, so the same request always gets the same id.
 START_NAMESPACE = uuid.UUID("6f3f1c1e-8a52-4d0b-9a57-3a1f0f4f2b6e")
 NOT_CONFIGURED = "Agent Barn workflows are not configured for this Agent. Restart this Agent."
 NO_CONVERSATION = (
@@ -96,10 +96,19 @@ def fetch(request: urllib.request.Request):
 
 
 def start_request_id(message_id: str, workflow_id: str, version_id: str, inputs: dict) -> str:
-    """The same id for the same start asked for in answer to the same message, so a retry starts it once.
+    """The same id for the same run proposed in answer to the same message, so a retry proposes it once.
 
-    The title is left out: a retry that words it differently is still the same start."""
+    The title is left out: a retry that words it differently is still the same run."""
     request = json.dumps([message_id, workflow_id, version_id, inputs], sort_keys=True, default=str)
+    return str(uuid.uuid5(START_NAMESPACE, request))
+
+
+def create_request_id(message_id: str, draft: dict) -> str:
+    """The same id for the same workflow proposed in answer to the same message.
+
+    Step ids are left out: the command makes new ones each time."""
+    steps = [{name: value for name, value in step.items() if name != "id"} for step in draft.get("steps", [])]
+    request = json.dumps([message_id, "create", {**draft, "steps": steps}], sort_keys=True, default=str)
     return str(uuid.uuid5(START_NAMESPACE, request))
 
 
@@ -207,8 +216,8 @@ def draft_from(plan: Any) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Manage workflows for the Member you are chatting with: list, show, create, start, follow "
-        "runs, and pass on a decision they replied in Slack."
+        description="Manage workflows for the Member you are chatting with: list, show, propose a new workflow "
+        "or a run (nothing happens until they confirm it), follow runs, and pass on what they replied in Slack."
     )
     commands = parser.add_subparsers(dest="command", required=True)
     listing = commands.add_parser("list", help="List the Organization's workflows.")
@@ -216,23 +225,37 @@ def main() -> int:
     listing.add_argument("--page", type=int, default=1)
     show = commands.add_parser("show", help="Show a workflow's latest version: its steps and inputs.")
     show.add_argument("workflow_id")
-    commands.add_parser(
+    create = commands.add_parser(
         "create",
-        help="Save a new workflow for the Member; JSON on standard input: "
+        help="Propose a new workflow for the Member, saved once they confirm it; JSON on standard input: "
         '{"name", "description"?, "steps": [{"goal", "type"?: "agent"|"approval", "allowed_decisions"?}], '
         '"inputs"?: [{"description", "type"?, "required"?}]}.',
     )
+    create.add_argument(
+        "--request-id",
+        help="Only to try again a proposal whose answer was lost, with the request id that answer gave.",
+    )
     start = commands.add_parser(
-        "start", help="Start a run as this Agent; the inputs as a JSON object on standard input (or none)."
+        "start",
+        help="Propose a run as this Agent, started once the Member confirms it; the inputs as a JSON object on "
+        "standard input (or none).",
     )
     start.add_argument("workflow_id")
     start.add_argument("--version-id", help="The version you showed the Member. Defaults to the latest.")
     start.add_argument("--title", help="A short title for this run.")
     start.add_argument(
         "--request-id",
-        help="Only to try again a start that was not confirmed, with the request id that answer gave; by default "
-        "the id comes from the message being answered, so repeating a start never starts it twice.",
+        help="Only to try again a proposal whose answer was lost, with the request id that answer gave; by default "
+        "the id comes from the message being answered, so repeating a proposal never makes it twice.",
     )
+    proposal = commands.add_parser("proposal", help="Show a proposal: whether it is confirmed, and what it made.")
+    proposal.add_argument("proposal_id")
+    confirm = commands.add_parser(
+        "confirm",
+        help="Slack only: pass on the person's `confirm` reply to a proposal. Agent Barn reads their reply from "
+        "Slack and confirms only if it says so.",
+    )
+    confirm.add_argument("proposal_id")
     runs = commands.add_parser("runs", help="List this Agent's runs, newest first.")
     runs.add_argument("--workflow-id")
     runs.add_argument("--waiting", action="store_true", help="Only runs waiting for a person's decision.")
@@ -327,6 +350,13 @@ def main() -> int:
         print(json.dumps(answer))
         return 0
 
+    def proposed(result, request_id: str) -> int:
+        ok, answer = result
+        # The proposal may have been saved before the answer was lost; never invite a blind retry.
+        if not ok and answer == UNCONFIRMED:
+            return fail(PROPOSAL_UNCONFIRMED.format(request_id=request_id))
+        return done(result)
+
     if args.command == "list":
         return done(call("/workflows", query={"archived": args.archived, "page": args.page}))
     if args.command == "show":
@@ -336,7 +366,12 @@ def main() -> int:
             draft = draft_from(read_json("workflow"))
         except Refused as error:
             return fail(str(error))
-        return done(call("/workflows", "POST", {"draft": draft}))
+        request_id = args.request_id
+        if not request_id:
+            if not isinstance(message_id, str):
+                return fail(UNCONFIRMED)
+            request_id = create_request_id(message_id, draft)
+        return proposed(call("/workflows", "POST", {"draft": draft, "client_request_id": request_id}), request_id)
     if args.command == "start":
         try:
             inputs = {} if sys.stdin.isatty() else read_json("inputs")
@@ -367,12 +402,11 @@ def main() -> int:
         }
         if args.title:
             payload["title"] = args.title
-        ok, answer = call("/workflow-runs", "POST", payload)
-        if not ok:
-            # The run may have been saved before the answer was lost; never invite a blind retry.
-            return fail(START_UNCONFIRMED.format(request_id=request_id) if answer == UNCONFIRMED else answer)
-        print(json.dumps(answer))
-        return 0
+        return proposed(call("/workflow-runs", "POST", payload), request_id)
+    if args.command == "proposal":
+        return done(call(f"/workflow-proposals/{quote(args.proposal_id, safe='')}"))
+    if args.command == "confirm":
+        return done(call(f"/workflow-proposals/{quote(args.proposal_id, safe='')}/confirmation", "POST"))
     if args.command == "runs":
         query = {
             "workflow_id": args.workflow_id,

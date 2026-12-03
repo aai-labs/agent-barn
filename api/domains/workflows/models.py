@@ -200,9 +200,12 @@ class WorkflowCreate(StrictDTO):
 
 
 class AgentWorkflowCreate(StrictDTO):
-    """A workflow an Agent saves for the Member it is chatting with; that Agent becomes its default Agent."""
+    """A workflow an Agent proposes for the Member it is chatting with; once they confirm it, it is
+    saved as theirs with that Agent as its default Agent."""
 
     draft: WorkflowDraft
+    # The Agent's id for this proposal: asking again with it returns the same proposal.
+    client_request_id: UUID | None = None
 
 
 class WorkflowUpdate(StrictDTO):

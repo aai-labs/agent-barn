@@ -108,7 +108,11 @@ message's timestamp), so a route can read what that message said, as
     channels, not people;
   - everyone on a direct-message or sender allowlist, and in a Bot's conversations.
 
-  Nothing ties a grant to the turn it answers. The model is told to confirm a new workflow or
-  run with the person, but the server does not check that confirmation.
+  Nothing ties a grant to the turn it answers. Creating a workflow or starting a run, though,
+  only proposes it: it happens once the Member it names confirms it themselves, signed in or with
+  their own Slack reply ([Workflow Proposals](agent-workflows.md#workflow-proposals),
+  [ADR](../adr/2026-12-02-chat-changes-wait-for-the-members-confirmation.md)). What a borrowed
+  grant can still do is read that Member's workflows and runs, and make a proposal, which Agent
+  Barn posts into the Member's own conversation for them to ignore or cancel.
 - Agent Barn Telegram is not covered yet: its messages reach the runtime through the bot's
   webhook rather than Communications deliveries. Slack and other channels have no platform User.

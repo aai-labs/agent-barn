@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from hamcrest import assert_that, ends_with, equal_to, has_entries, is_
 from injector import InstanceProvider
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 from starlette.testclient import TestClient
 
 from api.domains.agents.models import Agent, AgentStatus
@@ -25,6 +25,7 @@ from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_VIEWER_ROLE_ID
 from api.domains.users.organization_users.repository import OrganizationUserRepository
 from api.domains.users.repository import UserRepository
 from api.domains.workflows.models import WorkflowDraft
+from api.domains.workflows.proposal_models import WorkflowProposal
 from api.domains.workflows.repository import WorkflowRepository
 from api.domains.workflows.run_models import WorkflowRunChatOrigin
 from api.infrastructure.crypto import encrypt_token
@@ -122,9 +123,34 @@ def start_from_chat(context, saved: dict, headers: dict | None = None, **changes
     return response, body
 
 
+def run_started_from_chat(context, saved: dict, headers: dict | None = None, **changes) -> dict:
+    """A run the Agent proposed from chat and the Owner confirmed on the web; the Agent's read of it."""
+    response, _ = start_from_chat(context, saved, headers=headers, **changes)
+    assert_that(response.status_code, equal_to(202), response.text)
+    confirmed = confirm_on_web(context, response.json())
+    assert_that(confirmed.status_code, equal_to(200), confirmed.text)
+    run = context.ingest_client.get(
+        url(context, f"/workflow-runs/{confirmed.json()['run_id']}"), headers=headers or chat_headers(context)
+    )
+    return run.json()
+
+
 def origins(context) -> list[WorkflowRunChatOrigin]:
     with Session(context.postgres_delegate.engine) as session:
         return list(session.exec(select(WorkflowRunChatOrigin)))
+
+
+def proposals(context) -> list[WorkflowProposal]:
+    with Session(context.postgres_delegate.engine) as session:
+        return list(session.exec(select(WorkflowProposal).order_by(col(WorkflowProposal.created_at))))
+
+
+def confirm_on_web(context, proposal: dict, headers: dict | None = None):
+    """The Member confirms a proposal on its page, signed in (the Owner unless other headers are given)."""
+    return context.client.post(
+        f"/api/v1/organizations/{context.organization.id}/workflow-proposals/{proposal['id']}/confirm",
+        headers=headers or {"Authorization": f"Bearer {context.access_token}"},
+    )
 
 
 # --- authentication ---
@@ -219,33 +245,61 @@ def test_another_organizations_workflow_is_not_found() -> None:
         assert_that(listed.json()["total"], equal_to(0))
 
 
-def test_a_workflow_created_from_chat_belongs_to_the_member_and_defaults_to_this_agent() -> None:
+def test_a_workflow_proposed_from_chat_is_created_only_when_the_member_confirms_it() -> None:
     with given(GIVEN) as context:
-        member_headers(context)
+        member = member_headers(context)
         grant(context, context.agent, AGENT_VIEWER_ROLE_ID)
 
-        with when("the Agent saves a draft for the Member"):
+        with when("the Agent proposes a draft for the Member"):
             response = context.ingest_client.post(
                 url(context, "/workflows"), headers=chat_headers(context, context.member.id), json={"draft": draft()}
             )
 
-        with then("the Member is its creator and the Agent its default Agent"):
-            assert_that(response.status_code, equal_to(201), response.text)
+        with then("nothing is created yet: the Agent gets a pending proposal and its page to share"):
+            assert_that(response.status_code, equal_to(202), response.text)
+            proposal = response.json()
+            path = f"/dashboard/{context.organization.id}/workflows?workflowProposal={proposal['id']}"
             assert_that(
-                response.json()["created_by"],
+                proposal,
+                has_entries(
+                    kind="create_workflow",
+                    state="PENDING",
+                    name=draft()["name"],
+                    workflow_id=None,
+                    page_path=path,
+                    page_url=ends_with(path),
+                    result_url=None,
+                ),
+            )
+            listed = context.client.get(f"/api/v1/organizations/{context.organization.id}/workflows", headers=member)
+            assert_that(listed.json()["total"], equal_to(0))
+
+        with when("the Member confirms it, signed in"):
+            confirmed = confirm_on_web(context, proposal, member)
+
+        with then("it is the Member's workflow, with this Agent as its default Agent"):
+            assert_that(confirmed.status_code, equal_to(200), confirmed.text)
+            assert_that(confirmed.json(), has_entries(state="CONFIRMED", confirmed_in="web"))
+            workflow_id = confirmed.json()["workflow_id"]
+            created = context.client.get(
+                f"/api/v1/organizations/{context.organization.id}/workflows/{workflow_id}", headers=member
+            ).json()
+            assert_that(
+                created["created_by"],
                 has_entries(membership_id=str(context.member_membership.id), user_id=str(context.member.id)),
             )
-            assert_that(response.json()["default_agent_id"], equal_to(str(context.agent.id)))
-            assert_that(response.json()["allowed_actions"], equal_to(["save_version", "archive"]))
+            assert_that(created["default_agent_id"], equal_to(str(context.agent.id)))
 
-        with then("it carries the page to share, which reading it again gives too"):
-            created = response.json()
-            path = f"/dashboard/{context.organization.id}/workflows?workflow={created['id']}"
-            assert_that(created, has_entries(page_path=path, page_url=ends_with(path)))
+        with then("the Agent reads the outcome, with the workflow's page"):
             read = context.ingest_client.get(
-                url(context, f"/workflows/{created['id']}"), headers=chat_headers(context, context.member.id)
+                url(context, f"/workflow-proposals/{proposal['id']}"), headers=chat_headers(context, context.member.id)
+            ).json()
+            page = f"/dashboard/{context.organization.id}/workflows?workflow={workflow_id}"
+            assert_that(read, has_entries(state="CONFIRMED", result_url=ends_with(page)))
+            shown = context.ingest_client.get(
+                url(context, f"/workflows/{workflow_id}"), headers=chat_headers(context, context.member.id)
             )
-            assert_that(read.json(), has_entries(page_path=path, page_url=ends_with(path)))
+            assert_that(shown.json(), has_entries(page_path=page, page_url=ends_with(page)))
 
         with then("a body naming another default Agent is rejected"):
             other = second_agent(context)
@@ -260,68 +314,91 @@ def test_a_workflow_created_from_chat_belongs_to_the_member_and_defaults_to_this
 # --- runs ---
 
 
-def test_a_run_started_from_chat_runs_as_this_agent_and_records_where_it_came_from() -> None:
+def test_a_run_proposed_from_chat_starts_as_this_agent_once_confirmed_and_records_where_it_came_from() -> None:
     with given(GIVEN) as context:
         saved = create(context)
 
-        with when("the Agent starts a run for the Owner"):
+        with when("the Agent proposes a run for the Owner"):
             response, _ = start_from_chat(context, saved, title="Week 12")
 
-        with then("it runs as the Agent being chatted with, started by the Member"):
+        with then("nothing starts yet: the proposal shows the workflow, version, title and inputs"):
             assert_that(response.status_code, equal_to(202), response.text)
-            run = response.json()
+            proposal = response.json()
             assert_that(
-                (run["agent_id"], run["title"], run["state"], run["started_from_chat"], run["awaiting_decision"]),
-                equal_to((str(context.agent.id), "Week 12", "QUEUED", True, False)),
+                proposal,
+                has_entries(
+                    kind="start_run",
+                    state="PENDING",
+                    name="Weekly report",
+                    workflow_id=saved["id"],
+                    version_number=1,
+                    title="Week 12",
+                    run_id=None,
+                ),
             )
-            assert_that(run["run_page_url"].endswith(run["run_page_path"]), is_(True))
             assert_that(
-                run["run_page_path"],
-                equal_to(f"/dashboard/{context.organization.id}/workflows?workflowRun={run['id']}"),
+                [(item["key"], item["value"]) for item in proposal["inputs"]], equal_to([("period", "This week")])
+            )
+            assert_that(origins(context), equal_to([]))
+
+        with when("the Owner confirms it, signed in"):
+            confirmed = confirm_on_web(context, proposal)
+
+        with then("it runs as the Agent being chatted with, started by the Member"):
+            assert_that(confirmed.status_code, equal_to(200), confirmed.text)
+            run_id = confirmed.json()["run_id"]
+            run = context.ingest_client.get(url(context, f"/workflow-runs/{run_id}"), headers=chat_headers(context))
+            assert_that(
+                (run.json()["agent_id"], run.json()["title"], run.json()["started_from_chat"]),
+                equal_to((str(context.agent.id), "Week 12", True)),
             )
             web = context.client.get(
-                f"/api/v1/organizations/{context.organization.id}/workflow-runs/{run['id']}",
+                f"/api/v1/organizations/{context.organization.id}/workflow-runs/{run_id}",
                 headers={"Authorization": f"Bearer {context.access_token}"},
             )
             assert_that(web.json()["initiating_user_id"], equal_to(str(context.user.id)))
 
-        with then("its chat origin is recorded with the chatting Member"):
+        with then("its chat origin is the conversation it was proposed in, with the chatting Member"):
             [stored] = origins(context)
             assert_that(
                 (stored.run_id, stored.connection_id, stored.location, stored.thread, stored.membership_id),
-                equal_to((UUID(run["id"]), context.connection.id, "chat-42", "thread-7", context.organization_user.id)),
+                equal_to((UUID(run_id), context.connection.id, "chat-42", "thread-7", context.organization_user.id)),
             )
 
         with then("a body naming an Agent is rejected"):
             other = second_agent(context)
             named, _ = start_from_chat(context, saved, agent_id=str(other.id))
             assert_that(named.status_code, equal_to(422))
-            assert_that(len(origins(context)), equal_to(1))
 
 
-def test_a_retried_start_returns_the_same_run_and_one_origin() -> None:
+def test_a_repeated_proposal_is_the_same_one_and_confirming_twice_starts_one_run() -> None:
     with given(GIVEN) as context:
         saved = create(context)
         first, body = start_from_chat(context, saved)
         retry = context.ingest_client.post(url(context, "/workflow-runs"), headers=chat_headers(context), json=body)
         assert_that((first.status_code, retry.status_code), equal_to((202, 202)))
         assert_that(retry.json()["id"], equal_to(first.json()["id"]))
-        assert_that(len(origins(context)), equal_to(1))
 
         changed = context.ingest_client.post(
             url(context, "/workflow-runs"), headers=chat_headers(context), json={**body, "inputs": {"period": "Other"}}
         )
         assert_that(changed.status_code, equal_to(409))
 
+        once = confirm_on_web(context, first.json())
+        again = confirm_on_web(context, first.json())
+        assert_that((once.status_code, again.status_code), equal_to((200, 200)))
+        assert_that(again.json()["run_id"], equal_to(once.json()["run_id"]))
+        assert_that(len(origins(context)), equal_to(1))
 
-def test_starting_needs_the_members_agent_update_and_reading_their_agent_read() -> None:
+
+def test_proposing_needs_what_starting_needs_and_reading_their_agent_read() -> None:
     with given(GIVEN) as context:
         saved = create(context)
         web_run, _, _ = start(context, saved)
         member_headers(context)
         headers = lambda: chat_headers(context, context.member.id)
 
-        with then("a Member who cannot see the Agent cannot start a run or see its runs"):
+        with then("a Member who cannot see the Agent cannot propose a run or see its runs"):
             assert_that(start_from_chat(context, saved, headers=headers())[0].status_code, equal_to(404))
             listed = context.ingest_client.get(url(context, "/workflow-runs"), headers=headers())
             assert_that(listed.json()["total"], equal_to(0))
@@ -330,7 +407,7 @@ def test_starting_needs_the_members_agent_update_and_reading_their_agent_read() 
             )
             assert_that(detail.status_code, equal_to(404))
 
-        with then("a Viewer reads the Agent's runs but cannot start one"):
+        with then("a Viewer reads the Agent's runs but cannot propose one"):
             grant(context, context.agent, AGENT_VIEWER_ROLE_ID)
             assert_that(start_from_chat(context, saved, headers=headers())[0].status_code, equal_to(403))
             listed = context.ingest_client.get(url(context, "/workflow-runs"), headers=headers())
@@ -340,24 +417,37 @@ def test_starting_needs_the_members_agent_update_and_reading_their_agent_read() 
                 url(context, f"/workflow-runs/{web_run.json()['id']}"), headers=headers()
             )
             assert_that(detail.status_code, equal_to(200))
-            assert_that(origins(context), equal_to([]))
+            assert_that(proposals(context), equal_to([]))
 
 
-def test_an_editor_starts_a_run_and_the_tier_and_agent_state_still_apply() -> None:
+def test_an_editor_s_proposal_starts_their_run_and_the_agent_state_still_applies() -> None:
     with given(GIVEN) as context:
         saved = create(context)
-        member_headers(context)
+        member = member_headers(context)
         grant(context, context.agent, AGENT_EDITOR_ROLE_ID)
 
         response, _ = start_from_chat(context, saved, headers=chat_headers(context, context.member.id))
         assert_that(response.status_code, equal_to(202), response.text)
+        assert_that(confirm_on_web(context, response.json(), member).status_code, equal_to(200))
         [stored] = origins(context)
         assert_that(stored.membership_id, equal_to(context.member_membership.id))
 
-        context.agent.status = AgentStatus.STOPPED
-        context.injector.get(AgentRepository).save(context.agent)
-        stopped, _ = start_from_chat(context, saved, headers=chat_headers(context, context.member.id))
-        assert_that(stopped.status_code, equal_to(409))
+        with then("a stopped Agent refuses the proposal, and a proposal made before it stopped cannot start"):
+            pending, _ = start_from_chat(context, saved, headers=chat_headers(context, context.member.id))
+            context.agent.status = AgentStatus.STOPPED
+            context.injector.get(AgentRepository).save(context.agent)
+            stopped, _ = start_from_chat(context, saved, headers=chat_headers(context, context.member.id))
+            assert_that(stopped.status_code, equal_to(409))
+            refused = confirm_on_web(context, pending.json(), member)
+            assert_that(refused.status_code, equal_to(409))
+            assert_that([item.state for item in proposals(context)], equal_to(["CONFIRMED", "PENDING"]))
+
+        with then("once the Agent runs again the Member can still confirm it while it lasts"):
+            context.agent.status = AgentStatus.RUNNING
+            context.injector.get(AgentRepository).save(context.agent)
+            confirmed = confirm_on_web(context, pending.json(), member).json()
+            assert_that((confirmed["state"], confirmed["run_id"] is not None), equal_to(("CONFIRMED", True)))
+            assert_that(len(origins(context)), equal_to(2))
 
 
 def test_only_this_agents_runs_are_reported_and_a_waiting_run_links_to_its_page() -> None:
@@ -421,7 +511,7 @@ def a_running_agent_with_an_ingest_key(context) -> None:
     context.ingest_client = TestClient(create_ingest_app(injector=context.injector))
 
 
-def test_a_member_s_web_chat_message_lets_the_agent_start_a_run_for_them() -> None:
+def test_a_member_s_web_chat_message_lets_the_agent_propose_a_run_they_confirm() -> None:
     from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
 
     with given([*_RUN_GIVEN, a_running_agent_with_an_ingest_key]) as context:
@@ -440,7 +530,7 @@ def test_a_member_s_web_chat_message_lets_the_agent_start_a_run_for_them() -> No
             assert claimed is not None
             session_key = f"connection:{claimed.connection_id}:{context.user.id}:thread-a"
 
-        with when("the Agent asks for a grant for that conversation and starts the run with it"):
+        with when("the Agent asks for a grant for that conversation and proposes the run with it"):
             granted = context.ingest_client.post(
                 url(context, "/chat-grants"),
                 headers={"Authorization": f"Bearer {INGEST_KEY}"},
@@ -450,9 +540,20 @@ def test_a_member_s_web_chat_message_lets_the_agent_start_a_run_for_them() -> No
             headers = {"Authorization": f"Bearer {INGEST_KEY}", CHAT_GRANT_HEADER: granted.json()["grant"]}
             response, _ = start_from_chat(context, saved, headers=headers)
 
-        with then("the run is the Member's, on this Agent, and remembers the conversation"):
+        with then("Agent Barn posts the proposal into that Web Chat thread itself, linking its page"):
             assert_that(response.status_code, equal_to(202), response.text)
-            assert_that(response.json()["started_from_chat"], is_(True))
+            proposal = response.json()
+            thread = context.client.get(
+                f"/api/v1/organizations/{context.organization.id}/agents/{context.agent.id}/web-chat/messages",
+                headers={"Authorization": f"Bearer {context.access_token}"},
+                params={"thread_id": "thread-a"},
+            )
+            assert_that(thread.status_code, equal_to(200), thread.text)
+            assert_that(any(proposal["page_path"] in item["content"] for item in thread.json()), is_(True))
+
+        with then("once the Member confirms it, the run is theirs, on this Agent, and remembers the conversation"):
+            confirmed = confirm_on_web(context, proposal)
+            assert_that(confirmed.status_code, equal_to(200), confirmed.text)
             [stored] = origins(context)
             assert_that(
                 (stored.connection_id, stored.location, stored.thread, stored.membership_id),

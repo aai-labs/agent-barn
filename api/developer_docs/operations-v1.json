@@ -856,6 +856,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/workflow-proposals/{proposal_id}",
+    "get_proposal_organizations__organization_id__workflow_proposals__proposal_id__get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/workflow-runs",
     "list_runs_organizations__organization_id__workflow_runs_get"
   ],
@@ -1683,6 +1688,16 @@
     "POST",
     "/organizations/{organization_id}/transfer-ownership",
     "transfer_ownership_organizations__organization_id__transfer_ownership_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/workflow-proposals/{proposal_id}/cancel",
+    "cancel_proposal_organizations__organization_id__workflow_proposals__proposal_id__cancel_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/workflow-proposals/{proposal_id}/confirm",
+    "confirm_proposal_organizations__organization_id__workflow_proposals__proposal_id__confirm_post"
   ],
   [
     "POST",

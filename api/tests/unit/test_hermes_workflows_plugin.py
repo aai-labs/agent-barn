@@ -98,6 +98,7 @@ def test_a_turn_without_a_conversation_is_refused_before_the_command_runs(tmp_pa
         ({"action": "start"}, "needs a workflow_id"),
         ({"action": "run"}, "needs a run_id"),
         ({"action": "decide", "run_id": "r9"}, "decide needs a run_id and a decision"),
+        ({"action": "confirm"}, "confirm needs a proposal_id"),
         ({"action": "approve"}, "action must be one of"),
     ],
 )
@@ -133,6 +134,21 @@ def test_decide_passes_on_the_word_the_person_replied_in_slack(tmp_path: Path) -
     )
     result = plugin.tool(action="decide", run_id="r9", decision="reject")
     assert_that(result, has_entries(argv=["decide", "--decision=reject", "--", "r9"]))
+
+
+def test_confirm_passes_on_the_person_s_reply_to_a_proposal(tmp_path: Path) -> None:
+    plugin = _Plugin(
+        tmp_path,
+        {"HERMES_SESSION_PLATFORM": "slack", "HERMES_SESSION_CHAT_ID": "C123", "HERMES_SESSION_USER_ID": "U42"},
+    )
+    assert_that(plugin.tool(action="confirm", proposal_id="-p1"), has_entries(argv=["confirm", "--", "-p1"]))
+    assert_that(plugin.tool(action="proposal", proposal_id="p1"), has_entries(argv=["proposal", "--", "p1"]))
+
+
+def test_a_retried_create_names_its_request_id(tmp_path: Path) -> None:
+    plugin = _Plugin(tmp_path, {"HERMES_SESSION_CHAT_ID": _CONVERSATION})
+    result = plugin.tool(action="create", workflow={"name": "W", "steps": ["x"]}, request_id="r1")
+    assert_that(result, has_entries(argv=["create", "--request-id=r1"]))
 
 
 def test_a_web_chat_turn_never_passes_on_a_slack_conversation_the_gateway_still_carries(tmp_path: Path) -> None:

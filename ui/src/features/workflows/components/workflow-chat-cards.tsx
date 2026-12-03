@@ -14,9 +14,16 @@ import {
 
 import type { WorkflowChatLink } from "../chat-links";
 import { useWorkflowRun } from "../hooks/use-workflow-runs";
+import { useWorkflowProposal } from "../hooks/use-workflow-proposals";
 import { useWorkflow } from "../hooks/use-workflows";
 import { runTitle, waitingStepApproval, type WorkflowRun } from "../run-schemas";
 import { RunStatusBadge, StatusBadge } from "./workflow-run-parts";
+import {
+  ProposalDecision,
+  ProposalDetails,
+  ProposalStatusBadge,
+  proposalTitle,
+} from "./workflow-proposal";
 import { WorkflowRunDetail } from "./workflow-runs";
 
 /** The message part a chat message carries for each workflow or run page it links to. */
@@ -26,6 +33,8 @@ export const WORKFLOW_LINK_DATA_PART = "workflow-link";
 export function WorkflowChatCardRenderer({ organizationId }: { organizationId: string }) {
   const dataUI = useMemo(() => {
     function WorkflowLinkCard({ data }: DataMessagePartProps<WorkflowChatLink>) {
+      if (data.kind === "proposal")
+        return <ProposalChatCard organizationId={organizationId} proposalId={data.id} />;
       return data.kind === "run" ? (
         <RunChatCard organizationId={organizationId} runId={data.id} />
       ) : (
@@ -187,5 +196,55 @@ function WorkflowChatCard({
         </Link>
       }
     />
+  );
+}
+
+/**
+ * A proposal an Agent made for the viewer, with what it would do and the buttons to confirm or
+ * cancel it. Once confirmed it becomes the new run's or workflow's own card.
+ */
+function ProposalChatCard({
+  organizationId,
+  proposalId,
+}: {
+  organizationId: string;
+  proposalId: string;
+}) {
+  const proposal = useWorkflowProposal(proposalId);
+  // Someone else's proposal is not found, and keeps the plain link in the message.
+  if (proposal.error) return null;
+  if (!proposal.data) return <ChatCardLoading label="proposal" />;
+  const data = proposal.data;
+  if (data.state === "CONFIRMED" && data.runId)
+    return <RunChatCard organizationId={organizationId} runId={data.runId} />;
+  if (data.state === "CONFIRMED" && data.kind === "create_workflow" && data.workflowId)
+    return <WorkflowChatCard organizationId={organizationId} workflowId={data.workflowId} />;
+  const title = proposalTitle(data);
+  return (
+    <section
+      aria-label={`Proposal: ${title}`}
+      className="mt-2 max-w-xl space-y-3 rounded-xl border border-[var(--line)] bg-[var(--bg-elev)] px-4 py-3"
+    >
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden
+          className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-soft)] text-[var(--ink-3)]"
+        >
+          {data.kind === "start_run" ? <WorkflowIcon size={17} /> : <ListChecks size={17} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-[var(--ink)]">{title}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-3)]">
+            <ProposalStatusBadge proposal={data} />
+          </div>
+        </div>
+      </div>
+      {data.state === "PENDING" && (
+        <>
+          <ProposalDetails proposal={data} />
+          <ProposalDecision proposal={data} />
+        </>
+      )}
+    </section>
   );
 }

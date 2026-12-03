@@ -129,7 +129,7 @@ def test_repeating_a_start_for_the_same_message_sends_the_same_request(platform:
         return platform.calls[-1]["body"]["client_request_id"]
 
     first = started_id()
-    with then("a retry of the same start for the same message is the same request, so it starts once"):
+    with then("a retry of the same start for the same message is the same request, so it is proposed once"):
         assert_that(started_id(), equal_to(first))
         assert_that(started_id("--title=Reworded"), equal_to(first))
     with then("other inputs, or a start for a later message, are another request"):
@@ -140,16 +140,15 @@ def test_repeating_a_start_for_the_same_message_sends_the_same_request(platform:
         assert_that(started_id("--request-id=chosen"), equal_to("chosen"))
 
 
-def test_a_start_whose_answer_is_lost_is_not_reported_as_safe_to_retry() -> None:
+def test_a_proposal_whose_answer_is_lost_is_not_reported_as_safe_to_retry() -> None:
     server = _Platform(start_status=503)
     try:
         result = server.run("start", "wf-1", "--version-id=version-7")
     finally:
         server.server.shutdown()
     assert_that(result.returncode, equal_to(1))
-    assert_that(result.stderr, contains_string("did not confirm whether the run started"))
-    assert_that(result.stderr, contains_string("runs"))
-    with then("the answer names the request id, so trying again with it starts the run once"):
+    assert_that(result.stderr, contains_string("did not confirm whether it took the proposal"))
+    with then("the answer names the request id, so trying again with it proposes the run once"):
         sent = server.calls[-1]["body"]["client_request_id"]
         assert_that(result.stderr, contains_string(f"request id {sent}"))
 
@@ -285,3 +284,31 @@ def test_decide_passes_on_the_decision_word_for_agent_barn_to_check(platform: _P
         has_entries(path=f"/agents/{_AGENT}/workflow-runs/run-1/decision", body={"decision": "request_changes"}),
     )
     assert_that(call["grant"], equal_to("grant-1"))
+
+
+def test_repeating_a_create_for_the_same_message_sends_the_same_request(platform: _Platform) -> None:
+    def created(plan: str, *args: str) -> dict:
+        result = platform.run("create", *args, stdin=plan)
+        assert_that(result.returncode, equal_to(0), result.stderr)
+        return platform.calls[-1]["body"]
+
+    plan = '{"name": "Weekly", "steps": ["Write the report"]}'
+    first = created(plan)
+    with then("the same plan for the same message is the same request, though its step ids are new"):
+        again = created(plan)
+        assert_that(again["client_request_id"], equal_to(first["client_request_id"]))
+        assert_that(again["draft"]["steps"][0]["id"], is_(not_(equal_to(first["draft"]["steps"][0]["id"]))))
+    with then("another plan is another request, and an id given on purpose is used as given"):
+        other = created('{"name": "Weekly", "steps": ["Write it shorter"]}')
+        assert_that(other["client_request_id"], is_(not_(equal_to(first["client_request_id"]))))
+        assert_that(created(plan, "--request-id=chosen")["client_request_id"], equal_to("chosen"))
+
+
+def test_proposal_and_confirm_pass_the_proposal_on_with_the_grant(platform: _Platform) -> None:
+    for args, method, path in (
+        (("proposal", "p-1"), "GET", f"/agents/{_AGENT}/workflow-proposals/p-1"),
+        (("confirm", "p-1"), "POST", f"/agents/{_AGENT}/workflow-proposals/p-1/confirmation"),
+    ):
+        result = platform.run(*args)
+        assert_that(result.returncode, equal_to(0), result.stderr)
+        assert_that(platform.calls[-1], has_entries(method=method, path=path, grant="grant-1"))

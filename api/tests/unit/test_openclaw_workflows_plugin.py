@@ -124,10 +124,11 @@ def test_the_plugin_registers_only_the_workflow_tool_without_native_slack(tmp_pa
     assert_that(tool["name"], equal_to("agentbarn_workflow"))
     assert_that(
         tool["parameters"]["properties"]["action"]["enum"],
-        equal_to(["list", "show", "create", "start", "runs", "run", "decide"]),
+        equal_to(["list", "show", "create", "start", "proposal", "confirm", "runs", "run", "decide"]),
     )
     assert_that(tool["description"], contains_string("person you are chatting with"))
-    assert_that(tool["description"], contains_string("You cannot decide on your own"))
+    assert_that(tool["description"], contains_string("You cannot confirm or decide on your own"))
+    assert_that(tool["description"], contains_string("`create` and `start` only propose"))
     assert_that(tool["description"], contains_string("run_page_url"))
 
 
@@ -175,6 +176,11 @@ def test_the_manifest_names_the_plugin_and_its_tool():
         ({"action": "show", "workflow_id": "w1"}, ["show", "--", "w1"], ""),
         ({"action": "show", "workflow_id": "-h"}, ["show", "--", "-h"], ""),
         ({"action": "create", "workflow": {"name": "Onboard", "steps": [{"goal": "g"}]}}, ["create"], None),
+        (
+            {"action": "create", "workflow": {"name": "Onboard", "steps": [{"goal": "g"}]}, "request_id": "r1"},
+            ["create", "--request-id=r1"],
+            None,
+        ),
         ({"action": "start", "workflow_id": "w1"}, ["start", "--", "w1"], "{}"),
         (
             {
@@ -197,6 +203,8 @@ def test_the_manifest_names_the_plugin_and_its_tool():
         ({"action": "runs", "status": "bogus", "page": 0}, ["runs"], ""),
         ({"action": "run", "run_id": "r9"}, ["run", "--", "r9"], ""),
         ({"action": "decide", "run_id": "r9", "decision": "changes"}, ["decide", "--decision=changes", "--", "r9"], ""),
+        ({"action": "proposal", "proposal_id": "-p1"}, ["proposal", "--", "-p1"], ""),
+        ({"action": "confirm", "proposal_id": "p1"}, ["confirm", "--", "p1"], ""),
     ],
 )
 def test_each_action_runs_the_command_with_its_arguments(tmp_path: Path, params: dict, argv: list, stdin: str | None):
@@ -306,12 +314,16 @@ def test_a_run_outside_a_conversation_is_refused_without_running_the_command(tmp
 @pytest.mark.parametrize(
     ("params", "error"),
     [
-        ({}, "action must be one of: list, show, create, start, runs, run, decide."),
-        ({"action": "approve"}, "action must be one of: list, show, create, start, runs, run, decide."),
+        ({}, "action must be one of: list, show, create, start, proposal, confirm, runs, run, decide."),
+        (
+            {"action": "approve"},
+            "action must be one of: list, show, create, start, proposal, confirm, runs, run, decide.",
+        ),
         ({"action": "show"}, "show needs a workflow_id."),
         ({"action": "start"}, "start needs a workflow_id."),
         ({"action": "start", "workflow_id": "w1", "inputs": ["a"]}, "inputs must be an object of input key to value."),
         ({"action": "run"}, "run needs a run_id."),
+        ({"action": "confirm"}, "confirm needs a proposal_id."),
         (
             {"action": "decide", "run_id": "r9", "decision": "lgtm"},
             "decide needs a run_id and a decision: approve, changes or reject.",
