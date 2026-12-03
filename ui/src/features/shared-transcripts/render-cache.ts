@@ -28,6 +28,9 @@ export async function cachedRender(key: string, render: () => Promise<Rendered>)
   const rendered = await render();
   const size = rendered.html.length;
   if (size > MAX_BYTES / 4) return rendered;
+  // Two readers can miss the same key at once: count the entry once.
+  const previous = entries.get(key);
+  if (previous) bytes -= previous.html.length;
   entries.set(key, rendered);
   bytes += size;
   for (const [oldest, value] of entries) {
