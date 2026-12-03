@@ -593,6 +593,42 @@ def test_an_entry_off_the_organizations_pool_is_refused(steps, entry, detail):
         assert_that((_stored_allowlist(context), _allowlist_events(context)), equal_to(([ENTRY], [])))
 
 
+def test_an_orphaned_openrouter_entry_is_kept_beside_a_new_open_model_with_openrouter_closed():
+    with given(
+        _setup(_owner_with_allowlist([ENTRY]), openrouter_access(OrganizationAccess.NONE), an_anthropic_connection())
+    ) as context:
+        response, _ = _save_allowlist(context, [ENTRY, ANTHROPIC_ENTRY])
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(_stored_allowlist(context), equal_to([ENTRY, ANTHROPIC_ENTRY]))
+        assert_that(_allowlist_events(context), has_length(1))
+
+
+def test_a_save_keeping_only_orphaned_entries_is_saved_with_no_connection_open():
+    with given(
+        _setup(_owner_with_allowlist([ENTRY, OTHER_ENTRY]), openrouter_access(OrganizationAccess.NONE))
+    ) as context:
+        response, _ = _save_allowlist(context, [ENTRY])
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(_stored_allowlist(context), equal_to([ENTRY]))
+        assert_that(_allowlist_events(context), has_length(1))
+
+
+def test_an_entry_a_stored_openrouter_glob_covers_is_saved_with_openrouter_closed():
+    with given(
+        _setup(
+            _owner_with_allowlist(["openrouter/*"]),
+            openrouter_access(OrganizationAccess.NONE),
+            an_anthropic_connection(),
+        )
+    ) as context:
+        response, _ = _save_allowlist(context, ["openrouter/*", ENTRY])
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(_stored_allowlist(context), equal_to(["openrouter/*", ENTRY]))
+
+
 def test_a_model_removed_after_the_first_check_is_refused_under_the_lock():
     with given(_setup(_owner_with_allowlist([]), an_anthropic_connection())) as context:
         first_check = LlmProviderAccessLookup.check_models

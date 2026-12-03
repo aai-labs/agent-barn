@@ -31,6 +31,11 @@
           <span style="color: #57534e; font-size: 14px;">{{ item.classification }}</span>
         </mj-text>
         {% endfor %}
+        {% if stopping %}
+        <mj-text align="left" font-weight="600" color="#9a3412" padding="14px 28px 0 28px">
+          {{ stopping }}
+        </mj-text>
+        {% endif %}
         <mj-button href="{{ link }}" padding="20px 28px 8px 28px">Review unusual activity</mj-button>
         <mj-text align="left" font-size="14px" color="#97928a" padding="20px 28px 30px 28px">
           {{ reason }}

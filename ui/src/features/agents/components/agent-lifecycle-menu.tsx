@@ -44,6 +44,19 @@ export function AgentLifecycleMenu({ agent }: { agent: Agent }) {
   // A stopped Agent can only be started, so it gets a plain button rather than a
   // menu whose other entries would do nothing.
   if (agent.status !== "RUNNING") {
+    if (agent.quarantinedAt) {
+      return (
+        <div data-testid="agent-lifecycle-menu">
+          <button
+            className="af-btn"
+            disabled
+            title="Stopped because of critical unusual activity. An owner or admin can release it from its Unusual activity tab once that's resolved."
+          >
+            <PlayIcon /> Stopped for unusual activity
+          </button>
+        </div>
+      );
+    }
     if (agent.suspendedAt) {
       const why =
         agent.suspensionReason === "tier"

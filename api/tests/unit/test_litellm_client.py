@@ -264,6 +264,50 @@ def test_get_model_prices_maps_the_four_prices_exactly_and_the_mode():
     }
 
 
+def test_get_model_prices_reads_whether_a_model_supports_tools_and_structured_responses():
+    priced = {"input_cost_per_token": 1e-06, "output_cost_per_token": 5e-06, "mode": "chat"}
+    body = json.dumps(
+        {
+            "claude-haiku-4-5": {**priced, "supports_function_calling": True, "supports_response_schema": True},
+            "gpt-4o": priced,
+            "tools-only": {**priced, "supports_function_calling": True, "supports_response_schema": False},
+            "not-booleans": {**priced, "supports_function_calling": "true", "supports_response_schema": 1},
+        }
+    )
+
+    prices, _ = _get_model_prices(_price_list_response(body))
+
+    assert {
+        key: (price.supports_function_calling, price.supports_response_schema) for key, price in prices.items()
+    } == {
+        "claude-haiku-4-5": (True, True),
+        "gpt-4o": (False, False),
+        "tools-only": (True, False),
+        "not-booleans": (False, False),
+    }
+
+
+def test_get_model_prices_reads_whether_a_model_serves_decisions():
+    priced = {"input_cost_per_token": 1e-06, "output_cost_per_token": 5e-06, "mode": "chat"}
+    body = json.dumps(
+        {
+            "gpt-6-luna": {**priced, "supported_endpoints": ["/v1/chat/completions", "/v1/decisions"]},
+            "gpt-4o": {**priced, "supported_endpoints": ["/v1/chat/completions"]},
+            "no-endpoints": priced,
+            "not-a-list": {**priced, "supported_endpoints": "/v1/decisions"},
+        }
+    )
+
+    prices, _ = _get_model_prices(_price_list_response(body))
+
+    assert {key: price.supports_decisions for key, price in prices.items()} == {
+        "gpt-6-luna": True,
+        "gpt-4o": False,
+        "no-endpoints": False,
+        "not-a-list": False,
+    }
+
+
 def test_get_model_prices_leaves_a_missing_or_negative_cache_price_unset():
     body = json.dumps(
         {

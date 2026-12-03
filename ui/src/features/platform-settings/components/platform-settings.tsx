@@ -5,6 +5,7 @@ import { parseAsStringEnum, useQueryState } from "nuqs";
 
 import { SettingsPageLayout } from "@/components/settings/settings-page-layout";
 import { PlatformMemorySettings } from "@/features/agent-memory/components/platform-memory-settings";
+import { PlatformDefaultModelSettings } from "@/features/agent-settings/components/platform-default-model-settings";
 import { AgentSizesSettings } from "@/features/agent-sizes/components/agent-sizes-settings";
 import { PlatformBillingSettings } from "@/features/billing/components/platform-billing-settings";
 import { PlatformDecisionSettings } from "@/features/decisions/components/platform-decision-settings";
@@ -84,7 +85,14 @@ export function PlatformSettings() {
         {active === "agent-memory" && <PlatformMemorySettings />}
         {active === "llm-providers" && <PlatformLlmProviderSettings />}
         {active === "agent-sizes" && <AgentSizesSettings />}
-        {active === "organizations" && <PlatformOrganizationSettings />}
+        {active === "organizations" && (
+          <>
+            <PlatformOrganizationSettings />
+            <div className="mt-5">
+              <PlatformDefaultModelSettings />
+            </div>
+          </>
+        )}
         {active === "playbooks" && <PlatformPlaybookSettings />}
         {active === "decisions" && <PlatformDecisionSettings />}
         {active === "trials" && <PlatformTrialSettings />}

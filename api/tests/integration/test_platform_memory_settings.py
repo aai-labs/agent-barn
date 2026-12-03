@@ -1,19 +1,31 @@
-from unittest.mock import Mock
+from decimal import Decimal
+from unittest.mock import Mock, patch
 from uuid import uuid7
 
 import pytest
-from hamcrest import assert_that, equal_to, has_entries, has_length
-from sqlmodel import Session, select
+from hamcrest import assert_that, equal_to, has_entries, has_length, none
+from sqlalchemy import delete, update
+from sqlmodel import Session, col, select
 from starlette.testclient import TestClient
 
 from api.core.config import Config
 from api.domains.agent_memory.platform_models import PlatformMemorySettings
 from api.domains.events.models import OutboxMessage
-from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError
+from api.domains.llm_providers.lookup import LlmProviderAccessLookup
+from api.domains.llm_providers.models import (
+    LlmProviderConnection,
+    LlmProviderModel,
+    OrganizationAccess,
+    PriceSource,
+    ProviderType,
+)
+from api.infrastructure.crypto import encrypt_token
+from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError, LiteLLMModelPrice
 from api.infrastructure.openrouter.client import OpenRouterClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.memory_runtime_app import create_memory_runtime_app
 from api.tests.core.givenpy import given
+from api.tests.steps.agent import TEST_ENCRYPTION_KEY
 from api.tests.steps.agent_memory import agent_memory_api_setup
 from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
 
@@ -45,12 +57,24 @@ CATALOG = [
     },
     {"id": "image/only", "name": "Image model", "output_modalities": ["image"], "supported_parameters": []},
 ]
+TEST_OPENROUTER_KEY = "sk-or-v1-test-key"
+ACTIVE_KEY_HASH = "a" * 64
+MEMORY_MODEL = "claude-haiku-4-5"
+NO_TOOLS_MODEL = "claude-no-tools"
+NO_SCHEMA_MODEL = "claude-no-schema"
+MEMORY_CHOICE = f"anthropic/{MEMORY_MODEL}"
+OPENROUTER_OPTIONS = [
+    {"value": "openrouter/openai/gpt-4.1-mini", "label": "GPT-4.1 mini", "connection": "OpenRouter"},
+    {"value": "openrouter/openai/alternate", "label": "Alternate", "connection": "OpenRouter"},
+]
+MEMORY_OPTION = {"value": MEMORY_CHOICE, "label": MEMORY_MODEL, "connection": "Anthropic"}
 
 
 def setup(context):
     config = context.injector.get(Config)
     config.memory_litellm_key_hashes = "a" * 64
     config.memory_litellm_active_key_hash = ""
+    config.openrouter_api_key = TEST_OPENROUTER_KEY
     config.memory_runtime_service_key = "settings-service-test-key"
     config.hindsight_api_key = "backend-service-test-key"
     delegate = context.injector.get(PostgresRepositoryDelegate)
@@ -71,6 +95,64 @@ def admin(context):
 
 def auth(context):
     return {"Authorization": f"Bearer {context.access_token}"}
+
+
+def _price(key: str, *, tools: bool, schema: bool) -> LiteLLMModelPrice:
+    return LiteLLMModelPrice(
+        key=key,
+        mode="chat",
+        input_cost_per_token=Decimal("0.000001"),
+        output_cost_per_token=Decimal("0.000005"),
+        cache_read_input_token_cost=None,
+        cache_creation_input_token_cost=None,
+        supports_function_calling=tools,
+        supports_response_schema=schema,
+    )
+
+
+def anthropic_connected(
+    access: OrganizationAccess = OrganizationAccess.ALL, *, platform_features: bool = True, keyed: bool = True
+):
+    def step(context):
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            connection = LlmProviderConnection(
+                slug=ProviderType.ANTHROPIC.value,
+                name="Anthropic",
+                provider_type=ProviderType.ANTHROPIC,
+                organization_access=access,
+                platform_features=platform_features,
+                api_key_encrypted=encrypt_token("sk-test-key-a1b2", TEST_ENCRYPTION_KEY) if keyed else None,
+                api_key_last4="a1b2" if keyed else None,
+            )
+            session.add(connection)
+            session.flush()
+            for model_id in (MEMORY_MODEL, NO_TOOLS_MODEL, NO_SCHEMA_MODEL):
+                session.add(
+                    LlmProviderModel(
+                        connection_id=connection.id,
+                        model_id=model_id,
+                        input_cost_per_token=Decimal("0.000001"),
+                        output_cost_per_token=Decimal("0.000005"),
+                        cache_read_input_token_cost=Decimal(0),
+                        cache_creation_input_token_cost=Decimal(0),
+                        price_source=PriceSource.MANUAL,
+                    )
+                )
+            session.commit()
+        context.injector.get(OpenRouterClient).list_models = Mock(return_value=CATALOG)
+        context.injector.get(LiteLLMClient).get_model_prices.return_value = {
+            MEMORY_MODEL: _price(MEMORY_MODEL, tools=True, schema=True),
+            NO_TOOLS_MODEL: _price(NO_TOOLS_MODEL, tools=False, schema=True),
+            NO_SCHEMA_MODEL: _price(NO_SCHEMA_MODEL, tools=True, schema=False),
+        }
+
+    return step
+
+
+def _stored_model(context) -> str | None:
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        row = session.get(PlatformMemorySettings, 1)
+        return row.model if row else None
 
 
 @pytest.mark.parametrize(
@@ -183,3 +265,111 @@ def test_configured_default_is_returned_before_a_choice_is_saved():
             "/memory/runtime/v1/model", headers={"Authorization": "Bearer settings-service-test-key"}
         )
         assert_that(response.json(), has_entries(model="openrouter/custom/default"))
+
+
+def test_the_models_include_stored_models_that_support_tools_and_structured_responses():
+    with given(agent_memory_api_setup(setup, admin, anthropic_connected())) as context:
+        response = context.client.get(BASE + "/models", headers=auth(context))
+
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(response.json(), equal_to([*OPENROUTER_OPTIONS, MEMORY_OPTION]))
+
+
+def test_a_stored_model_is_saved_and_allowed_on_the_memory_key():
+    with given(agent_memory_api_setup(setup, admin, anthropic_connected())) as context:
+        response = context.client.put(BASE, headers=auth(context), json={"model": MEMORY_CHOICE})
+
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(_stored_model(context), equal_to(MEMORY_CHOICE))
+        context.injector.get(LiteLLMClient).allow_memory_models.assert_called_once_with(
+            ACTIVE_KEY_HASH, ["openrouter/openai/gpt-4.1-mini", "openrouter/openai/gpt-4.1-mini", MEMORY_CHOICE]
+        )
+
+
+def test_an_unreadable_model_map_refuses_stored_models_and_keeps_openrouter_listed():
+    with given(agent_memory_api_setup(setup, admin, anthropic_connected())) as context:
+        context.injector.get(LiteLLMClient).get_model_prices.side_effect = LiteLLMError("map down")
+
+        listed = context.client.get(BASE + "/models", headers=auth(context))
+        saved = context.client.put(BASE, headers=auth(context), json={"model": MEMORY_CHOICE})
+
+        assert_that(listed.json(), equal_to(OPENROUTER_OPTIONS))
+        assert_that(saved.status_code, equal_to(503))
+        assert_that(saved.json()["detail"], equal_to("The model catalog is unavailable."))
+        assert_that(_stored_model(context), none())
+
+
+@pytest.mark.parametrize(
+    "connection",
+    [anthropic_connected(platform_features=False), anthropic_connected(keyed=False)],
+    ids=["platform_features_off", "no_key"],
+)
+def test_a_connection_with_platform_features_off_or_without_a_key_is_left_out_and_refused(connection):
+    with given(agent_memory_api_setup(setup, admin, connection)) as context:
+        listed = context.client.get(BASE + "/models", headers=auth(context))
+        response = context.client.put(BASE, headers=auth(context), json={"model": MEMORY_CHOICE})
+
+        assert_that(listed.json(), equal_to(OPENROUTER_OPTIONS))
+        assert_that(response.status_code, equal_to(422))
+        assert_that(_stored_model(context), none())
+        context.injector.get(LiteLLMClient).allow_memory_models.assert_not_called()
+
+
+def test_a_connection_open_only_to_listed_organizations_with_platform_features_on_is_listed_and_saved():
+    with given(agent_memory_api_setup(setup, admin, anthropic_connected(OrganizationAccess.ONLY))) as context:
+        listed = context.client.get(BASE + "/models", headers=auth(context))
+        response = context.client.put(BASE, headers=auth(context), json={"model": MEMORY_CHOICE})
+
+        assert_that(listed.json(), equal_to([*OPENROUTER_OPTIONS, MEMORY_OPTION]))
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(_stored_model(context), equal_to(MEMORY_CHOICE))
+
+
+def test_platform_features_turned_off_after_the_first_check_are_refused_under_the_lock():
+    with given(agent_memory_api_setup(setup, admin, anthropic_connected())) as context:
+        original = LlmProviderAccessLookup.live_models
+
+        def then_turned_off(self):
+            found = original(self)
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                session.exec(
+                    update(LlmProviderConnection)
+                    .where(col(LlmProviderConnection.slug) == ProviderType.ANTHROPIC.value)
+                    .values(platform_features=False)
+                )
+                session.commit()
+            return found
+
+        with patch.object(LlmProviderAccessLookup, "live_models", then_turned_off):
+            response = context.client.put(BASE, headers=auth(context), json={"model": MEMORY_CHOICE})
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(
+            response.json()["detail"],
+            equal_to(f"{MEMORY_CHOICE} is no longer offered by Anthropic. Nothing was saved."),
+        )
+        assert_that(_stored_model(context), none())
+        context.injector.get(LiteLLMClient).allow_memory_models.assert_not_called()
+
+
+def test_a_model_removed_after_the_first_check_is_refused_under_the_lock():
+    with given(agent_memory_api_setup(setup, admin, anthropic_connected())) as context:
+        original = LlmProviderAccessLookup.live_models
+
+        def then_removed(self):
+            found = original(self)
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                session.exec(delete(LlmProviderModel).where(col(LlmProviderModel.model_id) == MEMORY_MODEL))
+                session.commit()
+            return found
+
+        with patch.object(LlmProviderAccessLookup, "live_models", then_removed):
+            response = context.client.put(BASE, headers=auth(context), json={"model": MEMORY_CHOICE})
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(
+            response.json()["detail"],
+            equal_to(f"{MEMORY_CHOICE} is no longer offered by Anthropic. Nothing was saved."),
+        )
+        assert_that(_stored_model(context), none())
+        context.injector.get(LiteLLMClient).allow_memory_models.assert_not_called()

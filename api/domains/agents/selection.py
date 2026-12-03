@@ -163,13 +163,19 @@ class SelectionValidator:
             require_pool(access, org_id, lambda: access.check_models([moved_to], org_id))
 
     def model_pool_lock(self, agent: Agent, model: str | None, org_id: UUID) -> Callable[[Session], None] | None:
-        """`ensure_model_on_pool` again inside the write's transaction, under the connection's shared lock."""
-        moved_to = self._moved_to(agent, model, org_id)
-        if moved_to is None:
+        """`ensure_model_on_pool` again inside the write's transaction, under the connection's shared lock,
+        with a default it moves to read under the platform default lock taken shared."""
+        if self._moved_to(agent, model, org_id) is None:
             return None
         access = self.llm_provider_access
+        settings = self.agent_settings_lookup
 
         def check(session: Session) -> None:
+            if model:
+                moved_to = model
+            else:
+                platform_default = settings.hold_platform_default(session)
+                moved_to = settings.get_default_model(org_id) or platform_default
             require_pool(access, org_id, lambda: access.require_models(session, [moved_to], org_id))
 
         return check

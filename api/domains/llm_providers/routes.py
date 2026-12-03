@@ -1,13 +1,16 @@
+from functools import partial
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from fastapi_injector import Injected
 
+from api.domains.agents.model_cutoff import AgentModelCutoffService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.utils import require_platform_admin
+from api.domains.events import resolve_actor_identity
 from api.domains.llm_providers.models import (
     LlmProviderCatalogueEntryRead,
     LlmProviderConnectionCreate,
@@ -79,10 +82,14 @@ def list_models(
 def replace_models(
     slug: str,
     data: LlmProviderModelsReplace,
+    background_tasks: BackgroundTasks,
     context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
     service: Annotated[PlatformLlmProviderService, Injected(PlatformLlmProviderService)],
+    cutoff: Annotated[AgentModelCutoffService, Injected(AgentModelCutoffService)],
 ):
-    return service.replace_models(slug, data, context)
+    models = service.replace_models(slug, data, context)
+    background_tasks.add_task(cutoff.stop_cut_off, partial(resolve_actor_identity, context), True)
+    return models
 
 
 @platform_llm_providers_router.get("/{slug}/model-catalogue", response_model=list[LlmProviderCatalogueEntryRead])
@@ -107,16 +114,23 @@ def read_organizations(
 def replace_organizations(
     slug: str,
     data: LlmProviderOrganizationsReplace,
+    background_tasks: BackgroundTasks,
     context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
     service: Annotated[PlatformLlmProviderService, Injected(PlatformLlmProviderService)],
+    cutoff: Annotated[AgentModelCutoffService, Injected(AgentModelCutoffService)],
 ):
-    return service.replace_organizations(slug, data, context)
+    organizations = service.replace_organizations(slug, data, context)
+    background_tasks.add_task(cutoff.stop_cut_off, partial(resolve_actor_identity, context), True)
+    return organizations
 
 
 @platform_llm_providers_router.delete("/{slug}", status_code=204)
 def delete_connection(
     slug: str,
+    background_tasks: BackgroundTasks,
     context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
     service: Annotated[PlatformLlmProviderService, Injected(PlatformLlmProviderService)],
+    cutoff: Annotated[AgentModelCutoffService, Injected(AgentModelCutoffService)],
 ):
     service.delete_connection(slug, context)
+    background_tasks.add_task(cutoff.stop_cut_off, partial(resolve_actor_identity, context), True)

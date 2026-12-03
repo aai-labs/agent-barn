@@ -2,8 +2,10 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from injector import inject, singleton
+from sqlmodel import Session
 
 from api.core.config import Config
+from api.domains.agent_settings.platform_repository import PlatformAgentSettingsRepository
 from api.domains.agent_settings.repository import AgentSettingsRepository
 
 
@@ -13,13 +15,14 @@ from api.domains.agent_settings.repository import AgentSettingsRepository
 class AgentSettingsLookupService:
     """Read-only Agent Settings resolution for other domains' services.
 
-    Lives in its own module importing nothing but the repository and config, so the
+    Lives in its own module importing nothing but the repositories and config, so the
     services AgentSettingsService itself depends on (AgentService, for Agent counts,
     and OrganizationService, for the allowlist invariant) can inject it without an
     import cycle. Mirrors OrganizationLookupService.
     """
 
     repository: AgentSettingsRepository
+    platform_repository: PlatformAgentSettingsRepository
     config: Config
 
     def get_default_model(self, organization_id: UUID) -> str | None:
@@ -30,16 +33,22 @@ class AgentSettingsLookupService:
     def resolve_default_model(self, organization_id: UUID) -> str:
         """The model an Agent without an explicit override runs on.
 
-        Falls back to the install-wide AGENT_DEFAULT_MODEL rather than snapshotting
-        it, so an Organization that never set a default follows platform upgrades.
+        Falls back to the platform default model rather than snapshotting it, so an
+        Organization that never set a default follows platform upgrades.
         Never raises: a missing Organization resolves to the platform default, and
         callers that care about existence check it separately.
         """
         return self.get_default_model(organization_id) or self.platform_default_model()
 
     def platform_default_model(self) -> str:
-        """The install-wide AGENT_DEFAULT_MODEL an Organization without its own default follows."""
-        return self.config.agent_default_model
+        """The platform default model an Organization without its own default follows: the one a
+        Platform Administrator saved, else AGENT_DEFAULT_MODEL."""
+        return self.platform_repository.read(self.config.agent_default_model).model
+
+    def hold_platform_default(self, session: Session) -> str:
+        """As `platform_default_model`, read in the caller's transaction after taking the platform
+        default lock shared, held until that transaction ends. Take it before any connection lock."""
+        return self.platform_repository.hold_platform_default(session, self.config.agent_default_model)
 
     def get_default_agent_llm_budget(self, organization_id: UUID) -> float | None:
         """The Organization's own default Agent spend limit, or None when it follows

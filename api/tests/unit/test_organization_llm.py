@@ -1,4 +1,5 @@
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -202,6 +203,7 @@ def organization_service(**overrides):
         "organization_repository": MagicMock(),
         "agent_budgets": MagicMock(),
         "agent_key_models": MagicMock(),
+        "agent_cutoff": MagicMock(),
         "agent_settings": MagicMock(),
         "litellm": MagicMock(),
         "permission_policy": MagicMock(),
@@ -252,6 +254,21 @@ def test_reconcile_sets_agent_key_models_after_the_key_budgets():
         [name for name, _, _ in steps.mock_calls],
         equal_to(["agent_budgets.reconcile_key_budgets", "agent_key_models.reconcile"]),
     )
+
+
+def test_reconcile_stops_cut_off_agents_last_without_restarting_them():
+    from api.domains.agents.model_cutoff import SWEEP_ACTOR
+
+    steps = MagicMock()
+    service = organization_service(
+        agent_budgets=steps.agent_budgets, agent_key_models=steps.agent_key_models, agent_cutoff=steps.agent_cutoff
+    )
+    service.organization_repository.list_budget_policies.return_value = []
+    with configured():
+        service.reconcile_llm_budgets()
+    assert_that([name for name, _, _ in steps.mock_calls][-1], equal_to("agent_cutoff.stop_cut_off"))
+    actor_for, restart = steps.agent_cutoff.stop_cut_off.call_args.args
+    assert_that((actor_for(uuid4()), restart), equal_to((SWEEP_ACTOR, False)))
 
 
 def test_reconcile_lowers_a_default_agent_limit_left_above_its_organizations():

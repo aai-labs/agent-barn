@@ -369,17 +369,26 @@ and Helm deployments use the default. The worker calls LiteLLM directly for thes
 Deployment and Compose service receive `LITELLM_BASE_URL` like the API, and the Compose worker also
 receives `MEMORY_VIEW_BASE_URL` to read long-term memories (Helm supplies it through the API Secret).
 
-The decision model is chosen at Platform Settings by name. `DECISION_MODELS` (JSON, name to LiteLLM
-slug) lists the choices and `DECISION_DEFAULT_MODEL` (`jev` when unset) applies until then; the API
-refuses to start if the default names no entry. Compose reads both from `.env`, and Helm deployments
-use the defaults. Decision calls use LiteLLM's System One route, which needs LiteLLM v1.104.3 or later.
+The decision model is chosen at Platform Settings. Until then the API uses `DECISION_DEFAULT_MODEL`
+(`openrouter/typesafe/jev-1.14` when unset), `<slug>/<model_id>`; choose one whose connection has
+platform features on and, off OpenRouter, stores it, and that connection then can't turn them off.
+Compose reads it from `.env`, and Helm deployments use the default. Decision calls use LiteLLM's System One route, which needs LiteLLM v1.104.3 or later.
+A Compose deployment that set `DECISION_MODELS` keeps it set in `.env` until migration `870d30e44441`
+has run: the migration reads it once to turn the saved name into its slug, and stops if the saved
+name isn't in it or the default map. After that the variable is no longer read and can be removed.
 Data-collection and zero-data-retention preferences for these calls are set on the OpenRouter account;
 see [`../features/decisions.md`](../features/decisions.md#data-retention).
 
 Set `MEMORY_DEFAULT_MODEL` in `.env` (Compose) or `.env.deploy` (Helmfile) to
 customize the initial model. Both deployments use that one setting for the API
 default and Hindsight startup model. When using charts directly, set API
-`memory.defaultModel` and Hindsight `llm.model` to the same value. Gateway outages
+`memory.defaultModel` and Hindsight `llm.model` to the same value. It may name a
+model of any connection, `<slug>/<model_id>`; choose one whose connection has
+platform features on and, off OpenRouter, stores it, since LiteLLM serves only the
+models a connection stores. While it is the model in force, that connection's
+platform features can't be turned off, the connection can't be deleted and the
+model can't be removed ([LLM Providers](../features/llm-providers.md#provider-access)). The same holds
+for `PLAYBOOK_DEFAULT_MODEL`. Gateway outages
 retain the last known selection,
 or the startup model before the first successful fetch. A schema downgrade drops
 the persisted choice.
@@ -465,7 +474,10 @@ Agent key every 15 minutes to repair exactly that kind of drift, logging
 list ([LLM Providers](../features/llm-providers.md#provider-access)), logging
 `Agent key models reconciled (<keys> keys, <changed> updated)`, or how many failed with
 each failure logged by Agent id. So a changed default, decision model or Playbook
-model reaches the keys of Agents not started since within one interval. Like the
+model reaches the keys of Agents not started since within one interval. Last, it
+stops each running Agent and Bot its Organization can no longer run, which a provider
+save skipped while it was busy, and never starts one
+([LLM Providers](../features/llm-providers.md#provider-access)). Like the
 other reconcilers it runs under `concurrencyPolicy: Forbid`, so one runner regardless
 of API replica count, and the API itself never contacts the proxy at startup. A
 budget saved while the proxy was unreachable is therefore applied within one interval
@@ -748,6 +760,7 @@ git push origin "$RELEASE_TAG"
 | `PUBLIC_AGENTBARN_TELEGRAM_BOT_USERNAME` | The public deployment's own bot, without `@`. Unset hides Agent Barn Telegram |
 | `PUBLIC_ORGANIZATION_DEFAULT_AGENT_LIMIT` | How many Agents a non-trial Organization may run until a Platform Administrator saves a default on the platform settings page. Unset is 10 |
 | `PUBLIC_STORAGE_CLASS` | `rook-ceph-block-main` (or `local-path` until Ceph OSDs exist) |
+| `PUBLIC_AGENT_STORAGE_CLASS` | Unset: Agents use `PUBLIC_STORAGE_CLASS` |
 
 ### Public GitHub secrets
 
@@ -882,6 +895,12 @@ That editorial process does not change tag, image, or deployment rules.
   staging, unprefixed for production (`deploy.yml`), and `PUBLIC_`-prefixed for the public
   deploy (`deploy-public.yml`). Unset leaves the Helmfile default from `.env.deploy.spec`.
   `make check-restore-points` fails if a deploy workflow stops passing one through.
+- **Agent storage class.** `AGENT_STORAGE_CLASS` sets the StorageClass of Agent and restore
+  point volumes only; the platform's own volumes (Postgres, Garage, Prometheus) keep
+  `STORAGE_CLASS`. Unset, Agents use `STORAGE_CLASS` too. It is an optional GitHub Variable with
+  the same `STAGING_`, unprefixed and `PUBLIC_` naming as above. Choose a class that enforces
+  volume sizes, such as Ceph RBD: on `local-path` a volume's size is not a limit. A change
+  applies to new volumes only; existing ones keep their class until they are moved.
 - **Scheduled snapshots** come from a `<release>-restore-point-schedule` CronJob
   (`restorePoints.schedule.*`: `cron` every 5 minutes, `intervalMinutes` 360 with 0 to turn
   snapshots off, `maxPerAgent` 4, `maxConcurrent` 2; disable the CronJob with

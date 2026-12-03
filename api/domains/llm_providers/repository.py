@@ -1,15 +1,15 @@
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4, uuid5
 
 import sqlalchemy as sa
 from injector import inject, singleton
-from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, select
 
-from api.domains.agent_settings.models import OrganizationAgentSettings
-from api.domains.agents.models import Agent
+from api.domains.agent_memory.platform_models import PlatformMemorySettings
+from api.domains.agent_settings.models import PlatformAgentSettings
+from api.domains.decisions.models import PlatformDecisionSettings
 from api.domains.events import ActorIdentity, ActorIdentityType, EventDelivery, SubjectIdentity, SubjectIdentityType
 from api.domains.events.catalog import (
     EVENT_REGISTRY,
@@ -20,6 +20,7 @@ from api.domains.events.catalog import (
     PLATFORM_LLM_PROVIDER_DELETED,
     PLATFORM_LLM_PROVIDER_MODELS_CHANGED,
     PLATFORM_LLM_PROVIDER_ORGANIZATIONS_CHANGED,
+    PLATFORM_LLM_PROVIDER_PLATFORM_FEATURES_CHANGED,
 )
 from api.domains.events.repository import OutboxMessageRepository
 from api.domains.llm_providers.access import can_use
@@ -34,6 +35,7 @@ from api.domains.llm_providers.models import (
     ProviderType,
 )
 from api.domains.organizations.models import Organization
+from api.domains.playbooks.platform_models import PlatformPlaybookSettings
 from api.domains.users.models import User
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
@@ -54,26 +56,32 @@ class UnknownOrganization(LookupError):
     pass
 
 
-@dataclass(frozen=True)
-class OrganizationUse:
-    """What an Organization still uses a connection through."""
-
-    organization_id: UUID
-    name: str
-    allowlist: bool
-    own_default: bool
-    agents: int
+class PlatformDefaultInUse(Exception):
+    def __init__(self, model: str) -> None:
+        super().__init__(model)
+        self.model = model
 
 
-class ConnectionInUse(Exception):
-    def __init__(self, name: str, users: list[OrganizationUse]) -> None:
-        super().__init__(name)
-        self.name = name
-        self.users = users
+class PlatformModelInUse(Exception):
+    def __init__(self, model: str, use: str) -> None:
+        super().__init__(model)
+        self.model = model
+        self.use = use
 
 
-ListedOrganizations = tuple[OrganizationAccess, list[tuple[UUID, str]]]
+class PlatformFeaturesHeld(Exception):
+    def __init__(self, model: str, use: str, connection: str) -> None:
+        super().__init__(model)
+        self.model = model
+        self.use = use
+        self.connection = connection
+
+
+ListedOrganizations = tuple[OrganizationAccess, bool, list[tuple[UUID, str]]]
 _GATEWAY_PREFIX = "litellm/"
+AGENT_MEMORY_USE = "Agent Memory"
+PLAYBOOK_USE = "Playbook extraction"
+DECISIONS_USE = "Decisions"
 
 
 def _reprice(model: LlmProviderModel, prices: LlmProviderModelPrices) -> None:
@@ -171,15 +179,7 @@ class LlmProviderRepository:
         """The live connections the Organization may use, OpenRouter first and then by name, each with
         its stored models by model id."""
         with Session(self.delegate.engine) as session:
-            connections = session.exec(
-                select(LlmProviderConnection)
-                .where(col(LlmProviderConnection.deleted_at).is_(None))
-                .order_by(
-                    sa.case((col(LlmProviderConnection.slug) == OPENROUTER_SLUG, 0), else_=1),
-                    col(LlmProviderConnection.name),
-                    col(LlmProviderConnection.slug),
-                )
-            ).all()
+            connections = self._live_connections(session)
             listed = frozenset(
                 session.exec(
                     select(LlmProviderConnectionOrganization.connection_id).where(
@@ -196,14 +196,40 @@ class LlmProviderRepository:
                     organization_id,
                 )
             ]
-            models = session.exec(
-                select(LlmProviderModel)
-                .where(col(LlmProviderModel.connection_id).in_([connection.id for connection in open_connections]))
-                .order_by(col(LlmProviderModel.model_id))
+            return self._with_models(session, open_connections)
+
+    def live_models(self) -> list[tuple[LlmProviderConnection, list[LlmProviderModel]]]:
+        """Every live connection, whoever it is open to, OpenRouter first and then by name, each with
+        its stored models by model id."""
+        with Session(self.delegate.engine) as session:
+            return self._with_models(session, self._live_connections(session))
+
+    @staticmethod
+    def _live_connections(session: Session) -> list[LlmProviderConnection]:
+        return list(
+            session.exec(
+                select(LlmProviderConnection)
+                .where(col(LlmProviderConnection.deleted_at).is_(None))
+                .order_by(
+                    sa.case((col(LlmProviderConnection.slug) == OPENROUTER_SLUG, 0), else_=1),
+                    col(LlmProviderConnection.name),
+                    col(LlmProviderConnection.slug),
+                )
             ).all()
+        )
+
+    @staticmethod
+    def _with_models(
+        session: Session, connections: list[LlmProviderConnection]
+    ) -> list[tuple[LlmProviderConnection, list[LlmProviderModel]]]:
+        models = session.exec(
+            select(LlmProviderModel)
+            .where(col(LlmProviderModel.connection_id).in_([connection.id for connection in connections]))
+            .order_by(col(LlmProviderModel.model_id))
+        ).all()
         return [
             (connection, [model for model in models if model.connection_id == connection.id])
-            for connection in open_connections
+            for connection in connections
         ]
 
     def pool_connection(
@@ -215,20 +241,32 @@ class LlmProviderRepository:
             return self._pool_connection(session, slug, organization_id)
 
     def pool_connection_held(
-        self, session: Session, slug: str, organization_id: UUID
+        self, session: Session, slug: str, organization_id: UUID | None
     ) -> tuple[LlmProviderConnection, frozenset[UUID], frozenset[str]] | None:
         """As `pool_connection`, read in the caller's transaction after taking the connection's lock
-        shared, so no withdrawal or models save can commit until that transaction ends."""
+        shared, so no withdrawal or models save can commit until that transaction ends. `None` is an
+        Organization not created yet."""
         self._lock(session, slug, shared=True)
         return self._pool_connection(session, slug, organization_id)
 
+    @staticmethod
+    def stored_platform_default(session: Session) -> str | None:
+        """The platform default model a Platform Administrator saved, read in the caller's session."""
+        row = session.get(PlatformAgentSettings, 1)
+        return row.model if row else None
+
     def organizations(self, slug: str) -> ListedOrganizations | None:
-        """The live connection's Provider Access and its listed Organizations, by name."""
+        """The live connection's Provider Access, whether platform features may use it, and its listed
+        Organizations, by name."""
         with Session(self.delegate.engine) as session:
             connection = self._live(session, slug)
             if connection is None:
                 return None
-            return connection.organization_access, self._listed_organizations(session, connection.id)
+            return (
+                connection.organization_access,
+                connection.platform_features,
+                self._listed_organizations(session, connection.id),
+            )
 
     def replace_organizations(
         self,
@@ -237,15 +275,21 @@ class LlmProviderRepository:
         organization_ids: frozenset[UUID],
         actor_id: UUID,
         actor_display: str,
-        platform_default: str,
+        *,
+        platform_features: bool | None,
+        memory_default: str,
+        playbook_default: str,
+        decision_default: str,
     ) -> tuple[ListedOrganizations, list[UUID]]:
-        """Store the connection's Provider Access and listed Organizations with the event, under its
-        lock, unless nothing changes.
+        """Store the connection's Provider Access, listed Organizations and, unless `platform_features`
+        is None, its platform features, each change with its event, under its lock, unless nothing
+        changes.
 
         Raises ConnectionNotFound when no connection with this slug is live, UnknownOrganization when
-        an id names no Organization, and ConnectionInUse when an Organization losing access still
-        uses the connection, read with `platform_default` as the default of Organizations without
-        their own. The key's save time is left as it was.
+        an id names no Organization, and PlatformFeaturesHeld when platform features are turned off while
+        the connection holds the Agent Memory, Playbook Extraction or decision model (the saved one,
+        else `memory_default`, `playbook_default` or `decision_default`). The key's save time is left as
+        it was.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -254,6 +298,9 @@ class LlmProviderRepository:
                 raise ConnectionNotFound(slug)
             if not self._organizations_known(session, organization_ids):
                 raise UnknownOrganization
+            if platform_features is False:
+                for model, use in self._held_models(session, slug, memory_default, playbook_default, decision_default):
+                    raise PlatformFeaturesHeld(model, use, connection.name)
             previous_access = connection.organization_access
             previous = frozenset(
                 session.exec(
@@ -262,54 +309,66 @@ class LlmProviderRepository:
                     )
                 ).all()
             )
-            losing = [
-                use
-                for use in self._uses(session, connection, platform_default)
-                if can_use(previous_access, previous, use.organization_id)
-                and not can_use(organization_access, organization_ids, use.organization_id)
-            ]
-            if losing:
-                raise ConnectionInUse(connection.name, losing)
-            if organization_access == previous_access and organization_ids == previous:
-                return (previous_access, self._listed_organizations(session, connection.id)), []
-            added = sorted(organization_ids - previous, key=str)
-            removed = sorted(previous - organization_ids, key=str)
-            if removed:
-                session.exec(
-                    sa.delete(LlmProviderConnectionOrganization).where(
-                        col(LlmProviderConnectionOrganization.connection_id) == connection.id,
-                        col(LlmProviderConnectionOrganization.organization_id).in_(removed),
+            previous_platform_features = connection.platform_features
+            if platform_features is None:
+                platform_features = previous_platform_features
+            access_changed = organization_access != previous_access or organization_ids != previous
+            platform_features_changed = platform_features != previous_platform_features
+            if not access_changed and not platform_features_changed:
+                return (
+                    previous_access,
+                    previous_platform_features,
+                    self._listed_organizations(session, connection.id),
+                ), []
+            now = datetime.now(UTC)
+            ids: list[UUID] = []
+            if access_changed:
+                added = sorted(organization_ids - previous, key=str)
+                removed = sorted(previous - organization_ids, key=str)
+                if removed:
+                    session.exec(
+                        sa.delete(LlmProviderConnectionOrganization).where(
+                            col(LlmProviderConnectionOrganization.connection_id) == connection.id,
+                            col(LlmProviderConnectionOrganization.organization_id).in_(removed),
+                        )
                     )
+                session.add_all(
+                    LlmProviderConnectionOrganization(connection_id=connection.id, organization_id=organization_id)
+                    for organization_id in added
                 )
-            session.add_all(
-                LlmProviderConnectionOrganization(connection_id=connection.id, organization_id=organization_id)
-                for organization_id in added
-            )
+                ids += self._stage(
+                    session,
+                    PLATFORM_LLM_PROVIDER_ORGANIZATIONS_CHANGED,
+                    connection,
+                    actor_id,
+                    now,
+                    {
+                        "previous_organization_access": previous_access.value,
+                        "organization_access": organization_access.value,
+                        "added_count": len(added),
+                        "removed_count": len(removed),
+                        "added_organization_ids": added[:MAX_LISTED_ORGANIZATION_IDS],
+                        "removed_organization_ids": removed[:MAX_LISTED_ORGANIZATION_IDS],
+                        "organization_ids_truncated": max(len(added), len(removed)) > MAX_LISTED_ORGANIZATION_IDS,
+                        "actor_display": actor_display,
+                    },
+                )
+            if platform_features_changed:
+                ids += self._stage_platform_features(
+                    session, connection, actor_id, now, platform_features, actor_display
+                )
             session.exec(
                 sa.update(LlmProviderConnection)
                 .where(col(LlmProviderConnection.id) == connection.id)
-                .values(organization_access=organization_access, updated_at=LlmProviderConnection.updated_at)
-            )
-            ids = self._stage(
-                session,
-                PLATFORM_LLM_PROVIDER_ORGANIZATIONS_CHANGED,
-                connection,
-                actor_id,
-                datetime.now(UTC),
-                {
-                    "previous_organization_access": previous_access.value,
-                    "organization_access": organization_access.value,
-                    "added_count": len(added),
-                    "removed_count": len(removed),
-                    "added_organization_ids": added[:MAX_LISTED_ORGANIZATION_IDS],
-                    "removed_organization_ids": removed[:MAX_LISTED_ORGANIZATION_IDS],
-                    "organization_ids_truncated": max(len(added), len(removed)) > MAX_LISTED_ORGANIZATION_IDS,
-                    "actor_display": actor_display,
-                },
+                .values(
+                    organization_access=organization_access,
+                    platform_features=platform_features,
+                    updated_at=LlmProviderConnection.updated_at,
+                )
             )
             listed = self._listed_organizations(session, connection.id)
             session.commit()
-            return (organization_access, listed), ids
+            return (organization_access, platform_features, listed), ids
 
     def replace_key(
         self,
@@ -379,6 +438,9 @@ class LlmProviderRepository:
         wanted: list[tuple[str, LlmProviderModelPrices | None]],
         apply: Callable[[LlmProviderConnection, list[LlmProviderModel]], None],
         platform_default: str,
+        memory_default: str,
+        playbook_default: str,
+        decision_default: str,
     ) -> list[UUID]:
         """Make the connection's models exactly `wanted`, calling `apply` first under its lock.
 
@@ -388,8 +450,10 @@ class LlmProviderRepository:
         if it raises, nothing is stored. When no model is added, removed or repriced, nothing is
         stored and no event is staged. Raises ConnectionNotFound when no connection with this slug is
         live, ConnectionChanged when its key or base URL is no longer the one read before the
-        provider's list was, or a model to keep is no longer stored, and ConnectionInUse, before
-        `apply`, when a model it would remove is still used, read as `replace_organizations` reads use.
+        provider's list was, or a model to keep is no longer stored, PlatformDefaultInUse, before
+        `apply`, when it would remove the platform default model (the saved one, else
+        `platform_default`), and PlatformModelInUse, before `apply`, when it would remove the Agent Memory,
+        Playbook Extraction or decision model.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -428,10 +492,14 @@ class LlmProviderRepository:
                 models.append(model)
             models.sort(key=lambda model: model.model_id)
             removed = sorted(stored.keys() - {model.model_id for model in models})
+            default = self.stored_platform_default(session) or platform_default
+            held = self._held_models(session, connection.slug, memory_default, playbook_default, decision_default)
             for model_id in removed:
-                users = self._uses(session, connection, platform_default, [model_id])
-                if users:
-                    raise ConnectionInUse(f"{connection.name} model {model_id}", users)
+                if default == f"{_GATEWAY_PREFIX}{connection.slug}/{model_id}":
+                    raise PlatformDefaultInUse(default)
+                for model, use in held:
+                    if model == f"{connection.slug}/{model_id}":
+                        raise PlatformModelInUse(model, use)
             apply(connection, models)
             added = sorted(model.model_id for model in models if model.model_id not in stored)
             repriced.sort()
@@ -473,14 +541,20 @@ class LlmProviderRepository:
         organization_ids: frozenset[UUID],
         actor_id: UUID,
         actor_display: str,
+        *,
+        platform_features: bool,
+        memory_default: str,
+        playbook_default: str,
+        decision_default: str,
     ) -> list[UUID]:
-        """Store a new connection with its key and Provider Access, or bring a deleted known
-        provider's connection back with them. Access other than "all" is recorded as a change from
-        "all" after the creation.
+        """Store a new connection with its key, Provider Access and platform features, or bring a
+        deleted known provider's connection back with them. Access other than "all" is recorded as a
+        change from "all" after the creation, and platform features on as a change from off.
 
         Raises ConnectionAlreadyExists when a connection with this slug is not deleted, or when an
-        Azure or Custom slug was used before, deleted or not, and UnknownOrganization when an id
-        names no Organization.
+        Azure or Custom slug was used before, deleted or not, UnknownOrganization when an id names
+        no Organization, and PlatformFeaturesHeld when platform features are off while the Agent
+        Memory, Playbook Extraction or decision model names this slug.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -491,6 +565,9 @@ class LlmProviderRepository:
                 raise ConnectionAlreadyExists(slug)
             if not self._organizations_known(session, organization_ids):
                 raise UnknownOrganization
+            if not platform_features:
+                for model, use in self._held_models(session, slug, memory_default, playbook_default, decision_default):
+                    raise PlatformFeaturesHeld(model, use, name)
             now = datetime.now(UTC)
             connection = existing or LlmProviderConnection(
                 slug=slug, name=name, provider_type=provider_type, base_url=base_url
@@ -502,6 +579,7 @@ class LlmProviderRepository:
             connection.updated_at = now
             connection.deleted_at = None
             connection.organization_access = organization_access
+            connection.platform_features = platform_features
             session.add(connection)
             session.flush()
             session.exec(
@@ -545,6 +623,8 @@ class LlmProviderRepository:
                         "actor_display": actor_display,
                     },
                 )
+            if platform_features:
+                ids += self._stage_platform_features(session, connection, actor_id, now, True, actor_display)
             session.commit()
             return ids
 
@@ -568,14 +648,18 @@ class LlmProviderRepository:
         *,
         apply: Callable[[LlmProviderConnection], None],
         platform_default: str,
+        memory_default: str,
+        playbook_default: str,
+        decision_default: str,
     ) -> list[UUID]:
         """Delete the connection's models and listed Organizations, soft-delete the connection and
         purge its key, calling `apply` first under the connection's lock.
 
         `apply` removes the connection's routes from LiteLLM; if it raises, nothing is deleted.
-        Raises ConnectionNotFound when no connection with this slug is live, and ConnectionInUse,
-        before `apply`, while any Organization still uses it, read as `replace_organizations` reads
-        use.
+        Raises ConnectionNotFound when no connection with this slug is live, PlatformDefaultInUse,
+        before `apply`, while the platform default model (the saved one, else `platform_default`) is
+        one of its models, and PlatformModelInUse, before `apply`, while it holds the Agent Memory,
+        Playbook Extraction or decision model.
         """
         with Session(self.delegate.engine) as session:
             self._lock(session, slug)
@@ -586,9 +670,13 @@ class LlmProviderRepository:
             ).one_or_none()
             if connection is None:
                 raise ConnectionNotFound(slug)
-            users = self._uses(session, connection, platform_default)
-            if users:
-                raise ConnectionInUse(connection.name, users)
+            default = self.stored_platform_default(session) or platform_default
+            if default.startswith(f"{_GATEWAY_PREFIX}{connection.slug}/"):
+                raise PlatformDefaultInUse(default)
+            for model, use in self._held_models(
+                session, connection.slug, memory_default, playbook_default, decision_default
+            ):
+                raise PlatformModelInUse(model, use)
             apply(connection)
             session.exec(sa.delete(LlmProviderModel).where(col(LlmProviderModel.connection_id) == connection.id))
             session.exec(
@@ -619,6 +707,20 @@ class LlmProviderRepository:
             return ids
 
     @staticmethod
+    def _held_models(
+        session: Session, slug: str, memory_default: str, playbook_default: str, decision_default: str
+    ) -> list[tuple[str, str]]:
+        memory = session.get(PlatformMemorySettings, 1)
+        playbook = session.get(PlatformPlaybookSettings, 1)
+        decision = session.get(PlatformDecisionSettings, 1)
+        held = [
+            (memory.model if memory else memory_default, AGENT_MEMORY_USE),
+            (playbook.model if playbook else playbook_default, PLAYBOOK_USE),
+            (decision.model if decision else decision_default, DECISIONS_USE),
+        ]
+        return [(model, use) for model, use in held if model.startswith(f"{slug}/")]
+
+    @staticmethod
     def _live(session: Session, slug: str) -> LlmProviderConnection | None:
         return session.exec(
             select(LlmProviderConnection).where(
@@ -647,60 +749,6 @@ class LlmProviderRepository:
         return [(organization_id, name) for organization_id, name in rows]
 
     @staticmethod
-    def _uses(
-        session: Session,
-        connection: LlmProviderConnection,
-        platform_default: str,
-        model_ids: Collection[str] | None = None,
-    ) -> list[OrganizationUse]:
-        """The Organizations using the connection, or only these of its models: through an allowlist
-        entry, their own default, or a live Agent's model, inherited default or running model."""
-        entry_prefix = f"{connection.slug}/"
-        stored_prefix = f"{_GATEWAY_PREFIX}{entry_prefix}"
-
-        def names(column, prefix: str):
-            if model_ids is None:
-                return column.startswith(prefix)
-            return column.in_([f"{prefix}{model_id}" for model_id in model_ids])
-
-        entries = sa.func.jsonb_array_elements_text(col(Organization.allowed_models)).table_valued("value")
-        allowlist = sa.exists(sa.select(1).select_from(entries).where(names(entries.c.value, entry_prefix)))
-        own_default = sa.func.coalesce(names(col(OrganizationAgentSettings.default_model), stored_prefix), False)
-        agent_settings = aliased(OrganizationAgentSettings)
-        resolved_default = sa.func.coalesce(col(agent_settings.default_model), platform_default)
-        live_agents = (
-            sa.select(col(Agent.organization_id), sa.func.count().label("agents"))
-            .select_from(Agent)
-            .outerjoin(agent_settings, col(agent_settings.organization_id) == col(Agent.organization_id))
-            .where(
-                col(Agent.deleted_at).is_(None),
-                sa.or_(
-                    names(col(Agent.model), stored_prefix),
-                    sa.and_(col(Agent.model) == "", names(resolved_default, stored_prefix)),
-                    names(col(Agent.running_model), stored_prefix),
-                ),
-            )
-            .group_by(col(Agent.organization_id))
-            .subquery()
-        )
-        agents = sa.func.coalesce(live_agents.c.agents, 0)
-        rows = (
-            session.connection()
-            .execute(
-                sa.select(col(Organization.id), col(Organization.name), allowlist, own_default, agents)
-                .outerjoin(
-                    OrganizationAgentSettings,
-                    col(OrganizationAgentSettings.organization_id) == col(Organization.id),
-                )
-                .outerjoin(live_agents, live_agents.c.organization_id == col(Organization.id))
-                .where(sa.or_(allowlist, own_default, agents > 0))
-                .order_by(col(Organization.name), col(Organization.id))
-            )
-            .all()
-        )
-        return [OrganizationUse(*row) for row in rows]
-
-    @staticmethod
     def _models(session: Session, connection_id: UUID) -> list[LlmProviderModel]:
         return list(
             session.exec(
@@ -712,7 +760,7 @@ class LlmProviderRepository:
 
     @staticmethod
     def _pool_connection(
-        session: Session, slug: str, organization_id: UUID
+        session: Session, slug: str, organization_id: UUID | None
     ) -> tuple[LlmProviderConnection, frozenset[UUID], frozenset[str]] | None:
         connection = LlmProviderRepository._live(session, slug)
         if connection is None:
@@ -779,3 +827,21 @@ class LlmProviderRepository:
         )
         self.outbox.stage(session=session, registry=EVENT_REGISTRY, event=event)
         return list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
+
+    def _stage_platform_features(
+        self,
+        session: Session,
+        connection: LlmProviderConnection,
+        actor_id: UUID,
+        occurred_at: datetime,
+        platform_features: bool,
+        actor_display: str,
+    ) -> list[UUID]:
+        return self._stage(
+            session,
+            PLATFORM_LLM_PROVIDER_PLATFORM_FEATURES_CHANGED,
+            connection,
+            actor_id,
+            occurred_at,
+            {"platform_features": platform_features, "actor_display": actor_display},
+        )

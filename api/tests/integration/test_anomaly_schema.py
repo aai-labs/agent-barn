@@ -54,6 +54,20 @@ AF464_ALERTS_REVISION = "4010f1f2d1f1"
 AF464_ATTEMPTED_REVISION = "6ca28643a235"
 # AF-464: the check that started each Anomaly.
 AF464_CHECK_REVISION = "ccf1daffb6a9"
+# AF-465: acknowledging and resolving flagged activity.
+AF465_REVIEW_REVISION = "fb090be5dbcb"
+PRE_AF465_REVISION = "870d30e44441"
+AF465_REVIEW_COLUMNS = {
+    "acknowledged_at",
+    "acknowledged_by_user_id",
+    "acknowledged_by_display",
+    "acknowledgement_note",
+    "resolved_at",
+    "resolved_by_user_id",
+    "resolved_by_display",
+    "resolution_outcome",
+    "resolution_note",
+}
 AF453_PERMISSIONS = (PermissionKey.ANOMALY_READ, PermissionKey.ANOMALY_MANAGE)
 
 _GIVEN = [
@@ -196,6 +210,31 @@ def test_a_hard_cap_must_be_positive():
         )
 
         assert_that(calling(_insert).with_args(context, override), raises(IntegrityError))
+
+
+@pytest.mark.parametrize(
+    "outcome", [pytest.param("FINE", id="unknown outcome"), pytest.param(None, id="resolved without an outcome")]
+)
+def test_a_resolution_has_a_known_outcome(outcome):
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        anomaly = _anomaly(context)
+        anomaly.resolution_outcome = outcome
+        anomaly.resolved_at = datetime.now(UTC)
+
+        assert_that(calling(_insert).with_args(context, anomaly), raises(IntegrityError))
+
+
+def test_the_review_migration_adds_its_columns_and_removes_them_on_downgrade(scratch_database):
+    def review_columns() -> set[str]:
+        scratch_database.engine.dispose()
+        names = {column["name"] for column in inspect(scratch_database.engine).get_columns("agent_anomaly")}
+        return names & AF465_REVIEW_COLUMNS
+
+    command.upgrade(scratch_database.config, AF465_REVIEW_REVISION)
+    assert_that(review_columns(), equal_to(AF465_REVIEW_COLUMNS))
+
+    command.downgrade(scratch_database.config, PRE_AF465_REVISION)
+    assert_that(review_columns(), equal_to(set()))
 
 
 def test_the_alert_receipt_migration_creates_its_table_and_removes_it_on_downgrade(scratch_database):

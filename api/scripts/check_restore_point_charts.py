@@ -1,7 +1,9 @@
 """Render the API chart's CronJobs and check their deploy wiring, schedules and resources.
 
 A stuck restore point run must not stall the next ones, and the CronJobs together must
-not start enough pods at once to spike the namespace's CPU limit quota.
+not start enough pods at once to spike the namespace's CPU limit quota. Agent and restore
+point volumes take their own storage class, so they can move to sized storage while the
+platform's volumes stay where they are.
 """
 
 import importlib.util
@@ -15,6 +17,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 CONSTANTS = ROOT / "api/domains/restore_points/constants.py"
 CHART = ROOT / "helm/agentbarn-api"
+HELMFILE = ROOT / "helmfile.yaml.gotmpl"
+# Unset, Agents keep the platform's class: an existing deploy sees no change.
+AGENT_STORAGE_CLASS_VALUE = '{{ env "AGENT_STORAGE_CLASS" | default (env "STORAGE_CLASS") | quote }}'
 # workflow-maintenance runs every minute, so this allows two more on any one minute.
 MAX_CRONJOBS_PER_MINUTE = 3
 RESTORE_POINT_VARIABLES = (
@@ -23,6 +28,7 @@ RESTORE_POINT_VARIABLES = (
     "RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES",
     "RESTORE_POINT_SCHEDULED_MAX_PER_AGENT",
     "RESTORE_POINT_SCHEDULE_MAX_CONCURRENT",
+    "AGENT_STORAGE_CLASS",
 )
 # Each deploy reads its own environment's GitHub Variables. An unset variable
 # arrives empty and Helmfile's default applies, so none of them is required.
@@ -116,6 +122,16 @@ def check_deploy_passthrough() -> None:
             assert env.get(name) == expected.format(name=name), f"{workflow} does not pass {name} through"
 
 
+def check_agent_storage_class() -> None:
+    lines = HELMFILE.read_text().splitlines()
+    release = lines.index("  - name: agentbarn-api")
+    end = next((i for i in range(release + 1, len(lines)) if lines[i].startswith("  - name: ")), len(lines))
+    entry = lines.index("      - name: storageClass", release, end)
+    assert lines[entry + 1].strip() == f"value: {AGENT_STORAGE_CLASS_VALUE}", (
+        "agentbarn-api must take AGENT_STORAGE_CLASS, falling back to STORAGE_CLASS"
+    )
+
+
 def start_minutes(schedule: str) -> set[int]:
     minute, *rest = schedule.split()
     assert rest == ["*"] * 4, f"expected a schedule that only varies by minute, got {schedule!r}"
@@ -141,6 +157,7 @@ def check_cronjob_load(cronjobs: dict[str, dict[str, Any]]) -> None:
 
 def main() -> None:
     check_deploy_passthrough()
+    check_agent_storage_class()
     cronjobs = {document["metadata"]["name"]: document for document in render() if document["kind"] == "CronJob"}
     assert len(cronjobs) == 12, f"expected all 12 CronJobs to render, got {sorted(cronjobs)}"
     check_cronjob_load(cronjobs)

@@ -10,7 +10,7 @@ from api.domains.workflows.run_models import AttemptResult
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.conftest import config
 from api.tests.core.givenpy import given, then, when
-from api.tests.integration.test_workflow_approval_steps import DRAFT, REVIEW, _decide, _run, _waiting_run
+from api.tests.integration.test_workflow_approval_steps import DRAFT, REVIEW, _decide, _waiting_run
 from api.tests.integration.test_workflow_runs import _RUN_GIVEN, attempt
 
 REVISION = "b7e2c41d9a63"
@@ -86,6 +86,8 @@ def test_upgrade_numbers_existing_results_as_their_first_round() -> None:
                         {"id": UUID(run["id"])},
                     ).all()
                 assert_that([tuple(item) for item in rounds], equal_to([(1, None)]))
-                assert_that(_run(context, run["id"])["state"], equal_to("SUCCEEDED"))
+                # Read in SQL, not through the API: the schema is still at this revision, and
+                # the models describe columns later migrations add.
+                assert_that(_stored(context, run["id"])[0], equal_to("SUCCEEDED"))
         finally:
             command.upgrade(config, "head")

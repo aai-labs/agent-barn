@@ -1,7 +1,10 @@
 import os
 from typing import TypeVar
 
+from fastapi import FastAPI
+from fastapi_injector import attach_injector
 from injector import Injector
+from starlette.routing import Mount
 from starlette.testclient import TestClient
 
 from api.api_app import create_app
@@ -21,9 +24,31 @@ def prepare_injector(modules=None):
     return step
 
 
+_shared_api_app: FastAPI | None = None
+
+
+def _api_app_for(injector: Injector) -> FastAPI:
+    """One API app per test process, re-pointed at each test's injector.
+
+    FastAPI builds every route's dependency graph on an app's first request
+    (~400 routes, 0.2-0.5s), so a fresh app per test paid that on every test.
+    ``create_app`` reads no config and tests do not mutate the app, so the only
+    per-test state is the injector each (sub)app resolves dependencies from.
+    """
+    global _shared_api_app
+    if _shared_api_app is None:
+        _shared_api_app = create_app(injector=injector)
+    apps = [_shared_api_app] + [
+        route.app for route in _shared_api_app.routes if isinstance(route, Mount) and isinstance(route.app, FastAPI)
+    ]
+    for app in apps:
+        attach_injector(app, injector)
+    return _shared_api_app
+
+
 def prepare_api_server():
     def step(context):
-        context.app = create_app(injector=context.injector)
+        context.app = _api_app_for(context.injector)
 
     return step
 

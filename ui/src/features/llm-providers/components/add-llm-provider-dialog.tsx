@@ -15,7 +15,7 @@ import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
 import { BASE_URL_HINTS, BASE_URL_PROVIDER_TYPES, PROVIDER_TYPE_LABELS } from "../constants";
 import type { NewLlmProviderConnection, ProviderType } from "../schemas";
-import { OrganizationAccessFields, useOrganizationAccess } from "./provider-organizations-dialog";
+import { OrganizationAccessFields, PlatformFeaturesField, useOrganizationAccess } from "./provider-organizations-dialog";
 
 const EMPTY_KEY_MESSAGE = "Paste the provider's API key.";
 const LABEL_CLASS = "text-[0.8rem] font-medium";
@@ -41,6 +41,7 @@ export function AddLlmProviderDialog({
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  const [platformFeatures, setPlatformFeatures] = useState(false);
   const organizationAccess = useOrganizationAccess("all", []);
   const takesBaseUrl = BASE_URL_PROVIDER_TYPES.includes(providerType);
 
@@ -53,8 +54,16 @@ export function AddLlmProviderDialog({
         ? {}
         : { organizationAccess: organizationAccess.access, organizationIds: organizationAccess.organizationIds };
     const connection: NewLlmProviderConnection = takesBaseUrl
-      ? { providerType, name: name.trim(), slug: slug.trim(), baseUrl: baseUrl.trim(), apiKey: trimmedKey, ...access }
-      : { providerType, apiKey: trimmedKey, ...access };
+      ? {
+          providerType,
+          name: name.trim(),
+          slug: slug.trim(),
+          baseUrl: baseUrl.trim(),
+          apiKey: trimmedKey,
+          ...access,
+          platformFeatures,
+        }
+      : { providerType, apiKey: trimmedKey, ...access, platformFeatures };
     await onAdd(connection).catch(() => undefined);
   }
 
@@ -118,6 +127,11 @@ export function AddLlmProviderDialog({
             />
           </div>
           <OrganizationAccessFields state={organizationAccess} legend="Organizations" showLegend />
+          <PlatformFeaturesField
+            title={PROVIDER_TYPE_LABELS[providerType]}
+            checked={platformFeatures}
+            onChange={setPlatformFeatures}
+          />
           {failure && (
             <p className="m-0 text-[0.8rem]" style={{ color: "var(--err)" }} role="alert">
               {failure}

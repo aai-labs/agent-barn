@@ -4,6 +4,11 @@ import UserContext from "../fixtures/user-context.json";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { PlatformMemorySettingsPage } from "../pages/platform-memory-settings-page.po";
 
+const MEMORY_OPTIONS = [
+  { value: "openrouter/openai/gpt-4.1-mini", label: "GPT-4.1 mini", connection: "OpenRouter" },
+  { value: "anthropic/claude-haiku-4-5", label: "claude-haiku-4-5", connection: "Anthropic" },
+];
+
 test.use({ storageState: { cookies: [], origins: [] } });
 
 async function signIn(page: Page, admin = true) {
@@ -103,4 +108,26 @@ test("cancel returns to the saved model without updating settings", async ({
   await expect(settings.summary()).toContainText("GPT-4.1 mini");
   await expect(settings.model()).not.toBeVisible();
   expect(mock.writes).toEqual([]);
+});
+
+test("the memory model picker groups the models by connection and saves another connection's model", async ({
+  page,
+}) => {
+  await signIn(page);
+  const settings = new PlatformMemorySettingsPage(page);
+  const mock = await new DataSupport(page).platformMemory.intercept();
+  await page.route("**/api/v1/platform/settings/agent-memory/models", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify(MEMORY_OPTIONS) }),
+  );
+  await settings.goto();
+  await settings.edit();
+  await settings.model().click();
+
+  await expect(page.getByRole("group", { name: "OpenRouter" }).getByRole("option")).toHaveText(["GPT-4.1 mini"]);
+  await expect(page.getByRole("group", { name: "Anthropic" }).getByRole("option")).toHaveText(["claude-haiku-4-5"]);
+  await page.getByRole("option", { name: "claude-haiku-4-5" }).click();
+  await settings.save().click();
+
+  await expect(page.getByRole("status")).toContainText("Memory processing model saved");
+  expect(mock.writes).toEqual([{ model: "anthropic/claude-haiku-4-5" }]);
 });
