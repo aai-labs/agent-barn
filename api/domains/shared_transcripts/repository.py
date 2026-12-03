@@ -1,0 +1,162 @@
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID, uuid4
+
+import sqlalchemy as sa
+from injector import inject, singleton
+from sqlmodel import Session, col, select
+
+from api.domains.agents.models import Agent
+from api.domains.events.catalog import EVENT_REGISTRY
+from api.domains.events.models import (
+    ActorIdentity,
+    ActorIdentityType,
+    EventDelivery,
+    SubjectIdentity,
+    SubjectIdentityType,
+)
+from api.domains.events.repository import OutboxMessageRepository
+from api.domains.shared_transcripts.models import CopiedMessage, SharedTranscript, SharedTranscriptMessage
+from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
+
+
+@dataclass(frozen=True)
+class AuditActor:
+    user_id: UUID
+    display: str
+
+
+@inject
+@singleton
+@dataclass
+class SharedTranscriptRepository:
+    delegate: PostgresRepositoryDelegate
+    outbox: OutboxMessageRepository
+
+    def create(
+        self,
+        transcript: SharedTranscript,
+        messages: list[CopiedMessage],
+        actor: AuditActor,
+        event_name: str,
+    ) -> list[UUID]:
+        """Store the snapshot and stage its audit event in one transaction."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            session.add(transcript)
+            session.flush()
+            for position, message in enumerate(messages):
+                session.add(
+                    SharedTranscriptMessage(
+                        shared_transcript_id=transcript.id,
+                        position=position,
+                        from_agent=message.from_agent,
+                        sender_label=message.sender_label,
+                        content=message.content,
+                    )
+                )
+            delivery_ids = self._stage_event(session, transcript, actor, event_name, transcript.created_at)
+            session.commit()
+            return delivery_ids
+
+    def get_in_organization(self, transcript_id: UUID, organization_id: UUID) -> SharedTranscript | None:
+        with Session(self.delegate.engine) as session:
+            return session.exec(
+                select(SharedTranscript).where(
+                    col(SharedTranscript.id) == transcript_id,
+                    col(SharedTranscript.organization_id) == organization_id,
+                )
+            ).one_or_none()
+
+    def revoke(
+        self,
+        transcript_id: UUID,
+        organization_id: UUID,
+        actor: AuditActor,
+        event_name: str,
+        now: datetime,
+    ) -> list[UUID]:
+        """Revoke once; a second revoke changes nothing and records nothing."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            transcript = session.exec(
+                select(SharedTranscript)
+                .where(
+                    col(SharedTranscript.id) == transcript_id,
+                    col(SharedTranscript.organization_id) == organization_id,
+                )
+                .with_for_update()
+            ).one_or_none()
+            if transcript is None or transcript.revoked_at is not None:
+                return []
+            transcript.revoked_at = now
+            transcript.revoked_by_user_id = actor.user_id
+            session.add(transcript)
+            session.flush()
+            delivery_ids = self._stage_event(session, transcript, actor, event_name, now)
+            session.commit()
+            return delivery_ids
+
+    def read_public(self, token_hash: str) -> tuple[SharedTranscript, list[SharedTranscriptMessage]] | None:
+        """Return a live Shared Transcript and its messages, counting the view.
+
+        Live means not revoked and its Agent not deleted. Anything else reads as
+        absent, so the caller cannot tell a revoked link from an unknown one.
+        """
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            transcript = session.exec(
+                select(SharedTranscript)
+                .join(Agent, col(Agent.id) == col(SharedTranscript.agent_id))
+                .where(
+                    col(SharedTranscript.token_hash) == token_hash,
+                    col(SharedTranscript.revoked_at).is_(None),
+                    col(Agent.deleted_at).is_(None),
+                )
+            ).one_or_none()
+            if transcript is None:
+                return None
+            session.exec(
+                sa.update(SharedTranscript)
+                .where(col(SharedTranscript.id) == transcript.id)
+                .values(view_count=SharedTranscript.view_count + 1)
+            )
+            messages = list(
+                session.exec(
+                    select(SharedTranscriptMessage)
+                    .where(col(SharedTranscriptMessage.shared_transcript_id) == transcript.id)
+                    .order_by(col(SharedTranscriptMessage.position))
+                )
+            )
+            session.commit()
+            return transcript, messages
+
+    def _stage_event(
+        self,
+        session: Session,
+        transcript: SharedTranscript,
+        actor: AuditActor,
+        event_name: str,
+        occurred_at: datetime,
+    ) -> list[UUID]:
+        event = EVENT_REGISTRY.build_event(
+            event_name=event_name,
+            schema_version=1,
+            occurred_at=occurred_at,
+            organization_id=transcript.organization_id,
+            actor=ActorIdentity(
+                type=ActorIdentityType.USER, id=actor.user_id, organization_id=transcript.organization_id
+            ),
+            subject=SubjectIdentity(
+                type=SubjectIdentityType.AGENT, id=transcript.agent_id, organization_id=transcript.organization_id
+            ),
+            correlation_id=uuid4(),
+            payload={
+                "organization_id": transcript.organization_id,
+                "agent_id": transcript.agent_id,
+                "shared_transcript_id": transcript.id,
+                "title": transcript.title,
+                "message_count": transcript.message_count,
+                "actor_display": actor.display,
+                "subject_display": transcript.agent_name,
+            },
+        )
+        self.outbox.stage(session=session, event=event, registry=EVENT_REGISTRY)
+        return list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
