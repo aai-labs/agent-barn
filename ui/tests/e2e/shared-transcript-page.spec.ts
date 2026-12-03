@@ -160,6 +160,17 @@ test.describe("Shared Transcript page", () => {
     await expect(bodies.nth(2).locator("code [class^='hljs-']")).toHaveCount(0);
   });
 
+  test("aligns table columns with classes, since the page allows no inline style", async ({ page }) => {
+    await page.goto(`/s/${SHARE_TOKENS.code}`);
+    const table = page.locator(".message .body").nth(3).getByRole("table");
+
+    await expect(table.locator("[style]")).toHaveCount(0);
+    const aligned = await table
+      .getByRole("cell")
+      .evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).textAlign));
+    expect(aligned).toEqual(["left", "center", "right"]);
+  });
+
   test("answers unknown links with the same not-found page", async ({ page }) => {
     for (const path of [`/s/${SHARE_TOKENS.unknown}`, "/s/not-a-token", `/s/${SHARE_TOKENS.unknown}/download`]) {
       const response = await page.goto(path);

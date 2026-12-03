@@ -150,6 +150,8 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 .body table { border-collapse: collapse; display: block; overflow-x: auto; font-size: 15px; }
 .body th, .body td { border: 1px solid var(--line); padding: 6px 12px; text-align: left; }
 .body th { background: var(--chip); font-weight: 600; }
+.body .align-center { text-align: center; }
+.body .align-right { text-align: right; }
 .body .contains-task-list { list-style: none; padding-left: 4px; }
 .body input[type="checkbox"] { margin-right: 8px; vertical-align: middle; accent-color: var(--orange); }
 .image-alt { color: var(--stone); font-style: italic; }

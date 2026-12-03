@@ -19,7 +19,7 @@ export function TranscriptMarkdown({ content }: { content: string }) {
   return (
     <Markdown
       remarkPlugins={[remarkGfm, remarkHtmlAsText]}
-      rehypePlugins={[rehypeSkipLongCode, [rehypeHighlight, { detect: false }]]}
+      rehypePlugins={[rehypeAlignAsClass, rehypeSkipLongCode, [rehypeHighlight, { detect: false }]]}
       urlTransform={safeUrl}
       components={COMPONENTS}
     >
@@ -57,7 +57,7 @@ type HastNode = {
   type: string;
   tagName?: string;
   value?: string;
-  properties?: { className?: string[] | string };
+  properties?: { className?: string[] | string; align?: unknown };
   children?: HastNode[];
 };
 
@@ -75,6 +75,28 @@ function rehypeSkipLongCode() {
       node.children?.forEach((child) => visit(child, node));
     };
     visit(tree, null);
+  };
+}
+
+/**
+ * Moves a table column's alignment from `align` to an `align-*` class. Left as `align`,
+ * react-markdown writes it as an inline style, which the page's style-src blocks.
+ */
+function rehypeAlignAsClass() {
+  return (tree: HastNode) => {
+    const visit = (node: HastNode) => {
+      const align = node.properties?.align;
+      if ((node.tagName === "th" || node.tagName === "td") && node.properties && align !== undefined) {
+        const rest = { ...node.properties };
+        delete rest.align;
+        const current = rest.className;
+        const classes = Array.isArray(current) ? current : current ? [current] : [];
+        const known = align === "left" || align === "center" || align === "right";
+        node.properties = known ? { ...rest, className: [...classes, `align-${align}`] } : rest;
+      }
+      node.children?.forEach(visit);
+    };
+    visit(tree);
   };
 }
 
