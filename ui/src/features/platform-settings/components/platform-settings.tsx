@@ -1,6 +1,17 @@
 "use client";
 
-import { BookOpenCheck, Brain, Building2, CreditCard, Gauge, KeyRound, Layers, Scale, Sparkles } from "lucide-react";
+import {
+  BookOpenCheck,
+  Brain,
+  Building2,
+  CreditCard,
+  Gauge,
+  KeyRound,
+  Layers,
+  Scale,
+  Share2,
+  Sparkles,
+} from "lucide-react";
 import { parseAsStringEnum, useQueryState } from "nuqs";
 
 import { SettingsPageLayout } from "@/components/settings/settings-page-layout";
@@ -13,6 +24,7 @@ import { PlatformLlmProviderSettings } from "@/features/llm-providers/components
 import { PlatformTrialSettings } from "@/features/onboarding/components/platform-trial-settings";
 import { PlatformOrganizationSettings } from "@/features/organizations/components/platform-organization-settings";
 import { PlatformPlaybookSettings } from "@/features/playbooks/components/platform-playbook-settings";
+import { PlatformSharedTranscriptTakedown } from "@/features/shared-transcripts/components/platform-shared-transcript-takedown";
 import { TiersSettings } from "@/features/tiers/components/tiers-settings";
 
 export const PLATFORM_SETTINGS_SECTIONS = {
@@ -61,6 +73,11 @@ export const PLATFORM_SETTINGS_SECTIONS = {
     Icon: CreditCard,
     description: "How organizations buy the credit their agents spend.",
   },
+  "shared-chats": {
+    label: "Shared chats",
+    Icon: Share2,
+    description: "Take down a shared chat from its link, in any organization.",
+  },
 } as const;
 
 export type PlatformSettingsSectionKey = keyof typeof PLATFORM_SETTINGS_SECTIONS;
@@ -98,6 +115,7 @@ export function PlatformSettings() {
         {active === "trials" && <PlatformTrialSettings />}
         {active === "tiers" && <TiersSettings />}
         {active === "billing" && <PlatformBillingSettings />}
+        {active === "shared-chats" && <PlatformSharedTranscriptTakedown />}
       </SettingsPageLayout>
     </div>
   );

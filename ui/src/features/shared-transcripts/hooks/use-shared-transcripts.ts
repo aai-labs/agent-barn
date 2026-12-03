@@ -10,11 +10,13 @@ import {
   SharedTranscriptPageSchema,
   SharedTranscriptPreviewSchema,
   SharedTranscriptSchema,
+  SharedTranscriptTakenDownSchema,
   type ShareSelection,
   type ShareSource,
   type SharedTranscriptPage,
   type SharedTranscript,
   type SharedTranscriptCreated,
+  type SharedTranscriptTakenDown,
 } from "../schemas";
 
 export const sharedTranscriptsKey = {
@@ -112,6 +114,20 @@ export function useRevokeSharedTranscript() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.lists(orgApiBase) }),
     mutationFn: async (sharedTranscriptId: string) => {
       await api.delete(`${orgApiBase}/shared-transcripts/${sharedTranscriptId}`);
+    },
+  });
+}
+
+/** Platform Administrators only: revoke a Shared Transcript in any Organization from its Share Link. */
+export function useTakeDownSharedTranscript() {
+  return useMutation({
+    mutationFn: async (link: string) => {
+      const response = await api.post<SharedTranscriptTakenDown>(
+        "/api/v1/platform/shared-transcripts/takedowns",
+        { link },
+        { schema: SharedTranscriptTakenDownSchema },
+      );
+      return response.data;
     },
   });
 }

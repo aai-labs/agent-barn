@@ -74,6 +74,15 @@ export const SharedTranscriptPageSchema = z.object({
 export type SharedTranscriptPage = z.infer<typeof SharedTranscriptPageSchema>;
 
 /** The public read, fetched by the web app's server with no credentials. Its keys stay snake_case. */
+/** A Platform Administrator's takedown: only enough to confirm which link it was. */
+export const SharedTranscriptTakenDownSchema = z.object({
+  title: z.string(),
+  agentName: z.string(),
+  organizationName: z.string(),
+  alreadyRevoked: z.boolean(),
+});
+export type SharedTranscriptTakenDown = z.infer<typeof SharedTranscriptTakenDownSchema>;
+
 export const PublicSharedTranscriptSchema = z.object({
   title: z.string(),
   agent_name: z.string(),
