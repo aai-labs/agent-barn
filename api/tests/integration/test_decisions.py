@@ -325,6 +325,28 @@ def test_a_saved_stored_model_is_available_without_openrouters_key():
             assert_that(response.json(), has_entries(model=LUNA_CHOICE, available=True))
 
 
+def test_an_openrouter_model_its_decision_list_no_longer_offers_is_not_available():
+    with given(_admin_setup()) as context:
+        context.injector.get(OpenRouterClient).list_decision_models.return_value = DECISION_CATALOG[1:]
+
+        with when("a Platform Administrator reads the setting"):
+            response = context.client.get(BASE, headers=_auth(context))
+
+        with then("the default is reported as not available"):
+            assert_that(response.json(), has_entries(model=JEV, available=False))
+
+
+def test_an_openrouter_model_counts_as_available_while_its_decision_list_cannot_be_read():
+    with given(_admin_setup()) as context:
+        context.injector.get(OpenRouterClient).list_decision_models.side_effect = OpenRouterError("down")
+
+        with when("a Platform Administrator reads the setting"):
+            response = context.client.get(BASE, headers=_auth(context))
+
+        with then("the default is reported as available"):
+            assert_that(response.json(), has_entries(model=JEV, available=True))
+
+
 # --- asking a decision ------------------------------------------------------------------
 
 

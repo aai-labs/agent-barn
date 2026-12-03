@@ -29,6 +29,14 @@ Related context: [`../llm-providers.md`](../llm-providers.md), [`../../adr/2026-
 
 ## Changes
 
+### 2026-12-03 — AF-514 — review of PR #444, second round
+
+- Fixed: migration `870d30e44441` converted only `jev` and `openai`, so a deployment that had set `DECISION_MODELS` kept a custom saved name as the model, and a `jev` mapped elsewhere became `jev-1.14`. It now reads `DECISION_MODELS` when it is set, laid over the default map, keeps a value already shaped as a slug, and, as you chose, stops the upgrade with nothing written for a name neither map knows. The downgrade turns a slug back into its `DECISION_MODELS` name first.
+- Fixed: `available` was true for any OpenRouter model while OpenRouter had a key and platform features on, so a model OpenRouter's decision list no longer offers raised no warning. It now needs that list to offer it; while the list can't be read, the model counts as offered, as you chose.
+- Documented: [`decisions.md`](../decisions.md#models) (the migration and `available`) and [`operations.md`](../../guidelines/operations.md) (keep `DECISION_MODELS` set until the migration has run).
+- Verified: seen failing first: the custom name and remapped `jev` cases, the unmapped name that should stop the upgrade, the downgrade back to a custom name, and the withdrawn OpenRouter model reported available. The unreadable-list case passed before too and pins the choice. Now the migration tests (9) and `test_decisions.py` (33) pass; ruff passes; `make check-migrations` passes.
+- Not verified: the rest of the suite, left to CI.
+
 ### 2026-12-03 — AF-514 — review of PR #444
 
 - Delivered: as you asked, while the saved decision model can't run and the models list has loaded empty, the Decisions alert says "Decisions are not running, and no provider offers decision models. Save an OpenRouter key, or turn on platform features for a provider whose stored models support decisions." in place of "Choose another model", which the empty picker couldn't satisfy.

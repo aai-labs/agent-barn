@@ -373,6 +373,9 @@ The decision model is chosen at Platform Settings. Until then the API uses `DECI
 (`openrouter/typesafe/jev-1.14` when unset), `<slug>/<model_id>`; choose one whose connection has
 platform features on and, off OpenRouter, stores it, and that connection then can't turn them off.
 Compose reads it from `.env`, and Helm deployments use the default. Decision calls use LiteLLM's System One route, which needs LiteLLM v1.104.3 or later.
+A Compose deployment that set `DECISION_MODELS` keeps it set in `.env` until migration `870d30e44441`
+has run: the migration reads it once to turn the saved name into its slug, and stops if the saved
+name isn't in it or the default map. After that the variable is no longer read and can be removed.
 Data-collection and zero-data-retention preferences for these calls are set on the OpenRouter account;
 see [`../features/decisions.md`](../features/decisions.md#data-retention).
 

@@ -8,7 +8,7 @@ from uuid import uuid7
 import pytest
 from alembic import command
 from alembic.config import Config
-from hamcrest import assert_that, equal_to
+from hamcrest import assert_that, calling, equal_to, raises
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
@@ -16,6 +16,7 @@ BEFORE_REVISION = "d6d200ac64d0"
 SLUG_REVISION = "870d30e44441"
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 SLUGS = {"jev": "openrouter/typesafe/jev-1.14", "openai": "openrouter/openai/gpt-6-luna-decisions"}
+CUSTOM_MODELS = '{"fast": "openrouter/openai/gpt-6-luna-decisions", "jev": "openrouter/typesafe/jev-1.15"}'
 
 
 @pytest.fixture
@@ -92,3 +93,37 @@ def test_the_downgrade_turns_any_other_slug_into_the_default_name(database_befor
     command.downgrade(database.config, BEFORE_REVISION)
 
     assert_that(_chosen(database), equal_to("jev"))
+
+
+@pytest.mark.parametrize(
+    "name,slug", [("fast", "openrouter/openai/gpt-6-luna-decisions"), ("jev", "openrouter/typesafe/jev-1.15")]
+)
+def test_a_name_the_deployment_mapped_becomes_its_mapped_slug(database_before_slugs, monkeypatch, name, slug):
+    database = database_before_slugs
+    _choose(database, name)
+    monkeypatch.setenv("DECISION_MODELS", CUSTOM_MODELS)
+
+    command.upgrade(database.config, SLUG_REVISION)
+
+    assert_that(_chosen(database), equal_to(slug))
+
+
+def test_a_name_no_mapping_knows_stops_the_upgrade_and_keeps_the_choice(database_before_slugs, monkeypatch):
+    database = database_before_slugs
+    _choose(database, "fast")
+    monkeypatch.delenv("DECISION_MODELS", raising=False)
+
+    assert_that(calling(command.upgrade).with_args(database.config, SLUG_REVISION), raises(RuntimeError, "fast"))
+
+    assert_that(_chosen(database), equal_to("fast"))
+
+
+def test_the_downgrade_turns_a_mapped_slug_back_into_the_deployments_name(database_before_slugs, monkeypatch):
+    database = database_before_slugs
+    monkeypatch.setenv("DECISION_MODELS", CUSTOM_MODELS)
+    _choose(database, "fast")
+    command.upgrade(database.config, SLUG_REVISION)
+
+    command.downgrade(database.config, BEFORE_REVISION)
+
+    assert_that(_chosen(database), equal_to("fast"))

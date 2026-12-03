@@ -51,7 +51,7 @@ from api.infrastructure.litellm.decisions import (
     LiteLLMDecisionClient,
     Question,
 )
-from api.infrastructure.openrouter.client import OpenRouterClient
+from api.infrastructure.openrouter.client import OpenRouterClient, OpenRouterError
 
 logger = logging.getLogger(__name__)
 
@@ -131,7 +131,8 @@ class DecisionService:
 
     def read_settings(self, context: CurrentUserContext) -> PlatformDecisionSettingsRead:
         """The model that answers, and whether it can: its connection is live with a key and platform
-        features on and, off OpenRouter, stores it."""
+        features on, and OpenRouter's decision list offers it or, off OpenRouter, the connection stores
+        it. While OpenRouter's list can't be read, an OpenRouter model counts as offered."""
         self.authority.require_platform_admin(context.user)
         return self._with_availability(self.repository.read(self.config.decision_default_model))
 
@@ -193,8 +194,18 @@ class DecisionService:
         model_id = connection_model_id(settings.model)
         available = any(
             connection.platform_features
-            and (slug == OPENROUTER_SLUG or any(model.model_id == model_id for model in models))
+            and (
+                self._openrouter_lists(model_id)
+                if slug == OPENROUTER_SLUG
+                else any(model.model_id == model_id for model in models)
+            )
             for connection, models in self.llm_provider_access.live_models()
             if connection.slug == slug
         )
         return settings.model_copy(update={"available": available})
+
+    def _openrouter_lists(self, model_id: str) -> bool:
+        try:
+            return any(model["id"] == model_id for model in self.catalog.list_decision_models())
+        except OpenRouterError:
+            return True
