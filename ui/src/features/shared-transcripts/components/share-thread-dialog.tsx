@@ -731,7 +731,10 @@ function CreatedStep({ created, onDone }: { created: SharedTranscriptCreated; on
           />
           {!revoked && (
             <InputGroupAddon align="inline-end">
-              <InputGroupButton size="sm" onClick={() => void copyLink()}>
+              <InputGroupButton
+                size="sm"
+                onClick={() => void copyLink().catch((error) => toastError(error, "Could not copy the link"))}
+              >
                 <CopyIcon data-icon="inline-start" />
                 Copy link
               </InputGroupButton>

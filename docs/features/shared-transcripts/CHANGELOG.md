@@ -14,9 +14,18 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 - Delivered: slice 5. A Platform Administrator takes any Share Link down from its URL in Platform Settings → Shared chats, recorded as `shared_transcript.taken_down` in the Organization's audit. The epic's planned slices are done.
 - Deferred: hiding Share Links while an Organization is suspended. `CONTEXT.md` defines Organization suspension but the code does not implement it; when it lands, `SharedTranscriptRepository.read_public` needs one more condition.
 - Dropped by decision: an Organization switch for sharing. Sharing is always allowed.
+- Follow-ups from the 2026-12-04 review, left by decision: the public read's global rate limit is spent by unknown tokens too, so one client sending about 20 requests a second to made-up `/s/…` links makes every link answer 429 (charge it only once a token resolves, or give unknown tokens their own bucket); the render cache's key holds the request origin, so varying `X-Forwarded-Host` misses it, and a miss renders synchronously (drop the origin from the key and collapse concurrent misses); a network reconnect refetches the share dialog's preview and clears the selection (`refetchOnReconnect: false`); the web app's and ingress's logs still record `/s/{token}`; the dialog compares participant labels with `toLocaleLowerCase` where the server uses `casefold`, so "Straße"/"STRASSE" pass the dialog and get the server's 400.
 - Follow-up, shared with the Conversations tab: sharing from Conversations reads the channel's whole history to group it into threads, as each page of the Conversations tab already does (`find_all_channel_messages` with no bounds). Bounding it needs a thread-aware query for both; it goes in a separate PR after this branch.
 
 ## Changes
+
+### 2026-12-04 — review fixes and the merge with staging
+
+- Merged `origin/staging`; the migration now follows staging's head (`c4e81d07a6f3`), so there is one Alembic head, and the navigation test counts both new Platform Settings sections.
+- Fixed: removing the only link on the last page of Shared chats (revoking or restoring it) left "No live links." with no pager; the page now steps back to the new last one.
+- Fixed: Copy link on the created link toasts a refused clipboard write instead of failing silently.
+- Tests added for gaps the review found: the list stub pages like the API; Shared chats pages through 26 links, steps back when the last page empties, and starts a new tab on its first page; the dialog selects the latest messages that fit and refuses a longer run; a conversation preview ignores another Connection's link on the same channel id. Each fails when its guard is removed.
+- Evidence: 128 Shared Transcripts API tests and all Shared Transcripts Playwright tests pass; `make check-api check-migrations lint-ui check-ui` is clean.
 
 ### 2026-12-04 — Teams, WhatsApp and Telegram mentions anonymized
 

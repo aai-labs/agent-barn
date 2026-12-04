@@ -35,7 +35,11 @@ function sharedTranscript(title: string, messageCount: number) {
 /** Mocks the chat and the Shared Transcript endpoints; returns the requests the dialog sent. */
 async function interceptSharing(
   page: Page,
-  { ownName = "Ada Lovelace", shares = [] }: { ownName?: string | null; shares?: Record<string, unknown>[] } = {},
+  {
+    ownName = "Ada Lovelace",
+    shares = [],
+    maxMessages = 500,
+  }: { ownName?: string | null; shares?: Record<string, unknown>[]; maxMessages?: number } = {},
 ) {
   const sent: { create?: Record<string, unknown>; rename?: Record<string, unknown> } = {};
 
@@ -58,7 +62,7 @@ async function interceptSharing(
   });
   await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/preview**", (route) =>
     route.fulfill({
-      json: { messages: previewMessages, has_earlier: false, max_messages: 500, own_name: ownName, shares },
+      json: { messages: previewMessages, has_earlier: false, max_messages: maxMessages, own_name: ownName, shares },
     }),
   );
   await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts", async (route, request: Request) => {
@@ -90,6 +94,27 @@ test.describe("Share a Web Chat thread", () => {
     await dataSupportPage.agents.interceptGetTemplatesRequest();
     await dataSupportPage.agents.interceptGetAgentConfigurationRequest();
     await dataSupportPage.agents.interceptGetModelsRequest();
+  });
+
+  test("selects the latest messages that fit, and refuses a longer run", async ({ page }) => {
+    const sent = await interceptSharing(page, { maxMessages: 3 });
+    await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
+
+    await page.getByRole("button", { name: "Share chat" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this chat" });
+    await expect(dialog.getByText("3 of 5 messages selected.", { exact: false })).toBeVisible();
+    await expect(dialog.getByRole("checkbox", { name: "Include message 2" })).not.toBeChecked();
+    await expect(dialog.getByRole("checkbox", { name: "Include message 3" })).toBeChecked();
+
+    await dialog.getByRole("checkbox", { name: "Include message 1" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("spans 5 messages; a share holds at most 3 in a row");
+    await expect(dialog.getByRole("button", { name: "Create link" })).toBeDisabled();
+
+    await dialog.getByRole("button", { name: "Select latest 3" }).click();
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await expect(page.getByRole("dialog", { name: "Share link ready" })).toBeVisible();
+    expect(sent.create).toMatchObject({ first_message_id: messageId(2), last_message_id: messageId(4) });
   });
 
   test("shares a chosen range without an excluded message, under my name, then renames it", async ({ page }) => {

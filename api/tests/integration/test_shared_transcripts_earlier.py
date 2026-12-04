@@ -17,12 +17,18 @@ from api.tests.integration.test_shared_transcripts import (
     web_chat_thread_has_messages,
 )
 from api.tests.integration.test_shared_transcripts_conversations import (
+    _ROOT_AT,
+    _connection,
+    _message,
+    _source,
+    a_slack_channel_with_a_thread,
+)
+from api.tests.integration.test_shared_transcripts_conversations import (
     _preview as _conversation_preview,
 )
 from api.tests.integration.test_shared_transcripts_conversations import (
     _share as _share_conversation,
 )
-from api.tests.integration.test_shared_transcripts_conversations import a_slack_channel_with_a_thread
 
 
 def _titles(preview) -> list[str]:
@@ -75,3 +81,20 @@ def test_a_conversation_preview_lists_the_live_links_of_that_place():
         with then("a thread lists only its own links"):
             assert_that(_titles(thread), contains_exactly("Thread"))
             assert_that(_titles(other), empty())
+
+
+def test_a_conversation_preview_lists_only_its_own_connections_links():
+    with given([*_given(), a_slack_channel_with_a_thread()]) as context:
+        other = _connection(context, "discord")
+        _message(context, other, "Same channel id, another Connection", _ROOT_AT, sender="Dana")
+        source = _source(context, thread=False, connection_id=str(other.id))
+        response = _share_conversation(context, source=source, title="Other Connection")
+        assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+        response = _share_conversation(context, thread=False, title="This Connection")
+        assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+
+        with when("the Owner previews the channel on the first Connection"):
+            preview = _conversation_preview(context, thread=False)
+
+        with then("only that Connection's link is listed, though the other has the same channel id"):
+            assert_that(_titles(preview), contains_exactly("This Connection"))
