@@ -10,6 +10,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from dotenv import load_dotenv
+from sqlalchemy import create_engine, make_url, text
 from testcontainers.postgres import PostgresContainer
 
 from api.core.config import get_config
@@ -58,6 +59,10 @@ alembic_dir = Path(__file__).resolve().parents[1]
 alembic_ini_path = alembic_dir / "alembic.ini"
 config = Config(alembic_ini_path)
 
+TEMPLATE_DATABASE = "test_template"
+TEMPLATE_URL_ENV = "TEST_POSTGRES_TEMPLATE_URL"
+_postgres_container_key = pytest.StashKey[PostgresContainer]()
+
 
 def pytest_addoption(parser):
     parser.addoption(
@@ -92,23 +97,63 @@ def pytest_collection_modifyitems(config, items):
 
 def pytest_sessionstart(session):
     # Once per run, on the controller only: xdist workers would race each other here.
-    if not hasattr(session.config, "workerinput"):
-        remove_abandoned_garage_projects()
+    if hasattr(session.config, "workerinput"):
+        return
+    remove_abandoned_garage_projects()
+    if not session.config.option.collectonly:
+        _start_test_postgres(session.config)
+
+
+def pytest_unconfigure(config):
+    postgres = config.stash.get(_postgres_container_key, None)
+    if postgres is not None:
+        postgres.stop()
+
+
+def _start_test_postgres(pytest_config) -> None:
+    """Start the run's one PostgreSQL server and migrate its template database.
+
+    This runs before xdist starts its workers, so they inherit the server's URL through
+    the environment. Each worker then clones the migrated template into a database of
+    its own, which costs one container and one migration per run instead of one per
+    worker.
+    """
+    postgres_image = os.environ.get("TESTCONTAINERS_POSTGRES_IMAGE", "postgres:18")
+    workers = getattr(pytest_config.option, "numprocesses", None) or 1
+    logger.info("Starting test Postgres container using image %s", postgres_image)
+    postgres = PostgresContainer(postgres_image, driver="psycopg2", dbname=TEMPLATE_DATABASE).with_command(
+        # The engine pools up to 60 connections, and a worker had a server with 100 to
+        # itself before. Nothing here has to survive a crash, so skip the fsyncs.
+        f"postgres -c max_connections={100 * workers} -c fsync=off"
+    )
+    postgres.start()
+    pytest_config.stash[_postgres_container_key] = postgres
+
+    template_url = postgres.get_connection_url()
+    os.environ[TEMPLATE_URL_ENV] = template_url
+    os.environ["DB_CONNECTION_URL"] = template_url
+    get_config.cache_clear()
+    logger.info("Upgrading template test database to head")
+    command.upgrade(config, "head")
 
 
 @pytest.fixture(scope="session", autouse=True)
-def setup_test_database():
-    postgres_image = os.environ.get("TESTCONTAINERS_POSTGRES_IMAGE", "postgres:18")
-    logger.info("Starting test Postgres container using image %s", postgres_image)
+def setup_test_database(worker_id):
+    """Give this process its own database, cloned from the migrated template."""
+    template_url = make_url(os.environ[TEMPLATE_URL_ENV])
+    database_name = f"test_{worker_id}"
+    # The template is cloned over a connection to another database: PostgreSQL refuses
+    # to copy a database that has sessions connected to it.
+    admin_engine = create_engine(template_url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    try:
+        with admin_engine.connect() as connection:
+            connection.execute(text(f'CREATE DATABASE "{database_name}" TEMPLATE "{TEMPLATE_DATABASE}"'))
+    finally:
+        admin_engine.dispose()
 
-    with PostgresContainer(postgres_image, driver="psycopg2") as postgres:
-        connection_url = postgres.get_connection_url()
-        os.environ["DB_CONNECTION_URL"] = connection_url
-
-        get_config.cache_clear()
-        logger.info("Upgrading test database to head")
-        command.upgrade(config, "head")
-        yield
+    os.environ["DB_CONNECTION_URL"] = template_url.set(database=database_name).render_as_string(hide_password=False)
+    get_config.cache_clear()
+    yield
 
 
 @pytest.fixture(scope="session", autouse=True)
