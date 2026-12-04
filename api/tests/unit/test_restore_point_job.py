@@ -1,6 +1,7 @@
 import ast
 import gzip
 import io
+import json
 import os
 import re
 import stat
@@ -30,6 +31,7 @@ from api.domains.agents.restore_point_job import (
     OPENCLAW_BOT_WORKSPACE_EXCLUDED,
     OPENCLAW_EXCLUDED,
     ArchiveValidationError,
+    apply_archive,
     capture,
     is_excluded,
     main,
@@ -387,6 +389,79 @@ def test_content_bytes_leaves_out_what_the_capture_leaves_out(tmp_path):
 
     # notes.md and the workspace directory that holds it.
     assert_that(manifest["content_bytes"], equal_to(2 * CONTENT_BLOCK_BYTES))
+
+
+def test_capture_records_who_owns_the_volume(tmp_path):
+    source, dest = tmp_path / "src", tmp_path / "dst"
+    source.mkdir()
+    dest.mkdir()
+    _write(source, "workspace/notes.md")
+
+    manifest = capture(source, dest, _HERMES)
+
+    assert_that(manifest["owner_uid"], equal_to(source.stat().st_uid))
+    assert_that(manifest["owner_gid"], equal_to(source.stat().st_gid))
+
+
+def _archive_owned_by(tmp_path, owner: tuple[int, int] | None) -> Path:
+    """An archive of one file, its manifest naming `owner` as the captured volume's, or nobody."""
+    source, archive_dir = tmp_path / "src", tmp_path / "arc"
+    source.mkdir()
+    archive_dir.mkdir()
+    _write(source, "workspace/notes.md", "captured work")
+    manifest = capture(source, archive_dir, _HERMES)
+    if owner is None:
+        manifest.pop("owner_uid")
+        manifest.pop("owner_gid")
+    else:
+        manifest["owner_uid"], manifest["owner_gid"] = owner
+    (archive_dir / MANIFEST_NAME).write_text(json.dumps(manifest))
+    return archive_dir
+
+
+def _chowns(monkeypatch) -> list[tuple[str, int, int]]:
+    calls: list[tuple[str, int, int]] = []
+    monkeypatch.setattr(restore_point_job.os, "lchown", lambda path, uid, gid: calls.append((str(path), uid, gid)))
+    return calls
+
+
+def test_a_restore_onto_a_new_volume_gives_the_files_the_captured_volumes_owner(tmp_path, monkeypatch):
+    archive_dir = _archive_owned_by(tmp_path, (1000, 1000))
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    chowns = _chowns(monkeypatch)
+
+    apply_archive(target, archive_dir)
+
+    # A new volume's root belongs to whoever created it, which is not the Agent.
+    assert_that((target / "workspace/notes.md").read_text(), equal_to("captured work"))
+    assert_that(chowns, has_item((str(target), 1000, 1000)))
+    assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({(1000, 1000)}))
+
+
+def test_a_restore_onto_a_volume_in_use_keeps_the_volumes_own_owner(tmp_path, monkeypatch):
+    archive_dir = _archive_owned_by(tmp_path, (1000, 1000))
+    target = tmp_path / "volume"
+    target.mkdir()
+    _write(target, "workspace/stale.md")
+    owner = (target.stat().st_uid, target.stat().st_gid)
+    chowns = _chowns(monkeypatch)
+
+    apply_archive(target, archive_dir)
+
+    assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({owner}))
+
+
+def test_a_restore_from_a_capture_that_recorded_no_owner_keeps_the_volumes_own(tmp_path, monkeypatch):
+    archive_dir = _archive_owned_by(tmp_path, None)
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    owner = (target.stat().st_uid, target.stat().st_gid)
+    chowns = _chowns(monkeypatch)
+
+    apply_archive(target, archive_dir)
+
+    assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({owner}))
 
 
 def test_a_volume_holding_only_excluded_state_captures_zero_files(tmp_path):

@@ -247,6 +247,9 @@ def capture(source: Path, dest: Path, runtime: str) -> dict:
         "changed": changed,
         "left_out": left_out,
         "content_bytes": content_bytes + len(directories) * CONTENT_BLOCK_BYTES,
+        # Who owns the volume, so a restore onto a new one can give the files back to the Agent.
+        "owner_uid": source.stat().st_uid,
+        "owner_gid": source.stat().st_gid,
     }
     (dest / MANIFEST_NAME).write_text(json.dumps(manifest))
     return manifest
@@ -294,17 +297,43 @@ def _apply_ownership(target: Path, uid: int, gid: int) -> None:
             os.lchown(Path(dir_path) / name, uid, gid)
 
 
+def _recorded_owner(archive_dir: Path) -> tuple[int, int] | None:
+    """The owner of the volume the archive was captured from, when its capture recorded one."""
+    try:
+        manifest = json.loads((archive_dir / MANIFEST_NAME).read_text())
+    except OSError, ValueError:
+        return None
+    uid, gid = manifest.get("owner_uid"), manifest.get("owner_gid")
+    return (uid, gid) if isinstance(uid, int) and isinstance(gid, int) else None
+
+
+def _owner_for(target: Path, archive_dir: Path) -> tuple[int, int]:
+    """Who the extracted files belong to: the volume's own owner, unless the volume is new.
+
+    The extraction filter drops each file's owner, so they are all given one. A volume in use
+    is owned by its Agent already. A new one, as moving an Agent to another size creates, is
+    owned by whoever created it, so the files go to the owner of the volume they were captured
+    from instead. Not every runtime takes its files back at start.
+    """
+    target_stat = target.stat()
+    if not any(target.iterdir()):
+        recorded = _recorded_owner(archive_dir)
+        if recorded is not None:
+            return recorded
+    return target_stat.st_uid, target_stat.st_gid
+
+
 def apply_archive(target: Path, archive_dir: Path) -> None:
     archive_path = archive_dir / ARCHIVE_NAME
     validate_archive(archive_path, target)
 
-    target_stat = target.stat()
+    uid, gid = _owner_for(target, archive_dir)
     _wipe_contents(target)
 
     with tarfile.open(archive_path, "r:gz") as tar:
         tar.extractall(target, filter="data")
 
-    _apply_ownership(target, target_stat.st_uid, target_stat.st_gid)
+    _apply_ownership(target, uid, gid)
 
 
 def restore(target: Path, backup: Path, archive_dir: Path, runtime: str) -> None:
