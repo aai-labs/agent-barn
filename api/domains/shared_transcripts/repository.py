@@ -1,4 +1,5 @@
 import enum
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -59,6 +60,16 @@ class Restore:
     delivery_ids: list[UUID] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class ListedShares:
+    """One page of shares, each with whether its Agent is deleted, and the counts around it."""
+
+    rows: list[tuple[SharedTranscript, bool]]
+    total: int
+    live_count: int
+    revoked_count: int
+
+
 @inject
 @singleton
 @dataclass
@@ -109,16 +120,32 @@ class SharedTranscriptRepository:
         offset: int,
         limit: int,
         agent_id: UUID | None = None,
-    ) -> tuple[list[tuple[SharedTranscript, bool]], int]:
-        """Newest first, each with whether its Agent is deleted, and the total count.
-        ``shared_by_user_id`` narrows the list to one sharer's, ``agent_id`` to one Agent's."""
+        live: bool | None = None,
+        title_contains: str | None = None,
+    ) -> ListedShares:
+        """Newest first, each with whether its Agent is deleted, with the page's total and
+        how many are live and not. ``shared_by_user_id`` narrows the list to one sharer's,
+        ``agent_id`` to one Agent's, ``title_contains`` to titles holding it (ignoring case).
+        ``live`` picks the live links (not revoked, Agent not deleted) or every other one;
+        the two counts ignore it."""
         conditions = [col(SharedTranscript.organization_id) == organization_id]
         if shared_by_user_id is not None:
             conditions.append(col(SharedTranscript.shared_by_user_id) == shared_by_user_id)
         if agent_id is not None:
             conditions.append(col(SharedTranscript.agent_id) == agent_id)
+        if title_contains:
+            pattern = re.sub(r"([\\%_])", r"\\\1", title_contains)
+            conditions.append(col(SharedTranscript.title).ilike(f"%{pattern}%", escape="\\"))
+        is_live = sa.and_(col(SharedTranscript.revoked_at).is_(None), col(Agent.deleted_at).is_(None))
         with Session(self.delegate.engine) as session:
-            total = session.exec(select(sa.func.count()).select_from(SharedTranscript).where(*conditions)).one()
+            live_count, other_count = session.exec(
+                select(sa.func.count().filter(is_live), sa.func.count().filter(sa.not_(is_live)))
+                .select_from(SharedTranscript)
+                .join(Agent, col(Agent.id) == col(SharedTranscript.agent_id))
+                .where(*conditions)
+            ).one()
+            if live is not None:
+                conditions.append(is_live if live else sa.not_(is_live))
             rows = session.exec(
                 select(SharedTranscript, col(Agent.deleted_at).is_not(None))
                 .join(Agent, col(Agent.id) == col(SharedTranscript.agent_id))
@@ -127,7 +154,13 @@ class SharedTranscriptRepository:
                 .offset(offset)
                 .limit(limit)
             ).all()
-            return [(transcript, bool(agent_deleted)) for transcript, agent_deleted in rows], total
+            total = live_count + other_count if live is None else live_count if live else other_count
+            return ListedShares(
+                rows=[(transcript, bool(agent_deleted)) for transcript, agent_deleted in rows],
+                total=total,
+                live_count=live_count,
+                revoked_count=other_count,
+            )
 
     def list_live_from(
         self,

@@ -10,11 +10,13 @@ from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.routes import get_current_user
 from api.domains.auth.utils import require_platform_admin
 from api.domains.shared_transcripts.models import (
+    MAX_TITLE_LENGTH,
     ConversationSource,
     PublicSharedTranscript,
     SharedTranscriptCreate,
     SharedTranscriptCreated,
-    SharedTranscriptListItem,
+    SharedTranscriptListTab,
+    SharedTranscriptPage,
     SharedTranscriptPreview,
     SharedTranscriptRead,
     SharedTranscriptTakedown,
@@ -23,7 +25,6 @@ from api.domains.shared_transcripts.models import (
 )
 from api.domains.shared_transcripts.service import SharedTranscriptService
 from api.domains.web_chat.models import MAIN_THREAD_ID
-from api.infrastructure.shared.models import PaginatedItems
 
 
 class ShareLinkAccessLogFilter(logging.Filter):
@@ -51,28 +52,29 @@ public_shared_transcripts_router = APIRouter(prefix="/public/shared-transcripts"
 platform_shared_transcripts_router = APIRouter(prefix="/platform/shared-transcripts", tags=["shared-transcripts"])
 
 
-@shared_transcripts_router.get("/shared-transcripts", response_model=PaginatedItems[SharedTranscriptListItem])
+@shared_transcripts_router.get("/shared-transcripts", response_model=SharedTranscriptPage)
 def list_shared_transcripts(
     context: Annotated[CurrentUserContext, Depends(get_current_user())],
     service: Service,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
-) -> PaginatedItems[SharedTranscriptListItem]:
-    return service.list_shares(context, page, page_size)
+    tab: Annotated[SharedTranscriptListTab | None, Query(alias="status")] = None,
+    q: Annotated[str, Query(max_length=MAX_TITLE_LENGTH)] = "",
+) -> SharedTranscriptPage:
+    return service.list_shares(context, page, page_size, tab, q)
 
 
-@shared_transcripts_router.get(
-    "/agents/{agent_id}/shared-transcripts",
-    response_model=PaginatedItems[SharedTranscriptListItem],
-)
+@shared_transcripts_router.get("/agents/{agent_id}/shared-transcripts", response_model=SharedTranscriptPage)
 def list_agent_shared_transcripts(
     agent_id: UUID,
     context: Annotated[CurrentUserContext, Depends(get_current_user())],
     service: Service,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
-) -> PaginatedItems[SharedTranscriptListItem]:
-    return service.list_agent_shares(context, agent_id, page, page_size)
+    tab: Annotated[SharedTranscriptListTab | None, Query(alias="status")] = None,
+    q: Annotated[str, Query(max_length=MAX_TITLE_LENGTH)] = "",
+) -> SharedTranscriptPage:
+    return service.list_agent_shares(context, agent_id, page, page_size, tab, q)
 
 
 @shared_transcripts_router.get(

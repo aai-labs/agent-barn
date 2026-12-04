@@ -226,6 +226,25 @@ class SharedTranscriptListItem(SharedTranscriptRead):
     shared_by_me: bool
 
 
+class SharedTranscriptListTab(str, enum.Enum):
+    """The Shared chats page's tabs: links that open, and every other (revoked, taken
+    down, or its Agent deleted)."""
+
+    LIVE = "LIVE"
+    REVOKED = "REVOKED"
+
+
+class SharedTranscriptPage(PydanticBaseModel):
+    """One page of a list, with how many links each tab holds under the same search."""
+
+    page: int
+    page_size: int
+    total: int
+    items: list[SharedTranscriptListItem]
+    live_count: int
+    revoked_count: int
+
+
 class PublicSharedTranscriptMessage(PydanticBaseModel):
     from_agent: bool
     sender_label: str

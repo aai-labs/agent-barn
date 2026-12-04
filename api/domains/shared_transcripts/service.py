@@ -47,6 +47,8 @@ from api.domains.shared_transcripts.models import (
     SharedTranscriptCreate,
     SharedTranscriptCreated,
     SharedTranscriptListItem,
+    SharedTranscriptListTab,
+    SharedTranscriptPage,
     SharedTranscriptPreview,
     SharedTranscriptPreviewMessage,
     SharedTranscriptRead,
@@ -57,10 +59,14 @@ from api.domains.shared_transcripts.models import (
     WebChatThreadSource,
 )
 from api.domains.shared_transcripts.rate_limit import PublicReadRateLimiter
-from api.domains.shared_transcripts.repository import AuditActor, RestoreOutcome, SharedTranscriptRepository
+from api.domains.shared_transcripts.repository import (
+    AuditActor,
+    ListedShares,
+    RestoreOutcome,
+    SharedTranscriptRepository,
+)
 from api.domains.web_chat.repository import WebChatRepository
 from api.infrastructure.crypto import decrypt_token, encrypt_token
-from api.infrastructure.shared.models import PaginatedItems
 
 DEFAULT_TITLE_LENGTH = 80
 _TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -456,50 +462,71 @@ class SharedTranscriptService:
         return self._read(updated)
 
     def list_shares(
-        self, context: CurrentUserContext, page: int, page_size: int
-    ) -> PaginatedItems[SharedTranscriptListItem]:
+        self,
+        context: CurrentUserContext,
+        page: int,
+        page_size: int,
+        tab: SharedTranscriptListTab | None = None,
+        query: str = "",
+    ) -> SharedTranscriptPage:
         """Everyone's for an Owner or Admin; a Member's own otherwise."""
         organization_id = context.require_current_user_organization().organization_id
         manages = self._manages(context, organization_id)
-        rows, total = self.repository.list_in_organization(
+        listed = self.repository.list_in_organization(
             organization_id,
             shared_by_user_id=None if manages else context.user.id,
             offset=(page - 1) * page_size,
             limit=page_size,
+            live=None if tab is None else tab == SharedTranscriptListTab.LIVE,
+            title_contains=query.strip() or None,
         )
-        return self._page(context, rows, total, page, page_size, may_restore=self._restore_check(context, manages))
+        return self._page(context, listed, page, page_size, may_restore=self._restore_check(context, manages))
 
     def list_agent_shares(
-        self, context: CurrentUserContext, agent_id: UUID, page: int, page_size: int
-    ) -> PaginatedItems[SharedTranscriptListItem]:
+        self,
+        context: CurrentUserContext,
+        agent_id: UUID,
+        page: int,
+        page_size: int,
+        tab: SharedTranscriptListTab | None = None,
+        query: str = "",
+    ) -> SharedTranscriptPage:
         """Every share of one Agent, whoever made it, for its Agent Owners (and so the
         Organization's Owners and Admins)."""
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_CONVERSATION_SHARE)
-        rows, total = self.repository.list_in_organization(
+        listed = self.repository.list_in_organization(
             agent.organization_id,
             shared_by_user_id=None,
             agent_id=agent.id,
             offset=(page - 1) * page_size,
             limit=page_size,
+            live=None if tab is None else tab == SharedTranscriptListTab.LIVE,
+            title_contains=query.strip() or None,
         )
-        return self._page(context, rows, total, page, page_size, may_restore=lambda _: True)
+        return self._page(context, listed, page, page_size, may_restore=lambda _: True)
 
     def _page(
         self,
         context: CurrentUserContext,
-        rows: list[tuple[SharedTranscript, bool]],
-        total: int,
+        listed: ListedShares,
         page: int,
         page_size: int,
         *,
         may_restore: Callable[[SharedTranscript], bool],
-    ) -> PaginatedItems[SharedTranscriptListItem]:
+    ) -> SharedTranscriptPage:
         """``may_restore``: whether the caller may restore a row, were it revoked."""
         items = [
             self._list_item(context, transcript, agent_deleted=agent_deleted, may_restore=may_restore)
-            for transcript, agent_deleted in rows
+            for transcript, agent_deleted in listed.rows
         ]
-        return PaginatedItems(page=page, page_size=page_size, total=total, items=items)
+        return SharedTranscriptPage(
+            page=page,
+            page_size=page_size,
+            total=listed.total,
+            items=items,
+            live_count=listed.live_count,
+            revoked_count=listed.revoked_count,
+        )
 
     def _list_item(
         self,
