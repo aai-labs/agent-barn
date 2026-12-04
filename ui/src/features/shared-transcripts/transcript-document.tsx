@@ -150,7 +150,10 @@ export async function transcriptDocument(
         <article className="transcript" aria-label="Conversation">
           {groupByThread(transcript.messages).map((group) =>
             group.thread === null ? (
-              <Messages key={group.start} messages={group.messages} people={people} />
+              // Outside a thread (all of a Web Chat share) there is nothing to fold or name.
+              <div key={group.start} className="card">
+                <Messages messages={group.messages} people={people} />
+              </div>
             ) : (
               <details key={group.start} className="thread" open>
                 <ThreadSummary messages={group.messages} people={people} />

@@ -62,6 +62,19 @@ test.describe("Shared Transcript page", () => {
     await expect(reply.getByRole("checkbox")).toBeChecked();
   });
 
+  test("shows a Web Chat conversation in one card, like a thread", async ({ page }) => {
+    await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+
+    const card = page.locator(".transcript > .card");
+    await expect(card).toHaveCount(1);
+    await expect(card.locator(".message")).toHaveCount(2);
+    const [cardBackground, pageBackground] = await Promise.all([
+      card.evaluate((el) => getComputedStyle(el).backgroundColor),
+      page.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor),
+    ]);
+    expect(cardBackground).not.toBe(pageBackground);
+  });
+
   test("draws a list with paragraphs and nested items without blank lines", async ({ page }) => {
     await page.goto(`/s/${SHARE_TOKENS.hostile}`);
 
@@ -137,8 +150,9 @@ test.describe("Shared Transcript page", () => {
   }) => {
     await page.goto(`/s/${SHARE_TOKENS.threads}`);
 
-    // A message outside any thread sits on the page; each thread is a card of its own.
-    await expect(page.locator(".transcript > .messages .message")).toHaveText(["1User 1Morning all"]);
+    // Messages outside any thread share a card with no header; each thread is a card of its own.
+    await expect(page.locator(".transcript > .card .message")).toHaveText(["1User 1Morning all"]);
+    await expect(page.locator(".transcript > .card summary")).toHaveCount(0);
     const threads = page.locator("details.thread");
     await expect(threads).toHaveCount(2);
     await expect(threads.nth(0).locator("summary")).toContainText("3 messages");

@@ -166,8 +166,7 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 
 .transcript { margin-top: 36px; --surface: var(--bg); }
 .messages { list-style: none; display: flex; flex-direction: column; gap: 6px; }
-.transcript > .messages + .thread, .transcript > .thread + .messages { margin-top: 24px; }
-.transcript > .thread + .thread { margin-top: 14px; }
+.transcript > .card + .thread, .transcript > .thread + .card, .transcript > .thread + .thread { margin-top: 14px; }
 .message { display: flex; flex-direction: column; min-width: 0; }
 .message.speaks { margin-top: 14px; }
 .messages > .message:first-child { margin-top: 0; }
@@ -189,7 +188,8 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 .agent .sender { margin-bottom: 2px; color: var(--orange-text); }
 .tag { display: inline-block; font-family: var(--mono); font-size: 9.5px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid #17181b; background: var(--orange); color: #17181b; padding: 0 4px; }
 
-.thread { --surface: var(--paper); background: var(--paper); border-radius: 18px; padding: 2px 24px 22px; }
+.thread, .card { --surface: var(--paper); background: var(--paper); border-radius: 18px; padding: 2px 24px 22px; }
+.card { padding-top: 22px; }
 .thread:not([open]) { padding-bottom: 2px; }
 .thread > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; list-style: none; cursor: pointer; padding: 12px 0; font-size: 13px; color: var(--stone); }
 .thread > summary::-webkit-details-marker { display: none; }
@@ -265,7 +265,8 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 @media (max-width: 640px) {
   main { padding-top: 32px; padding-bottom: 48px; }
   .transcript { margin-top: 28px; }
-  .thread { padding: 2px 14px 16px; border-radius: 16px; }
+  .thread, .card { padding: 2px 14px 16px; border-radius: 16px; }
+  .card { padding-top: 16px; }
   .first { order: 5; flex-basis: 100%; margin-left: 0; }
   .participant .body { max-width: 88%; }
   .agent { grid-template-columns: 24px minmax(0, 1fr); column-gap: 10px; padding-right: 0; }
