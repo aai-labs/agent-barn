@@ -217,6 +217,8 @@ API behavior changes MUST cover:
 - Not-found and conflict behavior.
 - Migration behavior when the database schema changes.
 
+Every test under `../../api/tests/integration/` gets the migrated PostgreSQL test database. A test under `../../api/tests/unit/` that reads or writes the database MUST ask for it with `pytestmark = pytest.mark.usefixtures("test_database")`; without it `DB_CONNECTION_URL` is an unreachable placeholder and the connection is refused. A run without xdist starts PostgreSQL only when a collected test asks for it, so a unit-only run needs no container.
+
 Integration tests use the real FastAPI app, migrated PostgreSQL, and additive Injector overrides. Follow the [GivenPy scenario conventions](#givenpy-scenarios) used in `../../api/tests/integration/`:
 
 - Use PyHamcrest `assert_that` and matchers instead of bare `assert` statements.

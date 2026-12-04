@@ -40,6 +40,11 @@ def _set_default(key: str, value: str) -> None:
 
 
 os.environ["ENVIRONMENT"] = "test"
+# Forced, not defaulted: a developer's .env points this at their own database, and the
+# suite truncates tables. The `test_database` fixture replaces it with the test database,
+# so a test that touches the database without asking for the fixture fails to connect.
+DATABASE_NOT_REQUESTED_URL = "postgresql://unused:unused@127.0.0.1:1/test_database_fixture_not_requested"
+os.environ["DB_CONNECTION_URL"] = DATABASE_NOT_REQUESTED_URL
 _set_default("SECRET_SIGNING_KEY", "test-secret-key")
 # Budget contract tests use fixed defaults, independent of developer deployment values.
 os.environ["ORGANIZATION_DEFAULT_LLM_BUDGET_USD"] = "100"
@@ -103,11 +108,13 @@ def pytest_sessionstart(session):
     if hasattr(session.config, "workerinput"):
         return
     remove_abandoned_garage_projects()
-    if session.config.option.collectonly:
+    # xdist workers inherit the shared servers through the environment, so the controller
+    # has to start them before the workers exist, whether or not a test will use them. A
+    # run without xdist starts each one only when a test asks for it.
+    if session.config.option.collectonly or not getattr(session.config.option, "numprocesses", None):
         return
     _start_test_postgres(session.config)
-    if getattr(session.config.option, "numprocesses", None):
-        _start_shared_garage(session.config)
+    _start_shared_garage(session.config)
 
 
 def pytest_unconfigure(config):
@@ -135,10 +142,8 @@ def _start_shared_garage(pytest_config) -> None:
 def _start_test_postgres(pytest_config) -> None:
     """Start the run's one PostgreSQL server and migrate its template database.
 
-    This runs before xdist starts its workers, so they inherit the server's URL through
-    the environment. Each worker then clones the migrated template into a database of
-    its own, which costs one container and one migration per run instead of one per
-    worker.
+    Each process then clones the migrated template into a database of its own, which
+    costs one container and one migration per run instead of one per xdist worker.
     """
     postgres_image = os.environ.get("TESTCONTAINERS_POSTGRES_IMAGE", "postgres:18")
     workers = getattr(pytest_config.option, "numprocesses", None) or 1
@@ -156,12 +161,25 @@ def _start_test_postgres(pytest_config) -> None:
     os.environ["DB_CONNECTION_URL"] = template_url
     get_config.cache_clear()
     logger.info("Upgrading template test database to head")
-    command.upgrade(config, "head")
+    try:
+        command.upgrade(config, "head")
+    finally:
+        # Nothing but the migration may write to the template, least of all a test in a
+        # worker that inherited its URL.
+        os.environ["DB_CONNECTION_URL"] = DATABASE_NOT_REQUESTED_URL
+        get_config.cache_clear()
 
 
-@pytest.fixture(scope="session", autouse=True)
-def setup_test_database(worker_id):
-    """Give this process its own database, cloned from the migrated template."""
+@pytest.fixture(scope="session")
+def test_database(request, worker_id):
+    """Give this process its own database, cloned from the migrated template.
+
+    Every test under tests/integration gets it (see its conftest.py). A unit test that
+    reads or writes the database asks for it with
+    `pytestmark = pytest.mark.usefixtures("test_database")`; the rest run without PostgreSQL.
+    """
+    if TEMPLATE_URL_ENV not in os.environ:
+        _start_test_postgres(request.config)
     template_url = make_url(os.environ[TEMPLATE_URL_ENV])
     database_name = f"test_{worker_id}"
     # The template is cloned over a connection to another database: PostgreSQL refuses
