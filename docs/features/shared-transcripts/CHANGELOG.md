@@ -18,6 +18,11 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-04 — links shared before, in the share dialog
+
+- Added: the share dialog lists the live links already shared from the same Web Chat thread, channel or thread under "Shared before", each with Copy and Open, so a sharer can copy one instead of making another. The previews return them as `shares` (newest first, at most 20); no new endpoint, so each preview's own permission check covers them. Revoking stays in Shared chats.
+- Evidence: two API integration tests (a Web Chat thread lists only the caller's live links from it, not a revoked one, another thread's or another Member's; a channel lists its threads' links too, a thread only its own) and two Playwright tests (copying an earlier link puts its full URL on the clipboard; no section without links), each failing before the change. 76 Shared Transcripts API tests and 42 Playwright tests pass; `make check-api lint-ui check-ui` is clean. Checked in the local app with Ella's Web Chat: 5 links, 3 shown with "Show all 5".
+
 ### 2026-12-04 — no download of the public page
 
 - Removed by decision: the "Download HTML" button and `/s/{token}/download`, with the copy that embedded the fonts as data URIs. Readers had no use for it, and the page is the only copy. A takedown still accepts an old `/download` URL, since the parser only looks for `/s/{token}`.

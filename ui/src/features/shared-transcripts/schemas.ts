@@ -19,6 +19,19 @@ export const SharedTranscriptCreatedSchema = z.object({
 });
 export type SharedTranscriptCreated = z.infer<typeof SharedTranscriptCreatedSchema>;
 
+export const SharedTranscriptListItemSchema = SharedTranscriptSchema.extend({
+  agentName: z.string(),
+  // The Share Link's path, /s/{token}: everyone who sees a row may revoke it.
+  path: z.string(),
+  // TAKEN_DOWN: revoked by a Platform Administrator, so it can't be restored.
+  status: z.enum(["LIVE", "REVOKED", "TAKEN_DOWN", "AGENT_DELETED"]),
+  // Revoked, and this viewer may undo it: a sharer only their own revocation.
+  canRestore: z.boolean(),
+  sharedByDisplay: z.string(),
+  sharedByMe: z.boolean(),
+});
+export type SharedTranscriptListItem = z.infer<typeof SharedTranscriptListItemSchema>;
+
 export const SharedTranscriptPreviewSchema = z.object({
   messages: z.array(
     z.object({
@@ -38,6 +51,8 @@ export const SharedTranscriptPreviewSchema = z.object({
   hasEarlier: z.boolean(),
   maxMessages: z.number(),
   ownName: z.string().nullable(),
+  // Live links already shared from this place, newest first, to copy again.
+  shares: z.array(SharedTranscriptListItemSchema).default([]),
 });
 export type SharedTranscriptPreview = z.infer<typeof SharedTranscriptPreviewSchema>;
 export type SharedTranscriptPreviewMessage = SharedTranscriptPreview["messages"][number];
@@ -59,19 +74,6 @@ export interface ShareSelection {
   /** Conversations only: a label per person, keyed by their number in the share. */
   participantLabels?: Record<string, string>;
 }
-
-export const SharedTranscriptListItemSchema = SharedTranscriptSchema.extend({
-  agentName: z.string(),
-  // The Share Link's path, /s/{token}: everyone who sees a row may revoke it.
-  path: z.string(),
-  // TAKEN_DOWN: revoked by a Platform Administrator, so it can't be restored.
-  status: z.enum(["LIVE", "REVOKED", "TAKEN_DOWN", "AGENT_DELETED"]),
-  // Revoked, and this viewer may undo it: a sharer only their own revocation.
-  canRestore: z.boolean(),
-  sharedByDisplay: z.string(),
-  sharedByMe: z.boolean(),
-});
-export type SharedTranscriptListItem = z.infer<typeof SharedTranscriptListItemSchema>;
 
 export const SharedTranscriptPageSchema = z.object({
   page: z.number(),

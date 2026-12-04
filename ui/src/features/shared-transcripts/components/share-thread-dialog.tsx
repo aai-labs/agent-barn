@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useDeferredValue, useMemo, useRef, useState, type MouseEvent } from "react";
-import { CopyIcon, Link2Off, SearchIcon, TriangleAlert } from "lucide-react";
+import { CopyIcon, ExternalLink, Link2Off, SearchIcon, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
@@ -22,6 +22,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
+import { toastError } from "@/shared/toast";
 
 import {
   useRenameSharedTranscript,
@@ -32,10 +33,11 @@ import {
 import type {
   ShareSource,
   SharedTranscriptCreated,
+  SharedTranscriptListItem,
   SharedTranscriptPreview,
   SharedTranscriptPreviewMessage,
 } from "../schemas";
-import { defaultTitle } from "../utils";
+import { defaultTitle, formatShareDate } from "../utils";
 
 interface ShareThreadDialogProps {
   agentId: string;
@@ -150,7 +152,7 @@ interface ChooseStepProps {
 }
 
 function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onCancel }: ChooseStepProps) {
-  const { messages, maxMessages, ownName, hasEarlier } = preview;
+  const { messages, maxMessages, ownName, hasEarlier, shares } = preview;
   // Everything by default, or the latest messages that fit when the thread is longer.
   const [included, setIncluded] = useState(() => new Set(messages.slice(-maxMessages).map((m) => m.id)));
   const [title, setTitle] = useState("");
@@ -429,6 +431,8 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
         </Alert>
       )}
 
+      {shares.length > 0 && <EarlierLinks shares={shares} />}
+
       <Field>
         <FieldLabel htmlFor="shared-transcript-title">Title (optional)</FieldLabel>
         <Input
@@ -567,6 +571,72 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
         </Button>
       </DialogFooter>
     </>
+  );
+}
+
+/** How many earlier links show before "Show all". */
+const EARLIER_LINKS_SHOWN = 3;
+
+/** Links already shared from this place, so the sharer can copy one instead of making another. */
+function EarlierLinks({ shares }: { shares: SharedTranscriptListItem[] }) {
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? shares : shares.slice(0, EARLIER_LINKS_SHOWN);
+
+  return (
+    <section aria-labelledby="shared-before" className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 id="shared-before" className="text-sm font-medium">
+          Shared before
+        </h3>
+        <p className="text-xs text-muted-foreground">Copy a link instead of making another.</p>
+      </div>
+      <ul className="divide-y rounded-lg border">
+        {shown.map((share) => (
+          <EarlierLink key={share.id} share={share} />
+        ))}
+      </ul>
+      {shares.length > EARLIER_LINKS_SHOWN && (
+        <Button type="button" variant="link" size="sm" className="self-start px-0" onClick={() => setShowAll(!showAll)}>
+          {showAll ? "Show fewer" : `Show all ${shares.length}`}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+function EarlierLink({ share }: { share: SharedTranscriptListItem }) {
+  const url = new URL(share.path, window.location.origin).toString();
+  const views = `${share.viewCount} ${share.viewCount === 1 ? "view" : "views"}`;
+  const by = share.sharedByMe ? "" : ` · by ${share.sharedByDisplay}`;
+
+  async function copy() {
+    await navigator.clipboard.writeText(url);
+    toast.success("Share link copied");
+  }
+
+  return (
+    <li className="flex items-center gap-2 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{share.title}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          {`${share.messageCount} messages · ${formatShareDate(share.createdAt)} · ${views}${by}`}
+        </p>
+      </div>
+      <Button asChild variant="ghost" size="icon-sm">
+        <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${share.title}`}>
+          <ExternalLink />
+        </a>
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={`Copy link to ${share.title}`}
+        onClick={() => void copy().catch((error) => toastError(error, "Could not copy the link"))}
+      >
+        <CopyIcon /> Copy
+      </Button>
+    </li>
   );
 }
 

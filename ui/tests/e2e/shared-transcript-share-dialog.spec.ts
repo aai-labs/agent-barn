@@ -32,7 +32,10 @@ function sharedTranscript(title: string, messageCount: number) {
 }
 
 /** Mocks the chat and the Shared Transcript endpoints; returns the requests the dialog sent. */
-async function interceptSharing(page: Page, { ownName = "Ada Lovelace" }: { ownName?: string | null } = {}) {
+async function interceptSharing(
+  page: Page,
+  { ownName = "Ada Lovelace", shares = [] }: { ownName?: string | null; shares?: Record<string, unknown>[] } = {},
+) {
   const sent: { create?: Record<string, unknown>; rename?: Record<string, unknown> } = {};
 
   await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
@@ -54,7 +57,7 @@ async function interceptSharing(page: Page, { ownName = "Ada Lovelace" }: { ownN
   });
   await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/preview**", (route) =>
     route.fulfill({
-      json: { messages: previewMessages, has_earlier: false, max_messages: 500, own_name: ownName },
+      json: { messages: previewMessages, has_earlier: false, max_messages: 500, own_name: ownName, shares },
     }),
   );
   await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts", async (route, request: Request) => {
@@ -125,6 +128,53 @@ test.describe("Share a Web Chat thread", () => {
     await expect(page.getByText("Title saved")).toBeVisible();
     expect(sent.rename).toEqual({ title: "Password help" });
     await expect(created.getByRole("button", { name: "Save title" })).toBeDisabled();
+  });
+
+  test("offers the links already shared from this chat to copy again", async ({ page, context, baseURL }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const earlier = (id: number, title: string, createdAt: string) => ({
+      ...sharedTranscript(title, 4),
+      id: `${id}${SHARE_ID.slice(1)}`,
+      created_at: createdAt,
+      view_count: 7,
+      agent_name: "Maya",
+      path: `/s/earlierTranscriptToken${id}_0123456789abcdefghi`,
+      status: "LIVE",
+      can_restore: false,
+      shared_by_display: "Ada Lovelace",
+      shared_by_me: true,
+    });
+    await interceptSharing(page, {
+      shares: [earlier(1, "API key rotation", "2026-12-04T10:00:00Z"), earlier(2, "First try", "2026-12-02T10:00:00Z")],
+    });
+    await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
+
+    await page.getByRole("button", { name: "Share chat" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this chat" });
+    const earlierLinks = dialog.getByRole("region", { name: "Shared before" });
+    await expect(earlierLinks.getByRole("listitem")).toHaveCount(2);
+    await expect(earlierLinks.getByRole("listitem").first()).toContainText("API key rotation");
+    await expect(earlierLinks.getByRole("listitem").first()).toContainText("4 messages · 4 December 2026 · 7 views");
+    await expect(earlierLinks.getByRole("link", { name: "Open API key rotation" })).toHaveAttribute(
+      "href",
+      `${baseURL}/s/earlierTranscriptToken1_0123456789abcdefghi`,
+    );
+
+    await earlierLinks.getByRole("button", { name: "Copy link to API key rotation" }).click();
+    await expect(page.getByText("Share link copied")).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      `${baseURL}/s/earlierTranscriptToken1_0123456789abcdefghi`,
+    );
+  });
+
+  test("shows nothing shared before when there are no links", async ({ page }) => {
+    await interceptSharing(page);
+    await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
+
+    await page.getByRole("button", { name: "Share chat" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this chat" });
+    await expect(dialog.getByText("My password is hunter2")).toBeVisible();
+    await expect(dialog.getByRole("region", { name: "Shared before" })).toHaveCount(0);
   });
 
   test("selects a run with shift-click and needs at least one message", async ({ page }) => {
