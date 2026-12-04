@@ -792,6 +792,16 @@ class Agent(BaseModel, table=True):
             nullable=True,
         ),
     )
+    # Quarantined for critical unusual activity: stopped, it can't start until an Owner or
+    # Admin resolves the activity and releases it. Unlike a suspension it keeps its place in
+    # the Agent Limit, so a release always has room.
+    quarantined_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
+    # The flagged activity that caused it (an Anomaly's id).
+    quarantined_by_anomaly_id: UUID | None = SqlField(default=None, nullable=True)
     # Memory turned off without being deleted; turning it on again resumes it.
     memory_suspended_at: datetime | None = SqlField(
         default=None,
@@ -843,6 +853,11 @@ class Agent(BaseModel, table=True):
     def resume(self) -> None:
         self.suspended_at = None
         self.suspension_reason = None
+
+    @property
+    def held(self) -> bool:
+        """Kept from running: suspended or quarantined. Every start refuses it."""
+        return self.suspended_at is not None or self.quarantined_at is not None
 
     def suspend_memory(self, reason: SuspensionReason, now: datetime) -> None:
         self.memory_enabled = False
@@ -1902,6 +1917,8 @@ class AgentRead(PydanticBaseModel):
     suspension_reason: SuspensionReason | None = None
     memory_suspended_at: datetime | None = None
     memory_suspension_reason: SuspensionReason | None = None
+    #: When it was stopped for critical unusual activity; it can't start until released.
+    quarantined_at: datetime | None = None
     last_error: AgentProvisioningErrorRead | None = None
     allowed_actions: list[PermissionKey] = Field(default_factory=list)
     creator: AgentCreatorRead | None = None
@@ -1912,6 +1929,31 @@ class AgentRead(PydanticBaseModel):
     last_activity_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class AgentSummaryRead(PydanticBaseModel):
+    """An Agent as a list screen shows it: a cut of `AgentRead` with the same values.
+
+    The full read runs to kilobytes per Agent (secrets, skills, size, template and update
+    state) and a dozen queries per page; a team list needs none of it.
+    """
+
+    id: UUID
+    name: str
+    status: AgentStatus
+    agent_type: AgentType
+    parent_agent_id: UUID | None = None
+    created_at: datetime
+    suspended_at: datetime | None = None
+    quarantined_at: datetime | None = None
+    creator: AgentCreatorRead | None = None
+    last_activity_at: datetime | None = None
+    configured_platform_keys: list[str] = Field(default_factory=list)
+    model_source: AgentModelSource
+    effective_model: str
+    running_model: str
+    pending_model: str
+    allowed_actions: list[PermissionKey] = Field(default_factory=list)
 
 
 class AgentFilter(PydanticBaseModel):

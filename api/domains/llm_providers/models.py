@@ -155,6 +155,9 @@ class LlmProviderConnection(BaseModel, table=True):
             _string_enum(OrganizationAccess, 16), nullable=False, server_default=OrganizationAccess.ALL.value
         ),
     )
+    platform_features: bool = SqlField(
+        default=False, sa_column=Column(sa.Boolean(), nullable=False, server_default=sa.false())
+    )
 
 
 class LlmProviderConnectionOrganization(SQLModel, table=True):
@@ -217,6 +220,7 @@ class LlmProviderConnectionRead(PydanticBaseModel):
     env_key_last4: str | None = None
     organization_access: OrganizationAccess
     organization_count: int
+    platform_features: bool
 
 
 class LlmProviderModelRead(PydanticBaseModel):
@@ -311,7 +315,8 @@ class LlmProviderModelsReplace(PydanticBaseModel):
 class LlmProviderConnectionCreate(PydanticBaseModel):
     """A known provider takes only its key. Azure and Custom take a slug, name and base URL too,
     whose rules the service checks so that a refusal can say which one was broken. Every
-    connection may also name its Provider Access, which the service checks the same way."""
+    connection may also name its Provider Access, which the service checks the same way, and turn
+    platform features on; they are off unless sent."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -322,6 +327,7 @@ class LlmProviderConnectionCreate(PydanticBaseModel):
     base_url: str | None = None
     organization_access: str = OrganizationAccess.ALL.value
     organization_ids: list[str] = Field(default_factory=list)
+    platform_features: bool = False
 
     @model_validator(mode="after")
     def _fields_match_the_provider_type(self) -> Self:
@@ -348,20 +354,24 @@ class LlmProviderOrganizationRead(PydanticBaseModel):
 
 
 class LlmProviderOrganizationsRead(PydanticBaseModel):
-    """A connection's Provider Access and its listed Organizations, by name."""
+    """A connection's Provider Access, its listed Organizations by name, and whether platform
+    features may use it."""
 
     organization_access: OrganizationAccess
+    platform_features: bool
     organizations: list[LlmProviderOrganizationRead]
 
 
 class LlmProviderOrganizationsReplace(PydanticBaseModel):
     """A connection's new Provider Access and the Organizations it lists, whose rules the service
-    checks so that a refusal can say which one was broken."""
+    checks so that a refusal can say which one was broken, and whether platform features may use
+    it, kept as they are when left out."""
 
     model_config = ConfigDict(extra="forbid")
 
     organization_access: str
     organization_ids: list[str] = Field(default_factory=list)
+    platform_features: bool | None = None
 
 
 class LlmProviderKeyReplace(PydanticBaseModel):

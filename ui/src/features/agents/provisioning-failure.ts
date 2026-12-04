@@ -19,6 +19,7 @@ const TITLE_BY_CODE: Record<string, string> = {
   RESOURCE_REJECTED: "Cluster rejected the configuration",
   NAMESPACE_MISSING: "Namespace not found",
   CLUSTER_UNAVAILABLE: "Cluster unreachable",
+  MODEL_UNAVAILABLE: "Model was unavailable",
 };
 
 const FALLBACK_TITLE = "The agent couldn't start";

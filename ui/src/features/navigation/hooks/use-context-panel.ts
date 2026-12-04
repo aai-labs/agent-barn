@@ -18,6 +18,7 @@ import {
 } from "@/features/agents/components/agent-configuration-utils";
 import { conversationChannelsQuery } from "@/features/agents/hooks/use-conversations";
 import type { Agent } from "@/features/agents/schemas";
+import { useAnomalyAvailability } from "@/features/anomalies/hooks/use-anomaly-availability";
 import { canAgent } from "@/features/agents/utils";
 import {
   ORGANIZATION_SETTINGS_ICONS,
@@ -69,6 +70,7 @@ export function useContextPanel(): ContextPanelModel | null {
   const pod = useCachedAgent(agent?.parentAgentId ?? agentRoute?.agentId);
   const queryClient = useQueryClient();
   const awaiting = useAwaitingApprovals(agentRoute?.agentId, Boolean(agent));
+  const anomalies = useAnomalyAvailability();
 
   if (pathname.startsWith(PLATFORM_BASE)) {
     return platformPanel(pathname, searchParams.get("section"));
@@ -110,7 +112,7 @@ export function useContextPanel(): ContextPanelModel | null {
     }
 
     const tabs = agent
-      ? visibleAgentPageTabs(agent, role)
+      ? visibleAgentPageTabs(agent, role, anomalies.activity)
       : [];
     const requested = searchParams.get("tab") as AgentPageTab | null;
     // Only the Agent page itself has a selected section; its sub-pages (a connection,
@@ -120,7 +122,7 @@ export function useContextPanel(): ContextPanelModel | null {
       : requested && tabs.includes(requested)
         ? requested
         : DEFAULT_AGENT_TAB;
-    const podGroups = pod ? [podNavGroup(pod, orgBase, role, activeTab)] : [];
+    const podGroups = pod ? [podNavGroup(pod, orgBase, role, activeTab, anomalies.activity)] : [];
     return {
       title: agent?.name ?? "Agent",
       crumb: { label: "Your team", href: orgBase },
@@ -172,6 +174,7 @@ export function useContextPanel(): ContextPanelModel | null {
     const sections = visibleOrganizationSettingsSections(
       canManage,
       role === "OWNER" || role === "ADMIN",
+      anomalies.settings,
     );
     const requested = subPage ?? searchParams.get("tab");
     const activeKey = sections.some((section) => section.key === requested)
@@ -203,9 +206,10 @@ function podNavGroup(
   orgBase: string,
   role: ReturnType<typeof useActiveOrgRole>["role"],
   activeTab: AgentPageTab | null,
+  unusualActivity: boolean,
 ): NavGroup {
   const podBase = `${orgBase}/agents/${pod.id}`;
-  const tabs = visibleAgentPageTabs(pod, role);
+  const tabs = visibleAgentPageTabs(pod, role, unusualActivity);
   return {
     key: "pod",
     label: "Agent",

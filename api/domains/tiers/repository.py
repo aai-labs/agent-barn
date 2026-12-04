@@ -1,11 +1,11 @@
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 from injector import inject, singleton
-from sqlalchemy import func, text
+from sqlalchemy import func, or_, text
 from sqlmodel import Session, col, select
 
 from api.domains.agent_webhooks.models import AgentWebhook
@@ -271,6 +271,18 @@ class TierRepository:
     def organizations_on(self, tier_id: UUID) -> list[UUID]:
         with Session(self.delegate.engine) as session:
             return list(session.exec(select(Organization.id).where(col(Organization.tier_id) == tier_id)).all())
+
+    def organizations_on_any(self, tier_ids: Collection[UUID]) -> list[UUID]:
+        """Every Organization on one of the Tiers, and every Organization on none: without
+        a Tier nothing is refused."""
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(Organization.id).where(
+                        or_(col(Organization.tier_id).is_(None), col(Organization.tier_id).in_(list(tier_ids)))
+                    )
+                ).all()
+            )
 
     def apply_holds(
         self, organization_id: UUID, agent_limit: int, *, actor: ActorIdentity, actor_display: str

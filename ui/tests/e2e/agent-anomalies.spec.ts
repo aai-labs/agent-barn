@@ -21,18 +21,37 @@ function contextWithRole(role: string) {
 
 async function openTab(
   page: Page,
-  { role = "OWNER", anomalies = [], normal }: { role?: string; anomalies?: Json[]; normal?: Json } = {},
+  {
+    role = "OWNER",
+    anomalies = [],
+    normal,
+    agent = {},
+    refuseRelease,
+    detection = {},
+  }: {
+    role?: string;
+    anomalies?: Json[];
+    normal?: Json;
+    agent?: Json;
+    refuseRelease?: string;
+    detection?: { tierAllows?: boolean; platformEnabled?: boolean };
+  } = {},
 ) {
   const data = new DataSupport(page);
   await data.auth.interceptRefreshRequest();
   await data.users.interceptGetUserContextRequest({ userContext: contextWithRole(role) });
   await data.users.interceptGetOrganizationsRequest();
   await data.agents.interceptGetAgentRequest({
-    body: { ...mockAgent, name: "Sally", allowed_actions: mockAgentAllowedActions },
+    body: { ...mockAgent, name: "Sally", allowed_actions: mockAgentAllowedActions, ...agent },
   });
   await data.agents.interceptGetAgentHealthRequest();
   await data.agents.interceptGetConversationChannelsRequest();
-  const mock = await data.anomalies.interceptAgent({ anomalies, normal: normal ?? mockNormalBehaviour() });
+  await data.anomalies.interceptDetection(detection);
+  const mock = await data.anomalies.interceptAgent({
+    anomalies,
+    normal: normal ?? mockNormalBehaviour(),
+    refuseRelease,
+  });
   const anomaliesPage = new AgentAnomaliesPage(page);
   await anomaliesPage.goto();
   return { mock, anomaliesPage };
@@ -147,6 +166,20 @@ test.describe("Agent · Unusual activity", () => {
     await expect(anomaliesPage.anomalyList().getByRole("button", { name: "Load more" })).toHaveCount(0);
   });
 
+  test("nobody sees the tab while the checks are off for the platform", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, { detection: { platformEnabled: false } });
+
+    await expect(page.getByRole("complementary").getByRole("link", { name: "Overview" })).toBeVisible();
+    await expect(anomaliesPage.tab()).toHaveCount(0);
+  });
+
+  test("nobody sees the tab while the organization's tier leaves the checks out", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, { detection: { tierAllows: false } });
+
+    await expect(page.getByRole("complementary").getByRole("link", { name: "Overview" })).toBeVisible();
+    await expect(anomaliesPage.tab()).toHaveCount(0);
+  });
+
   test("an Agent with nothing flagged says so", async ({ page }) => {
     const { anomaliesPage } = await openTab(page);
 
@@ -207,20 +240,187 @@ test.describe("Agent · Unusual activity", () => {
   });
 });
 
+test.describe("Agent · Unusual activity · Review", () => {
+  test("an Owner acknowledges an item with a note, and the item says who and what they noted", async ({ page }) => {
+    const anomaly = mockAnomaly();
+    const { mock, anomaliesPage } = await openTab(page, { anomalies: [anomaly] });
+    const item = anomaliesPage.anomalies().first();
+
+    await item.getByRole("button", { name: "Acknowledge" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Note" }).fill("Looking into the loop");
+    await dialog.getByRole("button", { name: "Acknowledge" }).click();
+
+    expect(mock.requests.find((request) => request.method === "POST")?.body).toEqual({
+      note: "Looking into the loop",
+    });
+    await expect(item).toContainText("Acknowledged by Test User");
+    await expect(item).toContainText("Looking into the loop");
+    await expect(item.getByRole("button", { name: "Acknowledge" })).toHaveCount(0);
+    await expect(item.getByRole("button", { name: "Resolve" })).toBeVisible();
+  });
+
+  test("an Owner resolves an item as a problem, and it can no longer be reviewed", async ({ page }) => {
+    const { mock, anomaliesPage } = await openTab(page, { anomalies: [mockAnomaly()] });
+    const item = anomaliesPage.anomalies().first();
+
+    await item.getByRole("button", { name: "Resolve" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "A problem" }).check();
+    await dialog.getByRole("textbox", { name: "Note" }).fill("Rotated the leaked key");
+    await dialog.getByRole("button", { name: "Resolve" }).click();
+
+    expect(mock.requests.find((request) => request.method === "POST")?.body).toEqual({
+      outcome: "PROBLEM",
+      note: "Rotated the leaked key",
+    });
+    await expect(item).toContainText("Resolved as a problem by Test User");
+    await expect(item).toContainText("Rotated the leaked key");
+    await expect(item.getByRole("button", { name: /Acknowledge|Resolve/ })).toHaveCount(0);
+  });
+
+  test("resolving needs an outcome before it can be confirmed", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, { anomalies: [mockAnomaly()] });
+
+    await anomaliesPage.anomalies().first().getByRole("button", { name: "Resolve" }).click();
+
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Resolve" })).toBeDisabled();
+  });
+
+  test("an item reviewed earlier shows its whole history", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, {
+      anomalies: [
+        mockAnomaly({
+          acknowledgement: { by: "Ada Admin", at: "2026-11-26T09:00:00Z", note: "On it" },
+          resolution: { by: "Owen Owner", at: "2026-11-26T11:00:00Z", note: null, outcome: "EXPECTED" },
+        }),
+      ],
+    });
+
+    const item = anomaliesPage.anomalies().first();
+    await expect(item).toContainText("Acknowledged by Ada Admin");
+    await expect(item).toContainText("On it");
+    await expect(item).toContainText("Resolved as expected by Owen Owner");
+  });
+
+  test("without the right to review, no review actions are offered", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, {
+      anomalies: [mockAnomaly()],
+      normal: mockNormalBehaviour({ can_manage: false }),
+    });
+
+    await expect(anomaliesPage.anomalies().first()).toContainText("Tool calls per hour");
+    await expect(anomaliesPage.anomalies().first().getByRole("button")).toHaveCount(0);
+  });
+});
+
+test.describe("Agent · Unusual activity · Quarantine", () => {
+  const QUARANTINED = { status: "STOPPED", quarantined_at: "2026-11-27T09:00:00Z" };
+
+  test("a quarantined Agent can't be started from its page, and says why", async ({ page }) => {
+    await openTab(page, { agent: QUARANTINED });
+
+    const lifecycle = page.getByTestId("agent-lifecycle-menu");
+    await expect(lifecycle.getByRole("button", { name: "Stopped for unusual activity" })).toBeDisabled();
+    await expect(lifecycle.getByRole("button", { name: "Start" })).toHaveCount(0);
+  });
+
+  test("an Owner releases a quarantined Agent from its Unusual activity tab", async ({ page }) => {
+    const { mock } = await openTab(page, { agent: QUARANTINED });
+    const banner = page.getByRole("region", { name: "Stopped for unusual activity" });
+    await expect(banner).toContainText("critical unusual activity");
+    await expect(banner).toContainText("Resolve");
+
+    await banner.getByRole("button", { name: "Release" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Release" }).click();
+
+    await expect
+      .poll(() => mock.requests.filter((request) => request.url.pathname.endsWith("/quarantine/release")).length)
+      .toBe(1);
+  });
+
+  for (const [state, detection] of [
+    ["the checks are off for the platform", { platformEnabled: false }],
+    ["the organization's tier leaves the checks out", { tierAllows: false }],
+  ] as const) {
+    test(`an Owner still releases a quarantined Agent from its tab while ${state}`, async ({ page }) => {
+      const { mock, anomaliesPage } = await openTab(page, { agent: QUARANTINED, detection });
+
+      // Every other Agent's tab is gone in this state; this one stays until it is released.
+      await expect(anomaliesPage.tab()).toBeVisible();
+      // It says why nothing new is flagged, and does not send them to a setting they cannot change.
+      await expect(anomaliesPage.anomalyList().getByRole("note")).toContainText(
+        "platformEnabled" in detection ? "off for every organization" : "tier doesn't include unusual activity checks",
+      );
+      await expect(anomaliesPage.anomalyList().getByRole("link", { name: "Turn them on in Settings" })).toHaveCount(0);
+      const banner = page.getByRole("region", { name: "Stopped for unusual activity" });
+      await banner.getByRole("button", { name: "Release" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Release" }).click();
+
+      await expect
+        .poll(() => mock.requests.filter((request) => request.url.pathname.endsWith("/quarantine/release")).length)
+        .toBe(1);
+    });
+  }
+
+  test("a release refused while the critical activity is unresolved says so", async ({ page }) => {
+    await openTab(page, {
+      agent: QUARANTINED,
+      refuseRelease: "Resolve the critical activity before releasing this agent.",
+    });
+
+    await page.getByRole("region", { name: "Stopped for unusual activity" }).getByRole("button", { name: "Release" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Release" }).click();
+
+    await expect(page.getByRole("dialog")).toContainText("Resolve the critical activity before releasing this agent.");
+  });
+
+  test("without the right to release, the banner offers no release", async ({ page }) => {
+    await openTab(page, { agent: QUARANTINED, normal: mockNormalBehaviour({ can_manage: false }) });
+
+    const banner = page.getByRole("region", { name: "Stopped for unusual activity" });
+    await expect(banner).toBeVisible();
+    await expect(banner.getByRole("button", { name: "Release" })).toHaveCount(0);
+  });
+
+  test("an Agent that isn't quarantined shows no banner", async ({ page }) => {
+    await openTab(page);
+
+    await expect(page.getByRole("region", { name: "Flagged activity" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Stopped for unusual activity" })).toHaveCount(0);
+  });
+});
+
 test.describe("Settings · Unusual activity", () => {
-  async function openSettings(page: Page, { role = "OWNER", enabled = false } = {}) {
+  async function openSettings(
+    page: Page,
+    {
+      role = "OWNER",
+      enabled = true,
+      alertsEnabled = true,
+      canManage = true,
+      tierAllows = true,
+      platformEnabled = true,
+    } = {},
+  ) {
     const data = new DataSupport(page);
     await data.auth.interceptRefreshRequest();
     await data.users.interceptGetUserContextRequest({ userContext: contextWithRole(role) });
     await data.users.interceptGetOrganizationsRequest();
     await data.organizations.interceptGetOrganization();
-    const mock = await data.anomalies.interceptDetection({ enabled });
+    const mock = await data.anomalies.interceptDetection({
+      enabled,
+      alertsEnabled,
+      canManage,
+      tierAllows,
+      platformEnabled,
+    });
     const anomaliesPage = new AgentAnomaliesPage(page);
     await anomaliesPage.gotoSettings();
     return { mock, anomaliesPage };
   }
 
-  test("checks are off until an Owner turns them on, having been told they may be billed", async ({ page }) => {
+  test("checks are on until an Owner turns them off, having been told they may be billed", async ({ page }) => {
     const { mock, anomaliesPage } = await openSettings(page);
     const setting = anomaliesPage.detectionSetting();
     await expect(setting).toContainText("may use an AI model provider");
@@ -228,21 +428,74 @@ test.describe("Settings · Unusual activity", () => {
     await expect(setting).toContainText("listed on the Agent's Unusual activity tab");
 
     const toggle = setting.getByRole("switch", { name: "Check Agents for unusual activity" });
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await toggle.click();
+
+    expect(mock.requests.find((request) => request.method === "PUT")?.body).toEqual({ enabled: false });
     await expect(toggle).toHaveAttribute("aria-checked", "false");
+  });
+
+  test("an Owner turns checks back on with the same toggle", async ({ page }) => {
+    const { mock, anomaliesPage } = await openSettings(page, { enabled: false });
+    const toggle = anomaliesPage.detectionSetting().getByRole("switch", { name: "Check Agents for unusual activity" });
+
     await toggle.click();
 
     expect(mock.requests.find((request) => request.method === "PUT")?.body).toEqual({ enabled: true });
     await expect(toggle).toHaveAttribute("aria-checked", "true");
   });
 
-  test("an Owner turns checks off with the same toggle", async ({ page }) => {
-    const { mock, anomaliesPage } = await openSettings(page, { enabled: true });
-    const toggle = anomaliesPage.detectionSetting().getByRole("switch", { name: "Check Agents for unusual activity" });
+  test("a tier that leaves the checks out says so, and they cannot be turned on", async ({ page }) => {
+    const { anomaliesPage } = await openSettings(page, { tierAllows: false });
+    const setting = anomaliesPage.detectionSetting();
 
-    await toggle.click();
-
-    expect(mock.requests.find((request) => request.method === "PUT")?.body).toEqual({ enabled: false });
+    await expect(setting).toContainText("doesn't include unusual activity checks");
+    const toggle = setting.getByRole("switch", { name: "Check Agents for unusual activity" });
     await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(toggle).toBeDisabled();
+    // Nothing is checked, so nothing is emailed: the emails are not shown as on.
+    await expect(setting.getByRole("switch", { name: "Email Owners and Admins about unusual activity" })).toHaveCount(0);
+  });
+
+  test("the setting is not listed while the checks are off for the platform", async ({ page }) => {
+    await openSettings(page, { platformEnabled: false });
+
+    await expect(page.getByRole("complementary").getByRole("link", { name: "Models" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Unusual activity" })).toHaveCount(0);
+  });
+
+  test("alerts are emailed once checks are on, until an Owner turns them off", async ({ page }) => {
+    const { mock, anomaliesPage } = await openSettings(page, { enabled: true });
+    const setting = anomaliesPage.detectionSetting();
+    await expect(setting).toContainText("Owners and Admins are emailed");
+    const alerts = setting.getByRole("switch", { name: "Email Owners and Admins about unusual activity" });
+    await expect(alerts).toHaveAttribute("aria-checked", "true");
+
+    await alerts.click();
+
+    expect(mock.requests.find((request) => request.method === "PUT")?.body).toEqual({ alerts_enabled: false });
+    await expect(alerts).toHaveAttribute("aria-checked", "false");
+    await expect(setting.getByRole("switch", { name: "Check Agents for unusual activity" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
+  test("alerts cannot be changed while checks are off", async ({ page }) => {
+    const { anomaliesPage } = await openSettings(page, { enabled: false });
+
+    await expect(
+      anomaliesPage.detectionSetting().getByRole("switch", { name: "Email Owners and Admins about unusual activity" }),
+    ).toBeDisabled();
+  });
+
+  test("without the right to change them, emails read as off while checks are off", async ({ page }) => {
+    const { anomaliesPage } = await openSettings(page, { enabled: false, alertsEnabled: true, canManage: false });
+    const setting = anomaliesPage.detectionSetting();
+
+    await expect(setting.getByRole("switch")).toHaveCount(0);
+    const emails = setting.locator("dt", { hasText: "Emails" }).locator("xpath=following-sibling::dd");
+    await expect(emails).toHaveText("Off");
   });
 
   test("Members do not see the setting", async ({ page }) => {

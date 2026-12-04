@@ -46,6 +46,7 @@ class AgentProvisioningErrorCategory(str, enum.Enum):
     RESOURCE_REJECTED = "resource_rejected"
     NAMESPACE_MISSING = "namespace_missing"
     CLUSTER_UNAVAILABLE = "cluster_unavailable"
+    MODEL_UNAVAILABLE = "model_unavailable"
     UNKNOWN = "unknown"
 
 
@@ -63,6 +64,10 @@ _LEAD_BY_OPERATION: dict[AgentProvisioningOperation, str] = {
     AgentProvisioningOperation.RESTORE: "The restore could not be completed",
 }
 
+_LEAD_BY_CATEGORY: dict[AgentProvisioningErrorCategory, str] = {
+    AgentProvisioningErrorCategory.MODEL_UNAVAILABLE: "The agent couldn't run",
+}
+
 
 _ERROR_CODES: dict[AgentProvisioningErrorCategory, str] = {
     AgentProvisioningErrorCategory.QUOTA_EXHAUSTED: "QUOTA_EXHAUSTED",
@@ -71,6 +76,7 @@ _ERROR_CODES: dict[AgentProvisioningErrorCategory, str] = {
     AgentProvisioningErrorCategory.RESOURCE_REJECTED: "RESOURCE_REJECTED",
     AgentProvisioningErrorCategory.NAMESPACE_MISSING: "NAMESPACE_MISSING",
     AgentProvisioningErrorCategory.CLUSTER_UNAVAILABLE: "CLUSTER_UNAVAILABLE",
+    AgentProvisioningErrorCategory.MODEL_UNAVAILABLE: "MODEL_UNAVAILABLE",
     AgentProvisioningErrorCategory.UNKNOWN: "PROVISIONING_FAILED",
 }
 
@@ -99,6 +105,10 @@ _CONDITION_BY_CATEGORY: dict[AgentProvisioningErrorCategory, str] = {
     ),
     AgentProvisioningErrorCategory.CLUSTER_UNAVAILABLE: (
         "the Kubernetes API could not be reached. This is often temporary, so try again in a moment."
+    ),
+    AgentProvisioningErrorCategory.MODEL_UNAVAILABLE: (
+        "its model was no longer available to this organization. "
+        "Choose another model or ask a Platform Administrator, then start the agent again."
     ),
     AgentProvisioningErrorCategory.UNKNOWN: (
         "creating the Kubernetes resources failed unexpectedly. "
@@ -191,6 +201,11 @@ def persisted_provisioning_error(
     return _for_category(category, detail=_bounded_safe_detail(detail, category))
 
 
+def model_unavailable_failure() -> NormalizedAgentProvisioningError:
+    """The failure of an Agent whose model its Organization can no longer use."""
+    return _for_category(AgentProvisioningErrorCategory.MODEL_UNAVAILABLE, detail=None)
+
+
 def cluster_rejection_detail(message: str) -> tuple[AgentProvisioningErrorCategory, str] | None:
     """The quota or LimitRange rejection in a Kubernetes message that came without an exception.
 
@@ -218,7 +233,7 @@ def _for_category(
     return NormalizedAgentProvisioningError(
         code=_ERROR_CODES[category],
         category=category,
-        summary=f"{_LEAD_BY_OPERATION[operation]} — {_CONDITION_BY_CATEGORY[category]}",
+        summary=f"{_LEAD_BY_CATEGORY.get(category, _LEAD_BY_OPERATION[operation])} — {_CONDITION_BY_CATEGORY[category]}",
         detail=detail,
     )
 

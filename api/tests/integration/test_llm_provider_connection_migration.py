@@ -34,6 +34,8 @@ BEFORE_MODELS_REVISION = "3f9f88255e3b"
 MODELS_REVISION = "bc817a73bb6d"
 BEFORE_ACCESS_REVISION = "9a64534a1a2f"
 ACCESS_REVISION = "7847fc32d19c"
+BEFORE_PLATFORM_FEATURES_REVISION = "58be5b1ae52e"
+PLATFORM_FEATURES_REVISION = "d6d200ac64d0"
 MODEL_TABLE = "llm_provider_model"
 ACCESS_TABLE = "llm_provider_connection_organization"
 ORGANIZATION_ACCESS_MODES = ["all", "none", "all_except", "only"]
@@ -547,3 +549,80 @@ def test_the_access_downgrade_removes_the_mode_and_the_listings_and_keeps_the_co
     with database.engine.connect() as connection:
         slugs = connection.execute(text(f"SELECT slug FROM {TABLE} ORDER BY slug")).scalars().all()
     assert_that(slugs, equal_to(["anthropic", OPENROUTER_SLUG]))
+
+
+def _platform_features(connection):
+    return connection.execute(text(f"SELECT slug, platform_features FROM {TABLE} ORDER BY slug")).all()
+
+
+def test_the_platform_features_migration_turns_them_on_for_openrouter_and_connections_open_to_all(
+    database_before_connections,
+):
+    database = database_before_connections
+    command.upgrade(database.config, BEFORE_PLATFORM_FEATURES_REVISION)
+    with database.engine.begin() as connection:
+        connection.execute(
+            text(f"UPDATE {TABLE} SET organization_access = 'none' WHERE slug = :slug"), {"slug": OPENROUTER_SLUG}
+        )
+        _insert(connection, slug="anthropic", provider_type="anthropic")
+        _insert(connection, slug="openai", provider_type="openai", organization_access="all_except")
+        _insert(connection, slug="gemini", provider_type="gemini", organization_access="only")
+        _insert(connection, slug="azure-eu", provider_type="azure", base_url=BASE_URL, organization_access="none")
+
+    command.upgrade(database.config, PLATFORM_FEATURES_REVISION)
+
+    with database.engine.connect() as connection:
+        rows = _platform_features(connection)
+    assert_that(
+        [tuple(row) for row in rows],
+        equal_to(
+            [
+                ("anthropic", True),
+                ("azure-eu", False),
+                ("gemini", False),
+                ("openai", False),
+                (OPENROUTER_SLUG, True),
+            ]
+        ),
+    )
+
+
+def test_a_new_connection_has_platform_features_off_unless_told_otherwise(database_before_connections):
+    database = database_before_connections
+    command.upgrade(database.config, PLATFORM_FEATURES_REVISION)
+
+    with database.engine.begin() as connection:
+        _insert(connection, slug="anthropic", provider_type="anthropic")
+
+        platform_features = connection.execute(
+            text(f"SELECT platform_features FROM {TABLE} WHERE slug = 'anthropic'")
+        ).scalar_one()
+    assert_that(platform_features, equal_to(False))
+
+
+def test_the_platform_features_downgrade_drops_them_and_keeps_the_connections(database_before_connections):
+    database = database_before_connections
+    command.upgrade(database.config, PLATFORM_FEATURES_REVISION)
+    with database.engine.begin() as connection:
+        _insert(connection, slug="anthropic", provider_type="anthropic", platform_features=True)
+
+    command.downgrade(database.config, BEFORE_PLATFORM_FEATURES_REVISION)
+
+    columns = [column["name"] for column in inspect(database.engine).get_columns(TABLE)]
+    assert_that("platform_features" in columns, equal_to(False))
+    with database.engine.connect() as connection:
+        slugs = connection.execute(text(f"SELECT slug FROM {TABLE} ORDER BY slug")).scalars().all()
+    assert_that(slugs, equal_to(["anthropic", OPENROUTER_SLUG]))
+
+
+def test_a_clean_database_reseeds_openrouter_with_platform_features_on():
+    with given([prepare_injector(), database_repo_is_ready(), database_is_clean()]) as context:
+        engine = context.postgres_delegate.engine
+        with engine.begin() as connection:
+            connection.execute(text(f"UPDATE {TABLE} SET platform_features = false"))
+
+        database_is_clean()(context)
+
+        with engine.connect() as connection:
+            rows = _platform_features(connection)
+        assert_that([tuple(row) for row in rows], equal_to([(OPENROUTER_SLUG, True)]))

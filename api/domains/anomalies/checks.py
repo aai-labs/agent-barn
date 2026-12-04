@@ -1,4 +1,4 @@
-"""Checks the Agents of Organizations that turned anomaly detection on.
+"""Checks the Agents of Organizations where anomaly detection runs.
 
 Run by the `anomaly-checks` CronJob a few minutes after each cost sync, and locally by
 the Compose service of the same name with `--watch`. Called as
@@ -19,7 +19,7 @@ WATCH_INTERVAL_SECONDS = 900
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Check opted-in Agents for unusual activity.")
+    parser = argparse.ArgumentParser(description="Check Agents for unusual activity where it is on.")
     parser.add_argument("--watch", action="store_true", help="Run now and every 15 minutes, for local development.")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)

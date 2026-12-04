@@ -1,10 +1,23 @@
 "use client";
 
-import { BookOpenCheck, Brain, Building2, CreditCard, Gauge, KeyRound, Layers, Scale, Sparkles } from "lucide-react";
+import {
+  BookOpenCheck,
+  Brain,
+  Building2,
+  CreditCard,
+  Gauge,
+  KeyRound,
+  Layers,
+  Scale,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
 import { parseAsStringEnum, useQueryState } from "nuqs";
 
 import { SettingsPageLayout } from "@/components/settings/settings-page-layout";
 import { PlatformMemorySettings } from "@/features/agent-memory/components/platform-memory-settings";
+import { PlatformDefaultModelSettings } from "@/features/agent-settings/components/platform-default-model-settings";
+import { PlatformAnomalySettings } from "@/features/anomalies/components/platform-anomaly-settings";
 import { AgentSizesSettings } from "@/features/agent-sizes/components/agent-sizes-settings";
 import { PlatformBillingSettings } from "@/features/billing/components/platform-billing-settings";
 import { PlatformDecisionSettings } from "@/features/decisions/components/platform-decision-settings";
@@ -45,6 +58,11 @@ export const PLATFORM_SETTINGS_SECTIONS = {
     Icon: Scale,
     description: "The model that answers the platform's questions about Agents, for every Organization.",
   },
+  "unusual-activity": {
+    label: "Unusual activity",
+    Icon: ShieldAlert,
+    description: "Whether Agents are checked for unusual activity, for every Organization.",
+  },
   trials: {
     label: "Signup & trials",
     Icon: Sparkles,
@@ -84,9 +102,17 @@ export function PlatformSettings() {
         {active === "agent-memory" && <PlatformMemorySettings />}
         {active === "llm-providers" && <PlatformLlmProviderSettings />}
         {active === "agent-sizes" && <AgentSizesSettings />}
-        {active === "organizations" && <PlatformOrganizationSettings />}
+        {active === "organizations" && (
+          <>
+            <PlatformOrganizationSettings />
+            <div className="mt-5">
+              <PlatformDefaultModelSettings />
+            </div>
+          </>
+        )}
         {active === "playbooks" && <PlatformPlaybookSettings />}
         {active === "decisions" && <PlatformDecisionSettings />}
+        {active === "unusual-activity" && <PlatformAnomalySettings />}
         {active === "trials" && <PlatformTrialSettings />}
         {active === "tiers" && <TiersSettings />}
         {active === "billing" && <PlatformBillingSettings />}

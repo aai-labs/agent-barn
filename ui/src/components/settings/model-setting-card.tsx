@@ -21,6 +21,7 @@ import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 export interface ModelOption {
   value: string;
   label: string;
+  connection?: string;
 }
 
 interface ModelSettingCardProps {
@@ -44,6 +45,14 @@ interface ModelSettingCardProps {
   isSavingModel: boolean;
   saveError: unknown;
   resetSave: () => void;
+}
+
+function byConnection(options: ModelOption[]) {
+  const groups = new Map<string | undefined, ModelOption[]>();
+  for (const option of options) {
+    groups.set(option.connection, [...(groups.get(option.connection) ?? []), option]);
+  }
+  return [...groups];
 }
 
 /** A Platform-wide model choice: a read-only summary with Edit, then a searchable picker with Save and Cancel. */
@@ -113,24 +122,26 @@ export function ModelSettingCard({
                   <CommandInput placeholder={searchPlaceholder} />
                   <CommandList id={`${fieldId}-options`}>
                     <CommandEmpty>No supported models found.</CommandEmpty>
-                    <CommandGroup>
-                      {availableModels.map((option) => (
-                        <CommandItem
-                          key={option.value}
-                          value={option.value}
-                          keywords={[option.label]}
-                          onSelect={() => {
-                            setDraft(option.value);
-                            setOpen(false);
-                            setSaved(false);
-                            resetSave();
-                          }}
-                        >
-                          <Check className={`mr-2 size-4 ${model === option.value ? "opacity-100" : "opacity-0"}`} />
-                          {option.label}
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
+                    {byConnection(availableModels).map(([connection, options]) => (
+                      <CommandGroup key={connection ?? ""} heading={connection}>
+                        {options.map((option) => (
+                          <CommandItem
+                            key={option.value}
+                            value={option.value}
+                            keywords={[option.label]}
+                            onSelect={() => {
+                              setDraft(option.value);
+                              setOpen(false);
+                              setSaved(false);
+                              resetSave();
+                            }}
+                          >
+                            <Check className={`mr-2 size-4 ${model === option.value ? "opacity-100" : "opacity-0"}`} />
+                            {option.label}
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    ))}
                   </CommandList>
                 </Command>
               </PopoverContent>

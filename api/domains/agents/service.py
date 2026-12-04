@@ -9,7 +9,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import wait as wait_for_futures
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -73,7 +73,9 @@ from api.domains.agents.error_messages import friendly_pod_reason
 from api.domains.agents.exceptions import (
     AgentLimitReached,
     AgentProvisioningPrecondition,
+    AgentQuarantined,
     AgentSuspended,
+    ModelUnavailable,
     refuse_on_bot,
 )
 from api.domains.agents.key_models import AgentKeyModelService
@@ -95,6 +97,7 @@ from api.domains.agents.models import (
     AgentLogSnapshot,
     AgentLogsRead,
     AgentManagedUpdateRead,
+    AgentModelSource,
     AgentNameSuggestionRead,
     AgentOverrideAuthorRead,
     AgentProvisioningErrorRead,
@@ -107,6 +110,7 @@ from api.domains.agents.models import (
     AgentSkill,
     AgentsMdOverLimitRead,
     AgentStatus,
+    AgentSummaryRead,
     AgentTemplateOverrideDraft,
     AgentTemplateOverrideDraftRead,
     AgentTemplateOverrideDraftUpdate,
@@ -146,6 +150,7 @@ from api.domains.agents.override_repository import (
 from api.domains.agents.provisioning_errors import (
     AgentProvisioningErrorCategory,
     NormalizedAgentProvisioningError,
+    model_unavailable_failure,
     normalize_agent_provisioning_error,
     persisted_provisioning_error,
 )
@@ -248,6 +253,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Who quarantines an Agent: the scheduled unusual activity checks, not a person.
+ANOMALY_CHECKS_ACTOR = ActorIdentity(type=ActorIdentityType.SYSTEM, id="anomaly-checks")
+
 # Port of the in-pod LLM proxy. Shared by the URL the runtime dials and the
 # LLM_PROXY_PORT the healthz servers listen on — see the runtime scripts.
 AGENT_LLM_PROXY_PORT = 8090
@@ -289,9 +297,25 @@ _PROVISIONING_FAILURE_STATUS: dict[AgentProvisioningErrorCategory, int] = {
     AgentProvisioningErrorCategory.QUOTA_EXHAUSTED: status.HTTP_503_SERVICE_UNAVAILABLE,
     AgentProvisioningErrorCategory.CLUSTER_PERMISSION_DENIED: status.HTTP_503_SERVICE_UNAVAILABLE,
     AgentProvisioningErrorCategory.CLUSTER_UNAVAILABLE: status.HTTP_503_SERVICE_UNAVAILABLE,
+    AgentProvisioningErrorCategory.MODEL_UNAVAILABLE: status.HTTP_400_BAD_REQUEST,
     AgentProvisioningErrorCategory.RESOURCE_REJECTED: status.HTTP_500_INTERNAL_SERVER_ERROR,
     AgentProvisioningErrorCategory.UNKNOWN: status.HTTP_500_INTERNAL_SERVER_ERROR,
 }
+
+
+def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) -> None:
+    """Mark a stopped Agent STOPPED, or ERROR with `failure`, with nothing running."""
+    agent.running_model = ""
+    agent.running_resources = None
+    agent.running_agents_md_chars = None
+    agent.running_config_digest = ""
+    if failure is None:
+        agent.status = AgentStatus.STOPPED
+        return
+    agent.status = AgentStatus.ERROR
+    agent.last_error = failure.display_message
+    agent.last_error_code = failure.code
+    agent.last_error_detail = failure.detail
 
 
 def _provisioning_error_dto(normalized: NormalizedAgentProvisioningError) -> AgentProvisioningErrorRead:
@@ -301,6 +325,31 @@ def _provisioning_error_dto(normalized: NormalizedAgentProvisioningError) -> Age
         summary=normalized.summary,
         detail=normalized.detail,
     )
+
+
+class _ModelFields(TypedDict):
+    model_source: AgentModelSource
+    effective_model: str
+    running_model: str
+    pending_model: str
+
+
+def _model_fields(agent: Agent, effective_default_model: str) -> _ModelFields:
+    """The model an Agent would start on and runs on, as `AgentRead` and `AgentSummaryRead`
+    both report it."""
+    resolved_model = agent.model or effective_default_model
+    return {
+        "model_source": "override" if agent.model else "default",
+        "effective_model": resolved_model,
+        "running_model": agent.running_model,
+        # A running pod that started on something else is the only case a surface
+        # must not report the resolved value as current.
+        "pending_model": (resolved_model if agent.running_model and agent.running_model != resolved_model else ""),
+    }
+
+
+def _latest(*times: dt.datetime | None) -> dt.datetime | None:
+    return max((t for t in times if t is not None), default=None)
 
 
 def _stored_provisioning_error(agent: Agent) -> NormalizedAgentProvisioningError | None:
@@ -524,11 +573,15 @@ class AgentService:
     def _require_pool(self, org_id: UUID, check: Callable[[], None]) -> None:
         require_pool(self.llm_provider_access, org_id, check)
 
+    def _held_default_model(self, session: Session, org_id: UUID) -> str:
+        platform_default = self.agent_settings_lookup.hold_platform_default(session)
+        return self.agent_settings_lookup.get_default_model(org_id) or platform_default
+
     def _require_pool_to_start(self, org_id: UUID, check: Callable[[], None]) -> None:
         try:
             self._require_pool(org_id, check)
         except HTTPException as refused:
-            raise AgentProvisioningPrecondition(status_code=refused.status_code, detail=refused.detail) from None
+            raise ModelUnavailable(status_code=refused.status_code, detail=refused.detail) from None
 
     def _require_size_manage(self, context: CurrentUserContext, org_id: UUID) -> None:
         self.authorization.policy.require(
@@ -771,7 +824,6 @@ class AgentService:
                     }
                 )
             )
-        resolved_model = agent.model or effective_default_model
         size = (
             size_catalog.resolve(agent.agent_size_id)
             if size_catalog is not None
@@ -789,12 +841,7 @@ class AgentService:
             template_pin_type=template_pin_type,
             override_version=override_version,
             model=agent.model,
-            model_source="override" if agent.model else "default",
-            effective_model=resolved_model,
-            running_model=agent.running_model,
-            # A running pod that started on something else is the only case a surface
-            # must not report the resolved value as current.
-            pending_model=(resolved_model if agent.running_model and agent.running_model != resolved_model else ""),
+            **_model_fields(agent, effective_default_model),
             agent_size_id=agent.agent_size_id,
             agent_size=to_option(size),
             pending_size=agent.parent_agent_id is None and size_is_pending(agent.running_resources, size),
@@ -837,6 +884,7 @@ class AgentService:
             suspension_reason=agent.suspension_reason,
             memory_suspended_at=agent.memory_suspended_at,
             memory_suspension_reason=agent.memory_suspension_reason,
+            quarantined_at=agent.quarantined_at,
             last_error=_provisioning_error_read(agent),
             secrets=secrets_read,
             skills=skills_read,
@@ -845,7 +893,7 @@ class AgentService:
             allowed_actions=allowed_actions or [],
             creator=creator,
             last_message_at=last_message_at,
-            last_activity_at=max((t for t in (last_message_at, last_call_at) if t is not None), default=None),
+            last_activity_at=_latest(last_message_at, last_call_at),
             created_at=agent.created_at,
             updated_at=agent.updated_at,
         )
@@ -1307,7 +1355,10 @@ class AgentService:
                         else None
                     ),
                     in_transaction=lambda session: self._require_pool(
-                        org_id, lambda: self.llm_provider_access.require_models(session, run_models, org_id)
+                        org_id,
+                        lambda: self.llm_provider_access.require_models(
+                            session, [data.model or self._held_default_model(session, org_id)], org_id
+                        ),
                     ),
                 )
             except AgentSizeUnavailable:
@@ -1991,6 +2042,47 @@ class AgentService:
             items=self._agent_reads(agents, read_scope, context),
         )
 
+    def list_agent_summaries(
+        self,
+        agent_filter: AgentFilter,
+        pagination: Pagination,
+        context: CurrentUserContext,
+    ) -> PaginatedItems[AgentSummaryRead]:
+        """`list_agents` cut to what list screens show, without the queries the rest needs."""
+        read_scope = self.authorization.require_collection_scope(context, PermissionKey.AGENT_READ)
+        agents, total = self.repository.find_all_active(read_scope, agent_filter, pagination)
+        agent_ids = [agent.id for agent in agents]
+        allowed_actions = self.authorization.allowed_actions(context, agents)
+        creators = self.repository.get_creators_for_agents(agent_ids, read_scope)
+        activity_scope = self.authorization.authorization_scope(context, PermissionKey.ACTIVITY_READ)
+        message_times = self.conversation_repository.latest_message_times_for_agents(agent_ids, activity_scope)
+        call_times = self.activity_repository.latest_call_times_for_agents(agent_ids, activity_scope)
+        platform_keys = self.repository.get_active_communication_platforms_for_agents(agent_ids, read_scope)
+        default_model = self.agent_settings_lookup.resolve_default_model(read_scope.organization_id)
+        return PaginatedItems(
+            page=pagination.page,
+            page_size=pagination.size,
+            total=total,
+            items=[
+                AgentSummaryRead(
+                    id=agent.id,
+                    name=agent.name,
+                    status=agent.status,
+                    agent_type=agent.agent_type,
+                    parent_agent_id=agent.parent_agent_id,
+                    created_at=agent.created_at,
+                    suspended_at=agent.suspended_at,
+                    quarantined_at=agent.quarantined_at,
+                    creator=creators.get(agent.id),
+                    last_activity_at=_latest(message_times.get(agent.id), call_times.get(agent.id)),
+                    configured_platform_keys=platform_keys.get(agent.id, []),
+                    allowed_actions=allowed_actions.get(agent.id, []),
+                    **_model_fields(agent, default_model),
+                )
+                for agent in agents
+            ],
+        )
+
     def list_bots(self, agent_id: UUID, context: CurrentUserContext) -> list[AgentRead]:
         parent = self.authorization.require_visible(context, agent_id)
         read_scope = self.authorization.require_collection_scope(context, PermissionKey.AGENT_READ)
@@ -2599,6 +2691,8 @@ class AgentService:
         """Start a known Agent after its caller has established authority."""
         if agent.suspended_at is not None:
             raise AgentSuspended(agent.suspension_reason)
+        if agent.quarantined_at is not None:
+            raise AgentQuarantined()
         begun = dt.datetime.now(dt.UTC)
         try:
             self._provision_and_start(agent, preflight=True)
@@ -2614,9 +2708,10 @@ class AgentService:
             self._undo_start(agent)
             raise
         self._sync_started_key_models(started)
-        # A suspension recorded while it started couldn't stop it, since this start held the
-        # lifecycle lock; the row read under the start's write has it, so stop it now.
-        if started.suspended_at is not None and started.status == AgentStatus.RUNNING:
+        # A suspension or quarantine recorded while it started couldn't stop it, since this
+        # start held the lifecycle lock; the row read under the start's write has it, so stop
+        # it now.
+        if started.held and started.status == AgentStatus.RUNNING:
             return self._stop_agent_unchecked(started, actor)
         # Likewise a native Connection suspended while it started may be in its runtime's
         # configuration, so it starts again without it.
@@ -2656,7 +2751,11 @@ class AgentService:
             logger.exception("Could not terminate failed runtime for agent %s", agent.id)
         self.integrations.set_state(agent.id, "failed")
         self.credential_gateway.revoke_for_agent(agent.id, agent.organization_id)
-        normalized = normalize_agent_provisioning_error(exc)
+        normalized = (
+            model_unavailable_failure()
+            if isinstance(exc, ModelUnavailable)
+            else normalize_agent_provisioning_error(exc)
+        )
         agent.status = AgentStatus.ERROR
         agent.last_error = normalized.display_message
         agent.last_error_code = normalized.code
@@ -2715,7 +2814,7 @@ class AgentService:
         if not preflight and agent.parent_agent_id is None:
             deleted_bots = self.repository.find_deleted_bots(agent.id)
             for bot in self.repository.find_live_bots(agent.id):
-                if bot.suspended_at is not None:
+                if bot.held:
                     continue
                 try:
                     assembled_bots.append((bot, self._assemble_agent(bot)))
@@ -3640,38 +3739,79 @@ class AgentService:
                 return
             self._start_agent_unchecked(self._stop_agent_unchecked(pod, actor), actor)
 
-    def stop_running_suspended(self, actor: ActorIdentity) -> None:
-        """Stop every Agent still running though it is suspended: one whose stop was skipped
-        because another lifecycle operation held its lock at the time."""
-        for agent_id, _organization_id in self.repository.list_running_suspended():
+    def stop_running_held(self, actor: ActorIdentity) -> None:
+        """Stop every Agent still running though it is suspended or quarantined: one whose
+        stop was skipped because another lifecycle operation held its lock, or failed."""
+        for agent_id, _organization_id in self.repository.list_running_held():
             try:
-                self.stop_suspended(agent_id, actor)
+                if not self._stop_held(agent_id, actor):
+                    logger.info("Held agent %s is busy; the next sweep stops it", agent_id)
             except Exception:
-                logger.exception("Could not stop suspended agent %s", agent_id)
+                logger.exception("Could not stop held agent %s", agent_id)
 
     def stop_suspended(self, agent_id: UUID, actor: ActorIdentity) -> None:
         """Stop an Agent its suspension has just been recorded on, if it runs. The suspension
         already refuses any later start, and a start already under way stops it once it
-        finishes; anything else holding the lock is caught by `running_suspended`."""
+        finishes; anything else holding the lock is caught by `stop_running_held`."""
+        if not self._stop_held(agent_id, actor):
+            # The operation holding the lock stops it when it finishes starting.
+            logger.info("Agent %s is suspended; it is stopped once its lifecycle operation ends", agent_id)
+
+    def _stop_held(self, agent_id: UUID, actor: ActorIdentity) -> bool:
+        """Stop a held Agent if it runs; a Bot's parent restarts without it. False when another
+        lifecycle operation holds the lock, so nothing was stopped. One released meanwhile is
+        left running."""
         with self.repository.lifecycle_lock(agent_id) as acquired:
             if not acquired:
-                # The operation holding the lock stops it when it finishes starting.
-                logger.info("Agent %s is suspended; it is stopped once its lifecycle operation ends", agent_id)
-                return
+                return False
             current = self.repository.get_by_id(agent_id)
-            if current is None or current.deleted_at is not None or current.status != AgentStatus.RUNNING:
-                return
+            if (
+                current is None
+                or current.deleted_at is not None
+                or not current.held
+                or current.status != AgentStatus.RUNNING
+            ):
+                return True
             if current.parent_agent_id is None:
                 self._stop_agent_unchecked(current, actor)
-                return
+                return True
             pod = self.pod_of(current)
             if pod.status != AgentStatus.RUNNING:
                 current.status = AgentStatus.STOPPED
                 self.repository.save(current)
-            elif pod.suspended_at is not None:
+            elif pod.held:
                 self._stop_agent_unchecked(pod, actor)
             else:
                 self._start_agent_unchecked(self._stop_agent_unchecked(pod, actor), actor)
+            return True
+
+    def quarantine(self, agent_id: UUID, *, choose: Callable[[], UUID | None]) -> bool:
+        """Quarantine an Agent for critical unusual activity and stop it. Background work (the
+        unusual activity checks): no caller and no authorization scope.
+
+        `choose` is asked once the Agent is locked for the activity it is quarantined for,
+        None when none still applies, so activity resolved meanwhile doesn't quarantine it. Recorded and audited once; a deleted Agent is left alone. False
+        when the stop could not be made yet because another lifecycle operation holds the
+        Agent; the quarantine already refuses any start, and trying again makes the stop."""
+        delivery_ids = self.repository.quarantine_with_event(agent_id, actor=ANOMALY_CHECKS_ACTOR, choose=choose)
+        if delivery_ids is None:
+            return True
+        self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
+        return self._stop_held(agent_id, ANOMALY_CHECKS_ACTOR)
+
+    def release_quarantine(
+        self, agent_id: UUID, actor: ActorIdentity, *, actor_display: str, ensure_releasable: Callable[[], None]
+    ) -> bool:
+        """Lift an Agent's quarantine, audited; it stays stopped until someone starts it. The
+        caller has authorized the release. `ensure_releasable` is called once the Agent is
+        locked and raises to refuse. False when it was not quarantined."""
+        delivery_ids = self.repository.release_quarantine_with_event(
+            agent_id, actor=actor, actor_display=actor_display, ensure_releasable=ensure_releasable
+        )
+        if delivery_ids is None:
+            return False
+        self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
+        return True
 
     def restart_agent_for_platform(self, agent_id: UUID, context: CurrentUserContext) -> Agent:
         """Restart any Agent for a Platform Administrator: stop it if it runs, then start it.
@@ -3702,8 +3842,15 @@ class AgentService:
                 current = self._stop_agent_unchecked(current, actor)
             return self._start_agent_unchecked(current, actor)
 
-    def _stop_agent_unchecked(self, agent: Agent, actor: ActorIdentity) -> Agent:
-        """Stop a known Agent after its caller has established authority."""
+    def _stop_agent_unchecked(
+        self,
+        agent: Agent,
+        actor: ActorIdentity,
+        failure: NormalizedAgentProvisioningError | None = None,
+        failed_ids: Collection[UUID] = (),
+    ) -> Agent:
+        """Stop a known Agent after its caller has established authority. The Agent and each of its
+        Bots named in `failed_ids` end in ERROR with `failure`; the others stop."""
 
         if agent.status != AgentStatus.RUNNING:
             raise HTTPException(
@@ -3724,25 +3871,27 @@ class AgentService:
         # the Secret was taken while it ran.
         self.credential_gateway.revoke_for_agent(agent.id, agent.organization_id)
         if agent.parent_agent_id is None:
-            self._stop_bots(agent)
+            self._stop_bots(agent, failure, failed_ids)
 
-        self.integrations.set_state(agent.id, "stopped")
-        agent.status = AgentStatus.STOPPED
-        agent.running_model = ""
-        agent.running_resources = None
-        agent.running_agents_md_chars = None
-        agent.running_config_digest = ""
+        agent_failure = failure if agent.id in failed_ids else None
+        record_stop(agent, agent_failure)
+        self.integrations.set_state(agent.id, "stopped" if agent_failure is None else "failed")
         result = self.repository.save_with_lifecycle_event(
             agent,
             event_name=AGENT_STOPPED,
             actor=actor,
             previous_status=previous_status,
-            new_status=AgentStatus.STOPPED.value,
+            new_status=agent.status.value,
         )
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return result.agent
 
-    def _stop_bots(self, parent: Agent) -> None:
+    def _stop_bots(
+        self,
+        parent: Agent,
+        failure: NormalizedAgentProvisioningError | None = None,
+        failed_ids: Collection[UUID] = (),
+    ) -> None:
         ns = self.config.k8s_namespace
         for bot in self.repository.find_deleted_bots(parent.id):
             self.k8s.delete_config_map(f"agent-{bot.id}", ns)
@@ -3753,12 +3902,9 @@ class AgentService:
             self.k8s.delete_config_map(f"agent-{bot.id}", ns)
             self.k8s.delete_secret(f"agent-{bot.id}", ns)
             self.credential_gateway.revoke_for_agent(bot.id, bot.organization_id)
-            self.integrations.set_state(bot.id, "stopped")
-            bot.status = AgentStatus.STOPPED
-            bot.running_model = ""
-            bot.running_resources = None
-            bot.running_agents_md_chars = None
-            bot.running_config_digest = ""
+            bot_failure = failure if bot.id in failed_ids else None
+            record_stop(bot, bot_failure)
+            self.integrations.set_state(bot.id, "stopped" if bot_failure is None else "failed")
             self.repository.save(bot)
 
     def _fail_bots(self, parent: Agent) -> None:
@@ -4180,14 +4326,20 @@ class AgentService:
         self.k8s.delete_deployment(f"agent-{agent_id}", self.config.k8s_namespace)
 
     def rebuild_running_agents_for_maintenance(
-        self, *, apply: bool
+        self, *, apply: bool, agent_ids: Collection[UUID] | None = None
     ) -> tuple[list[Agent], list[tuple[Agent, Exception]]]:
         """Sequentially rebuild running Agent workloads for an operator maintenance task.
+
+        With `agent_ids`, only those of them that are running are rebuilt; the caller
+        compares the returned Agents with what it asked for.
 
         This is intentionally an operator-only seam used by the cutover CLI; no HTTP
         route exposes this cross-Organization lifecycle authority.
         """
         agents = self.repository.find_all_running()
+        if agent_ids is not None:
+            wanted = set(agent_ids)
+            agents = [agent for agent in agents if agent.id in wanted]
         if not apply:
             return agents, []
         actor = ActorIdentity(type=ActorIdentityType.SYSTEM, id="agent-maintenance")
@@ -4218,6 +4370,18 @@ class AgentService:
         """An Organization's non-deleted Agents. Background work only (the scheduled
         anomaly check): no caller and no authorization scope."""
         return self.repository.find_live_ids_by_org(organization_id)
+
+    def live_agent_names(self, organization_id: UUID) -> dict[UUID, str]:
+        """An Organization's non-deleted Agents' names, by id. No authorization scope: for
+        a caller that already holds an Organization-wide Permission (the Organization's
+        unusual activity list)."""
+        return self.repository.find_live_names_by_org(organization_id)
+
+    def agent_name(self, agent_id: UUID) -> str | None:
+        """An Agent's name, or None once it is deleted. Background work only (the
+        unusual activity alert): no caller and no authorization scope."""
+        agent = self.repository.get_by_id(agent_id)
+        return agent.name if agent is not None else None
 
     def agent_role(self, agent_id: UUID) -> tuple[str, str | None] | None:
         """The name and description of the template an Agent is pinned to, or None

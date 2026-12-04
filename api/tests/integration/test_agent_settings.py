@@ -13,6 +13,7 @@ The contract under test is three rules:
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 from uuid import uuid7
@@ -20,10 +21,10 @@ from uuid import uuid7
 import pytest
 from fastapi import status
 from hamcrest import assert_that, contains_string, empty, equal_to, has_item, has_length, is_not, none
-from sqlalchemy import delete
+from sqlalchemy import delete, text
 from sqlmodel import Session, col
 
-from api.domains.agent_settings.models import OrganizationAgentSettings
+from api.domains.agent_settings.models import OrganizationAgentSettings, PlatformAgentSettings
 from api.domains.agents.models import AgentStatus
 from api.domains.events.catalog import ORGANIZATION_AGENT_SETTINGS_CHANGED
 from api.domains.events.models import OutboxMessage
@@ -88,6 +89,8 @@ _AGENTS = "/api/v1/organizations/{organization_id}/agents"
 ANTHROPIC_MODEL = "claude-sonnet-4-5"
 ANTHROPIC_ENTRY = f"anthropic/{ANTHROPIC_MODEL}"
 ANTHROPIC_DEFAULT = f"litellm/{ANTHROPIC_ENTRY}"
+STORED_PLATFORM_DEFAULT = "litellm/openrouter/qwen/qwen3.6-plus"
+PLATFORM_LOCK_EXCLUSIVE = "SELECT pg_try_advisory_xact_lock(hashtextextended('platform_default_model', 0))"
 
 
 def _given(allowed_models: list[str] | None = None, role: OrganizationRole = OrganizationRole.OWNER):
@@ -444,6 +447,34 @@ def test_an_inheriting_agent_starts_when_the_platform_default_is_outside_the_all
         with then("it starts on the platform default"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             assert_that(_started_overlay_model(context), equal_to(PLATFORM_DEFAULT))
+
+
+def platform_default_is_stored(model: str):
+    def step(context):
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            session.add(PlatformAgentSettings(model=model, updated_at=datetime.now(UTC)))
+            session.commit()
+
+    return step
+
+
+def test_a_stored_platform_default_wins_over_the_environment():
+    with given(
+        [
+            *_given(allowed_models=["openrouter/*"]),
+            platform_default_is_stored(STORED_PLATFORM_DEFAULT),
+            there_is_an_agent(model=""),
+        ]
+    ) as context:
+        with when("I read Agent Settings and start an inheriting Agent"):
+            settings = context.client.get(_SETTINGS, headers=_auth(context))
+            response = context.client.post(f"{_AGENTS}/{context.agent.id}/start", headers=_auth(context))
+
+        with then("the stored platform default is the default, and the Agent starts on it"):
+            assert_that(settings.json()["effective_default_model"], equal_to(STORED_PLATFORM_DEFAULT))
+            assert_that(settings.json()["default_model_source"], equal_to("platform"))
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(_started_overlay_model(context), equal_to(STORED_PLATFORM_DEFAULT))
 
 
 # --- running vs pending: what an Agent is serving right now ------------------------
@@ -942,3 +973,48 @@ def test_a_default_whose_model_is_removed_after_the_first_check_is_refused_under
         assert_that(response.json()["detail"], equal_to(f"Model '{ANTHROPIC_ENTRY}' is not one of Anthropic's models."))
         assert_that(context.client.get(_SETTINGS, headers=_auth(context)).json()["default_model"], none())
         assert_that(_settings_events(context), empty())
+
+
+def test_a_platform_default_moved_after_the_first_check_refuses_clearing_the_default():
+    with given([*_given(allowed_models=["openrouter/*"]), an_anthropic_connection(OrganizationAccess.NONE)]) as context:
+        with catalog_contains(OWN_DEFAULT_ID):
+            _set_default(context, OWN_DEFAULT)
+        first_check = LlmProviderAccessLookup.check_models
+
+        def move_after_the_first_check(lookup, names, organization_id):
+            first_check(lookup, names, organization_id)
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                session.merge(PlatformAgentSettings(id=1, model=ANTHROPIC_DEFAULT, updated_at=datetime.now(UTC)))
+                session.commit()
+
+        with patch.object(
+            LlmProviderAccessLookup, "check_models", autospec=True, side_effect=move_after_the_first_check
+        ):
+            response = _set_default(context, None)
+
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
+        assert_that(
+            response.json()["detail"], equal_to("This organization can't use Anthropic. Ask a Platform Administrator.")
+        )
+        assert_that(
+            context.client.get(_SETTINGS, headers=_auth(context)).json()["default_model"], equal_to(OWN_DEFAULT)
+        )
+
+
+def test_clearing_the_default_holds_the_platform_default_lock():
+    with given(_given(allowed_models=["openrouter/*"])) as context:
+        with catalog_contains(OWN_DEFAULT_ID):
+            _set_default(context, OWN_DEFAULT)
+        held_check = LlmProviderAccessLookup.require_models
+        free: list[bool] = []
+
+        def check_while_trying_the_lock(lookup, session, names, organization_id):
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as other:
+                free.append(other.connection().execute(text(PLATFORM_LOCK_EXCLUSIVE)).scalar_one())
+            return held_check(lookup, session, names, organization_id)
+
+        with patch.object(LlmProviderAccessLookup, "require_models", check_while_trying_the_lock):
+            response = _set_default(context, None)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(free, equal_to([False]))

@@ -8,24 +8,43 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from injector import inject, singleton
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, col, select
 
 from api.domains.anomalies.detection import Verdict
+from api.domains.anomalies.exceptions import AnomalyAlreadyReviewed, AnomalyNotFound
 from api.domains.anomalies.models import (
     AgentActivitySeen,
     AgentAnomaly,
     AgentAnomalyOverride,
     AgentAnomalyState,
+    AnomalyAlertEmailReceipt,
     AnomalySignal,
     ClassificationState,
     OrganizationAnomalySettings,
+    PlatformAnomalySettings,
+    PlatformAnomalySettingsRead,
+    ResolutionOutcome,
+    ReviewStatus,
     SeenKind,
+    SeverityLevel,
 )
-from api.domains.events import ActorIdentity, EventDelivery, SubjectIdentity, SubjectIdentityType
+from api.domains.events import (
+    ActorIdentity,
+    ActorIdentityType,
+    EventDelivery,
+    SubjectIdentity,
+    SubjectIdentityType,
+)
 from api.domains.events.catalog import (
+    AGENT_ANOMALY_ACKNOWLEDGED,
+    AGENT_ANOMALY_FLAGGED,
     AGENT_ANOMALY_OVERRIDE_CHANGED,
+    AGENT_ANOMALY_RESOLVED,
     EVENT_REGISTRY,
+    ORGANIZATION_ANOMALY_ALERTS_CHANGED,
     ORGANIZATION_ANOMALY_DETECTION_CHANGED,
+    PLATFORM_ANOMALY_DETECTION_CHANGED,
 )
 from api.domains.events.repository import OutboxMessageRepository
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -39,10 +58,118 @@ class OverrideValues:
     max_llm_calls_per_hour: int | None
 
 
+_REVIEW_STATUS_CONDITIONS = {
+    ReviewStatus.NEW: sa.and_(col(AgentAnomaly.acknowledged_at).is_(None), col(AgentAnomaly.resolved_at).is_(None)),
+    ReviewStatus.ACKNOWLEDGED: sa.and_(
+        col(AgentAnomaly.acknowledged_at).is_not(None), col(AgentAnomaly.resolved_at).is_(None)
+    ),
+    ReviewStatus.RESOLVED: col(AgentAnomaly.resolved_at).is_not(None),
+}
+
+
+def _severity_conditions(level: SeverityLevel) -> list:
+    """Classified, with a score that rounds to `level` (as `severity_level` rounds it)."""
+    index = list(SeverityLevel).index(level)
+    conditions = [
+        col(AgentAnomaly.classification_state) == ClassificationState.CLASSIFIED.value,
+        col(AgentAnomaly.classification_severity).is_not(None),
+    ]
+    if index > 0:
+        conditions.append(col(AgentAnomaly.classification_severity) >= index - 0.5)
+    if index < len(SeverityLevel) - 1:
+        conditions.append(col(AgentAnomaly.classification_severity) < index + 0.5)
+    return conditions
+
+
+@dataclass(frozen=True)
+class Review:
+    """Who reviewed flagged activity, by user id, and what they noted."""
+
+    user_id: UUID
+    note: str | None
+
+
 @dataclass(frozen=True)
 class Actor:
     identity: ActorIdentity
     display: str
+
+
+def _locked_settings(session: Session, organization_id: UUID, *, read: bool = False) -> OrganizationAnomalySettings:
+    """The Organization's settings row, locked until the transaction ends. An Organization
+    that never chose has none, so one is written first with the defaults (detection and
+    alerts on): turning detection off and a check recording then always meet on a row."""
+    now = datetime.now(UTC)
+    session.exec(
+        pg_insert(OrganizationAnomalySettings)  # type: ignore[call-overload]
+        .values(
+            id=uuid4(),
+            created_at=now,
+            updated_at=now,
+            organization_id=organization_id,
+            enabled=True,
+            alerts_enabled=True,
+        )
+        .on_conflict_do_nothing(constraint="uq_organization_anomaly_settings_organization_id")
+    )
+    return session.exec(
+        select(OrganizationAnomalySettings)
+        .where(col(OrganizationAnomalySettings.organization_id) == organization_id)
+        .with_for_update(read=read)
+    ).one()
+
+
+@inject
+@singleton
+@dataclass
+class PlatformAnomalyRepository:
+    """Whether anomaly detection is on for the platform, written with its audit Event."""
+
+    delegate: PostgresRepositoryDelegate
+    outbox_repository: OutboxMessageRepository
+
+    def read(self) -> PlatformAnomalySettingsRead:
+        with Session(self.delegate.engine) as session:
+            row = session.get(PlatformAnomalySettings, 1)
+            return PlatformAnomalySettingsRead(
+                enabled=row is not None and row.enabled, updated_at=row.updated_at if row else None
+            )
+
+    def set_enabled(
+        self, enabled: bool, actor_id: UUID, actor_display: str
+    ) -> tuple[PlatformAnomalySettingsRead, list[UUID]]:
+        """Persist the switch and its audit Event; saving the current value records nothing."""
+        with Session(self.delegate.engine) as session:
+            # Serializes changes, including creation of the singleton row.
+            session.connection().execute(
+                sa.text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": "platform-anomaly-settings"},
+            )
+            row = session.get(PlatformAnomalySettings, 1)
+            previous = row is not None and row.enabled
+            if previous == enabled:
+                return PlatformAnomalySettingsRead(enabled=enabled, updated_at=row.updated_at if row else None), []
+            now = datetime.now(UTC)
+            session.merge(PlatformAnomalySettings(id=1, enabled=enabled, updated_at=now, updated_by=actor_id))
+            event = EVENT_REGISTRY.build_event(
+                event_name=PLATFORM_ANOMALY_DETECTION_CHANGED,
+                schema_version=1,
+                occurred_at=now,
+                organization_id=None,
+                actor=ActorIdentity(type=ActorIdentityType.USER, id=actor_id),
+                subject=SubjectIdentity(type=SubjectIdentityType.SYSTEM, id="platform-anomaly-detection"),
+                correlation_id=uuid4(),
+                payload={
+                    "enabled": enabled,
+                    "previous_enabled": previous,
+                    "actor_display": actor_display,
+                    "subject_display": "Unusual activity",
+                },
+            )
+            self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
+            session.commit()
+            return PlatformAnomalySettingsRead(enabled=enabled, updated_at=now), delivery_ids
 
 
 @inject
@@ -62,63 +189,195 @@ class AnomalySettingsRepository:
                 )
             ).first()
 
-    def set_enabled_with_event(
-        self, organization_id: UUID, enabled: bool, *, actor: Actor, subject_display: str
-    ) -> tuple[OrganizationAnomalySettings, list[UUID]]:
-        """The opt-in and its change Event, atomically. No Event when nothing changed."""
+    def update_settings_with_events(
+        self,
+        organization_id: UUID,
+        *,
+        enabled: bool | None,
+        alerts_enabled: bool | None,
+        actor: Actor,
+        subject_display: str,
+    ) -> list[UUID]:
+        """Detection, alerts or both, with a change Event for each that moved, in one
+        transaction. A setting left out (None) or unchanged writes nothing."""
+        with Session(self.delegate.engine) as session:
+            settings = _locked_settings(session, organization_id)
+            previous_enabled, previous_alerts = settings.enabled, settings.alerts_enabled
+            detection_moves = enabled is not None and enabled != previous_enabled
+            alerts_move = alerts_enabled is not None and alerts_enabled != previous_alerts
+            if not detection_moves and not alerts_move:
+                return []
+            subject = SubjectIdentity(
+                type=SubjectIdentityType.ORGANIZATION, id=organization_id, organization_id=organization_id
+            )
+            delivery_ids: list[UUID] = []
+            if detection_moves:
+                assert enabled is not None
+                self._set_detection(session, settings, enabled)
+                delivery_ids += self._stage(
+                    session,
+                    ORGANIZATION_ANOMALY_DETECTION_CHANGED,
+                    organization_id=organization_id,
+                    actor=actor,
+                    subject=subject,
+                    payload={
+                        "organization_id": organization_id,
+                        "enabled": enabled,
+                        "previous_enabled": previous_enabled,
+                        "actor_display": actor.display,
+                        "subject_display": subject_display,
+                    },
+                )
+            if alerts_move:
+                # `updated_at` is the detection version a running check compares before it
+                # records (`check_writes`), so it stays as it is: changing who is emailed
+                # must not throw away what a check found.
+                session.exec(
+                    sa.update(OrganizationAnomalySettings)  # type: ignore[call-overload]
+                    .where(col(OrganizationAnomalySettings.id) == settings.id)
+                    .values(alerts_enabled=alerts_enabled, updated_at=OrganizationAnomalySettings.updated_at)
+                )
+                delivery_ids += self._stage(
+                    session,
+                    ORGANIZATION_ANOMALY_ALERTS_CHANGED,
+                    organization_id=organization_id,
+                    actor=actor,
+                    subject=subject,
+                    payload={
+                        "organization_id": organization_id,
+                        "alerts_enabled": alerts_enabled,
+                        "previous_alerts_enabled": previous_alerts,
+                        "actor_display": actor.display,
+                        "subject_display": subject_display,
+                    },
+                )
+            session.commit()
+            return delivery_ids
+
+    @staticmethod
+    def _set_detection(session: Session, settings: OrganizationAnomalySettings, enabled: bool) -> None:
+        now = datetime.now(UTC)
+        settings.enabled = enabled
+        settings.updated_at = now
+        session.add(settings)
+        if not enabled:
+            # Nothing watches an ongoing Anomaly once detection is off, so it ends
+            # now; a deviation still going when it is back on starts a new one.
+            session.exec(
+                sa.update(AgentAnomaly)  # type: ignore[call-overload]
+                .where(
+                    col(AgentAnomaly.organization_id) == settings.organization_id,
+                    col(AgentAnomaly.ended_at).is_(None),
+                )
+                .values(ended_at=now, updated_at=now)
+            )
+            # The check stops reading while detection is off. Forgetting how far it
+            # got makes it learn the gap when turned back on, rather than flag
+            # everything the Agents did meanwhile as a first use.
+            session.exec(
+                sa.delete(AgentAnomalyState).where(  # type: ignore[call-overload]
+                    col(AgentAnomalyState.organization_id) == settings.organization_id
+                )
+            )
+        session.flush()
+
+    def acknowledge_with_event(
+        self, agent_id: UUID, anomaly_id: UUID, review: Review, *, actor: Actor, subject_display: str
+    ) -> tuple[AgentAnomaly, list[UUID]]:
+        """Acknowledge an Agent's Anomaly and stage its audit Event, atomically. Refused once
+        it is acknowledged or resolved, so a review is never overwritten."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
-            settings = session.exec(
-                select(OrganizationAnomalySettings)
-                .where(col(OrganizationAnomalySettings.organization_id) == organization_id)
-                .with_for_update()
-            ).first()
-            previous = settings.enabled if settings is not None else False
-            if previous == enabled:
-                return settings or OrganizationAnomalySettings(organization_id=organization_id), []
-            if settings is None:
-                settings = OrganizationAnomalySettings(organization_id=organization_id)
-            now = datetime.now(UTC)
-            settings.enabled = enabled
-            settings.updated_at = now
-            session.add(settings)
-            if not enabled:
-                # Nothing watches an ongoing Anomaly once detection is off, so it ends
-                # now; a deviation still going when it is back on starts a new one.
-                session.exec(
-                    sa.update(AgentAnomaly)  # type: ignore[call-overload]
-                    .where(
-                        col(AgentAnomaly.organization_id) == organization_id,
-                        col(AgentAnomaly.ended_at).is_(None),
-                    )
-                    .values(ended_at=now, updated_at=now)
-                )
-                # The check stops reading while detection is off. Forgetting how far it
-                # got makes it learn the gap when turned back on, rather than flag
-                # everything the Agents did meanwhile as a first use.
-                session.exec(
-                    sa.delete(AgentAnomalyState).where(  # type: ignore[call-overload]
-                        col(AgentAnomalyState.organization_id) == organization_id
-                    )
-                )
-            session.flush()
-            delivery_ids = self._stage(
-                session,
-                ORGANIZATION_ANOMALY_DETECTION_CHANGED,
-                organization_id=organization_id,
-                actor=actor,
-                subject=SubjectIdentity(
-                    type=SubjectIdentityType.ORGANIZATION, id=organization_id, organization_id=organization_id
-                ),
-                payload={
-                    "organization_id": organization_id,
-                    "enabled": enabled,
-                    "previous_enabled": previous,
-                    "actor_display": actor.display,
-                    "subject_display": subject_display,
-                },
+            anomaly = self._locked_anomaly(session, agent_id, anomaly_id)
+            if anomaly.resolved_at is not None:
+                raise AnomalyAlreadyReviewed("This activity is already resolved.")
+            if anomaly.acknowledged_at is not None:
+                raise AnomalyAlreadyReviewed("This activity is already acknowledged.")
+            anomaly.acknowledged_at = datetime.now(UTC)
+            anomaly.acknowledged_by_user_id = review.user_id
+            anomaly.acknowledged_by_display = actor.display
+            anomaly.acknowledgement_note = review.note
+            delivery_ids = self._stage_review(
+                session, AGENT_ANOMALY_ACKNOWLEDGED, anomaly, review, actor=actor, subject_display=subject_display
             )
             session.commit()
-            return settings, delivery_ids
+            return anomaly, delivery_ids
+
+    def resolve_with_event(
+        self,
+        agent_id: UUID,
+        anomaly_id: UUID,
+        review: Review,
+        outcome: ResolutionOutcome,
+        *,
+        actor: Actor,
+        subject_display: str,
+    ) -> tuple[AgentAnomaly, list[UUID]]:
+        """Resolve an Agent's Anomaly and stage its audit Event, atomically. Refused once it
+        is resolved; it need not have been acknowledged first."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            anomaly = self._locked_anomaly(session, agent_id, anomaly_id)
+            if anomaly.resolved_at is not None:
+                raise AnomalyAlreadyReviewed("This activity is already resolved.")
+            anomaly.resolved_at = datetime.now(UTC)
+            anomaly.resolved_by_user_id = review.user_id
+            anomaly.resolved_by_display = actor.display
+            anomaly.resolution_outcome = outcome.value
+            anomaly.resolution_note = review.note
+            delivery_ids = self._stage_review(
+                session,
+                AGENT_ANOMALY_RESOLVED,
+                anomaly,
+                review,
+                actor=actor,
+                subject_display=subject_display,
+                outcome=outcome.value,
+            )
+            session.commit()
+            return anomaly, delivery_ids
+
+    @staticmethod
+    def _locked_anomaly(session: Session, agent_id: UUID, anomaly_id: UUID) -> AgentAnomaly:
+        anomaly = session.exec(
+            select(AgentAnomaly)
+            .where(col(AgentAnomaly.id) == anomaly_id, col(AgentAnomaly.agent_id) == agent_id)
+            .with_for_update()
+        ).first()
+        if anomaly is None:
+            raise AnomalyNotFound()
+        return anomaly
+
+    def _stage_review(
+        self,
+        session: Session,
+        event_name: str,
+        anomaly: AgentAnomaly,
+        review: Review,
+        *,
+        actor: Actor,
+        subject_display: str,
+        **extra: str,
+    ) -> list[UUID]:
+        session.add(anomaly)
+        session.flush()
+        return self._stage(
+            session,
+            event_name,
+            organization_id=anomaly.organization_id,
+            actor=actor,
+            subject=SubjectIdentity(
+                type=SubjectIdentityType.AGENT, id=anomaly.agent_id, organization_id=anomaly.organization_id
+            ),
+            payload={
+                "organization_id": anomaly.organization_id,
+                "agent_id": anomaly.agent_id,
+                "anomaly_id": anomaly.id,
+                "signal": anomaly.signal,
+                "note": review.note,
+                "actor_display": actor.display,
+                "subject_display": subject_display,
+                **extra,
+            },
+        )
 
     def get_override(self, agent_id: UUID) -> AgentAnomalyOverride | None:
         with Session(self.delegate.engine) as session:
@@ -222,25 +481,60 @@ class AnomalyRepository:
     """
 
     delegate: PostgresRepositoryDelegate
+    outbox_repository: OutboxMessageRepository
 
-    def enabled_organization_ids(self) -> list[UUID]:
+    def turned_off_organization_ids(self) -> set[UUID]:
+        """The Organizations that turned detection off for themselves."""
         with Session(self.delegate.engine) as session:
             query = select(col(OrganizationAnomalySettings.organization_id)).where(
-                col(OrganizationAnomalySettings.enabled).is_(True)
+                col(OrganizationAnomalySettings.enabled).is_(False)
             )
-            return list(session.exec(query).all())
+            return set(session.exec(query).all())
+
+    def stop_except(self, organization_ids: Collection[UUID]) -> None:
+        """Stop detection for every Organization but those still checked, as an Organization
+        turning it off does (`_set_detection`): ongoing Anomalies end, and how far each
+        Agent was read is forgotten so the gap is learned rather than flagged when checks
+        resume. Run by every scheduled check, so it does nothing once they are stopped."""
+        watched = list(organization_ids)
+        now = datetime.now(UTC)
+        with Session(self.delegate.engine) as session:
+            session.exec(
+                sa.update(AgentAnomaly)  # type: ignore[call-overload]
+                .where(col(AgentAnomaly.organization_id).not_in(watched), col(AgentAnomaly.ended_at).is_(None))
+                .values(ended_at=now, updated_at=now)
+            )
+            session.exec(
+                sa.delete(AgentAnomalyState).where(  # type: ignore[call-overload]
+                    col(AgentAnomalyState.organization_id).not_in(watched)
+                )
+            )
+            session.commit()
 
     def detection_version(self, organization_id: UUID) -> datetime | None:
         """When the Organization's detection setting last changed, while it is on;
         None while it is off. A check records what it found only if this has not
         changed since it started (`check_writes`)."""
         with Session(self.delegate.engine) as session:
-            settings = session.exec(
-                select(OrganizationAnomalySettings).where(
-                    col(OrganizationAnomalySettings.organization_id) == organization_id
-                )
-            ).first()
-        return settings.updated_at if settings is not None and settings.enabled else None
+            settings = _locked_settings(session, organization_id, read=True)
+            version = settings.updated_at if settings.enabled else None
+            session.commit()
+        return version
+
+    @contextmanager
+    def checking(self, agent_id: UUID) -> Iterator[bool]:
+        """Whether this is the only check of the Agent under way, held until the block
+        ends. A session lock on its own connection, so it lasts through classifying,
+        which runs outside any transaction, and goes with the connection if the process
+        dies, so a check that died never holds up the next."""
+        key = {"key": f"anomaly-check:{agent_id}"}
+        with self.delegate.engine.connect() as connection:
+            held = bool(connection.execute(_TRY_LOCK, key).scalar_one())
+            try:
+                yield held
+            finally:
+                if held:
+                    connection.execute(_UNLOCK, key)
 
     @contextmanager
     def check_writes(self, organization_id: UUID, agent_id: UUID, version: datetime) -> Iterator[CheckWrites | None]:
@@ -252,15 +546,11 @@ class AnomalyRepository:
         cannot reopen what turning off ended, or bring back the progress it forgot.
         """
         with Session(self.delegate.engine) as session:
-            settings = session.exec(
-                select(OrganizationAnomalySettings)
-                .where(col(OrganizationAnomalySettings.organization_id) == organization_id)
-                .with_for_update(read=True)
-            ).first()
-            if settings is None or not settings.enabled or settings.updated_at != version:
+            settings = _locked_settings(session, organization_id, read=True)
+            if not settings.enabled or settings.updated_at != version:
                 yield None
                 return
-            yield CheckWrites(session, organization_id, agent_id)
+            yield CheckWrites(session, organization_id, agent_id, uuid4(), self.outbox_repository)
             session.commit()
 
     def get_state(self, agent_id: UUID) -> AgentAnomalyState | None:
@@ -294,6 +584,36 @@ class AnomalyRepository:
             ).all()
             return list(items), int(total)
 
+    def list_organization_anomalies(
+        self,
+        organization_id: UUID,
+        agent_ids: Collection[UUID],
+        statuses: Collection[ReviewStatus],
+        severity: SeverityLevel | None,
+        pagination: Pagination,
+    ) -> tuple[list[AgentAnomaly], int]:
+        """The Anomalies of the given Agents of an Organization, most recently started
+        first, narrowed by review status (any of them; all when empty) and severity. The
+        caller has already authorized the Organization and chosen the Agents."""
+        conditions = [
+            col(AgentAnomaly.organization_id) == organization_id,
+            col(AgentAnomaly.agent_id).in_(list(agent_ids)),
+        ]
+        if statuses:
+            conditions.append(sa.or_(*[_REVIEW_STATUS_CONDITIONS[status] for status in statuses]))
+        if severity is not None:
+            conditions += _severity_conditions(severity)
+        with Session(self.delegate.engine) as session:
+            total = session.exec(select(sa.func.count()).select_from(AgentAnomaly).where(*conditions)).one()
+            items = session.exec(
+                select(AgentAnomaly)
+                .where(*conditions)
+                .order_by(col(AgentAnomaly.started_at).desc(), col(AgentAnomaly.id).desc())
+                .offset((pagination.page - 1) * pagination.size)
+                .limit(pagination.size)
+            ).all()
+            return list(items), int(total)
+
     def seen_since(self, agent_id: UUID, since: datetime) -> list[AgentActivitySeen]:
         with Session(self.delegate.engine) as session:
             query = (
@@ -318,12 +638,30 @@ class AnomalyRepository:
             )
             session.commit()
 
+    def unresolved_anomalies(self, agent_id: UUID) -> list[AgentAnomaly]:
+        """An Agent's Anomalies no Owner or Admin has resolved yet."""
+        with Session(self.delegate.engine) as session:
+            query = select(AgentAnomaly).where(
+                col(AgentAnomaly.agent_id) == agent_id, col(AgentAnomaly.resolved_at).is_(None)
+            )
+            return list(session.exec(query).all())
+
     def get_anomalies(self, anomaly_ids: Collection[UUID]) -> list[AgentAnomaly]:
         """The given Anomalies, oldest first."""
         with Session(self.delegate.engine) as session:
             query = (
                 select(AgentAnomaly)
                 .where(col(AgentAnomaly.id).in_(list(anomaly_ids)))
+                .order_by(col(AgentAnomaly.started_at), col(AgentAnomaly.id))
+            )
+            return list(session.exec(query).all())
+
+    def anomalies_of_check(self, check_id: UUID) -> list[AgentAnomaly]:
+        """The Anomalies one check started, oldest first."""
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(AgentAnomaly)
+                .where(col(AgentAnomaly.check_id) == check_id)
                 .order_by(col(AgentAnomaly.started_at), col(AgentAnomaly.id))
             )
             return list(session.exec(query).all())
@@ -343,6 +681,25 @@ class AnomalyRepository:
             ).all()
             return [AnomalySignal(signal) for signal in signals]
 
+    def find_notified_alert_recipients(self, delivery_id: UUID) -> set[str]:
+        with Session(self.delegate.engine) as session:
+            return set(
+                session.exec(
+                    select(AnomalyAlertEmailReceipt.recipient_email).where(
+                        col(AnomalyAlertEmailReceipt.delivery_id) == delivery_id
+                    )
+                ).all()
+            )
+
+    def record_alert_recipient_notified(self, delivery_id: UUID, recipient_email: str) -> None:
+        with Session(self.delegate.engine) as session:
+            session.add(AnomalyAlertEmailReceipt(delivery_id=delivery_id, recipient_email=recipient_email))
+            try:
+                session.commit()
+            except IntegrityError:
+                # The receipt already exists, which is exactly the idempotency it records.
+                session.rollback()
+
     def set_classification(self, anomaly_id: UUID, category: str, severity: float, details: dict[str, Any]) -> None:
         with Session(self.delegate.engine) as session:
             session.exec(
@@ -358,6 +715,32 @@ class AnomalyRepository:
             )
             session.commit()
 
+    def mark_classification_attempted(self, anomaly_ids: Collection[UUID]) -> None:
+        """The check has finished trying to classify these, whatever came of it."""
+        if not anomaly_ids:
+            return
+        self._mark_classification_attempted(col(AgentAnomaly.id).in_(list(anomaly_ids)))
+
+    def give_up_classifying(self, agent_id: UUID) -> None:
+        """Mark as tried whatever of the Agent's a check never finished classifying,
+        because it died part way. Only while `checking` the Agent: no other check of it
+        is under way then, so none is still being classified."""
+        self._mark_classification_attempted(col(AgentAnomaly.agent_id) == agent_id)
+
+    def _mark_classification_attempted(self, which: Any) -> None:
+        now = datetime.now(UTC)
+        with Session(self.delegate.engine) as session:
+            session.exec(
+                sa.update(AgentAnomaly)  # type: ignore[call-overload]
+                .where(which, col(AgentAnomaly.classification_attempted_at).is_(None))
+                .values(classification_attempted_at=now, updated_at=now)
+            )
+            session.commit()
+
+
+_TRY_LOCK = sa.text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))")
+_UNLOCK = sa.text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))")
+
 
 @dataclass
 class CheckWrites:
@@ -368,6 +751,32 @@ class CheckWrites:
     session: Session
     organization_id: UUID
     agent_id: UUID
+    # Stamped on every Anomaly this check starts.
+    check_id: UUID
+    outbox_repository: OutboxMessageRepository
+
+    def record_flagged(self) -> list[UUID]:
+        """The alert Event for the Anomalies this check started, recorded with them so a
+        crash after the commit cannot lose it. It names the check rather than each
+        Anomaly, so its size does not grow with how much the check found.
+
+        Returns its delivery ids, which the check
+        enqueues once it has classified them; until then the deliveries wait, and
+        reconciliation sends them if the check never gets that far."""
+        event = EVENT_REGISTRY.build_event(
+            event_name=AGENT_ANOMALY_FLAGGED,
+            schema_version=1,
+            occurred_at=datetime.now(UTC),
+            organization_id=self.organization_id,
+            actor=ActorIdentity(type=ActorIdentityType.SYSTEM, id="anomaly-checks"),
+            subject=SubjectIdentity(
+                type=SubjectIdentityType.AGENT, id=self.agent_id, organization_id=self.organization_id
+            ),
+            correlation_id=uuid4(),
+            payload={"organization_id": self.organization_id, "agent_id": self.agent_id, "check_id": self.check_id},
+        )
+        self.outbox_repository.stage(session=self.session, registry=EVENT_REGISTRY, event=event)
+        return self.outbox_repository.delivery_ids_for_event(self.session, event.event_id)
 
     def open_or_update(self, signal: AnomalySignal, verdict: Verdict, at: datetime) -> UUID | None:
         """Start an Anomaly for `signal`, or bring the ongoing one up to date. Returns
@@ -393,6 +802,7 @@ class CheckWrites:
                 agent_id=self.agent_id,
                 signal=signal.value,
                 observed_value=verdict.observed,
+                check_id=self.check_id,
                 started_at=at,
                 last_observed_at=at,
             )
@@ -424,6 +834,7 @@ class CheckWrites:
             signal=signal.value,
             subject=subject,
             observed_value=uses,
+            check_id=self.check_id,
             started_at=at,
             last_observed_at=at,
             ended_at=at,

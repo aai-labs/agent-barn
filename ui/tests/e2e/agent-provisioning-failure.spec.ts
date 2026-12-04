@@ -15,6 +15,7 @@ import {
   mockAgent,
   mockAgentInError,
   mockProvisioningError,
+  mockModelUnavailableError,
   mockRbacProvisioningError,
   mockUnknownProvisioningError,
 } from "../pages/data-support/agent-data-support.po";
@@ -161,6 +162,24 @@ test.describe("Agent provisioning failure", () => {
       "cannot create deployments",
     );
     await expect(banner).not.toContainText("serviceaccount");
+  });
+
+  test("an agent whose model was taken away says so and what to do", async () => {
+    await dataSupport.agents.interceptGetAgentRequest({
+      body: { ...mockAgentInError, last_error: mockModelUnavailableError },
+    });
+    await dataSupport.agents.interceptGetAgentHealthRequest({
+      body: { status: "error", reason: mockModelUnavailableError.summary },
+    });
+
+    await agentDetailPage.goto(MOCK_AGENT_ID);
+
+    const banner = agentDetailPage.provisioningErrorBanner();
+    await expect(banner).toContainText("Model was unavailable");
+    await expect(banner).toContainText(
+      "its model was no longer available to this organization",
+    );
+    await expect(banner).toContainText("then start the agent again.");
   });
 
   test("a stopped agent with nothing wrong shows no failure banner", async () => {

@@ -311,6 +311,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/summaries",
+    "list_agent_summaries_organizations__organization_id__agents_summaries_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}",
     "get_agent_organizations__organization_id__agents__agent_id__get"
   ],
@@ -608,6 +613,11 @@
     "GET",
     "/organizations/{organization_id}/agents/{agent_id}/webhooks/{webhook_id}/invocations",
     "list_webhook_invocations_organizations__organization_id__agents__agent_id__webhooks__webhook_id__invocations_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/anomalies",
+    "list_organization_anomalies_organizations__organization_id__anomalies_get"
   ],
   [
     "GET",
@@ -976,6 +986,11 @@
   ],
   [
     "GET",
+    "/platform/settings/anomaly-detection",
+    "get_platform_anomaly_detection_platform_settings_anomaly_detection_get"
+  ],
+  [
+    "GET",
     "/platform/settings/billing",
     "read_billing_settings_platform_settings_billing_get"
   ],
@@ -988,6 +1003,16 @@
     "GET",
     "/platform/settings/decisions/models",
     "list_models_platform_settings_decisions_models_get"
+  ],
+  [
+    "GET",
+    "/platform/settings/default-model",
+    "read_default_model_platform_settings_default_model_get"
+  ],
+  [
+    "GET",
+    "/platform/settings/default-model/models",
+    "list_default_models_platform_settings_default_model_models_get"
   ],
   [
     "GET",
@@ -1301,6 +1326,16 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/anomalies/{anomaly_id}/acknowledge",
+    "acknowledge_anomaly_organizations__organization_id__agents__agent_id__anomalies__anomaly_id__acknowledge_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/anomalies/{anomaly_id}/resolve",
+    "resolve_anomaly_organizations__organization_id__agents__agent_id__anomalies__anomaly_id__resolve_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/agents/{agent_id}/artifacts",
     "create_artifact_organizations__organization_id__agents__agent_id__artifacts_post"
   ],
@@ -1423,6 +1458,11 @@
     "POST",
     "/organizations/{organization_id}/agents/{agent_id}/playbook-extractions/{extraction_id}/cancel",
     "cancel_playbook_extraction_organizations__organization_id__agents__agent_id__playbook_extractions__extraction_id__cancel_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/quarantine/release",
+    "release_quarantine_organizations__organization_id__agents__agent_id__quarantine_release_post"
   ],
   [
     "POST",
@@ -1876,6 +1916,11 @@
   ],
   [
     "PUT",
+    "/platform/settings/anomaly-detection",
+    "update_platform_anomaly_detection_platform_settings_anomaly_detection_put"
+  ],
+  [
+    "PUT",
     "/platform/settings/billing",
     "update_billing_settings_platform_settings_billing_put"
   ],
@@ -1883,6 +1928,11 @@
     "PUT",
     "/platform/settings/decisions",
     "update_settings_platform_settings_decisions_put"
+  ],
+  [
+    "PUT",
+    "/platform/settings/default-model",
+    "update_default_model_platform_settings_default_model_put"
   ],
   [
     "PUT",

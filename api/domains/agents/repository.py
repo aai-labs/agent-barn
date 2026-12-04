@@ -54,6 +54,8 @@ from api.domains.events.catalog import (
     AGENT_GENERAL_ACCESS_CHANGED,
     AGENT_LLM_BUDGET_CHANGED,
     AGENT_MANAGED_UPDATE_BACKUP_SKIPPED,
+    AGENT_QUARANTINE_RELEASED,
+    AGENT_QUARANTINED,
     AGENT_SECRET_ADDED,
     AGENT_SECRET_REMOVED,
     AGENT_UPDATED,
@@ -393,17 +395,34 @@ class AgentRepository:
                 is not None
             )
 
-    def list_running_suspended(self) -> list[tuple[UUID, UUID]]:
-        """(Agent, Organization) for every live Agent still running though it is suspended."""
+    def list_running_held(self) -> list[tuple[UUID, UUID]]:
+        """(Agent, Organization) for every live Agent still running though it is held:
+        suspended or quarantined."""
         with Session(self.delegate.engine) as session:
             rows = session.exec(
                 select(Agent.id, Agent.organization_id).where(
                     col(Agent.deleted_at).is_(None),
-                    col(Agent.suspended_at).is_not(None),
+                    or_(col(Agent.suspended_at).is_not(None), col(Agent.quarantined_at).is_not(None)),
                     col(Agent.status) == AgentStatus.RUNNING,
                 )
             ).all()
             return [(agent_id, organization_id) for agent_id, organization_id in rows]
+
+    def list_running_models(self) -> list[tuple[UUID, UUID | None, UUID, str, str]]:
+        """(Agent, parent Agent, Organization, model, running model) for every live running Agent and
+        Bot."""
+        query = sa.select(
+            col(Agent.id),
+            col(Agent.parent_agent_id),
+            col(Agent.organization_id),
+            col(Agent.model),
+            col(Agent.running_model),
+        ).where(col(Agent.deleted_at).is_(None), col(Agent.status) == AgentStatus.RUNNING)
+        with self.delegate.engine.connect() as connection:
+            return [
+                (agent_id, parent_id, organization_id, model, running_model)
+                for agent_id, parent_id, organization_id, model, running_model in connection.execute(query).all()
+            ]
 
     def count_toward_agent_limit(self, org_id: UUID) -> int:
         """Live Agents that take a place in the Agent Limit: a suspended Agent doesn't."""
@@ -431,6 +450,15 @@ class AgentRepository:
                 .order_by(col(Agent.created_at))
             )
             return list(session.exec(query).all())
+
+    def find_live_names_by_org(self, org_id: UUID) -> dict[UUID, str]:
+        """Names of an Organization's non-deleted Agents, by id. Unscoped: the caller
+        checks the Organization Permission."""
+        with Session(self.delegate.engine) as session:
+            query = select(col(Agent.id), col(Agent.name)).where(
+                col(Agent.organization_id) == org_id, col(Agent.deleted_at).is_(None)
+            )
+            return dict(session.exec(query).all())
 
     def count_active_by_org(self, org_id: UUID) -> int:
         with Session(self.delegate.engine) as session:
@@ -1581,6 +1609,91 @@ class AgentRepository:
         if allowed is None:
             raise AgentSizeUnavailable(agent_size_id)
         return size
+
+    def quarantine_with_event(
+        self, agent_id: UUID, *, actor: ActorIdentity, choose: Callable[[], UUID | None]
+    ) -> list[UUID] | None:
+        """Mark a live Agent quarantined and stage its audit Event, atomically, returning the
+        Event's deliveries. `choose` is asked once the Agent is locked for the activity to
+        quarantine it for, so what it reads can't change before the quarantine is decided.
+
+        None when it is deleted or `choose` finds nothing that still applies: nothing to stop.
+        Empty when it is already quarantined: the first quarantine stands, and its stop may
+        still be owed."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            agent = session.exec(
+                select(Agent).where(col(Agent.id) == agent_id, col(Agent.deleted_at).is_(None)).with_for_update()
+            ).one_or_none()
+            anomaly_id = choose() if agent is not None else None
+            if agent is None or anomaly_id is None:
+                return None
+            if agent.quarantined_at is not None:
+                return []
+            agent.quarantined_at = datetime.now(UTC)
+            agent.quarantined_by_anomaly_id = anomaly_id
+            session.add(agent)
+            session.flush()
+            event_id = self._stage_quarantine_event(
+                session,
+                AGENT_QUARANTINED,
+                agent,
+                actor=actor,
+                payload={"anomaly_id": anomaly_id, "actor_display": "Unusual activity checks"},
+            )
+            delivery_ids = self.outbox_repository.delivery_ids_for_event(session, event_id)
+            session.commit()
+            return delivery_ids
+
+    def release_quarantine_with_event(
+        self, agent_id: UUID, *, actor: ActorIdentity, actor_display: str, ensure_releasable: Callable[[], None]
+    ) -> list[UUID] | None:
+        """Lift a live Agent's quarantine and stage its audit Event, atomically. None when it
+        is deleted or not quarantined. `ensure_releasable` is called once the Agent is locked
+        and raises to refuse: a quarantine for activity flagged after it looked waits for the
+        lock and lands after the release instead of being lost to it."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            agent = session.exec(
+                select(Agent).where(col(Agent.id) == agent_id, col(Agent.deleted_at).is_(None)).with_for_update()
+            ).one_or_none()
+            if agent is None or agent.quarantined_at is None:
+                return None
+            ensure_releasable()
+            anomaly_id = agent.quarantined_by_anomaly_id
+            agent.quarantined_at = None
+            agent.quarantined_by_anomaly_id = None
+            session.add(agent)
+            session.flush()
+            event_id = self._stage_quarantine_event(
+                session,
+                AGENT_QUARANTINE_RELEASED,
+                agent,
+                actor=actor,
+                payload={"anomaly_id": anomaly_id, "actor_display": actor_display},
+            )
+            delivery_ids = self.outbox_repository.delivery_ids_for_event(session, event_id)
+            session.commit()
+            return delivery_ids
+
+    def _stage_quarantine_event(
+        self, session: Session, event_name: str, agent: Agent, *, actor: ActorIdentity, payload: dict
+    ) -> UUID:
+        event = EVENT_REGISTRY.build_event(
+            event_name=event_name,
+            schema_version=1,
+            occurred_at=datetime.now(UTC),
+            organization_id=agent.organization_id,
+            actor=actor,
+            subject=SubjectIdentity(type=SubjectIdentityType.AGENT, id=agent.id, organization_id=agent.organization_id),
+            correlation_id=uuid4(),
+            payload={
+                "organization_id": agent.organization_id,
+                "agent_id": agent.id,
+                "subject_display": agent.name,
+                **payload,
+            },
+        )
+        self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+        return event.event_id
 
     def _stage_agent_size_changed(
         self,

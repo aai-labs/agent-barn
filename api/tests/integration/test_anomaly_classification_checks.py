@@ -7,6 +7,9 @@ The contract under test:
 - what was flagged earlier and is still ongoing is given as context, not asked again;
 - if the decision fails for any reason, including the Agent's spend limit, the Anomaly
   stays as the statistics flagged it, is not retried, and the check carries on;
+- every Anomaly a check started is marked as tried once the check is done with it,
+  however classifying ended, and the next check gives up on any a dead check left
+  untried, so an alert waiting on them goes out;
 - a destination's host never reaches the provider;
 - the Agent's role and its latest inbound messages go along, cleaned, without who sent
   them or where;
@@ -18,12 +21,21 @@ from datetime import timedelta
 from unittest.mock import Mock
 
 import pytest
-from hamcrest import assert_that, contains_exactly, contains_inanyorder, equal_to, has_entries, has_properties
-from sqlmodel import Session
+import sqlalchemy as sa
+from hamcrest import (
+    assert_that,
+    contains_exactly,
+    contains_inanyorder,
+    equal_to,
+    has_entries,
+    has_properties,
+    not_none,
+)
+from sqlmodel import Session, col
 
 from api.domains.agents.models import AgentType
 from api.domains.anomalies.classification import MAX_ITEMS_PER_DECISION
-from api.domains.anomalies.models import AnomalySignal, ClassificationState
+from api.domains.anomalies.models import AgentAnomaly, AnomalySignal, ClassificationState
 from api.domains.anomalies.service import AnomalyCheckService
 from api.domains.communications.models import CommunicationConnection
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
@@ -59,6 +71,7 @@ from api.tests.integration.test_anomaly_checks import (
     usual_activity,
 )
 from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLLMModule, there_is_an_agent
+from api.tests.steps.anomalies import anomaly_detection_is_on_for_the_platform
 from api.tests.steps.cost import cost_records_are_clean
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
@@ -72,6 +85,7 @@ def _given(*steps, agent_type: AgentType = AgentType.OPENCLAW):
         prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule()]),
         database_repo_is_ready(),
         database_is_clean(),
+        anomaly_detection_is_on_for_the_platform(),
         cost_records_are_clean(),
         there_is_an_organization(),
         there_is_an_agent(agent_type=agent_type),
@@ -268,6 +282,7 @@ def test_a_failed_classification_leaves_the_anomaly_as_flagged_by_statistics(fai
                     classification_category=None,
                     classification_severity=None,
                     classification=None,
+                    classification_attempted_at=not_none(),
                 )
             ),
         )
@@ -286,6 +301,52 @@ def test_a_failed_classification_is_not_retried():
             _anomalies(context, AnomalySignal.TOOL_CALLS_PER_HOUR),
             contains_exactly(has_properties(classification_state=ClassificationState.STATISTICS_ONLY.value)),
         )
+
+
+def test_a_classified_anomaly_is_marked_as_tried():
+    with given(_given(the_decision_model_classifies())) as context:
+        _a_tool_call_spike(context)
+
+        _check(context)
+
+        assert_that(_anomalies(context), contains_exactly(has_properties(classification_attempted_at=not_none())))
+
+
+def test_an_unexpected_error_while_classifying_still_marks_what_started_as_tried():
+    with given(_given(the_decision_model_classifies())) as context:
+        _a_tool_call_spike(context)
+        # Not a DecisionError, which the check expects: something unforeseen.
+        context.decide.side_effect = RuntimeError("unexpected")
+
+        _check(context)
+
+        assert_that(
+            _anomalies(context),
+            contains_exactly(
+                has_properties(
+                    classification_state=ClassificationState.STATISTICS_ONLY.value,
+                    classification_attempted_at=not_none(),
+                )
+            ),
+        )
+
+
+def test_the_next_check_gives_up_on_what_a_dead_check_left_untried():
+    with given(_given(the_decision_model_classifies())) as context:
+        _a_tool_call_spike(context)
+        _check(context)
+        # The process died while classifying, before marking anything as tried.
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            session.exec(
+                sa.update(AgentAnomaly)  # type: ignore[call-overload]
+                .where(col(AgentAnomaly.agent_id) == context.agent.id)
+                .values(classification_attempted_at=None)
+            )
+            session.commit()
+
+        _check(context, LATER)
+
+        assert_that(_anomalies(context), contains_exactly(has_properties(classification_attempted_at=not_none())))
 
 
 @pytest.mark.parametrize(

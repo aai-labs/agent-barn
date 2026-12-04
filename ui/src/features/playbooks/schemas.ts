@@ -93,7 +93,9 @@ export const PlatformPlaybookSettingsSchema = z.object({
   model: z.string(),
   updatedAt: z.string().nullable().optional(),
 });
-export const PlatformPlaybookModelsSchema = z.array(z.object({ value: z.string(), label: z.string() }));
+export const PlatformPlaybookModelsSchema = z.array(
+  z.object({ value: z.string(), label: z.string(), connection: z.string() }),
+);
 
 export type PlaybookExtractionStatus = z.infer<typeof PlaybookExtractionStatusSchema>;
 export type PlaybookExtractionError = z.infer<typeof PlaybookExtractionErrorSchema>;

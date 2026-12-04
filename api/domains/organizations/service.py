@@ -526,17 +526,20 @@ class OrganizationService:
                 else:
                     access = self.agent_service.llm_provider_access
                     entries = [pool_name(m) for m in dump["allowed_models"]]
-                    if entries:
+                    new_entries = [
+                        entry for entry in entries if not is_model_allowed(entry, organization.allowed_models)
+                    ]
+                    if new_entries:
                         if not access.open_models(organization_id):
                             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=NO_LLM_PROVIDER)
-                        self._require_pool(organization_id, lambda: access.check_models(entries, organization_id))
+                        self._require_pool(organization_id, lambda: access.check_models(new_entries, organization_id))
                     self._validate_allowed_models(dump["allowed_models"], existing=organization.allowed_models)
                     dump["allowed_models"] = entries
                     self._ensure_default_model_still_allowed(organization_id, dump["allowed_models"])
                     self._ensure_no_agent_is_pinned_to_a_removed_model(organization_id, dump["allowed_models"])
-                    if entries:
+                    if new_entries:
                         self._require_pool(
-                            organization_id, lambda: access.require_models(session, entries, organization_id)
+                            organization_id, lambda: access.require_models(session, new_entries, organization_id)
                         )
                     previous_set = set(organization.allowed_models)
                     new_set = set(dump["allowed_models"])

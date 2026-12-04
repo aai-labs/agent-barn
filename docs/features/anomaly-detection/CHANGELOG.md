@@ -8,16 +8,52 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 
 - Delivered:
   - the platform decision model and `DecisionService.decide` (AF-449);
-  - the Organization opt-in, which already tells Owners that checks may be billed to each Agent;
+  - the platform switch, the `anomaly_detection` Tier feature and the Organization's setting, which together decide whether an Organization is checked; the setting tells Owners that checks may be billed to each Agent;
   - the scheduled statistics-only check: rates against each Agent's own last 14 days, first use of tools, integrations, actions and hosts, and hard caps on model tokens and calls;
   - Anomaly records; each new one is classified once by the decision model (kind, severity, how likely it is really unusual), billed to its Agent, and stays `STATISTICS_ONLY` if that call fails (AF-459);
-  - the per-Agent override, and the Agent's Unusual activity tab for Owners and Admins, which shows each item's classification.
+  - the per-Agent override, and the Agent's Unusual activity tab for Owners and Admins, which shows each item's classification;
+  - email alerts to Owners and Admins about newly flagged activity of `MEDIUM` severity or above that is not probably fine, or that could not be classified, unless the Organization has turned the emails off (AF-464);
+  - acknowledging and resolving flagged activity with notes and an outcome, the Organization-wide Unusual activity page, and quarantining an Agent for critical activity until it is released (AF-465).
 - In transition: nothing.
-- Next: alerts when an Agent's activity is flagged (AF-464).
-- Later: acknowledge and resolve, an Organization-wide Anomalies page, and quarantine (AF-465).
+- Next: nothing planned in the epic.
+- Later: off-hours signals; confirmed Anomalies feeding back into the baseline.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-04 — platform switch and Tier feature
+
+- Changed: detection now runs for an Organization only while it is on for the platform (new `platform_anomaly_settings`, off by default, changed by a Platform Administrator in Platform settings → Unusual activity, audited as `platform.anomaly_detection.changed`), its Tier has the new `anomaly_detection` feature (every seeded Tier but Free and none), and the Organization has not turned it off. The Organization's setting was off unless turned on and is now on unless turned off, so eligible Organizations are checked and billed for classification without opting in.
+- Changed: each scheduled check first stops detection for Organizations no longer eligible, so the switch and Tier changes take effect within one run. While it is off for the platform the Organization routes answer `404`, except the settings read, which says `platform_enabled: false`, and the routes of an Agent that is quarantined, so it can still be resolved and released; its Unusual activity tab stays for the same reason.
+- Upgrade note: no migration turns the switch on, so an environment that had Organizations opted in stops checking them at deploy until a Platform Administrator turns it on. Organizations on Free that had opted in are no longer checked. Migration `c4e81d07a6f3` counts settings rows that said off without a recorded choice as on.
+
+### 2026-12-03 — AF-465 (several critical items)
+
+- Fixed: when one check flagged several critical items, the handler picked the first and, if it was resolved before the Agent was locked, stopped there, leaving the Agent running with the others unresolved. The item is now chosen under the lock, the check's first still unresolved (`AgentService.quarantine(choose=…)`, was `still_applies`).
+
+### 2026-12-02 — AF-465 (quarantine races)
+
+- Fixed: a quarantine retried because the Agent was busy reported success without stopping it, as the quarantine was already recorded; the retry now makes the stop, and the held-Agent sweep (`stop_running_held`, was `stop_running_suspended`) stops quarantined Agents left running too. A release checked for unresolved critical activity before locking the Agent, so activity flagged in between was released anyway; the check now runs under the lock (`ensure_releasable`). A replayed or racing delivery quarantined the Agent again for activity already resolved; the handler skips resolved items and asks again under the lock (`still_applies`).
+
+### 2026-12-02 — AF-465 (agent summaries)
+
+- Fixed: the slim Agents list (`GET …/agents/summaries`), which the dashboard reads, left out `quarantined_at`, so a quarantined Agent's card never said it was stopped for unusual activity. `AgentSummaryRead` and the UI's `AgentSummarySchema` now carry it.
+
+### 2026-12-01 — AF-464 (overlapping checks)
+
+- Fixed: a check overlapping another of the same Agent, such as a manual pass alongside the scheduled one, could give up on the first check's classification and send its alert as not classified before the answer came back. One check of an Agent now runs at a time (`AnomalyRepository.checking`); one that finds another under way skips the Agent.
+
+### 2026-11-27 — AF-465
+
+- Delivered: Owners and Admins acknowledge and resolve flagged activity, each with an optional note, a resolution saying whether it was expected or a problem; each item shows who did it, when, and the notes. An Organization-wide Unusual activity page lists every Agent's items, starting with what needs review, filtered by status, severity and Agent. An item classified `CRITICAL` and not probably fine stops its Agent, which can't start until an Owner or Admin resolves the critical activity and releases it; the alert email says so. Same for Hermes and OpenClaw.
+- Changed: `agent_anomaly` review columns and `ix_agent_anomaly_organization_started` (migration `fb090be5dbcb`); `agent.quarantined_at` and `quarantined_by_anomaly_id` (migration `0e7a4c9bfd8d`); routes `…/anomalies/{id}/acknowledge`, `…/resolve`, `GET /organizations/{id}/anomalies` and `…/quarantine/release`; audit Events `agent.anomaly.acknowledged`, `agent.anomaly.resolved`, `agent.quarantined`, `agent.quarantine_released`; `AnomalyQuarantineHandler` on `agent.anomaly.flagged`; `AgentService.quarantine`, `release_quarantine` and `live_agent_names`; `Agent.held` for the start refusal, the Bot skip and the stop path; `AgentQuarantined` (`409` `AGENT_QUARANTINED`).
+- Follow-up: feed `resolution_outcome` into the baseline (leave out `PROBLEM`); quarantine on unclassified over-cap activity if wanted.
+
+### 2026-11-25 — AF-464
+
+- Delivered: Owners and Admins (whoever `anomaly.read` reaches) are emailed when a check newly flags activity worth a look for one of their Agents: classified `MEDIUM` or above and not probably fine, or not classified. One email per recipient per check, naming the Agent, what was flagged and how it was classified, with a link to the Unusual activity tab. Ongoing activity does not alert again. Owners and Admins can turn the emails off in Settings → Unusual activity while keeping detection on; they are on by default.
+- Changed: the Event `agent.anomaly.flagged`, recorded in the check's transaction and enqueued after classification, and its handler `AnomalyAlertEmailHandler`; table `anomaly_alert_email_receipt` (migration `2180817c8927`); `CheckWrites.record_flagged`; `OrganizationLookupService.recipients_with_permission`; `AgentService.agent_name`; `EmailService.send_anomaly_alert_email` and its template; column `organization_anomaly_settings.alerts_enabled` (migration `4010f1f2d1f1`), columns `agent_anomaly.classification_attempted_at` (migration `6ca28643a235`) and `agent_anomaly.check_id` (migration `ccf1daffb6a9`), which the Event names instead of each Anomaly, `alerts_enabled` on `/anomaly-detection` (whose `PUT` now takes either field), and the audit Event `organization.anomaly_alerts.changed`.
+- Follow-up: AF-465 can reuse the Event to quarantine on `CRITICAL`. An alert waits until its check has finished trying to classify what it flagged, not for a fixed time.
 
 ### 2026-11-24 — AF-459
 

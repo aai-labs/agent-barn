@@ -5,9 +5,10 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field as SqlField
+from sqlmodel import SQLModel
 
 from api.domains.anomalies.detection import RateSignal, Sensitivity
 from api.infrastructure.postgres.models import BaseModel
@@ -54,7 +55,9 @@ class ClassificationState(StrEnum):
 
     A new Anomaly starts STATISTICS_ONLY. The check then asks the decision model about it
     once; an answer fills in the classification columns and moves it to CLASSIFIED, a
-    failure leaves it as it is.
+    failure leaves it as it is. Either way the check then sets
+    `classification_attempted_at`, which is how an alert tells "not classified yet" from
+    "could not be classified".
     """
 
     STATISTICS_ONLY = "STATISTICS_ONLY"
@@ -76,14 +79,33 @@ def _check_in(column: str, values: type[StrEnum]) -> str:
     return f"{column} IN ({allowed})"
 
 
+class PlatformAnomalySettings(SQLModel, table=True):
+    """Whether anomaly detection is on for the platform, set by Platform Administrators.
+    No row means off."""
+
+    __tablename__: str = "platform_anomaly_settings"
+    __table_args__ = (sa.CheckConstraint("id = 1", name="ck_platform_anomaly_settings_singleton"),)
+
+    id: int = SqlField(default=1, primary_key=True)
+    enabled: bool = SqlField(default=False, nullable=False)
+    updated_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
+    updated_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+
+
 class OrganizationAnomalySettings(BaseModel, table=True):
-    """Whether an Organization has turned anomaly detection on. No row means off."""
+    """Whether an Organization has turned anomaly detection off, and whether what it flags
+    is emailed to Owners and Admins. No row means detection on and alerts on. Detection
+    also needs the platform switch and the Organization's Tier (`availability`)."""
 
     __tablename__: str = "organization_anomaly_settings"
     __table_args__ = (sa.UniqueConstraint("organization_id", name="uq_organization_anomaly_settings_organization_id"),)
 
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
-    enabled: bool = SqlField(default=False, nullable=False)
+    enabled: bool = SqlField(default=True, nullable=False)
+    alerts_enabled: bool = SqlField(
+        default=True,
+        sa_column=sa.Column(sa.Boolean(), nullable=False, server_default=sa.true()),
+    )
 
 
 class AgentAnomalyOverride(BaseModel, table=True):
@@ -158,6 +180,36 @@ class AgentAnomalyState(BaseModel, table=True):
     )
 
 
+class ResolutionOutcome(StrEnum):
+    """What an Owner or Admin found when they resolved flagged activity."""
+
+    # Ordinary for the Agent after all: it may stay part of what it learns as normal.
+    EXPECTED = "EXPECTED"
+    # Something was wrong: a later baseline should leave it out.
+    PROBLEM = "PROBLEM"
+
+
+class ReviewStatus(StrEnum):
+    """Where flagged activity stands with Owners and Admins."""
+
+    NEW = "NEW"
+    ACKNOWLEDGED = "ACKNOWLEDGED"
+    RESOLVED = "RESOLVED"
+
+
+class SeverityLevel(StrEnum):
+    """`classification.SEVERITY_LEVELS`, in order: the level a severity score rounds to."""
+
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+
+# What a review note can hold.
+MAX_REVIEW_NOTE = 2000
+
+
 class AgentAnomaly(BaseModel, table=True):
     """Something an Agent did that was unusual for it.
 
@@ -183,6 +235,16 @@ class AgentAnomaly(BaseModel, table=True):
             postgresql_where=sa.text("ended_at IS NULL"),
         ),
         sa.Index("ix_agent_anomaly_agent_started", "agent_id", "started_at"),
+        sa.Index("ix_agent_anomaly_check_id", "check_id"),
+        # The Organization's list of all its Agents' flagged activity.
+        sa.Index("ix_agent_anomaly_organization_started", "organization_id", "started_at"),
+        sa.CheckConstraint(
+            _check_in("resolution_outcome", ResolutionOutcome), name="check_agent_anomaly_resolution_outcome"
+        ),
+        # Resolved means resolved with an outcome, and an outcome means resolved.
+        sa.CheckConstraint(
+            "(resolved_at IS NULL) = (resolution_outcome IS NULL)", name="check_agent_anomaly_resolution_complete"
+        ),
     )
 
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
@@ -191,6 +253,8 @@ class AgentAnomaly(BaseModel, table=True):
     # The tool, integration, action or host for first-use signals; NULL for rates.
     subject: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
     observed_value: float = SqlField(nullable=False)
+    # The check that started it, which its alert Event names.
+    check_id: UUID | None = SqlField(default=None, nullable=True)
     usual_value: float | None = SqlField(default=None, nullable=True)
     threshold: float | None = SqlField(default=None, nullable=True)
     started_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
@@ -203,18 +267,65 @@ class AgentAnomaly(BaseModel, table=True):
     classification_severity: float | None = SqlField(default=None, nullable=True)
     # The model's full answer (probabilities and the like), kept as it came.
     classification: dict[str, Any] | None = SqlField(default=None, sa_column=sa.Column(JSONB, nullable=True))
+    # When the check finished trying to classify it, whether or not that worked; NULL
+    # while the check is still at it. Alerts wait for it rather than for elapsed time.
+    classification_attempted_at: datetime | None = SqlField(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
+    # An Owner's or Admin's review. The name is kept as it was, so the history still
+    # reads after the person leaves (their id is then cleared).
+    acknowledged_at: datetime | None = SqlField(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
+    acknowledged_by_user_id: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+    acknowledged_by_display: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+    acknowledgement_note: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+    resolved_at: datetime | None = SqlField(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
+    resolved_by_user_id: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+    resolved_by_display: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+    resolution_outcome: str | None = SqlField(default=None, nullable=True, max_length=16)
+    resolution_note: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+
+
+class PlatformAnomalySettingsRead(PydanticBaseModel):
+    enabled: bool
+    updated_at: datetime | None = None
+
+
+class PlatformAnomalySettingsUpdate(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
 
 
 class AnomalyDetectionSettingsRead(PydanticBaseModel):
+    # Whether a Platform Administrator has detection on. While it is off nothing is
+    # checked, and the Organization's other routes answer 404.
+    platform_enabled: bool
     enabled: bool
+    # Whether the Organization's Tier allows detection. While it does not, nothing is
+    # checked whatever `enabled` says, and it cannot be turned on.
+    tier_allows: bool
+    alerts_enabled: bool
     can_manage: bool
     updated_at: datetime | None
 
 
 class AnomalyDetectionSettingsUpdate(PydanticBaseModel):
+    """Either setting, or both; one left out stays as it is."""
+
     model_config = ConfigDict(extra="forbid")
 
-    enabled: bool
+    enabled: bool | None = None
+    alerts_enabled: bool | None = None
+
+    @model_validator(mode="after")
+    def _changes_something(self) -> AnomalyDetectionSettingsUpdate:
+        if self.enabled is None and self.alerts_enabled is None:
+            raise ValueError("Give enabled, alerts_enabled or both")
+        return self
 
 
 class AnomalyClassificationRead(PydanticBaseModel):
@@ -225,6 +336,36 @@ class AnomalyClassificationRead(PydanticBaseModel):
     severity: str
     # How likely the activity is really unusual for the Agent, rather than noise.
     unusual_probability: float | None
+
+
+class AnomalyAcknowledgementRead(PydanticBaseModel):
+    by: str | None
+    at: datetime
+    note: str | None
+
+
+class AnomalyResolutionRead(AnomalyAcknowledgementRead):
+    outcome: ResolutionOutcome
+
+
+def _note(value: str | None) -> str | None:
+    stripped = (value or "").strip()
+    return stripped or None
+
+
+class AnomalyAcknowledge(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str | None = Field(default=None, max_length=MAX_REVIEW_NOTE)
+
+    @field_validator("note")
+    @classmethod
+    def _blank_is_none(cls, value: str | None) -> str | None:
+        return _note(value)
+
+
+class AnomalyResolve(AnomalyAcknowledge):
+    outcome: ResolutionOutcome
 
 
 class AgentAnomalyRead(PydanticBaseModel):
@@ -240,6 +381,15 @@ class AgentAnomalyRead(PydanticBaseModel):
     classification_state: ClassificationState
     # None until the Anomaly is classified.
     classification: AnomalyClassificationRead | None
+    acknowledgement: AnomalyAcknowledgementRead | None
+    resolution: AnomalyResolutionRead | None
+
+
+class OrganizationAnomalyRead(AgentAnomalyRead):
+    """An item in the Organization's list, which mixes its Agents."""
+
+    agent_id: UUID
+    agent_name: str
 
 
 class AgentAnomalyOverrideRead(PydanticBaseModel):
@@ -282,3 +432,19 @@ class AgentNormalBehaviourRead(PydanticBaseModel):
     destinations: list[str] = Field(default_factory=list)
     override: AgentAnomalyOverrideRead
     can_manage: bool
+
+
+class AnomalyAlertEmailReceipt(BaseModel, table=True):
+    """Idempotency record: a recipient was already emailed for an alert's Event Delivery.
+
+    Same shape and reasoning as the Agent lifecycle receipt: one delivery fans out to
+    several recipients, and a retry must only email the ones that were not reached.
+    """
+
+    __tablename__: str = "anomaly_alert_email_receipt"
+    __table_args__ = (
+        sa.UniqueConstraint("delivery_id", "recipient_email", name="uq_anomaly_alert_email_receipt_delivery_recipient"),
+    )
+
+    delivery_id: UUID = SqlField(foreign_key="event_delivery.id", nullable=False, ondelete="CASCADE", index=True)
+    recipient_email: str = SqlField(nullable=False, max_length=320)

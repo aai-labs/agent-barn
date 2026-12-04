@@ -12,6 +12,7 @@ export type OpenRouterConnectionBody = {
 export type ProviderAccessBody = {
   organization_access: "all" | "none" | "all_except" | "only";
   organization_count: number;
+  platform_features: boolean;
 };
 
 export type LlmProviderConnectionBody = OpenRouterConnectionBody &
@@ -30,11 +31,13 @@ type AddBody = {
   base_url?: string;
   organization_access?: ProviderAccessBody["organization_access"];
   organization_ids?: string[];
+  platform_features?: boolean;
 };
 type KeyBody = { api_key: string; base_url?: string };
 type OrganizationsBody = {
   organization_access: ProviderAccessBody["organization_access"];
   organization_ids: string[];
+  platform_features?: boolean;
 };
 
 export type ProviderOrganizationBody = { id: string; name: string };
@@ -270,6 +273,7 @@ export const ANTHROPIC_CONNECTION: LlmProviderConnectionBody = {
   env_key_last4: null,
   organization_access: "all",
   organization_count: 0,
+  platform_features: false,
 };
 
 export const AZURE_CONNECTION: LlmProviderConnectionBody = {
@@ -285,6 +289,7 @@ export const AZURE_CONNECTION: LlmProviderConnectionBody = {
   env_key_last4: null,
   organization_access: "all",
   organization_count: 0,
+  platform_features: false,
 };
 
 export const CUSTOM_CONNECTION: LlmProviderConnectionBody = {
@@ -300,6 +305,7 @@ export const CUSTOM_CONNECTION: LlmProviderConnectionBody = {
   env_key_last4: null,
   organization_access: "all",
   organization_count: 0,
+  platform_features: false,
 };
 
 const KNOWN_PROVIDER_NAMES: Record<string, string> = {
@@ -354,6 +360,7 @@ export class PlatformLlmProviderDataSupport {
         base_url: null,
         organization_access: "all",
         organization_count: 0,
+        platform_features: true,
         ...(options.connection ?? SAVED_KEY),
       },
       ...(options.connections ?? []).map((connection) => ({ ...connection })),
@@ -395,6 +402,7 @@ export class PlatformLlmProviderDataSupport {
           env_key_last4: null,
           organization_access: body.organization_access ?? "all",
           organization_count: body.organization_ids?.length ?? 0,
+          platform_features: body.platform_features ?? false,
         };
         rows.push(added);
         return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(added) });
@@ -466,8 +474,9 @@ export class PlatformLlmProviderDataSupport {
     const saveDetail = options.saveDetail ?? "Those Organizations can't be saved.";
     const saves: { slug: string; body: OrganizationsBody }[] = [];
     const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
-    const read = () => ({
+    const read = (slug: string) => ({
       organization_access: access,
+      platform_features: this.rows.find((row) => row.slug === slug)?.platform_features ?? false,
       organizations: organizations.filter((organization) => listed.includes(organization.id)),
     });
 
@@ -486,7 +495,7 @@ export class PlatformLlmProviderDataSupport {
 
     await this.page.route(`**${BASE}/*/organizations`, async (route) => {
       const slug = decodeURIComponent(new URL(route.request().url()).pathname.slice(BASE.length + 1).split("/")[0]);
-      if (route.request().method() === "GET") return route.fulfill(json(read()));
+      if (route.request().method() === "GET") return route.fulfill(json(read(slug)));
       const body = route.request().postDataJSON() as OrganizationsBody;
       saves.push({ slug, body });
       if (saveStatus >= 400) return route.fulfill(json({ detail: saveDetail }, saveStatus));
@@ -496,8 +505,9 @@ export class PlatformLlmProviderDataSupport {
       if (row) {
         row.organization_access = access;
         row.organization_count = listed.length;
+        row.platform_features = body.platform_features ?? row.platform_features;
       }
-      return route.fulfill(json(read()));
+      return route.fulfill(json(read(slug)));
     });
 
     return { saves };

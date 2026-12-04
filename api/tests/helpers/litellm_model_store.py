@@ -4,13 +4,14 @@ import subprocess
 import tempfile
 import threading
 import time
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
-from testcontainers.postgres import PostgresContainer
 
 from api.tests.core.givenpy import LambdaWith
+from api.tests.helpers.scratch_database import scratch_database
 
 IMAGE = "ghcr.io/berriai/litellm:v1.108.6"
 MASTER_KEY = "sk-model-store-contract-master"
@@ -98,18 +99,19 @@ def pinned_litellm_runs_the_repository_config(openrouter_api_key: str):
     def step(context):
         source = REPOSITORY_CONFIG.read_text(encoding="utf-8")
         assert source.count(OPENROUTER_API_BASE) == 1, "The repository config no longer has one OpenRouter route"
-        database = PostgresContainer("postgres:16")
+        database = ExitStack()
         directory = tempfile.TemporaryDirectory()
         config_file = Path(directory.name) / "config.yaml"
         config_file.write_text(source.replace(OPENROUTER_API_BASE, context.chat_stub.url), encoding="utf-8")
         context.litellm_container = None
 
         def start():
-            database.start()
+            database_url = database.enter_context(scratch_database("litellm")).set(drivername="postgresql")
+            database_url = database_url.render_as_string(hide_password=False)
             port = _free_port()
             context.litellm_url = f"http://127.0.0.1:{port}"
             environment = {
-                "DATABASE_URL": database.get_connection_url().replace("+psycopg2", ""),
+                "DATABASE_URL": database_url,
                 "LITELLM_MASTER_KEY": MASTER_KEY,
                 "LITELLM_SALT_KEY": SALT_KEY,
                 "OPENROUTER_API_KEY": openrouter_api_key,
@@ -142,7 +144,7 @@ def pinned_litellm_runs_the_repository_config(openrouter_api_key: str):
         def stop():
             if context.litellm_container:
                 subprocess.run(["docker", "rm", "-f", context.litellm_container], check=False, capture_output=True)
-            database.stop()
+            database.close()
             directory.cleanup()
 
         return LambdaWith(start, stop)

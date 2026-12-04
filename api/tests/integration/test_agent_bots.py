@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime
+from decimal import Decimal
 from unittest.mock import patch
 from uuid import UUID, uuid7
 
@@ -18,6 +19,14 @@ from api.domains.agents.service import AgentService
 from api.domains.communications.models import CommunicationConnection
 from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.integrations.runtime import RuntimeContext
+from api.domains.llm_providers.models import (
+    LlmProviderConnection,
+    LlmProviderModel,
+    OrganizationAccess,
+    PriceSource,
+    ProviderType,
+)
+from api.domains.organizations.models import Organization
 from api.domains.organizations.repository import OrganizationRepository
 from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_OWNER_ROLE_ID, AGENT_VIEWER_ROLE_ID
 from api.domains.templates.repository import TemplateRepository
@@ -55,6 +64,12 @@ BOT_KEY = "sk-bot-key-for-tests"
 ORGANIZATION_DEFAULT = "litellm/openrouter/qwen/qwen3.6-plus"
 FIRECRAWL_SECRET = {"provider": "firecrawl", "content": {"api_key": "fc-bot-fixture"}}
 RESTORE_POINT = "01a1b000-0000-7000-8000-000000000000"
+CLOSED_MODEL_ID = "claude-sonnet-4-5"
+CLOSED_MODEL = f"litellm/anthropic/{CLOSED_MODEL_ID}"
+MODEL_UNAVAILABLE_SUMMARY = (
+    "The agent couldn't run — its model was no longer available to this organization. "
+    "Choose another model or ask a Platform Administrator, then start the agent again."
+)
 POD_OPERATIONS = [
     ("post", "/start", None),
     ("post", "/stop", None),
@@ -1281,6 +1296,57 @@ def test_a_bots_connection_held_during_its_parents_start_counts_for_the_parent()
             session.commit()
 
         assert_that(repository.native_connection_suspended_since(context.parent.id, before), equal_to(True))
+
+
+def _anthropic_closed_to_the_organization(context):
+    with Session(context.postgres_delegate.engine) as session:
+        connection = LlmProviderConnection(
+            slug="anthropic",
+            name="Anthropic",
+            provider_type=ProviderType.ANTHROPIC,
+            organization_access=OrganizationAccess.NONE,
+        )
+        session.add(connection)
+        session.flush()
+        session.add(
+            LlmProviderModel(
+                connection_id=connection.id,
+                model_id=CLOSED_MODEL_ID,
+                input_cost_per_token=Decimal("0.000003"),
+                output_cost_per_token=Decimal("0.000015"),
+                cache_read_input_token_cost=Decimal(0),
+                cache_creation_input_token_cost=Decimal(0),
+                price_source=PriceSource.MANUAL,
+            )
+        )
+        organization = session.get_one(Organization, context.organization.id)
+        organization.allowed_models = ["openrouter/*", f"anthropic/{CLOSED_MODEL_ID}"]
+        session.add(organization)
+        session.commit()
+
+
+def test_a_bot_whose_provider_is_closed_fails_with_why_and_its_parent_runs():
+    with given([*_GIVEN, _parent_with_bots(1, 2), _anthropic_closed_to_the_organization]) as context:
+        closed, kept = context.bots
+        closed.model = CLOSED_MODEL
+        context.injector.get(AgentRepository).save(closed)
+
+        response = _start(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        stored = _stored(context, closed.id)
+        assert_that(
+            (stored.status, stored.last_error_code, stored.last_error),
+            equal_to(
+                (
+                    AgentStatus.ERROR,
+                    "MODEL_UNAVAILABLE",
+                    MODEL_UNAVAILABLE_SUMMARY,
+                )
+            ),
+        )
+        assert_that(_stored(context, kept.id).status, equal_to(AgentStatus.RUNNING))
+        assert_that(_stored(context, context.parent.id).status, equal_to(AgentStatus.RUNNING))
 
 
 def _connect(context, agent, platform):

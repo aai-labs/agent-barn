@@ -30,8 +30,21 @@ class PlatformMemoryRepository:
                 else PlatformMemorySettingsRead(model=default_model)
             )
 
+    def runtime_models(self, default_model: str) -> list[str]:
+        """The memory model, then the previous one while it is set."""
+        with Session(self.delegate.engine) as session:
+            row = session.get(PlatformMemorySettings, 1)
+            if row is None:
+                return [default_model]
+            return [row.model, row.previous_model] if row.previous_model else [row.model]
+
     def set_model(
-        self, model: str, default_model: str, actor_id: UUID, actor_display: str, prepare: Callable[[str], None]
+        self,
+        model: str,
+        default_model: str,
+        actor_id: UUID,
+        actor_display: str,
+        prepare: Callable[[Session, str], None],
     ) -> tuple[PlatformMemorySettingsRead, list[UUID]]:
         with Session(self.delegate.engine) as session:
             # Serializes global changes, including creation of the singleton row.
@@ -40,11 +53,13 @@ class PlatformMemoryRepository:
             previous = row.model if row else default_model
             # Keep the bounded LiteLLM requests under this lock so concurrent admin
             # saves cannot lose allowlist additions or persist an unusable choice.
-            prepare(previous)
+            prepare(session, previous)
             if row and previous == model:
                 return PlatformMemorySettingsRead(model=row.model, updated_at=row.updated_at), []
             now = datetime.now(UTC)
-            row = PlatformMemorySettings(id=1, model=model, updated_at=now, updated_by=actor_id)
+            row = PlatformMemorySettings(
+                id=1, model=model, previous_model=previous, updated_at=now, updated_by=actor_id
+            )
             session.merge(row)
             event = EVENT_REGISTRY.build_event(
                 event_name=PLATFORM_MEMORY_MODEL_CHANGED,

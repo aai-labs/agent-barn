@@ -7,7 +7,7 @@ import { formatDate } from "@/shared/date";
 import { OPENROUTER_MASKED_KEY_PREFIX, PROVIDER_SUBTITLES } from "../constants";
 import type { LlmProviderConnection } from "../schemas";
 import { providerTitle } from "../utils";
-import { organizationsLabel, ProviderInitials } from "./provider-card";
+import { organizationsLabel, platformFeaturesLabel, ProviderInitials } from "./provider-card";
 
 const ENVIRONMENT_VARIABLE = "OPENROUTER_API_KEY";
 const IN_USE = { label: "In use", color: "var(--ok)" };
@@ -71,6 +71,9 @@ export function DeploymentProviderCard({
       )}
       <p className="mb-0 mt-1 text-sm" style={MUTED}>
         {organizationsLabel(connection)}
+      </p>
+      <p className="mb-0 mt-1 text-sm" style={MUTED}>
+        {platformFeaturesLabel(connection)}
       </p>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <span className="flex items-center gap-2 text-sm">

@@ -65,7 +65,7 @@ The state of an Agent, Connection, Agent Webhook or Agent Memory that was stoppe
 _Avoid_: paused, blocked
 
 **Tier Entitlement**:
-One feature or Platform an Organization's Tier lets it use. It is checked after authorization and is not a Permission: it refuses only new or more use, so what an Organization already has can still be read, edited, disabled and deleted.
+One feature or Platform an Organization's Tier lets it use. It is checked after authorization and is not a Permission: it refuses only new or more use, so what an Organization already has can still be read, edited, disabled and deleted. Anomaly detection is the exception: it stops while the Tier does not allow it and resumes when it does.
 _Avoid_: tier permission, feature flag
 
 **Credit**:
@@ -179,6 +179,10 @@ _Avoid_: model route, deployment, model price
 **Provider Access**:
 The Organizations an LLM Provider Connection is open to: all, none, all except the listed ones, or only the listed ones. "All" and "all except" also cover Organizations created later.
 _Avoid_: provider permission, provider allowlist
+
+**Platform Features**:
+Whether decisions, Agent Memory and Playbook extraction may use an LLM Provider Connection for every Organization, on or off for each connection. It is separate from Provider Access, which says whose Agents may use the connection's models.
+_Avoid_: platform access, platform use
 
 **Agent Resource Usage**:
 The CPU and memory an Agent's container is using, against the limits it runs with. Each Agent reports its own; Prometheus stores it. It describes the container, not model calls or spend. Platform Administrators see it across every Organization, named from the database.
@@ -476,7 +480,7 @@ The kind of business result a write Business Action produces, such as `PULL_REQU
 _Avoid_: action type, category
 
 **Anomaly**:
-Something an Agent did that was unusual for that Agent: a rate well above its normal (model tokens or calls, tool calls, failed tool calls, writes), an hourly cap passed, or the first use of a tool, integration, integration action or destination in its baseline window. A rate Anomaly lasts while the deviation does; a first use is a single moment. Recorded only for Organizations that turned anomaly detection on. See [`anomaly-detection.md`](docs/features/anomaly-detection.md).
+Something an Agent did that was unusual for that Agent: a rate well above its normal (model tokens or calls, tool calls, failed tool calls, writes), an hourly cap passed, or the first use of a tool, integration, integration action or destination in its baseline window. A rate Anomaly lasts while the deviation does; a first use is a single moment. Recorded only while anomaly detection is on for the platform, allowed by the Organization's Tier, and not turned off by the Organization. See [`anomaly-detection.md`](docs/features/anomaly-detection.md).
 _Avoid_: alert, incident, event
 
 **Baseline window**:

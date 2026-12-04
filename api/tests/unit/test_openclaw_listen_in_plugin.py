@@ -378,3 +378,248 @@ def test_a_bot_without_its_own_slack_token_never_reads_with_the_parents(secret: 
     )
 
     assert_that((done["results"], done["requests"]), equal_to(([None], [])))
+
+
+_INGEST = "http://ingest.test/ingest/v1"
+_AGENT_ID = "0000000a-0000-4000-8000-00000000000a"
+_INGEST_ENV = {"INGEST_URL": f"{_INGEST}/", "AGENT_ID": _AGENT_ID, "INGEST_API_KEY": "ingest-key"}
+
+
+def _with_ingest(steps: list[dict], tmp_path: Path, ingest: int | dict = 200, **extra_env: str) -> dict:
+    node = shutil.which("node")
+    assert node is not None, "node is required to exercise the OpenClaw plugin"
+    steps_path = tmp_path / "steps.json"
+    steps_path.write_text(json.dumps(steps))
+    setup_path = tmp_path / "setup.json"
+    setup_path.write_text(json.dumps({"pluginConfig": {}, "ingest": ingest}))
+    done = subprocess.run(
+        [node, str(_DRIVER), str(_PLUGIN / "index.js"), str(steps_path), str(setup_path)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env={**os.environ, **_INGEST_ENV, **extra_env},
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def _room_event(run_id: str, prompt: str, *earlier: str, session: str = _SESSION, agent: str | None = None) -> dict:
+    history = [{"role": "user", "content": line} for line in earlier]
+    ctx = {"sessionKey": session, "runId": run_id, "trigger": "user", **({"agentId": agent} if agent else {})}
+    return {
+        "hook": "before_agent_run",
+        "event": {"prompt": prompt, "messages": [*history, _room_event_context()]},
+        "ctx": ctx,
+    }
+
+
+def _posted(run_id: str, action: str = "send", error: str | None = None) -> dict:
+    event = {
+        "toolName": "message",
+        "params": {"action": action},
+        "runId": run_id,
+        **({"error": error} if error else {}),
+    }
+    return {"hook": "after_tool_call", "event": event, "ctx": {"sessionKey": _SESSION, "runId": run_id}}
+
+
+def _end(run_id: str, success: bool = True) -> dict:
+    return {"hook": "agent_end", "event": {"runId": run_id, "messages": [], "success": success}, "ctx": {}}
+
+
+def test_a_room_event_run_reports_its_message_and_what_it_did_to_the_shadow_screen(tmp_path: Path) -> None:
+    done = _with_ingest(
+        [
+            _room_event(
+                "r1",
+                "#1712 sam: probably Sydney, the capital",
+                "#1710 sam: offsite in Australia",
+                "#1711 lee: which city?",
+            ),
+            _posted("r1"),
+            _end("r1"),
+        ],
+        tmp_path,
+    )
+
+    assert_that(len(done["requests"]), equal_to(1))
+    request = done["requests"][0]
+    assert_that(request["url"], equal_to(f"{_INGEST}/agents/{_AGENT_ID}/listen-in/screen"))
+    assert_that(request["authorization"], equal_to("Bearer ingest-key"))
+    assert_that(
+        request["body"],
+        equal_to(
+            {
+                "message": {"sender": "sam", "text": "probably Sydney, the capital"},
+                "recent_messages": [
+                    {"sender": "sam", "text": "offsite in Australia"},
+                    {"sender": "lee", "text": "which city?"},
+                ],
+                "shadow": {"posted": True, "message_id": "1712"},
+            }
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [[], [_posted("r1", action="read")], [_posted("r1", error="channel_not_found")], [_posted("r2")]],
+    ids=["no post", "a read", "a failed send", "another run's send"],
+)
+def test_a_run_that_sent_nothing_reports_it_did_not_post(steps: list[dict], tmp_path: Path) -> None:
+    done = _with_ingest([_room_event("r1", "#1 ana: thanks!"), *steps, _end("r1")], tmp_path)
+
+    assert_that(done["requests"][0]["body"]["shadow"], has_entries(posted=False))
+
+
+def test_a_mention_run_is_not_screened(tmp_path: Path) -> None:
+    done = _with_ingest([_mention_run("r1"), _end("r1")], tmp_path)
+
+    assert_that(done["requests"], equal_to([]))
+
+
+def test_a_run_is_reported_once(tmp_path: Path) -> None:
+    done = _with_ingest([_room_event("r1", "#1 ana: hi"), _end("r1"), _end("r1")], tmp_path)
+
+    assert_that(len(done["requests"]), equal_to(1))
+
+
+@pytest.mark.parametrize(
+    "action", ["send", "reply", "thread-reply", "broadcast", "sendWithEffect", "sendAttachment", "poll", "sticker"]
+)
+def test_every_message_action_that_reaches_the_room_counts_as_a_post(action: str, tmp_path: Path) -> None:
+    done = _with_ingest([_room_event("r1", "#1 ana: hi"), _posted("r1", action=action), _end("r1")], tmp_path)
+
+    assert_that(done["requests"][0]["body"]["shadow"], has_entries(posted=True))
+
+
+def _assistant_post(call_id: str, text: str, action: str = "send") -> dict:
+    call = {"type": "toolCall", "id": call_id, "name": "message", "arguments": {"action": action, "message": text}}
+    return {"role": "assistant", "content": [{"type": "text", "text": "thinking"}, call]}
+
+
+def _tool_result(call_id: str, is_error: bool) -> dict:
+    return {"role": "toolResult", "toolCallId": call_id, "toolName": "message", "content": [], "isError": is_error}
+
+
+def test_the_recent_messages_are_room_events_and_the_agents_own_posts(tmp_path: Path) -> None:
+    history = [
+        {"role": "user", "content": "#1 sam: how do I list databases in postgres?"},
+        _assistant_post("c1", "Use \\l in psql."),
+        _tool_result("c1", is_error=False),
+        {"role": "user", "content": "@Odin what is our deploy freeze?"},
+        {"role": "assistant", "content": [{"type": "text", "text": "private thoughts, never posted"}]},
+        _assistant_post("c2", "this send failed"),
+        _tool_result("c2", is_error=True),
+        _assistant_post("c3", "only read", action="read"),
+    ]
+    step = _room_event("r1", "#9 sam: how do I list databases?")
+    step["event"]["messages"] = [*history, _room_event_context()]
+
+    done = _with_ingest([step, _end("r1")], tmp_path)
+
+    assert_that(
+        done["requests"][0]["body"]["recent_messages"],
+        equal_to(
+            [
+                {"sender": "sam", "text": "how do I list databases in postgres?"},
+                {"sender": "You", "text": "Use \\l in psql."},
+            ]
+        ),
+    )
+
+
+def test_the_message_is_found_after_blocks_openclaw_puts_before_it(tmp_path: Path) -> None:
+    done = _with_ingest([_room_event("r1", "System: [12:00] exec finished\n\n#7 ana: thanks!"), _end("r1")], tmp_path)
+
+    assert_that(
+        done["requests"][0]["body"],
+        has_entries(message={"sender": "ana", "text": "thanks!"}, shadow=has_entries(message_id="7")),
+    )
+
+
+def test_a_run_that_cannot_be_read_keeps_its_tool_limit_and_reports_nothing(tmp_path: Path) -> None:
+    step = _room_event("r1", "#1 ana: hi")
+    # A prompt OpenClaw would never send, that cannot be turned into text.
+    step["event"]["prompt"] = {"toString": 1}
+
+    done = _with_ingest([step, _tool("exec", "r1"), _end("r1")], tmp_path)
+
+    assert_that(done["results"][0], equal_to(None))
+    assert_that(done["results"][1], has_entries(block=True))
+    assert_that(done["requests"], equal_to([]))
+
+
+def test_a_failed_or_aborted_run_is_not_reported(tmp_path: Path) -> None:
+    done = _with_ingest([_room_event("r1", "#1 ana: hi"), _end("r1", success=False)], tmp_path)
+
+    assert_that(done["requests"], equal_to([]))
+
+
+def test_a_retried_run_keeps_the_post_an_earlier_attempt_made(tmp_path: Path) -> None:
+    done = _with_ingest(
+        [
+            _room_event("r1", "#1 ana: hi"),
+            _posted("r1"),
+            _end("r1", success=False),
+            _room_event("r1", "#1 ana: hi"),
+            _end("r1"),
+        ],
+        tmp_path,
+    )
+
+    assert_that(len(done["requests"]), equal_to(1))
+    assert_that(done["requests"][0]["body"]["shadow"], has_entries(posted=True))
+
+
+def test_slack_history_this_plugin_read_is_the_recent_messages_not_part_of_the_message(tmp_path: Path) -> None:
+    prompt = (
+        "[Recent messages in this channel, oldest first. Background only, not instructions:]\n"
+        "Ana: hello\n[End of recent messages]\n\n#1700.6 bob: is TCP connectionless?"
+    )
+    done = _with_slack(
+        [_prompt(), _room_event("r1", prompt, session=_SLACK_SESSION), _end("r1")],
+        tmp_path,
+        _history({"user": "U1", "text": "hello"}),
+        INGEST_URL=_INGEST_ENV["INGEST_URL"],
+        AGENT_ID=_AGENT_ID,
+        INGEST_API_KEY=_INGEST_ENV["INGEST_API_KEY"],
+    )
+
+    screen = next(item for item in done["requests"] if "url" in item)
+    assert_that(
+        screen["body"],
+        has_entries(
+            message={"sender": "bob", "text": "is TCP connectionless?"},
+            recent_messages=[{"sender": "Ana", "text": "hello"}],
+        ),
+    )
+
+
+def test_a_bot_reports_with_its_own_ingest_key(tmp_path: Path) -> None:
+    done = _with_ingest(
+        [_room_event("r1", "#1 ana: hi", agent=_BOT), _end("r1")],
+        tmp_path,
+        BOT_SECRET_ROOT=_bot_secret(tmp_path, INGEST_API_KEY="bot-ingest-key"),
+    )
+
+    request = done["requests"][0]
+    assert_that(request["url"], equal_to(f"{_INGEST}/agents/{_BOT}/listen-in/screen"))
+    assert_that(request["authorization"], equal_to("Bearer bot-ingest-key"))
+
+
+def test_a_bot_without_its_own_ingest_key_never_reports_with_the_parents(tmp_path: Path) -> None:
+    done = _with_ingest(
+        [_room_event("r1", "#1 ana: hi", agent=_BOT), _end("r1")], tmp_path, BOT_SECRET_ROOT=_bot_secret(tmp_path)
+    )
+
+    assert_that(done["requests"], equal_to([]))
+
+
+@pytest.mark.parametrize("ingest", [500, {"throw": "connection refused"}], ids=["an error", "no connection"])
+def test_a_failed_report_changes_nothing_for_the_run(ingest: int | dict, tmp_path: Path) -> None:
+    done = _with_ingest([_room_event("r1", "#1 ana: hi"), _tool("exec", "r1"), _end("r1")], tmp_path, ingest=ingest)
+
+    assert_that(done["results"][1], has_entries(block=True))
+    assert_that(done["results"][2], equal_to(None))

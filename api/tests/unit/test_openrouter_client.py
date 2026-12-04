@@ -86,6 +86,31 @@ def test_the_catalogue_is_fetched_without_a_key():
     assert "Authorization" not in mock.call_args.kwargs.get("headers", {})
 
 
+def test_the_decision_list_asks_openrouter_for_decision_models_only():
+    payload = {"data": [{"id": "typesafe/jev-1.14", "name": "TypeSafe: Jev 1.14"}]}
+    mock = _mock_get(payload)
+    with patch(HTTPX_GET, mock):
+        models = _client().list_decision_models()
+
+    assert mock.call_args.args == (f"{get_config().openrouter_base_url}/models",)
+    assert mock.call_args.kwargs["params"] == {"output_modalities": "decisions"}
+    assert models == [
+        {"id": "typesafe/jev-1.14", "name": "TypeSafe: Jev 1.14", "context_length": None, "pricing": None}
+    ]
+
+
+def test_the_decision_list_is_cached_apart_from_the_catalogue():
+    mock = _mock_get({"data": [{"id": "typesafe/jev-1.14"}]})
+    with patch(HTTPX_GET, mock):
+        client = _client()
+        client.list_models()
+        client.list_decision_models()
+        client.list_decision_models()
+
+    assert mock.call_count == 2
+    assert [call.kwargs.get("params") for call in mock.call_args_list] == [None, {"output_modalities": "decisions"}]
+
+
 def test_list_models_falls_back_to_id_when_name_missing():
     payload = {"data": [{"id": "qwen/qwen3.6-plus"}]}
     with patch("api.infrastructure.openrouter.client.httpx.get", _mock_get(payload)):

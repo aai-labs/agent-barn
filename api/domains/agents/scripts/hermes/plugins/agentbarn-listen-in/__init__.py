@@ -3,8 +3,12 @@
 Hermes' free-response rooms answer every message. Each inbound message is
 classified as it arrives, before Hermes' busy queue can hold it back, and a turn
 takes its classification when it starts, so the decision belongs to the turn
-rather than the session. A room turn that was never classified, such as one
-resumed after a restart, counts as listening: a mistake means silence, not noise.
+rather than the session. While a session is busy Hermes merges the messages that
+arrive into one turn, so a turn takes every queued message up to the last one in
+its text, and is addressed when any of them addressed the Agent; messages that
+never got a turn of their own are dropped with it. A room turn that was never
+classified, such as one resumed after a restart, counts as listening: a mistake
+means silence, not noise.
 
 A listening turn speaks only through post_to_room, at most once. A send is tried
 once whatever the outcome, because a failed or timed-out send may have reached
@@ -18,6 +22,10 @@ leaves the turn without that context.
 
 Unaddressed messages also lose gateway control, Hermes' own flag for untrusted
 text, so they can't run slash commands or answer approval prompts.
+
+Shadow screen: when a listening turn ends, the Agent Barn API's decision model is
+asked whether its message was worth a turn, and told whether the turn posted.
+Nothing here acts on the answer; the API counts the two against each other.
 """
 
 import asyncio
@@ -25,8 +33,10 @@ import copy
 import json
 import logging
 import os
+import re
 import sys
 import threading
+import urllib.request
 import uuid
 from collections import OrderedDict, deque
 from contextvars import ContextVar
@@ -86,15 +96,40 @@ _POST_SCHEMA = {
 }
 
 
+_SCREEN_TIMEOUT = 10
+_SCREEN_RECENT_LIMIT = 15
+_SCREEN_TEXT_CHARS = 8000
+_SCREEN_RECENT_CHARS = 2000
+_SCREEN_SENDER_CHARS = 200
+# Hermes prefixes each message in a shared room session with its sender, and on Slack the sender's ID.
+_SENDER_PREFIX = re.compile(r"^\[([^\]\n|]{1,200})(?: \| Slack user <@[^>\n]+>)?\] ([\s\S]+)$")
+
+
+@dataclass(frozen=True)
+class _RoomMessage:
+    sender: str
+    text: str
+    message_id: str | None = None
+
+
+@dataclass(frozen=True)
+class _Inbound:
+    listening: bool
+    message: _RoomMessage
+
+
 @dataclass
 class _Turn:
     kind: str
     post_claimed: bool = False
     tool_blocked: bool = False
+    posted: bool = False
+    message: _RoomMessage | None = None
+    recent: tuple[_RoomMessage, ...] = ()
 
 
 _rooms: dict[str, set[str]] = {}
-_queues: OrderedDict[str, deque[bool]] = OrderedDict()  # session_key -> oldest-first listening flags
+_queues: OrderedDict[str, deque[_Inbound]] = OrderedDict()  # session_key -> oldest-first classified messages
 _lock = threading.Lock()
 _turn: ContextVar[_Turn | None] = ContextVar("agentbarn_listen_in_turn", default=None)
 _loop: asyncio.AbstractEventLoop | None = None
@@ -246,10 +281,86 @@ def _classify(adapter, event) -> None:
         return
     key = _session_key(event.source)
     with _lock:
-        _queues.setdefault(key, deque()).append(not addressed)
+        _queues.setdefault(key, deque()).append(_Inbound(not addressed, _room_message(event)))
         _queues.move_to_end(key)
         if len(_queues) > _MAX_TRACKED:
             _queues.popitem(last=False)
+
+
+def _take(key: str, user_message) -> list[_Inbound]:
+    """The queued messages this turn answers: up to the last one in its text, else the oldest one."""
+    queue = _queues.get(key)
+    if not queue:
+        return []
+    text = user_message if isinstance(user_message, str) else ""
+    last = max(
+        (i for i, inbound in enumerate(queue) if inbound.message.text.strip() and inbound.message.text.strip() in text),
+        default=0,
+    )
+    return [queue.popleft() for _ in range(last + 1)]
+
+
+def _merged(messages: list[_RoomMessage]) -> _RoomMessage | None:
+    texts = [message.text for message in messages if message.text.strip()]
+    if not texts:
+        return None
+    senders = {message.sender for message in messages}
+    return _RoomMessage(senders.pop() if len(senders) == 1 else "", "\n\n".join(texts), messages[-1].message_id)
+
+
+def _room_message(event) -> _RoomMessage:
+    sender = getattr(event.source, "user_name", None) or getattr(event, "user_name", None) or ""
+    message_id = getattr(event, "message_id", None)
+    return _RoomMessage(str(sender), str(event.text or ""), str(message_id) if message_id else None)
+
+
+def _posted(message: dict) -> bool:
+    try:
+        return json.loads(message.get("content") or "").get("success") is True
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
+def _agent_posts(message: dict, posted_calls: set) -> list[_RoomMessage]:
+    """The Agent's own posts in an assistant message: post_to_room calls that reached the room.
+
+    A listening turn's final text stays in history but was never posted, so only the tool's text counts.
+    """
+    posts = []
+    for call in message.get("tool_calls") or []:
+        call = call if isinstance(call, dict) else {}
+        function = call.get("function") or {}
+        if function.get("name") != "post_to_room" or call.get("id") not in posted_calls:
+            continue
+        try:
+            text = str(json.loads(function.get("arguments") or "{}").get("message") or "").strip()
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if text:
+            posts.append(_RoomMessage("You", _without_marker(text)))
+    return posts
+
+
+def _earlier_messages(history, current) -> tuple[_RoomMessage, ...]:
+    # Hermes appends this turn's message before the hook, and compaction may add entries after it.
+    # Only messages carrying a sender are people's: compaction's own user entries carry none.
+    messages = [message for message in history or [] if isinstance(message, dict)]
+    posted_calls = {
+        message.get("tool_call_id")
+        for message in messages
+        if message.get("role") == "tool" and message.get("name") == "post_to_room" and _posted(message)
+    }
+    earlier = []
+    for message in messages:
+        if message.get("role") == "assistant":
+            earlier.extend(_agent_posts(message, posted_calls))
+        if message.get("role") != "user" or message.get("content") == current:
+            continue
+        content = message.get("content")
+        line = _SENDER_PREFIX.match(content.strip()) if isinstance(content, str) else None
+        if line and line[2].strip():
+            earlier.append(_RoomMessage(line[1].strip(), line[2].strip()))
+    return tuple(earlier)
 
 
 def _in_room_session() -> bool:
@@ -282,23 +393,30 @@ async def _fetch_slack_history(adapter, chat_id: str, before: str) -> list[str]:
     return lines
 
 
-def _slack_history() -> str:
+def _slack_history() -> list[str]:
     if _session_env("HERMES_SESSION_PLATFORM") != "slack" or _loop is None:
-        return ""
+        return []
     adapter = _adapter("slack")
     if adapter is None:
-        return ""
+        return []
     fetch = _fetch_slack_history(
         adapter, _session_env("HERMES_SESSION_CHAT_ID"), _session_env("HERMES_SESSION_MESSAGE_ID")
     )
     future = asyncio.run_coroutine_threadsafe(fetch, _loop)
     try:
-        lines = future.result(timeout=_HISTORY_TIMEOUT)
+        return future.result(timeout=_HISTORY_TIMEOUT)
     except Exception as exc:
         future.cancel()
         logger.warning("agentbarn-listen-in could not read the Slack channel: %r", exc)
-        return ""
-    return "\n".join([_HISTORY_HEADER, *lines, _HISTORY_FOOTER]) if lines else ""
+        return []
+
+
+def _history_messages(lines: list[str]) -> tuple[_RoomMessage, ...]:
+    messages = []
+    for line in lines:
+        sender, separator, text = line.partition(": ")
+        messages.append(_RoomMessage(sender, text) if separator else _RoomMessage("", line))
+    return tuple(messages)
 
 
 def _ensure_memory_guard() -> None:
@@ -313,7 +431,7 @@ def _ensure_memory_guard() -> None:
         logger.exception("agentbarn-listen-in could not install its memory guard")
 
 
-def _on_pre_llm_call(platform=None, is_first_turn=False, **_):
+def _on_pre_llm_call(platform=None, is_first_turn=False, conversation_history=None, user_message=None, **_):
     _ensure_memory_guard()
     if platform == _SUBAGENT_PLATFORM:
         return
@@ -323,14 +441,82 @@ def _on_pre_llm_call(platform=None, is_first_turn=False, **_):
     if not _in_room_session():
         _turn.set(None)
         return
+    key = _session_env("HERMES_SESSION_KEY")
     with _lock:
-        queue = _queues.get(_session_env("HERMES_SESSION_KEY"))
-        listening = queue.popleft() if queue else True
-    _turn.set(_Turn(_LISTENING if listening else _ADDRESSED))
-    history = _slack_history() if is_first_turn else ""
+        taken = _take(key, user_message)
+    # A mention merged with chatter is still a mention: answering it matters more than staying quiet.
+    listening = all(inbound.listening for inbound in taken)
+    message = _merged([inbound.message for inbound in taken]) if listening else None
+    lines = _slack_history() if is_first_turn else []
+    recent = (_history_messages(lines) + _earlier_messages(conversation_history, user_message))[-_SCREEN_RECENT_LIMIT:]
+    _turn.set(_Turn(_LISTENING if listening else _ADDRESSED, message=message, recent=recent))
+    history = "\n".join([_HISTORY_HEADER, *lines, _HISTORY_FOOTER]) if lines else ""
     context = "\n".join(part for part in (history, _REMINDER if listening else "") if part)
     if context:
         return {"context": context}
+
+
+def _identity() -> dict[str, str]:
+    """The ingest identity of this profile's Agent; a Bot profile never uses its parent's."""
+    if _own_profile() is None:
+        return {name: os.environ.get(name, "") for name in ("AGENT_ID", "INGEST_URL", "INGEST_API_KEY")}
+    values = {}
+    try:
+        lines = (_home() / ".env").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    for line in lines:
+        name, separator, value = line.partition("=")
+        if separator:
+            values[name] = value[1:-1].replace('\\"', '"').replace("\\\\", "\\") if value.startswith('"') else value
+    return values
+
+
+def _screen_body(turn: _Turn, message: _RoomMessage) -> dict:
+    recent = [
+        {"sender": m.sender[:_SCREEN_SENDER_CHARS], "text": m.text[:_SCREEN_RECENT_CHARS]}
+        for m in turn.recent
+        if m.text
+    ]
+    shadow: dict = {"posted": turn.posted}
+    if message.message_id:
+        shadow["message_id"] = message.message_id[:512]
+    return {
+        "message": {"sender": message.sender[:_SCREEN_SENDER_CHARS], "text": message.text[:_SCREEN_TEXT_CHARS]},
+        "recent_messages": recent,
+        "shadow": shadow,
+    }
+
+
+def _report_shadow(identity: dict[str, str], body: dict) -> None:
+    url = f"{identity['INGEST_URL'].rstrip('/')}/agents/{identity['AGENT_ID']}/listen-in/screen"
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {identity['INGEST_API_KEY']}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=_SCREEN_TIMEOUT):
+            pass
+    except Exception as exc:
+        logger.warning("agentbarn-listen-in shadow screen failed: %r", exc)
+
+
+def _on_post_llm_call(**_):
+    turn = _turn.get()
+    message = turn.message if turn is not None and turn.kind == _LISTENING else None
+    if turn is None or message is None or not message.text:
+        return
+    turn.message = None  # Reported once.
+    identity = _identity()
+    if not (identity.get("AGENT_ID") and identity.get("INGEST_URL") and identity.get("INGEST_API_KEY")):
+        return
+    body = _screen_body(turn, message)
+    # A thread of its own: the shadow screen never holds up the turn.
+    threading.Thread(
+        target=_report_shadow, args=(identity, body), name="agentbarn-listen-in-shadow", daemon=True
+    ).start()
 
 
 def _without_marker(text: str) -> str:
@@ -433,6 +619,7 @@ def _post_to_room(args, **_) -> str:
     if not result.success:
         logger.warning("agentbarn-listen-in post was rejected: %s", result.error)
         return _error(f"The post failed. Do not try again. End your turn with exactly {_MARKER}.")
+    turn.posted = True
     try:
         _record_post(platform, chat_id, thread_id, message)
     except Exception:
@@ -491,4 +678,5 @@ def register(ctx):
     ctx.register_hook("pre_llm_call", _on_pre_llm_call)
     ctx.register_hook("pre_tool_call", _on_pre_tool_call)
     ctx.register_hook("transform_llm_output", _on_transform)
+    ctx.register_hook("post_llm_call", _on_post_llm_call)
     ctx.register_tool("post_to_room", "agentbarn_listen_in", _POST_SCHEMA, _post_to_room)
