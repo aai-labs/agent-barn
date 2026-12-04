@@ -28,6 +28,40 @@ export function fontFaces(source: (font: TranscriptFont) => string): string {
   ).join("\n");
 }
 
+/** The colors that change in dark mode, and their light values to switch back to. */
+const DARK = `
+  --bg: #17181b;
+  --paper: #202125;
+  --stripe: #25262b;
+  --ink: #f5f5f3;
+  --stone: #a5a7ad;
+  --line: rgba(245, 245, 243, 0.16);
+  --rule: rgba(245, 245, 243, 0.10);
+  --frame: #5d5f65;
+  --orange-text: #ff8a57;
+  --chip: #2a2b30;
+  --chip-line: #3a3b40;
+  --code-bg: #111214;
+  --band: #0f1012;
+  color-scheme: dark;
+`;
+const LIGHT = `
+  --bg: #f5f5f3;
+  --paper: #ffffff;
+  --stripe: #f9f9f7;
+  --ink: #17181b;
+  --stone: #5d5f65;
+  --line: rgba(23, 24, 27, 0.16);
+  --rule: rgba(23, 24, 27, 0.10);
+  --frame: #17181b;
+  --orange-text: #c24a12;
+  --chip: #f5f5f3;
+  --chip-line: #e6e5e2;
+  --code-bg: #17181b;
+  --band: #17181b;
+  color-scheme: light;
+`;
+
 export const TRANSCRIPT_STYLES = `
 :root {
   --sans: "General Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -68,21 +102,15 @@ export const TRANSCRIPT_STYLES = `
   --person-6: #e11d48;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #17181b;
-    --paper: #202125;
-    --stripe: #25262b;
-    --ink: #f5f5f3;
-    --stone: #a5a7ad;
-    --line: rgba(245, 245, 243, 0.16);
-    --rule: rgba(245, 245, 243, 0.10);
-    --frame: #5d5f65;
-    --orange-text: #ff8a57;
-    --chip: #2a2b30;
-    --chip-line: #3a3b40;
-    --code-bg: #111214;
-    --band: #0f1012;
-  }
+  :root { ${DARK} }
+}
+/* The header's theme switch flips whichever theme the system chose, with no script. A
+   browser without :has() skips these rules and keeps the system's theme. */
+@media (prefers-color-scheme: light) {
+  :root:has(#theme:checked) { ${DARK} }
+}
+@media (prefers-color-scheme: dark) {
+  :root:has(#theme:checked) { ${LIGHT} }
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -110,6 +138,24 @@ a:hover { color: var(--orange-text); }
 .button svg { width: 14px; height: 14px; flex: none; }
 .button.quiet { font-family: var(--mono); font-weight: 400; font-size: 13px; border-color: var(--line); }
 .button.primary, .button.primary:hover { background: var(--orange); color: #17181b; border-color: #17181b; }
+.theme-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.theme { display: none; cursor: pointer; padding: 0 12px; }
+@supports selector(:has(*)) { .theme { display: inline-flex; } }
+.theme svg { width: 16px; height: 16px; }
+.theme .when-dark { display: none; }
+.when-light, .when-dark { display: inline-flex; align-items: center; }
+@media (prefers-color-scheme: dark) {
+  .theme .when-light { display: none; }
+  .theme .when-dark { display: inline-flex; }
+  :root:has(#theme:checked) .theme .when-light { display: inline-flex; }
+  :root:has(#theme:checked) .theme .when-dark { display: none; }
+}
+@media (prefers-color-scheme: light) {
+  :root:has(#theme:checked) .theme .when-light { display: none; }
+  :root:has(#theme:checked) .theme .when-dark { display: inline-flex; }
+}
+:root:has(#theme:focus-visible) .theme { outline: 2px solid var(--orange); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 main { flex: 1; padding-top: 40px; padding-bottom: 64px; }
 .kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--stone); }
@@ -223,6 +269,7 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 @media print {
   body { background: #fff; }
   .stripe, .actions, .cta-band { display: none; }
+  :root { ${LIGHT} }
   .body pre { white-space: pre-wrap; }
 }
 `;

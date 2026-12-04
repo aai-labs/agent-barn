@@ -311,9 +311,39 @@ function SiteHeader({ children }: { children?: ReactNode }) {
             <BarnMark />
             <span>Agent Barn</span>
           </a>
-          {children && <nav className="actions">{children}</nav>}
+          <nav className="actions">
+            {children}
+            <ThemeSwitch />
+          </nav>
         </div>
       </header>
+    </>
+  );
+}
+
+/**
+ * Switches to the theme the system didn't choose. A checkbox and CSS :has() do it, since
+ * the page runs no script; the name says which way it switches, so it reads right either way.
+ */
+function ThemeSwitch() {
+  return (
+    <>
+      <input type="checkbox" id="theme" className="theme-input" />
+      <label htmlFor="theme" className="theme button quiet" title="Switch theme">
+        <span className="when-light">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
+          </svg>
+          <span className="sr-only">Switch to dark theme</span>
+        </span>
+        <span className="when-dark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+          </svg>
+          <span className="sr-only">Switch to light theme</span>
+        </span>
+      </label>
     </>
   );
 }

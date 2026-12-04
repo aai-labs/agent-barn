@@ -142,6 +142,28 @@ test.describe("Shared Transcript page", () => {
     await expect(threads.nth(1).getByText("Thanks, @someone.")).toBeVisible();
   });
 
+  test("switches between light and dark without any script, starting from the system's theme", async ({ page }) => {
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const button = page.locator("label.theme");
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(`/s/${SHARE_TOKENS.threads}`);
+    expect(await background()).toBe("rgb(245, 245, 243)");
+    await expect(page.getByRole("checkbox", { name: "Switch to dark theme" })).toHaveCount(1);
+    await button.click();
+    expect(await background()).toBe("rgb(23, 24, 27)");
+    await expect(page.getByRole("checkbox", { name: "Switch to light theme" })).toHaveCount(1);
+
+    // On a dark system the page starts dark and the same control offers light.
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+    expect(await background()).toBe("rgb(23, 24, 27)");
+    await expect(page.getByRole("checkbox", { name: "Switch to light theme" })).toHaveCount(1);
+    await button.click();
+    expect(await background()).toBe("rgb(245, 245, 243)");
+    expect(await page.locator("script").count()).toBe(0);
+  });
+
   test("names the speaker only when the speaker changes", async ({ page }) => {
     await page.goto(`/s/${SHARE_TOKENS.code}`);
 

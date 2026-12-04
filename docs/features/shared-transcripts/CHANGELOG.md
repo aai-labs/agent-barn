@@ -18,6 +18,11 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-04 — a theme switch on the public page
+
+- Added: a light/dark switch in the page header, with no script. A hidden checkbox and CSS `:has()` flip whichever theme the system chose; the dark colors live in one block that both the media query and the switch use. The choice isn't remembered across reloads, because the page stores nothing. The downloaded copy has the switch too.
+- Evidence: a new Playwright test starts on a light and on a dark system, uses the switch, checks the background and the switch's name each way, and finds no script; it failed before the change. All Shared Transcripts Playwright tests pass. Screenshots of a real local share at 1440 and 390 checked.
+
 ### 2026-12-04 — the public page reads as a chat
 
 - Changed by decision: the page dropped the numbered rows, the table borders and the orange offset shadow, which read like a log. People's messages are bubbles on the right in a muted tint per person; the Agent's are on the left beside its avatar. Threads open under a divider pill naming who spoke. One layout for Web Chat and Conversations shares, chosen over a feed for channels and over cards per thread (9 of the 17 threads in the staging `#qa-ttest` data start with a bare "@Ella", so a card titled by its first line can't tell them apart).
