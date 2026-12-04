@@ -34,6 +34,7 @@ from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
 from api.domains.shared_transcripts.mentions import mention_rewriter
 from api.domains.shared_transcripts.models import (
+    MAX_EARLIER_SHARES,
     MAX_PREVIEW_MESSAGES,
     MAX_SHARED_MESSAGES,
     MAX_SHARED_TEXT_BYTES,
@@ -248,6 +249,13 @@ class SharedTranscriptService:
             ],
             has_earlier=has_earlier,
             own_name=self._own_name(context),
+            shares=self._earlier_shares(
+                context,
+                agent.id,
+                kinds=[SharedTranscriptSourceKind.WEB_CHAT_THREAD],
+                channel_id=str(context.user.id),
+                thread_id=thread_id,
+            ),
         )
 
     def preview_conversation(
@@ -274,7 +282,39 @@ class SharedTranscriptService:
             ],
             has_earlier=location.has_earlier,
             own_name=None,
+            shares=self._earlier_shares(
+                context,
+                agent.id,
+                kinds=[SharedTranscriptSourceKind.CONVERSATION_CHANNEL, SharedTranscriptSourceKind.CONVERSATION_THREAD],
+                channel_id=source.channel_id,
+                connection_id=location.connection.id,
+                thread_id=None if source.thread_root_id is None else str(source.thread_root_id),
+            ),
         )
+
+    def _earlier_shares(
+        self,
+        context: CurrentUserContext,
+        agent_id: UUID,
+        *,
+        kinds: Sequence[SharedTranscriptSourceKind],
+        channel_id: str,
+        connection_id: UUID | None = None,
+        thread_id: str | None = None,
+    ) -> list[SharedTranscriptListItem]:
+        """Live links already shared from a place, for the sharer to copy again."""
+        rows = self.repository.list_live_from(
+            agent_id,
+            kinds=kinds,
+            channel_id=channel_id,
+            connection_id=connection_id,
+            thread_id=thread_id,
+            limit=MAX_EARLIER_SHARES,
+        )
+        return [
+            self._list_item(context, transcript, agent_deleted=False, may_restore=lambda _: False)
+            for transcript in rows
+        ]
 
     def share(
         self, context: CurrentUserContext, agent_id: UUID, data: SharedTranscriptCreate
@@ -455,30 +495,39 @@ class SharedTranscriptService:
         may_restore: Callable[[SharedTranscript], bool],
     ) -> PaginatedItems[SharedTranscriptListItem]:
         """``may_restore``: whether the caller may restore a row, were it revoked."""
-        items = []
-        for transcript, agent_deleted in rows:
-            # A takedown, then a deleted Agent, end a link for good, so they win over Revoked.
-            share_status = (
-                SharedTranscriptStatus.TAKEN_DOWN
-                if transcript.taken_down_at is not None
-                else SharedTranscriptStatus.AGENT_DELETED
-                if agent_deleted
-                else SharedTranscriptStatus.REVOKED
-                if transcript.revoked_at is not None
-                else SharedTranscriptStatus.LIVE
-            )
-            items.append(
-                SharedTranscriptListItem(
-                    **self._read(transcript).model_dump(),
-                    agent_name=transcript.agent_name,
-                    path=f"/s/{decrypt_token(transcript.token_encrypted, self.config.agent_token_encryption_key)}",
-                    status=share_status,
-                    can_restore=share_status == SharedTranscriptStatus.REVOKED and may_restore(transcript),
-                    shared_by_display=transcript.shared_by_display,
-                    shared_by_me=transcript.shared_by_user_id == context.user.id,
-                )
-            )
+        items = [
+            self._list_item(context, transcript, agent_deleted=agent_deleted, may_restore=may_restore)
+            for transcript, agent_deleted in rows
+        ]
         return PaginatedItems(page=page, page_size=page_size, total=total, items=items)
+
+    def _list_item(
+        self,
+        context: CurrentUserContext,
+        transcript: SharedTranscript,
+        *,
+        agent_deleted: bool,
+        may_restore: Callable[[SharedTranscript], bool],
+    ) -> SharedTranscriptListItem:
+        # A takedown, then a deleted Agent, end a link for good, so they win over Revoked.
+        share_status = (
+            SharedTranscriptStatus.TAKEN_DOWN
+            if transcript.taken_down_at is not None
+            else SharedTranscriptStatus.AGENT_DELETED
+            if agent_deleted
+            else SharedTranscriptStatus.REVOKED
+            if transcript.revoked_at is not None
+            else SharedTranscriptStatus.LIVE
+        )
+        return SharedTranscriptListItem(
+            **self._read(transcript).model_dump(),
+            agent_name=transcript.agent_name,
+            path=f"/s/{decrypt_token(transcript.token_encrypted, self.config.agent_token_encryption_key)}",
+            status=share_status,
+            can_restore=share_status == SharedTranscriptStatus.REVOKED and may_restore(transcript),
+            shared_by_display=transcript.shared_by_display,
+            shared_by_me=transcript.shared_by_user_id == context.user.id,
+        )
 
     def revoke(self, context: CurrentUserContext, transcript_id: UUID) -> None:
         """By the sharer, or an Owner or Admin. Anyone else reads it as not found."""

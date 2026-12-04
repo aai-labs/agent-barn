@@ -22,6 +22,8 @@ MAX_TITLE_LENGTH = 200
 MAX_PARTICIPANT_LABEL_LENGTH = 40
 # How far back a preview reaches: the latest messages of a thread. A range is chosen inside it.
 MAX_PREVIEW_MESSAGES = 1000
+# How many live links already shared from a place the share dialog offers to copy again.
+MAX_EARLIER_SHARES = 20
 
 
 class SharedTranscriptSourceKind(str, enum.Enum):
@@ -178,6 +180,10 @@ class SharedTranscriptPreview(PydanticBaseModel):
     max_messages: int = MAX_SHARED_MESSAGES
     # The sharer's own name, offered for "show my name". None when their profile has none.
     own_name: str | None
+    # Live links already shared from this place, newest first, so the sharer can copy one
+    # again instead of making another. A Web Chat thread's are the sharer's own; a channel's
+    # include those of its threads.
+    shares: list[SharedTranscriptListItem] = Field(default_factory=list)
 
 
 class SharedTranscriptRead(PydanticBaseModel):
@@ -255,3 +261,6 @@ class SharedTranscriptTakenDown(PydanticBaseModel):
     agent_name: str
     organization_name: str
     already_revoked: bool
+
+
+SharedTranscriptPreview.model_rebuild()

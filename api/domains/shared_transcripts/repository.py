@@ -1,4 +1,5 @@
 import enum
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID, uuid4
@@ -18,7 +19,12 @@ from api.domains.events.models import (
 )
 from api.domains.events.repository import OutboxMessageRepository
 from api.domains.organizations.models import Organization
-from api.domains.shared_transcripts.models import CopiedMessage, SharedTranscript, SharedTranscriptMessage
+from api.domains.shared_transcripts.models import (
+    CopiedMessage,
+    SharedTranscript,
+    SharedTranscriptMessage,
+    SharedTranscriptSourceKind,
+)
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
 
@@ -122,6 +128,38 @@ class SharedTranscriptRepository:
                 .limit(limit)
             ).all()
             return [(transcript, bool(agent_deleted)) for transcript, agent_deleted in rows], total
+
+    def list_live_from(
+        self,
+        agent_id: UUID,
+        *,
+        kinds: Sequence[SharedTranscriptSourceKind],
+        channel_id: str,
+        connection_id: UUID | None = None,
+        thread_id: str | None = None,
+        limit: int,
+    ) -> list[SharedTranscript]:
+        """An Agent's live shares from one place, newest first. ``connection_id`` and
+        ``thread_id`` narrow it when given."""
+        conditions = [
+            col(SharedTranscript.agent_id) == agent_id,
+            col(SharedTranscript.source_kind).in_([kind.value for kind in kinds]),
+            col(SharedTranscript.source_channel_id) == channel_id,
+            col(SharedTranscript.revoked_at).is_(None),
+        ]
+        if connection_id is not None:
+            conditions.append(col(SharedTranscript.source_connection_id) == connection_id)
+        if thread_id is not None:
+            conditions.append(col(SharedTranscript.source_thread_id) == thread_id)
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(SharedTranscript)
+                    .where(*conditions)
+                    .order_by(col(SharedTranscript.created_at).desc(), col(SharedTranscript.id).desc())
+                    .limit(limit)
+                ).all()
+            )
 
     def update_title(self, transcript_id: UUID, organization_id: UUID, title: str) -> SharedTranscript | None:
         """Rename a live Shared Transcript; a revoked or missing one is left alone."""
