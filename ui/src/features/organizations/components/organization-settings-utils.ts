@@ -120,9 +120,16 @@ export const ORGANIZATION_SETTINGS_ICONS = {
   "unusual-activity": ShieldAlert,
 } as const;
 
-export function visibleOrganizationSettingsSections(canManage: boolean, isMembershipAdmin = canManage) {
+export function visibleOrganizationSettingsSections(
+  canManage: boolean,
+  isMembershipAdmin: boolean,
+  /** Whether unusual activity checks are on for the platform (`useAnomalyAvailability().settings`). */
+  unusualActivity: boolean,
+) {
   return ORGANIZATION_SETTINGS_SECTIONS.filter(
     (section) =>
-      (!section.adminOnly || canManage) && (!section.membershipAdminOnly || isMembershipAdmin),
+      (!section.adminOnly || canManage) &&
+      (!section.membershipAdminOnly || isMembershipAdmin) &&
+      (section.key !== "unusual-activity" || unusualActivity),
   );
 }

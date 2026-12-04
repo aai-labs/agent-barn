@@ -1,11 +1,23 @@
 "use client";
 
-import { BookOpenCheck, Brain, Building2, CreditCard, Gauge, KeyRound, Layers, Scale, Sparkles } from "lucide-react";
+import {
+  BookOpenCheck,
+  Brain,
+  Building2,
+  CreditCard,
+  Gauge,
+  KeyRound,
+  Layers,
+  Scale,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
 import { parseAsStringEnum, useQueryState } from "nuqs";
 
 import { SettingsPageLayout } from "@/components/settings/settings-page-layout";
 import { PlatformMemorySettings } from "@/features/agent-memory/components/platform-memory-settings";
 import { PlatformDefaultModelSettings } from "@/features/agent-settings/components/platform-default-model-settings";
+import { PlatformAnomalySettings } from "@/features/anomalies/components/platform-anomaly-settings";
 import { AgentSizesSettings } from "@/features/agent-sizes/components/agent-sizes-settings";
 import { PlatformBillingSettings } from "@/features/billing/components/platform-billing-settings";
 import { PlatformDecisionSettings } from "@/features/decisions/components/platform-decision-settings";
@@ -45,6 +57,11 @@ export const PLATFORM_SETTINGS_SECTIONS = {
     label: "Decisions",
     Icon: Scale,
     description: "The model that answers the platform's questions about Agents, for every Organization.",
+  },
+  "unusual-activity": {
+    label: "Unusual activity",
+    Icon: ShieldAlert,
+    description: "Whether Agents are checked for unusual activity, for every Organization.",
   },
   trials: {
     label: "Signup & trials",
@@ -95,6 +112,7 @@ export function PlatformSettings() {
         )}
         {active === "playbooks" && <PlatformPlaybookSettings />}
         {active === "decisions" && <PlatformDecisionSettings />}
+        {active === "unusual-activity" && <PlatformAnomalySettings />}
         {active === "trials" && <PlatformTrialSettings />}
         {active === "tiers" && <TiersSettings />}
         {active === "billing" && <PlatformBillingSettings />}

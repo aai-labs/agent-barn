@@ -8,7 +8,7 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 
 - Delivered:
   - the platform decision model and `DecisionService.decide` (AF-449);
-  - the Organization opt-in, which already tells Owners that checks may be billed to each Agent;
+  - the platform switch, the `anomaly_detection` Tier feature and the Organization's setting, which together decide whether an Organization is checked; the setting tells Owners that checks may be billed to each Agent;
   - the scheduled statistics-only check: rates against each Agent's own last 14 days, first use of tools, integrations, actions and hosts, and hard caps on model tokens and calls;
   - Anomaly records; each new one is classified once by the decision model (kind, severity, how likely it is really unusual), billed to its Agent, and stays `STATISTICS_ONLY` if that call fails (AF-459);
   - the per-Agent override, and the Agent's Unusual activity tab for Owners and Admins, which shows each item's classification;
@@ -20,6 +20,12 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-04 — platform switch and Tier feature
+
+- Changed: detection now runs for an Organization only while it is on for the platform (new `platform_anomaly_settings`, off by default, changed by a Platform Administrator in Platform settings → Unusual activity, audited as `platform.anomaly_detection.changed`), its Tier has the new `anomaly_detection` feature (every seeded Tier but Free and none), and the Organization has not turned it off. The Organization's setting was off unless turned on and is now on unless turned off, so eligible Organizations are checked and billed for classification without opting in.
+- Changed: each scheduled check first stops detection for Organizations no longer eligible, so the switch and Tier changes take effect within one run. While it is off for the platform the Organization routes answer `404`, except the settings read, which says `platform_enabled: false`, and the routes of an Agent that is quarantined, so it can still be resolved and released; its Unusual activity tab stays for the same reason.
+- Upgrade note: no migration turns the switch on, so an environment that had Organizations opted in stops checking them at deploy until a Platform Administrator turns it on. Organizations on Free that had opted in are no longer checked. Migration `c4e81d07a6f3` counts settings rows that said off without a recorded choice as on.
 
 ### 2026-12-03 — AF-465 (several critical items)
 

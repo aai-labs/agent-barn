@@ -4,11 +4,11 @@ import { useState } from "react";
 import { ShieldAlert } from "lucide-react";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import { SettingsErrorText } from "@/components/settings/settings-error-text";
 import type { Agent } from "@/features/agents/schemas";
 import { formatDate } from "@/shared/date";
 
 import { useReleaseQuarantine } from "../hooks/use-agent-anomalies";
+import { AnomalyAlert, errorMessage } from "./anomaly-alert";
 
 const TITLE = "Stopped for unusual activity";
 
@@ -67,7 +67,9 @@ export function QuarantineBanner({ agent, canRelease }: { agent: Agent; canRelea
       >
         {release.error && (
           <div className="mt-4">
-            <SettingsErrorText>{release.error.message}</SettingsErrorText>
+            <AnomalyAlert title={`${agent.name} wasn't released`}>
+              {errorMessage(release.error, "The release failed. Try again.")}
+            </AnomalyAlert>
           </div>
         )}
       </ConfirmationDialog>

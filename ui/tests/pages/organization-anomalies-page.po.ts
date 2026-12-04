@@ -12,7 +12,7 @@ export class OrganizationAnomaliesPage {
 
   /** The page's entry in the navigation rail. */
   navLink(): Locator {
-    return this.page.getByRole("navigation").getByRole("link", { name: "Unusual activity", exact: true });
+    return this.page.getByRole("navigation").getByRole("link", { name: "Flagged", exact: true });
   }
 
   anomalies(): Locator {

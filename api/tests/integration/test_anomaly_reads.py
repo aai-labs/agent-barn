@@ -39,6 +39,7 @@ from api.tests.steps.agent import (
     there_is_agent_access,
     there_is_an_agent,
 )
+from api.tests.steps.anomalies import anomaly_detection_is_on_for_the_platform
 from api.tests.steps.cost import cost_records_are_clean
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
@@ -51,6 +52,7 @@ _BASE = [
     create_test_client(),
     database_repo_is_ready(),
     database_is_clean(),
+    anomaly_detection_is_on_for_the_platform(),
     cost_records_are_clean(),
 ]
 
@@ -235,7 +237,7 @@ def test_a_new_agent_has_no_normal_yet():
         assert_that(
             response.json(),
             has_entries(
-                detection_enabled=False,
+                detection_enabled=True,
                 enough_history=False,
                 active_days=0,
                 rates=[],

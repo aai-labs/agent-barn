@@ -36,6 +36,7 @@ from sqlmodel import Session, col, select
 from api.core.config import Config, get_config
 from api.core.utils import create_injector
 from api.domains.agents.models import Agent
+from api.domains.anomalies.availability import AnomalyAvailability
 from api.domains.anomalies.models import (
     AgentActivitySeen,
     AgentAnomaly,
@@ -242,8 +243,13 @@ def main() -> None:
                 col(OrganizationAnomalySettings.organization_id) == agent.organization_id
             )
         ).first()
-    if settings is None or not settings.enabled:
-        raise SystemExit("Turn on unusual activity checks for this Agent's Organization first (Settings).")
+    if not injector.get(AnomalyAvailability).available(agent.organization_id):
+        raise SystemExit(
+            "Turn unusual activity on for the platform first (Platform settings → Unusual activity), "
+            "and put this Agent's Organization on a Tier that allows it."
+        )
+    if settings is not None and not settings.enabled:
+        raise SystemExit("This Agent's Organization turned unusual activity checks off (Settings).")
 
     seed(delegate, injector.get(AnomalyCheckService), agent.id, datetime.now(UTC), spike=args.spike)
     print(f"Seeded {HISTORY_DAYS} days of history for {agent.name}; the check has learned it.")

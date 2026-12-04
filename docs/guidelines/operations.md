@@ -659,8 +659,10 @@ Organizations on Credit buy more through Stripe Checkout (see `../features/credi
 ## Anomaly checks
 
 The `anomaly-checks` CronJob (`anomalyChecks` chart values, `11-59/15 * * * *`) compares
-each Agent of an Organization that turned [anomaly detection](../features/anomaly-detection.md)
-on with its own last 14 days. It runs five minutes after each cost sync starts, so the LLM
+each Agent of an Organization where [anomaly detection](../features/anomaly-detection.md#when-detection-runs)
+runs with its own last 14 days. It checks nothing until a Platform Administrator turns it on
+in Platform settings → Unusual activity, which a new environment and an upgrade to this
+release both start without; each run also stops detection for Organizations no longer eligible. It runs five minutes after each cost sync starts, so the LLM
 figures it reads are as fresh as they get; it reads them only up to the last completed sync.
 It needs only the API's Secret (the database), no cluster access. An Agent whose check
 fails is logged and the rest are still checked; the Job succeeds and the next run retries
