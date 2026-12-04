@@ -46,6 +46,23 @@ check telemetry-contract sh -c '
     done
 '
 
+# patch-cron-compulsory-tools.mjs: a scheduled agent turn's own toolsAllow is joined with
+# Agent Barn's compulsory tools, at the one entry every cron agent turn takes.
+check cron-compulsory-tools-contract sh -c '
+    cd "$(npm root -g)/openclaw/dist" || exit 1
+    entry=$(grep -l "^async function runCronIsolatedAgentTurn(params) {" ./*.js) || exit 1
+    grep -A1 "^async function runCronIsolatedAgentTurn(params) {" "$entry" | grep -q "params = withAgentBarnCompulsoryTools(params);" || exit 1
+    node --input-type=module -e "
+await import(\"$entry\");
+const { withAgentBarnCompulsoryTools: withTools } = await import(\"./agentbarn-cron-compulsory-tools.js\");
+const run = (toolsAllow) => withTools({ job: { payload: { kind: \"agentTurn\", message: \"m\", toolsAllow } } }).job.payload.toolsAllow;
+const capped = run([\"web_search\"]);
+for (const tool of [\"web_search\", \"agentbarn_task\", \"exec\", \"process\", \"read\", \"memory_search\", \"memory_get\"])
+  if (!capped.includes(tool)) throw new Error(\"a capped job lacks \" + tool);
+if (run([\"*\"]).length !== 1 || run(undefined) !== undefined) throw new Error(\"an uncapped job was changed\");
+"
+'
+
 if [ "$CLOUD_CLIS" = "true" ]; then
     check aws    aws --version
     check gcloud gcloud version

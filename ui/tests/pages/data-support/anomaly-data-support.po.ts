@@ -19,6 +19,8 @@ export function mockAnomaly(overrides: Json = {}): Json {
     ended_at: null,
     classification_state: "STATISTICS_ONLY",
     classification: null,
+    acknowledgement: null,
+    resolution: null,
     ...overrides,
   };
 }
@@ -42,6 +44,19 @@ export function mockNormalBehaviour(overrides: Json = {}): Json {
   };
 }
 
+/** A review the mock API records: the item's acknowledgement or resolution, by "Test User". */
+function review(anomalies: Json[], url: URL, body: Json): Json {
+  const [, id, action] = url.pathname.match(/anomalies\/([^/]+)\/(acknowledge|resolve)$/) ?? [];
+  const index = anomalies.findIndex((anomaly) => anomaly.id === id);
+  const decided = { by: "Test User", at: "2026-11-27T10:00:00Z", note: body.note ?? null };
+  const updated =
+    action === "resolve"
+      ? { ...anomalies[index], resolution: { ...decided, outcome: body.outcome } }
+      : { ...anomalies[index], acknowledgement: decided };
+  anomalies[index] = updated;
+  return updated;
+}
+
 function json(route: Route, status: number, body: unknown) {
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -53,22 +68,55 @@ export interface AnomalyMock {
 export class AnomalyDataSupport {
   constructor(private page: Page) {}
 
-  /** The Organization's opt-in and alerts: reads return the current values, writes
-   * store whichever they give. */
+  /** The Organization's own setting and alerts: reads return the current values, writes
+   * store whichever they give. `platformEnabled: false` answers as the API does while the
+   * checks are off for the platform: the read says so, and a write is not found. */
   async interceptDetection({
-    enabled = false,
+    enabled = true,
     alertsEnabled = true,
     canManage = true,
+    tierAllows = true,
+    platformEnabled = true,
     organizationId = TEST_ORG_ID,
-  }: { enabled?: boolean; alertsEnabled?: boolean; canManage?: boolean; organizationId?: string } = {}): Promise<AnomalyMock> {
+  }: {
+    enabled?: boolean;
+    alertsEnabled?: boolean;
+    canManage?: boolean;
+    tierAllows?: boolean;
+    platformEnabled?: boolean;
+    organizationId?: string;
+  } = {}): Promise<AnomalyMock> {
     const mock: AnomalyMock = { requests: [] };
     let current = { enabled, alerts_enabled: alertsEnabled };
     await this.page.route(`**/api/v1/organizations/${organizationId}/anomaly-detection`, async (route) => {
       const request = route.request();
       const body = request.postDataJSON?.() ?? null;
       mock.requests.push({ method: request.method(), url: new URL(request.url()), body });
-      if (request.method() === "PUT") current = { ...current, ...(body as Json) };
-      return json(route, 200, { ...current, can_manage: canManage, updated_at: null });
+      if (request.method() === "PUT") {
+        if (!platformEnabled) return json(route, 404, { detail: "Not found." });
+        current = { ...current, ...(body as Json) };
+      }
+      return json(route, 200, {
+        ...current,
+        platform_enabled: platformEnabled,
+        tier_allows: tierAllows,
+        can_manage: canManage,
+        updated_at: null,
+      });
+    });
+    return mock;
+  }
+
+  /** The platform-wide switch: reads return the current value, writes store theirs. */
+  async interceptPlatformSettings({ enabled = false }: { enabled?: boolean } = {}): Promise<AnomalyMock> {
+    const mock: AnomalyMock = { requests: [] };
+    let current = enabled;
+    await this.page.route("**/api/v1/platform/settings/anomaly-detection", async (route) => {
+      const request = route.request();
+      const body = request.postDataJSON?.() ?? null;
+      mock.requests.push({ method: request.method(), url: new URL(request.url()), body });
+      if (request.method() === "PUT") current = (body as { enabled: boolean }).enabled;
+      return json(route, 200, { enabled: current, updated_at: current ? "2026-12-03T09:00:00Z" : null });
     });
     return mock;
   }
@@ -79,12 +127,30 @@ export class AnomalyDataSupport {
     normal = mockNormalBehaviour(),
     agentId = MOCK_AGENT_ID,
     organizationId = TEST_ORG_ID,
-  }: { anomalies?: Json[]; normal?: Json; agentId?: string; organizationId?: string } = {}): Promise<AnomalyMock> {
+    refuseRelease,
+  }: {
+    anomalies?: Json[];
+    normal?: Json;
+    agentId?: string;
+    organizationId?: string;
+    /** Answer a release with this 409 reason instead of releasing. */
+    refuseRelease?: string;
+  } = {}): Promise<AnomalyMock> {
     const mock: AnomalyMock = { requests: [] };
     const base = `**/api/v1/organizations/${organizationId}/agents/${agentId}`;
+    await this.page.route(`${base}/quarantine/release`, async (route) => {
+      mock.requests.push({ method: "POST", url: new URL(route.request().url()), body: null });
+      if (refuseRelease) return json(route, 409, { detail: refuseRelease });
+      return route.fulfill({ status: 204 });
+    });
     let current = normal;
     await this.page.route(`${base}/anomalies**`, async (route) => {
       const url = new URL(route.request().url());
+      if (route.request().method() === "POST") {
+        const body = (route.request().postDataJSON() ?? {}) as Json;
+        mock.requests.push({ method: "POST", url, body });
+        return json(route, 200, review(anomalies, url, body));
+      }
       mock.requests.push({ method: route.request().method(), url, body: null });
       const page = Number(url.searchParams.get("page") ?? 1);
       const pageSize = Number(url.searchParams.get("page_size") ?? 50);
@@ -100,6 +166,33 @@ export class AnomalyDataSupport {
       mock.requests.push({ method: "PUT", url: new URL(route.request().url()), body });
       current = { ...current, override: body };
       return json(route, 200, body);
+    });
+    return mock;
+  }
+
+  /** The Organization's list of every Agent's flagged items, and reviews made from it. */
+  async interceptOrganization({
+    anomalies = [],
+    organizationId = TEST_ORG_ID,
+  }: { anomalies?: Json[]; organizationId?: string } = {}): Promise<AnomalyMock> {
+    const mock: AnomalyMock = { requests: [] };
+    const listPath = `/api/v1/organizations/${organizationId}/anomalies`;
+    await this.page.route(
+      (url) => url.pathname === listPath,
+      async (route) => {
+        const url = new URL(route.request().url());
+        mock.requests.push({ method: "GET", url, body: null });
+        const page = Number(url.searchParams.get("page") ?? 1);
+        const pageSize = Number(url.searchParams.get("page_size") ?? 50);
+        const items = anomalies.slice((page - 1) * pageSize, page * pageSize);
+        return json(route, 200, { page, page_size: pageSize, total: anomalies.length, items });
+      },
+    );
+    await this.page.route(/\/agents\/[^/]+\/anomalies\/[^/]+\/(acknowledge|resolve)$/, async (route) => {
+      const url = new URL(route.request().url());
+      const body = (route.request().postDataJSON() ?? {}) as Json;
+      mock.requests.push({ method: "POST", url, body });
+      return json(route, 200, review(anomalies, url, body));
     });
     return mock;
   }

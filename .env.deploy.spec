@@ -159,6 +159,12 @@ INGRESS_CLUSTER_ISSUER=letsencrypt-http01
 # Empty falls through to the cluster's default StorageClass. k3s default is
 # local-path. Set to a network-replicated class for node-loss durability.
 STORAGE_CLASS=local-path
+# StorageClass for Agent and restore point volumes only. Empty uses
+# STORAGE_CLASS. Pick a class that enforces volume sizes (a block storage class
+# such as Ceph RBD, not local-path) so one Agent can't fill a node's disk.
+# Changing it affects new volumes only; existing ones keep their class until
+# they are moved.
+AGENT_STORAGE_CLASS=
 
 # ── Restore points ───────────────────────────────────────────────────────────
 # Each restore point gets its own PVC of this size. Must be at least the agent

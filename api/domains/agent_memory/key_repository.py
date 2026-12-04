@@ -42,12 +42,16 @@ class MemoryKeyRepository:
         self,
         organization_id: UUID,
         encryption_key: str,
-        create: Callable[[], str],
+        read_models: Callable[[], list[str]],
+        create: Callable[[list[str]], str],
         validate: Callable[[str], bool],
         revoke: Callable[[str], bool],
-    ) -> str:
+        apply_models: Callable[[str, list[str]], object],
+    ) -> tuple[str, list[str]]:
+        """Returns the Organization's key and the models it lists, read and set under its key lock."""
         with Session(self.delegate.engine) as session:
             self._lock(session, organization_id)
+            models = read_models()
             organization = session.exec(select(Organization).where(Organization.id == organization_id)).first()
             if organization is None:
                 raise ValueError("Organization not found")
@@ -57,11 +61,13 @@ class MemoryKeyRepository:
             if row:
                 key = decrypt_token(row.key_encrypted, encryption_key)
                 if validate(key):
-                    return key
+                    apply_models(key, models)
+                    return key, models
                 session.add(MemoryKeyRevocation(organization_id=organization_id, key_hash=row.key_hash))
-            key = create()
+            key = create(models)
             key_hash = hashlib.sha256(key.encode()).hexdigest()
             try:
+                apply_models(key, models)
                 if row is None:
                     row = OrganizationMemoryKey(
                         organization_id=organization_id,
@@ -82,7 +88,7 @@ class MemoryKeyRepository:
                     session.commit()
                 raise
         self.revoke_pending(revoke, organization_id=organization_id)
-        return key
+        return key, models
 
     def enqueue_deletion(self, organization_id: UUID, session: Session) -> None:
         self._lock(session, organization_id)

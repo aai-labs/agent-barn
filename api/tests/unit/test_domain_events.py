@@ -802,6 +802,47 @@ def test_the_llm_provider_organizations_changed_event_refuses_an_unknown_mode(fi
     assert_that(type(raised.value), equal_to(DomainEventValidationError))
 
 
+def _llm_provider_platform_features_changed_payload(**extra) -> dict[str, object]:
+    return {
+        "connection_id": str(uuid4()),
+        "slug": "openrouter",
+        "platform_features": False,
+        "actor_display": "Platform Person",
+        "subject_display": "OpenRouter",
+        **extra,
+    }
+
+
+def _build_llm_provider_platform_features_changed_event(payload: dict[str, object]):
+    return EVENT_REGISTRY.build_event(
+        event_name="platform.llm_provider.platform_features_changed",
+        schema_version=1,
+        occurred_at=datetime.now(UTC),
+        organization_id=None,
+        actor=ActorIdentity(type=ActorIdentityType.USER, id=uuid4()),
+        subject=SubjectIdentity(type=SubjectIdentityType.SYSTEM, id=str(uuid4())),
+        correlation_id=uuid4(),
+        payload=payload,
+    )
+
+
+def test_the_llm_provider_platform_features_changed_event_carries_the_new_setting():
+    payload = _llm_provider_platform_features_changed_payload()
+
+    event = _build_llm_provider_platform_features_changed_event(payload)
+
+    assert_that(event.event_scope, equal_to(EventScope.PLATFORM))
+    assert_that(event.payload, equal_to(payload))
+
+
+@pytest.mark.parametrize("extra", [{"organization_access": "all"}, {"api_key_last4": "a1b2"}])
+def test_the_llm_provider_platform_features_changed_event_refuses_any_other_field(extra):
+    with pytest.raises(DomainEventValidationError) as raised:
+        _build_llm_provider_platform_features_changed_event(_llm_provider_platform_features_changed_payload(**extra))
+
+    assert_that(type(raised.value), equal_to(DomainEventValidationError))
+
+
 @pytest.mark.parametrize("field", ORGANIZATION_ID_LISTS)
 def test_the_llm_provider_organizations_changed_event_lists_at_most_20_ids_each(field):
     with pytest.raises(DomainEventValidationError) as raised:

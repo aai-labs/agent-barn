@@ -29,3 +29,16 @@ export const AgentSettingsUpdateSchema = z.object({
 });
 
 export type AgentSettingsUpdate = z.infer<typeof AgentSettingsUpdateSchema>;
+
+export const PlatformDefaultModelSchema = z.object({
+  model: z.string(),
+  updatedAt: z.string().nullable().optional(),
+});
+
+export type PlatformDefaultModel = z.infer<typeof PlatformDefaultModelSchema>;
+
+export const PlatformDefaultModelOptionsSchema = z.array(
+  z.object({ value: z.string(), label: z.string(), connection: z.string() }),
+);
+
+export type PlatformDefaultModelOptions = z.infer<typeof PlatformDefaultModelOptionsSchema>;

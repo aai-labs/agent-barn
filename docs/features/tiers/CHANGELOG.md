@@ -54,6 +54,10 @@ Related context: [Tiers](../tiers.md), [Credit](../credit.md), [Trial onboarding
 
 ## Changes
 
+### 2026-12-04 — Tiers — `anomaly_detection` feature
+
+- Added: the `anomaly_detection` Tier feature, on every Tier but Free and none (migration `b93f5a2c7d18`). Unlike the other features it is judged on every scheduled anomaly check, so an Organization whose Tier lacks it stops being checked without a Tier Hold. `UsagePolicy.allowed_organization_ids` answers which Organizations a feature allows, for that check. See [Anomaly detection](../anomaly-detection.md#when-detection-runs).
+
 ### 2026-11-27 — Tiers — self-signup and Tier Holds fixes
 
 - Signup & trials shows whether a Tier is available for self-signup. Enabling signup requires an available Tier at the time of the write.

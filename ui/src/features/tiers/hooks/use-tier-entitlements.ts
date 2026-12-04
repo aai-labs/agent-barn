@@ -11,6 +11,7 @@ export type TierFeatureKey =
   | "agent_webhooks"
   | "agent_memory"
   | "team"
+  | "anomaly_detection"
   | "priority_support";
 
 /**

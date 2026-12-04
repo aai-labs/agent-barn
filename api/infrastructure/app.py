@@ -8,7 +8,7 @@ from api.domains.agents.microsoft_graph_sites import MicrosoftGraphSites
 from api.domains.agents.microsoft_identity import MicrosoftAppTokens, MicrosoftIdentityClient
 from api.domains.agents.repository import AgentRepository
 from api.domains.analytics.event_handlers import ProductAnalyticsHandler
-from api.domains.anomalies.event_handlers import AnomalyAlertEmailHandler
+from api.domains.anomalies.event_handlers import AnomalyAlertEmailHandler, AnomalyQuarantineHandler
 from api.domains.artifacts.storage import ArtifactStorage
 from api.domains.chat_grants.contract import ChatGrantVerifier
 from api.domains.chat_grants.service import ChatGrantService
@@ -146,6 +146,7 @@ class AppModule(Module):
         organization_trial_expiry_handler: OrganizationTrialExpiryHandler,
         agent_budget_email_handler: AgentBudgetEmailHandler,
         anomaly_alert_email_handler: AnomalyAlertEmailHandler,
+        anomaly_quarantine_handler: AnomalyQuarantineHandler,
         security_audit_projection: SecurityAuditProjection,
         product_analytics_handler: ProductAnalyticsHandler,
         workflow_controller_handler: WorkflowControllerHandler,
@@ -159,6 +160,7 @@ class AppModule(Module):
                 organization_trial_expiry_handler,
                 agent_budget_email_handler,
                 anomaly_alert_email_handler,
+                anomaly_quarantine_handler,
                 security_audit_projection,
                 product_analytics_handler,
                 workflow_controller_handler,

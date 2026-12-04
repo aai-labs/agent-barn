@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Agent } from "@/features/agents/schemas";
 import { Fact } from "@/features/spend-limits/components/fact";
+import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 import { formatDate } from "@/shared/date";
 
 import {
@@ -19,6 +20,7 @@ import {
   useAgentNormalBehaviour,
   useUpdateAnomalyOverride,
 } from "../hooks/use-agent-anomalies";
+import { useAnomalyDetection } from "../hooks/use-anomaly-detection";
 import type { Anomaly, NormalBehaviour, Sensitivity } from "../schemas";
 import {
   BASELINE_DAYS,
@@ -34,6 +36,9 @@ import {
   isProbablyFine,
   parseCap,
 } from "../utils";
+import { AnomalyAlert, errorMessage } from "./anomaly-alert";
+import { ReviewActions, ReviewHistory } from "./anomaly-review";
+import { QuarantineBanner } from "./quarantine-banner";
 
 const DESTINATIONS_NOTE = "Destinations are the web addresses seen in tool calls.";
 
@@ -45,7 +50,18 @@ function Muted({ children }: { children: React.ReactNode }) {
   );
 }
 
-function AnomalyRow({ anomaly }: { anomaly: Anomaly }) {
+export function AnomalyRow({
+  anomaly,
+  agentId,
+  canReview,
+  agentLink,
+}: {
+  anomaly: Anomaly;
+  agentId: string;
+  canReview: boolean;
+  /** Shown where items of several Agents are listed together. */
+  agentLink?: React.ReactNode;
+}) {
   const firstUse = isFirstUse(anomaly.signal);
   const ongoing = anomaly.endedAt === null;
   return (
@@ -60,7 +76,13 @@ function AnomalyRow({ anomaly }: { anomaly: Anomaly }) {
           </span>
         )}
         {!firstUse && <Badge variant={ongoing ? "warn" : "neutral"}>{ongoing ? "Ongoing" : "Ended"}</Badge>}
+        {anomaly.resolution ? (
+          <Badge variant="ok">Resolved</Badge>
+        ) : (
+          anomaly.acknowledgement && <Badge variant="neutral">Acknowledged</Badge>
+        )}
       </div>
+      {agentLink}
       {anomaly.classification && (
         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.84rem]" style={{ color: "var(--ink-2)" }}>
           <span>{CATEGORY_LABELS[anomaly.classification.category]}</span>
@@ -86,11 +108,66 @@ function AnomalyRow({ anomaly }: { anomaly: Anomaly }) {
               .filter(Boolean)
               .join(" · ")}
       </div>
+      <ReviewHistory anomaly={anomaly} />
+      {canReview && <ReviewActions anomaly={anomaly} agentId={agentId} />}
     </li>
   );
 }
 
-function FlaggedActivity({ agent, detectionEnabled }: { agent: Agent; detectionEnabled: boolean | undefined }) {
+/** Why nothing new is being flagged, and what the reader can do about it, which depends
+ * on who turned the checks off: the platform, the Organization's tier, or the Organization. */
+function ChecksOffNotice({ agent, detectionEnabled }: { agent: Agent; detectionEnabled: boolean | undefined }) {
+  const { settings } = useAnomalyDetection();
+  const { tier } = useTierEntitlements();
+  const kept = `What was flagged for ${agent.name} before is kept below.`;
+  let notice: { title: string; body: ReactNode } | null = null;
+  if (settings && !settings.platformEnabled) {
+    notice = {
+      title: "Unusual activity checks are turned off",
+      body: `They are off for every organization for now, so nothing new is flagged. ${kept}`,
+    };
+  } else if (settings && !settings.tierAllows) {
+    notice = {
+      title: tier?.name
+        ? `Your organization's tier, ${tier.name}, doesn't include unusual activity checks`
+        : "Your organization's tier doesn't include unusual activity checks",
+      body: (
+        <>
+          Nothing new is flagged. {kept}{" "}
+          <Link href={`/dashboard/${agent.organizationId}/settings?tab=tier`}>See your tier</Link>
+        </>
+      ),
+    };
+  } else if (detectionEnabled === false) {
+    notice = {
+      title: "Unusual activity checks are off for this organization",
+      body: (
+        <>
+          Nothing new is flagged.{" "}
+          <Link href={`/dashboard/${agent.organizationId}/settings?tab=unusual-activity`}>Turn them on in Settings</Link>
+        </>
+      ),
+    };
+  }
+  if (!notice) return null;
+  return (
+    <div className="border-b px-5 py-3.5" style={{ borderColor: "var(--line)" }}>
+      <AnomalyAlert tone="notice" title={notice.title}>
+        {notice.body}
+      </AnomalyAlert>
+    </div>
+  );
+}
+
+function FlaggedActivity({
+  agent,
+  detectionEnabled,
+  canReview,
+}: {
+  agent: Agent;
+  detectionEnabled: boolean | undefined;
+  canReview: boolean;
+}) {
   const { anomalies, isLoading, error, refetch, hasMore, loadMore, isLoadingMore } = useAgentAnomalies(agent.id);
   return (
     <section className="af-card overflow-hidden" aria-label="Flagged activity">
@@ -102,14 +179,7 @@ function FlaggedActivity({ agent, detectionEnabled }: { agent: Agent; detectionE
           What {agent.name} did that was unusual for it, most recent first. {DESTINATIONS_NOTE}
         </Muted>
       </header>
-      {detectionEnabled === false && (
-        <div className="border-b px-5 py-3 text-[0.86rem]" style={{ borderColor: "var(--line)", color: "var(--ink-2)" }}>
-          Unusual activity checks are off for this organization.{" "}
-          <Link className="underline" href={`/dashboard/${agent.organizationId}/settings?tab=unusual-activity`}>
-            Turn them on in Settings
-          </Link>
-        </div>
-      )}
+      <ChecksOffNotice agent={agent} detectionEnabled={detectionEnabled} />
       {isLoading ? (
         <div className="flex items-center gap-2 px-5 py-4 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
           <Loader2 size={15} className="animate-spin" /> Loading flagged activity…
@@ -124,7 +194,7 @@ function FlaggedActivity({ agent, detectionEnabled }: { agent: Agent; detectionE
         <>
           <ul className="m-0 list-none p-0">
             {anomalies.map((anomaly) => (
-              <AnomalyRow key={anomaly.id} anomaly={anomaly} />
+              <AnomalyRow key={anomaly.id} anomaly={anomaly} agentId={agent.id} canReview={canReview} />
             ))}
           </ul>
           {hasMore && (
@@ -328,7 +398,9 @@ function NormalBehaviourSection({ agent }: { agent: Agent }) {
             <CapInput label="Most model calls per hour" value={callsValue} onChange={setCalls} error={callsCap.error} />
             <Muted>A cap is flagged whenever it is passed, whatever is usual.</Muted>
             {update.error && (
-              <SettingsErrorText>{update.error instanceof Error ? update.error.message : "Save failed"}</SettingsErrorText>
+              <AnomalyAlert title="These settings weren't saved">
+                {errorMessage(update.error, "The save failed. Try again.")}
+              </AnomalyAlert>
             )}
           </div>
         ) : (
@@ -347,7 +419,8 @@ export function AgentAnomaliesTab({ agent }: { agent: Agent }) {
   const { normal } = useAgentNormalBehaviour(agent.id);
   return (
     <div className="flex flex-col gap-6">
-      <FlaggedActivity agent={agent} detectionEnabled={normal?.detectionEnabled} />
+      <QuarantineBanner agent={agent} canRelease={normal?.canManage ?? false} />
+      <FlaggedActivity agent={agent} detectionEnabled={normal?.detectionEnabled} canReview={normal?.canManage ?? false} />
       <NormalBehaviourSection agent={agent} />
     </div>
   );

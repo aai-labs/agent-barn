@@ -13,6 +13,10 @@ class AgentProvisioningPrecondition(HTTPException):
     """
 
 
+class ModelUnavailable(AgentProvisioningPrecondition):
+    """The model the Agent would run is one its Organization can't use."""
+
+
 def refuse_on_bot(agent: Agent) -> None:
     if agent.parent_agent_id is not None:
         raise HTTPException(
@@ -56,4 +60,18 @@ class BotTokenConflictHTTPException(HTTPException):
         self.detail = (
             f"This {platform} bot token is already in use by agent '{agent_name}'. "
             f"Each agent must use a distinct {platform} app."
+        )
+
+
+class AgentQuarantined(HTTPException):
+    """An Agent stopped for critical unusual activity can't start until it is released."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "AGENT_QUARANTINED",
+                "message": "This agent was stopped because of critical unusual activity. "
+                "An owner or admin can release it once the activity is resolved.",
+            },
         )

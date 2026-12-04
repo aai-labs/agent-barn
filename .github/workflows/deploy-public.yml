@@ -312,6 +312,8 @@ jobs:
           WEB_APP_URL: ${{ vars.PUBLIC_WEB_APP_URL }}
           GRAFANA_HOST: ${{ vars.PUBLIC_GRAFANA_HOST }}
           STORAGE_CLASS: ${{ vars.PUBLIC_STORAGE_CLASS }}
+          # Optional; unset keeps Agents on STORAGE_CLASS.
+          AGENT_STORAGE_CLASS: ${{ vars.PUBLIC_AGENT_STORAGE_CLASS }}
           ARTIFACT_PURGE_ENABLED: ${{ vars.PUBLIC_ARTIFACT_PURGE_ENABLED }}
           # Restore point sizing and retention, optional; unset means the Helmfile default.
           RESTORE_POINT_SIZE: ${{ vars.PUBLIC_RESTORE_POINT_SIZE }}

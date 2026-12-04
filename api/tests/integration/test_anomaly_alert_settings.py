@@ -118,7 +118,7 @@ def test_a_check_running_when_alerts_change_still_records_what_it_found():
             assert_that(writes, not_none())
 
 
-def test_turning_detection_on_and_alerts_off_together_is_all_or_nothing():
+def test_turning_detection_and_alerts_off_together_is_all_or_nothing():
     def fail_on_alerts(self, session, event_name, **kwargs):
         if event_name == ALERTS_CHANGED:
             raise RuntimeError("database went away")
@@ -133,24 +133,24 @@ def test_turning_detection_on_and_alerts_off_together_is_all_or_nothing():
         ):
             context.client.put(
                 DETECTION.format(organization_id=context.organization.id),
-                json={"enabled": True, "alerts_enabled": False},
+                json={"enabled": False, "alerts_enabled": False},
                 headers=auth(context),
             )
 
-        assert_that(get_detection(context).json(), has_entries(enabled=False, alerts_enabled=True))
+        assert_that(get_detection(context).json(), has_entries(enabled=True, alerts_enabled=True))
         assert_that(events_named(context, SETTINGS_CHANGED), empty())
 
 
-def test_turning_detection_on_and_alerts_off_together_audits_both():
+def test_turning_detection_and_alerts_off_together_audits_both():
     with given(signed_in()) as context:
         response = context.client.put(
             DETECTION.format(organization_id=context.organization.id),
-            json={"enabled": True, "alerts_enabled": False},
+            json={"enabled": False, "alerts_enabled": False},
             headers=auth(context),
         )
 
-        assert_that(response.json(), has_entries(enabled=True, alerts_enabled=False))
+        assert_that(response.json(), has_entries(enabled=False, alerts_enabled=False))
         (detection,) = events_named(context, SETTINGS_CHANGED)
-        assert_that(detection.payload, has_entries(enabled=True, previous_enabled=False))
+        assert_that(detection.payload, has_entries(enabled=False, previous_enabled=True))
         (alerts,) = events_named(context, ALERTS_CHANGED)
         assert_that(alerts.payload, has_entries(alerts_enabled=False, previous_alerts_enabled=True))

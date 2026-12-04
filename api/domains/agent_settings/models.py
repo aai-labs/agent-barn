@@ -6,6 +6,7 @@ import sqlalchemy as sa
 from pydantic import BaseModel as PydanticBaseModel
 from pydantic import ConfigDict, Field
 from sqlmodel import Field as SqlField
+from sqlmodel import SQLModel
 
 from api.infrastructure.postgres.models import BaseModel
 
@@ -32,13 +33,27 @@ class OrganizationAgentSettings(BaseModel, table=True):
     )
 
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
-    # Tracks Config.agent_default_model while NULL rather than snapshotting it, so an
+    # Tracks the platform default model while NULL rather than snapshotting it, so an
     # Organization that never picks a default follows platform model upgrades.
     default_model: str | None = SqlField(default=None, nullable=True)
     # Spend limit (USD) for Agents that set none of their own. NULL follows
     # AGENT_DEFAULT_LLM_BUDGET_USD. Tracked live, not snapshotted: changing it moves
     # every inheriting Agent's limit.
     default_agent_llm_budget_usd: float | None = SqlField(default=None, nullable=True)
+
+
+class PlatformAgentSettings(SQLModel, table=True):
+    __tablename__: str = "platform_agent_settings"
+    __table_args__ = (sa.CheckConstraint("id = 1", name="ck_platform_agent_settings_singleton"),)
+    id: int = SqlField(default=1, primary_key=True)
+    model: str
+    updated_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
+    updated_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+
+
+class PlatformDefaultModelRead(PydanticBaseModel):
+    model: str
+    updated_at: datetime | None = None
 
 
 DefaultModelSource = Literal["organization", "platform"]

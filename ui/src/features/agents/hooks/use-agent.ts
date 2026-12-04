@@ -10,14 +10,20 @@ import { Agent, AgentSchema } from "../schemas";
 import { agentsKey } from "../utils";
 
 /**
- * While a managed update runs, the detail query polls: the server's own
+ * While a managed update runs, the detail query polls faster: the server's own
  * `updateInProgress` flag says when it has ended, and its status and
- * `lastManagedUpdate` say how. The query otherwise neither polls nor refetches
- * on focus, so without this the page would freeze on the 202's snapshot. The
- * server drops the flag by itself if the process running the update dies, so
- * this never polls forever.
+ * `lastManagedUpdate` say how. The server drops the flag by itself if the
+ * process running the update dies, so this never polls fast forever.
  */
 const UPDATE_POLL_INTERVAL_MS = 5_000;
+
+/**
+ * Otherwise an open Agent is re-read at the pace its health is, and on returning
+ * to the window: a start, stop or failure that came from somewhere else, such as
+ * another tab, another Member or the API itself, would otherwise show only after
+ * a reload. A failed read stops polling until something refetches.
+ */
+const STATUS_POLL_INTERVAL_MS = 10_000;
 
 export function useAgent(agentId: string) {
   const orgApiBase = useOrganizationApiBase();
@@ -31,10 +37,25 @@ export function useAgent(agentId: string) {
       return response.data;
     },
     enabled: !!agentId,
-    refetchInterval: (query) => (query.state.data?.updateInProgress || (query.state.data?.status === "RUNNING"
-      && query.state.data.secrets?.some((secret) => secret.isolation?.generation != null && secret.isolation.applied == null)))
-      ? UPDATE_POLL_INTERVAL_MS : false,
+    refetchInterval: (query) => {
+      if (query.state.status === "error") return false;
+      return (query.state.data?.updateInProgress || (query.state.data?.status === "RUNNING"
+        && query.state.data.secrets?.some((secret) => secret.isolation?.generation != null && secret.isolation.applied == null)))
+        ? UPDATE_POLL_INTERVAL_MS : STATUS_POLL_INTERVAL_MS;
+    },
+    refetchOnWindowFocus: true,
   });
+
+  // A status that changed under the page also dates its health and the list card.
+  const status = query.data?.status;
+  const previousStatusRef = useRef(status);
+  useEffect(() => {
+    if (previousStatusRef.current !== undefined && status !== undefined && previousStatusRef.current !== status) {
+      void queryClient.invalidateQueries({ queryKey: agentsKey.health(agentId) });
+      void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
+    }
+    previousStatusRef.current = status;
+  }, [agentId, queryClient, status]);
 
   // When an update ends, the restore points, the list card and the health
   // read it touched are stale too.

@@ -1,6 +1,7 @@
 """Disposable Garage, with control-plane authority kept out of application config."""
 
 import json
+import os
 import subprocess
 import time
 from contextlib import contextmanager
@@ -19,6 +20,8 @@ from api.infrastructure.s3.provisioner import GarageProvisioner
 GARAGE_IMAGE = "dxflrs/garage:v2.4.1"
 ADMIN_TOKEN = "c" * 64  # Disposable fixture only, never a deployment credential.
 _PROVIDERS: dict[str, GarageProvisioner] = {}
+SHARED_GARAGE_S3_ENV = "TEST_GARAGE_S3_URL"
+SHARED_GARAGE_ADMIN_ENV = "TEST_GARAGE_ADMIN_URL"
 
 
 class ComposeGarageProvisioner(GarageProvisioner):
@@ -69,7 +72,8 @@ def provision_agents(context):
 
 
 @contextmanager
-def garage_storage():
+def running_garage():
+    """A disposable single-node Garage, yielded as its S3 and admin endpoints once healthy."""
     configuration = Path(__file__).resolve().parents[1] / "fixtures/artifacts/garage.toml"
     with (
         DockerContainer(GARAGE_IMAGE)
@@ -90,6 +94,23 @@ def garage_storage():
                 if time.monotonic() >= deadline:
                     raise RuntimeError(container.get_logs()) from None
                 time.sleep(0.2)
+        yield endpoint, admin_endpoint
+
+
+@contextmanager
+def _garage_endpoints():
+    # An xdist run shares the Garage its controller started (see tests/conftest.py). Agents
+    # have unique ids, so the buckets and keys of concurrent tests never collide.
+    if os.environ.get(SHARED_GARAGE_S3_ENV):
+        yield os.environ[SHARED_GARAGE_S3_ENV], os.environ[SHARED_GARAGE_ADMIN_ENV]
+    else:
+        with running_garage() as endpoints:
+            yield endpoints
+
+
+@contextmanager
+def garage_storage():
+    with _garage_endpoints() as (endpoint, admin_endpoint):
         provider = GarageProvisioner(
             Config.model_construct(artifact_provisioner_url=admin_endpoint, artifact_provisioner_token=ADMIN_TOKEN)
         )

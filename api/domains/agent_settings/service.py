@@ -97,8 +97,9 @@ class AgentSettingsService:
             self._ensure_selectable_default(candidate, organization_id)
 
         def require_pool(session: Session) -> None:
+            held = named if candidate is not None else [self.lookup.hold_platform_default(session)]
             self._require_pool(
-                organization_id, lambda: self.llm_provider_access.require_models(session, named, organization_id)
+                organization_id, lambda: self.llm_provider_access.require_models(session, held, organization_id)
             )
 
         inheriting, _ = self.agent_repository.count_by_model_source(organization_id)

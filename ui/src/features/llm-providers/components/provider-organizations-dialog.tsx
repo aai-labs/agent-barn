@@ -104,6 +104,47 @@ export function OrganizationAccessFields({
   );
 }
 
+export function PlatformFeaturesField({
+  title,
+  checked,
+  onChange,
+}: {
+  title: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const labelId = useId();
+  const hintId = useId();
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-4">
+        <span id={labelId} className="text-sm font-medium">
+          Platform features
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-labelledby={labelId}
+          aria-describedby={hintId}
+          aria-checked={checked}
+          onClick={() => onChange(!checked)}
+          className="relative h-5 w-9 shrink-0 rounded-full transition-colors"
+          style={{ backgroundColor: checked ? "var(--ink)" : "var(--line)" }}
+        >
+          <span
+            className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform ${checked ? "translate-x-4" : ""}`}
+          />
+        </button>
+      </div>
+      <p id={hintId} className="m-0 text-[0.75rem]" style={MUTED}>
+        Decisions, Agent Memory and Playbook extraction may use {title} for every Organization, whatever is chosen
+        above.
+      </p>
+    </div>
+  );
+}
+
 export function ProviderOrganizationsDialog({
   connection,
   open,
@@ -177,9 +218,15 @@ function OrganizationsForm({
     connection.slug,
   );
   const state = useOrganizationAccess(initial.organizationAccess, initial.organizations);
+  const [platformFeatures, setPlatformFeatures] = useState(initial.platformFeatures);
+  const title = providerTitle(connection);
 
   async function save() {
-    await saveOrganizations({ organizationAccess: state.access, organizationIds: state.organizationIds })
+    await saveOrganizations({
+      organizationAccess: state.access,
+      organizationIds: state.organizationIds,
+      platformFeatures,
+    })
       .then(onSaved)
       .catch(() => undefined);
   }
@@ -192,12 +239,15 @@ function OrganizationsForm({
         void save();
       }}
     >
-      <OrganizationAccessFields state={state} legend={`Who may use ${providerTitle(connection)}`} />
-      {saveOrganizationsError ? (
-        <p className="m-0 text-[0.8rem]" style={ERROR} role="alert">
-          {failureMessage(saveOrganizationsError)}
-        </p>
-      ) : null}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        <OrganizationAccessFields state={state} legend={`Who may use ${title}`} />
+        <PlatformFeaturesField title={title} checked={platformFeatures} onChange={setPlatformFeatures} />
+        {saveOrganizationsError ? (
+          <p className="m-0 text-[0.8rem]" style={ERROR} role="alert">
+            {failureMessage(saveOrganizationsError)}
+          </p>
+        ) : null}
+      </div>
       <DialogFooter>
         <button type="button" className="af-btn" onClick={onCancel}>
           Cancel

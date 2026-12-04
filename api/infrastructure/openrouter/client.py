@@ -13,6 +13,8 @@ from api.core.config import Config, get_config
 
 logger = logging.getLogger(__name__)
 
+DECISION_MODELS_PARAMS = {"output_modalities": "decisions"}
+
 # Process-local TTL cache for the OpenRouter model catalogue. The catalogue is
 # global to the account (not per-agent) and changes rarely, so we sweep it once
 # per TTL and serve everyone from memory. Fragmented per pod; swap for a shared
@@ -143,6 +145,13 @@ class OpenRouterClient:
         """Returns the OpenRouter catalogue as {id, name, context_length, pricing}."""
         return _cached(self.config.openrouter_base_url, self._fetch_models)
 
+    def list_decision_models(self) -> list[dict]:
+        """The models OpenRouter lists as answering decisions, as `list_models` returns them."""
+        return _cached(
+            f"{self.config.openrouter_base_url}/models?output_modalities=decisions",
+            lambda: self._fetch_models(DECISION_MODELS_PARAMS),
+        )
+
     def get_credits(self, api_key: str) -> OpenRouterCredits:
         """The key's credit limit and what is left of it.
 
@@ -231,10 +240,10 @@ class OpenRouterClient:
             raise OpenRouterError(f"Unexpected /generation response for {generation_id}")
         return data
 
-    def _fetch_models(self) -> list[dict]:
+    def _fetch_models(self, params: dict[str, str] | None = None) -> list[dict]:
         url = f"{self.config.openrouter_base_url}/models"
         try:
-            resp = httpx.get(url, timeout=15)
+            resp = httpx.get(url, params=params, timeout=15)
             resp.raise_for_status()
         except httpx.HTTPError as exc:
             raise OpenRouterError(f"Failed to fetch OpenRouter models: {exc}") from exc

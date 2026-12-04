@@ -19,6 +19,9 @@ from api.tests.steps.agent_memory import agent_memory_api_setup
 
 pytestmark = pytest.mark.xdist_group("heavy_containers")
 
+SERVED_MODEL = "openrouter/contract/model"
+OTHER_MODEL = "openrouter/contract/other"
+
 
 def test_memory_and_runtime_keys_share_the_real_litellm_team_cutoff(monkeypatch):
     with given(agent_memory_api_setup(pinned_litellm_budget_is_running())) as context:
@@ -28,7 +31,7 @@ def test_memory_and_runtime_keys_share_the_real_litellm_team_cutoff(monkeypatch)
         monkeypatch.setattr(client, "_master_key", lambda: MASTER_KEY)
         org = str(uuid4())
         client.apply_team_budget(org, 1, "30d")
-        memory_key = client.generate_memory_key(org)
+        memory_key = client.generate_memory_key(org, [SERVED_MODEL])
         runtime_key = client.generate_key("contract-agent", "Contract Agent", org)
         headers = {"Authorization": f"Bearer {MASTER_KEY}"}
         memory_info = httpx.get(f"{context.litellm_url}/key/info", params={"key": memory_key}, headers=headers)
@@ -84,7 +87,7 @@ def test_a_proxy_that_drops_team_enrollment_does_not_issue_an_uncapped_memory_ke
 
         monkeypatch.setattr(httpx, "post", drop_team)
         with pytest.raises(LiteLLMError, match="memory processing key"):
-            client.generate_memory_key(org)
+            client.generate_memory_key(org, [SERVED_MODEL])
         assert_that(len(generated), equal_to(1))
         with pytest.raises(LiteLLMError):
             client.get_key_team(generated[0])
@@ -122,3 +125,23 @@ def test_stored_credentials_recover_and_hash_only_cleanup_revokes_real_keys(monk
         with pytest.raises(LiteLLMKeyNotFound):
             client.get_memory_key_info(new)
         assert_that(context.injector.get(MemoryKeyRepository).hashes(), equal_to({}))
+
+
+def test_a_memory_key_is_refused_a_model_it_does_not_list(monkeypatch):
+    with given(agent_memory_api_setup(pinned_litellm_budget_is_running())) as context:
+        config = context.injector.get(Config)
+        config.litellm_base_url = context.litellm_url
+        client = LiteLLMClient(context.injector.get(KubernetesClient), config)
+        monkeypatch.setattr(client, "_master_key", lambda: MASTER_KEY)
+        org = str(uuid4())
+        client.apply_team_budget(org, 100, "30d")
+        memory_key = client.generate_memory_key(org, [OTHER_MODEL])
+
+        response = httpx.post(
+            f"{context.litellm_url}/v1/chat/completions",
+            headers={"Authorization": f"Bearer {memory_key}"},
+            json={"model": SERVED_MODEL, "messages": [{"role": "user", "content": "hello"}]},
+            timeout=30,
+        )
+
+        assert_that(response.status_code, equal_to(403), response.text)

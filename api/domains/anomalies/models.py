@@ -5,9 +5,10 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field as SqlField
+from sqlmodel import SQLModel
 
 from api.domains.anomalies.detection import RateSignal, Sensitivity
 from api.infrastructure.postgres.models import BaseModel
@@ -78,15 +79,29 @@ def _check_in(column: str, values: type[StrEnum]) -> str:
     return f"{column} IN ({allowed})"
 
 
+class PlatformAnomalySettings(SQLModel, table=True):
+    """Whether anomaly detection is on for the platform, set by Platform Administrators.
+    No row means off."""
+
+    __tablename__: str = "platform_anomaly_settings"
+    __table_args__ = (sa.CheckConstraint("id = 1", name="ck_platform_anomaly_settings_singleton"),)
+
+    id: int = SqlField(default=1, primary_key=True)
+    enabled: bool = SqlField(default=False, nullable=False)
+    updated_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
+    updated_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+
+
 class OrganizationAnomalySettings(BaseModel, table=True):
-    """Whether an Organization has turned anomaly detection on, and whether what it flags
-    is emailed to Owners and Admins. No row means detection off and alerts on."""
+    """Whether an Organization has turned anomaly detection off, and whether what it flags
+    is emailed to Owners and Admins. No row means detection on and alerts on. Detection
+    also needs the platform switch and the Organization's Tier (`availability`)."""
 
     __tablename__: str = "organization_anomaly_settings"
     __table_args__ = (sa.UniqueConstraint("organization_id", name="uq_organization_anomaly_settings_organization_id"),)
 
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
-    enabled: bool = SqlField(default=False, nullable=False)
+    enabled: bool = SqlField(default=True, nullable=False)
     alerts_enabled: bool = SqlField(
         default=True,
         sa_column=sa.Column(sa.Boolean(), nullable=False, server_default=sa.true()),
@@ -165,6 +180,36 @@ class AgentAnomalyState(BaseModel, table=True):
     )
 
 
+class ResolutionOutcome(StrEnum):
+    """What an Owner or Admin found when they resolved flagged activity."""
+
+    # Ordinary for the Agent after all: it may stay part of what it learns as normal.
+    EXPECTED = "EXPECTED"
+    # Something was wrong: a later baseline should leave it out.
+    PROBLEM = "PROBLEM"
+
+
+class ReviewStatus(StrEnum):
+    """Where flagged activity stands with Owners and Admins."""
+
+    NEW = "NEW"
+    ACKNOWLEDGED = "ACKNOWLEDGED"
+    RESOLVED = "RESOLVED"
+
+
+class SeverityLevel(StrEnum):
+    """`classification.SEVERITY_LEVELS`, in order: the level a severity score rounds to."""
+
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+
+# What a review note can hold.
+MAX_REVIEW_NOTE = 2000
+
+
 class AgentAnomaly(BaseModel, table=True):
     """Something an Agent did that was unusual for it.
 
@@ -191,6 +236,15 @@ class AgentAnomaly(BaseModel, table=True):
         ),
         sa.Index("ix_agent_anomaly_agent_started", "agent_id", "started_at"),
         sa.Index("ix_agent_anomaly_check_id", "check_id"),
+        # The Organization's list of all its Agents' flagged activity.
+        sa.Index("ix_agent_anomaly_organization_started", "organization_id", "started_at"),
+        sa.CheckConstraint(
+            _check_in("resolution_outcome", ResolutionOutcome), name="check_agent_anomaly_resolution_outcome"
+        ),
+        # Resolved means resolved with an outcome, and an outcome means resolved.
+        sa.CheckConstraint(
+            "(resolved_at IS NULL) = (resolution_outcome IS NULL)", name="check_agent_anomaly_resolution_complete"
+        ),
     )
 
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
@@ -218,10 +272,42 @@ class AgentAnomaly(BaseModel, table=True):
     classification_attempted_at: datetime | None = SqlField(
         default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
     )
+    # An Owner's or Admin's review. The name is kept as it was, so the history still
+    # reads after the person leaves (their id is then cleared).
+    acknowledged_at: datetime | None = SqlField(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
+    acknowledged_by_user_id: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+    acknowledged_by_display: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+    acknowledgement_note: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+    resolved_at: datetime | None = SqlField(
+        default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
+    )
+    resolved_by_user_id: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+    resolved_by_display: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+    resolution_outcome: str | None = SqlField(default=None, nullable=True, max_length=16)
+    resolution_note: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
+
+
+class PlatformAnomalySettingsRead(PydanticBaseModel):
+    enabled: bool
+    updated_at: datetime | None = None
+
+
+class PlatformAnomalySettingsUpdate(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
 
 
 class AnomalyDetectionSettingsRead(PydanticBaseModel):
+    # Whether a Platform Administrator has detection on. While it is off nothing is
+    # checked, and the Organization's other routes answer 404.
+    platform_enabled: bool
     enabled: bool
+    # Whether the Organization's Tier allows detection. While it does not, nothing is
+    # checked whatever `enabled` says, and it cannot be turned on.
+    tier_allows: bool
     alerts_enabled: bool
     can_manage: bool
     updated_at: datetime | None
@@ -252,6 +338,36 @@ class AnomalyClassificationRead(PydanticBaseModel):
     unusual_probability: float | None
 
 
+class AnomalyAcknowledgementRead(PydanticBaseModel):
+    by: str | None
+    at: datetime
+    note: str | None
+
+
+class AnomalyResolutionRead(AnomalyAcknowledgementRead):
+    outcome: ResolutionOutcome
+
+
+def _note(value: str | None) -> str | None:
+    stripped = (value or "").strip()
+    return stripped or None
+
+
+class AnomalyAcknowledge(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str | None = Field(default=None, max_length=MAX_REVIEW_NOTE)
+
+    @field_validator("note")
+    @classmethod
+    def _blank_is_none(cls, value: str | None) -> str | None:
+        return _note(value)
+
+
+class AnomalyResolve(AnomalyAcknowledge):
+    outcome: ResolutionOutcome
+
+
 class AgentAnomalyRead(PydanticBaseModel):
     id: UUID
     signal: AnomalySignal
@@ -265,6 +381,15 @@ class AgentAnomalyRead(PydanticBaseModel):
     classification_state: ClassificationState
     # None until the Anomaly is classified.
     classification: AnomalyClassificationRead | None
+    acknowledgement: AnomalyAcknowledgementRead | None
+    resolution: AnomalyResolutionRead | None
+
+
+class OrganizationAnomalyRead(AgentAnomalyRead):
+    """An item in the Organization's list, which mixes its Agents."""
+
+    agent_id: UUID
+    agent_name: str
 
 
 class AgentAnomalyOverrideRead(PydanticBaseModel):

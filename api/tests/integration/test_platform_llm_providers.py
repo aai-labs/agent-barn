@@ -120,6 +120,7 @@ def test_a_platform_admin_sees_that_no_key_is_set():
                     "env_key_last4": None,
                     "organization_access": "all",
                     "organization_count": 0,
+                    "platform_features": True,
                 }
             ),
         )

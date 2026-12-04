@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -30,9 +31,15 @@ class PlatformPlaybookRepository:
             )
 
     def set_model(
-        self, model: str, default_model: str, actor_id: UUID, actor_display: str
+        self,
+        model: str,
+        default_model: str,
+        actor_id: UUID,
+        actor_display: str,
+        in_transaction: Callable[[Session], None],
     ) -> tuple[PlatformPlaybookSettingsRead, list[UUID]]:
-        """Persist the choice and its audit event; saving the current choice records nothing."""
+        """Persist the choice and its audit event, after `in_transaction` runs in the same transaction;
+        saving the current choice records nothing."""
         with Session(self.delegate.engine) as session:
             # Serializes global changes, including creation of the singleton row.
             session.connection().execute(
@@ -43,6 +50,7 @@ class PlatformPlaybookRepository:
             previous = row.model if row else default_model
             if row and previous == model:
                 return PlatformPlaybookSettingsRead(model=row.model, updated_at=row.updated_at), []
+            in_transaction(session)
             now = datetime.now(UTC)
             session.merge(PlatformPlaybookSettings(id=1, model=model, updated_at=now, updated_by=actor_id))
             event = EVENT_REGISTRY.build_event(

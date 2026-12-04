@@ -4,13 +4,22 @@ import type { AnomalyCategory, AnomalySeverity, AnomalySignal, RateSignal, Sensi
 
 export const anomaliesKey = {
   all: ["anomalies"] as const,
+  platform: () => ["platform-anomaly-settings"] as const,
   detection: (organizationId: string) => ["anomalies", "detection", organizationId] as const,
   agent: (organizationId: string, agentId: string) => ["anomalies", "agent", organizationId, agentId] as const,
   list: (organizationId: string, agentId: string) =>
     ["anomalies", "agent", organizationId, agentId, "list"] as const,
   normal: (organizationId: string, agentId: string) =>
     ["anomalies", "agent", organizationId, agentId, "normal"] as const,
+  organization: (organizationId: string, filters: object) => ["anomalies", "organization", organizationId, filters] as const,
 };
+
+/** The Organization page's status choices, and the review statuses each one lists. */
+export const REVIEW_FILTERS = {
+  unresolved: { label: "Needs review", statuses: ["NEW", "ACKNOWLEDGED"] },
+  resolved: { label: "Resolved", statuses: ["RESOLVED"] },
+} as const;
+export type ReviewFilter = keyof typeof REVIEW_FILTERS;
 
 /** Agents need activity on this many different days before anything is flagged. */
 export const MIN_ACTIVE_DAYS = 3;

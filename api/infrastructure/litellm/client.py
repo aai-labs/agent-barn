@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 # with no budget_duration simply never resets, so the window is sent as None.
 ONE_OFF_BUDGET_WINDOW = "once"
 PRICE_LIST_PATH = "/public/litellm_model_cost_map"
+DECISIONS_ENDPOINT = "/v1/decisions"
 BARE_PRICE_KEY_PROVIDERS = frozenset({ProviderType.OPENAI, ProviderType.ANTHROPIC})
 PRICE_KEY_PREFIXES = {
     ProviderType.GEMINI: "gemini",
@@ -56,6 +57,9 @@ class LiteLLMModelPrice:
     output_cost_per_token: Decimal
     cache_read_input_token_cost: Decimal | None
     cache_creation_input_token_cost: Decimal | None
+    supports_function_calling: bool = False
+    supports_response_schema: bool = False
+    supports_decisions: bool = False
 
 
 def _price(value: object) -> Decimal | None:
@@ -83,6 +87,7 @@ def _model_price(key: str, entry: object) -> LiteLLMModelPrice | None:
     if input_price is None or output_price is None or input_price <= 0 or output_price <= 0:
         return None
     mode = entry.get("mode")
+    endpoints = entry.get("supported_endpoints")
     return LiteLLMModelPrice(
         key=key,
         mode=mode if isinstance(mode, str) else None,
@@ -90,6 +95,9 @@ def _model_price(key: str, entry: object) -> LiteLLMModelPrice | None:
         output_cost_per_token=output_price,
         cache_read_input_token_cost=_non_negative_price(entry.get("cache_read_input_token_cost")),
         cache_creation_input_token_cost=_non_negative_price(entry.get("cache_creation_input_token_cost")),
+        supports_function_calling=entry.get("supports_function_calling") is True,
+        supports_response_schema=entry.get("supports_response_schema") is True,
+        supports_decisions=isinstance(endpoints, list) and DECISIONS_ENDPOINT in endpoints,
     )
 
 
@@ -420,7 +428,7 @@ class LiteLLMClient:
         if self.get_key_team(key) != org_id:
             raise LiteLLMError("LiteLLM did not apply the team assignment")
 
-    def generate_memory_key(self, org_id: str) -> str:
+    def generate_memory_key(self, org_id: str, models: list[str]) -> str:
         """A backend-only key sharing the runtime team's combined spend limit."""
         key = None
         try:
@@ -430,7 +438,7 @@ class LiteLLMClient:
                 json={
                     "key_alias": f"agentbarn-memory-{org_id}",
                     "team_id": org_id,
-                    "models": [],
+                    "models": models,
                     "metadata": {"organization_id": org_id, "agentbarn_memory": True},
                 },
                 timeout=self._TIMEOUT,
