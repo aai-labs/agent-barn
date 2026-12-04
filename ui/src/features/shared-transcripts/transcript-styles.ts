@@ -1,8 +1,9 @@
 /**
  * Inline styles for the standalone Share Link document, in the agentbarn.dev look:
- * General Sans and IBM Plex Mono, ink on stone, square corners, an orange offset shadow
- * on the transcript, numbered messages in a reading column. Allowed by its hash in the
- * Content Security Policy, so it holds no per-transcript values.
+ * General Sans and IBM Plex Mono, ink on stone, and the conversation as a chat: people
+ * on the right in a tint of their own, the Agent on the left. Allowed by its hash in the
+ * Content Security Policy, so it holds no per-transcript values: people's tints are
+ * classes, p1 to p6.
  *
  * The fonts come first, from `fontFaces`: the page links them from /fonts/share on its
  * own origin, and a downloaded copy embeds them so it reads the same offline.
@@ -59,6 +60,12 @@ export const TRANSCRIPT_STYLES = `
   --hl-meta: #b5b7bc;
   --hl-add-bg: #1f3325;
   --hl-del-bg: #3a2222;
+  --person-1: #6366f1;
+  --person-2: #0891b2;
+  --person-3: #65a30d;
+  --person-4: #c026d3;
+  --person-5: #d97706;
+  --person-6: #e11d48;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -111,27 +118,40 @@ main { flex: 1; padding-top: 40px; padding-bottom: 64px; }
 h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; letter-spacing: -0.035em; font-weight: 700; overflow-wrap: anywhere; }
 .with { font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; letter-spacing: -0.035em; font-weight: 700; color: var(--orange); overflow-wrap: anywhere; }
 
-.transcript { margin-top: 32px; margin-right: 10px; background: var(--paper); border: 1px solid var(--frame); box-shadow: 10px 10px 0 var(--orange); }
-.messages { list-style: none; }
-.messages + .thread > summary, .thread + .messages { border-top: 1px solid var(--frame); }
-.message { display: grid; grid-template-columns: 52px 128px minmax(0, 1fr); align-items: baseline; padding: 10px 28px 10px 0; }
-.message + .message { border-top: 1px solid var(--rule); }
-.thread .message + .message { border-top: 0; }
-.messages > .message:nth-child(even) { background: var(--stripe); }
-.index { font-family: var(--mono); font-size: 11px; color: var(--stone); text-align: right; padding-right: 14px; }
-.agent .index { color: var(--orange-text); font-weight: 600; }
-.sender { font-weight: 600; font-size: 13.5px; padding-right: 12px; overflow-wrap: anywhere; }
-.agent .sender { color: var(--orange-text); }
-.tag { display: inline-block; margin-left: 6px; font-family: var(--mono); font-size: 9.5px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid #17181b; background: var(--orange); color: #17181b; padding: 0 4px; vertical-align: 1px; }
+.transcript { margin-top: 32px; background: var(--paper); border: 1px solid var(--line); padding: 28px 32px 0; }
+.messages { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.messages + .thread, .thread + .messages, .thread + .thread { margin-top: 22px; }
+.message { display: flex; flex-direction: column; min-width: 0; }
+.message.speaks { margin-top: 14px; }
+.messages > .message:first-child { margin-top: 0; }
+.avatar { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; font-size: 11.5px; font-weight: 700; line-height: 1; color: #fff; background: var(--tint); }
+.sender { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
 .body { max-width: 72ch; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
 
-.thread > summary { display: flex; align-items: center; gap: 10px; list-style: none; cursor: pointer; padding: 10px 28px 10px 20px; background: var(--chip); border-bottom: 1px solid var(--rule); font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--stone); }
+.participant { align-items: flex-end; }
+.participant.speaks { display: grid; grid-template-columns: minmax(0, 1fr) auto; justify-items: end; column-gap: 8px; row-gap: 4px; }
+.participant .avatar { grid-column: 2; grid-row: 1; }
+.participant .sender { grid-column: 1; grid-row: 1; }
+.participant .body { grid-column: 1 / -1; max-width: min(78%, 64ch); padding: 9px 14px; border-radius: 18px 18px 4px 18px; background: var(--chip); background: color-mix(in oklch, var(--tint) 14%, var(--paper)); }
+.p1 { --tint: var(--person-1); } .p2 { --tint: var(--person-2); } .p3 { --tint: var(--person-3); }
+.p4 { --tint: var(--person-4); } .p5 { --tint: var(--person-5); } .p6 { --tint: var(--person-6); }
+
+.agent { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; padding-right: 8%; }
+.agent .avatar { --tint: var(--orange); width: 28px; height: 28px; color: #17181b; grid-row: 1 / span 2; }
+.agent .sender, .agent .body { grid-column: 2; }
+.agent .sender { margin-bottom: 2px; color: var(--orange-text); }
+.tag { display: inline-block; font-family: var(--mono); font-size: 9.5px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid #17181b; background: var(--orange); color: #17181b; padding: 0 4px; }
+
+.thread > summary { display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer; font-size: 12.5px; color: var(--stone); }
 .thread > summary::-webkit-details-marker { display: none; }
-.thread + .thread > summary { border-top: 1px solid var(--frame); }
-.thread:not([open]) > summary { border-bottom: 0; }
-.caret { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; transform: rotate(-90deg); transition: transform 0.12s; }
+.thread > summary::before, .thread > summary::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.pill { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 6px; max-width: 80%; padding: 3px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); text-align: center; }
+.pill b { color: var(--ink); font-weight: 600; }
+.thread > summary:hover .pill { border-color: var(--stone); color: var(--ink); }
+.thread[open] > .messages { margin-top: 16px; }
+.caret { width: 0; height: 0; margin-left: 2px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; transform: rotate(-90deg); transition: transform 0.12s; }
 .thread[open] .caret { transform: none; }
-.note { border-top: 1px solid var(--frame); background: var(--chip); padding: 14px 40px; font-family: var(--mono); font-size: 12px; color: var(--stone); }
+.note { margin: 28px -32px 0; border-top: 1px solid var(--line); background: var(--chip); padding: 14px 32px; font-family: var(--mono); font-size: 12px; color: var(--stone); }
 
 .body > :first-child { margin-top: 0; }
 .body p, .body ul, .body ol, .body pre, .body blockquote, .body table, .body hr { margin-top: 8px; }
@@ -190,20 +210,19 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 
 @media (max-width: 640px) {
   main { padding-top: 32px; padding-bottom: 48px; }
-  .transcript { margin-top: 24px; box-shadow: 6px 6px 0 var(--orange); margin-right: 6px; }
-  .message { grid-template-columns: 36px minmax(0, 1fr); padding-right: 16px; }
-  .index { padding-right: 10px; }
-  .sender, .body { grid-column: 2; }
-  .body { margin-top: 2px; }
-  .thread > summary { padding-left: 14px; padding-right: 16px; }
-  .note { padding-left: 18px; padding-right: 18px; }
+  .transcript { margin-top: 24px; padding: 20px 14px 0; }
+  .participant .body { max-width: 88%; }
+  .agent { grid-template-columns: 24px minmax(0, 1fr); column-gap: 10px; padding-right: 0; }
+  .agent .avatar { width: 24px; height: 24px; }
+  .thread > summary { gap: 8px; }
+  .pill { max-width: 90%; }
+  .note { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
   .panel { margin-top: 28px; padding: 18px 18px; box-shadow: 6px 6px 0 var(--orange); margin-right: 6px; }
 }
 
 @media print {
   body { background: #fff; }
   .stripe, .actions, .cta-band { display: none; }
-  .transcript { box-shadow: none; }
   .body pre { white-space: pre-wrap; }
 }
 `;

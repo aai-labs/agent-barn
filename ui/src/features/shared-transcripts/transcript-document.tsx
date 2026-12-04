@@ -90,6 +90,7 @@ export async function transcriptDocument(
   const styles = variant === "download" ? await loadDownloadStylesheet() : PAGE_STYLESHEET;
   const description = `A conversation with ${transcript.agent_name}, shared from Agent Barn.`;
   const cardUrl = `${origin}/s/card`;
+  const people = tintsByPerson(transcript.messages);
   // A downloaded copy has no origin of its own, so its links are absolute.
   const home = variant === "download" ? origin : "";
   const html = await render(
@@ -149,26 +150,24 @@ export async function transcriptDocument(
         <article className="transcript" aria-label="Conversation">
           {groupByThread(transcript.messages).map((group) =>
             group.thread === null ? (
-              <ol key={group.start} className="messages" start={group.start + 1}>
-                {group.messages.map((message, offset) => (
-                  <MessageRow key={offset} message={message} index={group.start + offset} reply={false} />
-                ))}
-              </ol>
+              <Messages key={group.start} messages={group.messages} people={people} />
             ) : (
               <details key={group.start} className="thread" open>
                 <summary>
-                  <span className="caret" aria-hidden="true" />
-                  Thread {String(group.thread).padStart(2, "0")}
-                  <span className="dot" aria-hidden="true">
-                    ·
+                  <span className="pill">
+                    <b>Thread</b>
+                    <span className="dot" aria-hidden="true">
+                      ·
+                    </span>
+                    {group.messages.length} messages
+                    <span className="dot" aria-hidden="true">
+                      ·
+                    </span>
+                    {speakers(group.messages)}
+                    <span className="caret" aria-hidden="true" />
                   </span>
-                  {group.messages.length} messages
                 </summary>
-                <ol className="messages" start={group.start + 1}>
-                  {group.messages.map((message, offset) => (
-                    <MessageRow key={offset} message={message} index={group.start + offset} reply={offset > 0} />
-                  ))}
-                </ol>
+                <Messages messages={group.messages} people={people} />
               </details>
             ),
           )}
@@ -399,21 +398,60 @@ function groupByThread(messages: TranscriptMessage[]): MessageGroup[] {
   return groups;
 }
 
-/** One message on one line: its number, who sent it, then what they wrote. */
-function MessageRow({ message, index, reply }: { message: TranscriptMessage; index: number; reply: boolean }) {
-  const kind = message.from_agent ? "agent" : "participant";
+/** How many tints people cycle through; each has a class in the stylesheet. */
+const PERSON_TINTS = 6;
+
+/** Each person's tint, by order of first appearance: the page allows no inline style. */
+function tintsByPerson(messages: TranscriptMessage[]): Map<string, number> {
+  const tints = new Map<string, number>();
+  for (const message of messages) {
+    if (!message.from_agent && !tints.has(message.sender_label)) {
+      tints.set(message.sender_label, (tints.size % PERSON_TINTS) + 1);
+    }
+  }
+  return tints;
+}
+
+/** Who spoke in a thread, in order, the first three by name. */
+function speakers(messages: TranscriptMessage[]): string {
+  const names = [...new Set(messages.map((message) => message.sender_label))];
+  return names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+}
+
+/** An avatar's letter: a numbered user's number, otherwise the label's first letter. */
+function initial(label: string): string {
+  const numbered = /^User (\d+)$/.exec(label);
+  if (numbered) return numbered[1];
+  return (Array.from(label.trim())[0] ?? "?").toLocaleUpperCase();
+}
+
+/** A run of messages like a chat: people on the right in their tint, the Agent on the left. */
+function Messages({ messages, people }: { messages: TranscriptMessage[]; people: Map<string, number> }) {
   return (
-    <li className={reply ? `message ${kind} reply` : `message ${kind}`}>
-      <span className="index" aria-hidden="true">
-        {String(index + 1).padStart(2, "0")}
-      </span>
-      <span className="sender">
-        {message.sender_label}
-        {message.from_agent && <span className="tag">Agent</span>}
-      </span>
-      <div className="body">
-        <TranscriptMarkdown content={message.content} />
-      </div>
-    </li>
+    <ol className="messages">
+      {messages.map((message, index) => {
+        // Who is speaking shows only when the speaker changes.
+        const speaks = index === 0 || messages[index - 1].sender_label !== message.sender_label;
+        const kind = message.from_agent ? "agent" : `participant p${people.get(message.sender_label) ?? 1}`;
+        return (
+          <li key={index} className={speaks ? `message ${kind} speaks` : `message ${kind}`}>
+            {speaks && (
+              <span className="avatar" aria-hidden="true">
+                {initial(message.sender_label)}
+              </span>
+            )}
+            {speaks && (
+              <span className="sender">
+                {message.sender_label}
+                {message.from_agent && <span className="tag">Agent</span>}
+              </span>
+            )}
+            <div className="body">
+              <TranscriptMarkdown content={message.content} />
+            </div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }

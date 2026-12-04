@@ -112,28 +112,42 @@ test.describe("Shared Transcript page", () => {
     expect(loaded).toEqual([true, true, 5]);
   });
 
-  test("groups a channel's threads, each message on one line under its thread", async ({ page }) => {
+  test("reads as a chat: people on the right, the Agent on the left, each thread behind a divider", async ({
+    page,
+  }) => {
     await page.goto(`/s/${SHARE_TOKENS.threads}`);
 
     const threads = page.locator("details.thread");
     await expect(threads).toHaveCount(2);
-    await expect(threads.nth(0).locator("summary")).toHaveText("Thread 01·3 messages");
-    await expect(threads.nth(1).locator("summary")).toHaveText("Thread 02·2 messages");
+    await expect(threads.nth(0).locator("summary")).toHaveText("Thread·3 messages·User 2, Ella");
+    await expect(threads.nth(1).locator("summary")).toHaveText("Thread·2 messages·User 1, Ella");
     await expect(page.locator(".message").first()).toContainText("Morning all");
-    await expect(threads.nth(0).locator(".message .index")).toHaveText(["02", "03", "04"]);
-    await expect(threads.nth(0).locator(".message.reply")).toHaveCount(2);
 
-    // The sender and the message share a line.
-    const row = threads.nth(0).locator(".message").first();
-    const sender = await row.locator(".sender").boundingBox();
-    const body = await row.locator(".body p").boundingBox();
-    expect(Math.abs((sender?.y ?? 0) - (body?.y ?? 100))).toBeLessThan(6);
-    expect(body?.x ?? 0).toBeGreaterThan((sender?.x ?? 0) + (sender?.width ?? 0) - 1);
+    // Each person keeps one tint, by order of appearance; an avatar shows a numbered user's number.
+    await expect(page.locator(".message.participant.p1").first()).toContainText("Morning all");
+    await expect(threads.nth(0).locator(".message.participant.p2")).toHaveCount(2);
+    await expect(threads.nth(0).locator(".message.participant .avatar").first()).toHaveText("2");
+
+    // People's bubbles sit on the right, the Agent's words on the left.
+    const transcript = await page.locator(".transcript").boundingBox();
+    const person = await threads.nth(0).locator(".message.participant .body").first().boundingBox();
+    const agent = await threads.nth(0).locator(".message.agent .body").boundingBox();
+    const right = (transcript?.x ?? 0) + (transcript?.width ?? 0);
+    expect(right - ((person?.x ?? 0) + (person?.width ?? 0))).toBeLessThan(48);
+    expect((agent?.x ?? 1000) - (transcript?.x ?? 0)).toBeLessThan(96);
 
     // A thread folds away without any script.
     await threads.nth(0).locator("summary").click();
     await expect(threads.nth(0).getByText("Which account?")).toBeHidden();
     await expect(threads.nth(1).getByText("Thanks, @someone.")).toBeVisible();
+  });
+
+  test("names the speaker only when the speaker changes", async ({ page }) => {
+    await page.goto(`/s/${SHARE_TOKENS.code}`);
+
+    await expect(page.locator(".message.agent")).toHaveCount(4);
+    await expect(page.locator(".message.agent .sender")).toHaveCount(1);
+    await expect(page.locator(".message.agent .avatar")).toHaveCount(1);
   });
 
   test("always closes with the Agent Barn band, sending readers to sign up only where they can", async ({ page }) => {

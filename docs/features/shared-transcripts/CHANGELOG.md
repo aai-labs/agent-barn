@@ -18,6 +18,12 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-04 — the public page reads as a chat
+
+- Changed by decision: the page dropped the numbered rows, the table borders and the orange offset shadow, which read like a log. People's messages are bubbles on the right in a muted tint per person; the Agent's are on the left beside its avatar. Threads open under a divider pill naming who spoke. One layout for Web Chat and Conversations shares, chosen over a feed for channels and over cards per thread (9 of the 17 threads in the staging `#qa-ttest` data start with a bare "@Ella", so a card titled by its first line can't tell them apart).
+- Kept: no script, the same CSP with one hashed stylesheet, markdown and highlighting, folding threads, the download. Message times are not shown; shares don't store them.
+- Evidence: the page spec's thread test now checks the tints, the avatar number, which side each speaker is on and folding, and a new test checks the speaker shows only when it changes; all 38 Shared Transcripts Playwright tests pass. Screenshots of real staging-shaped shares (Web Chat and Slack) checked at 1440 and 390, light and dark, with no script on the page and no console errors.
+
 ### 2026-12-04 — labels for people in a Conversations share
 
 - Added by decision: a Conversations sharer may label each person ("Customer", "Support lead") instead of "User N". Labels are keyed by the share's own numbering and copied into the snapshot as text, so no schema change. The API refuses duplicate labels (ignoring case, counting the default "User N"), the Agent's name, keys for no one in the share, and labels on a Web Chat share; over 40 characters is 422. Real names are never filled in for the sharer.
