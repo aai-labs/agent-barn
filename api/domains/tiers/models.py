@@ -54,6 +54,7 @@ class TierFeature(str, enum.Enum):
     AGENT_WEBHOOKS = "agent_webhooks"
     AGENT_MEMORY = "agent_memory"
     TEAM = "team"
+    ANOMALY_DETECTION = "anomaly_detection"
     PRIORITY_SUPPORT = "priority_support"
 
 
@@ -415,8 +416,9 @@ def check_tier_values(
         raise ValueError("the none Tier is never offered and grants nothing")
 
 
-# What the migration that created the catalog seeded, from the public pricing page. Kept
-# here for tests that reset the catalog; the migration carries its own copy, as migrations do.
+# What the migrations seeded, from the public pricing page: the one that created the catalog
+# and those that added a feature since. Kept here for tests that reset the catalog; the
+# migrations carry their own copies, as migrations do.
 _EVERY_FEATURE = [feature.value for feature in TierFeature]
 SEED_TIERS: tuple[dict[str, object], ...] = (
     {

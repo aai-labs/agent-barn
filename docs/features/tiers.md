@@ -26,7 +26,7 @@ Stored in `tier`, a Platform Resource. Each column:
 | `one_time_credit_usd` | Credit granted once, when an Organization first comes onto the Tier. |
 | `agent_limit` | How many live Agents an Organization on the Tier may run. |
 | `allowed_platform_keys` | The Platforms its Agents may be reached on; null allows every Platform. Keys are those of the shipped Platform Plugins, so `web` is Web Chat and `agentbarn_telegram` is Agent Barn Telegram. |
-| `features` | What else it allows: `custom_agents`, `integrations`, `templates_and_skills`, `workflows`, `agent_webhooks`, `agent_memory`, `team`, `priority_support` (display only). |
+| `features` | What else it allows: `custom_agents`, `integrations`, `templates_and_skills`, `workflows`, `agent_webhooks`, `agent_memory`, `team`, `anomaly_detection`, `priority_support` (display only). |
 | `contact_url` | Where people go to ask for a contact-only Tier. |
 
 Amounts are US dollars, stored as `NUMERIC(10,2)` and returned as decimal strings.
@@ -51,6 +51,8 @@ Migration `55e07653f502` seeded the pricing page's Tiers, all switched off:
 | `cloud_2` | $100 per month | $100 monthly, $10 once | 4 | All | All |
 | `pilot` (contact) | $500 per one-week pilot | — | 4 | All | All |
 | `none` | — | — | 0 | None | None |
+
+Migration `b93f5a2c7d18` later added `anomaly_detection` to every Tier but `free` and `none`.
 
 Tests reset the catalog to this seed (`SEED_TIERS` in `../../api/domains/tiers/models.py`); the migration keeps its own copy.
 
@@ -97,6 +99,7 @@ It refuses only **new or more** use. Reading, editing, disabling and deleting wh
 | `agent_webhooks` | Creating a webhook; enabling a disabled one |
 | `agent_memory` | Turning Agent Memory on; creating a Memory Grant |
 | `team` | Inviting a member |
+| `anomaly_detection` | Turning [anomaly detection](anomaly-detection.md#when-detection-runs) on. The one feature that also stops existing use: an Organization whose Tier lacks it is no longer checked, from the next scheduled check, with no Tier Hold |
 | `priority_support` | Nothing; display only |
 
 The web app reads `entitlements` from the Organization read and hides or explains what would be refused: the hire dialog and onboarding offer only the ready-made assistant without `custom_agents`, and each gated add, connect, invite or enable control is replaced by a short note naming the Tier.

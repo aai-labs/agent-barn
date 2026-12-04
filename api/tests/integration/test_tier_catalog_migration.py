@@ -4,6 +4,7 @@ database of their own."""
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from uuid import uuid7
 
 import pytest
@@ -20,6 +21,8 @@ PRE_MIGRATION_REVISION = "d1a390e7b2c4"
 TIER_CATALOG_REVISION = "55e07653f502"
 FREE_REPLACES_TRIAL_REVISION = "86bca32c95be"
 SUBSCRIPTIONS_REVISION = "38de1199ae19"
+ANOMALY_DETECTION_FEATURE_REVISION = "b93f5a2c7d18"
+ANOMALY_DETECTION = "anomaly_detection"
 _SUSPENSION_COLUMNS = {
     "agent": {"suspended_at", "suspension_reason", "memory_suspended_at", "memory_suspension_reason"},
     "communication_connection": {"suspended_at", "suspension_reason"},
@@ -127,7 +130,8 @@ def test_the_migration_seeds_the_catalog_as_the_models_describe_it_all_switched_
                     seed["one_time_credit_usd"],
                     seed["agent_limit"],
                     seed["allowed_platform_keys"],
-                    seed["features"],
+                    # Added to the Tiers that allow it by a later migration.
+                    [feature for feature in cast(list[str], seed["features"]) if feature != ANOMALY_DETECTION],
                     seed["contact_url"],
                 )
                 for seed in SEED_TIERS
@@ -135,6 +139,39 @@ def test_the_migration_seeds_the_catalog_as_the_models_describe_it_all_switched_
         ),
     )
     assert_that([row.enabled for row in rows], equal_to([False] * len(SEED_TIERS)))
+
+
+def test_every_tier_but_free_and_none_comes_to_allow_anomaly_detection(database_before_tiers):
+    database = database_before_tiers
+    command.upgrade(database.config, TIER_CATALOG_REVISION)
+    with database.engine.begin() as connection:
+        connection.execute(text("UPDATE tier SET features = '[\"team\"]' WHERE key = 'pilot'"))
+
+    command.upgrade(database.config, ANOMALY_DETECTION_FEATURE_REVISION)
+
+    with database.engine.connect() as connection:
+        features = dict(connection.execute(text("SELECT key, features FROM tier")).all())
+    seeded = {seed["key"]: cast(list[str], seed["features"]) for seed in SEED_TIERS}
+    assert_that(
+        features,
+        equal_to(
+            {
+                "free": seeded["free"],
+                "cloud_1": seeded["cloud_1"],
+                "cloud_2": seeded["cloud_2"],
+                # A Tier a Platform Administrator edited gets it too, and keeps the rest.
+                "pilot": ["team", ANOMALY_DETECTION],
+                "none": [],
+            }
+        ),
+    )
+    assert_that(ANOMALY_DETECTION in seeded["free"], equal_to(False))
+
+    command.downgrade(database.config, TIER_CATALOG_REVISION)
+
+    with database.engine.connect() as connection:
+        after = dict(connection.execute(text("SELECT key, features FROM tier")).all())
+    assert_that([ANOMALY_DETECTION in tier_features for tier_features in after.values()], equal_to([False] * 5))
 
 
 def test_the_grace_period_defaults_to_a_week(database_before_tiers):
