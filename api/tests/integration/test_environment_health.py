@@ -15,6 +15,7 @@ from uuid import uuid4, uuid7
 import pytest
 from fastapi import status
 from hamcrest import assert_that, contains_exactly, contains_inanyorder, equal_to, has_entries, has_item, none, not_none
+from injector import Module
 from kubernetes.client import (
     CoreV1Event,
     V1ContainerState,
@@ -54,7 +55,15 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
 from sqlmodel import Session
 
-from api.domains.agents.models import Agent, AgentRestorePoint, AgentStatus, RestorePointOrigin, RestorePointStatus
+from api.domains.agents.models import (
+    Agent,
+    AgentRestorePoint,
+    AgentStatus,
+    RestorePointArchiveFormat,
+    RestorePointOrigin,
+    RestorePointStatus,
+    RestorePointStorage,
+)
 from api.domains.agents.repository import AgentRepository
 from api.domains.conversations.models import MessageDirection
 from api.domains.environment_health import cluster
@@ -64,6 +73,7 @@ from api.domains.restore_points.repository import RestorePointRepository
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.infrastructure.prometheus.client import PrometheusClient, PrometheusError, PrometheusSample
+from api.infrastructure.s3.provisioner import GarageDiskSpace, GarageProvisioner
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector, set_env_variable
 from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLLMModule, there_is_an_agent
@@ -78,22 +88,59 @@ from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_u
 _URL = "/api/v1/platform/environment-health"
 _GiB = 1024**3
 
-_ENV = {
-    "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
-    "LITELLM_BASE_URL": "http://litellm:4000",
-    "LITELLM_SECRET_NAME": "litellm",
-    "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
-    "SKIP_SLACK_TOKEN_VALIDATION": "true",
-    "KUBELET_STATS_ENABLED": "true",
-}
-_SERVER = [
-    prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule(), MockPrometheusModule()]),
-    prepare_api_server(),
-    create_test_client(),
-    database_repo_is_ready(),
-    database_is_clean(),
-]
-_BASE_GIVEN = [set_env_variable(_ENV), *_SERVER]
+
+class _FakeGarage(GarageProvisioner):
+    """Garage's admin API, answering only for its free space."""
+
+    def __init__(self, disk: GarageDiskSpace | Exception) -> None:
+        self.disk = disk
+
+    def disk_space(self) -> GarageDiskSpace:
+        if isinstance(self.disk, Exception):
+            raise self.disk
+        return self.disk
+
+
+class _GarageModule(Module):
+    def __init__(self, garage: GarageProvisioner) -> None:
+        self.garage = garage
+
+    def configure(self, binder) -> None:
+        binder.bind(GarageProvisioner, to=self.garage)
+
+
+def _base_given(
+    garage: GarageDiskSpace | Exception | None = None, storage: str = "pvc", kubelet_stats: bool = True
+) -> list:
+    """The scenario's API. With `garage`, Garage is configured and its admin API answers with it."""
+    modules: list[Module] = [MockK8sModule(), MockLiteLLMModule(), MockPrometheusModule()]
+    variables = {
+        "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
+        "LITELLM_BASE_URL": "http://litellm:4000",
+        "LITELLM_SECRET_NAME": "litellm",
+        "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
+        "SKIP_SLACK_TOKEN_VALIDATION": "true",
+        "KUBELET_STATS_ENABLED": str(kubelet_stats).lower(),
+        "RESTORE_POINT_STORAGE": storage,
+    }
+    if garage is not None:
+        modules.append(_GarageModule(_FakeGarage(garage)))
+        variables |= {
+            "ARTIFACT_PROVISIONER_URL": "http://garage:3903",
+            "ARTIFACT_S3_ENDPOINT_URL": "http://garage:3900",
+            "RESTORE_POINT_GARAGE_MIN_FREE_BYTES": str(20 * _GiB),
+        }
+    return [
+        set_env_variable(variables),
+        prepare_injector(modules=modules),
+        prepare_api_server(),
+        create_test_client(),
+        database_repo_is_ready(),
+        database_is_clean(),
+    ]
+
+
+_BASE_GIVEN = _base_given()
 
 
 def _auth(token: str) -> dict:
@@ -245,7 +292,7 @@ def test_an_organization_owner_is_refused_and_the_cluster_is_never_asked():
 def test_the_page_names_agents_from_the_database_across_organizations():
     with given(
         [
-            *_BASE_GIVEN,
+            *_base_given(GarageDiskSpace(available=400 * _GiB, total=500 * _GiB)),
             _two_organizations("env-a@example.com", "env-b@example.com"),
             *_platform_admin("env-admin@example.com"),
         ]
@@ -738,6 +785,128 @@ def test_failing_and_overdue_scheduled_backups_are_counted_and_named_by_agent():
         assert_that(body["level"], equal_to("warning"))
 
 
+def _in_garage(
+    context,
+    agent,
+    archive_bytes: int,
+    age: timedelta,
+    status=RestorePointStatus.READY,
+    origin=RestorePointOrigin.SCHEDULED,
+) -> None:
+    restore_point_id = uuid4()
+    context.injector.get(RestorePointRepository).save(
+        AgentRestorePoint(
+            id=restore_point_id,
+            agent_id=agent.id,
+            status=status,
+            origin=origin,
+            agent_type=agent.agent_type,
+            storage_backend=RestorePointStorage.GARAGE,
+            object_key=f"{restore_point_id}/archive.tar.zst",
+            archive_format=RestorePointArchiveFormat.TAR_ZST,
+            archive_bytes=archive_bytes,
+            config_manifest={},
+            created_at=datetime.now(UTC) - age,
+            captured_at=datetime.now(UTC) - age,
+        )
+    )
+
+
+def test_garage_shows_its_free_space_and_why_backups_into_it_are_held_up():
+    with given(
+        [
+            *_base_given(GarageDiskSpace(available=100 * _GiB, total=500 * _GiB), storage="garage"),
+            _two_organizations("env-garage-1@example.com", "env-garage-2@example.com"),
+            *_platform_admin("env-admin-garage@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        ada = context.ada
+        there_is_an_agent(name="Bo", status=AgentStatus.RUNNING)(context)
+        bo = context.agent
+        there_is_an_agent(name="Eve", status=AgentStatus.RUNNING)(context)
+        eve = context.agent
+        for agent in (ada, bo, eve):
+            _backdate(context, agent, timedelta(days=3))
+        # Ada's archives fill her 200 GiB; Bo's next one, estimated from his last, would take
+        # Garage below its 20 GiB reserve; Eve's small one still fits.
+        _in_garage(context, ada, 120 * _GiB, timedelta(days=2))
+        _in_garage(context, ada, 80 * _GiB, timedelta(days=1))
+        _in_garage(context, bo, 70 * _GiB, timedelta(days=2))
+        _in_garage(context, eve, _GiB, timedelta(days=2))
+        # A capture that failed holds nothing in Garage.
+        _in_garage(
+            context,
+            eve,
+            5 * _GiB,
+            timedelta(hours=1),
+            status=RestorePointStatus.FAILED,
+            origin=RestorePointOrigin.MANUAL,
+        )
+
+        body = _get(context).json()
+
+        assert_that(_sources(body)["garage"], equal_to("available"))
+        assert_that(
+            body["garage"],
+            has_entries(
+                restore_point_storage="garage",
+                total_bytes=500 * _GiB,
+                available_bytes=100 * _GiB,
+                used_bytes=400 * _GiB,
+                min_free_bytes=20 * _GiB,
+                restore_points=4,
+                restore_point_bytes=271 * _GiB,
+                level="warning",
+            ),
+        )
+        backups = body["backups"]
+        assert_that(backups, has_entries(overdue_total=3, storage_refused_total=2))
+        refusals = {row["agent"]["agent_name"]: row["storage_refusal"] for row in backups["overdue"]}
+        assert_that(refusals, equal_to({"Ada": "agent_full", "Bo": "garage_full", "Eve": None}))
+        assert_that(body["level"], equal_to("warning"))
+
+
+def test_garage_that_cannot_be_asked_warns_and_says_backups_into_it_are_held_up():
+    with given(
+        [
+            *_base_given(OSError("Garage reported no storage node with a data partition"), storage="garage"),
+            _two_organizations("env-garage-down-1@example.com", "env-garage-down-2@example.com"),
+            *_platform_admin("env-admin-garage-down@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        _backdate(context, context.ada, timedelta(days=3))
+
+        body = _get(context).json()
+
+        assert_that(_sources(body)["garage"], equal_to("unavailable"))
+        assert_that(body["garage"], has_entries(restore_point_storage="garage", total_bytes=none(), level="unknown"))
+        assert_that(
+            body["backups"]["overdue"],
+            contains_exactly(has_entries(agent=has_entries(agent_name="Ada"), storage_refusal="unavailable")),
+        )
+        assert_that(body["level"], equal_to("warning"))
+
+
+def test_while_archives_go_to_volumes_no_backup_is_held_up_by_garage():
+    with given(
+        [
+            *_base_given(GarageDiskSpace(available=10 * _GiB, total=500 * _GiB)),
+            _two_organizations("env-garage-pvc-1@example.com", "env-garage-pvc-2@example.com"),
+            *_platform_admin("env-admin-garage-pvc@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        _backdate(context, context.ada, timedelta(days=3))
+
+        body = _get(context).json()
+
+        assert_that(body["garage"], has_entries(restore_point_storage="pvc", level="critical"))
+        assert_that(body["backups"], has_entries(overdue_total=1, storage_refused_total=0))
+        assert_that(body["backups"]["overdue"][0]["storage_refusal"], none())
+
+
 def test_with_scheduled_backups_switched_off_none_are_overdue():
     with given(
         [
@@ -1014,7 +1183,11 @@ def test_the_cluster_is_read_all_at_once_not_one_source_after_another():
         body = _get(context).json()
 
         sources = _sources(body)
-        assert_that({sources[source] for source in sources if source != "prometheus"}, equal_to({"available"}))
+        # Prometheus and Garage are not cluster reads.
+        assert_that(
+            {sources[source] for source in sources if source not in {"prometheus", "garage"}},
+            equal_to({"available"}),
+        )
 
 
 def test_a_lost_volume_makes_the_overall_health_a_warning():
@@ -1226,8 +1399,7 @@ def test_with_the_kubelet_read_switched_off_no_node_is_asked():
     # Without the grant the read would only be refused, on every node and every load.
     with given(
         [
-            set_env_variable({**_ENV, "KUBELET_STATS_ENABLED": "false"}),
-            *_SERVER,
+            *_base_given(kubelet_stats=False),
             *_platform_admin("env-admin-vol-kubelet-off@example.com"),
         ]
     ) as context:

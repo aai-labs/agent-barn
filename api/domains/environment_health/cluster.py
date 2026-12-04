@@ -55,10 +55,12 @@ from api.domains.environment_health.models import (
     DeployedVersionRead,
     FailedAgentRead,
     FiringAlertRead,
+    GarageStorageRead,
     HealthLevel,
     IdleAgentRead,
     OverdueBackupRead,
     PodIssueRead,
+    RestorePointStorageTarget,
     RolloutState,
     ScheduledBackupsRead,
     UnhealthyRuntimeRead,
@@ -71,8 +73,9 @@ from api.domains.environment_health.models import (
     WorkloadsRead,
 )
 from api.domains.resource_usage.models import PlatformCapacityRead
-from api.domains.restore_points.models import ScheduledBackupHealth
+from api.domains.restore_points.models import RestorePointStorageHealth, ScheduledBackupHealth
 from api.infrastructure.prometheus.client import PrometheusSample
+from api.infrastructure.s3.provisioner import GarageDiskSpace
 
 AGENT_COMPONENT = "agent"
 
@@ -806,6 +809,7 @@ def scheduled_backups(
         running_agents=sum(1 for identity in identities.values() if identity.status == AgentStatus.RUNNING),
         failed_total=len(failures),
         overdue_total=len(overdue),
+        storage_refused_total=sum(1 for row in overdue if row.storage_refusal is not None),
         failed=[
             BackupFailureRead(
                 agent=agent_ref(row.agent_id, identities), failures=row.failures, last_failed_at=row.last_failed_at
@@ -813,7 +817,11 @@ def scheduled_backups(
             for row in failures[:limit]
         ],
         overdue=[
-            OverdueBackupRead(agent=agent_ref(row.agent_id, identities), last_backup_at=row.last_backup_at)
+            OverdueBackupRead(
+                agent=agent_ref(row.agent_id, identities),
+                last_backup_at=row.last_backup_at,
+                storage_refusal=row.storage_refusal,
+            )
             for row in overdue[:limit]
         ],
     )
@@ -840,14 +848,16 @@ def idle_agents(
     Only a person's message counts as use. A model call can be the platform waking the Agent
     (a heartbeat, a schedule, a platform-wide restart), so it is shown but never decides. An
     Agent younger than `idle_after` has not had the chance to be used, and an Agent in ERROR is
-    shown with its failure instead. Claims are linked by the Agent id in their labels, the
-    Agent's own and its restore points'.
+    shown with its failure instead. Its claims are linked by the Agent id in their labels.
+    Its restore points are counted from the database only, whether their archives are on
+    volumes or in Garage, so a restore point's volume is not counted a second time as a claim.
     """
     with_pod = agent_pod_readiness(pods) if pods is not None else None
     held: dict[UUID, list[float]] = {}
     for claim in claims or []:
-        agent_id = _agent_id_from_labels(claim.metadata.labels or {})
-        if agent_id is not None:
+        labels = claim.metadata.labels or {}
+        agent_id = _agent_id_from_labels(labels)
+        if agent_id is not None and _kind(labels) == WorkloadKind.AGENT:
             held.setdefault(agent_id, []).append(requested_storage(claim) or 0.0)
 
     rows: list[IdleAgentRead] = []
@@ -875,6 +885,46 @@ def idle_agents(
         )
     rows.sort(key=lambda row: (row.last_user_message_at or _NEVER, row.agent.agent_name or ""))
     return rows
+
+
+# --- garage ---------------------------------------------------------------
+
+
+def garage_storage(storage: RestorePointStorageHealth, disk: GarageDiskSpace | None) -> GarageStorageRead:
+    """Garage's disk, and how much of it restore point archives take.
+
+    The level follows the quota lines' thresholds on how full the disk is. While new
+    restore points go to Garage, free space at or below the minimum also makes it a
+    warning, since every capture into Garage is then refused.
+    """
+    target = RestorePointStorageTarget(storage.storage)
+    read = GarageStorageRead(
+        restore_point_storage=target,
+        min_free_bytes=storage.garage_min_free_bytes,
+        restore_points=storage.garage_archives,
+        restore_point_bytes=storage.garage_archive_bytes,
+    )
+    if disk is None or disk.total <= 0:
+        return read
+    used = max(disk.total - disk.available, 0)
+    ratio = used / disk.total
+    if ratio >= CRITICAL_RATIO:
+        level = CapacityLevel.CRITICAL
+    elif ratio >= WARN_RATIO or (
+        target == RestorePointStorageTarget.GARAGE and disk.available <= storage.garage_min_free_bytes
+    ):
+        level = CapacityLevel.WARNING
+    else:
+        level = CapacityLevel.OK
+    return read.model_copy(
+        update={
+            "total_bytes": disk.total,
+            "available_bytes": disk.available,
+            "used_bytes": used,
+            "ratio": ratio,
+            "level": level,
+        }
+    )
 
 
 # --- capacity -------------------------------------------------------------

@@ -29,6 +29,7 @@ from api.domains.environment_health.models import (
     EnvironmentSourceRead,
     FailedAgentRead,
     FiringAlertRead,
+    GarageStorageRead,
     HealthLevel,
     IdleAgentRead,
     ListTotalsRead,
@@ -128,15 +129,17 @@ def overall_level(
     deployed: DeployedVersionRead | None,
     cron_jobs: Sequence[CronJobRead],
     backups: ScheduledBackupsRead,
+    garage: GarageStorageRead | None,
 ) -> HealthLevel:
     """The worst of what the page shows.
 
-    Critical when a platform service has no ready replica, a quota line is at or past 90%,
-    a platform volume is at or past 90% full, or a critical alert is firing. An Agent's
-    volume filling up stops only that Agent, so it is a warning however full it is, and
-    a stopped Agent's last figure is none at all: nothing writes to it while it is stopped. A
-    warning for anything else that needs a look, and when
-    Prometheus could not answer, since a critical alert may be firing unseen, and when some
+    Critical when a platform service has no ready replica, a quota line or Garage's disk is
+    at or past 90%, a platform volume is at or past 90% full, or a critical alert is firing.
+    An Agent's volume filling up stops only that Agent, so it is a warning however full it
+    is, and a stopped Agent's last figure is none at all: nothing writes to it while it is
+    stopped. A warning for anything else that needs a look; when Prometheus could not
+    answer, since a critical alert may be firing unseen; when Garage could not answer, since
+    artifacts and restore points need it; and when some
     services are left on an older build with no rollout under way. Unknown when
     neither pods nor Deployments could be read, since nothing else says whether the platform runs.
     """
@@ -152,12 +155,15 @@ def overall_level(
         or any(
             row.group == VolumeGroup.INFRASTRUCTURE and row.level == VolumeUsageLevel.CRITICAL for row in volumes.usage
         )
+        or (garage is not None and garage.level == CapacityLevel.CRITICAL)
     ):
         return HealthLevel.CRITICAL
     if (
         sources.get(EnvironmentSource.PROMETHEUS) == SourceState.UNAVAILABLE
+        or sources.get(EnvironmentSource.GARAGE) == SourceState.UNAVAILABLE
         or any(service.level == HealthLevel.WARNING for service in services)
         or any(line.level in {CapacityLevel.WARNING, CapacityLevel.CEILING_OUT_OF_DATE} for line in capacity)
+        or (garage is not None and garage.level == CapacityLevel.WARNING)
         or workloads.issues
         or unhealthy_runtimes
         or failed_agents
@@ -255,6 +261,7 @@ class EnvironmentHealthService:
                 agent_volumes_read = pool.submit(repository.agent_volumes, at=now)
                 last_agent_volumes_read = pool.submit(repository.last_agent_volumes, at=now)
                 platform_volumes_read = pool.submit(repository.platform_volumes, at=now)
+            garage_read = pool.submit(self.restore_point_service.garage_disk_space)
             peaks_read = pool.submit(self.platform_usage_service.namespace_peaks, now, window_hours=PEAK_WINDOW_HOURS)
             usage_read = pool.submit(self.platform_usage_service.namespace_capacity, now)
 
@@ -300,6 +307,9 @@ class EnvironmentHealthService:
             else:
                 kubelet_summaries = []
                 sources[EnvironmentSource.KUBELET] = SourceState.NOT_CONFIGURED
+            disk = settle(EnvironmentSource.GARAGE, garage_read)
+            if disk is None and sources[EnvironmentSource.GARAGE] == SourceState.AVAILABLE:
+                sources[EnvironmentSource.GARAGE] = SourceState.NOT_CONFIGURED
             peaks = peaks_read.result()
             usage = usage_read.result()
 
@@ -338,6 +348,7 @@ class EnvironmentHealthService:
                 )
             }
         )
+        garage = cluster.garage_storage(self.restore_point_service.storage_health(), disk)
         owners = cluster.workload_owners(
             deployments=deployments or [],
             stateful_sets=stateful_sets or [],
@@ -367,6 +378,7 @@ class EnvironmentHealthService:
                 deployed=deployed,
                 cron_jobs=cron_jobs,
                 backups=backups,
+                garage=garage,
             ),
             sources=[EnvironmentSourceRead(source=source, state=state) for source, state in sources.items()],
             deployed=deployed,
@@ -378,6 +390,7 @@ class EnvironmentHealthService:
             capacity=capacity,
             # The level above is worked out from every row; each list carries the worst `limit`.
             volumes=volumes.model_copy(update={"attention": volumes.attention[:limit], "usage": volumes.usage[:limit]}),
+            garage=garage,
             workloads=workloads.model_copy(update={"issues": workloads.issues[:limit]}),
             unhealthy_runtimes=unhealthy[:limit],
             failed_agents=failed[:limit],

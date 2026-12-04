@@ -5,6 +5,7 @@ from hamcrest import assert_that, equal_to
 
 from api.core.config import Config
 from api.domains.restore_points.capacity import CaptureAllowance, GarageCapacity, estimate_archive_bytes
+from api.domains.restore_points.models import StorageRefusal
 from api.infrastructure.s3.provisioner import GarageDiskSpace, GarageProvisioner
 
 GIB = 1024**3
@@ -48,6 +49,7 @@ def test_captures_already_running_count_against_free_space():
 
     assert_that(allowance.allowed, equal_to(False))
     assert_that(allowance.max_archive_bytes, equal_to(0))
+    assert_that(allowance.refusal, equal_to(StorageRefusal.GARAGE_FULL))
 
 
 def test_the_agent_limit_caps_what_one_capture_may_write():
@@ -62,7 +64,18 @@ def test_the_agent_limit_caps_what_one_capture_may_write():
 def test_an_agent_at_its_limit_gets_no_capture(stored):
     guard, _ = capacity(1000 * GIB)
 
-    assert_that(guard.allowance(estimate=0, in_flight=0, agent_stored_bytes=stored).allowed, equal_to(False))
+    allowance = guard.allowance(estimate=0, in_flight=0, agent_stored_bytes=stored)
+
+    assert_that(allowance.allowed, equal_to(False))
+    assert_that(allowance.refusal, equal_to(StorageRefusal.AGENT_FULL))
+
+
+def test_an_agent_over_its_limit_is_refused_for_its_limit_even_when_garage_is_full_too():
+    guard, _ = capacity(10 * GIB)
+
+    allowance = guard.allowance(estimate=20 * GIB, in_flight=0, agent_stored_bytes=190 * GIB)
+
+    assert_that(allowance.refusal, equal_to(StorageRefusal.AGENT_FULL))
 
 
 def test_garage_is_asked_for_its_free_space_at_most_once_per_window():

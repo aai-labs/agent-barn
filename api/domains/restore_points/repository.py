@@ -33,6 +33,9 @@ from api.domains.restore_points.models import (
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.infrastructure.shared.models import PaginatedItems, Pagination
 
+# The rows the capacity guard counts as holding an archive in Garage.
+_GARAGE_HOLDING_STATUSES = (RestorePointStatus.READY, RestorePointStatus.RESTORING, RestorePointStatus.DELETING)
+
 
 @dataclass
 class RestorePointEventResult:
@@ -459,12 +462,57 @@ class RestorePointRepository:
                 select(func.coalesce(func.sum(AgentRestorePoint.archive_bytes), 0)).where(
                     col(AgentRestorePoint.agent_id) == agent_id,
                     col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
-                    col(AgentRestorePoint.status).in_(
-                        (RestorePointStatus.READY, RestorePointStatus.RESTORING, RestorePointStatus.DELETING)
-                    ),
+                    col(AgentRestorePoint.status).in_(_GARAGE_HOLDING_STATUSES),
                 )
             )
             return int(total or 0)
+
+    def garage_stored_bytes_for_agents(self, agent_ids: list[UUID]) -> dict[UUID, int]:
+        """`garage_stored_bytes` of many Agents at once. Agents with none are left out."""
+        if not agent_ids:
+            return {}
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(
+                    col(AgentRestorePoint.agent_id),
+                    func.coalesce(func.sum(AgentRestorePoint.archive_bytes), 0),
+                )
+                .where(
+                    col(AgentRestorePoint.agent_id).in_(agent_ids),
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                    col(AgentRestorePoint.status).in_(_GARAGE_HOLDING_STATUSES),
+                )
+                .group_by(col(AgentRestorePoint.agent_id))
+            )
+            return {agent_id: int(total or 0) for agent_id, total in session.exec(query).all()}
+
+    def last_ready_archive_bytes_for_agents(self, agent_ids: list[UUID]) -> dict[UUID, int]:
+        """`last_ready_archive_bytes` of many Agents at once. Agents with no archive are left out."""
+        if not agent_ids:
+            return {}
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(col(AgentRestorePoint.agent_id), col(AgentRestorePoint.archive_bytes))
+                .where(
+                    col(AgentRestorePoint.agent_id).in_(set(agent_ids)),
+                    col(AgentRestorePoint.status) == RestorePointStatus.READY,
+                    col(AgentRestorePoint.archive_bytes).is_not(None),
+                )
+                .distinct(col(AgentRestorePoint.agent_id))
+                .order_by(col(AgentRestorePoint.agent_id), col(AgentRestorePoint.captured_at).desc().nulls_last())
+            )
+            return {agent_id: size for agent_id, size in session.exec(query).all() if size is not None}
+
+    def garage_totals(self) -> tuple[int, int]:
+        """How many archives Garage holds across every Agent, and their bytes, as the rows know them."""
+        with Session(self.delegate.engine) as session:
+            count, total = session.exec(
+                select(func.count(), func.coalesce(func.sum(AgentRestorePoint.archive_bytes), 0)).where(
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                    col(AgentRestorePoint.status).in_(_GARAGE_HOLDING_STATUSES),
+                )
+            ).one()
+            return int(count), int(total or 0)
 
     def find_agent_ids_capturing_into_garage(self) -> list[UUID]:
         """One entry per capture into Garage still running, across every Agent."""
