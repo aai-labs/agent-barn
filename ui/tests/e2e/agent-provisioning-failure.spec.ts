@@ -175,13 +175,11 @@ test.describe("Agent provisioning failure", () => {
     await agentDetailPage.goto(MOCK_AGENT_ID);
 
     const banner = agentDetailPage.provisioningErrorBanner();
-    await expect(banner).toContainText("Model no longer available");
+    await expect(banner).toContainText("Model was unavailable");
     await expect(banner).toContainText(
-      "its model is no longer available to this organization",
+      "its model was no longer available to this organization",
     );
-    await expect(banner).toContainText(
-      "Choose another model, or ask a Platform Administrator.",
-    );
+    await expect(banner).toContainText("then start the agent again.");
   });
 
   test("a stopped agent with nothing wrong shows no failure banner", async () => {

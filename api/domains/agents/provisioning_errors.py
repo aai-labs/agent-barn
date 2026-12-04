@@ -65,7 +65,7 @@ _LEAD_BY_OPERATION: dict[AgentProvisioningOperation, str] = {
 }
 
 _LEAD_BY_CATEGORY: dict[AgentProvisioningErrorCategory, str] = {
-    AgentProvisioningErrorCategory.MODEL_UNAVAILABLE: "The agent can't run",
+    AgentProvisioningErrorCategory.MODEL_UNAVAILABLE: "The agent couldn't run",
 }
 
 
@@ -107,7 +107,8 @@ _CONDITION_BY_CATEGORY: dict[AgentProvisioningErrorCategory, str] = {
         "the Kubernetes API could not be reached. This is often temporary, so try again in a moment."
     ),
     AgentProvisioningErrorCategory.MODEL_UNAVAILABLE: (
-        "its model is no longer available to this organization. Choose another model, or ask a Platform Administrator."
+        "its model was no longer available to this organization. "
+        "Choose another model or ask a Platform Administrator, then start the agent again."
     ),
     AgentProvisioningErrorCategory.UNKNOWN: (
         "creating the Kubernetes resources failed unexpectedly. "
