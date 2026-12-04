@@ -13,6 +13,7 @@ from fastapi_injector import Injected
 from api.domains.chat_grants.contract import ChattingMember, chatting_member
 from api.domains.workflows.agent_service import AgentWorkflowService
 from api.domains.workflows.models import AgentWorkflowCreate, AgentWorkflowRead, WorkflowSummaryRead
+from api.domains.workflows.proposal_models import AgentWorkflowProposalRead
 from api.domains.workflows.run_models import AgentStepDecisionCreate, AgentWorkflowRunCreate, AgentWorkflowRunRead
 from api.infrastructure.shared.models import PaginatedItems
 
@@ -29,10 +30,11 @@ def list_workflows(member: Member, service: Service, page: Page = 1, page_size: 
 
 
 @agent_workflow_router.post(
-    "/{agent_id}/workflows", response_model=AgentWorkflowRead, status_code=status.HTTP_201_CREATED
+    "/{agent_id}/workflows", response_model=AgentWorkflowProposalRead, status_code=status.HTTP_202_ACCEPTED
 )
-def create_workflow(member: Member, payload: AgentWorkflowCreate, service: Service):
-    return service.create_workflow(member, payload)
+def propose_workflow(member: Member, payload: AgentWorkflowCreate, service: Service):
+    """Proposes the workflow; it is created once the Member confirms it."""
+    return service.propose_workflow(member, payload)
 
 
 @agent_workflow_router.get("/{agent_id}/workflows/{workflow_id}", response_model=AgentWorkflowRead)
@@ -41,10 +43,24 @@ def get_workflow(member: Member, workflow_id: UUID, service: Service):
 
 
 @agent_workflow_router.post(
-    "/{agent_id}/workflow-runs", response_model=AgentWorkflowRunRead, status_code=status.HTTP_202_ACCEPTED
+    "/{agent_id}/workflow-runs", response_model=AgentWorkflowProposalRead, status_code=status.HTTP_202_ACCEPTED
 )
-def start_run(member: Member, payload: AgentWorkflowRunCreate, service: Service):
-    return service.start_run(member, payload)
+def propose_run(member: Member, payload: AgentWorkflowRunCreate, service: Service):
+    """Proposes the run; it starts once the Member confirms it."""
+    return service.propose_run(member, payload)
+
+
+@agent_workflow_router.get("/{agent_id}/workflow-proposals/{proposal_id}", response_model=AgentWorkflowProposalRead)
+def get_proposal(member: Member, proposal_id: UUID, service: Service):
+    return service.get_proposal(member, proposal_id)
+
+
+@agent_workflow_router.post(
+    "/{agent_id}/workflow-proposals/{proposal_id}/confirmation", response_model=AgentWorkflowProposalRead
+)
+def confirm_proposal(member: Member, proposal_id: UUID, service: Service):
+    """A confirmation a linked Member gave in their own Slack reply; Agent Barn reads that reply itself."""
+    return service.confirm_proposal(member, proposal_id)
 
 
 @agent_workflow_router.get("/{agent_id}/workflow-runs", response_model=PaginatedItems[AgentWorkflowRunRead])

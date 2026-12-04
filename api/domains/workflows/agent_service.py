@@ -2,7 +2,9 @@
 
 Every call acts with that Member's own authority through the ordinary workflow services, so
 Membership, the Tier and Agent Access are checked exactly as they are for the
-Member on the web. A run started here always runs as the Agent being chatted with. The only decision
+Member on the web. Creating a workflow or starting a run only proposes it: it happens once the
+Member confirms it themselves (see `proposal_service`). A run started that way always runs as the
+Agent being chatted with. The only decision
 taken here is one a linked Member gave in Slack, in their own reply to the run's news there, which
 Agent Barn reads from Slack itself; the Agent cannot decide anything.
 """
@@ -24,19 +26,18 @@ from api.domains.slack_links.service import SlackLinkService
 from api.domains.workflows.models import (
     AgentWorkflowCreate,
     AgentWorkflowRead,
-    WorkflowCreate,
     WorkflowRead,
     WorkflowSummaryRead,
 )
+from api.domains.workflows.proposal_models import AgentWorkflowProposalRead
+from api.domains.workflows.proposal_service import WorkflowProposalService
 from api.domains.workflows.run_models import (
     DECIDABLE_APPROVAL_STATES,
     AgentStepDecisionCreate,
     AgentWorkflowRunCreate,
     AgentWorkflowRunRead,
     AgentWorkflowStepRead,
-    ChatStart,
     StepApprovalDecisionCreate,
-    WorkflowRunCreate,
     WorkflowRunRead,
 )
 from api.domains.workflows.run_repository import WorkflowRunRepository
@@ -91,6 +92,7 @@ class AgentWorkflowService:
     runs: WorkflowRunService
     repository: WorkflowRunRepository
     slack_links: SlackLinkService
+    proposals: WorkflowProposalService
     config: Config
 
     @staticmethod
@@ -112,14 +114,11 @@ class AgentWorkflowService:
             member, self.workflows.get(member.agent.organization_id, workflow_id, self._context(member))
         )
 
-    def create_workflow(self, member: ChattingMember, payload: AgentWorkflowCreate) -> AgentWorkflowRead:
-        """Saved as the Member's own workflow, with the Agent being chatted with as its default Agent."""
-        created = self.workflows.create(
-            member.agent.organization_id,
-            WorkflowCreate(draft=payload.draft, default_agent_id=member.agent.id),
-            self._context(member),
-        )
-        return self._workflow_read(member, created)
+    def propose_workflow(self, member: ChattingMember, payload: AgentWorkflowCreate) -> AgentWorkflowProposalRead:
+        """Saved as the Member's own workflow, with the Agent being chatted with as its default Agent,
+        once the Member confirms it."""
+        self._context(member)
+        return self.proposals.propose_workflow(member, payload.draft, payload.client_request_id)
 
     def _workflow_read(self, member: ChattingMember, workflow: WorkflowRead) -> AgentWorkflowRead:
         path = workflow_page_path(member.agent.organization_id, workflow.id)
@@ -127,23 +126,21 @@ class AgentWorkflowService:
             **workflow.model_dump(), page_path=path, page_url=self.config.web_app_url.rstrip("/") + path
         )
 
-    def start_run(self, member: ChattingMember, payload: AgentWorkflowRunCreate) -> AgentWorkflowRunRead:
-        context = self._context(member)
-        start = WorkflowRunCreate(
-            workflow_id=payload.workflow_id,
-            agent_id=member.agent.id,
-            version_id=payload.version_id,
-            title=payload.title,
-            client_request_id=payload.client_request_id,
-            inputs=payload.inputs,
+    def propose_run(self, member: ChattingMember, payload: AgentWorkflowRunCreate) -> AgentWorkflowProposalRead:
+        """Started as the Agent being chatted with, from this conversation, once the Member confirms it."""
+        self._context(member)
+        return self.proposals.propose_run(
+            member, payload.workflow_id, payload.version_id, payload.title, payload.inputs, payload.client_request_id
         )
-        origin = ChatStart(
-            connection_id=member.origin.connection_id,
-            location=member.origin.location,
-            thread=member.origin.thread,
-            membership_id=context.require_current_user_organization().id,
-        )
-        return self._read(member, self.runs.start(start, context, chat_start=origin))
+
+    def get_proposal(self, member: ChattingMember, proposal_id: UUID) -> AgentWorkflowProposalRead:
+        self._context(member)
+        return self.proposals.get_for_agent(member, proposal_id)
+
+    def confirm_proposal(self, member: ChattingMember, proposal_id: UUID) -> AgentWorkflowProposalRead:
+        """Slack only: the Member's own `confirm` reply, which Agent Barn reads from Slack."""
+        self._context(member)
+        return self.proposals.confirm_from_slack(member, proposal_id)
 
     def list_runs(
         self,

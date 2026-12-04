@@ -23,11 +23,10 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 _TOOL = "agentbarn_workflow"
-_ACTIONS = ["list", "show", "create", "start", "runs", "run", "decide"]
+_ACTIONS = ["list", "show", "create", "start", "proposal", "confirm", "runs", "run", "decide"]
 _COMMAND_TIMEOUT_SECONDS = 150
 _NO_ANSWER = (
-    "Agent Barn workflows did not answer in time, so whether this happened is unknown. Check before trying "
-    "again; for a start, list this Agent's runs."
+    "Agent Barn workflows did not answer in time, so whether this happened is unknown. Check before trying again."
 )
 _RUN_SESSIONS_DIR = os.environ.get("AGENTBARN_RUN_SESSIONS_DIR", "/tmp/agentbarn-run-sessions")
 _RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,128}")
@@ -52,10 +51,13 @@ _SCHEMA = {
     "name": _TOOL,
     "description": (
         "Manage Agent Barn workflows for the person you are chatting with, with their authority: `list` and "
-        "`show` workflows, `create` one they confirmed, `start` a run as you with the inputs they gave, and follow "
-        "runs with `runs` and `run`. In Slack, when the person replies to a run waiting at an Approval step with "
-        "approve, reject or changes, `decide` passes that on; Agent Barn reads their reply itself. You cannot "
-        "decide on your own, cancel or re-run: otherwise give the person the run's `run_page_url`."
+        "`show` workflows, `create` a workflow and `start` a run as you, and follow runs with `runs` and `run`. "
+        "`create` and `start` only propose: Agent Barn shows the proposal in the conversation, and nothing happens "
+        "until the person confirms it themselves, on its card in Web Chat or by replying `confirm` in Slack, which "
+        "`confirm` passes on; `proposal` shows what became of one. In Slack, when the person replies to a run "
+        "waiting at an Approval step with approve, reject or changes, `decide` passes that on. Agent Barn reads "
+        "their replies itself. You cannot confirm or decide on your own, cancel or re-run: otherwise give the "
+        "person the proposal's `page_url` or the run's `run_page_url`."
     ),
     "parameters": {
         "type": "object",
@@ -72,7 +74,7 @@ _SCHEMA = {
             "title": {"type": "string", "description": "For start: a short title for this run."},
             "request_id": {
                 "type": "string",
-                "description": "For start: only when trying again a start that was not confirmed, the request id that answer gave. Leave it out otherwise.",
+                "description": "For create and start: only when trying again one whose answer was lost, the request id that answer gave. Leave it out otherwise.",
             },
             "inputs": {
                 "type": "object",
@@ -87,6 +89,7 @@ _SCHEMA = {
                     "deciding should check, and it must follow an Agent step."
                 ),
             },
+            "proposal_id": {"type": "string", "description": "The proposal's id, for proposal and confirm."},
             "run_id": {"type": "string", "description": "The run's id, for run and decide."},
             "decision": {
                 "type": "string",
@@ -185,7 +188,10 @@ def _argv(args: dict) -> tuple[list[str], str] | str:
     if action == "create":
         if not isinstance(args.get("workflow"), dict):
             return "create needs the workflow: a name and its steps."
-        return ["create"], json.dumps(args["workflow"])
+        argv = ["create"]
+        if args.get("request_id"):
+            argv.append(f"--request-id={args['request_id']}")
+        return argv, json.dumps(args["workflow"])
     if action == "start":
         if not args.get("workflow_id"):
             return "start needs a workflow_id."
@@ -197,6 +203,10 @@ def _argv(args: dict) -> tuple[list[str], str] | str:
         if not isinstance(inputs, dict):
             return "inputs must be an object of input key to value."
         return [*argv, "--", str(args["workflow_id"])], json.dumps(inputs)
+    if action in ("proposal", "confirm"):
+        if not args.get("proposal_id"):
+            return f"{action} needs a proposal_id."
+        return [action, "--", str(args["proposal_id"])], ""
     if action == "runs":
         argv = ["runs"]
         if args.get("workflow_id"):

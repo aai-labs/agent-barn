@@ -94,6 +94,7 @@ from api.domains.users.organization_users.routes import member_router, platform_
 from api.domains.users.routes import users_router
 from api.domains.users.service import UserService
 from api.domains.web_chat.routes import web_chat_router
+from api.domains.workflows.proposal_routes import router as workflow_proposals_router
 from api.domains.workflows.routes import router as workflows_router
 from api.domains.workflows.run_routes import router as workflow_runs_router
 from api.domains.workflows.runtime_routes import router as workflow_runtime_router
@@ -177,6 +178,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(agent_artifacts_router)
     subapi.include_router(workflows_router)
     subapi.include_router(workflow_runs_router)
+    subapi.include_router(workflow_proposals_router)
     app_v1.include_router(workflow_runtime_router)
     subapi.include_router(agent_settings_router)
     subapi.include_router(anomalies_router)

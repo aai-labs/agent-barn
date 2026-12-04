@@ -16,7 +16,7 @@ from api.domains.chat_grants.contract import CHAT_GRANT_HEADER, ChatGrantVerifie
 from api.domains.workflows.agent_service import decision_in
 from api.tests.core.givenpy import given, then, when
 from api.tests.integration.test_agent_workflow_routes import GIVEN as ROUTE_GIVEN
-from api.tests.integration.test_agent_workflow_routes import INGEST_KEY, ChatGrants, start_from_chat, url
+from api.tests.integration.test_agent_workflow_routes import INGEST_KEY, ChatGrants, run_started_from_chat, url
 from api.tests.integration.test_workflow_approval_steps import DRAFT, PUBLISH, REVIEW, _complete, _run, _saved
 from api.tests.integration.test_workflow_chat_news import SLACK_THREAD, SLACK_USER, a_linked_slack_member
 
@@ -60,9 +60,7 @@ def headers(context, message_ts: str | None = None, where: ChatOrigin | None = N
 def waiting_in_slack(context, *steps: dict, thread: str | None = SLACK_THREAD, channel: str = "C1") -> str:
     """A run started from a Slack conversation (a channel thread by default), now waiting at its Approval step."""
     started_in = in_slack(context, thread=thread, channel=channel)
-    response, _ = start_from_chat(context, _saved(context, *steps), headers=headers(context, where=started_in))
-    assert_that(response.status_code, equal_to(202), response.text)
-    run_id = response.json()["id"]
+    run_id = run_started_from_chat(context, _saved(context, *steps), headers=headers(context, where=started_in))["id"]
     _complete(context, run_id, "First draft")
     assert_that(_run(context, run_id)["step_approval"]["state"], equal_to("WAITING"))
     return run_id
@@ -153,8 +151,9 @@ def test_no_reply_at_all_or_a_reply_elsewhere_decides_nothing() -> None:
 def test_web_chat_members_decide_on_the_run_page() -> None:
     with given(GIVEN) as context:
         web = ChatOrigin(connection_id=context.connection.id, location="chat-42", thread="thread-7")
-        response, _ = start_from_chat(context, _saved(context, DRAFT, REVIEW), headers=headers(context, where=web))
-        run_id = response.json()["id"]
+        run_id = run_started_from_chat(context, _saved(context, DRAFT, REVIEW), headers=headers(context, where=web))[
+            "id"
+        ]
         _complete(context, run_id, "First draft")
         response = decide(context, run_id, "approve", "delivery-1", where=web)
         assert_that(response.status_code, equal_to(403), response.text)
@@ -163,8 +162,7 @@ def test_web_chat_members_decide_on_the_run_page() -> None:
 
 def test_a_run_not_waiting_at_an_approval_step_is_409() -> None:
     with given(GIVEN) as context:
-        response, _ = start_from_chat(context, _saved(context, DRAFT, REVIEW), headers=headers(context))
-        run_id = response.json()["id"]
+        run_id = run_started_from_chat(context, _saved(context, DRAFT, REVIEW), headers=headers(context))["id"]
         response = decide(context, run_id, "approve", replies(context, "approve"))
         assert_that(response.status_code, equal_to(409), response.text)
 

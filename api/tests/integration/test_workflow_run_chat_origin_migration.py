@@ -14,7 +14,7 @@ from sqlmodel import SQLModel
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.conftest import config
 from api.tests.core.givenpy import given, then, when
-from api.tests.integration.test_agent_workflow_routes import GIVEN, origins, start_from_chat
+from api.tests.integration.test_agent_workflow_routes import GIVEN, origins, run_started_from_chat
 from api.tests.integration.test_organization_workflow_runs import second_agent
 from api.tests.integration.test_workflow_runs import start
 from api.tests.integration.test_workflows import create
@@ -39,8 +39,7 @@ def _guard_exists(context) -> bool:
 
 def test_downgrade_removes_origins_and_keeps_runs_and_upgrade_restores_the_table() -> None:
     with given(GIVEN) as context:
-        response, _ = start_from_chat(context, create(context))
-        run_id = response.json()["id"]
+        run_id = run_started_from_chat(context, create(context))["id"]
         try:
             with when("the migration is rolled back"):
                 command.downgrade(config, PREVIOUS)

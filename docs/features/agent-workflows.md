@@ -153,6 +153,9 @@ are served by the Ingest app.) The earlier
 | `POST /workflow-runs/{run_id}/re-run` | `client_request_id` only; see [Run again](#run-again) |
 | `POST /workflow-runs/{run_id}/approvals/{request_id}/decision` | See [Workflow approvals](#workflow-approvals-af-390) |
 | `POST /workflow-runs/{run_id}/step-approvals/{approval_id}/decision` | `{decision: approve\|request_changes\|reject, note?}`; see [Approval steps](#approval-steps) |
+| `GET /workflow-proposals/{proposal_id}` | One of the caller's own [Workflow Proposals](#workflow-proposals); anyone else's is 404 |
+| `POST /workflow-proposals/{proposal_id}/confirm` | Creates the workflow or starts the run, with the caller's own authority; needs a signed-in session (a Personal API key is 403). 409 once replaced, cancelled or lapsed; confirming again returns the first result |
+| `POST /workflow-proposals/{proposal_id}/cancel` | Cancels a pending proposal; 409 once decided |
 
 Lists default to page size 20, maximum 100. List items retain definition metadata
 and current allowed actions; their `version` contains provenance, name,
@@ -174,8 +177,8 @@ described under WF02 below.
 
 ## Workflows from an Agent's chat
 
-An Agent can list, read and create workflows and start and follow runs for the
-Member it is chatting with. These routes are served by the Ingest app under
+An Agent can list and read workflows, propose new workflows and runs, and follow
+runs for the Member it is chatting with. These routes are served by the Ingest app under
 `/ingest/v1/agents/{agent_id}` and authenticated by the Agent's ingest key, like
 [Agent Tasks](agent-tasks.md). The key alone is not enough: every call also needs
 the `X-Agentbarn-Chat-Grant` header, a [chat grant](chat-grants.md) for the Member
@@ -186,16 +189,19 @@ is 401. Channels with no platform User, such as Discord, get nothing.
 Each call acts with that Member's own authority through the same services as the
 product routes under [Ownership and authority](#ownership-and-authority), checked
 again on every call: Membership, the Tier and Agent Access all
-apply as they do for the Member on the web.
+apply as they do for the Member on the web. Creating a workflow and starting a run
+only propose; see [Workflow Proposals](#workflow-proposals).
 
 | Route | Behavior |
 | --- | --- |
 | `GET /workflows` | The Organization's workflow summaries, as `GET /workflows` above. Unarchived only unless `archived=true` |
-| `POST /workflows` | `{draft}`; 201. The Member is the creator and the Agent being chatted with is the default Agent. A body naming any other field, such as `default_agent_id`, is 422 |
+| `POST /workflows` | `{draft, client_request_id?}`; 202 [Workflow Proposal](#workflow-proposals). Once confirmed, the Member is the creator and the Agent being chatted with is the default Agent. A body naming any other field, such as `default_agent_id`, is 422 |
 | `GET /workflows/{id}` | The latest version, with its steps and inputs, so the Agent can collect inputs |
-| `POST /workflow-runs` | `{workflow_id, version_id, client_request_id, title?, inputs}`; 202. Always runs as the Agent being chatted with: the body names no Agent, and one that does is 422. Needs the Member's `agent.update` on that Agent. Retries with the same `client_request_id` return the same run, as on the web |
+| `POST /workflow-runs` | `{workflow_id, version_id, client_request_id, title?, inputs}`; 202 [Workflow Proposal](#workflow-proposals). Once confirmed, it always runs as the Agent being chatted with: the body names no Agent, and one that does is 422. Needs the Member's `agent.update` on that Agent, checked when proposed and again when confirmed |
 | `GET /workflow-runs` | This Agent's runs the Member can read, newest first. Filters: `workflow_id`, `awaiting_decision=true`, `status=active\|settled` |
 | `GET /workflow-runs/{run_id}` | One run of this Agent; a run of another Agent is 404 |
+| `GET /workflow-proposals/{proposal_id}` | One of this Agent's proposals for this Member, with `page_url` and, once confirmed, `result_url` (the new workflow's or run's page); any other is 404 |
+| `POST /workflow-proposals/{proposal_id}/confirmation` | Slack only: the Member's own `confirm` reply, read by Agent Barn (see [Workflow Proposals](#workflow-proposals)); 403 otherwise, 409 once replaced, cancelled or lapsed |
 | `POST /workflow-runs/{run_id}/decision` | `{decision: approve\|request_changes\|reject}`. Slack only: the decision the linked Member replied at the run's waiting Approval step, read from their reply by Agent Barn (see [Decisions in Slack](#decisions-in-slack)). 409 when the run does not wait at an Approval step or several runs wait in that conversation; 403 otherwise |
 
 Workflow reads here are the product read plus `page_path`,
@@ -212,7 +218,7 @@ decides on its own: there are no cancel or re-run routes, commands and Web Chat
 runs are decided on the run page, and the one decision route takes only what a
 linked Member replied in Slack.
 
-A run started this way records its chat origin in `workflow_run_chat_origin`, one
+A run started from a confirmed proposal records its chat origin in `workflow_run_chat_origin`, one
 row per run: the Communication Connection, the location and thread the message
 came from, and the chatting Member's Membership. Runs started anywhere else have
 none. PostgreSQL requires the Connection to belong to the run's Agent and the
@@ -248,6 +254,46 @@ Chat or Slack Connection; otherwise the news is dropped.
   carries an "Open run page" button and the replies that decide it, limited to the
   step's allowed decisions: `approve`, `changes <what to fix>`, `reject <why>`.
 
+### Workflow Proposals
+
+Why: [ADR](../adr/2026-12-02-chat-changes-wait-for-the-members-confirmation.md). An Agent's
+`POST /workflows` and `POST /workflow-runs` make a Workflow Proposal (`workflow_proposal`) for the
+chatting Member, checked up front as the product's create or start would be, and do nothing more.
+Agent Barn posts it into the conversation the grant's message came from and creates the workflow or
+starts the run only when that Member confirms it themselves:
+
+- **Web Chat:** an Agent message keyed `workflow-proposal:{id}` with the proposal's page link, which
+  shows as a card with **Confirm and start** (or **Confirm and create**) and **Cancel**. Only the
+  signed-in viewer it was proposed for sees it; a Personal API key cannot confirm.
+- **Slack:** a message in the origin thread (mentioning the linked Slack user in a channel) that
+  lists the run's version and inputs or the new workflow's steps and inputs, with an "Open proposal"
+  button and "Reply `confirm` here". When the Member replies, the Agent's `confirm` passes it on, and
+  Agent Barn confirms only after reading the reply itself: the grant's message, as Slack returns it,
+  is the Member's own, in the conversation and thread of the post, written after it, and its first
+  word after any mentions is `confirm` or `confirmed`, standing alone. A Web Chat proposal cannot be
+  confirmed this way.
+- **Its page:** `/dashboard/{organization_id}/workflows?workflowProposal={id}`, for the Member it
+  was made for, from either channel.
+
+Confirming creates the workflow (the Agent as its default Agent) or starts the run (the proposal's
+`client_request_id`, recording its [chat origin](#workflows-from-an-agents-chat)) through the same
+services, with the Member's authority checked again then, and records the result and where it was
+confirmed (`web` or `slack`). When creating or starting fails, the proposal is pending again until
+it lapses, unless a newer proposal in the conversation came meanwhile: then it is replaced. Once the
+workflow is created or the run started, the proposal stays confirmed even if recording the result
+fails. Confirming twice does it once. In Slack, Agent Barn then replaces its post with the outcome and the
+new workflow's or run's link.
+
+A proposal is pending until confirmed, cancelled, replaced or lapsed. It lapses 30 minutes after it
+was made; a newer proposal in the same conversation (Connection, location and thread) replaces the
+pending one, so a `confirm` reply means one proposal, and Agent Barn changes the replaced one's Slack
+post to say so, without asking for a `confirm`. The same Agent and `client_request_id` return
+the proposal already made, whatever became of it, and a different request under that id is 409; the
+command derives a create's id from the grant's message and the draft without its step ids, and a
+start's as before. A proposal that Agent Barn cannot post is cancelled and the call is 503.
+PostgreSQL requires the Connection to be the Agent's, the Membership to be in its Organization and
+the version to be the workflow's, and keeps what was proposed unchanged afterwards.
+
 ### Decisions in Slack
 
 Why: [ADR](../adr/2026-11-24-slack-decisions-are-read-from-the-members-reply.md). A
@@ -276,18 +322,20 @@ Web Chat Members, and anything else, decide on the run page.
 In the pod, `/usr/local/bin/agentbarn-workflow` (`api/domains/agents/scripts/agentbarn_workflow.py`)
 is the one client of these routes: `list`, `show`, `create` (a plan on standard input, with step
 names, ids and input keys filled in as the editor does), `start` (inputs on standard input; the
-latest version unless one is named) and `runs`/`run`. Each call first asks for a chat grant for
-the conversation in `AGENTBARN_SESSION_KEY`. A start's `client_request_id` is derived from the
-grant's `message_id`, the workflow, version and inputs (not the title), so repeating the same
-start in answer to the same message starts it once; when the answer is lost, the command says the
-start is unconfirmed, names its request id, and says to check `runs` before starting again with
-`--request-id`. All of a call's requests stay within
+latest version unless one is named), `proposal`/`confirm` and `runs`/`run`. Each call first asks
+for a chat grant for the conversation in `AGENTBARN_SESSION_KEY`. `create` and `start` propose.
+Their `client_request_id` is derived from the grant's `message_id` and the draft (without step
+ids), or the workflow, version and inputs (not the title), so repeating the same request in answer
+to the same message proposes it once; when the answer is lost, the command says the proposal is
+unconfirmed, names its request id, and says to repeat the command with `--request-id`. All of a
+call's requests stay within
 120 seconds, inside the runtimes' 150-second limit for the command. The `agentbarn_workflow` tool of the Hermes and
 OpenClaw `agentbarn-workflows` plugins sets that variable for the turn's conversation and runs the
-command; `AGENTS.md` tells the Agent to confirm a new workflow and a run's inputs with the person
-first (only a clear yes to what it just showed counts; a question or an unclear reply makes it
-show the plan again and ask), to share a new workflow's `page_url` and a started run's
-`run_page_url` as they are, to pass on a Slack reply that decides an Approval step with
+command; `AGENTS.md` tells the Agent to agree on a new workflow and a run's inputs with the person
+first, that `create` and `start` only propose and the person confirms themselves (on the Web Chat
+card, or in Slack by replying `confirm`, which it passes on with `confirm PROPOSAL_ID`), never to
+say anything was created or started until `proposal` shows it confirmed, to share links as they
+are, to pass on a Slack reply that decides an Approval step with
 `decide RUN_ID --decision approve|changes|reject`, and to send them to `run_page_url` for any
 other decision. OpenClaw names the conversation to
 its tools. Hermes binds an API-server turn's tools to its run id instead, so the Communications
@@ -297,7 +345,7 @@ credential.
 
 ### Cards in Web Chat
 
-Web Chat shows each workflow or run page that an Agent message links to as a card under the
+Web Chat shows each workflow, run or proposal page that an Agent message links to as a card under the
 message: up to three per message, and only pages of the Organization the chat belongs to, at any
 host, since the Agent's links use `WEB_APP_URL`. The link stays in the text; the card is the web
 app's own reading of it, through the viewer's own access, so a message cannot make a card say
@@ -305,10 +353,12 @@ anything the API does not. A run card shows the run's title, its state (or "Wait
 decision" at an Approval step) and its current step or why it ended; it is read again every 3
 seconds while the run progresses and every 10 seconds, for up to 10 minutes, while it waits for
 a person; after that it is read again when the window regains focus. Its Open button shows the run page in a dialog over the chat. A workflow card
-shows the name, version and number of steps, and opens the workflow's page. A link the viewer
-cannot read keeps no card. Messages from the person get no cards. Agents are told to share
-`page_url` after creating a workflow and `run_page_url` after starting a run, and Agent Barn's
-run news always carries the run page link, so both show as cards.
+shows the name, version and number of steps, and opens the workflow's page. A proposal card shows
+what would be done (the run's version, Agent and inputs, or the new workflow's steps) with its
+Confirm and Cancel buttons while it waits, read again every 10 seconds; once confirmed it becomes
+the new run's or workflow's card. A link the viewer cannot read keeps no card. Messages from the person get no cards. Agent Barn's proposal
+message and run news always carry their page links, and Agents are told to share the links they
+get, so all show as cards.
 
 ## Availability
 

@@ -1,5 +1,5 @@
 /** A workflow or run page that a chat message links to. */
-export type WorkflowChatLink = { kind: "run" | "workflow"; id: string };
+export type WorkflowChatLink = { kind: "run" | "workflow" | "proposal"; id: string };
 
 /** The most cards one message shows; further links stay plain links. */
 export const MAX_CHAT_LINK_CARDS = 3;
@@ -11,7 +11,7 @@ const ID = new RegExp(`^${UUID}$`, "i");
 /**
  * The run and workflow pages of `organizationId` that `text` links to, in order and once each.
  *
- * Agents share `run_page_url` and a workflow's `page_url`; any host is accepted because the
+ * Agents share `run_page_url` and a workflow's or proposal's `page_url`; any host is accepted because the
  * Agent's links use the configured web app address. Links into another Organization are left
  * as they are.
  */
@@ -20,14 +20,17 @@ export function workflowLinksIn(text: string, organizationId: string): WorkflowC
   for (const match of text.matchAll(PAGE)) {
     if (match[1].toLowerCase() !== organizationId.toLowerCase()) continue;
     const query = new URLSearchParams(match[2].replace(/&amp;/g, "&"));
+    const proposalId = query.get("workflowProposal");
     const runId = query.get("workflowRun");
     const workflowId = query.get("workflow");
     const link: WorkflowChatLink | null =
-      runId && ID.test(runId)
-        ? { kind: "run", id: runId.toLowerCase() }
-        : workflowId && ID.test(workflowId)
-          ? { kind: "workflow", id: workflowId.toLowerCase() }
-          : null;
+      proposalId && ID.test(proposalId)
+        ? { kind: "proposal", id: proposalId.toLowerCase() }
+        : runId && ID.test(runId)
+          ? { kind: "run", id: runId.toLowerCase() }
+          : workflowId && ID.test(workflowId)
+            ? { kind: "workflow", id: workflowId.toLowerCase() }
+            : null;
     if (link && !found.some((seen) => seen.kind === link.kind && seen.id === link.id)) found.push(link);
     if (found.length === MAX_CHAT_LINK_CARDS) break;
   }

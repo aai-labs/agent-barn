@@ -243,6 +243,10 @@ _Avoid_: delegated token, user impersonation
 **Chat Origin**:
 The conversation a piece of work was started from in chat (Connection, location and thread), kept so the Agent can report back there.
 
+**Workflow Proposal**:
+A workflow to create or a run to start that an Agent asked for in chat on a Member's behalf, posted by Agent Barn into that conversation and done only once that Member confirms it themselves; it lapses unconfirmed after 30 minutes.
+_Avoid_: pending run, draft run, chat confirmation
+
 **Agent Barn Telegram**:
 The Platform through which Agents use one Telegram bot owned by Agent Barn and shared by every Organization, instead of a bot the Organization brings to the `telegram` Platform. Its Connections hold no credentials. People reach an Agent on it only after Telegram Account Linking, and only in private chats.
 _Avoid_: shared Telegram, Agent Barn bot Connection

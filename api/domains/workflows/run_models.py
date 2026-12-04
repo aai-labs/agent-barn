@@ -373,8 +373,8 @@ class AgentStepDecisionCreate(StrictDTO):
 
 
 class AgentWorkflowRunCreate(StrictDTO):
-    """A run an Agent starts for the Member it is chatting with. It always runs as that Agent, so the
-    body names no Agent."""
+    """A run an Agent proposes for the Member it is chatting with, started once they confirm it. It
+    always runs as that Agent, so the body names no Agent."""
 
     workflow_id: UUID
     version_id: UUID

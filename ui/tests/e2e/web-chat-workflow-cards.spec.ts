@@ -9,6 +9,7 @@ import { WorkflowDataSupport } from "../pages/data-support/workflow-data-support
 import { RUN_ID, WorkflowRunDataSupport } from "../pages/data-support/workflow-run-data-support.po";
 
 const OTHER_ORG_ID = "99999999-9999-4999-8999-999999999999";
+const PROPOSAL_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const pages = `https://app.example.com/dashboard/${TEST_ORG_ID}/workflows`;
 
 function agentSays(content: string, id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc") {
@@ -21,6 +22,31 @@ function agentSays(content: string, id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc")
     cancel_requested_at: null,
     approval: null,
     error_message: null,
+  };
+}
+
+/** A run the Agent proposed for the viewer, as the API reads it; nothing has started. */
+function proposal(changes: Record<string, unknown> = {}) {
+  return {
+    id: PROPOSAL_ID,
+    kind: "start_run",
+    state: "PENDING",
+    agent_id: MOCK_AGENT_ID,
+    agent_name: "Sales Assistant",
+    created_at: "2026-11-24T10:00:00Z",
+    expires_at: "2026-11-24T10:30:00Z",
+    decided_at: null,
+    confirmed_in: null,
+    workflow_id: WORKFLOW_ID,
+    version_id: "11111111-1111-4111-8111-111111111111",
+    version_number: 1,
+    name: "Weekly pipeline report",
+    title: "Week 12",
+    inputs: [{ key: "period", label: "Period", type: "text", value: "This week" }],
+    draft: null,
+    run_id: null,
+    page_path: `/dashboard/${TEST_ORG_ID}/workflows?workflowProposal=${PROPOSAL_ID}`,
+    ...changes,
   };
 }
 
@@ -92,5 +118,68 @@ test.describe("Web Chat workflow and run cards", () => {
 
     await expect(page.getByText(`${pages}?workflowRun=${RUN_ID}`)).toBeVisible();
     await expect(page.getByRole("region", { name: /^Workflow run:/ })).toHaveCount(0);
+  });
+
+  test.describe("a proposal the Agent made", () => {
+    let decisions: string[];
+
+    test.beforeEach(async ({ page }) => {
+      decisions = [];
+      let current = proposal();
+      await page.route(`**/api/v1/organizations/*/workflow-proposals/${PROPOSAL_ID}**`, async (route) => {
+        const action = route.request().url().split(PROPOSAL_ID)[1];
+        if (route.request().method() === "POST") {
+          decisions.push(action);
+          current =
+            action === "/confirm"
+              ? proposal({ state: "CONFIRMED", confirmed_in: "web", run_id: RUN_ID, decided_at: "2026-11-24T10:01:00Z" })
+              : proposal({ state: "CANCELLED", decided_at: "2026-11-24T10:01:00Z" });
+        }
+        await route.fulfill({ json: current });
+      });
+      await data.agents.interceptWebChatHistory([
+        agentSays(`I'd like to start a run of **Weekly pipeline report**. Nothing happens until you confirm it on the card below.\n\n${pages}?workflowProposal=${PROPOSAL_ID}`),
+      ]);
+    });
+
+    test("shows what would run, and confirming it turns it into the run's card", async ({ page }) => {
+      await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
+
+      const card = page.getByRole("region", { name: "Proposal: Run Weekly pipeline report: Week 12" });
+      await expect(card.getByText("Waiting for you to confirm")).toBeVisible();
+      await expect(card.getByText("This week")).toBeVisible();
+      await expect(card.getByText("Sales Assistant proposed this. Nothing happens until you confirm.")).toBeVisible();
+
+      await card.getByRole("button", { name: "Confirm and start" }).click();
+
+      expect(decisions).toEqual(["/confirm"]);
+      await expect(page.getByRole("region", { name: "Workflow run: Weekly pipeline report" })).toBeVisible();
+      await expect(page.getByRole("region", { name: /^Proposal:/ })).toHaveCount(0);
+    });
+
+    test("cancelling it starts nothing and leaves no buttons", async ({ page }) => {
+      await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
+
+      const card = page.getByRole("region", { name: /^Proposal:/ });
+      await card.getByRole("button", { name: "Cancel" }).click();
+
+      expect(decisions).toEqual(["/cancel"]);
+      await expect(card.getByText("Cancelled")).toBeVisible();
+      await expect(card.getByRole("button")).toHaveCount(0);
+    });
+
+    test("its link from Slack opens it on the Workflows page to confirm there", async ({ page }) => {
+      await page.goto(`/dashboard/${TEST_ORG_ID}/workflows?workflowProposal=${PROPOSAL_ID}`);
+
+      const dialog = page.getByRole("dialog", { name: "Run Weekly pipeline report: Week 12" });
+      await expect(dialog.getByText("Sales Assistant proposed this in chat for you.")).toBeVisible();
+      await dialog.getByRole("button", { name: "Confirm and start" }).click();
+
+      expect(decisions).toEqual(["/confirm"]);
+      await expect(dialog.getByText("Confirmed")).toBeVisible();
+      await dialog.getByRole("button", { name: "Open run" }).click();
+      await expect(page).toHaveURL(new RegExp(`workflowRun=${RUN_ID}`));
+      await expect(page).not.toHaveURL(/workflowProposal=/);
+    });
   });
 });

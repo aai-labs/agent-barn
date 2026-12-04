@@ -99,7 +99,8 @@ export const WorkflowDraftSchema = draftSchema(true).superRefine((draft, ctx) =>
       });
   });
 });
-const WorkflowStoredDraftSchema = draftSchema(false);
+/** A draft as stored: read back as it was saved, without the editor's rules. */
+export const WorkflowStoredDraftSchema = draftSchema(false);
 export const WorkflowVersionSchema = z.object({
   id: z.uuid(),
   number: z.number().int().positive(),

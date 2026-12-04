@@ -258,6 +258,13 @@ class WorkflowService:
         rows, total = self.repository.versions(workflow_id, organization_id, page, size)
         return PaginatedItems(page, size, total, [self._version_read(row) for row in rows])
 
+    def check_create(self, organization_id: UUID, payload: WorkflowCreate, context: CurrentUserContext) -> None:
+        """Refuses as `create` would, without creating anything."""
+        self._member(organization_id, context)
+        self.usage.check(organization_id, UsageAction.CREATE_WORKFLOW)
+        self._default_agent(payload.default_agent_id, context)
+        self._approval_notice(payload.approval_notice, None, context)
+
     def create(self, organization_id: UUID, payload: WorkflowCreate, context: CurrentUserContext) -> WorkflowRead:
         self._member(organization_id, context)
         self.usage.check(organization_id, UsageAction.CREATE_WORKFLOW)
