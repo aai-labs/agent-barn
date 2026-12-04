@@ -18,6 +18,11 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-04 — links shared before, as one bar
+
+- Changed by decision: the "Shared before" list took a third of the dialog, repeated identical default titles, and, expanded, pushed the dialog wider than its frame. It is now one bar: how many links and when the latest was made, Copy latest (Copy link for one), and an "All links" menu listing each by day and time ("Today, 16:42", "Yesterday, 09:02", "20 Nov, 10:00"), views, size and title, with Open and Copy.
+- Evidence: the dialog tests now copy the latest link, open the menu and copy an older one, check the day and time labels with a fixed clock in UTC, and show a single link without a menu; all 7 dialog tests and 43 Shared Transcripts Playwright tests pass, `make lint-ui check-ui` is clean. In the local app, Ella's Web Chat (5 links) checked at 1280 and 390 wide, the menu open, with no horizontal overflow.
+
 ### 2026-12-04 — links shared before, in the share dialog
 
 - Added: the share dialog lists the live links already shared from the same Web Chat thread, channel or thread under "Shared before", each with Copy and Open, so a sharer can copy one instead of making another. The previews return them as `shares` (newest first, at most 20); no new endpoint, so each preview's own permission check covers them. Revoking stays in Shared chats.

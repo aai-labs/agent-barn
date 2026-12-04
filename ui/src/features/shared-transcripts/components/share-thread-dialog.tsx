@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useDeferredValue, useMemo, useRef, useState, type MouseEvent } from "react";
-import { CopyIcon, ExternalLink, Link2Off, SearchIcon, TriangleAlert } from "lucide-react";
+import { ChevronDown, CopyIcon, ExternalLink, Link2, Link2Off, SearchIcon, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
@@ -19,6 +19,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
@@ -37,7 +38,7 @@ import type {
   SharedTranscriptPreview,
   SharedTranscriptPreviewMessage,
 } from "../schemas";
-import { defaultTitle, formatShareDate } from "../utils";
+import { defaultTitle, shareMoment } from "../utils";
 
 interface ShareThreadDialogProps {
   agentId: string;
@@ -574,70 +575,87 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
   );
 }
 
-/** How many earlier links show before "Show all". */
-const EARLIER_LINKS_SHOWN = 3;
-
-/** Links already shared from this place, so the sharer can copy one instead of making another. */
+/** Links already shared from this place: the latest is one click to copy, the rest in a menu. */
 function EarlierLinks({ shares }: { shares: SharedTranscriptListItem[] }) {
-  const [showAll, setShowAll] = useState(false);
-  const shown = showAll ? shares : shares.slice(0, EARLIER_LINKS_SHOWN);
+  const [latest] = shares;
+  const { day, time } = shareMoment(latest.createdAt);
+  const when = day === "Today" || day === "Yesterday" ? `${day.toLowerCase()} at ${time}` : `on ${day} at ${time}`;
+  const summary =
+    shares.length === 1 ? `Shared once before, ${when}.` : `Shared ${shares.length} times before. Latest ${when}.`;
 
   return (
-    <section aria-labelledby="shared-before" className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 id="shared-before" className="text-sm font-medium">
-          Shared before
-        </h3>
-        <p className="text-xs text-muted-foreground">Copy a link instead of making another.</p>
-      </div>
-      <ul className="divide-y rounded-lg border">
-        {shown.map((share) => (
-          <EarlierLink key={share.id} share={share} />
-        ))}
-      </ul>
-      {shares.length > EARLIER_LINKS_SHOWN && (
-        <Button type="button" variant="link" size="sm" className="self-start px-0" onClick={() => setShowAll(!showAll)}>
-          {showAll ? "Show fewer" : `Show all ${shares.length}`}
+    <section
+      aria-label="Shared before"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg bg-muted py-1.5 pr-1.5 pl-3 text-sm"
+    >
+      <Link2 aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1 basis-48">{summary}</span>
+      <span className="flex items-center gap-1">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="bg-background"
+          onClick={() => void copyShareLink(latest).catch((error) => toastError(error, "Could not copy the link"))}
+        >
+          <CopyIcon /> {shares.length === 1 ? "Copy link" : "Copy latest"}
         </Button>
-      )}
+        {shares.length > 1 && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button type="button" variant="ghost" size="sm">
+                All links <ChevronDown />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" aria-label="Links shared before" className="w-96 max-w-[calc(100vw-2rem)] gap-0 p-1.5">
+              <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">Live links, newest first</p>
+              <ul className="flex flex-col">
+                {shares.map((share) => (
+                  <EarlierLink key={share.id} share={share} />
+                ))}
+              </ul>
+            </PopoverContent>
+          </Popover>
+        )}
+      </span>
     </section>
   );
 }
 
 function EarlierLink({ share }: { share: SharedTranscriptListItem }) {
   const url = new URL(share.path, window.location.origin).toString();
+  const { day, time } = shareMoment(share.createdAt);
+  const when = `${day}, ${time}`;
   const views = `${share.viewCount} ${share.viewCount === 1 ? "view" : "views"}`;
   const by = share.sharedByMe ? "" : ` · by ${share.sharedByDisplay}`;
 
-  async function copy() {
-    await navigator.clipboard.writeText(url);
-    toast.success("Share link copied");
-  }
-
   return (
-    <li className="flex items-center gap-2 px-3 py-2">
+    <li className="flex items-center gap-1 rounded-md py-1.5 pr-1 pl-2 hover:bg-accent">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{share.title}</p>
-        <p className="truncate text-xs text-muted-foreground">
-          {`${share.messageCount} messages · ${formatShareDate(share.createdAt)} · ${views}${by}`}
-        </p>
+        <p className="text-sm font-medium">{when}</p>
+        <p className="truncate text-xs text-muted-foreground">{`${views} · ${share.messageCount} messages · ${share.title}${by}`}</p>
       </div>
-      <Button asChild variant="ghost" size="icon-sm">
-        <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${share.title}`}>
+      <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground">
+        <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open the link shared ${when}`}>
           <ExternalLink />
         </a>
       </Button>
       <Button
         type="button"
-        variant="outline"
-        size="sm"
-        aria-label={`Copy link to ${share.title}`}
-        onClick={() => void copy().catch((error) => toastError(error, "Could not copy the link"))}
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`Copy the link shared ${when}`}
+        onClick={() => void copyShareLink(share).catch((error) => toastError(error, "Could not copy the link"))}
       >
-        <CopyIcon /> Copy
+        <CopyIcon />
       </Button>
     </li>
   );
+}
+
+async function copyShareLink(share: SharedTranscriptListItem) {
+  await navigator.clipboard.writeText(new URL(share.path, window.location.origin).toString());
+  toast.success("Share link copied");
 }
 
 function CreatedStep({ created, onDone }: { created: SharedTranscriptCreated; onDone: () => void }) {

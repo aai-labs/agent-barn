@@ -75,7 +75,7 @@ async function interceptSharing(
 }
 
 test.describe("Share a Web Chat thread", () => {
-  test.use({ storageState: { cookies: [], origins: [] } });
+  test.use({ storageState: { cookies: [], origins: [] }, timezoneId: "UTC" });
 
   test.beforeEach(async ({ page }) => {
     const dataSupportPage = new DataSupport(page);
@@ -130,13 +130,18 @@ test.describe("Share a Web Chat thread", () => {
     await expect(created.getByRole("button", { name: "Save title" })).toBeDisabled();
   });
 
-  test("offers the links already shared from this chat to copy again", async ({ page, context, baseURL }) => {
+  test("copies the latest link shared before in one click, and older ones from a menu", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    const earlier = (id: number, title: string, createdAt: string) => ({
+    await page.clock.setFixedTime(new Date("2026-12-04T18:00:00Z"));
+    const earlier = (id: number, title: string, createdAt: string, viewCount: number) => ({
       ...sharedTranscript(title, 4),
       id: `${id}${SHARE_ID.slice(1)}`,
       created_at: createdAt,
-      view_count: 7,
+      view_count: viewCount,
       agent_name: "Maya",
       path: `/s/earlierTranscriptToken${id}_0123456789abcdefghi`,
       status: "LIVE",
@@ -144,27 +149,62 @@ test.describe("Share a Web Chat thread", () => {
       shared_by_display: "Ada Lovelace",
       shared_by_me: true,
     });
+    const linkTo = (id: number) => `${baseURL}/s/earlierTranscriptToken${id}_0123456789abcdefghi`;
     await interceptSharing(page, {
-      shares: [earlier(1, "API key rotation", "2026-12-04T10:00:00Z"), earlier(2, "First try", "2026-12-02T10:00:00Z")],
+      shares: [
+        earlier(1, "API key rotation", "2026-12-04T16:42:00Z", 1),
+        earlier(2, "API key rotation", "2026-12-03T09:02:00Z", 7),
+        earlier(3, "First try", "2026-11-20T10:00:00Z", 0),
+      ],
     });
     await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
 
     await page.getByRole("button", { name: "Share chat" }).click();
     const dialog = page.getByRole("dialog", { name: "Share this chat" });
-    const earlierLinks = dialog.getByRole("region", { name: "Shared before" });
-    await expect(earlierLinks.getByRole("listitem")).toHaveCount(2);
-    await expect(earlierLinks.getByRole("listitem").first()).toContainText("API key rotation");
-    await expect(earlierLinks.getByRole("listitem").first()).toContainText("4 messages · 4 December 2026 · 7 views");
-    await expect(earlierLinks.getByRole("link", { name: "Open API key rotation" })).toHaveAttribute(
-      "href",
-      `${baseURL}/s/earlierTranscriptToken1_0123456789abcdefghi`,
-    );
+    const bar = dialog.getByRole("region", { name: "Shared before" });
+    await expect(bar).toHaveText(/Shared 3 times before\. Latest today at 16:42\./);
 
-    await earlierLinks.getByRole("button", { name: "Copy link to API key rotation" }).click();
+    await bar.getByRole("button", { name: "Copy latest" }).click();
     await expect(page.getByText("Share link copied")).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-      `${baseURL}/s/earlierTranscriptToken1_0123456789abcdefghi`,
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(linkTo(1));
+
+    await bar.getByRole("button", { name: "All links" }).click();
+    const menu = page.getByRole("dialog", { name: "Links shared before" });
+    await expect(menu.getByRole("listitem")).toHaveCount(3);
+    await expect(menu.getByRole("listitem").nth(1)).toContainText("Yesterday, 09:02");
+    await expect(menu.getByRole("listitem").nth(1)).toContainText("7 views · 4 messages · API key rotation");
+    await expect(menu.getByRole("listitem").nth(2)).toContainText("20 Nov, 10:00");
+    await expect(menu.getByRole("link", { name: "Open the link shared Yesterday, 09:02" })).toHaveAttribute(
+      "href",
+      linkTo(2),
     );
+    await menu.getByRole("button", { name: "Copy the link shared Yesterday, 09:02" }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(linkTo(2));
+  });
+
+  test("offers one earlier link without a menu", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-12-04T18:00:00Z"));
+    await interceptSharing(page, {
+      shares: [
+        {
+          ...sharedTranscript("API key rotation", 4),
+          created_at: "2026-12-03T09:02:00Z",
+          agent_name: "Maya",
+          path: "/s/earlierTranscriptToken1_0123456789abcdefghi",
+          status: "LIVE",
+          can_restore: false,
+          shared_by_display: "Ada Lovelace",
+          shared_by_me: true,
+        },
+      ],
+    });
+    await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
+
+    await page.getByRole("button", { name: "Share chat" }).click();
+    const bar = page.getByRole("dialog", { name: "Share this chat" }).getByRole("region", { name: "Shared before" });
+    await expect(bar).toHaveText(/Shared once before, yesterday at 09:02\./);
+    await expect(bar.getByRole("button", { name: "Copy link" })).toBeVisible();
+    await expect(bar.getByRole("button", { name: "All links" })).toHaveCount(0);
   });
 
   test("shows nothing shared before when there are no links", async ({ page }) => {
