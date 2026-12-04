@@ -348,6 +348,11 @@ test.describe("Agent · Unusual activity · Quarantine", () => {
 
       // Every other Agent's tab is gone in this state; this one stays until it is released.
       await expect(anomaliesPage.tab()).toBeVisible();
+      // It says why nothing new is flagged, and does not send them to a setting they cannot change.
+      await expect(anomaliesPage.anomalyList().getByRole("note")).toContainText(
+        "platformEnabled" in detection ? "off for every organization" : "tier doesn't include unusual activity checks",
+      );
+      await expect(anomaliesPage.anomalyList().getByRole("link", { name: "Turn them on in Settings" })).toHaveCount(0);
       const banner = page.getByRole("region", { name: "Stopped for unusual activity" });
       await banner.getByRole("button", { name: "Release" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Release" }).click();

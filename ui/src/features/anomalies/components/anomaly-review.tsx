@@ -4,12 +4,12 @@ import { useId, useState } from "react";
 import { CheckCircle2, Eye } from "lucide-react";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import { SettingsErrorText } from "@/components/settings/settings-error-text";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDate } from "@/shared/date";
 
 import { useReviewAnomaly, type AnomalyReview } from "../hooks/use-agent-anomalies";
 import type { Anomaly, ResolutionOutcome } from "../schemas";
+import { AnomalyAlert, errorMessage } from "./anomaly-alert";
 
 // The API keeps up to this much of a note.
 const MAX_NOTE = 2000;
@@ -170,7 +170,11 @@ export function ReviewActions({ anomaly, agentId }: { anomaly: Anomaly; agentId:
       >
         <div className="mt-4 flex flex-col gap-3">
           <NoteField value={note} onChange={setNote} />
-          {review.error && <SettingsErrorText>{review.error.message}</SettingsErrorText>}
+          {review.error && (
+            <AnomalyAlert title="This activity wasn't acknowledged">
+              {errorMessage(review.error, "Try again.")}
+            </AnomalyAlert>
+          )}
         </div>
       </ConfirmationDialog>
       <ConfirmationDialog
@@ -187,7 +191,9 @@ export function ReviewActions({ anomaly, agentId }: { anomaly: Anomaly; agentId:
         <div className="mt-4 flex flex-col gap-4">
           <OutcomeField value={outcome} onChange={setOutcome} />
           <NoteField value={note} onChange={setNote} />
-          {review.error && <SettingsErrorText>{review.error.message}</SettingsErrorText>}
+          {review.error && (
+            <AnomalyAlert title="This activity wasn't resolved">{errorMessage(review.error, "Try again.")}</AnomalyAlert>
+          )}
         </div>
       </ConfirmationDialog>
     </div>

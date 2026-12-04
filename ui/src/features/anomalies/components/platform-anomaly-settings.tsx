@@ -5,10 +5,10 @@ import { ShieldAlert } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import { SettingsErrorText } from "@/components/settings/settings-error-text";
 
 import { usePlatformAnomalyDetection } from "../hooks/use-platform-anomaly-detection";
 import { BASELINE_DAYS } from "../utils";
+import { AnomalyAlert, errorMessage } from "./anomaly-alert";
 import { Switch } from "./unusual-activity-panel";
 
 const LABEL_ID = "platform-unusual-activity-toggle-label";
@@ -49,9 +49,9 @@ export function PlatformAnomalySettings() {
         A change reaches every organization at the next check, within 15 minutes.
       </p>
       {saveError && (
-        <SettingsErrorText>
-          {saveError instanceof Error ? saveError.message : "Changing unusual activity checks failed."}
-        </SettingsErrorText>
+        <AnomalyAlert title="Unusual activity checks weren't changed">
+          {errorMessage(saveError, "The change failed. Try again.")}
+        </AnomalyAlert>
       )}
       <ConfirmationDialog
         open={confirming !== null}

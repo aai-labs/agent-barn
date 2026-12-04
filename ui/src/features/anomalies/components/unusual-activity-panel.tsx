@@ -3,7 +3,6 @@
 import { Loader2 } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
-import { SettingsErrorText } from "@/components/settings/settings-error-text";
 import { SettingsSection } from "@/components/settings/settings-section";
 import { Fact } from "@/features/spend-limits/components/fact";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
@@ -11,6 +10,7 @@ import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlement
 
 import { useAnomalyDetection, useUpdateAnomalyDetection } from "../hooks/use-anomaly-detection";
 import { BASELINE_DAYS } from "../utils";
+import { AnomalyAlert, errorMessage } from "./anomaly-alert";
 
 const WHAT_IT_DOES = `Each Agent's activity is compared with what is normal for that Agent over the last ${BASELINE_DAYS} days, and anything unusual is listed on the Agent's Unusual activity tab.`;
 // Checks are on unless an Owner or Admin turns them off, so what they cost is said beside
@@ -127,9 +127,9 @@ export function UnusualActivityPanel() {
           </dl>
         )}
         {update.error && (
-          <SettingsErrorText>
-            {update.error instanceof Error ? update.error.message : "Changing unusual activity checks failed."}
-          </SettingsErrorText>
+          <AnomalyAlert title="Unusual activity checks weren't changed">
+            {errorMessage(update.error, "The change failed. Try again.")}
+          </AnomalyAlert>
         )}
       </div>
     </SettingsSection>

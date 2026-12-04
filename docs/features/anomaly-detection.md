@@ -91,8 +91,10 @@ Agents quarantined for critical activity without having opted in.
   changes, and a release needs its critical activity resolved, so while an Agent is
   quarantined its own routes (its Anomalies, acknowledging and resolving them, its normal
   and override, the release) answer even with detection off for the platform, and its
-  Unusual activity tab stays in the web app even when the Tier lacks the feature. Once
-  released it is like any other Agent.
+  Unusual activity tab stays in the web app even when the Tier lacks the feature. The tab
+  says why nothing new is flagged (off for the platform, left out of the Tier, or turned
+  off by the Organization) and points to Settings only when the Organization can turn it
+  on there. Once released it is like any other Agent.
 - An Organization whose settings row said off before this without anyone having chosen
   that (the row was created by changing only its alerts) counts as on: migration
   `c4e81d07a6f3` sets those on, and leaves off every Organization that ever recorded
