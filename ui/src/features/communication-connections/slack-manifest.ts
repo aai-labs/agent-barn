@@ -13,6 +13,15 @@ const SLACK_APP_MANIFEST_TEMPLATE = {
       display_name: "AgentBarn",
       always_online: true,
     },
+    // Agent Barn's own command: `/agentbarn link` links the person's Slack account to Agent Barn.
+    slash_commands: [
+      {
+        command: "/agentbarn",
+        description: "Link your Slack account to Agent Barn",
+        usage_hint: "link",
+        should_escape: false,
+      },
+    ],
   },
   oauth_config: {
     scopes: {
@@ -27,6 +36,7 @@ const SLACK_APP_MANIFEST_TEMPLATE = {
         "chat:write",
         "chat:write.customize",
         "chat:write.public",
+        "commands",
         "emoji:read",
         "files:read",
         "files:write",

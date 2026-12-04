@@ -879,6 +879,37 @@ def test_a_credential_left_blank_keeps_its_stored_value() -> None:
             )
 
 
+def test_new_credentials_forget_the_workspace_slack_reported() -> None:
+    with given(_GIVEN) as context:
+        client: TestClient = context.client
+        created = client.post(_base(context), json=_slack_payload(), headers=_auth(context)).json()
+        engine = context.injector.get(PostgresRepositoryDelegate).engine
+
+        def workspace() -> str | None:
+            with Session(engine) as session:
+                connection = session.get(CommunicationConnection, UUID(created["id"]))
+                assert connection is not None
+                return connection.external_workspace_id
+
+        with Session(engine) as session:
+            connection = session.get(CommunicationConnection, UUID(created["id"]))
+            assert connection is not None
+            connection.external_workspace_id = "T0OLD"
+            session.add(connection)
+            session.commit()
+
+        with when("the bot token is replaced, perhaps by another workspace's app"):
+            response = client.patch(
+                f"{_base(context)}/{created['id']}",
+                json={"revision": created["revision"], "credentials": {"bot_token": "xoxb-rotated", "app_token": ""}},
+                headers=_auth(context),
+            )
+
+        with then("the workspace is learned again from the new tokens"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(workspace(), equal_to(None))
+
+
 def test_all_credentials_can_be_replaced_when_the_stored_credentials_cannot_be_decrypted() -> None:
     with given(_GIVEN) as context:
         client: TestClient = context.client

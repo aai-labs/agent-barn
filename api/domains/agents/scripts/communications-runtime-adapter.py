@@ -194,6 +194,34 @@ def post_reply(delivery_id: str, text: str, *, suffix: str = "", approval: dict 
     )
 
 
+# Hermes binds a /v1/runs turn's tools to the run id, not to the conversation. Tools that act for
+# the person in the conversation (agentbarn-workflow) look the conversation up here by run id.
+# The file names the conversation only; it holds no credential.
+_RUN_SESSIONS_DIR = os.environ.get("AGENTBARN_RUN_SESSIONS_DIR", "/tmp/agentbarn-run-sessions")
+_RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+
+
+def _remember_run_session(run_id: object, session_key: str) -> None:
+    if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
+        return
+    try:
+        os.makedirs(_RUN_SESSIONS_DIR, mode=0o700, exist_ok=True)
+        path = os.path.join(_RUN_SESSIONS_DIR, run_id)
+        with open(f"{path}.tmp", "w", encoding="utf-8") as stream:
+            stream.write(session_key)
+        os.replace(f"{path}.tmp", path)
+    except OSError as exc:
+        print(f"[communications-adapter] could not record run {run_id}: {exc}", flush=True)
+
+
+def _forget_run_session(run_id: object) -> None:
+    if isinstance(run_id, str) and _RUN_ID.fullmatch(run_id):
+        try:
+            os.remove(os.path.join(_RUN_SESSIONS_DIR, run_id))
+        except OSError:
+            pass
+
+
 # Written by this container's LLM proxy when it refuses a model call for a reason the
 # runtime will not report faithfully (see healthz-server). Read when a turn fails, so
 # the person chatting is told the actual reason rather than the runtime's version.
@@ -493,6 +521,7 @@ def _run_and_drain(delivery: dict, session_key: str) -> None:
     )
     heartbeat.start()
     _mark_turn_started(delivery_id)
+    run_id = None
     try:
         started = http_request(
             "POST",
@@ -500,6 +529,8 @@ def _run_and_drain(delivery: dict, session_key: str) -> None:
             headers=runtime_headers(session_key, delivery_id),
             payload={"input": text, "session_id": session_key, "resume_session": True},
         )
+        run_id = started["run_id"]
+        _remember_run_session(run_id, session_key)
         _drain_run(
             started["run_id"],
             delivery_id,
@@ -519,6 +550,7 @@ def _run_and_drain(delivery: dict, session_key: str) -> None:
             print(f"[communications-adapter] delivery {delivery_id} already resolved: {report_exc}", flush=True)
     finally:
         heartbeat_stopped.set()
+        _forget_run_session(run_id)
         with _ACTIVE_RUNS_LOCK:
             active = _ACTIVE_RUNS.get(session_key)
             if active is not None and active.thread is threading.current_thread():

@@ -85,6 +85,12 @@ start. A run that has not settled, or whose inputs were removed by retention,
 returns 409; retries with the same identity return the same run. The original run
 is unchanged. `allowed_actions` includes `rerun` when it is available.
 
+A workflow or run an Agent proposes in chat for you is a Workflow Proposal. Read
+it with `GET /workflow-proposals/{proposal_id}` and cancel it with
+`POST /workflow-proposals/{proposal_id}/cancel`; only the Member it was proposed
+for can, and anyone else gets 404. `POST /workflow-proposals/{proposal_id}/confirm`
+needs a signed-in session, so an API key gets 403.
+
 Cancellation fences new workflow handoffs/results and requests session stop where
 supported. Stop is best effort; cancellation does not prove that all tools have
 stopped or undo external effects. Completed summaries remain available. Failed or
