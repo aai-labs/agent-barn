@@ -1,11 +1,17 @@
 """Platform mentions in shared messages.
 
 Slack and Discord store a mention as markup holding the person's user id
-(``<@U0BTM606Z1R>``, ``<@123456>``). A Shared Transcript never publishes sender ids,
-so each mention becomes "@someone", or "@{Agent}" for the Agent's own.
+(``<@U0BTM606Z1R>``, ``<@123456>``), Teams as their display name (``<at>Jane Doe</at>``),
+WhatsApp as their phone number (``@14155551234``) and Telegram as their username
+(``@jane_doe``). A Shared Transcript never publishes who wrote what, so each mention
+becomes "@someone", or "@{Agent}" for the Agent's own. Other platforms (email, Web Chat)
+have no mention markup.
 
 The Agent's own platform id is not stored for runtime-owned Connections, so it is
-inferred: the id that opens people's messages to the Agent but never sends one.
+inferred: the id that opens people's messages to the Agent but never sends one (on
+Telegram, only a bot's username, since people's never end in "bot"). Telegram and
+WhatsApp mentions are plain text, so an address like ``jane@example.com`` is left alone,
+and Telegram's are left as written inside code, where ``@property`` is a decorator.
 
 The rest of the platform's markup is rewritten too, so no channel, group or role is
 named and no id is left: channel links read "#a-channel", user groups "@a-group",
@@ -26,10 +32,27 @@ from collections.abc import Callable, Sequence
 
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
 
+_TELEGRAM_MENTION = re.compile(r"(?<![\w@.])@([A-Za-z]\w{4,31})")
+
 _MENTIONS = {
     "slack": re.compile(r"<@([UW][A-Z0-9]+)(?:\|[^>]*)?>"),
     "discord": re.compile(r"<@!?(\d+)>"),
+    # Teams keeps a mention as the person's display name in <at> markup.
+    "teams": re.compile(r"<at\b[^>]*>(.*?)</at>", re.DOTALL),
+    # WhatsApp writes the phone number (or its linked id) after the @.
+    "whatsapp": re.compile(r"(?<![\w@.])@(\+?\d{6,})"),
+    "telegram": _TELEGRAM_MENTION,
+    "agentbarn_telegram": _TELEGRAM_MENTION,
 }
+
+# A Telegram mention is plain text, as a decorator in code is: code keeps it as written.
+_PLAIN_TEXT_MENTIONS = {"telegram", "agentbarn_telegram"}
+
+
+def _may_be_agent(platform_key: str, mentioned: str) -> bool:
+    # Every Telegram bot's username ends in "bot"; a person who opens messages is not the Agent.
+    return not platform_key.endswith("telegram") or mentioned.lower().endswith("bot")
+
 
 _CODE = re.compile(r"(```[\s\S]*?(?:```|$)|`[^`\n]*`)")
 
@@ -82,11 +105,13 @@ def mention_rewriter(platform_key: str, messages: Sequence[AgentChatMessage], ag
         if message.direction == MessageDirection.INBOUND
         and (match := pattern.match(message.content.lstrip())) is not None
         and match.group(1) not in senders
+        and _may_be_agent(platform_key, match.group(1))
     )
     agent_id = openers.most_common(1)[0][0] if openers else None
 
     def rewrite_part(text: str, in_code: bool) -> str:
-        text = pattern.sub(lambda match: f"@{agent_name}" if match.group(1) == agent_id else "@someone", text)
+        if not (in_code and platform_key in _PLAIN_TEXT_MENTIONS):
+            text = pattern.sub(lambda match: f"@{agent_name}" if match.group(1) == agent_id else "@someone", text)
         for markup, replacement, carries_id in other_markup:
             if carries_id or not in_code:
                 text = markup.sub(replacement, text)

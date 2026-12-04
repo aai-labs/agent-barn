@@ -18,6 +18,12 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-04 — Teams, WhatsApp and Telegram mentions anonymized
+
+- Fixed (review finding): only Slack and Discord mentions were rewritten, so a shared Teams channel showed `<at>Jane Doe</at>` as Jane Doe's name, and WhatsApp and Telegram kept `@phone-number` and `@username`. All three now become "@someone", or "@{Agent}" for the Agent's own (a Telegram Agent only by a username ending in "bot"). Plain-text mentions are matched only after a space or punctuation, and Telegram's stay as written in code.
+- Unverified: the stored form for these platforms follows their documented mention formats; the local data had no such messages. Checking a real Teams, WhatsApp and Telegram row would confirm it.
+- Evidence: 12 unit tests (9 failing before the change); removing the "bot" rule or the code exception each fails its test. 127 Shared Transcripts API tests pass; `make check-api` is clean.
+
 ### 2026-12-04 — Shared chats as a table
 
 - Changed by decision (option A of the mock-ups): Settings → Shared chats and the Agent's Shared chats tab were a long list of cards, live and revoked mixed. They are now a table with Live and Revoked tabs, each with its count, and a title search. A row shows the title, the Agent (in Settings), platform and size, when it was shared and by whom, and views. A live row's title is its link, opening in a new tab with an icon after it; beside it are a Copy icon and a ⋯ menu with Rename and Revoke…. Revoked rows have Restore. On a phone the columns fold into the row and long titles are cut short.

@@ -207,3 +207,52 @@ def test_platform_markup_other_than_people_never_names_a_channel_or_group(platfo
 )
 def test_code_is_left_as_written_except_for_markup_carrying_an_id(text, expected):
     assert_that(mention_rewriter("slack", [], "Ella")(text), equal_to(expected))
+
+
+@pytest.mark.parametrize(
+    ("platform_key", "text", "expected"),
+    [
+        ("teams", "<at>Jane Doe</at> can you check with <at>Bob</at>?", "@someone can you check with @someone?"),
+        ("teams", '<at id="0">Jane\nDoe</at> ok', "@someone ok"),
+        ("whatsapp", "@14155551234 and @+447700900123, see you", "@someone and @someone, see you"),
+        (
+            "whatsapp",
+            "mail jane@14155551234.com, or call 14155551234",
+            "mail jane@14155551234.com, or call 14155551234",
+        ),
+        ("telegram", "@jane_doe and @Bob_Smith1, thanks", "@someone and @someone, thanks"),
+        ("agentbarn_telegram", "ask @jane_doe", "ask @someone"),
+        ("telegram", "write to jane@example.com, @abc is too short", "write to jane@example.com, @abc is too short"),
+    ],
+)
+def test_teams_whatsapp_and_telegram_mentions_never_name_anyone(platform_key, text, expected):
+    assert_that(mention_rewriter(platform_key, [], "Ella")(text), equal_to(expected))
+
+
+@pytest.mark.parametrize(
+    ("platform_key", "opener", "text", "expected"),
+    [
+        ("teams", "<at>Ella</at> hi", "thanks <at>Ella</at>, and <at>Jane</at>", "thanks @Ella, and @someone"),
+        ("whatsapp", "@14155550000 hi", "ask @14155550000 or @14155551234", "ask @Ella or @someone"),
+        ("telegram", "@ella_helper_bot hi", "ask @ella_helper_bot or @jane_doe", "ask @Ella or @someone"),
+    ],
+)
+def test_the_agents_own_mention_is_its_name(platform_key, opener, text, expected):
+    messages = [
+        _message(MessageDirection.INBOUND, "person-1", opener),
+        _message(MessageDirection.INBOUND, "person-2", opener),
+    ]
+    assert_that(mention_rewriter(platform_key, messages, "Ella")(text), equal_to(expected))
+
+
+def test_a_telegram_person_opening_messages_is_not_taken_for_the_agent():
+    messages = [
+        _message(MessageDirection.INBOUND, "1", "@jane_doe look"),
+        _message(MessageDirection.INBOUND, "2", "@jane_doe ok"),
+    ]
+    assert_that(mention_rewriter("telegram", messages, "Ella")("@jane_doe"), equal_to("@someone"))
+
+
+def test_telegram_code_keeps_decorators():
+    text = "use `@dataclass` and\n```\n@property\ndef name(self): ...\n```"
+    assert_that(mention_rewriter("telegram", [], "Ella")(text), equal_to(text))
