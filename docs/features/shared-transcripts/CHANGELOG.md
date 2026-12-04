@@ -18,6 +18,12 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-04 — Shared chats as a table
+
+- Changed by decision (option A of the mock-ups): Settings → Shared chats and the Agent's Shared chats tab were a long list of cards, live and revoked mixed. They are now a table with Live and Revoked tabs, each with its count, and a title search. A row shows the title, the Agent (in Settings), platform and size, when it was shared and by whom, and views. Live rows have Copy and a ⋯ menu with Open, Rename and Revoke…; revoked rows have Restore. On a phone the columns fold into the row and long titles are cut short.
+- Added: the list endpoints take `status` (`LIVE` or `REVOKED`) and `q` (a title search, literal and case-blind), and return `live_count` and `revoked_count`. A deleted Agent's links count as revoked. Without the new parameters the lists answer as before.
+- Evidence: four API integration tests (each tab and both counts; title search ignoring case and spaces, `%` matched literally; a deleted Agent's link under Revoked; the Agent list filters too). Playwright: the Settings and Agent tab tests now go through the tabs, the search and the row menu, with a fixed clock in UTC, and a 390-wide test keeps the table on screen with a long title cut short (it fails without the truncation). 42 Shared Transcripts Playwright tests pass; `make lint-ui check-ui` is clean. Checked in the local app on Ella's Shared chats tab at 1280 and 390 wide; at 390 the table fits, while the Agent header above it (model name and badges) is wider than the screen; that header is not touched by this branch (follow-up).
+
 ### 2026-12-04 — links shared before, as one bar
 
 - Changed by decision: the "Shared before" list took a third of the dialog, repeated identical default titles, and, expanded, pushed the dialog wider than its frame. It is now one bar: how many links and when the latest was made, Copy latest (Copy link for one), and an "All links" menu listing each by day and time ("Today, 16:42", "Yesterday, 09:02", "20 Nov, 10:00"), views, size and title, with Open and Copy.

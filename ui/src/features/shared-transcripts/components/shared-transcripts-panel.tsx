@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Copy, ExternalLink, Link2Off, Pencil, RotateCcw, Share2 } from "lucide-react";
+import { useDeferredValue, useState } from "react";
+import { Copy, ExternalLink, Link2Off, MoreHorizontal, Pencil, RotateCcw, SearchIcon, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -17,8 +17,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Pagination } from "@/features/agents/components/pagination";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 import { toastError } from "@/shared/toast";
@@ -30,8 +39,8 @@ import {
   useRevokeSharedTranscript,
   useSharedTranscripts,
 } from "../hooks/use-shared-transcripts";
-import type { SharedTranscriptListItem } from "../schemas";
-import { formatShareDate, platformLabel } from "../utils";
+import type { SharedTranscriptListItem, SharedTranscriptTab } from "../schemas";
+import { platformLabel, shareMoment } from "../utils";
 
 const STATUS_BADGE = {
   LIVE: { label: "Live", variant: "ok" },
@@ -50,12 +59,17 @@ const STATUS_BADGE = {
  */
 export type SharedTranscriptsScope = { kind: "organization"; canManage: boolean } | { kind: "agent"; agentId: string };
 
-/** Each live share shows its link: everyone who sees a row may revoke it. */
 export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScope }) {
   const onAgent = scope.kind === "agent";
   const showSharer = onAgent || scope.canManage;
   const [page, setPage] = useState(1);
-  const { data, isLoading, error, refetch } = useSharedTranscripts(page, onAgent ? scope.agentId : undefined);
+  const [tab, setTab] = useState<SharedTranscriptTab>("LIVE");
+  const [search, setSearch] = useState("");
+  const query = useDeferredValue(search.trim());
+  const { data, isLoading, error, refetch } = useSharedTranscripts(page, onAgent ? scope.agentId : undefined, {
+    tab,
+    query,
+  });
   const [renaming, setRenaming] = useState<SharedTranscriptListItem | null>(null);
   const [revoking, setRevoking] = useState<SharedTranscriptListItem | null>(null);
   const revoke = useRevokeSharedTranscript();
@@ -64,6 +78,13 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
 
   const items = data?.items ?? [];
   const totalPages = data ? Math.max(1, Math.ceil(data.total / SHARED_TRANSCRIPTS_PAGE_SIZE)) : 1;
+  // Nothing shared at all, as opposed to an empty tab or search.
+  const nothingShared = data !== undefined && !query && data.liveCount + data.revokedCount === 0;
+
+  function changeTab(next: string) {
+    setTab(next as SharedTranscriptTab);
+    setPage(1);
+  }
 
   async function confirmRestore() {
     if (!restoring) return;
@@ -98,11 +119,6 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
         </span>
       </SettingsHint>
 
-      {isLoading && (
-        <p className="m-0 py-8 text-center text-sm" style={{ color: "var(--ink-3)" }}>
-          Loading shared chats…
-        </p>
-      )}
       {error && (
         <AppErrorState
           error={error}
@@ -112,7 +128,8 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
           retryLabel="Retry"
         />
       )}
-      {!isLoading && !error && items.length === 0 && (
+
+      {nothingShared ? (
         <div className="af-card p-8 text-center text-sm" style={{ color: "var(--ink-3)" }}>
           <p className="m-0 font-medium" style={{ color: "var(--ink)" }}>
             No shared chats yet
@@ -123,83 +140,77 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
               : "Use Share chat in an Agent's chat to publish a read-only copy."}
           </p>
         </div>
-      )}
+      ) : (
+        !error && (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Tabs value={tab} onValueChange={changeTab}>
+                <TabsList>
+                  <TabsTrigger value="LIVE">
+                    Live <span className="text-xs text-muted-foreground">{data?.liveCount ?? ""}</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="REVOKED">
+                    Revoked <span className="text-xs text-muted-foreground">{data?.revokedCount ?? ""}</span>
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <InputGroup className="min-w-48 flex-1">
+                <InputGroupAddon>
+                  <SearchIcon />
+                </InputGroupAddon>
+                <InputGroupInput
+                  type="search"
+                  aria-label="Search shared chats"
+                  placeholder="Search titles"
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
+                />
+              </InputGroup>
+            </div>
 
-      {items.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-2.5 p-0" aria-label="Shared chats">
-          {items.map((item) => {
-            const live = item.status === "LIVE";
-            const badge = STATUS_BADGE[item.status];
-            return (
-              <li key={item.id} className="af-card flex flex-wrap items-center gap-3 p-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate font-medium text-[var(--ink)]">{item.title}</span>
-                    <Badge variant={badge.variant}>{badge.label}</Badge>
-                  </div>
-                  <div className="mt-1 text-xs text-[var(--ink-3)]">
-                    {[
-                      onAgent ? null : item.agentName,
-                      platformLabel(item.platformKey),
-                      `${item.messageCount} messages`,
-                      `${item.viewCount} ${item.viewCount === 1 ? "view" : "views"}`,
-                      `Shared ${formatShareDate(item.createdAt)}`,
-                      showSharer ? (item.sharedByMe ? "by you" : `by ${item.sharedByDisplay}`) : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
-                  {live && <ShareLink path={item.path} title={item.title} />}
-                  {item.status === "REVOKED" && !item.canRestore && (
-                    <div className="mt-1 text-xs text-[var(--ink-3)]">
-                      You no longer have access to share from this Agent, so you can&apos;t restore it.
-                    </div>
-                  )}
-                  {item.status === "TAKEN_DOWN" && (
-                    <div className="mt-1 text-xs text-[var(--ink-3)]">
-                      A Platform Administrator took this link down. It can&apos;t be restored.
-                    </div>
-                  )}
-                </div>
-                {live && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      className="af-btn af-btn-sm"
-                      aria-label={`Rename ${item.title}`}
-                      onClick={() => setRenaming(item)}
-                    >
-                      <Pencil size={13} /> Rename
-                    </button>
-                    <button
-                      type="button"
-                      className="af-btn af-btn-sm"
-                      aria-label={`Revoke ${item.title}`}
-                      onClick={() => setRevoking(item)}
-                    >
-                      <Link2Off size={13} /> Revoke
-                    </button>
-                  </div>
-                )}
-                {item.canRestore && (
-                  <button
-                    type="button"
-                    className="af-btn af-btn-sm"
-                    aria-label={`Restore ${item.title}`}
-                    onClick={() => setRestoring(item)}
-                  >
-                    <RotateCcw size={13} /> Restore
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+            {isLoading ? (
+              <p className="m-0 py-8 text-center text-sm text-muted-foreground">Loading shared chats…</p>
+            ) : items.length === 0 ? (
+              <p className="m-0 rounded-lg border py-8 text-center text-sm text-muted-foreground">
+                {query ? `No links match “${query}”.` : tab === "LIVE" ? "No live links." : "No revoked links."}
+              </p>
+            ) : (
+              <div className="overflow-hidden rounded-lg border">
+                <table aria-label="Shared chats" className="w-full table-fixed border-collapse text-sm">
+                  <thead className="hidden sm:table-header-group">
+                    <tr className="border-b text-left text-xs text-muted-foreground">
+                      <th className="px-3 py-2 font-medium">Chat</th>
+                      <th className="w-36 px-3 py-2 font-medium">Shared</th>
+                      <th className="w-16 px-3 py-2 text-right font-medium">Views</th>
+                      <th className="w-32 px-3 py-2">
+                        <span className="sr-only">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((item) => (
+                      <ShareRow
+                        key={item.id}
+                        item={item}
+                        showAgent={!onAgent}
+                        showSharer={showSharer}
+                        onRename={() => setRenaming(item)}
+                        onRevoke={() => setRevoking(item)}
+                        onRestore={() => setRestoring(item)}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
-      <div className="mt-4">
-        <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
-      </div>
+            <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+          </div>
+        )
+      )}
 
       {renaming && <RenameDialog item={renaming} onClose={() => setRenaming(null)} />}
       <ConfirmationDialog
@@ -224,6 +235,107 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
         onConfirm={() => void confirmRestore()}
       />
     </>
+  );
+}
+
+interface ShareRowProps {
+  item: SharedTranscriptListItem;
+  /** In Settings, where shares of many Agents are listed. */
+  showAgent: boolean;
+  showSharer: boolean;
+  onRename: () => void;
+  onRevoke: () => void;
+  onRestore: () => void;
+}
+
+/** One link: what and where, when and by whom, views, then Copy and a menu (live) or Restore. */
+function ShareRow({ item, showAgent, showSharer, onRename, onRevoke, onRestore }: ShareRowProps) {
+  const live = item.status === "LIVE";
+  const url = new URL(item.path, window.location.origin).toString();
+  const { day, time } = shareMoment(item.createdAt);
+  const when = `${day}, ${time}`;
+  const by = showSharer ? (item.sharedByMe ? "by you" : `by ${item.sharedByDisplay}`) : null;
+  const views = `${item.viewCount} ${item.viewCount === 1 ? "view" : "views"}`;
+  const where = [showAgent ? item.agentName : null, platformLabel(item.platformKey), `${item.messageCount} messages`]
+    .filter(Boolean)
+    .join(" · ");
+  const note =
+    item.status === "TAKEN_DOWN"
+      ? "A Platform Administrator took this link down. It can't be restored."
+      : item.status === "REVOKED" && !item.canRestore
+        ? "You no longer have access to share from this Agent, so you can't restore it."
+        : null;
+
+  async function copy() {
+    await navigator.clipboard.writeText(url);
+    toast.success("Share link copied");
+  }
+
+  return (
+    <tr className="border-b align-middle last:border-b-0">
+      <td className="min-w-0 px-3 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium" title={item.title}>
+            {item.title}
+          </span>
+          {!live && <Badge variant={STATUS_BADGE[item.status].variant}>{STATUS_BADGE[item.status].label}</Badge>}
+        </div>
+        <div className="truncate text-xs text-muted-foreground">{where}</div>
+        {/* On a phone the Shared and Views columns fold into the row. */}
+        <div className="truncate text-xs text-muted-foreground sm:hidden">
+          {[when, views, by].filter(Boolean).join(" · ")}
+        </div>
+        {note && <div className="mt-0.5 text-xs text-muted-foreground">{note}</div>}
+      </td>
+      <td className="hidden px-3 py-2.5 sm:table-cell">
+        <div className="whitespace-nowrap">{when}</div>
+        {by && <div className="truncate text-xs text-muted-foreground">{by}</div>}
+      </td>
+      <td className="hidden px-3 py-2.5 text-right tabular-nums sm:table-cell">{item.viewCount}</td>
+      <td className="w-px px-2 py-2.5 sm:w-auto">
+        <div className="flex items-center justify-end gap-0.5">
+          {live && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={`Copy link to ${item.title}`}
+                onClick={() => void copy().catch((failure) => toastError(failure, "Could not copy the link"))}
+              >
+                <Copy /> <span className="hidden sm:inline">Copy</span>
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={`More actions for ${item.title}`}>
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem asChild>
+                    <a href={url} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink /> Open
+                    </a>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={onRename}>
+                    <Pencil /> Rename
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onSelect={onRevoke}>
+                    <Link2Off /> Revoke…
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          )}
+          {item.canRestore && (
+            <Button type="button" variant="outline" size="sm" aria-label={`Restore ${item.title}`} onClick={onRestore}>
+              <RotateCcw /> Restore
+            </Button>
+          )}
+        </div>
+      </td>
+    </tr>
   );
 }
 
@@ -272,38 +384,5 @@ function RenameDialog({ item, onClose }: { item: SharedTranscriptListItem; onClo
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** The live link: opens in a new tab, and copies as a full URL. */
-function ShareLink({ path, title }: { path: string; title: string }) {
-  const url = new URL(path, window.location.origin).toString();
-
-  async function copy() {
-    await navigator.clipboard.writeText(url);
-    toast.success("Share link copied");
-  }
-
-  return (
-    <div className="mt-2 flex min-w-0 items-center gap-1.5">
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex min-w-0 items-center gap-1.5 font-mono text-xs text-[var(--ink-3)] hover:text-[var(--ink)]"
-        aria-label={`Open ${title}`}
-      >
-        <ExternalLink size={12} className="shrink-0" />
-        <span className="truncate">{url}</span>
-      </a>
-      <button
-        type="button"
-        className="af-btn af-btn-sm shrink-0"
-        aria-label={`Copy link to ${title}`}
-        onClick={() => void copy().catch(toastError)}
-      >
-        <Copy size={12} /> Copy
-      </button>
-    </div>
   );
 }

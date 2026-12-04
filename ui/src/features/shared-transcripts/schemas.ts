@@ -80,7 +80,12 @@ export const SharedTranscriptPageSchema = z.object({
   pageSize: z.number(),
   total: z.number(),
   items: z.array(SharedTranscriptListItemSchema),
+  // How many links each tab holds under the same search.
+  liveCount: z.number(),
+  revokedCount: z.number(),
 });
+/** The Shared chats tabs: links that open, and every other one. */
+export type SharedTranscriptTab = "LIVE" | "REVOKED";
 export type SharedTranscriptPage = z.infer<typeof SharedTranscriptPageSchema>;
 
 /** A Platform Administrator's takedown: only enough to confirm which link it was. */
