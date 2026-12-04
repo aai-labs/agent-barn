@@ -112,34 +112,42 @@ test.describe("Shared Transcript page", () => {
     expect(loaded).toEqual([true, true, 5]);
   });
 
-  test("reads as a chat: people on the right, the Agent on the left, each thread behind a divider", async ({
+  test("reads as a chat: people on the right, the Agent on the left, each thread in its own card", async ({
     page,
   }) => {
     await page.goto(`/s/${SHARE_TOKENS.threads}`);
 
+    // A message outside any thread sits on the page; each thread is a card of its own.
+    await expect(page.locator(".transcript > .messages .message")).toHaveText(["1User 1Morning all"]);
     const threads = page.locator("details.thread");
     await expect(threads).toHaveCount(2);
-    await expect(threads.nth(0).locator("summary")).toHaveText("Thread·3 messages·User 2, Ella");
-    await expect(threads.nth(1).locator("summary")).toHaveText("Thread·2 messages·User 1, Ella");
-    await expect(page.locator(".message").first()).toContainText("Morning all");
+    await expect(threads.nth(0).locator("summary")).toContainText("3 messages");
+    await expect(threads.nth(0).locator("summary")).toContainText("with User 2 and Ella");
+    await expect(threads.nth(0).locator("summary .faces .avatar")).toHaveText(["2", "E"]);
 
     // Each person keeps one tint, by order of appearance; an avatar shows a numbered user's number.
     await expect(page.locator(".message.participant.p1").first()).toContainText("Morning all");
     await expect(threads.nth(0).locator(".message.participant.p2")).toHaveCount(2);
     await expect(threads.nth(0).locator(".message.participant .avatar").first()).toHaveText("2");
 
-    // People's bubbles sit on the right, the Agent's words on the left.
-    const transcript = await page.locator(".transcript").boundingBox();
+    // People's bubbles sit on the right of the card, the Agent's words on the left.
+    const card = await threads.nth(0).boundingBox();
     const person = await threads.nth(0).locator(".message.participant .body").first().boundingBox();
     const agent = await threads.nth(0).locator(".message.agent .body").boundingBox();
-    const right = (transcript?.x ?? 0) + (transcript?.width ?? 0);
+    const right = (card?.x ?? 0) + (card?.width ?? 0);
     expect(right - ((person?.x ?? 0) + (person?.width ?? 0))).toBeLessThan(48);
-    expect((agent?.x ?? 1000) - (transcript?.x ?? 0)).toBeLessThan(96);
+    expect((agent?.x ?? 1000) - (card?.x ?? 0)).toBeLessThan(96);
 
-    // A thread folds away without any script.
-    await threads.nth(0).locator("summary").click();
-    await expect(threads.nth(0).getByText("Which account?")).toBeHidden();
-    await expect(threads.nth(1).getByText("Thanks, @someone.")).toBeVisible();
+    // A folded card shows the first line a person wrote with words in it: a bare mention
+    // and the Agent's reply to it tell threads apart from nothing.
+    const first = threads.nth(1).locator("summary .first");
+    await expect(first).toBeHidden();
+    await threads.nth(1).locator("summary").click();
+    await expect(first).toBeVisible();
+    await expect(first).toHaveText("Deploy is done");
+    await expect(threads.nth(1).locator(".message")).toHaveCount(3);
+    await expect(threads.nth(1).locator(".message").first()).toBeHidden();
+    await expect(threads.nth(0).getByText("Which account?")).toBeVisible();
   });
 
   test("switches between light and dark without any script, starting from the system's theme", async ({ page }) => {

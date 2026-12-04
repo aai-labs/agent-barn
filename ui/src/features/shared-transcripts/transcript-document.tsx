@@ -153,20 +153,7 @@ export async function transcriptDocument(
               <Messages key={group.start} messages={group.messages} people={people} />
             ) : (
               <details key={group.start} className="thread" open>
-                <summary>
-                  <span className="pill">
-                    <b>Thread</b>
-                    <span className="dot" aria-hidden="true">
-                      ·
-                    </span>
-                    {group.messages.length} messages
-                    <span className="dot" aria-hidden="true">
-                      ·
-                    </span>
-                    {speakers(group.messages)}
-                    <span className="caret" aria-hidden="true" />
-                  </span>
-                </summary>
+                <ThreadSummary messages={group.messages} people={people} />
                 <Messages messages={group.messages} people={people} />
               </details>
             ),
@@ -442,10 +429,56 @@ function tintsByPerson(messages: TranscriptMessage[]): Map<string, number> {
   return tints;
 }
 
-/** Who spoke in a thread, in order, the first three by name. */
-function speakers(messages: TranscriptMessage[]): string {
-  const names = [...new Set(messages.map((message) => message.sender_label))];
-  return names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+/** How many faces a thread's header shows before "+N". */
+const MAX_FACES = 4;
+
+/** A thread card's header: its size, who took part and, while folded, its first line. */
+function ThreadSummary({ messages, people }: { messages: TranscriptMessage[]; people: Map<string, number> }) {
+  const speakers = [...new Map(messages.map((message) => [message.sender_label, message])).values()];
+  const first = firstLine(messages);
+  return (
+    <summary>
+      <b>Thread</b>
+      <span className="dot" aria-hidden="true">
+        ·
+      </span>
+      <span>{messages.length} messages</span>
+      {first && <span className="first">{first}</span>}
+      <span className="sr-only">{` with ${listNames(speakers.map((message) => message.sender_label))}`}</span>
+      <span className="faces" aria-hidden="true">
+        {speakers.slice(0, MAX_FACES).map((message) => (
+          <span
+            key={message.sender_label}
+            className={message.from_agent ? "avatar is-agent" : `avatar p${people.get(message.sender_label) ?? 1}`}
+          >
+            {initial(message.sender_label)}
+          </span>
+        ))}
+        {speakers.length > MAX_FACES && <span className="more">+{speakers.length - MAX_FACES}</span>}
+      </span>
+      <span className="caret" aria-hidden="true" />
+    </summary>
+  );
+}
+
+/** "A", "A and B", "A, B and C". */
+function listNames(names: string[]): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+const FIRST_LINE_LENGTH = 90;
+
+/** A thread's first line a person wrote with words in it, as plain text, else the
+ * Agent's. Many threads open with a bare mention of the Agent and get the same reply, so
+ * neither tells them apart. */
+function firstLine(messages: TranscriptMessage[]): string | null {
+  const lines = messages.flatMap((message) => {
+    const text = message.content.replace(/[`*_>#[\]]/g, "").replace(/\s+/g, " ").trim();
+    return text.replace(/@\S+/g, "").trim() === "" ? [] : [{ text, fromAgent: message.from_agent }];
+  });
+  const text = (lines.find((line) => !line.fromAgent) ?? lines[0])?.text;
+  if (!text) return null;
+  return text.length > FIRST_LINE_LENGTH ? `${text.slice(0, FIRST_LINE_LENGTH).trimEnd()}…` : text;
 }
 
 /** An avatar's letter: a numbered user's number, otherwise the label's first letter. */

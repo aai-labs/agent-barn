@@ -18,6 +18,11 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-04 — threads as cards on the public page
+
+- Changed by decision: the page's outer box is gone and each thread sits in its own rounded card, replacing the divider pill. The header shows "Thread · N messages" and the speakers' avatars; a folded card shows the thread's first line. That line prefers a person's message with words besides mentions, so threads that open with a bare "@Ella" and the Agent's identical intro still differ when they can.
+- Evidence: the page spec's thread test checks the card header, the avatars, the folded first line and the speakers' names for screen readers; all 39 Shared Transcripts Playwright tests pass, `make lint-ui check-ui` is clean. Screenshots of the local Slack and Web Chat shares checked at 1440 and 390, light and dark, with no script and no console errors.
+
 ### 2026-12-04 — a theme switch on the public page
 
 - Added: a light/dark switch in the page header, with no script. A hidden checkbox and CSS `:has()` flip whichever theme the system chose; the dark colors live in one block that both the media query and the switch use. The choice isn't remembered across reloads, because the page stores nothing. The downloaded copy has the switch too.

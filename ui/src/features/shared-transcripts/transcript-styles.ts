@@ -164,9 +164,10 @@ main { flex: 1; padding-top: 40px; padding-bottom: 64px; }
 h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; letter-spacing: -0.035em; font-weight: 700; overflow-wrap: anywhere; }
 .with { font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; letter-spacing: -0.035em; font-weight: 700; color: var(--orange); overflow-wrap: anywhere; }
 
-.transcript { margin-top: 32px; background: var(--paper); border: 1px solid var(--line); padding: 28px 32px 0; }
+.transcript { margin-top: 36px; --surface: var(--bg); }
 .messages { list-style: none; display: flex; flex-direction: column; gap: 6px; }
-.messages + .thread, .thread + .messages, .thread + .thread { margin-top: 22px; }
+.transcript > .messages + .thread, .transcript > .thread + .messages { margin-top: 24px; }
+.transcript > .thread + .thread { margin-top: 14px; }
 .message { display: flex; flex-direction: column; min-width: 0; }
 .message.speaks { margin-top: 14px; }
 .messages > .message:first-child { margin-top: 0; }
@@ -178,7 +179,7 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 .participant.speaks { display: grid; grid-template-columns: minmax(0, 1fr) auto; justify-items: end; column-gap: 8px; row-gap: 4px; }
 .participant .avatar { grid-column: 2; grid-row: 1; }
 .participant .sender { grid-column: 1; grid-row: 1; }
-.participant .body { grid-column: 1 / -1; max-width: min(78%, 64ch); padding: 9px 14px; border-radius: 18px 18px 4px 18px; background: var(--chip); background: color-mix(in oklch, var(--tint) 14%, var(--paper)); }
+.participant .body { grid-column: 1 / -1; max-width: min(78%, 64ch); padding: 9px 14px; border-radius: 18px 18px 4px 18px; background: var(--chip); background: color-mix(in oklch, var(--tint) 14%, var(--surface)); }
 .p1 { --tint: var(--person-1); } .p2 { --tint: var(--person-2); } .p3 { --tint: var(--person-3); }
 .p4 { --tint: var(--person-4); } .p5 { --tint: var(--person-5); } .p6 { --tint: var(--person-6); }
 
@@ -188,16 +189,23 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 .agent .sender { margin-bottom: 2px; color: var(--orange-text); }
 .tag { display: inline-block; font-family: var(--mono); font-size: 9.5px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid #17181b; background: var(--orange); color: #17181b; padding: 0 4px; }
 
-.thread > summary { display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer; font-size: 12.5px; color: var(--stone); }
+.thread { --surface: var(--paper); background: var(--paper); border-radius: 18px; padding: 2px 24px 22px; }
+.thread:not([open]) { padding-bottom: 2px; }
+.thread > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; list-style: none; cursor: pointer; padding: 12px 0; font-size: 13px; color: var(--stone); }
 .thread > summary::-webkit-details-marker { display: none; }
-.thread > summary::before, .thread > summary::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.pill { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 6px; max-width: 80%; padding: 3px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); text-align: center; }
-.pill b { color: var(--ink); font-weight: 600; }
-.thread > summary:hover .pill { border-color: var(--stone); color: var(--ink); }
-.thread[open] > .messages { margin-top: 16px; }
+.thread > summary b { color: var(--ink); font-weight: 600; }
+.thread > summary:hover { color: var(--ink); }
+.first { flex: 1 1 0; min-width: 0; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.thread[open] .first { display: none; }
+.faces { display: inline-flex; align-items: center; margin-left: auto; padding-left: 8px; }
+.faces .avatar { width: 22px; height: 22px; font-size: 10px; border: 2px solid var(--paper); margin-left: -7px; }
+.faces .avatar:first-child { margin-left: 0; }
+.avatar.is-agent { --tint: var(--orange); color: #17181b; }
+.faces .more { margin-left: 4px; font-size: 12px; }
+.thread[open] > .messages { margin-top: 6px; }
 .caret { width: 0; height: 0; margin-left: 2px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; transform: rotate(-90deg); transition: transform 0.12s; }
 .thread[open] .caret { transform: none; }
-.note { margin: 28px -32px 0; border-top: 1px solid var(--line); background: var(--chip); padding: 14px 32px; font-family: var(--mono); font-size: 12px; color: var(--stone); }
+.note { margin-top: 32px; padding-top: 14px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 12px; color: var(--stone); }
 
 .body > :first-child { margin-top: 0; }
 .body p, .body ul, .body ol, .body pre, .body blockquote, .body table, .body hr { margin-top: 8px; }
@@ -256,13 +264,12 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 
 @media (max-width: 640px) {
   main { padding-top: 32px; padding-bottom: 48px; }
-  .transcript { margin-top: 24px; padding: 20px 14px 0; }
+  .transcript { margin-top: 28px; }
+  .thread { padding: 2px 14px 16px; border-radius: 16px; }
+  .first { order: 5; flex-basis: 100%; margin-left: 0; }
   .participant .body { max-width: 88%; }
   .agent { grid-template-columns: 24px minmax(0, 1fr); column-gap: 10px; padding-right: 0; }
   .agent .avatar { width: 24px; height: 24px; }
-  .thread > summary { gap: 8px; }
-  .pill { max-width: 90%; }
-  .note { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
   .panel { margin-top: 28px; padding: 18px 18px; box-shadow: 6px 6px 0 var(--orange); margin-right: 6px; }
 }
 
