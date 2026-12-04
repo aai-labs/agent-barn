@@ -14,6 +14,8 @@ PORT = int(os.environ.get("HEALTHZ_PORT", "8081"))
 SETUP_READY_FILE = os.environ.get("AGENT_RUNTIME_SETUP_READY_FILE", "/tmp/agentbarn-runtime-setup-ready")
 # Test-only override; the builders never set it.
 CGROUP_ROOT = os.environ.get("HEALTHZ_CGROUP_ROOT", "/sys/fs/cgroup")
+# Where the Agent's volume claim is mounted (builders/hermes.py). Test-only override too.
+DATA_DIR = os.environ.get("HEALTHZ_DATA_DIR", "/opt/data")
 HERMES_URL = "http://127.0.0.1:8642/v1/models"
 POLL_INTERVAL = 10
 
@@ -276,6 +278,25 @@ def _resource_metrics_text() -> str:
     return "\n".join(lines) + "\n"
 
 
+def _volume_metrics_text() -> str:
+    """The data volume's size, use and free space as its file system reports them
+    (statvfs, as `df` does), never by walking files. Left out when the mount cannot be
+    read. The order and help text must match openclaw/healthz-server.js."""
+    try:
+        fs = os.statvfs(DATA_DIR)
+    except OSError:
+        return ""
+    series = [
+        ("agent_volume_size_bytes", "Size of the Agent's data volume as its file system reports it", fs.f_blocks),
+        ("agent_volume_used_bytes", "Bytes in use on the Agent's data volume", fs.f_blocks - fs.f_bfree),
+        ("agent_volume_available_bytes", "Bytes the Agent can still write to its data volume", fs.f_bavail),
+    ]
+    lines: list[str] = []
+    for name, help_text, blocks in series:
+        lines += [f"# HELP {name} {help_text}", f"# TYPE {name} gauge", f"{name} {blocks * fs.f_frsize}"]
+    return "\n".join(lines) + "\n"
+
+
 def _with_served_bots(body: dict) -> dict:
     try:
         with open(_ACTIVE_BOTS) as handle:
@@ -311,7 +332,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(*_liveness_result())
         elif self.path == "/metrics":
             ok, ever, _ = _snapshot()
-            self._send_text(200, _metrics_text(ok, ever) + _resource_metrics_text())
+            self._send_text(200, _metrics_text(ok, ever) + _resource_metrics_text() + _volume_metrics_text())
         elif self.path == "/healthz":
             code, body = _healthz_result(*_snapshot())
             self._send(code, _with_served_bots(body))
