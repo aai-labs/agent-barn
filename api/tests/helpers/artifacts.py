@@ -119,6 +119,9 @@ def garage_storage():
             yield (
                 {
                     "ARTIFACT_S3_ENDPOINT_URL": endpoint,
+                    # Jobs reach this Garage where the API does, whatever a local .env points
+                    # them at (such as the k3d forwarder).
+                    "RESTORE_POINT_S3_JOB_ENDPOINT_URL": "",
                     "ARTIFACT_PROVISIONER_URL": "",
                     "ARTIFACT_PROVISIONER_TOKEN": "",
                 },

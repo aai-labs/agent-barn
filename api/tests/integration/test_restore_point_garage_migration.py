@@ -167,3 +167,46 @@ def test_downgrade_restores_the_pvc_only_schema(database_before_garage_storage):
         ).scalar_one()
         bucket_table = connection.execute(text("SELECT to_regclass('restore_point_bucket')")).scalar_one()
     assert_that((nullable, bucket_table), equal_to(("NO", None)))
+
+
+TRANSFER_TIMES = "45251a33fdb6"
+
+
+@pytest.mark.parametrize(
+    "holding",
+    [
+        "transfer_job_name = 'rp-mv-running'",
+        "storage_backend = 'GARAGE', object_key = 'x/archive.tar.gz', transferred_at = now()",
+    ],
+)
+def test_transfer_times_downgrade_refuses_while_a_restore_point_moves_or_keeps_its_old_volume(
+    database_before_garage_storage, holding
+):
+    database = database_before_garage_storage
+    with database.engine.begin() as connection:
+        _insert_restore_point(connection, "READY")
+    command.upgrade(database.config, TRANSFER_TIMES)
+    with database.engine.begin() as connection:
+        connection.execute(text(f"UPDATE agent_restore_point SET {holding}"))
+
+    with pytest.raises(RuntimeError, match="old volumes"):
+        command.downgrade(database.config, GARAGE_STORAGE)
+
+
+def test_transfer_times_downgrade_drops_its_columns(database_before_garage_storage):
+    database = database_before_garage_storage
+    with database.engine.begin() as connection:
+        _insert_restore_point(connection, "READY")
+    command.upgrade(database.config, TRANSFER_TIMES)
+
+    command.downgrade(database.config, GARAGE_STORAGE)
+
+    with database.engine.connect() as connection:
+        columns = connection.execute(
+            text(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'agent_restore_point'"
+                " AND column_name IN ('transfer_attempted_at', 'transferred_at')"
+            )
+        ).all()
+    assert_that(columns, equal_to([]))
+    assert_that(_rows(database.engine), equal_to([("READY", "PVC", "TAR_GZ", 0, True)]))
