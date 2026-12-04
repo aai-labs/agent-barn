@@ -3,9 +3,13 @@
 - An Agent reads the state of a move: none, in progress, interrupted, or how the last one ended.
 - The backup a move takes is an automatic one: retention may prune it past the limit, but never
   while a move runs, since it is that move's way back.
+- One move runs per Agent, never beside a managed update. An interrupted move is resumed, not
+  replaced, since its files may exist only in its backup.
 """
 
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -13,6 +17,7 @@ from hamcrest import assert_that, contains_inanyorder, equal_to, has_entries, no
 
 from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize
 from api.domains.agents.models import (
+    MANAGED_UPDATE_STALE_SECONDS,
     STORAGE_MOVE_STALE_SECONDS,
     Agent,
     AgentRestorePoint,
@@ -21,7 +26,10 @@ from api.domains.agents.models import (
     RestorePointStatus,
     StorageMoveOutcome,
     StorageMoveStep,
+    storage_move_in_flight,
+    storage_move_unfinished,
 )
+from api.domains.agents.repository import AgentRepository
 from api.domains.restore_points.repository import RestorePointRepository
 from api.domains.restore_points.service import RestorePointService
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -225,3 +233,203 @@ def test_retention_removes_nothing_while_a_move_is_unfinished(beat_seconds_ago):
         with then("every backup stays, since the move may still need one"):
             assert_that(removed, equal_to(0))
             assert_that(_remaining_ids(context), contains_inanyorder(*seeded))
+
+
+# --- claiming, beating and finishing a move -------------------------------------------
+
+
+def _repository(context) -> AgentRepository:
+    return context.injector.get(AgentRepository)
+
+
+def _claim(context, target: AgentStorageSize | None = None, *, by_platform=False, restart=False) -> bool:
+    return _repository(context).claim_storage_move(
+        context.agent.id,
+        target_size_id=target.id if target is not None else None,
+        by_platform=by_platform,
+        restart=restart,
+    )
+
+
+def test_a_claim_starts_a_move_at_its_first_step_and_clears_the_last_outcome():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        small = _small(context)
+        agent = _stored_agent(context)
+        agent.storage_move_outcome = StorageMoveOutcome.TOO_LARGE
+        agent.storage_move_restore_point_id = uuid.uuid4()
+        agent.storage_move_failure_reason = "too large"
+        _delegate(context).save(agent)
+
+        with when("a move to Small is claimed for a running Agent, by the platform"):
+            claimed = _claim(context, small, by_platform=True, restart=True)
+
+        with then("it is running at its first step, and the last move's outcome is gone"):
+            assert_that(claimed, equal_to(True))
+            stored = _stored_agent(context)
+            assert_that(storage_move_in_flight(stored), equal_to(True))
+            assert_that(stored.storage_move_step, equal_to(StorageMoveStep.CAPTURING))
+            assert_that(stored.storage_move_target_size_id, equal_to(small.id))
+            assert_that(stored.storage_move_by_platform, equal_to(True))
+            assert_that(stored.storage_move_restart, equal_to(True))
+            assert_that(stored.storage_move_outcome, none())
+            assert_that(stored.storage_move_restore_point_id, none())
+            assert_that(stored.storage_move_failure_reason, none())
+
+
+def test_only_one_of_many_racing_claims_wins():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        start = threading.Barrier(8)
+
+        def claim(_):
+            start.wait()
+            return _claim(context)
+
+        with when("eight requests claim a move for the same Agent at once"):
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(claim, range(8)))
+
+        with then("exactly one wins"):
+            assert_that(results.count(True), equal_to(1))
+
+
+def test_an_interrupted_move_cannot_be_replaced_by_a_new_one():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        _moving(context, StorageMoveStep.REPLACING, beat_seconds_ago=STORAGE_MOVE_STALE_SECONDS + 5)
+
+        with when("a new move is claimed over the interrupted one"):
+            claimed = _claim(context)
+
+        with then("it is refused, and the interrupted move keeps its step"):
+            assert_that(claimed, equal_to(False))
+            assert_that(_stored_agent(context).storage_move_step, equal_to(StorageMoveStep.REPLACING))
+
+
+def test_a_move_is_refused_while_a_managed_update_runs_but_not_after_one_died():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        agent = _stored_agent(context)
+        agent.managed_update_heartbeat_at = datetime.now(UTC)
+        _delegate(context).save(agent)
+
+        with then("a move cannot start beside a running update"):
+            assert_that(_claim(context), equal_to(False))
+
+        with when("the update's process died long ago"):
+            agent = _stored_agent(context)
+            agent.managed_update_heartbeat_at = datetime.now(UTC) - timedelta(seconds=MANAGED_UPDATE_STALE_SECONDS + 5)
+            _delegate(context).save(agent)
+
+        with then("a move can start"):
+            assert_that(_claim(context), equal_to(True))
+
+
+@pytest.mark.parametrize("beat_seconds_ago", [0, STORAGE_MOVE_STALE_SECONDS + 5], ids=["running", "interrupted"])
+def test_a_managed_update_is_refused_while_a_move_is_unfinished(beat_seconds_ago):
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        _moving(context, StorageMoveStep.RESTORING, beat_seconds_ago=beat_seconds_ago)
+
+        with then("an update cannot start until the move has its files back"):
+            assert_that(_repository(context).claim_managed_update(context.agent.id), equal_to(False))
+
+
+def test_only_an_interrupted_move_can_be_resumed_and_it_keeps_where_it_was():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        small = _small(context)
+
+        with then("there is nothing to resume without a move"):
+            assert_that(_repository(context).resume_storage_move(context.agent.id), equal_to(False))
+
+        with when("a move is running"):
+            _moving(context, StorageMoveStep.REPLACING, target=small)
+
+        with then("it cannot be taken over"):
+            assert_that(_repository(context).resume_storage_move(context.agent.id), equal_to(False))
+
+        with when("its process died"):
+            _moving(context, StorageMoveStep.REPLACING, beat_seconds_ago=STORAGE_MOVE_STALE_SECONDS + 5, target=small)
+
+        with then("it is resumed once, at the step it reached and for the same size"):
+            assert_that(_repository(context).resume_storage_move(context.agent.id), equal_to(True))
+            assert_that(_repository(context).resume_storage_move(context.agent.id), equal_to(False))
+            stored = _stored_agent(context)
+            assert_that(storage_move_in_flight(stored), equal_to(True))
+            assert_that(stored.storage_move_step, equal_to(StorageMoveStep.REPLACING))
+            assert_that(stored.storage_move_target_size_id, equal_to(small.id))
+
+
+def test_a_beat_keeps_a_move_running_but_never_starts_one():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        _repository(context).beat_storage_move(context.agent.id)
+        assert_that(_stored_agent(context).storage_move_heartbeat_at, none())
+
+        _moving(context, StorageMoveStep.CAPTURING, beat_seconds_ago=STORAGE_MOVE_STALE_SECONDS - 5)
+        _repository(context).beat_storage_move(context.agent.id)
+
+        beat = _stored_agent(context).storage_move_heartbeat_at
+        assert beat is not None
+        assert_that(beat > datetime.now(UTC) - timedelta(seconds=5), equal_to(True))
+
+
+def test_recording_a_step_keeps_the_backup_and_beats():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        backup_id = uuid.uuid4()
+        _moving(context, StorageMoveStep.CAPTURING, beat_seconds_ago=STORAGE_MOVE_STALE_SECONDS - 5)
+
+        _repository(context).record_storage_move_step(
+            context.agent.id, StorageMoveStep.REPLACING, restore_point_id=backup_id
+        )
+        _repository(context).record_storage_move_step(context.agent.id, StorageMoveStep.RESTORING)
+
+        stored = _stored_agent(context)
+        assert_that(stored.storage_move_step, equal_to(StorageMoveStep.RESTORING))
+        assert_that(stored.storage_move_restore_point_id, equal_to(backup_id))
+        beat = stored.storage_move_heartbeat_at
+        assert beat is not None
+        assert_that(beat > datetime.now(UTC) - timedelta(seconds=5), equal_to(True))
+
+
+def test_recording_a_step_without_a_move_starts_nothing():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        _repository(context).record_storage_move_step(context.agent.id, StorageMoveStep.RESTORING)
+
+        assert_that(_stored_agent(context).storage_move_step, none())
+
+
+def test_finishing_a_move_records_how_it_ended_and_frees_its_size():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        small = _small(context)
+        backup_id = uuid.uuid4()
+        _claim(context, small, by_platform=True, restart=True)
+        _repository(context).record_storage_move_step(
+            context.agent.id, StorageMoveStep.RESTORING, restore_point_id=backup_id
+        )
+
+        with when("the move ends having put the old volume back"):
+            _repository(context).finish_storage_move(
+                context.agent.id, StorageMoveOutcome.MOVE_FAILED, failure_reason="x" * 600
+            )
+
+        with then("it is over, says how it ended and which backup it took, and no longer holds Small"):
+            stored = _stored_agent(context)
+            assert_that(stored.storage_move_step, none())
+            assert_that(stored.storage_move_heartbeat_at, none())
+            assert_that(stored.storage_move_target_size_id, none())
+            assert_that(stored.storage_move_by_platform, equal_to(False))
+            assert_that(stored.storage_move_restart, equal_to(False))
+            assert_that(stored.storage_move_outcome, equal_to(StorageMoveOutcome.MOVE_FAILED))
+            assert_that(stored.storage_move_restore_point_id, equal_to(backup_id))
+            assert_that(stored.storage_move_failure_reason, equal_to("x" * 500))
+
+
+def test_releasing_a_move_that_did_not_finish_leaves_it_interrupted():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        _claim(context)
+        _repository(context).record_storage_move_step(context.agent.id, StorageMoveStep.REPLACING)
+
+        with when("the task running the move stops without finishing it"):
+            _repository(context).release_storage_move(context.agent.id)
+
+        with then("the move reads as interrupted at once, at the step it reached"):
+            stored = _stored_agent(context)
+            assert_that(storage_move_in_flight(stored), equal_to(False))
+            assert_that(storage_move_unfinished(stored), equal_to(True))
+            assert_that(stored.storage_move_step, equal_to(StorageMoveStep.REPLACING))
