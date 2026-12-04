@@ -1,7 +1,7 @@
 from fastapi import status
 from fastapi.exceptions import HTTPException
 
-from api.domains.agents.models import Agent
+from api.domains.agents.models import Agent, storage_move_in_flight, storage_move_unfinished
 from api.domains.usage.models import SuspensionReason
 
 
@@ -22,6 +22,40 @@ def refuse_on_bot(agent: Agent) -> None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"This Bot runs inside Parent Agent {agent.parent_agent_id}. Do this on the Parent Agent.",
+        )
+
+
+STORAGE_MOVING_DETAIL = "This agent's storage is being moved. Wait for it to finish."
+STORAGE_MOVE_INTERRUPTED_DETAIL = "Moving this agent's storage was interrupted. Finish moving it first."
+STORAGE_MOVE_REQUIRED = "STORAGE_MOVE_REQUIRED"
+
+
+def refuse_during_storage_move(agent: Agent) -> None:
+    """Refuse anything that would use the Agent or its volume before a move has its files back.
+
+    A move that was interrupted refuses too: its files may exist only in its backup."""
+    if storage_move_in_flight(agent):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=STORAGE_MOVING_DETAIL)
+    if storage_move_unfinished(agent):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=STORAGE_MOVE_INTERRUPTED_DETAIL)
+
+
+class StorageMoveRequired(HTTPException):
+    """A storage size smaller than the Agent's volume needs its files moved, stopping it while they
+    move, which is only done when asked for. Carries what a confirmation shows: what the volume
+    holds now and what the files last took, or None if never measured."""
+
+    def __init__(self, provisioned_storage_bytes: int, content_bytes: int | None) -> None:
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": STORAGE_MOVE_REQUIRED,
+                "message": (
+                    "A smaller size moves this agent's files to new storage. The agent is stopped while they move."
+                ),
+                "provisioned_storage_bytes": provisioned_storage_bytes,
+                "content_bytes": content_bytes,
+            },
         )
 
 

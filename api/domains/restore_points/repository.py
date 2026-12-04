@@ -142,6 +142,21 @@ class RestorePointRepository:
             )
             return list(session.exec(query).all())
 
+    def latest_content_bytes(self, agent_id: UUID) -> int | None:
+        """`content_bytes` of the Agent's most recently captured ready restore point that has it."""
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(AgentRestorePoint.content_bytes)
+                .where(
+                    col(AgentRestorePoint.agent_id) == agent_id,
+                    col(AgentRestorePoint.status) == RestorePointStatus.READY,
+                    col(AgentRestorePoint.content_bytes).is_not(None),
+                )
+                .order_by(col(AgentRestorePoint.captured_at).desc().nulls_last())
+                .limit(1)
+            )
+            return session.exec(query).first()
+
     def find_in_flight_scheduled(self) -> list[AgentRestorePoint]:
         with Session(self.delegate.engine) as session:
             query = select(AgentRestorePoint).where(

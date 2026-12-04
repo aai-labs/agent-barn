@@ -29,7 +29,7 @@ from api.domains.agents.builders.restore_point import (
     restore_point_resource_name,
 )
 from api.domains.agents.error_messages import friendly_k8s_error
-from api.domains.agents.exceptions import refuse_on_bot
+from api.domains.agents.exceptions import refuse_during_storage_move, refuse_on_bot
 from api.domains.agents.models import (
     Agent,
     AgentRestorePoint,
@@ -567,6 +567,7 @@ class RestorePointService:
         with self._locked_agent(agent.id) as current:
             if not managed_update:
                 self._refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
             self._assert_capturable(current, origin)
             restore_point, delivery_ids = self._begin_backup(
                 current,
@@ -583,6 +584,10 @@ class RestorePointService:
     # --- what moving an Agent to another storage size runs ------------------------------
     # The move asks for these from a background task. Who may move the Agent was settled when
     # the move was asked for, so they take the actor recorded then and check no permission.
+
+    def last_content_bytes(self, agent_id: UUID) -> int | None:
+        """What the Agent's files took at its latest measured capture, or None if never measured."""
+        return self.repository.latest_content_bytes(agent_id)
 
     def capture_for_storage_move(
         self,
@@ -710,6 +715,7 @@ class RestorePointService:
             and agent.status == AgentStatus.RUNNING
             and agent.deleted_at is None
             and not managed_update_in_flight(agent)
+            and not storage_move_unfinished(agent)
             and not self.repository.has_agent_volume_operation(agent.id)
             and not self.repository.find_owing_replay_for_agent(agent.id)
         )
@@ -944,6 +950,7 @@ class RestorePointService:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=AGENT_RUNNING_RESTORE_DETAIL)
             if not managed_update:
                 self._refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
 
             target = self.repository.get_in_scope(restore_point_id, agent_id, scope)
             if target is None:
@@ -1116,6 +1123,7 @@ class RestorePointService:
             if current.status == AgentStatus.RUNNING:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=AGENT_RUNNING_RESTORE_DETAIL)
             self._refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
 
             target = self.repository.get_in_scope(restore_point_id, agent_id, scope)
             if target is None:
@@ -1231,8 +1239,10 @@ class RestorePointService:
         agent = self.agent_repository.get_by_id(agent_id)
         if agent is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
-        # Above all the update's own backup, which its rollback restores from.
+        # Above all the update's own backup, which its rollback restores from, and a storage
+        # move's, which may hold the only copy of the Agent's files.
         self._refuse_during_managed_update(agent)
+        refuse_during_storage_move(agent)
 
         self._release(restore_point)
 

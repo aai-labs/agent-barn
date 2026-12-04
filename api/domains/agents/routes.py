@@ -42,6 +42,7 @@ from api.domains.agents.models import (
     get_agent_filter,
 )
 from api.domains.agents.service import AgentService
+from api.domains.agents.storage_move import StorageMoveService
 from api.domains.artifacts.provisioning import ArtifactBucketProvisioner
 from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.utils import get_current_user
@@ -287,18 +288,53 @@ def set_agent_size(
     return service.set_agent_size(agent_id, choice.agent_size_id, context)
 
 
-@agents_router.put("/{agent_id}/agent-storage-size", response_model=AgentRead)
+@agents_router.put(
+    "/{agent_id}/agent-storage-size",
+    response_model=AgentRead,
+    responses={status.HTTP_202_ACCEPTED: {"model": AgentRead, "description": "The Agent's files are being moved."}},
+)
 def set_agent_storage_size(
     agent_id: UUID,
     choice: AgentStorageSizeChoice,
+    response: Response,
+    background_tasks: BackgroundTasks,
     context: Annotated[CurrentUserContext, Depends(get_current_user())],
     service: Annotated[AgentService, Injected(AgentService)],
+    storage_moves: Annotated[StorageMoveService, Injected(StorageMoveService)],
 ):
     """Choose the storage size the Agent gets, or null to follow the platform default.
 
-    A size smaller than the Agent's volume already is is refused, since a volume only grows.
+    A size smaller than the Agent's volume moves its files to a new volume, stopping the Agent
+    while they move. Without `move_data` that is refused (409, code STORAGE_MOVE_REQUIRED, with
+    what the volume holds and what the files last took); with it the move is scheduled (202)
+    and `storage_move` follows it.
     """
-    return service.set_agent_storage_size(agent_id, choice.agent_storage_size_id, context)
+    moves: list[bool] = []
+
+    def schedule(*args) -> None:
+        moves.append(True)
+        background_tasks.add_task(storage_moves.run, *args)
+
+    read = service.set_agent_storage_size(
+        agent_id, choice.agent_storage_size_id, context, move_data=choice.move_data, schedule_move=schedule
+    )
+    if moves:
+        response.status_code = status.HTTP_202_ACCEPTED
+    return read
+
+
+@agents_router.post("/{agent_id}/storage-move/finish", response_model=AgentRead, status_code=status.HTTP_202_ACCEPTED)
+def finish_storage_move(
+    agent_id: UUID,
+    background_tasks: BackgroundTasks,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentService, Injected(AgentService)],
+    storage_moves: Annotated[StorageMoveService, Injected(StorageMoveService)],
+):
+    """Carry an interrupted storage move on from where it stopped. 409 when none is interrupted."""
+    return service.finish_storage_move(
+        agent_id, context, lambda *args: background_tasks.add_task(storage_moves.run, *args)
+    )
 
 
 @agents_router.get("/{agent_id}/configuration", response_model=AgentConfigurationRead)

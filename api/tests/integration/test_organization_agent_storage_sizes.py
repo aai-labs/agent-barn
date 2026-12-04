@@ -12,8 +12,9 @@ The contract under test, the same as for Agent Sizes:
 - making an allowed size the default puts the old default in its place;
 - every change, a size chosen on hire included, leaves one audit Event, and an unchanged save none.
 
-And one rule of its own: a volume only grows, so a size smaller than the Agent's volume
-already is is refused.
+And one rule of its own: a volume claim never shrinks, so a size smaller than the Agent's
+volume already is needs its data moved, and is refused unless that was asked for (AF-500;
+see test_agent_storage_move_api.py).
 """
 
 from datetime import UTC, datetime
@@ -500,10 +501,10 @@ def test_choosing_a_size_records_it_once_and_going_back_follows_the_default():
             )
 
 
-# --- a volume only grows -----------------------------------------------------------
+# --- a smaller size needs the data moved ------------------------------------------------
 
 
-def test_a_size_smaller_than_the_agents_volume_is_refused():
+def test_a_size_smaller_than_the_agents_volume_is_refused_unless_the_data_moves():
     with given([*_GIVEN, there_is_an_agent()]) as context:
         medium, large = _size(context, "Medium", 10), _size(context, "Large", 20)
         _allow(context, medium, large)
@@ -515,11 +516,14 @@ def test_a_size_smaller_than_the_agents_volume_is_refused():
             read = context.client.get(f"{_AGENTS}/{context.agent.id}", headers=_auth(owner)).json()
             assert_that(read, has_entries(provisioned_storage_bytes=20 * GIB))
 
-        with then("a smaller size, the default included, is refused and nothing changes"):
+        with then("a smaller size, the default included, needs the data moved, and nothing changes"):
             for size_id in (medium.id, None):
                 response = _set_size(context, owner, size_id)
                 assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
-                assert_that(response.json()["detail"], equal_to("This agent's storage can only grow. It has 20 GiB."))
+                assert_that(
+                    response.json()["detail"],
+                    has_entries(code="STORAGE_MOVE_REQUIRED", provisioned_storage_bytes=20 * GIB),
+                )
             assert_that(_stored_agent(context).agent_storage_size_id, equal_to(large.id))
             assert_that(_events(context, AGENT_AGENT_STORAGE_SIZE_CHANGED), has_length(1))
 

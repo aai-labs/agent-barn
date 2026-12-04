@@ -757,7 +757,7 @@ class Agent(BaseModel, table=True):
         sa_column=Column(sa.Boolean, nullable=False, server_default=sa.false()),
     )
     # What the Agent's volume asks for, read from the volume each time the Agent starts.
-    # None until it has been. A volume only grows, so no smaller size can be chosen.
+    # None until it has been. A smaller size moves the files to a new volume (storage_move.py).
     provisioned_storage_bytes: int | None = SqlField(
         default=None,
         sa_column=Column(sa.BigInteger(), nullable=True),

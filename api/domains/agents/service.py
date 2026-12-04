@@ -32,7 +32,7 @@ from api.domains.agent_storage_sizes.lookup import (
     AgentStorageSizeLookupService,
 )
 from api.domains.agent_storage_sizes.lookup import to_option as to_storage_option
-from api.domains.agent_storage_sizes.models import GIB, format_gibibytes, storage_quantity
+from api.domains.agent_storage_sizes.models import GIB, storage_quantity
 from api.domains.agents.aai_cli_artifacts import (
     build_local_tools_policy_md,
     build_tool_context_md,
@@ -80,11 +80,14 @@ from api.domains.agents.builders.openclaw import (
 )
 from api.domains.agents.error_messages import friendly_pod_reason
 from api.domains.agents.exceptions import (
+    STORAGE_MOVING_DETAIL,
     AgentLimitReached,
     AgentProvisioningPrecondition,
     AgentQuarantined,
     AgentSuspended,
     ModelUnavailable,
+    StorageMoveRequired,
+    refuse_during_storage_move,
     refuse_on_bot,
 )
 from api.domains.agents.key_models import AgentKeyModelService
@@ -430,6 +433,12 @@ def _size_set_by_platform() -> HTTPException:
     )
 
 
+NO_INTERRUPTED_STORAGE_MOVE_DETAIL = "This agent has no interrupted storage move to finish."
+
+# Hands a claimed storage move to whatever runs it: `StorageMoveService.run`, scheduled as a
+# background task by the route, since that service is built on this one.
+ScheduleStorageMove = Callable[[UUID, ActorIdentity, str], None]
+
 # How long a storage move waits for the Agent's old volume to be deleted. The volume is only
 # deleted once no pod mounts it, so this covers the storage driver's own cleanup.
 STORAGE_MOVE_VOLUME_DELETE_TIMEOUT_SECONDS = 300
@@ -465,13 +474,6 @@ def _storage_size_set_by_platform() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail="A platform administrator set this agent's storage, so it can't be changed here.",
-    )
-
-
-def _storage_too_small(provisioned_storage_bytes: int) -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_409_CONFLICT,
-        detail=f"This agent's storage can only grow. It has {format_gibibytes(provisioned_storage_bytes)}.",
     )
 
 
@@ -1222,6 +1224,7 @@ class AgentService:
             if parent.parent_agent_id is not None:
                 raise HTTPException(status.HTTP_409_CONFLICT, "A Bot cannot hold Bots")
             _refuse_during_managed_update(parent)
+            refuse_during_storage_move(parent)
             if self.restore_points.has_blocking_operation(parent.id):
                 raise HTTPException(status.HTTP_409_CONFLICT, "An Agent restore operation is in progress")
             if parent.status == AgentStatus.RUNNING:
@@ -1558,12 +1561,21 @@ class AgentService:
         return self._get_agent_read(result.agent, context)
 
     def set_agent_storage_size(
-        self, agent_id: UUID, agent_storage_size_id: UUID | None, context: CurrentUserContext
+        self,
+        agent_id: UUID,
+        agent_storage_size_id: UUID | None,
+        context: CurrentUserContext,
+        *,
+        move_data: bool = False,
+        schedule_move: ScheduleStorageMove | None = None,
     ) -> AgentRead:
         """Choose the storage size an Agent gets; None follows the platform default.
 
-        Under the same permission and rules as the Agent's size, and never restarts it. A
-        size smaller than the Agent's volume already is is refused: a volume only grows.
+        Under the same permission and rules as the Agent's size, and never restarts it itself.
+        A volume never shrinks, so a size smaller than the Agent's volume moves its files to a
+        new one (see storage_move.py), stopping the Agent while they move. That is only done
+        with `move_data`, and is handed to `schedule_move`; without it the size is refused with
+        what a confirmation shows. The size is recorded once the move has succeeded.
         """
         agent = self.authorization.require_action(
             context,
@@ -1575,6 +1587,7 @@ class AgentService:
         self._require_size_manage(context, agent.organization_id)
         if agent.agent_storage_size_set_by_platform:
             raise _storage_size_set_by_platform()
+        refuse_during_storage_move(agent)
         if agent_storage_size_id == agent.agent_storage_size_id:
             return self._get_agent_read(agent, context)
         to_store = self._storage_size_to_store(agent_storage_size_id, agent.organization_id)
@@ -1596,11 +1609,98 @@ class AgentService:
             except AgentStorageSizeSetByPlatform:
                 raise _storage_size_set_by_platform() from None
             except AgentStorageSizeTooSmall as error:
-                raise _storage_too_small(error.provisioned_storage_bytes) from None
+                too_small = error
+            else:
+                too_small = None
+        if too_small is not None:
+            if not move_data or schedule_move is None:
+                raise StorageMoveRequired(
+                    too_small.provisioned_storage_bytes, self.last_storage_content_bytes(agent.id)
+                )
+            self.request_storage_move(
+                agent.id,
+                to_store,
+                actor=resolve_actor_identity(context, agent.organization_id),
+                actor_display=context.user.full_name or context.user.email,
+                by_platform=False,
+                schedule_move=schedule_move,
+            )
+            return self.get_agent(agent.id, context)
         if result is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found")
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return self._get_agent_read(result.agent, context)
+
+    def last_storage_content_bytes(self, agent_id: UUID) -> int | None:
+        """What the Agent's files took when last measured by a capture, or None if never."""
+        return self.restore_points.last_content_bytes(agent_id)
+
+    def request_storage_move(
+        self,
+        agent_id: UUID,
+        target_size_id: UUID | None,
+        *,
+        actor: ActorIdentity,
+        actor_display: str,
+        by_platform: bool,
+        schedule_move: ScheduleStorageMove,
+    ) -> None:
+        """Claim a move of the Agent's files to a volume at `target_size_id` and schedule it.
+
+        Whether the size may be chosen is the caller's to settle. Under the lifecycle lock, so
+        whether the Agent runs, and so is started again afterwards, cannot change meanwhile.
+        """
+        with self.repository.lifecycle_lock(agent_id) as acquired:
+            if not acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Agent {agent_id} has a lifecycle operation already in progress",
+                )
+            current = self.repository.get_by_id(agent_id)
+            if current is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
+            _refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
+            if self.restore_points.has_blocking_operation(agent_id):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=RESTORE_POINT_IN_FLIGHT_DETAIL)
+            claimed = self.repository.claim_storage_move(
+                agent_id,
+                target_size_id=target_size_id,
+                by_platform=by_platform,
+                restart=current.status == AgentStatus.RUNNING,
+            )
+        if not claimed:
+            # A managed update or another move claimed the Agent since it was read.
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=STORAGE_MOVING_DETAIL)
+        schedule_move(agent_id, actor, actor_display)
+
+    def finish_storage_move(
+        self, agent_id: UUID, context: CurrentUserContext, schedule_move: ScheduleStorageMove
+    ) -> AgentRead:
+        """Carry an interrupted move on from where it stopped, under the permission to choose
+        the Agent's storage. A move still running, or none, is refused."""
+        agent = self.authorization.require_action(
+            context,
+            agent_id,
+            PermissionKey.AGENT_SIZE_MANAGE,
+            detail="You don't have permission to change this agent's storage.",
+        )
+        refuse_on_bot(agent)
+        self.resume_storage_move(
+            agent.id,
+            actor=resolve_actor_identity(context, agent.organization_id),
+            actor_display=context.user.full_name or context.user.email,
+            schedule_move=schedule_move,
+        )
+        return self.get_agent(agent.id, context)
+
+    def resume_storage_move(
+        self, agent_id: UUID, *, actor: ActorIdentity, actor_display: str, schedule_move: ScheduleStorageMove
+    ) -> None:
+        """Take over an interrupted move and schedule the rest of it; the caller has authorized it."""
+        if not self.repository.resume_storage_move(agent_id):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NO_INTERRUPTED_STORAGE_MOVE_DETAIL)
+        schedule_move(agent_id, actor, actor_display)
 
     def get_agent(self, agent_id: UUID, context: CurrentUserContext) -> AgentRead:
         agent = self.authorization.require_visible(context, agent_id)
@@ -2429,6 +2529,7 @@ class AgentService:
 
         if data.restart or data.policies or data.custom_api is not None:
             _refuse_during_managed_update(agent)
+            refuse_during_storage_move(agent)
             if self.restore_points.has_blocking_operation(agent_id):
                 raise HTTPException(409, "An Agent restore operation is in progress")
         if data.restart:
@@ -2776,6 +2877,7 @@ class AgentService:
             if current is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
             _refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
             if self.restore_points.has_blocking_operation(current.id):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
@@ -3922,6 +4024,7 @@ class AgentService:
             if current is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
             _refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
             stopped = self._stop_agent_unchecked(current, actor)
         return self._get_agent_read(stopped, context)
 
@@ -4067,6 +4170,7 @@ class AgentService:
             if current is None or current.deleted_at is not None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
             _refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
             if self.restore_points.has_blocking_operation(current.id):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=RESTORE_POINT_IN_FLIGHT_DETAIL)
             if current.status == AgentStatus.RUNNING:
@@ -4198,6 +4302,7 @@ class AgentService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="A managed update applies to a running Agent.",
             )
+        refuse_during_storage_move(agent)
         if self.restore_points.has_blocking_operation(agent.id):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=RESTORE_POINT_IN_FLIGHT_DETAIL)
         if not self.repository.claim_managed_update(agent.id):
@@ -4682,6 +4787,8 @@ class AgentService:
                         raise RuntimeError(f"Agent {agent.id} not found")
                     if managed_update_in_flight(current):
                         raise RuntimeError(f"Agent {agent.id} has a managed update in progress")
+                    if storage_move_unfinished(current):
+                        raise RuntimeError(f"Agent {agent.id} has a storage move that has not finished")
                     stopped = self._stop_agent_unchecked(current, actor)
                     started = self._start_agent_unchecked(stopped, actor)
                 if started.status != AgentStatus.RUNNING:
@@ -4747,6 +4854,7 @@ class AgentService:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
             pod = self.pod_of(current)
             _refuse_during_managed_update(pod)
+            refuse_during_storage_move(pod)
             if self.restore_points.has_blocking_operation(pod.id):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,

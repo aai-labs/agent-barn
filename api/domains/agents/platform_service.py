@@ -8,8 +8,7 @@ from api.domains.agent_sizes.lookup import AgentSizeCatalog, AgentSizeLookupServ
 from api.domains.agent_sizes.models import size_is_pending
 from api.domains.agent_storage_sizes.lookup import AgentStorageSizeCatalog, AgentStorageSizeLookupService
 from api.domains.agent_storage_sizes.lookup import to_option as to_storage_option
-from api.domains.agent_storage_sizes.models import format_gibibytes
-from api.domains.agents.exceptions import refuse_on_bot
+from api.domains.agents.exceptions import StorageMoveRequired, refuse_during_storage_move, refuse_on_bot
 from api.domains.agents.models import PlatformAgentRead, PlatformAgentRow
 from api.domains.agents.repository import (
     AgentRepository,
@@ -17,7 +16,7 @@ from api.domains.agents.repository import (
     AgentStorageSizeTooSmall,
     AgentStorageSizeUnavailable,
 )
-from api.domains.agents.service import AgentService
+from api.domains.agents.service import AgentService, ScheduleStorageMove
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import EventDeliveryDispatcher, resolve_actor_identity
 from api.infrastructure.shared.models import PaginatedItems, Pagination
@@ -134,13 +133,20 @@ class PlatformAgentService:
         return self._read(updated)
 
     def set_agent_storage_size(
-        self, agent_id: UUID, agent_storage_size_id: UUID | None, context: CurrentUserContext
+        self,
+        agent_id: UUID,
+        agent_storage_size_id: UUID | None,
+        context: CurrentUserContext,
+        *,
+        move_data: bool = False,
+        schedule_move: ScheduleStorageMove | None = None,
     ) -> PlatformAgentRead:
         """Give one Agent a storage size, or None to clear the override.
 
         As `set_agent_size`: any enabled size, locking it for the Organization; clearing puts
         the Agent back on the default and unlocks it. A size smaller than the Agent's volume
-        already is is refused, since a volume only grows.
+        moves its files, as `AgentService.set_agent_storage_size` does: only with `move_data`,
+        and the override is set once the move has succeeded.
         """
         row = self.repository.get_platform_agent(agent_id)
         if row is None:
@@ -149,6 +155,7 @@ class PlatformAgentService:
         if agent is None:
             raise _not_found(agent_id)
         refuse_on_bot(agent)
+        refuse_during_storage_move(agent)
         set_by_platform = agent_storage_size_id is not None
         if (
             row.agent_storage_size_id == agent_storage_size_id
@@ -177,13 +184,23 @@ class PlatformAgentService:
             except AgentStorageSizeUnavailable:
                 raise _storage_size_unavailable() from None
             except AgentStorageSizeTooSmall as error:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=(
-                        "This agent's storage can only grow. "
-                        f"It has {format_gibibytes(error.provisioned_storage_bytes)}."
-                    ),
-                ) from None
+                too_small = error
+            else:
+                too_small = None
+        if too_small is not None:
+            if not move_data or schedule_move is None:
+                raise StorageMoveRequired(
+                    too_small.provisioned_storage_bytes, self.agents.last_storage_content_bytes(agent.id)
+                )
+            self.agents.request_storage_move(
+                agent.id,
+                agent_storage_size_id,
+                actor=resolve_actor_identity(context, agent.organization_id),
+                actor_display=context.user.full_name or context.user.email,
+                by_platform=True,
+                schedule_move=schedule_move,
+            )
+            return self._read_or_not_found(agent_id)
         if result is None:
             raise _not_found(agent_id)
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
@@ -191,6 +208,28 @@ class PlatformAgentService:
         if updated is None:
             raise _not_found(agent_id)
         return self._read(updated)
+
+    def finish_storage_move(
+        self, agent_id: UUID, context: CurrentUserContext, schedule_move: ScheduleStorageMove
+    ) -> PlatformAgentRead:
+        """Carry any Agent's interrupted storage move on from where it stopped."""
+        agent = self.repository.get_by_id(agent_id)
+        if agent is None or agent.deleted_at is not None:
+            raise _not_found(agent_id)
+        refuse_on_bot(agent)
+        self.agents.resume_storage_move(
+            agent.id,
+            actor=resolve_actor_identity(context, agent.organization_id),
+            actor_display=context.user.full_name or context.user.email,
+            schedule_move=schedule_move,
+        )
+        return self._read_or_not_found(agent_id)
+
+    def _read_or_not_found(self, agent_id: UUID) -> PlatformAgentRead:
+        row = self.repository.get_platform_agent(agent_id)
+        if row is None:
+            raise _not_found(agent_id)
+        return self._read(row)
 
     def restart_agent(self, agent_id: UUID, context: CurrentUserContext) -> PlatformAgentRead:
         """Restart any Agent, or start one that is not running; see AgentService."""

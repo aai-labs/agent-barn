@@ -111,7 +111,8 @@ class AgentStorageSizeSetByPlatform(Exception):
 
 
 class AgentStorageSizeTooSmall(Exception):
-    """The storage size is smaller than the Agent's volume already is, and a volume only grows."""
+    """The storage size is smaller than the Agent's volume already is. A volume claim never
+    shrinks, so the Agent's files have to move to a new volume first."""
 
     def __init__(self, agent_id: UUID, provisioned_storage_bytes: int) -> None:
         super().__init__(f"Agent {agent_id} already has {provisioned_storage_bytes} bytes of storage")
@@ -1945,8 +1946,9 @@ class AgentRepository:
 
         As `set_agent_size_with_event`, with one rule of its own, checked under the row
         lock: a size smaller than the Agent's volume already is, the default it would
-        follow included, is refused, since a volume only grows, except when the platform
-        clears its override, which only lifts the lock. Raises
+        follow included, is refused, since a volume claim never shrinks: the Agent's files
+        have to move first (see storage_move.py). Except when the platform clears its
+        override, which only lifts the lock. Raises
         AgentStorageSizeUnavailable, AgentStorageSizeSetByPlatform and AgentStorageSizeTooSmall.
         """
         with Session(self.delegate.engine, expire_on_commit=False) as session:
