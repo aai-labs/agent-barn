@@ -185,7 +185,7 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
                       <th className="px-3 py-2 font-medium">Chat</th>
                       <th className="w-36 px-3 py-2 font-medium">Shared</th>
                       <th className="w-16 px-3 py-2 text-right font-medium">Views</th>
-                      <th className="w-32 px-3 py-2">
+                      <th className="w-28 px-3 py-2">
                         <span className="sr-only">Actions</span>
                       </th>
                     </tr>
@@ -248,7 +248,7 @@ interface ShareRowProps {
   onRestore: () => void;
 }
 
-/** One link: what and where, when and by whom, views, then Copy and a menu (live) or Restore. */
+/** One link: its title (opening it, when live), where, when and by whom, views, then Copy and a menu or Restore. */
 function ShareRow({ item, showAgent, showSharer, onRename, onRevoke, onRestore }: ShareRowProps) {
   const live = item.status === "LIVE";
   const url = new URL(item.path, window.location.origin).toString();
@@ -275,9 +275,27 @@ function ShareRow({ item, showAgent, showSharer, onRename, onRevoke, onRestore }
     <tr className="border-b align-middle last:border-b-0">
       <td className="min-w-0 px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-medium" title={item.title}>
-            {item.title}
-          </span>
+          {live ? (
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group flex min-w-0 items-center gap-1.5 font-medium underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
+            >
+              <span className="truncate" title={item.title}>
+                {item.title}
+              </span>
+              <ExternalLink
+                aria-hidden="true"
+                className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground"
+              />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          ) : (
+            <span className="truncate font-medium" title={item.title}>
+              {item.title}
+            </span>
+          )}
           {!live && <Badge variant={STATUS_BADGE[item.status].variant}>{STATUS_BADGE[item.status].label}</Badge>}
         </div>
         <div className="truncate text-xs text-muted-foreground">{where}</div>
@@ -298,12 +316,13 @@ function ShareRow({ item, showAgent, showSharer, onRename, onRevoke, onRestore }
             <>
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
+                variant="ghost"
+                size="icon-sm"
+                title="Copy link"
                 aria-label={`Copy link to ${item.title}`}
                 onClick={() => void copy().catch((failure) => toastError(failure, "Could not copy the link"))}
               >
-                <Copy /> <span className="hidden sm:inline">Copy</span>
+                <Copy />
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -312,11 +331,6 @@ function ShareRow({ item, showAgent, showSharer, onRename, onRevoke, onRestore }
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem asChild>
-                    <a href={url} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink /> Open
-                    </a>
-                  </DropdownMenuItem>
                   <DropdownMenuItem onSelect={onRename}>
                     <Pencil /> Rename
                   </DropdownMenuItem>

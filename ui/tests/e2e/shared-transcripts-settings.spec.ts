@@ -141,7 +141,7 @@ test.describe("Settings → Shared chats", () => {
     await expect(table).not.toContainText("member@example.com");
   });
 
-  test("a live share copies its link and opens it from the menu", async ({ page, context }) => {
+  test("a live share's title opens its link, and Copy copies it", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await openSharedChats(page, "OWNER", [share({})]);
 
@@ -149,9 +149,10 @@ test.describe("Settings → Shared chats", () => {
     await page.getByRole("button", { name: "Copy link to Rotating API keys" }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
 
-    const open = (await rowMenu(page, "Rotating API keys")).getByRole("menuitem", { name: "Open" });
+    const open = page.getByRole("link", { name: "Rotating API keys (opens in a new tab)" });
     await expect(open).toHaveAttribute("href", url);
     await expect(open).toHaveAttribute("target", "_blank");
+    await expect((await rowMenu(page, "Rotating API keys")).getByRole("menuitem")).toHaveText(["Rename", "Revoke…"]);
   });
 
   test("finds links by title", async ({ page }) => {
@@ -179,6 +180,7 @@ test.describe("Settings → Shared chats", () => {
     await expect(table).toContainText("A Platform Administrator took this link down. It can't be restored.");
     await expect(page.getByRole("button", { name: "Restore Reported chat" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Copy link to Rotating API keys" })).toHaveCount(0);
+    await expect(table.getByRole("link")).toHaveCount(0);
 
     await page.getByRole("button", { name: "Restore Rotating API keys" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Restore link" }).click();
