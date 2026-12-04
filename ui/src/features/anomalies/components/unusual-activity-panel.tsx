@@ -6,20 +6,22 @@ import { AppErrorState } from "@/components/app-error-state";
 import { SettingsErrorText } from "@/components/settings/settings-error-text";
 import { SettingsSection } from "@/components/settings/settings-section";
 import { Fact } from "@/features/spend-limits/components/fact";
+import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
+import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 
 import { useAnomalyDetection, useUpdateAnomalyDetection } from "../hooks/use-anomaly-detection";
 import { BASELINE_DAYS } from "../utils";
 
 const WHAT_IT_DOES = `Each Agent's activity is compared with what is normal for that Agent over the last ${BASELINE_DAYS} days, and anything unusual is listed on the Agent's Unusual activity tab.`;
-// Said before anyone turns checks on, so judging what was flagged later needs no second
-// consent.
+// Checks are on unless an Owner or Admin turns them off, so what they cost is said beside
+// the toggle that stops them.
 const BILLING = "Checks may use an AI model provider, and any cost is billed to that Agent's spend.";
 const ALERTS =
   "Owners and Admins are emailed when something unusual is flagged, unless it is low severity or probably fine.";
 const DETECTION_LABEL_ID = "unusual-activity-toggle-label";
 const ALERTS_LABEL_ID = "unusual-activity-alerts-toggle-label";
 
-function Switch({
+export function Switch({
   labelId,
   label,
   checked,
@@ -55,11 +57,12 @@ function Switch({
   );
 }
 
-/** The Organization's opt-in to unusual activity checks, and whether what they flag is
- * emailed. Owners and Admins only. */
+/** Whether the Organization's Agents are checked for unusual activity, and whether what the
+ * checks flag is emailed. Owners and Admins only. */
 export function UnusualActivityPanel() {
   const { settings, isLoading, error, refetch } = useAnomalyDetection();
   const update = useUpdateAnomalyDetection();
+  const { tier } = useTierEntitlements();
 
   if (isLoading) {
     return (
@@ -77,7 +80,8 @@ export function UnusualActivityPanel() {
   // Each change is saved as soon as its toggle is flipped, as for the other on/off
   // settings; the billing note above them is read before checks are turned on.
   const pending = update.isPending ? update.variables : undefined;
-  const enabled = pending?.enabled ?? settings.enabled;
+  // Without the checks in the tier nothing is checked, whatever was chosen before.
+  const enabled = settings.tierAllows && (pending?.enabled ?? settings.enabled);
   const alertsEnabled = pending?.alertsEnabled ?? settings.alertsEnabled;
 
   return (
@@ -86,17 +90,18 @@ export function UnusualActivityPanel() {
         <p className="m-0 max-w-2xl text-[0.86rem]" style={{ color: "var(--ink-2)" }}>
           {WHAT_IT_DOES} {BILLING}
         </p>
+        {!settings.tierAllows && <TierLockedNote tierName={tier?.name} what="unusual activity checks" />}
         {settings.canManage ? (
           <Switch
             labelId={DETECTION_LABEL_ID}
             label="Check Agents for unusual activity"
             checked={enabled}
-            disabled={update.isPending}
+            disabled={update.isPending || !settings.tierAllows}
             onChange={(checked) => update.mutate({ enabled: checked })}
           />
         ) : (
           <dl className="m-0">
-            <Fact label="Status">{settings.enabled ? "On" : "Off"}</Fact>
+            <Fact label="Status">{enabled ? "On" : "Off"}</Fact>
           </dl>
         )}
         <p className="m-0 max-w-2xl text-[0.86rem]" style={{ color: "var(--ink-2)" }}>
@@ -114,7 +119,7 @@ export function UnusualActivityPanel() {
         ) : (
           <dl className="m-0">
             {/* Nothing is emailed while checks are off, whatever the setting says. */}
-            <Fact label="Emails">{settings.enabled && settings.alertsEnabled ? "On" : "Off"}</Fact>
+            <Fact label="Emails">{enabled && settings.alertsEnabled ? "On" : "Off"}</Fact>
           </dl>
         )}
         {update.error && (

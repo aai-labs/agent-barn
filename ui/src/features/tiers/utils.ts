@@ -27,6 +27,11 @@ export const TIER_FEATURES = [
   { key: "agent_webhooks", label: "Agent webhooks", help: "Let other systems hand work to an agent." },
   { key: "agent_memory", label: "Agent Memory", help: "Long-term memory shared through Agent Barn." },
   { key: "team", label: "Team", help: "Invite members and give them access to agents." },
+  {
+    key: "anomaly_detection",
+    label: "Unusual activity checks",
+    help: "Check agents for unusual activity, where the checks are on for the platform.",
+  },
   { key: "priority_support", label: "Priority support", help: "Shown to customers; nothing in the product changes." },
 ] as const;
 

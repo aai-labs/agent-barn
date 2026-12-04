@@ -68,6 +68,8 @@ export const DEFAULT_AGENT_TAB: AgentPageTab = "about";
 export function visibleAgentPageTabs(
   agent: Pick<Agent, "allowedActions" | "parentAgentId"> | null | undefined,
   role: OrganizationRole | undefined,
+  /** Whether unusual activity shows in this Organization (`useAnomalyAvailability().activity`). */
+  unusualActivity: boolean,
 ): AgentPageTab[] {
   const canReadActivity = canAgent(agent, "activity.read");
   const canReadCosts = canAgent(agent, "cost.read");
@@ -99,7 +101,8 @@ export function visibleAgentPageTabs(
     ...(canReadActivity ? (["resource-usage"] as AgentPageTab[]) : []),
     // Oversight of the Organization's Agents, held by Owners and Admins through the
     // Organization Permissions anomaly.read and anomaly.manage, never by an Agent role.
-    ...(role === "OWNER" || role === "ADMIN" ? (["unusual-activity"] as AgentPageTab[]) : []),
+    // Only while the checks are on for the platform and in the Organization's tier.
+    ...(unusualActivity && (role === "OWNER" || role === "ADMIN") ? (["unusual-activity"] as AgentPageTab[]) : []),
     "about",
   ];
   return agent?.parentAgentId ? tabs.filter((tab) => !AGENT_POD_TABS.includes(tab)) : tabs;

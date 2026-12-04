@@ -68,22 +68,47 @@ export interface AnomalyMock {
 export class AnomalyDataSupport {
   constructor(private page: Page) {}
 
-  /** The Organization's opt-in and alerts: reads return the current values, writes
-   * store whichever they give. */
+  /** The Organization's own setting and alerts: reads return the current values, writes
+   * store whichever they give. `platformEnabled: false` answers as the API does while the
+   * checks are off for the platform: not found. */
   async interceptDetection({
-    enabled = false,
+    enabled = true,
     alertsEnabled = true,
     canManage = true,
+    tierAllows = true,
+    platformEnabled = true,
     organizationId = TEST_ORG_ID,
-  }: { enabled?: boolean; alertsEnabled?: boolean; canManage?: boolean; organizationId?: string } = {}): Promise<AnomalyMock> {
+  }: {
+    enabled?: boolean;
+    alertsEnabled?: boolean;
+    canManage?: boolean;
+    tierAllows?: boolean;
+    platformEnabled?: boolean;
+    organizationId?: string;
+  } = {}): Promise<AnomalyMock> {
     const mock: AnomalyMock = { requests: [] };
     let current = { enabled, alerts_enabled: alertsEnabled };
     await this.page.route(`**/api/v1/organizations/${organizationId}/anomaly-detection`, async (route) => {
       const request = route.request();
       const body = request.postDataJSON?.() ?? null;
       mock.requests.push({ method: request.method(), url: new URL(request.url()), body });
+      if (!platformEnabled) return json(route, 404, { detail: "Not found." });
       if (request.method() === "PUT") current = { ...current, ...(body as Json) };
-      return json(route, 200, { ...current, can_manage: canManage, updated_at: null });
+      return json(route, 200, { ...current, tier_allows: tierAllows, can_manage: canManage, updated_at: null });
+    });
+    return mock;
+  }
+
+  /** The platform-wide switch: reads return the current value, writes store theirs. */
+  async interceptPlatformSettings({ enabled = false }: { enabled?: boolean } = {}): Promise<AnomalyMock> {
+    const mock: AnomalyMock = { requests: [] };
+    let current = enabled;
+    await this.page.route("**/api/v1/platform/settings/anomaly-detection", async (route) => {
+      const request = route.request();
+      const body = request.postDataJSON?.() ?? null;
+      mock.requests.push({ method: request.method(), url: new URL(request.url()), body });
+      if (request.method() === "PUT") current = (body as { enabled: boolean }).enabled;
+      return json(route, 200, { enabled: current, updated_at: current ? "2026-12-03T09:00:00Z" : null });
     });
     return mock;
   }

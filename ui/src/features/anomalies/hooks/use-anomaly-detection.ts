@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
+import { ApiError } from "@/shared/api/error/errors";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
@@ -13,11 +14,21 @@ import {
 } from "../schemas";
 import { anomaliesKey } from "../utils";
 
-/** Whether the active Organization checks its Agents for unusual activity, and emails what is flagged. */
-export function useAnomalyDetection() {
-  const orgApiBase = useOrganizationApiBase();
+/** The API answers 404 while unusual activity checks are off for the platform. */
+function isUnavailable(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
+
+/**
+ * Whether the active Organization checks its Agents for unusual activity, and emails what
+ * is flagged. `unavailable` while the checks are off for the platform, which is not an error.
+ */
+export function useAnomalyDetection({ enabled = true }: { enabled?: boolean } = {}) {
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
+  // Not `useOrganizationApiBase`, which throws without an Organization: the rail asks on
+  // every page, including those with none, where the query below stays off.
+  const orgApiBase = `/api/v1/organizations/${organizationId}`;
 
   const query = useQuery({
     queryKey: anomaliesKey.detection(organizationId),
@@ -27,10 +38,18 @@ export function useAnomalyDetection() {
       });
       return response.data;
     },
-    enabled: Boolean(organizationId),
+    enabled: enabled && Boolean(organizationId),
+    retry: (failures, error) => !isUnavailable(error) && failures < 3,
   });
+  const unavailable = isUnavailable(query.error);
 
-  return { settings: query.data, isLoading: query.isPending, error: query.error, refetch: query.refetch };
+  return {
+    settings: query.data,
+    unavailable,
+    isLoading: query.isPending,
+    error: unavailable ? null : query.error,
+    refetch: query.refetch,
+  };
 }
 
 export function useUpdateAnomalyDetection() {
