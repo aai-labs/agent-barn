@@ -144,6 +144,26 @@ test.describe("Share a Web Chat thread", () => {
     await expect(dialog.getByRole("button", { name: "Create link" })).toBeEnabled();
   });
 
+  test("shift-click while searching selects only the messages shown", async ({ page }) => {
+    await interceptSharing(page);
+    await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);
+
+    await page.getByRole("button", { name: "Share chat" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this chat" });
+    await dialog.getByRole("button", { name: "Clear" }).click();
+    const search = dialog.getByRole("searchbox", { name: "Search messages" });
+    await search.fill("maya");
+    await expect(dialog.getByText("My password is hunter2")).toHaveCount(0);
+
+    await dialog.getByRole("checkbox", { name: "Include message 2" }).click();
+    await dialog.getByRole("checkbox", { name: "Include message 4" }).click({ modifiers: ["Shift"] });
+    await expect(dialog.getByText("2 of 5 messages selected.", { exact: false })).toBeVisible();
+
+    await search.fill("");
+    await expect(dialog.getByRole("checkbox", { name: "Include message 3" })).not.toBeChecked();
+    await expect(dialog.getByRole("button", { name: "Select all" })).toBeVisible();
+  });
+
   test("can't show a name the profile doesn't have", async ({ page }) => {
     await interceptSharing(page, { ownName: null });
     await new AgentDetailPage(page).gotoChat(MOCK_AGENT_ID);

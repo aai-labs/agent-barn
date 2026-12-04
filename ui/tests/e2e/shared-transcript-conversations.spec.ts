@@ -60,6 +60,16 @@ const threadPreview = [
   { id: id(4), from_agent: false, sender_label: "User 1", participant: 1, sender_name: "Alice", content: "Same for Globex" },
 ].map((item, index) => ({ ...item, occurred_at: `2026-12-02T09:0${index + 1}:00Z`, thread_root_id: id(1) }));
 
+/** The channel's preview: the thread above, then a second one about an invoice. */
+const channelPreview = [
+  ...threadPreview,
+  ...[
+    { id: id(7), from_agent: false, sender_label: "User 3", participant: 3, sender_name: "Cara", content: "Where is my invoice PDF?" },
+    { id: id(8), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Under Billing, Documents." },
+    { id: id(9), from_agent: false, sender_label: "User 3", participant: 3, sender_name: "Cara", content: "Found it, thanks" },
+  ].map((item, index) => ({ ...item, occurred_at: `2026-12-02T11:0${index}:00Z`, thread_root_id: id(7) })),
+];
+
 const dmPreview = [
   { id: id(5), from_agent: false, sender_label: "User 1", participant: 1, sender_name: "Dana", content: "Can you reset my password?" },
   { id: id(6), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Done." },
@@ -95,7 +105,12 @@ async function openConversations(page: Page, allowedActions: string[]) {
   await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/conversation-preview**", (route) => {
     const url = new URL(route.request().url());
     sent.previews.push(url);
-    const messages = url.searchParams.get("connection_id") === SLACK ? threadPreview : dmPreview;
+    const messages =
+      url.searchParams.get("connection_id") !== SLACK
+        ? dmPreview
+        : url.searchParams.has("thread_root_id")
+          ? threadPreview
+          : channelPreview;
     return route.fulfill({ json: { messages, has_earlier: false, max_messages: 500, own_name: null } });
   });
   await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts", (route) => {
@@ -194,6 +209,43 @@ test.describe("Share from Conversations", () => {
 
     await dialog.getByRole("checkbox", { name: "Include message 4" }).click();
     await expect(dialog.getByText("Thread · left out")).toBeVisible();
+  });
+
+  test("searching a channel finds one thread to share on its own", async ({ page }) => {
+    const sent = await openConversations(page, OWNER);
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await expect(dialog.getByText("7 of 7 messages selected.", { exact: false })).toBeVisible();
+
+    // A match inside a thread shows the whole thread.
+    await dialog.getByRole("searchbox", { name: "Search messages" }).fill("INVOICE");
+    await expect(dialog.getByText("Billing export is failing")).toHaveCount(0);
+    await expect(dialog.getByText("Thread 02 · 3 messages")).toBeVisible();
+    await expect(dialog.getByText("Found it, thanks")).toBeVisible();
+    await expect(dialog.getByText("3 shown", { exact: false })).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Select only these" }).click();
+    await expect(dialog.getByText("3 of 7 messages selected.", { exact: false })).toBeVisible();
+
+    // A sender's name finds their messages too.
+    await dialog.getByRole("searchbox", { name: "Search messages" }).fill("bob");
+    await expect(dialog.getByText("Billing export is failing")).toBeVisible();
+    await expect(dialog.getByText("Found it, thanks")).toHaveCount(0);
+
+    await dialog.getByRole("searchbox", { name: "Search messages" }).fill("nothing like this");
+    await expect(dialog.getByText("No messages match “nothing like this”.")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await expect(page.getByRole("dialog", { name: "Share link ready" })).toBeVisible();
+    expect(sent.create).toEqual({
+      source: { kind: "CONVERSATION", connection_id: SLACK, channel_id: "C0SUPPORT" },
+      first_message_id: id(7),
+      last_message_id: id(9),
+      excluded_message_ids: [],
+      included_message_ids: [id(7), id(8), id(9)],
+      show_own_name: false,
+    });
   });
 
   test("an Agent Editor sees no way to share", async ({ page }) => {

@@ -18,6 +18,11 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-04 — search in the share dialog
+
+- Added: a search box above the dialog's messages. It matches message text and the sender's label or name; a match in a thread shows the whole thread. While searching, "Select all" becomes "Select only these", which selects exactly the messages shown, and a shift-click run skips hidden messages. No API change.
+- Evidence: two new Playwright tests (a channel searched down to one thread and shared alone; shift-click while searching) failed before the change and pass with it, with the other 7 tests in both specs. With the hidden-message skip removed, the shift-click test fails. `make lint-ui check-ui` clean.
+
 ### 2026-12-03 — scoped review of the last fixes
 
 - Fixed: making the rewrite skip code had narrowed the "any other scheme" rule in prose too, so `<zoommtg://…&pwd=…|Join>`, `ftp:` and `webcal:` links showed their full target. Every other scheme again gives its label or "[link]" in prose. Inside code only `slack:`, `tel:`, `sms:`, `callto:` and `skype:` are hidden.

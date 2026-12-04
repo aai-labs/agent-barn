@@ -1,7 +1,7 @@
 "use client";
 
-import { Fragment, useMemo, useRef, useState, type MouseEvent } from "react";
-import { CopyIcon, Link2Off, TriangleAlert } from "lucide-react";
+import { Fragment, useDeferredValue, useMemo, useRef, useState, type MouseEvent } from "react";
+import { CopyIcon, Link2Off, SearchIcon, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
@@ -148,6 +148,8 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
   const [included, setIncluded] = useState(() => new Set(messages.slice(-maxMessages).map((m) => m.id)));
   const [title, setTitle] = useState("");
   const [showOwnName, setShowOwnName] = useState(false);
+  const [query, setQuery] = useState("");
+  const needle = useDeferredValue(query).trim().toLocaleLowerCase();
   const lastToggled = useRef<number | null>(null);
   const share = useShareTranscript(agentId);
   // Everyone in a Conversation is anonymized; only a Web Chat sharer may show their name.
@@ -172,6 +174,23 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
       includedMessageIds: indexes.map((index) => messages[index].id),
     };
   }, [included, messages]);
+
+  // While searching, the messages shown: those whose text or sender matches, and every
+  // message of a thread that holds a match, so a thread can be found and shared whole.
+  const shown = useMemo(() => {
+    if (!needle) return null;
+    const matches = (message: SharedTranscriptPreviewMessage) =>
+      [message.content, message.senderLabel, message.senderName].some((text) =>
+        text?.toLocaleLowerCase().includes(needle),
+      );
+    const matched = messages.filter(matches);
+    const roots = new Set(matched.map((message) => message.threadRootId).filter((root) => root != null));
+    return new Set(
+      messages
+        .filter((message) => matches(message) || (message.threadRootId != null && roots.has(message.threadRootId)))
+        .map((message) => message.id),
+    );
+  }, [messages, needle]);
 
   const tooLong = selection !== null && selection.span > maxMessages;
   const sharerLabel = showOwnName && ownName ? ownName : SHARER;
@@ -227,6 +246,8 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
     setIncluded((current) => {
       const next = new Set(current);
       for (const message of messages.slice(from, to + 1)) {
+        // A run never reaches messages the search hides.
+        if (shown && !shown.has(message.id)) continue;
         if (value) next.add(message.id);
         else next.delete(message.id);
       }
@@ -294,24 +315,54 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
             Messages
           </span>
           <div className="flex gap-1">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setIncluded(new Set(messages.slice(-maxMessages).map((m) => m.id)))}
-            >
-              {messages.length > maxMessages ? `Select latest ${maxMessages}` : "Select all"}
-            </Button>
+            {shown ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={shown.size === 0}
+                onClick={() => setIncluded(new Set(shown))}
+              >
+                Select only these
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setIncluded(new Set(messages.slice(-maxMessages).map((m) => m.id)))}
+              >
+                {messages.length > maxMessages ? `Select latest ${maxMessages}` : "Select all"}
+              </Button>
+            )}
             <Button type="button" size="sm" variant="ghost" onClick={() => setIncluded(new Set())}>
               Clear
             </Button>
           </div>
         </div>
+        <InputGroup>
+          <InputGroupAddon>
+            <SearchIcon />
+          </InputGroupAddon>
+          <InputGroupInput
+            type="search"
+            aria-label="Search messages"
+            placeholder={anonymized ? "Search messages and names" : "Search messages"}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </InputGroup>
         <ol
           aria-labelledby="shared-transcript-messages"
           className="flex max-h-[42vh] flex-col overflow-y-auto rounded-md border"
         >
+          {shown?.size === 0 && (
+            <li className="px-3 py-6 text-center text-sm text-muted-foreground">
+              No messages match “{query.trim()}”.
+            </li>
+          )}
           {messages.map((message, index) => {
+            if (shown && !shown.has(message.id)) return null;
             const checked = included.has(message.id);
             const inputId = `shared-transcript-message-${message.id}`;
             const root = message.threadRootId;
@@ -344,9 +395,9 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
           })}
         </ol>
         <p className="text-xs text-muted-foreground" aria-live="polite">
-          {selection
-            ? `${selection.count} of ${messages.length} messages selected. Shift-click to select a run.`
-            : "No messages selected."}
+          {selection ? `${selection.count} of ${messages.length} messages selected.` : "No messages selected."}
+          {shown && ` ${shown.size} shown.`}
+          {selection && " Shift-click to select a run."}
           {hasEarlier && ` Only the latest ${messages.length} messages can be shared.`}
         </p>
         {tooLong && selection && (
