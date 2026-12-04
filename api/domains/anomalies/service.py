@@ -310,8 +310,6 @@ class AnomalyCheckService:
 
         Its alert Event is recorded in the transaction but sent only after classifying,
         so the alert can say how each was classified."""
-        if not self.availability.available(organization_id):
-            return
         version = self.repository.detection_version(organization_id)
         if version is None:
             return
@@ -332,7 +330,8 @@ class AnomalyCheckService:
         started: list[UUID] = []
         alert_deliveries: list[UUID] = []
         with self.repository.check_writes(organization_id, agent_id, version) as writes:
-            # Asked again here: the platform switch or the Tier may have changed meanwhile.
+            # Asked with the setting locked, so as late as it can be: the platform switch or
+            # the Tier may have changed since the run chose this Organization.
             if writes is None or not self.availability.available(organization_id):
                 logger.info("Detection changed while agent %s was checked; nothing was recorded", agent_id)
                 return
@@ -678,8 +677,9 @@ class AnomalyService:
         return settings
 
     def get_settings(self, organization_id: UUID, context: CurrentUserContext) -> AnomalyDetectionSettingsRead:
+        # Answered while it is off for the platform too, saying so: the web app asks on
+        # every page to decide what to show.
         self.permission_policy.require(context, organization_id, PermissionKey.ANOMALY_READ, detail=READ_DENIED_DETAIL)
-        self._require_platform_enabled()
         return self._settings_read(organization_id, context)
 
     def update_settings(
@@ -877,11 +877,13 @@ class AnomalyService:
         *,
         while_unavailable: bool = False,
     ) -> Agent:
-        """`while_unavailable` is for releasing a quarantined Agent, which must stay possible
-        after detection is turned off for the platform."""
+        """An Agent stopped for unusual activity keeps everything here while detection is
+        off for the platform, since releasing it takes seeing and resolving what stopped
+        it. `while_unavailable` is for the release itself, which says so when the Agent
+        isn't quarantined rather than hiding."""
         agent = self.agent_authorization.require_visible(context, agent_id)
         self.permission_policy.require(context, agent.organization_id, permission, detail=detail)
-        if not while_unavailable:
+        if not while_unavailable and agent.quarantined_at is None:
             self._require_platform_enabled()
         return agent
 
@@ -894,6 +896,7 @@ class AnomalyService:
     def _settings_read(self, organization_id: UUID, context: CurrentUserContext) -> AnomalyDetectionSettingsRead:
         settings = self.settings_repository.get_settings(organization_id)
         return AnomalyDetectionSettingsRead(
+            platform_enabled=self.availability.platform_enabled(),
             enabled=settings is None or settings.enabled,
             tier_allows=self.availability.plan_allows(organization_id),
             alerts_enabled=settings is None or settings.alerts_enabled,

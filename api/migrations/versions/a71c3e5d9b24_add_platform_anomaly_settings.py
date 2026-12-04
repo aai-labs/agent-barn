@@ -5,7 +5,7 @@ Revises: 0e7a4c9bfd8d
 
 Anomaly detection runs only while a Platform Administrator has it on, so it is off on
 every environment until they turn it on. An Organization's own setting now counts as on
-unless it was turned off, so `organization_anomaly_settings.enabled` defaults to true.
+unless it was turned off; that is how the rows are read, and the column is unchanged.
 """
 
 import sqlalchemy as sa

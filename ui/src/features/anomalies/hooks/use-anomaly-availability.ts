@@ -14,7 +14,7 @@ import { useCanReadAnomalies } from "./use-can-read-anomalies";
 export function useAnomalyAvailability(): { settings: boolean; activity: boolean; isLoading: boolean } {
   const canRead = useCanReadAnomalies();
   const { settings, isLoading } = useAnomalyDetection({ enabled: canRead });
-  const available = canRead && Boolean(settings);
+  const available = canRead && Boolean(settings?.platformEnabled);
   return {
     settings: available,
     activity: available && Boolean(settings?.tierAllows),

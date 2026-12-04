@@ -78,15 +78,25 @@ Agents quarantined for critical activity without having opted in.
   turning its own setting off does the same at once. The platform switch and a Tier change
   therefore take effect within one run, up to 15 minutes.
 - What is underneath is kept through all of it: the Organization's setting and alerts
-  choice, recorded Anomalies and each Agent's override. A quarantined Agent stays
-  quarantined, and releasing it works in every state.
-- While it is off for the platform, every Organization route below answers `404` (after
-  authorization, so a caller without the Permission still gets `403`), except the
-  quarantine release, and the web app shows no Unusual activity page, Agent tab or
-  Settings section. While only the Tier lacks the feature, the settings read reports
+  choice, recorded Anomalies and each Agent's override.
+- While it is off for the platform, the Organization routes below answer `404` (after
+  authorization, so a caller without the Permission still gets `403`), and the web app
+  shows no Unusual activity page, Agent tab or Settings section. The settings read is the
+  exception: it answers with `platform_enabled: false`, which is how the web app knows
+  what to hide. While only the Tier lacks the feature, the settings read reports
   `tier_allows: false` and the web app keeps the Settings section, with a note naming the
   Tier in place of the switches, and hides the page and the tab; the other routes still
   answer, with what was recorded before.
+- **A quarantined Agent keeps what releasing it takes.** It stays quarantined whatever
+  changes, and a release needs its critical activity resolved, so while an Agent is
+  quarantined its own routes (its Anomalies, acknowledging and resolving them, its normal
+  and override, the release) answer even with detection off for the platform, and its
+  Unusual activity tab stays in the web app even when the Tier lacks the feature. Once
+  released it is like any other Agent.
+- An Organization whose settings row said off before this without anyone having chosen
+  that (the row was created by changing only its alerts) counts as on: migration
+  `c4e81d07a6f3` sets those on, and leaves off every Organization that ever recorded
+  `organization.anomaly_detection.changed`.
 - Each change of the Organization's setting records
   `organization.anomaly_detection.changed` in the security audit log.
 - `organization_anomaly_settings.alerts_enabled`, on by default (no row is on), says
@@ -445,7 +455,7 @@ are refused). An unchanged save records nothing.
 | Route | Permission |
 | --- | --- |
 | `GET`/`PUT /platform/settings/anomaly-detection` (`enabled`) | Platform Administrator |
-| `GET`/`PUT /organizations/{id}/anomaly-detection` (the read adds `tier_allows`) | `anomaly.read` / `anomaly.manage` |
+| `GET`/`PUT /organizations/{id}/anomaly-detection` (the read adds `platform_enabled` and `tier_allows`) | `anomaly.read` / `anomaly.manage` |
 | `GET /organizations/{id}/agents/{agent_id}/anomalies` (newest first, paged) | `anomaly.read` |
 | `GET /organizations/{id}/agents/{agent_id}/normal-behaviour` | `anomaly.read` |
 | `PUT /organizations/{id}/agents/{agent_id}/anomaly-override` | `anomaly.manage` |

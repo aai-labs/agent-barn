@@ -22,6 +22,7 @@ TIER_CATALOG_REVISION = "55e07653f502"
 FREE_REPLACES_TRIAL_REVISION = "86bca32c95be"
 SUBSCRIPTIONS_REVISION = "38de1199ae19"
 ANOMALY_DETECTION_FEATURE_REVISION = "b93f5a2c7d18"
+UNCHOSEN_ANOMALY_SETTINGS_REVISION = "c4e81d07a6f3"
 ANOMALY_DETECTION = "anomaly_detection"
 _SUSPENSION_COLUMNS = {
     "agent": {"suspended_at", "suspension_reason", "memory_suspended_at", "memory_suspension_reason"},
@@ -172,6 +173,40 @@ def test_every_tier_but_free_and_none_comes_to_allow_anomaly_detection(database_
     with database.engine.connect() as connection:
         after = dict(connection.execute(text("SELECT key, features FROM tier")).all())
     assert_that([ANOMALY_DETECTION in tier_features for tier_features in after.values()], equal_to([False] * 5))
+
+
+def test_anomaly_settings_nobody_chose_come_to_count_as_on(database_before_tiers):
+    database = database_before_tiers
+    command.upgrade(database.config, ANOMALY_DETECTION_FEATURE_REVISION)
+    with database.engine.begin() as connection:
+        never_chose, turned_off = _organization(connection, "Never chose"), _organization(connection, "Turned off")
+        for organization_id in (never_chose, turned_off):
+            # Both rows say off: one because only its alerts were changed, one by choice.
+            connection.execute(
+                text(
+                    "INSERT INTO organization_anomaly_settings"
+                    " (id, organization_id, enabled, alerts_enabled, created_at, updated_at)"
+                    " VALUES (:id, :organization_id, false, false, now(), now())"
+                ),
+                {"id": uuid7(), "organization_id": organization_id},
+            )
+        connection.execute(
+            text(
+                "INSERT INTO event_outbox_message (id, created_at, updated_at, event_id, event_name, schema_version,"
+                " event_scope, organization_id, occurred_at, actor, subject, correlation_id, payload)"
+                " VALUES (:id, now(), now(), :id, 'organization.anomaly_detection.changed', 1, 'ORGANIZATION',"
+                " :organization_id, now(), '{}', '{}', :id, '{}')"
+            ),
+            {"id": uuid7(), "organization_id": turned_off},
+        )
+
+    command.upgrade(database.config, UNCHOSEN_ANOMALY_SETTINGS_REVISION)
+
+    with database.engine.connect() as connection:
+        rows = dict(
+            connection.execute(text("SELECT organization_id, enabled FROM organization_anomaly_settings")).all()
+        )
+    assert_that(rows, equal_to({never_chose: True, turned_off: False}))
 
 
 def test_the_grace_period_defaults_to_a_week(database_before_tiers):

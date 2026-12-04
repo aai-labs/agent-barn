@@ -3,7 +3,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
-import { ApiError } from "@/shared/api/error/errors";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
@@ -14,14 +13,9 @@ import {
 } from "../schemas";
 import { anomaliesKey } from "../utils";
 
-/** The API answers 404 while unusual activity checks are off for the platform. */
-function isUnavailable(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 404;
-}
-
 /**
  * Whether the active Organization checks its Agents for unusual activity, and emails what
- * is flagged. `unavailable` while the checks are off for the platform, which is not an error.
+ * is flagged. `platformEnabled` on the answer says whether the checks are on for the platform.
  */
 export function useAnomalyDetection({ enabled = true }: { enabled?: boolean } = {}) {
   const { selectedOrganization } = useOrganizationContext();
@@ -39,15 +33,12 @@ export function useAnomalyDetection({ enabled = true }: { enabled?: boolean } = 
       return response.data;
     },
     enabled: enabled && Boolean(organizationId),
-    retry: (failures, error) => !isUnavailable(error) && failures < 3,
   });
-  const unavailable = isUnavailable(query.error);
 
   return {
     settings: query.data,
-    unavailable,
     isLoading: query.isPending,
-    error: unavailable ? null : query.error,
+    error: query.error,
     refetch: query.refetch,
   };
 }

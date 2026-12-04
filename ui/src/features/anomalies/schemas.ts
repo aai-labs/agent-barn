@@ -31,6 +31,8 @@ export const PlatformAnomalySettingsSchema = z.object({
 export type PlatformAnomalySettings = z.infer<typeof PlatformAnomalySettingsSchema>;
 
 export const AnomalyDetectionSettingsSchema = z.object({
+  /** Whether a Platform Administrator has the checks on. Off hides unusual activity. */
+  platformEnabled: z.boolean(),
   enabled: z.boolean(),
   /** Whether the Organization's tier includes the checks. Without it nothing is checked. */
   tierAllows: z.boolean(),

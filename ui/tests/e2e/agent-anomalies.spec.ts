@@ -339,6 +339,25 @@ test.describe("Agent · Unusual activity · Quarantine", () => {
       .toBe(1);
   });
 
+  for (const [state, detection] of [
+    ["the checks are off for the platform", { platformEnabled: false }],
+    ["the organization's tier leaves the checks out", { tierAllows: false }],
+  ] as const) {
+    test(`an Owner still releases a quarantined Agent from its tab while ${state}`, async ({ page }) => {
+      const { mock, anomaliesPage } = await openTab(page, { agent: QUARANTINED, detection });
+
+      // Every other Agent's tab is gone in this state; this one stays until it is released.
+      await expect(anomaliesPage.tab()).toBeVisible();
+      const banner = page.getByRole("region", { name: "Stopped for unusual activity" });
+      await banner.getByRole("button", { name: "Release" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Release" }).click();
+
+      await expect
+        .poll(() => mock.requests.filter((request) => request.url.pathname.endsWith("/quarantine/release")).length)
+        .toBe(1);
+    });
+  }
+
   test("a release refused while the critical activity is unresolved says so", async ({ page }) => {
     await openTab(page, {
       agent: QUARANTINED,
@@ -429,6 +448,8 @@ test.describe("Settings · Unusual activity", () => {
     const toggle = setting.getByRole("switch", { name: "Check Agents for unusual activity" });
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     await expect(toggle).toBeDisabled();
+    // Nothing is checked, so nothing is emailed: the emails are not shown as on.
+    await expect(setting.getByRole("switch", { name: "Email Owners and Admins about unusual activity" })).toHaveCount(0);
   });
 
   test("the setting is not listed while the checks are off for the platform", async ({ page }) => {

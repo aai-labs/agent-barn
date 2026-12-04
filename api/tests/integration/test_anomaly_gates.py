@@ -8,18 +8,22 @@ The contract under test:
   turning it off does: ongoing Anomalies end and how far each Agent was read is forgotten;
 - an Organization's own setting survives the platform switch and its Tier, so detection
   resumes when they allow it again;
-- while it is off for the platform Organizations do not have it at all, except that a
-  quarantined Agent can still be released;
+- while it is off for the platform Organizations do not have it at all, except that the
+  setting's read says so, and an Agent already quarantined keeps what releasing it takes
+  (`test_anomaly_quarantine`);
+- a check under way when it is turned off for the platform records nothing;
 - an Organization whose Tier does not allow it sees so, and can turn it off but not on.
 """
 
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 from fastapi import status
 from hamcrest import assert_that, contains_exactly, empty, equal_to, has_entries, has_properties, none, not_none
 from sqlmodel import Session, col, select
 
 from api.domains.anomalies.models import AgentAnomalyState, AnomalySignal, PlatformAnomalySettings
+from api.domains.anomalies.service import AnomalyCheckService
 from api.domains.organizations.models import Organization
 from api.domains.tiers.models import FREE_TIER_KEY
 from api.domains.tiers.repository import TierRepository
@@ -197,8 +201,12 @@ def test_an_organization_that_turned_it_off_stays_off_when_the_platform_turns_it
 def test_organizations_do_not_have_it_while_it_is_off_for_the_platform():
     with given([*signed_in(), there_is_an_agent(), the_platform_has_detection_off()]) as context:
         ids = {"organization_id": context.organization.id, "agent_id": context.agent.id}
+        with then("the setting says it is off for the platform, for the web app to hide the rest"):
+            read = get_detection(context)
+            assert_that(read.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(read.json(), has_entries(platform_enabled=False))
+
         responses = [
-            get_detection(context),
             put_detection(context, False),
             context.client.get(ORGANIZATION_ANOMALIES.format(**ids), headers=auth(context)),
             context.client.get(AGENT_ANOMALIES.format(**ids), headers=auth(context)),
@@ -212,14 +220,30 @@ def test_organizations_do_not_have_it_while_it_is_off_for_the_platform():
         assert_that(events_named(context, SETTINGS_CHANGED), empty())
 
 
-def test_releasing_a_quarantined_agent_is_still_reachable_while_it_is_off_for_the_platform():
+def test_releasing_an_agent_that_is_not_quarantined_says_so_while_it_is_off_for_the_platform():
     with given([*signed_in(), there_is_an_agent(), the_platform_has_detection_off()]) as context:
         response = context.client.post(
             RELEASE.format(organization_id=context.organization.id, agent_id=context.agent.id), headers=auth(context)
         )
 
-        # Answered by the release itself rather than hidden: this Agent isn't quarantined.
         assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+
+
+def test_a_check_under_way_when_it_is_turned_off_for_the_platform_records_nothing():
+    with given(_CHECKED) as context:
+        _spike(context)
+        original = AnomalyCheckService.history
+
+        def history(self, *args, **kwargs):
+            read = original(self, *args, **kwargs)
+            _set_platform(context, False)
+            return read
+
+        with patch.object(AnomalyCheckService, "history", history):
+            _check(context)
+
+        assert_that(_anomalies(context), empty())
+        assert_that(_read_positions(context), empty())
 
 
 def test_an_organization_whose_tier_does_not_allow_it_can_turn_it_off_but_not_on():

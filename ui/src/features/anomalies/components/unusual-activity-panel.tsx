@@ -104,10 +104,14 @@ export function UnusualActivityPanel() {
             <Fact label="Status">{enabled ? "On" : "Off"}</Fact>
           </dl>
         )}
-        <p className="m-0 max-w-2xl text-[0.86rem]" style={{ color: "var(--ink-2)" }}>
-          {ALERTS}
-        </p>
-        {settings.canManage ? (
+        {/* Nothing is checked without the tier, so the emails are left out rather than shown
+            as on. */}
+        {settings.tierAllows && (
+          <p className="m-0 max-w-2xl text-[0.86rem]" style={{ color: "var(--ink-2)" }}>
+            {ALERTS}
+          </p>
+        )}
+        {!settings.tierAllows ? null : settings.canManage ? (
           // Nothing is flagged while checks are off, so there is nothing to email.
           <Switch
             labelId={ALERTS_LABEL_ID}

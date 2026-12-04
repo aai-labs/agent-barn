@@ -145,7 +145,8 @@ export function useRailModel(): RailModel {
       ? [
           {
             key: "unusual-activity",
-            label: "Unusual activity",
+            // Short enough for the rail; the page it opens is titled Unusual activity.
+            label: "Flagged",
             href: `${orgBase}/unusual-activity`,
             icon: ShieldAlert,
             active: pathname.startsWith(`${orgBase}/unusual-activity`),

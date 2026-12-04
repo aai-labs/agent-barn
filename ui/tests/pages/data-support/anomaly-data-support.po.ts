@@ -70,7 +70,7 @@ export class AnomalyDataSupport {
 
   /** The Organization's own setting and alerts: reads return the current values, writes
    * store whichever they give. `platformEnabled: false` answers as the API does while the
-   * checks are off for the platform: not found. */
+   * checks are off for the platform: the read says so, and a write is not found. */
   async interceptDetection({
     enabled = true,
     alertsEnabled = true,
@@ -92,9 +92,17 @@ export class AnomalyDataSupport {
       const request = route.request();
       const body = request.postDataJSON?.() ?? null;
       mock.requests.push({ method: request.method(), url: new URL(request.url()), body });
-      if (!platformEnabled) return json(route, 404, { detail: "Not found." });
-      if (request.method() === "PUT") current = { ...current, ...(body as Json) };
-      return json(route, 200, { ...current, tier_allows: tierAllows, can_manage: canManage, updated_at: null });
+      if (request.method() === "PUT") {
+        if (!platformEnabled) return json(route, 404, { detail: "Not found." });
+        current = { ...current, ...(body as Json) };
+      }
+      return json(route, 200, {
+        ...current,
+        platform_enabled: platformEnabled,
+        tier_allows: tierAllows,
+        can_manage: canManage,
+        updated_at: null,
+      });
     });
     return mock;
   }

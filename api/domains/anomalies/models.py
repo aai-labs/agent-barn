@@ -301,6 +301,9 @@ class PlatformAnomalySettingsUpdate(PydanticBaseModel):
 
 
 class AnomalyDetectionSettingsRead(PydanticBaseModel):
+    # Whether a Platform Administrator has detection on. While it is off nothing is
+    # checked, and the Organization's other routes answer 404.
+    platform_enabled: bool
     enabled: bool
     # Whether the Organization's Tier allows detection. While it does not, nothing is
     # checked whatever `enabled` says, and it cannot be turned on.
