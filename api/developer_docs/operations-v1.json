@@ -986,6 +986,11 @@
   ],
   [
     "GET",
+    "/platform/settings/anomaly-detection",
+    "get_platform_anomaly_detection_platform_settings_anomaly_detection_get"
+  ],
+  [
+    "GET",
     "/platform/settings/billing",
     "read_billing_settings_platform_settings_billing_get"
   ],
@@ -1908,6 +1913,11 @@
     "PUT",
     "/platform/settings/agent-memory",
     "update_settings_platform_settings_agent_memory_put"
+  ],
+  [
+    "PUT",
+    "/platform/settings/anomaly-detection",
+    "update_platform_anomaly_detection_platform_settings_anomaly_detection_put"
   ],
   [
     "PUT",

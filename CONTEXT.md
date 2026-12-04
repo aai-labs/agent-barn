@@ -65,7 +65,7 @@ The state of an Agent, Connection, Agent Webhook or Agent Memory that was stoppe
 _Avoid_: paused, blocked
 
 **Tier Entitlement**:
-One feature or Platform an Organization's Tier lets it use. It is checked after authorization and is not a Permission: it refuses only new or more use, so what an Organization already has can still be read, edited, disabled and deleted.
+One feature or Platform an Organization's Tier lets it use. It is checked after authorization and is not a Permission: it refuses only new or more use, so what an Organization already has can still be read, edited, disabled and deleted. Anomaly detection is the exception: it stops while the Tier does not allow it and resumes when it does.
 _Avoid_: tier permission, feature flag
 
 **Credit**:
@@ -480,7 +480,7 @@ The kind of business result a write Business Action produces, such as `PULL_REQU
 _Avoid_: action type, category
 
 **Anomaly**:
-Something an Agent did that was unusual for that Agent: a rate well above its normal (model tokens or calls, tool calls, failed tool calls, writes), an hourly cap passed, or the first use of a tool, integration, integration action or destination in its baseline window. A rate Anomaly lasts while the deviation does; a first use is a single moment. Recorded only for Organizations that turned anomaly detection on. See [`anomaly-detection.md`](docs/features/anomaly-detection.md).
+Something an Agent did that was unusual for that Agent: a rate well above its normal (model tokens or calls, tool calls, failed tool calls, writes), an hourly cap passed, or the first use of a tool, integration, integration action or destination in its baseline window. A rate Anomaly lasts while the deviation does; a first use is a single moment. Recorded only while anomaly detection is on for the platform, allowed by the Organization's Tier, and not turned off by the Organization. See [`anomaly-detection.md`](docs/features/anomaly-detection.md).
 _Avoid_: alert, incident, event
 
 **Baseline window**:

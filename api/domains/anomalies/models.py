@@ -93,14 +93,15 @@ class PlatformAnomalySettings(SQLModel, table=True):
 
 
 class OrganizationAnomalySettings(BaseModel, table=True):
-    """Whether an Organization has turned anomaly detection on, and whether what it flags
-    is emailed to Owners and Admins. No row means detection off and alerts on."""
+    """Whether an Organization has turned anomaly detection off, and whether what it flags
+    is emailed to Owners and Admins. No row means detection on and alerts on. Detection
+    also needs the platform switch and the Organization's Tier (`availability`)."""
 
     __tablename__: str = "organization_anomaly_settings"
     __table_args__ = (sa.UniqueConstraint("organization_id", name="uq_organization_anomaly_settings_organization_id"),)
 
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
-    enabled: bool = SqlField(default=False, nullable=False)
+    enabled: bool = SqlField(default=True, nullable=False)
     alerts_enabled: bool = SqlField(
         default=True,
         sa_column=sa.Column(sa.Boolean(), nullable=False, server_default=sa.true()),
@@ -301,6 +302,9 @@ class PlatformAnomalySettingsUpdate(PydanticBaseModel):
 
 class AnomalyDetectionSettingsRead(PydanticBaseModel):
     enabled: bool
+    # Whether the Organization's Tier allows detection. While it does not, nothing is
+    # checked whatever `enabled` says, and it cannot be turned on.
+    tier_allows: bool
     alerts_enabled: bool
     can_manage: bool
     updated_at: datetime | None

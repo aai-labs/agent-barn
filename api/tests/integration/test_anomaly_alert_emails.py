@@ -34,7 +34,7 @@ from sqlmodel import Session, col, select
 
 from api.domains.agents.models import Agent, AgentType
 from api.domains.anomalies.event_handlers import AnomalyAlertEmailHandler
-from api.domains.anomalies.models import AgentAnomaly, OrganizationAnomalySettings
+from api.domains.anomalies.models import AgentAnomaly, OrganizationAnomalySettings, PlatformAnomalySettings
 from api.domains.events.catalog import AGENT_ANOMALY_ALERT_EMAIL_HANDLER, AGENT_ANOMALY_FLAGGED
 from api.domains.events.handlers import (
     EventDeliveryContext,
@@ -347,6 +347,18 @@ def test_nobody_is_emailed_once_the_organization_has_turned_it_off(sent, turned_
     with given(_given(the_decision_model_classifies())) as context:
         _flag_a_spike(context)
         _the_organization_turned(context, **turned_off)
+
+        _deliver(context)
+
+        assert_that(sent, empty())
+
+
+def test_nobody_is_emailed_once_it_is_off_for_the_platform(sent):
+    with given(_given(the_decision_model_classifies())) as context:
+        _flag_a_spike(context)
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            session.merge(PlatformAnomalySettings(id=1, enabled=False, updated_at=datetime.now(UTC)))
+            session.commit()
 
         _deliver(context)
 
