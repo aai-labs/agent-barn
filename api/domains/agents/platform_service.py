@@ -9,7 +9,7 @@ from api.domains.agent_sizes.models import size_is_pending
 from api.domains.agent_storage_sizes.lookup import AgentStorageSizeCatalog, AgentStorageSizeLookupService
 from api.domains.agent_storage_sizes.lookup import to_option as to_storage_option
 from api.domains.agents.exceptions import StorageMoveRequired, refuse_during_storage_move, refuse_on_bot
-from api.domains.agents.models import PlatformAgentRead, PlatformAgentRow
+from api.domains.agents.models import PlatformAgentRead, PlatformAgentRow, storage_move_read
 from api.domains.agents.repository import (
     AgentRepository,
     AgentSizeUnavailable,
@@ -263,4 +263,16 @@ def _to_read(
         agent_storage_size=to_storage_option(storage_catalog.resolve(row.agent_storage_size_id)),
         agent_storage_size_set_by_platform=row.agent_storage_size_set_by_platform,
         provisioned_storage_bytes=row.provisioned_storage_bytes,
+        storage_move=storage_move_read(
+            step=row.storage_move_step,
+            heartbeat_at=row.storage_move_heartbeat_at,
+            outcome=row.storage_move_outcome,
+            target_storage_size=(
+                to_storage_option(storage_catalog.resolve(row.storage_move_target_size_id))
+                if row.storage_move_step is not None
+                else None
+            ),
+            restore_point_id=row.storage_move_restore_point_id,
+            failure_reason=row.storage_move_failure_reason,
+        ),
     )

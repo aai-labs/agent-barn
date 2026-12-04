@@ -993,9 +993,12 @@ def managed_update_in_flight(agent: Agent) -> bool:
 
 def storage_move_in_flight(agent: Agent) -> bool:
     """True while a storage move is running for this Agent."""
-    beat = agent.storage_move_heartbeat_at
+    return _storage_move_beating(agent.storage_move_step, agent.storage_move_heartbeat_at)
+
+
+def _storage_move_beating(step: StorageMoveStep | None, beat: datetime | None) -> bool:
     return (
-        agent.storage_move_step is not None
+        step is not None
         and beat is not None
         and beat > datetime.now(UTC) - timedelta(seconds=STORAGE_MOVE_STALE_SECONDS)
     )
@@ -1960,6 +1963,31 @@ class AgentStorageMoveRead(PydanticBaseModel):
     failure_reason: str | None = None
 
 
+def storage_move_read(
+    *,
+    step: StorageMoveStep | None,
+    heartbeat_at: datetime | None,
+    outcome: StorageMoveOutcome | None,
+    target_storage_size: AgentStorageSizeOption | None,
+    restore_point_id: UUID | None,
+    failure_reason: str | None,
+) -> AgentStorageMoveRead | None:
+    """An Agent's storage move as read: None when it has never moved. `target_storage_size` is
+    only reported while the move is unfinished."""
+    if step is None and outcome is None:
+        return None
+    in_progress = _storage_move_beating(step, heartbeat_at)
+    return AgentStorageMoveRead(
+        in_progress=in_progress,
+        interrupted=step is not None and not in_progress,
+        step=step,
+        outcome=outcome,
+        target_storage_size=target_storage_size if step is not None else None,
+        restore_point_id=restore_point_id,
+        failure_reason=failure_reason,
+    )
+
+
 class AgentProvisioningErrorRead(PydanticBaseModel):
     """A failed start, as shown to anyone who can read the Agent.
 
@@ -2159,6 +2187,12 @@ class PlatformAgentRow(NamedTuple):
     agent_storage_size_id: UUID | None
     agent_storage_size_set_by_platform: bool
     provisioned_storage_bytes: int | None
+    storage_move_step: StorageMoveStep | None
+    storage_move_heartbeat_at: datetime | None
+    storage_move_target_size_id: UUID | None
+    storage_move_outcome: StorageMoveOutcome | None
+    storage_move_restore_point_id: UUID | None
+    storage_move_failure_reason: str | None
 
 
 class PlatformAgentRead(PydanticBaseModel):
@@ -2185,6 +2219,8 @@ class PlatformAgentRead(PydanticBaseModel):
     agent_storage_size_set_by_platform: bool = False
     #: What its volume asks for, as last read; null until it has started.
     provisioned_storage_bytes: int | None = None
+    #: A move of its data to another size: running, interrupted, or how the last one ended.
+    storage_move: AgentStorageMoveRead | None = None
 
 
 class AgentRuntimeDiagnosticsRead(PydanticBaseModel):

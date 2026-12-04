@@ -10,10 +10,11 @@ import { Agent, AgentSchema } from "../schemas";
 import { agentsKey } from "../utils";
 
 /**
- * While a managed update runs, the detail query polls faster: the server's own
- * `updateInProgress` flag says when it has ended, and its status and
- * `lastManagedUpdate` say how. The server drops the flag by itself if the
- * process running the update dies, so this never polls fast forever.
+ * While a managed update or a storage move runs, the detail query polls faster: the
+ * server's own `updateInProgress` and `storageMove.inProgress` flags say when it has
+ * ended, and its status, `lastManagedUpdate` and `storageMove.outcome` say how. The
+ * server drops either flag by itself if the process running it dies, so this never
+ * polls fast forever.
  */
 const UPDATE_POLL_INTERVAL_MS = 5_000;
 
@@ -39,7 +40,7 @@ export function useAgent(agentId: string) {
     enabled: !!agentId,
     refetchInterval: (query) => {
       if (query.state.status === "error") return false;
-      return (query.state.data?.updateInProgress || (query.state.data?.status === "RUNNING"
+      return (query.state.data?.updateInProgress || query.state.data?.storageMove?.inProgress || (query.state.data?.status === "RUNNING"
         && query.state.data.secrets?.some((secret) => secret.isolation?.generation != null && secret.isolation.applied == null)))
         ? UPDATE_POLL_INTERVAL_MS : STATUS_POLL_INTERVAL_MS;
     },
@@ -57,9 +58,9 @@ export function useAgent(agentId: string) {
     previousStatusRef.current = status;
   }, [agentId, queryClient, status]);
 
-  // When an update ends, the restore points, the list card and the health
-  // read it touched are stale too.
-  const updateInProgress = query.data?.updateInProgress ?? false;
+  // When an update or a storage move ends, the restore points, the list card and
+  // the health read it touched are stale too.
+  const updateInProgress = (query.data?.updateInProgress || query.data?.storageMove?.inProgress) ?? false;
   const wasInProgressRef = useRef(updateInProgress);
   useEffect(() => {
     if (wasInProgressRef.current && !updateInProgress) {

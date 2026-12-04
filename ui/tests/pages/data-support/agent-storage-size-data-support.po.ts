@@ -130,13 +130,50 @@ export class AgentStorageSizeDataSupport {
   }
 
   /** Choosing an Agent's storage size: answers with the Agent on it. */
-  async interceptSetAgentStorageSize(agent: Record<string, unknown>, sizes: StorageSize[]) {
-    const writes: { agent_storage_size_id: string | null }[] = [];
+  /**
+   * Choosing an Agent's storage size, answered as the API does: a size it has room for changes at
+   * once; a smaller one than `provisioned_storage_bytes` is refused with STORAGE_MOVE_REQUIRED
+   * (carrying `contentBytes`) unless `move_data` confirms it, which starts a move (202).
+   */
+  async interceptSetAgentStorageSize(
+    agent: Record<string, unknown>,
+    sizes: StorageSize[],
+    { contentBytes = null }: { contentBytes?: number | null } = {},
+  ) {
+    const writes: { agent_storage_size_id: string | null; move_data?: boolean }[] = [];
     await this.page.route(`**/api/v1/organizations/*/agents/${agent.id}/agent-storage-size`, async (route) => {
-      const body = route.request().postDataJSON() as { agent_storage_size_id: string | null };
+      const body = route.request().postDataJSON() as { agent_storage_size_id: string | null; move_data?: boolean };
       writes.push(body);
       const size =
         sizes.find((candidate) => candidate.id === body.agent_storage_size_id) ?? sizes.find((s) => s.is_default);
+      const has = agent.provisioned_storage_bytes as number | null | undefined;
+      if (size && has != null && size.storage_bytes < has) {
+        if (!body.move_data) {
+          await reply(route, 409, {
+            detail: {
+              code: "STORAGE_MOVE_REQUIRED",
+              message: "A smaller size moves this agent's files to new storage. The agent is stopped while they move.",
+              provisioned_storage_bytes: has,
+              content_bytes: contentBytes,
+            },
+          });
+          return;
+        }
+        await reply(route, 202, {
+          ...agent,
+          status: "STOPPED",
+          storage_move: {
+            in_progress: true,
+            interrupted: false,
+            step: "CAPTURING",
+            outcome: null,
+            target_storage_size: option(size),
+            restore_point_id: null,
+            failure_reason: null,
+          },
+        });
+        return;
+      }
       await reply(route, 200, {
         ...agent,
         agent_storage_size_id: body.agent_storage_size_id,
@@ -144,5 +181,15 @@ export class AgentStorageSizeDataSupport {
       });
     });
     return { writes };
+  }
+
+  /** Finishing an interrupted move: answers with the Agent's move running again. */
+  async interceptFinishStorageMove(agent: Record<string, unknown> & { storage_move?: Record<string, unknown> }) {
+    const finishes: string[] = [];
+    await this.page.route(`**/api/v1/organizations/*/agents/${agent.id}/storage-move/finish`, async (route) => {
+      finishes.push(route.request().method());
+      await reply(route, 202, { ...agent, storage_move: { ...agent.storage_move, in_progress: true, interrupted: false } });
+    });
+    return { finishes };
   }
 }

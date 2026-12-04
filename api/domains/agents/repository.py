@@ -2547,6 +2547,12 @@ class AgentRepository:
                 col(Agent.agent_storage_size_id),
                 col(Agent.agent_storage_size_set_by_platform),
                 col(Agent.provisioned_storage_bytes),
+                col(Agent.storage_move_step),
+                col(Agent.storage_move_heartbeat_at),
+                col(Agent.storage_move_target_size_id),
+                col(Agent.storage_move_outcome),
+                col(Agent.storage_move_restore_point_id),
+                col(Agent.storage_move_failure_reason),
             )
             .join(Organization, col(Organization.id) == col(Agent.organization_id))
             .where(col(Agent.deleted_at).is_(None))

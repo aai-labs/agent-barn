@@ -7,6 +7,9 @@ import { api } from "@/shared/api";
 import { PaginatedPlatformAgentsSchema, type PaginatedPlatformAgents } from "../schemas";
 import { PLATFORM_AGENTS_PAGE_SIZE, platformAgentsKey } from "../utils";
 
+/** While any listed Agent's files are moving, the list is re-read at this pace to show it end. */
+const STORAGE_MOVE_POLL_INTERVAL_MS = 5_000;
+
 /**
  * Every live Agent on the platform, a page at a time, ordered by Organization then name.
  * Platform Administrators only.
@@ -25,6 +28,11 @@ export function usePlatformAgents({ search, organizationId }: { search: string; 
       return response.data;
     },
     initialPageParam: 1,
+    refetchInterval: (query) =>
+      query.state.status !== "error" &&
+      query.state.data?.pages.some((page) => page.items.some((agent) => agent.storageMove?.inProgress))
+        ? STORAGE_MOVE_POLL_INTERVAL_MS
+        : false,
     getNextPageParam: (lastPage) => {
       const nextPage = lastPage.page + 1;
       return nextPage <= Math.ceil(lastPage.total / lastPage.pageSize) ? nextPage : undefined;

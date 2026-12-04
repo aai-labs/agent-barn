@@ -58,8 +58,8 @@ export function OrganizationAgentStorageSizesCard({ organization }: { organizati
           </h2>
           <p className="mb-0 mt-1 text-[13.5px] leading-relaxed" style={{ color: "var(--ink-3)" }}>
             {defaultSize ? `Every agent gets ${defaultSize.name}, the default, ` : "Every agent gets the default size "}
-            unless this organization may choose. Its owners and admins then pick from the sizes below. Storage only
-            grows, and a change applies the next time the agent starts.
+            unless this organization may choose. Its owners and admins then pick from the sizes below. More storage
+            applies the next time the agent starts; less moves the agent&apos;s files, stopping it while they move.
           </p>
         </div>
         <label className="flex items-center gap-2.5 text-[13.5px] font-medium" style={{ color: "var(--ink)" }}>

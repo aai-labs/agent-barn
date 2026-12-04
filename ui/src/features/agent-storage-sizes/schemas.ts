@@ -49,3 +49,20 @@ export type OrganizationAgentStorageSizes = z.infer<typeof OrganizationAgentStor
 /** Whether the platform's storage holds each Agent to its storage size. */
 export const AgentStorageEnforcementSchema = z.object({ sizesEnforced: z.boolean() });
 export type AgentStorageEnforcement = z.infer<typeof AgentStorageEnforcementSchema>;
+
+/**
+ * A move of an Agent's files to storage of another size, as the Agent reads it: running,
+ * interrupted (it has to be finished before anything else can be done with the Agent), or how
+ * the last one ended. Null on an Agent that never moved.
+ */
+export const AgentStorageMoveSchema = z.object({
+  inProgress: z.boolean(),
+  interrupted: z.boolean(),
+  step: z.enum(["CAPTURING", "REPLACING", "RESTORING", "STARTING", "RECOVERING"]).nullish(),
+  outcome: z.enum(["SUCCEEDED", "BACKUP_FAILED", "TOO_LARGE", "MOVE_FAILED"]).nullish(),
+  /** The size it is moving to, while it runs or is interrupted. */
+  targetStorageSize: AgentStorageSizeOptionSchema.nullish(),
+  restorePointId: z.string().uuid().nullish(),
+  failureReason: z.string().nullish(),
+});
+export type AgentStorageMove = z.infer<typeof AgentStorageMoveSchema>;

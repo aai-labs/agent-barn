@@ -1,3 +1,5 @@
+import { ApiError } from "@/shared/api/error/errors";
+
 export const agentStorageSizesKey = {
   /** Platform data: no Organization's cache is its. */
   platform: ["platform", "agent-storage-sizes"] as const,
@@ -24,4 +26,26 @@ export function formatStorage(bytes: number): string {
 /** "Large · 20 GiB". */
 export function describeStorageSize(size: { name: string; storageBytes: number }): string {
   return `${size.name} · ${formatStorage(size.storageBytes)}`;
+}
+
+/** "300 MiB", "4.5 GiB": how much an Agent's files take, which is rarely whole GiB. */
+export function formatFileSize(bytes: number): string {
+  if (bytes >= GIB) return `${Number((bytes / GIB).toFixed(1))} GiB`;
+  return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MiB`;
+}
+
+/** What a smaller size needs confirmed: what the Agent has now and what its files last took. */
+export type StorageMoveRequired = { provisionedStorageBytes: number; contentBytes: number | null };
+
+/**
+ * The API's answer to a size smaller than the Agent has, when its files were not asked to move:
+ * what the confirmation shows. Null for any other error.
+ */
+export function storageMoveRequired(error: unknown): StorageMoveRequired | null {
+  if (!(error instanceof ApiError) || error.code !== "STORAGE_MOVE_REQUIRED") return null;
+  const detail = error.details?.detail;
+  return {
+    provisionedStorageBytes: Number(detail?.provisioned_storage_bytes ?? 0),
+    contentBytes: typeof detail?.content_bytes === "number" ? detail.content_bytes : null,
+  };
 }

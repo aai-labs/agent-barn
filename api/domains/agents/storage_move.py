@@ -48,10 +48,10 @@ FIT_RATIO = 0.9
 
 BACKUP_FAILED_DETAIL = "The backup of the Agent's files could not be taken."
 UNMEASURED_DETAIL = "The backup did not say how much space the Agent's files need."
-UNREAD_VOLUME_DETAIL = "The size of the Agent's volume could not be read."
-VOLUME_REFUSED_DETAIL = "The new volume could not be created."
-RESTORE_FAILED_DETAIL = "The Agent's files could not be restored onto the new volume."
-NOT_STARTED_DETAIL = "The Agent did not come back up on its new volume. Its backup is kept."
+UNREAD_VOLUME_DETAIL = "How much storage the Agent has now could not be read."
+VOLUME_REFUSED_DETAIL = "The new storage could not be created."
+RESTORE_FAILED_DETAIL = "The Agent's files could not be put on the new storage."
+NOT_STARTED_DETAIL = "The Agent did not start again on its new storage. Its backup is kept."
 
 
 def _gibibytes(storage_bytes: int) -> str:

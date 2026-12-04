@@ -152,7 +152,7 @@ from api.domains.agents.models import (
     encrypt_content,
     managed_update_in_flight,
     pod_agent_id,
-    storage_move_in_flight,
+    storage_move_read,
     storage_move_unfinished,
     validate_content,
 )
@@ -837,21 +837,16 @@ class AgentService:
     def _storage_move_read(
         self, agent: Agent, storage_size_catalog: AgentStorageSizeCatalog | None
     ) -> AgentStorageMoveRead | None:
-        if agent.storage_move_step is None and agent.storage_move_outcome is None:
-            return None
         target = None
         if agent.storage_move_step is not None:
-            target_size = (
+            target = to_storage_option(
                 storage_size_catalog.resolve(agent.storage_move_target_size_id)
                 if storage_size_catalog is not None
                 else self.agent_storage_sizes.resolve(agent.storage_move_target_size_id)
             )
-            target = to_storage_option(target_size)
-        in_progress = storage_move_in_flight(agent)
-        return AgentStorageMoveRead(
-            in_progress=in_progress,
-            interrupted=storage_move_unfinished(agent) and not in_progress,
+        return storage_move_read(
             step=agent.storage_move_step,
+            heartbeat_at=agent.storage_move_heartbeat_at,
             outcome=agent.storage_move_outcome,
             target_storage_size=target,
             restore_point_id=agent.storage_move_restore_point_id,

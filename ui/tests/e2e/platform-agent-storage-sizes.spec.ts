@@ -209,7 +209,7 @@ test.describe("Platform Agent storage (platform_admin)", () => {
     expect(overflow).toBe(0);
   });
 
-  test("the Agents page shows each agent's storage and overrides it, refusing smaller sizes", async ({ page }) => {
+  test("the Agents page shows each agent's storage and overrides it", async ({ page }) => {
     const medium = mockStorageSize({ id: MEDIUM_ID, name: "Medium", storage_bytes: 5 * GIB, is_default: false });
     const large = mockStorageSize({ id: LARGE_ID, name: "Large", storage_bytes: 20 * GIB, is_default: false });
     await storage.intercept({ sizes: [mockStorageSize(), medium, large] });
@@ -264,5 +264,112 @@ test.describe("Platform Agent storage (platform_admin)", () => {
     await expect(dialog).toContainText("Could not load storage sizes");
     await expect(dialog.getByRole("button", { name: "Try again" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Set storage" })).toBeDisabled();
+  });
+  test("a smaller override moves the agent's files once the Platform Administrator confirms", async ({ page }) => {
+    const medium = mockStorageSize({ id: MEDIUM_ID, name: "Medium", storage_bytes: 5 * GIB, is_default: false });
+    const large = mockStorageSize({ id: LARGE_ID, name: "Large", storage_bytes: 20 * GIB, is_default: false });
+    await storage.intercept({ sizes: [mockStorageSize(), medium, large] });
+    const sally = mockPlatformAgent({
+      agent_storage_size_id: LARGE_ID,
+      agent_storage_size: { id: LARGE_ID, name: "Large", storage_bytes: 20 * GIB, is_default: false },
+      provisioned_storage_bytes: 20 * GIB,
+    });
+    await new PlatformAgentDataSupport(page).intercept({ agents: [sally] });
+    const writes: unknown[] = [];
+    await page.route(`**/api/v1/platform/agents/${sally.id}/agent-storage-size`, async (route) => {
+      const body = route.request().postDataJSON() as { move_data?: boolean };
+      writes.push(body);
+      if (!body.move_data) {
+        await route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({
+            detail: {
+              code: "STORAGE_MOVE_REQUIRED",
+              message: "A smaller size moves this agent's files to new storage.",
+              provisioned_storage_bytes: 20 * GIB,
+              content_bytes: 2 * GIB,
+            },
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...sally,
+          status: "STOPPED",
+          storage_move: {
+            in_progress: true,
+            interrupted: false,
+            step: "CAPTURING",
+            outcome: null,
+            target_storage_size: { id: MEDIUM_ID, name: "Medium", storage_bytes: 5 * GIB, is_default: false },
+            restore_point_id: null,
+            failure_reason: null,
+          },
+        }),
+      });
+    });
+    const agentsPage = new PlatformAgentsPage(page);
+
+    await agentsPage.goto();
+    await agentsPage.openStorageOverride(sally.name);
+    const dialog = page.getByTestId("override-agent-storage-dialog");
+    await dialog.getByRole("combobox", { name: "Storage" }).click();
+    await page.getByRole("option", { name: "Medium · 5 GiB" }).click();
+    await dialog.getByRole("button", { name: "Set storage" }).click();
+
+    const confirm = page.getByRole("dialog", { name: "Move Sally to Medium?" });
+    await expect(confirm).toContainText("Medium (5 GiB) is less than the 20 GiB Sally has");
+    await expect(confirm.getByTestId("storage-move-content")).toHaveText("Its files took 2 GiB when last measured.");
+    await confirm.getByRole("button", { name: "Move files" }).click();
+
+    await expect(confirm).toBeHidden();
+    expect(writes).toEqual([
+      { agent_storage_size_id: MEDIUM_ID },
+      { agent_storage_size_id: MEDIUM_ID, move_data: true },
+    ]);
+  });
+
+  test("the Agents page shows a running move and finishes an interrupted one", async ({ page }) => {
+    await storage.intercept();
+    const target = { id: MEDIUM_ID, name: "Medium", storage_bytes: 5 * GIB, is_default: false };
+    const move = { step: "RESTORING", outcome: null, target_storage_size: target, restore_point_id: null, failure_reason: null };
+    const standard = { id: STANDARD_STORAGE_SIZE_ID, name: "Standard", storage_bytes: 20 * GIB, is_default: true };
+    const moving = mockPlatformAgent({
+      agent_storage_size: standard,
+      storage_move: { ...move, in_progress: true, interrupted: false },
+    });
+    const stuck = mockPlatformAgent({
+      id: "33333333-3333-4333-8333-000000000002",
+      name: "Tom",
+      status: "STOPPED",
+      agent_storage_size: standard,
+      storage_move: { ...move, in_progress: false, interrupted: true },
+    });
+    await new PlatformAgentDataSupport(page).intercept({ agents: [moving, stuck] });
+    const finishes: string[] = [];
+    await page.route(`**/api/v1/platform/agents/*/storage-move/finish`, async (route) => {
+      finishes.push(route.request().url().split("/").at(-3) ?? "");
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({ ...stuck, storage_move: { ...move, in_progress: true, interrupted: false } }),
+      });
+    });
+    const agentsPage = new PlatformAgentsPage(page);
+
+    await agentsPage.goto();
+
+    await expect(agentsPage.row(moving.id).getByTestId("platform-agent-storage-moving")).toHaveText("Moving to Medium…");
+    await expect(page.getByRole("button", { name: `Restart ${moving.name}` })).toBeDisabled();
+    await expect(agentsPage.row(stuck.id).getByTestId("platform-agent-storage-moving")).toHaveText(
+      "Moving to Medium was interrupted",
+    );
+    await page.getByRole("button", { name: "Finish moving Tom's storage" }).click();
+
+    await expect.poll(() => finishes).toEqual([stuck.id]);
   });
 });

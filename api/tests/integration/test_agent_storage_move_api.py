@@ -27,6 +27,7 @@ from api.domains.agents.models import (
     AgentStatus,
     RestorePointOrigin,
     RestorePointStatus,
+    StorageMoveOutcome,
     StorageMoveStep,
 )
 from api.domains.agents.storage_move import StorageMoveService
@@ -278,6 +279,10 @@ def test_a_platform_administrator_moves_an_agent_the_same_way():
 
         with then("the move is the platform's, and is scheduled"):
             assert_that(accepted.status_code, equal_to(status.HTTP_202_ACCEPTED))
+            assert_that(
+                accepted.json()["storage_move"],
+                has_entries(in_progress=True, interrupted=False, target_storage_size=has_entries(name="Small")),
+            )
             assert_that(runs.agent_ids, equal_to([context.agent.id]))
             agent = _stored_agent(context)
             assert_that(agent.storage_move_by_platform, equal_to(True))
@@ -327,7 +332,44 @@ def test_a_platform_administrator_can_finish_an_interrupted_move():
         )
 
         assert_that(response.status_code, equal_to(status.HTTP_202_ACCEPTED))
+        assert_that(response.json()["storage_move"], has_entries(in_progress=True, step="REPLACING"))
         assert_that(runs.agent_ids, equal_to([context.agent.id]))
+
+
+def test_the_platform_agents_list_shows_an_interrupted_move_and_how_the_last_one_ended():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        admin = _platform_admin(context)
+
+        with when("the Agent's move was interrupted"):
+            _moving(context, StorageMoveStep.RESTORING, beat_seconds_ago=STORAGE_MOVE_STALE_SECONDS + 5)
+            listed = context.client.get(_PLATFORM_AGENTS, headers=_auth(admin)).json()["items"]
+
+        with then("the list says it has to be finished"):
+            assert_that(listed[0]["storage_move"], has_entries(in_progress=False, interrupted=True, step="RESTORING"))
+
+        with when("the move ended"):
+            agent = _stored_agent(context)
+            agent.storage_move_step = None
+            agent.storage_move_heartbeat_at = None
+            agent.storage_move_outcome = StorageMoveOutcome.TOO_LARGE
+            agent.storage_move_failure_reason = "Too big."
+            _delegate(context).save(agent)
+            listed = context.client.get(_PLATFORM_AGENTS, headers=_auth(admin)).json()["items"]
+
+        with then("the list says how"):
+            assert_that(
+                listed[0]["storage_move"],
+                has_entries(in_progress=False, interrupted=False, outcome="TOO_LARGE", failure_reason="Too big."),
+            )
+
+
+def test_the_platform_agents_list_has_no_move_for_an_agent_never_moved():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        admin = _platform_admin(context)
+
+        listed = context.client.get(_PLATFORM_AGENTS, headers=_auth(admin)).json()["items"]
+
+        assert_that(listed[0]["storage_move"], none())
 
 
 # --- what an unfinished move holds off ----------------------------------------------------
