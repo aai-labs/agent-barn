@@ -103,6 +103,19 @@ def pytest_collection_modifyitems(config, items):
     items[:] = selected
 
 
+def pytest_xdist_auto_num_workers(config):
+    """`-n auto` uses every core up to four, and half of them on a larger machine.
+
+    One worker per core starves the containers the suite runs beside the workers, and
+    the developer's machine with them. PYTEST_XDIST_AUTO_NUM_WORKERS, which xdist reads
+    itself, and an explicit `-n N` both override this.
+    """
+    if os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS"):
+        return None
+    cores = os.process_cpu_count() or 4
+    return min(cores, max(4, cores // 2))
+
+
 def pytest_sessionstart(session):
     # Once per run, on the controller only: xdist workers would race each other here.
     if hasattr(session.config, "workerinput"):
