@@ -122,6 +122,12 @@ export const AgentManagedUpdateSchema = z.object({
   failureReason: z.string().nullish(),
 });
 
+/** A running Agent's AGENTS.md is longer than its runtime injects whole. */
+export const AgentsMdOverLimitSchema = z.object({
+  characters: z.number().int(),
+  limit: z.number().int(),
+});
+
 export const AgentSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -157,6 +163,8 @@ export const AgentSchema = z.object({
   updateInProgress: z.boolean().default(false),
   /** How the last managed update ended; cleared when the next one starts. */
   lastManagedUpdate: AgentManagedUpdateSchema.nullish(),
+  /** Set only while a running Agent's AGENTS.md is over its runtime's limit, so part of it is cut. */
+  agentsMdOverLimit: AgentsMdOverLimitSchema.nullish(),
   approvalMode: z.enum(["manual", "auto", "off"]).default("auto"),
   verboseMode: z.boolean().default(false),
   /** The Agent's own Hermes turn limit; null follows the platform default. */

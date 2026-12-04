@@ -151,6 +151,14 @@ export class AgentDetailPage {
     return this.page.getByTestId("agent-pending-model-restart");
   }
 
+  agentsMdLimitBanner(): Locator {
+    return this.page.getByTestId("agent-agents-md-limit-banner");
+  }
+
+  agentsMdLimitTemplateLink(): Locator {
+    return this.page.getByTestId("agent-agents-md-limit-template-link");
+  }
+
   updateOutcome(): Locator {
     return this.page.getByTestId("agent-update-outcome");
   }

@@ -33,6 +33,7 @@ from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.builders import (
     HERMES_DEFAULT_MAX_TURNS,
     HERMES_WORKSPACE_DIR,
+    OPENCLAW_BOOTSTRAP_MAX_CHARS,
     OPENCLAW_WORKSPACE_DIR,
     agentbarn_telegram_channel,
     agentbarn_telegram_channel_env,
@@ -107,6 +108,7 @@ from api.domains.agents.models import (
     AgentSecretCreate,
     AgentSecretRead,
     AgentSkill,
+    AgentsMdOverLimitRead,
     AgentStatus,
     AgentSummaryRead,
     AgentTemplateOverrideDraft,
@@ -305,6 +307,7 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     """Mark a stopped Agent STOPPED, or ERROR with `failure`, with nothing running."""
     agent.running_model = ""
     agent.running_resources = None
+    agent.running_agents_md_chars = None
     agent.running_config_digest = ""
     if failure is None:
         agent.status = AgentStatus.STOPPED
@@ -360,6 +363,18 @@ def _stored_provisioning_error(agent: Agent) -> NormalizedAgentProvisioningError
 def _provisioning_error_read(agent: Agent) -> AgentProvisioningErrorRead | None:
     normalized = _stored_provisioning_error(agent)
     return _provisioning_error_dto(normalized) if normalized is not None else None
+
+
+def _agents_md_over_limit(agent: Agent) -> AgentsMdOverLimitRead | None:
+    chars = agent.running_agents_md_chars
+    if (
+        agent.status != AgentStatus.RUNNING
+        or agent.agent_type != AgentType.OPENCLAW
+        or chars is None
+        or chars <= OPENCLAW_BOOTSTRAP_MAX_CHARS
+    ):
+        return None
+    return AgentsMdOverLimitRead(characters=chars, limit=OPENCLAW_BOOTSTRAP_MAX_CHARS)
 
 
 def _manual_mixing_refused() -> HTTPException:
@@ -849,6 +864,7 @@ class AgentService:
                 if agent.managed_update_outcome is not None
                 else None
             ),
+            agents_md_over_limit=_agents_md_over_limit(agent),
             # OpenClaw ignores approval_mode; report the effective AUTO default
             # instead of a stored value from before this became enforced, so
             # reads stay truthful even for agents persisted prior to this check.
@@ -2879,6 +2895,7 @@ class AgentService:
         agent.running_model = assembled.effective_model
         # Likewise the resources, so a size changed while it runs reads as pending.
         agent.running_resources = size_resources(assembled.size)
+        agent.running_agents_md_chars = len(assembled.config_map.data["AGENTS.md"])
         if agent.agent_type == AgentType.HERMES:
             agent.running_config_digest = agent_runtime_config_digest(
                 self.config.openclaw_image,
@@ -3512,6 +3529,17 @@ class AgentService:
             )
 
         config_map.data["AGENTS.md"] += custom_artifacts.policy_md + mcp_runtime.policy_md(mcp_servers)
+        agents_md_chars = len(config_map.data["AGENTS.md"])
+        if not preflight and agent.agent_type == AgentType.OPENCLAW and agents_md_chars > OPENCLAW_BOOTSTRAP_MAX_CHARS:
+            # OpenClaw truncates the file's middle without an error, so the Agent would
+            # quietly lose rules from its Template.
+            logger.warning(
+                "Agent %s AGENTS.md is %d characters, over OpenClaw's %d-character bootstrap limit; "
+                "OpenClaw truncates its middle",
+                agent.id,
+                agents_md_chars,
+                OPENCLAW_BOOTSTRAP_MAX_CHARS,
+            )
 
         return _AssembledAgent(
             previous_status=previous_status,
