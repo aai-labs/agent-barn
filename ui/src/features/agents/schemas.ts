@@ -559,6 +559,7 @@ export const RestorePointOriginSchema = z.enum([
   "PRE_RESET",
   "PRE_UPGRADE",
   "SCHEDULED",
+  "PRE_STORAGE_MOVE",
 ]);
 
 export const RestorePointSkillSchema = z.object({

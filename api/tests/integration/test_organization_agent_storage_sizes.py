@@ -29,7 +29,7 @@ from api.domains.agent_storage_sizes.models import (
     AgentStorageSize,
     OrganizationAgentStorageSize,
 )
-from api.domains.agents.models import Agent
+from api.domains.agents.models import Agent, StorageMoveStep
 from api.domains.agents.repository import AgentRepository, AgentStorageSizeTooSmall, AgentStorageSizeUnavailable
 from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.events.catalog import (
@@ -608,6 +608,22 @@ def test_a_size_any_agent_row_is_on_cannot_be_deleted_even_once_the_agent_is():
         with then("a size only Organizations were allowed is deleted, and withdrawn from them"):
             assert_that(delete(unused).status_code, equal_to(status.HTTP_204_NO_CONTENT))
             assert_that(_stored_allowed(context, admin), equal_to([str(large.id)]))
+
+
+def test_a_size_an_agent_is_moving_to_cannot_be_deleted():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        small = _size(context, "Small", 5)
+        agent = _stored_agent(context)
+        agent.storage_move_target_size_id = small.id
+        agent.storage_move_step = StorageMoveStep.CAPTURING
+        _delegate(context).save(agent)
+        admin = _platform_admin(context)
+
+        with when("a Platform Administrator deletes the size the Agent's data is moving to"):
+            response = context.client.delete(f"{_CATALOG}/{small.id}", headers=_auth(admin))
+
+        with then("it is refused, like a size an Agent is on"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
 
 
 def test_a_size_withdrawn_or_disabled_after_the_check_is_refused_under_the_lock():

@@ -31,7 +31,11 @@ AGENT_VOLUME_BUSY_STATUSES = (*ACTIVE_CAPTURE_STATUSES, RestorePointStatus.RESTO
 
 # Backups taken before an update or a restore. They share the manual limit with the
 # restore points users take, and are the ones removed when that limit is passed.
-AUTOMATIC_BACKUP_ORIGINS = (RestorePointOrigin.PRE_UPGRADE, RestorePointOrigin.PRE_RESTORE)
+AUTOMATIC_BACKUP_ORIGINS = (
+    RestorePointOrigin.PRE_UPGRADE,
+    RestorePointOrigin.PRE_RESTORE,
+    RestorePointOrigin.PRE_STORAGE_MOVE,
+)
 MANUAL_GROUP_ORIGINS = (RestorePointOrigin.MANUAL, *AUTOMATIC_BACKUP_ORIGINS)
 
 

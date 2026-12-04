@@ -119,6 +119,7 @@ from api.domains.agents.models import (
     AgentSkill,
     AgentsMdOverLimitRead,
     AgentStatus,
+    AgentStorageMoveRead,
     AgentSummaryRead,
     AgentTemplateOverrideDraft,
     AgentTemplateOverrideDraftRead,
@@ -148,6 +149,8 @@ from api.domains.agents.models import (
     encrypt_content,
     managed_update_in_flight,
     pod_agent_id,
+    storage_move_in_flight,
+    storage_move_unfinished,
     validate_content,
 )
 from api.domains.agents.naming import choose_first_name
@@ -819,6 +822,30 @@ class AgentService:
                     detail=(f"Skill '{skill.name}' requires providers that would no longer be available: {names}"),
                 )
 
+    def _storage_move_read(
+        self, agent: Agent, storage_size_catalog: AgentStorageSizeCatalog | None
+    ) -> AgentStorageMoveRead | None:
+        if agent.storage_move_step is None and agent.storage_move_outcome is None:
+            return None
+        target = None
+        if agent.storage_move_step is not None:
+            target_size = (
+                storage_size_catalog.resolve(agent.storage_move_target_size_id)
+                if storage_size_catalog is not None
+                else self.agent_storage_sizes.resolve(agent.storage_move_target_size_id)
+            )
+            target = to_storage_option(target_size)
+        in_progress = storage_move_in_flight(agent)
+        return AgentStorageMoveRead(
+            in_progress=in_progress,
+            interrupted=storage_move_unfinished(agent) and not in_progress,
+            step=agent.storage_move_step,
+            outcome=agent.storage_move_outcome,
+            target_storage_size=target,
+            restore_point_id=agent.storage_move_restore_point_id,
+            failure_reason=agent.storage_move_failure_reason,
+        )
+
     def _build_agent_read(
         self,
         agent: Agent,
@@ -938,6 +965,7 @@ class AgentService:
                 else None
             ),
             agents_md_over_limit=_agents_md_over_limit(agent),
+            storage_move=self._storage_move_read(agent, storage_size_catalog),
             # OpenClaw ignores approval_mode; report the effective AUTO default
             # instead of a stored value from before this became enforced, so
             # reads stay truthful even for agents persisted prior to this check.

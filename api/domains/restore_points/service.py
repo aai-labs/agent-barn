@@ -37,6 +37,7 @@ from api.domains.agents.models import (
     RestorePointOrigin,
     RestorePointStatus,
     managed_update_in_flight,
+    storage_move_unfinished,
 )
 from api.domains.agents.override_repository import AgentOverrideRepository
 from api.domains.agents.provisioning_errors import AgentProvisioningOperation
@@ -737,11 +738,12 @@ class RestorePointService:
         newest one and never one a user took. Only READY rows count, so a capture in progress
         never pushes out the snapshot it may yet fail to replace.
 
-        Nothing is removed while a managed update runs: its own backup is its way back. The
-        next reconciliation pass removes it once the update is over.
+        Nothing is removed while a managed update runs, or before a storage move has its files
+        back: their own backup is their way back. The next reconciliation pass removes it once
+        they are over.
         """
         agent = self.agent_repository.get_by_id(agent_id)
-        if agent is None or managed_update_in_flight(agent):
+        if agent is None or managed_update_in_flight(agent) or storage_move_unfinished(agent):
             return 0
         removed = self._prune_oldest(
             agent,

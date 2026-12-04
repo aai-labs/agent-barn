@@ -23,6 +23,7 @@ export const RESTORE_POINT_ORIGIN_BADGE: Record<RestorePoint["origin"], string |
   PRE_RESET: "Before reset",
   PRE_UPGRADE: "Before upgrade",
   SCHEDULED: "Scheduled",
+  PRE_STORAGE_MOVE: "Before storage change",
 };
 
 /**

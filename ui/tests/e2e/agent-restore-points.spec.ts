@@ -8,6 +8,7 @@ import {
   mockAgent,
   mockCapturingRestorePoint,
   mockPreRestorePoint,
+  mockPreStorageMovePoint,
   mockRestorePoint,
   mockRestorePointsPage,
   mockScheduledSnapshot,
@@ -381,6 +382,22 @@ test.describe("Agent restore points", () => {
     await expect(
       configurationPage.restorePointRow("Before the rewrite"),
     ).not.toContainText("Before restore");
+  });
+
+  test("says when an entry was taken before a storage change", async ({ page }) => {
+    const dataSupport = new DataSupport(page);
+    const configurationPage = new AgentConfigurationPage(page);
+
+    await baseIntercepts(dataSupport);
+    await dataSupport.agents.interceptGetRestorePointsRequest({
+      body: mockRestorePointsPage({ items: [mockPreStorageMovePoint, mockRestorePoint] }),
+    });
+
+    await openRestorePoints(configurationPage);
+
+    await expect(
+      configurationPage.restorePointRow("Automatic backup before storage change"),
+    ).toContainText("Before storage change");
   });
 
   test("a refused replay stops the restore before anything is overwritten", async ({ page }) => {

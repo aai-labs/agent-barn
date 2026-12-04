@@ -295,6 +295,13 @@ export const mockPreRestorePoint = {
   origin: "PRE_RESTORE",
 };
 
+export const mockPreStorageMovePoint = {
+  ...mockRestorePoint,
+  id: "88888888-8888-4888-8888-888888888888",
+  label: "Automatic backup before storage change",
+  origin: "PRE_STORAGE_MOVE",
+};
+
 export const MOCK_SCHEDULED_SNAPSHOT_ID = "77777777-7777-4777-8777-777777777777";
 
 export const mockScheduledSnapshot = {
