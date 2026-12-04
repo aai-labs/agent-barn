@@ -151,8 +151,10 @@ test.describe("Share from Conversations", () => {
     await expect(dialog.getByText("User 1 · Alice").first()).toBeVisible();
     await expect(dialog.getByText("User 2 · Bob")).toBeVisible();
     await expect(dialog.getByRole("checkbox", { name: /Show my name/ })).toHaveCount(0);
-    await expect(dialog.getByText("Everyone except Maya shows as a numbered user: User 1, User 2 and so on.", { exact: false })).toBeVisible();
+    await dialog.getByRole("tab", { name: /People/ }).click();
+    await expect(dialog.getByText("Readers see each person as User 1, User 2 and so on, or the label you give them.")).toBeVisible();
     await expect(dialog.getByText("names written inside messages are", { exact: false })).toBeVisible();
+    await dialog.getByRole("tab", { name: /Messages/ }).click();
 
     await expect(dialog.getByText("Thread 01 · 4 messages")).toBeVisible();
 
@@ -245,6 +247,46 @@ test.describe("Share from Conversations", () => {
       excluded_message_ids: [],
       included_message_ids: [id(7), id(8), id(9)],
       show_own_name: false,
+    });
+  });
+
+  test("a sharer labels people instead of numbering them", async ({ page }) => {
+    const sent = await openConversations(page, OWNER);
+
+    await page.getByRole("button", { name: "Share thread" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this thread" });
+    const messagesTab = dialog.getByRole("tab", { name: /Messages/ });
+    const peopleTab = dialog.getByRole("tab", { name: /People/ });
+    await expect(peopleTab).toHaveText(/People\s*2/);
+    await peopleTab.click();
+    const alice = dialog.getByRole("textbox", { name: "Label for Alice" });
+    const bob = dialog.getByRole("textbox", { name: "Label for Bob" });
+    await expect(alice).toHaveAttribute("placeholder", "User 1");
+
+    await alice.fill("Customer");
+
+    // Readers must be able to tell people apart, and the Agent keeps its name.
+    await bob.fill("customer");
+    await expect(dialog.getByRole("alert").filter({ hasText: "Alice already uses this label." })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Create link" })).toBeDisabled();
+    await bob.fill("Maya");
+    await expect(dialog.getByRole("alert").filter({ hasText: "Maya is the Agent's name." })).toBeVisible();
+    await expect(peopleTab.getByRole("img", { name: "needs attention" })).toBeVisible();
+    await bob.fill("  Support   lead ");
+    await expect(dialog.getByRole("button", { name: "Create link" })).toBeEnabled();
+    await expect(peopleTab.getByRole("img", { name: "needs attention" })).toHaveCount(0);
+
+    // The messages show the labels; leaving Alice's opening message out makes Bob the share's first person.
+    await messagesTab.click();
+    await expect(dialog.getByText("Customer · Alice").first()).toBeVisible();
+    await dialog.getByRole("checkbox", { name: "Include message 1" }).click();
+    await peopleTab.click();
+    await expect(bob).toHaveAttribute("placeholder", "User 1");
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await expect(page.getByRole("dialog", { name: "Share link ready" })).toBeVisible();
+    expect(sent.create).toMatchObject({
+      included_message_ids: [id(2), id(3), id(4)],
+      participant_labels: { "1": "Support lead", "2": "Customer" },
     });
   });
 

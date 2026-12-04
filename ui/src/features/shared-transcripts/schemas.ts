@@ -56,6 +56,8 @@ export interface ShareSelection {
   includedMessageIds: string[];
   title?: string;
   showOwnName: boolean;
+  /** Conversations only: a label per person, keyed by their number in the share. */
+  participantLabels?: Record<string, string>;
 }
 
 export const SharedTranscriptListItemSchema = SharedTranscriptSchema.extend({

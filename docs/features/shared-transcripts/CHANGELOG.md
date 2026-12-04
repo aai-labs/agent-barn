@@ -18,6 +18,12 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-04 — labels for people in a Conversations share
+
+- Added by decision: a Conversations sharer may label each person ("Customer", "Support lead") instead of "User N". Labels are keyed by the share's own numbering and copied into the snapshot as text, so no schema change. The API refuses duplicate labels (ignoring case, counting the default "User N"), the Agent's name, keys for no one in the share, and labels on a Web Chat share; over 40 characters is 422. Real names are never filled in for the sharer.
+- Changed: a Conversations share dialog now has Messages and People tabs, because the new section crowded the single column. The People tab shows a red dot while a label can't be used, and Create link stays disabled. Web Chat keeps its single column. The dialog now scrolls when taller than the window; at 1280×720 its footer had been cut off.
+- Evidence: 4 new API tests in `test_shared_transcripts_labels.py` failed before the change (the field was rejected) and pass with it; all 109 Shared Transcripts API tests pass. A new Playwright test labels two people, hits both refusals, leaves a message out, and checks the request; the two share-dialog specs pass (10 tests). `make check-api lint-ui check-ui` clean. Screenshots checked at 1280 and 390 wide.
+
 ### 2026-12-04 — search in the share dialog
 
 - Added: a search box above the dialog's messages. It matches message text and the sender's label or name; a match in a thread shows the whole thread. While searching, "Select all" becomes "Select only these", which selects exactly the messages shown, and a shift-click run skips hidden messages. No API change.

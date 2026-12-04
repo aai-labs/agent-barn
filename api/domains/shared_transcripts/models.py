@@ -18,6 +18,8 @@ MAX_SHARED_MESSAGES = 500
 # is bounded too, not only its message count.
 MAX_SHARED_TEXT_BYTES = 1_000_000
 MAX_TITLE_LENGTH = 200
+# A Conversations sharer's label for one person, such as "Customer".
+MAX_PARTICIPANT_LABEL_LENGTH = 40
 # How far back a preview reaches: the latest messages of a thread. A range is chosen inside it.
 MAX_PREVIEW_MESSAGES = 1000
 
@@ -136,6 +138,12 @@ class SharedTranscriptCreate(PydanticBaseModel):
     title: str | None = Field(default=None, max_length=MAX_TITLE_LENGTH)
     # Web Chat only: label the sharer's messages with their name instead of "User 1".
     show_own_name: bool = False
+    # Conversations only: a label for each person instead of "User N", keyed by N as the
+    # share numbers them (from 1, in order of appearance among the messages it holds).
+    # A blank label keeps "User N".
+    participant_labels: dict[int, Annotated[str, Field(max_length=MAX_PARTICIPANT_LABEL_LENGTH)]] = Field(
+        default_factory=dict, max_length=MAX_SHARED_MESSAGES
+    )
 
 
 class SharedTranscriptUpdate(PydanticBaseModel):

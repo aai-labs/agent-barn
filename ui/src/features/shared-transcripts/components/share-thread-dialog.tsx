@@ -20,6 +20,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
 import {
@@ -47,6 +48,12 @@ interface ShareThreadDialogProps {
 }
 
 const SHARER = "User 1";
+const MAX_LABEL_LENGTH = 40;
+
+/** A label as the API stores it: whitespace collapsed. */
+function cleanLabel(label: string | undefined): string {
+  return (label ?? "").split(/\s+/).filter(Boolean).join(" ");
+}
 
 /** What is being shared, in the dialog's words. */
 type Place = "chat" | "thread" | "channel" | "direct message";
@@ -82,7 +89,7 @@ export function ShareThreadDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         {created ? (
           <CreatedStep created={created} onDone={() => handleOpenChange(false)} />
         ) : preview.isPending ? (
@@ -149,6 +156,8 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
   const [title, setTitle] = useState("");
   const [showOwnName, setShowOwnName] = useState(false);
   const [query, setQuery] = useState("");
+  // Conversations only: the sharer's label for each preview participant, instead of "User N".
+  const [labels, setLabels] = useState<Record<number, string>>({});
   const needle = useDeferredValue(query).trim().toLocaleLowerCase();
   const lastToggled = useRef<number | null>(null);
   const share = useShareTranscript(agentId);
@@ -207,6 +216,25 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
     return numbers;
   }, [included, messages]);
 
+  // Each person in the share, in its order, with the label readers will see and why it
+  // can't be used: readers must tell people apart, and the Agent keeps its own name.
+  const people = useMemo(() => {
+    const seen = new Map<string, string>();
+    return [...participantNumbers].map(([participant, number]) => {
+      const first = messages.find((message) => message.participant === participant);
+      const name = first?.senderName ?? first?.senderLabel ?? `User ${number}`;
+      const label = cleanLabel(labels[participant]) || `User ${number}`;
+      const key = label.toLocaleLowerCase();
+      let problem: string | null = null;
+      if (key === agentName.toLocaleLowerCase()) problem = `${agentName} is the Agent's name.`;
+      else if (seen.has(key)) problem = `${seen.get(key)} already uses this label.`;
+      else seen.set(key, name);
+      return { participant, number, name, label, problem };
+    });
+  }, [participantNumbers, messages, labels, agentName]);
+  const labelProblem = people.some((person) => person.problem !== null);
+  const labelled = people.some((person) => cleanLabel(labels[person.participant]) !== "");
+
   // Like the share: a thread counts only while it holds two or more included messages,
   // numbered from 1 in order of appearance.
   const threads = useMemo(() => {
@@ -231,8 +259,8 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
     if (message.fromAgent) return message.senderLabel;
     if (!anonymized) return sharerLabel;
     if (!included.has(message.id)) return "Left out";
-    const number = message.participant != null ? participantNumbers.get(message.participant) : undefined;
-    const label = number ? `User ${number}` : message.senderLabel;
+    const person = people.find((candidate) => candidate.participant === message.participant);
+    const label = person ? person.label : message.senderLabel;
     return message.senderName ? `${label} · ${message.senderName}` : label;
   }
 
@@ -266,9 +294,119 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
       includedMessageIds: selection.includedMessageIds,
       title: title.trim() || undefined,
       showOwnName: anonymized ? false : showOwnName,
+      ...(anonymized && labelled
+        ? {
+            participantLabels: Object.fromEntries(
+              people.flatMap((person) => {
+                const label = cleanLabel(labels[person.participant]);
+                return label ? [[String(person.number), label]] : [];
+              }),
+            ),
+          }
+        : {}),
     });
     onCreated(result);
   }
+
+  const messagesPanel = (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-1">
+        <div className="min-w-60 flex-1">
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              aria-label="Search messages"
+              placeholder={anonymized ? "Search messages and names" : "Search messages"}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </InputGroup>
+        </div>
+        <div className="flex gap-1">
+          {shown ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={shown.size === 0}
+              onClick={() => setIncluded(new Set(shown))}
+            >
+              Select only these
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setIncluded(new Set(messages.slice(-maxMessages).map((m) => m.id)))}
+            >
+              {messages.length > maxMessages ? `Select latest ${maxMessages}` : "Select all"}
+            </Button>
+          )}
+          <Button type="button" size="sm" variant="ghost" onClick={() => setIncluded(new Set())}>
+            Clear
+          </Button>
+        </div>
+      </div>
+      <ol
+        aria-label="Messages"
+        className="flex max-h-[42vh] flex-col overflow-y-auto rounded-md border"
+      >
+        {shown?.size === 0 && (
+          <li className="px-3 py-6 text-center text-sm text-muted-foreground">
+            No messages match “{query.trim()}”.
+          </li>
+        )}
+        {messages.map((message, index) => {
+          if (shown && !shown.has(message.id)) return null;
+          const checked = included.has(message.id);
+          const inputId = `shared-transcript-message-${message.id}`;
+          const root = message.threadRootId;
+          const startsThread = root != null && messages[index - 1]?.threadRootId !== root;
+          return (
+            <Fragment key={message.id}>
+              {startsThread && (
+                <li className="border-b bg-muted px-3 py-1.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase">
+                  {threadBar(root)}
+                </li>
+              )}
+              <li
+                className="flex gap-3 border-b px-3 py-2 last:border-b-0 data-[excluded=true]:opacity-55"
+                data-excluded={!checked}
+              >
+                <Checkbox
+                  id={inputId}
+                  checked={checked}
+                  className="mt-0.5"
+                  aria-label={`Include message ${index + 1}`}
+                  onClick={(event) => toggle(index, event)}
+                />
+                <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer">
+                  <span className="block text-xs text-muted-foreground">{labelFor(message)}</span>
+                  <span className="line-clamp-3 text-sm break-words whitespace-pre-wrap">{message.content}</span>
+                </label>
+              </li>
+            </Fragment>
+          );
+        })}
+      </ol>
+      <p className="text-xs text-muted-foreground" aria-live="polite">
+        {selection ? `${selection.count} of ${messages.length} messages selected.` : "No messages selected."}
+        {shown && ` ${shown.size} shown.`}
+        {selection && " Shift-click to select a run."}
+        {hasEarlier && ` Only the latest ${messages.length} messages can be shared.`}
+      </p>
+      {tooLong && selection && (
+        <p role="alert" className="text-xs text-destructive">
+          From the first to the last selected message spans {selection.span} messages; a share holds at most{" "}
+          {maxMessages} in a row.
+        </p>
+      )}
+    </div>
+  );
 
   return (
     <>
@@ -309,128 +447,105 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
         />
       </Field>
 
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <span id="shared-transcript-messages" className="text-sm font-medium">
-            Messages
-          </span>
-          <div className="flex gap-1">
-            {shown ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={shown.size === 0}
-                onClick={() => setIncluded(new Set(shown))}
-              >
-                Select only these
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => setIncluded(new Set(messages.slice(-maxMessages).map((m) => m.id)))}
-              >
-                {messages.length > maxMessages ? `Select latest ${maxMessages}` : "Select all"}
-              </Button>
-            )}
-            <Button type="button" size="sm" variant="ghost" onClick={() => setIncluded(new Set())}>
-              Clear
-            </Button>
-          </div>
-        </div>
-        <InputGroup>
-          <InputGroupAddon>
-            <SearchIcon />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            aria-label="Search messages"
-            placeholder={anonymized ? "Search messages and names" : "Search messages"}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </InputGroup>
-        <ol
-          aria-labelledby="shared-transcript-messages"
-          className="flex max-h-[42vh] flex-col overflow-y-auto rounded-md border"
-        >
-          {shown?.size === 0 && (
-            <li className="px-3 py-6 text-center text-sm text-muted-foreground">
-              No messages match “{query.trim()}”.
-            </li>
-          )}
-          {messages.map((message, index) => {
-            if (shown && !shown.has(message.id)) return null;
-            const checked = included.has(message.id);
-            const inputId = `shared-transcript-message-${message.id}`;
-            const root = message.threadRootId;
-            const startsThread = root != null && messages[index - 1]?.threadRootId !== root;
-            return (
-              <Fragment key={message.id}>
-                {startsThread && (
-                  <li className="border-b bg-muted px-3 py-1.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase">
-                    {threadBar(root)}
-                  </li>
-                )}
-                <li
-                  className="flex gap-3 border-b px-3 py-2 last:border-b-0 data-[excluded=true]:opacity-55"
-                  data-excluded={!checked}
-                >
-                  <Checkbox
-                    id={inputId}
-                    checked={checked}
-                    className="mt-0.5"
-                    aria-label={`Include message ${index + 1}`}
-                    onClick={(event) => toggle(index, event)}
-                  />
-                  <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer">
-                    <span className="block text-xs text-muted-foreground">{labelFor(message)}</span>
-                    <span className="line-clamp-3 text-sm break-words whitespace-pre-wrap">{message.content}</span>
-                  </label>
-                </li>
-              </Fragment>
-            );
-          })}
-        </ol>
-        <p className="text-xs text-muted-foreground" aria-live="polite">
-          {selection ? `${selection.count} of ${messages.length} messages selected.` : "No messages selected."}
-          {shown && ` ${shown.size} shown.`}
-          {selection && " Shift-click to select a run."}
-          {hasEarlier && ` Only the latest ${messages.length} messages can be shared.`}
-        </p>
-        {tooLong && selection && (
-          <p role="alert" className="text-xs text-destructive">
-            From the first to the last selected message spans {selection.span} messages; a share holds at most{" "}
-            {maxMessages} in a row.
-          </p>
-        )}
-      </div>
-
       {anonymized ? (
-        <p className="text-xs text-muted-foreground">
-          {`Everyone except ${agentName} shows as a numbered user: User 1, User 2 and so on. The names you see here and the channel's name are never published, but names written inside messages are. Platform mentions are published as @someone, or @${agentName} for the Agent, so leave out any message that names someone in its text.`}
-        </p>
+        <Tabs defaultValue="messages" className="gap-3">
+          <TabsList variant="line" className="w-full justify-start border-b">
+            <TabsTrigger value="messages" className="flex-none px-2">
+              Messages
+              <span className="text-xs text-muted-foreground tabular-nums">{selection?.count ?? 0}</span>
+            </TabsTrigger>
+            <TabsTrigger value="people" className="flex-none px-2">
+              People
+              <span className="text-xs text-muted-foreground tabular-nums">{people.length}</span>
+              {labelProblem && (
+                <span className="size-1.5 rounded-full bg-destructive" role="img" aria-label="needs attention" />
+              )}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="messages" className="min-h-80">
+            {messagesPanel}
+          </TabsContent>
+          <TabsContent value="people" className="flex min-h-80 flex-col gap-3">
+            {people.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Select messages to see who is in this share.
+              </p>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <p id="shared-transcript-people" className="text-sm text-muted-foreground">
+                    Readers see each person as User 1, User 2 and so on, or the label you give them.
+                  </p>
+                  {labelled && (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setLabels({})}>
+                      Reset to numbers
+                    </Button>
+                  )}
+                </div>
+                <ul
+                  aria-labelledby="shared-transcript-people"
+                  className="flex max-h-[36vh] flex-col overflow-y-auto rounded-md border"
+                >
+                  {people.map((person) => (
+                    <li
+                      key={person.participant}
+                      className="grid grid-cols-1 items-center gap-x-3 gap-y-1 border-b px-3 py-2 last:border-b-0 sm:grid-cols-[9rem_1fr]"
+                    >
+                      <span className="truncate text-sm text-muted-foreground" title={person.name}>
+                        {person.name}
+                      </span>
+                      <Input
+                        value={labels[person.participant] ?? ""}
+                        maxLength={MAX_LABEL_LENGTH}
+                        placeholder={`User ${person.number}`}
+                        aria-label={`Label for ${person.name}`}
+                        aria-invalid={person.problem !== null}
+                        onChange={(event) =>
+                          setLabels((current) => ({ ...current, [person.participant]: event.target.value }))
+                        }
+                      />
+                      {person.problem && (
+                        <span role="alert" className="text-xs text-destructive sm:col-start-2">
+                          {person.problem}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {`The names you see here and the channel's name are never published, but names written inside messages are. Don't use a label that identifies someone unless they'd be comfortable with it. Platform mentions are published as @someone, or @${agentName} for the Agent, so leave out any message that names someone in its text.`}
+            </p>
+          </TabsContent>
+        </Tabs>
       ) : (
-        <Field orientation="horizontal">
-          <Checkbox
-            id="shared-transcript-own-name"
-            checked={showOwnName}
-            disabled={!ownName}
-            onCheckedChange={(value) => setShowOwnName(value === true)}
-          />
-          <div className="flex flex-col gap-0.5">
-            <FieldLabel htmlFor="shared-transcript-own-name">
-              {ownName ? `Show my name, ${ownName}` : "Show my name"}
-            </FieldLabel>
-            <FieldDescription>
-              {ownName
-                ? `Otherwise your messages show as “${SHARER}”.`
-                : `Your profile has no name, so your messages show as “${SHARER}”.`}
-            </FieldDescription>
+        <>
+          <div className="flex flex-col gap-2">
+            <span id="shared-transcript-messages" className="text-sm font-medium">
+              Messages
+            </span>
+            {messagesPanel}
           </div>
-        </Field>
+          <Field orientation="horizontal">
+            <Checkbox
+              id="shared-transcript-own-name"
+              checked={showOwnName}
+              disabled={!ownName}
+              onCheckedChange={(value) => setShowOwnName(value === true)}
+            />
+            <div className="flex flex-col gap-0.5">
+              <FieldLabel htmlFor="shared-transcript-own-name">
+                {ownName ? `Show my name, ${ownName}` : "Show my name"}
+              </FieldLabel>
+              <FieldDescription>
+                {ownName
+                  ? `Otherwise your messages show as “${SHARER}”.`
+                  : `Your profile has no name, so your messages show as “${SHARER}”.`}
+              </FieldDescription>
+            </div>
+          </Field>
+        </>
       )}
 
       {share.isError && (
@@ -445,7 +560,7 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
         </Button>
         <Button
           type="button"
-          disabled={!selection || tooLong || share.isPending}
+          disabled={!selection || tooLong || labelProblem || share.isPending}
           onClick={() => void createLink().catch(() => {})}
         >
           {share.isPending ? "Creating link…" : "Create link"}

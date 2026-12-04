@@ -4,7 +4,7 @@ import re
 import secrets
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import UUID
@@ -93,19 +93,21 @@ def snapshot_messages(
     messages: Sequence[AgentChatMessage],
     *,
     sharer_label: str | None = None,
+    labels: Mapping[int, str] | None = None,
 ) -> list[CopiedMessage]:
     """Copy messages, labelling every sender but the Agent as a numbered user.
 
     Users are numbered by first appearance. ``sharer_label`` is for a Web Chat thread,
     which is the sharer's own: every message not from the Agent is theirs and carries
-    that label ("User 1", or their name when they chose to show it).
+    that label ("User 1", or their name when they chose to show it). ``labels`` replaces
+    a number's "User N" in a Conversations share.
     """
     snapshot = []
     for message, number in zip(messages, participant_numbers(messages), strict=True):
         if number is None:
             snapshot.append(CopiedMessage(from_agent=True, sender_label="", content=message.content))
             continue
-        label = sharer_label if sharer_label is not None else f"User {number}"
+        label = sharer_label if sharer_label is not None else (labels or {}).get(number, f"User {number}")
         snapshot.append(CopiedMessage(from_agent=False, sender_label=label, content=message.content))
     return snapshot
 
@@ -122,6 +124,25 @@ def participant_numbers(messages: Sequence[AgentChatMessage]) -> list[int | None
         sender_key = message.sender_id or message.sender_name or ""
         result.append(numbers.setdefault(sender_key, len(numbers) + 1))
     return result
+
+
+def participant_labels(requested: Mapping[int, str], people: int, agent_name: str) -> dict[int, str]:
+    """Each of a share's ``people`` numbers with its label: the sharer's, with whitespace
+    collapsed, or "User N" when blank. Readers must be able to tell people apart, so no
+    two labels may match, ignoring case, and none may be the Agent's name."""
+    if not set(requested) <= set(range(1, people + 1)):
+        raise _bad_request("A label must be for someone in the share. Reopen the preview and try again.")
+    labels = {
+        number: " ".join(requested.get(number, "").split()) or f"User {number}" for number in range(1, people + 1)
+    }
+    seen: set[str] = set()
+    for label in labels.values():
+        if label.casefold() == agent_name.casefold():
+            raise _bad_request(f"“{label}” is the Agent's name. Choose another label.")
+        if label.casefold() in seen:
+            raise _bad_request(f"Two people can't both be “{label}”. Choose different labels.")
+        seen.add(label.casefold())
+    return labels
 
 
 def thread_numbers(messages: Sequence[AgentChatMessage], thread_of: dict[UUID, UUID]) -> list[int | None]:
@@ -266,6 +287,8 @@ class SharedTranscriptService:
         self, context: CurrentUserContext, agent_id: UUID, data: SharedTranscriptCreate, source: WebChatThreadSource
     ) -> SharedTranscriptCreated:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
+        if data.participant_labels:
+            raise _bad_request("Only people in a Conversations share can be labelled. Use “Show my name” instead.")
         thread_id = source.thread_id
         window, _ = self._web_chat_window(context, agent, thread_id)
         selected = self._select(window, data)
@@ -299,11 +322,13 @@ class SharedTranscriptService:
         location = self._conversation_window(context, agent_id, source)
         agent, connection = location.agent, location.connection
         selected = self._select(location.messages, data)
+        people = max((number for number in participant_numbers(selected) if number is not None), default=0)
+        labels = participant_labels(data.participant_labels, people, agent.name)
         rewrite = mention_rewriter(connection.platform_key, location.messages, agent.name)
         copied = [
             replace(message, content=rewrite(message.content), thread=thread)
             for message, thread in zip(
-                snapshot_messages(selected), thread_numbers(selected, location.thread_of), strict=True
+                snapshot_messages(selected, labels=labels), thread_numbers(selected, location.thread_of), strict=True
             )
         ]
         return self._create(
