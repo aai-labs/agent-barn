@@ -131,6 +131,57 @@ test.describe("Settings → Shared chats", () => {
     await expect(page.getByRole("button", { name: `Copy link to ${title}` })).toBeInViewport();
   });
 
+  test("pages through many links, and steps back when the last page empties", async ({ page }) => {
+    const many = Array.from({ length: 26 }, (_, index) =>
+      share({
+        id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        title: `Chat ${String(index + 1).padStart(2, "0")}`,
+        created_at: `2026-12-03T10:${String(59 - index).padStart(2, "0")}:00Z`,
+      }),
+    );
+    const sent = await openSharedChats(page, "OWNER", [
+      ...many,
+      share({ id: REVOKED_ID, title: "Old onboarding chat", status: "REVOKED" }),
+    ]);
+    const table = page.getByRole("table", { name: "Shared chats" });
+    await expect(table.getByRole("row")).toHaveCount(26); // a header and 25 links
+    await expect(page.getByText("1 / 2")).toBeVisible();
+
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(table.getByRole("row", { name: /Chat 26/ })).toBeVisible();
+    await expect(page.getByText("2 / 2")).toBeVisible();
+
+    await (await rowMenu(page, "Chat 26")).getByRole("menuitem", { name: "Revoke…" }).click();
+    await page.getByRole("button", { name: "Revoke link" }).click();
+    await expect(page.getByRole("tab", { name: "Live 25" })).toBeVisible();
+    await expect(table.getByRole("row", { name: /Chat 01/ })).toBeVisible();
+    await expect(page.getByText("No live links.")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Next", exact: true }).waitFor({ state: "detached" });
+    await page.getByRole("tab", { name: "Revoked 2" }).click();
+    await expect(table.getByRole("row", { name: /Old onboarding chat/ })).toBeVisible();
+    expect(sent.lists.at(-1)?.searchParams.get("page")).toBe("1");
+  });
+
+  test("a new tab starts on its first page", async ({ page }) => {
+    const many = Array.from({ length: 26 }, (_, index) =>
+      share({ id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, title: `Chat ${index + 1}` }),
+    );
+    const revoked = many.map((item, index) => ({
+      ...item,
+      id: `11111111-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      title: `Old chat ${index + 1}`,
+      status: "REVOKED",
+    }));
+    const sent = await openSharedChats(page, "OWNER", [...many, ...revoked]);
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.getByText("2 / 2")).toBeVisible();
+    await page.getByRole("tab", { name: "Revoked 26" }).click();
+    await expect(page.getByText("1 / 2")).toBeVisible();
+    await expect(page.getByRole("table", { name: "Shared chats" })).toContainText("Old chat 1");
+    expect(sent.lists.at(-1)?.searchParams.get("page")).toBe("1");
+  });
+
   test("a Member sees the section for their own shares, without sharer names", async ({ page }) => {
     await openSharedChats(page, "MEMBER", [share({ shared_by_me: true, shared_by_display: "member@example.com" })]);
 

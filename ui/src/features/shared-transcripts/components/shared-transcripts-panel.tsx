@@ -78,6 +78,8 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
 
   const items = data?.items ?? [];
   const totalPages = data ? Math.max(1, Math.ceil(data.total / SHARED_TRANSCRIPTS_PAGE_SIZE)) : 1;
+  // A revoke or restore can empty the last page: step back to the new last one.
+  if (data && page > totalPages) setPage(totalPages);
   // Nothing shared at all, as opposed to an empty tab or search.
   const nothingShared = data !== undefined && !query && data.liveCount + data.revokedCount === 0;
 
