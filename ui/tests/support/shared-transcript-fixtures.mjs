@@ -43,6 +43,16 @@ const AGENT_REPLY = [
   "| Build | done |",
   "",
   "- [x] Tests pass",
+  "",
+  "1. **SBP-564**: Fix paragraph breaks",
+  "   - Type: Bug",
+  "   - Status: QA",
+  "",
+  "2. **SBP-558**: Auto-submit quiz answers",
+  "   - Type: Bug",
+  "",
+  "- Kept on",
+  "  two lines",
 ].join("\n");
 
 export const PUBLIC_TRANSCRIPTS = {

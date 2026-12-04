@@ -19,7 +19,7 @@ export function TranscriptMarkdown({ content }: { content: string }) {
   return (
     <Markdown
       remarkPlugins={[remarkGfm, remarkHtmlAsText]}
-      rehypePlugins={[rehypeAlignAsClass, rehypeSkipLongCode, [rehypeHighlight, { detect: false }]]}
+      rehypePlugins={[rehypeTrimListItems, rehypeAlignAsClass, rehypeSkipLongCode, [rehypeHighlight, { detect: false }]]}
       urlTransform={safeUrl}
       components={COMPONENTS}
     >
@@ -75,6 +75,34 @@ function rehypeSkipLongCode() {
       node.children?.forEach((child) => visit(child, node));
     };
     visit(tree, null);
+  };
+}
+
+const BLOCK_TAGS = new Set(["p", "ul", "ol", "pre", "blockquote", "table", "hr", "h1", "h2", "h3", "h4", "h5", "h6"]);
+
+/**
+ * Drops the line breaks the markdown leaves between a list's items and between a list item's
+ * blocks (`<li>\n<p>…</p>\n<ul>\n<li>`). List items keep line breaks (`white-space: pre-line`,
+ * inherited by a nested list), so each of those would show as an empty line. A break between
+ * two pieces of text in an item stays: the writer meant it.
+ */
+function rehypeTrimListItems() {
+  const isBlock = (node: HastNode | undefined) => node === undefined || BLOCK_TAGS.has(node.tagName ?? "");
+  return (tree: HastNode) => {
+    const visit = (node: HastNode) => {
+      if ((node.tagName === "ul" || node.tagName === "ol") && node.children) {
+        node.children = node.children.filter((child) => !(child.type === "text" && !child.value?.trim()));
+      }
+      if (node.tagName === "li" && node.children) {
+        const children = node.children;
+        node.children = children.filter(
+          (child, index) =>
+            !(child.type === "text" && !child.value?.trim() && (isBlock(children[index - 1]) || isBlock(children[index + 1]))),
+        );
+      }
+      node.children?.forEach(visit);
+    };
+    visit(tree);
   };
 }
 

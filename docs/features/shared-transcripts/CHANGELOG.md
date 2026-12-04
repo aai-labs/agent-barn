@@ -18,6 +18,11 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-04 — lists without blank lines on the public page
+
+- Fixed: a list whose items hold a paragraph or a nested list (a blank line between items, as Agents often write) showed an empty line before each item's text and between nested bullets. Message text keeps its line breaks (`white-space: pre-line`), so the newlines the markdown renderer leaves between a list's blocks were drawn. A rehype step now drops them inside `ul`, `ol` and `li`; a line break between two pieces of text in an item still shows.
+- Evidence: a new page test measures a loose list with nested bullets and a two-line item; it failed before the fix. All 40 Shared Transcripts Playwright tests pass, `make lint-ui check-ui` is clean, and the staging-shaped `#qa-ttest` reply checked in a screenshot.
+
 ### 2026-12-04 — threads as cards on the public page
 
 - Changed by decision: the page's outer box is gone and each thread sits in its own rounded card, replacing the divider pill. The header shows "Thread · N messages" and the speakers' avatars; a folded card shows the thread's first line. That line prefers a person's message with words besides mentions, so threads that open with a bare "@Ella" and the Agent's identical intro still differ when they can.

@@ -62,6 +62,26 @@ test.describe("Shared Transcript page", () => {
     await expect(reply.getByRole("checkbox")).toBeChecked();
   });
 
+  test("draws a list with paragraphs and nested items without blank lines", async ({ page }) => {
+    await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+
+    const reply = page.locator(".message.agent .body");
+    const item = reply.locator("ol > li").first();
+    const lead = item.locator("> p");
+    const nested = item.locator("> ul");
+    await expect(lead).toHaveText("SBP-564: Fix paragraph breaks");
+    const [itemBox, leadBox, nestedBox] = await Promise.all([item, lead, nested].map((l) => l.boundingBox()));
+    const line = leadBox!.height;
+    // The item's text starts on its own first line, and its bullets follow straight after it.
+    expect(leadBox!.y - itemBox!.y).toBeLessThan(2);
+    expect(nestedBox!.y - (leadBox!.y + leadBox!.height)).toBeLessThan(line / 2);
+    const bullets = await nested.locator("> li").evaluateAll((items) => items.map((li) => li.getBoundingClientRect().y));
+    expect(bullets[1] - bullets[0]).toBeLessThan(line * 1.5);
+    // A single line break inside an item still breaks the line.
+    const soft = reply.getByText(/Kept on/);
+    expect((await soft.boundingBox())!.height).toBeGreaterThan(line * 1.5);
+  });
+
   test("shows the unfurl metadata without message text", async ({ page }) => {
     await page.goto(`/s/${SHARE_TOKENS.hostile}`);
 
