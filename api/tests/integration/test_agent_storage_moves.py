@@ -13,8 +13,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from hamcrest import assert_that, contains_inanyorder, equal_to, has_entries, none
+from fastapi import HTTPException
+from hamcrest import assert_that, contains_inanyorder, equal_to, has_entries, has_key, is_not, none
 
+from api.core.config import Config
 from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize
 from api.domains.agents.models import (
     MANAGED_UPDATE_STALE_SECONDS,
@@ -30,8 +32,11 @@ from api.domains.agents.models import (
     storage_move_unfinished,
 )
 from api.domains.agents.repository import AgentRepository
+from api.domains.agents.restore_point_job import ENV_BACKUP
+from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.restore_points.repository import RestorePointRepository
 from api.domains.restore_points.service import RestorePointService
+from api.infrastructure.kubernetes import KubernetesClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector, set_env_variable
@@ -433,3 +438,101 @@ def test_releasing_a_move_that_did_not_finish_leaves_it_interrupted():
             assert_that(storage_move_in_flight(stored), equal_to(False))
             assert_that(storage_move_unfinished(stored), equal_to(True))
             assert_that(stored.storage_move_step, equal_to(StorageMoveStep.REPLACING))
+
+
+# --- the restore point operations a move runs -----------------------------------------
+
+
+_ACTOR_DISPLAY = "Owner"
+
+
+def _actor(context) -> ActorIdentity:
+    return ActorIdentity(type=ActorIdentityType.USER, id=context.user.id, organization_id=context.organization.id)
+
+
+def _job_claims(job) -> set[str]:
+    return {v.persistent_volume_claim.claim_name for v in job.spec.template.spec.volumes if v.persistent_volume_claim}
+
+
+def _job_env(job) -> dict[str, str]:
+    return {env.name: env.value for env in job.spec.template.spec.containers[0].env}
+
+
+def test_a_moves_capture_is_a_backup_before_storage_change_of_the_agents_volume():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        k8s = context.injector.get(KubernetesClient)
+        k8s.has_pods_for_deployment.return_value = False
+
+        with when("a move captures the stopped Agent's volume"):
+            backup = context.injector.get(RestorePointService).capture_for_storage_move(
+                context.agent.id, _actor(context), _ACTOR_DISPLAY
+            )
+
+        with then("a backup before storage change is being written from the Agent's volume"):
+            assert_that(backup.origin, equal_to(RestorePointOrigin.PRE_STORAGE_MOVE))
+            assert_that(backup.label, equal_to("Automatic backup before storage change"))
+            assert_that(backup.status, equal_to(RestorePointStatus.PENDING))
+            job = k8s.create_job.call_args.args[1]
+            assert_that(_job_claims(job), equal_to({f"agent-{context.agent.id}", backup.pvc_name}))
+
+
+def test_a_moves_capture_is_refused_while_the_agent_runs():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        context.injector.get(KubernetesClient).has_pods_for_deployment.return_value = False
+
+        with pytest.raises(HTTPException) as refused:
+            context.injector.get(RestorePointService).capture_for_storage_move(
+                context.agent.id, _actor(context), _ACTOR_DISPLAY
+            )
+
+        assert_that(refused.value.status_code, equal_to(409))
+
+
+def test_a_moves_restore_extracts_the_backup_onto_the_agents_volume_without_a_safety_copy():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        backup = _seed(context, RestorePointOrigin.PRE_STORAGE_MOVE, age_minutes=1)
+        k8s = context.injector.get(KubernetesClient)
+        k8s.has_pods_for_deployment.return_value = False
+
+        with when("a move restores its backup onto the new volume"):
+            context.injector.get(RestorePointService).restore_for_storage_move(
+                context.agent.id, backup.id, _actor(context), _ACTOR_DISPLAY
+            )
+
+        with then("one Job reads the backup into the Agent's volume, and copies nothing aside first"):
+            job = k8s.create_job.call_args.args[1]
+            assert_that(_job_claims(job), equal_to({f"agent-{context.agent.id}", backup.pvc_name}))
+            assert_that(_job_env(job), is_not(has_key(ENV_BACKUP)))
+            row = context.injector.get(RestorePointRepository).get_by_id(backup.id)
+            assert row is not None
+            assert_that(row.status, equal_to(RestorePointStatus.RESTORING))
+            assert_that(row.reapply_configuration, equal_to(False))
+
+
+def test_a_moves_restore_is_refused_from_a_backup_that_is_not_ready():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        backup = _seed(context, RestorePointOrigin.PRE_STORAGE_MOVE, age_minutes=1)
+        backup.status = RestorePointStatus.FAILED
+        context.injector.get(RestorePointRepository).save(backup)
+        context.injector.get(KubernetesClient).has_pods_for_deployment.return_value = False
+
+        with pytest.raises(HTTPException) as refused:
+            context.injector.get(RestorePointService).restore_for_storage_move(
+                context.agent.id, backup.id, _actor(context), _ACTOR_DISPLAY
+            )
+
+        assert_that(refused.value.status_code, equal_to(409))
+
+
+def test_discarding_a_moves_backup_removes_its_volume_and_row():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        backup = _seed(context, RestorePointOrigin.PRE_STORAGE_MOVE, age_minutes=1)
+        k8s = context.injector.get(KubernetesClient)
+        k8s.list_jobs.return_value = []
+
+        with when("the move no longer needs its backup"):
+            context.injector.get(RestorePointService).discard_storage_move_backup(context.agent.id, backup.id)
+
+        with then("its volume and its row are gone"):
+            k8s.delete_pvc.assert_any_call(backup.pvc_name, context.injector.get(Config).k8s_namespace)
+            assert_that(context.injector.get(RestorePointRepository).get_by_id(backup.id), none())
