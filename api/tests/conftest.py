@@ -1,5 +1,6 @@
 import logging
 import os
+from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +19,8 @@ from api.infrastructure.integration_validators.atlassian_utils import clear_clou
 from api.infrastructure.openrouter.client import clear_models_cache
 from api.infrastructure.slack.client import clear_directory_cache
 from api.tests.helpers.abandoned_garage import remove_abandoned_garage_projects
+from api.tests.helpers.artifacts import SHARED_GARAGE_ADMIN_ENV, SHARED_GARAGE_S3_ENV, running_garage
+from api.tests.helpers.scratch_database import TEMPLATE_URL_ENV
 from api.tests.mocks.email import make_email_blocking_post
 from api.tests.mocks.posthog import make_posthog_blocking_post
 
@@ -60,8 +63,8 @@ alembic_ini_path = alembic_dir / "alembic.ini"
 config = Config(alembic_ini_path)
 
 TEMPLATE_DATABASE = "test_template"
-TEMPLATE_URL_ENV = "TEST_POSTGRES_TEMPLATE_URL"
 _postgres_container_key = pytest.StashKey[PostgresContainer]()
+_shared_garage_key = pytest.StashKey[ExitStack]()
 
 
 def pytest_addoption(parser):
@@ -100,14 +103,33 @@ def pytest_sessionstart(session):
     if hasattr(session.config, "workerinput"):
         return
     remove_abandoned_garage_projects()
-    if not session.config.option.collectonly:
-        _start_test_postgres(session.config)
+    if session.config.option.collectonly:
+        return
+    _start_test_postgres(session.config)
+    if getattr(session.config.option, "numprocesses", None):
+        _start_shared_garage(session.config)
 
 
 def pytest_unconfigure(config):
+    garage = config.stash.get(_shared_garage_key, None)
+    if garage is not None:
+        garage.close()
     postgres = config.stash.get(_postgres_container_key, None)
     if postgres is not None:
         postgres.stop()
+
+
+def _start_shared_garage(pytest_config) -> None:
+    """Start the one Garage an xdist run shares, before the workers inherit its endpoints.
+
+    Without this every worker starts a Garage for each storage test module it is dealt. A
+    run without xdist keeps starting Garage only when a storage test asks for it.
+    """
+    garage = ExitStack()
+    pytest_config.stash[_shared_garage_key] = garage
+    s3_endpoint, admin_endpoint = garage.enter_context(running_garage())
+    os.environ[SHARED_GARAGE_S3_ENV] = s3_endpoint
+    os.environ[SHARED_GARAGE_ADMIN_ENV] = admin_endpoint
 
 
 def _start_test_postgres(pytest_config) -> None:
