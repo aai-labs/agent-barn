@@ -38,13 +38,16 @@ from kubernetes.client import (
     V1PersistentVolumeClaim,
     V1PersistentVolumeClaimSpec,
     V1PersistentVolumeClaimStatus,
+    V1PersistentVolumeClaimVolumeSource,
     V1Pod,
     V1PodCondition,
+    V1PodSpec,
     V1PodStatus,
     V1PodTemplateSpec,
     V1ResourceQuota,
     V1ResourceQuotaStatus,
     V1Service,
+    V1Volume,
     V1VolumeResourceRequirements,
 )
 from kubernetes.client.exceptions import ApiException
@@ -153,6 +156,8 @@ def _quiet_cluster(context) -> None:
     ):
         getattr(k8s, method).return_value = []
         getattr(k8s, method).side_effect = None
+    k8s.node_stats_summary.return_value = {"pods": []}
+    k8s.node_stats_summary.side_effect = None
 
 
 def _agent_labels(agent_id, org_label=None) -> dict[str, str]:
@@ -997,3 +1002,158 @@ def test_a_lost_volume_makes_the_overall_health_a_warning():
 
         assert_that(body["volumes"]["attention"], contains_exactly(has_entries(name="lost-volume", phase="Lost")))
         assert_that(body["level"], equal_to("warning"))
+
+
+# --- volume usage (AF-506) -------------------------------------------------
+
+
+def _mounting_pod(name: str, claim: str, labels: dict[str, str] | None = None, node: str = "node-a") -> V1Pod:
+    pod = _pod(name, labels)
+    pod.spec = V1PodSpec(
+        containers=[],
+        node_name=node,
+        volumes=[V1Volume(name="data", persistent_volume_claim=V1PersistentVolumeClaimVolumeSource(claim_name=claim))],
+    )
+    return pod
+
+
+def _kubelet_summary(claim: str, *, size: int, used: int, namespace: str = "agent-farm") -> dict:
+    volume = {
+        "name": "data",
+        "capacityBytes": size,
+        "usedBytes": used,
+        "availableBytes": size - used,
+        "pvcRef": {"name": claim, "namespace": namespace},
+    }
+    return {"pods": [{"podRef": {"name": "p", "namespace": namespace}, "volume": [volume]}]}
+
+
+def _volume_gauges(agent_id, *, size: int, used: int) -> list[PrometheusSample]:
+    app = f"agent-{agent_id}"
+    return [
+        PrometheusSample({"__name__": "agent_volume_size_bytes", "app": app}, float(size)),
+        PrometheusSample({"__name__": "agent_volume_used_bytes", "app": app}, float(used)),
+        PrometheusSample({"__name__": "agent_volume_available_bytes", "app": app}, float(size - used)),
+    ]
+
+
+def _usage_by_name(body) -> dict[str, dict]:
+    return {row["name"]: row for row in body["volumes"]["usage"]}
+
+
+def test_the_kubelet_measures_agent_and_platform_volumes():
+    with given(
+        [
+            *_BASE_GIVEN,
+            _two_organizations("env-vol-a@example.com", "env-vol-b@example.com"),
+            *_platform_admin("env-admin-vol@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        ada = context.ada.id
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [
+            _claim(f"agent-{ada}", "1Gi", _agent_labels(ada)),
+            _claim("data-postgres-app-0", "10Gi"),
+        ]
+        k8s.list_pods.return_value = [
+            _mounting_pod(f"agent-{ada}-0", f"agent-{ada}", _agent_labels(ada), node="node-a"),
+            _mounting_pod("postgres-app-0", "data-postgres-app-0", node="node-b"),
+        ]
+        summaries = {
+            "node-a": _kubelet_summary(f"agent-{ada}", size=_GiB, used=_GiB // 2),
+            "node-b": _kubelet_summary("data-postgres-app-0", size=10 * _GiB, used=_GiB),
+        }
+        k8s.node_stats_summary.side_effect = lambda node: summaries[node]
+
+        body = _get(context).json()
+
+        assert_that(_sources(body)["kubelet"], equal_to("available"))
+        usage = _usage_by_name(body)
+        assert_that(
+            usage[f"agent-{ada}"],
+            has_entries(used_bytes=_GiB // 2, available_bytes=_GiB // 2, level="ok", source="kubelet"),
+        )
+        assert_that(usage[f"agent-{ada}"]["agent"], has_entries(agent_name="Ada"))
+        assert_that(
+            usage["data-postgres-app-0"], has_entries(used_bytes=_GiB, source="kubelet", group="infrastructure")
+        )
+        assert_that(body["totals"]["volume_usage"], equal_to(2))
+        assert_that(body["level"], equal_to("ok"))
+
+
+def test_without_kubelet_access_agents_report_their_own_volume_and_platform_volumes_are_not_measured():
+    with given(
+        [
+            *_BASE_GIVEN,
+            _two_organizations("env-vol-c@example.com", "env-vol-d@example.com"),
+            *_platform_admin("env-admin-vol-fallback@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        ada = context.ada.id
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [
+            _claim(f"agent-{ada}", "1Gi", _agent_labels(ada)),
+            _claim("data-postgres-app-0", "10Gi"),
+        ]
+        k8s.list_pods.return_value = [
+            _mounting_pod(f"agent-{ada}-0", f"agent-{ada}", _agent_labels(ada)),
+            _mounting_pod("postgres-app-0", "data-postgres-app-0"),
+        ]
+        k8s.node_stats_summary.side_effect = _forbidden()
+
+        def answer(promql: str, at):
+            return _volume_gauges(ada, size=_GiB, used=int(0.8 * _GiB)) if "agent_volume" in promql else []
+
+        _prometheus(context).query.side_effect = answer
+
+        body = _get(context).json()
+
+        assert_that(_sources(body)["kubelet"], equal_to("forbidden"))
+        usage = _usage_by_name(body)
+        assert_that(usage[f"agent-{ada}"], has_entries(level="warning", source="agent"))
+        assert_that(usage["data-postgres-app-0"], has_entries(level="not_measured", not_measured="no_reading"))
+        assert_that(body["volumes"]["usage"][0]["name"], equal_to(f"agent-{ada}"))
+        assert_that(body["level"], equal_to("warning"))
+
+
+def test_a_full_platform_volume_makes_the_page_critical():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-vol-full@example.com")]) as context:
+        _quiet_cluster(context)
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [_claim("data-postgres-app-0", "10Gi")]
+        k8s.list_pods.return_value = [_mounting_pod("postgres-app-0", "data-postgres-app-0")]
+        k8s.node_stats_summary.return_value = _kubelet_summary(
+            "data-postgres-app-0", size=10 * _GiB, used=int(9.5 * _GiB)
+        )
+
+        body = _get(context).json()
+
+        assert_that(_usage_by_name(body)["data-postgres-app-0"], has_entries(level="critical"))
+        assert_that(body["level"], equal_to("critical"))
+
+
+def test_one_node_that_cannot_answer_keeps_the_others_readings():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-vol-node@example.com")]) as context:
+        _quiet_cluster(context)
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [_claim("data-postgres-app-0", "10Gi"), _claim("data-garage-0", "10Gi")]
+        k8s.list_pods.return_value = [
+            _mounting_pod("postgres-app-0", "data-postgres-app-0", node="node-a"),
+            _mounting_pod("garage-0", "data-garage-0", node="node-b"),
+        ]
+
+        def summary(node: str) -> dict:
+            if node == "node-b":
+                raise ApiException(status=503, reason="Service Unavailable")
+            return _kubelet_summary("data-postgres-app-0", size=10 * _GiB, used=_GiB)
+
+        k8s.node_stats_summary.side_effect = summary
+
+        body = _get(context).json()
+
+        assert_that(_sources(body)["kubelet"], equal_to("unavailable"))
+        usage = _usage_by_name(body)
+        assert_that(usage["data-postgres-app-0"], has_entries(level="ok", source="kubelet"))
+        assert_that(usage["data-garage-0"], has_entries(level="not_measured", not_measured="no_reading"))

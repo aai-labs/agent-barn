@@ -396,6 +396,18 @@ class KubernetesClient:
     def list_warning_events(self, namespace: str) -> list[client.CoreV1Event]:
         return self._core_v1.list_namespaced_event(namespace, field_selector="type=Warning", _request_timeout=10).items
 
+    def node_stats_summary(self, node_name: str) -> object:
+        """One node's kubelet stats/summary, as parsed JSON, through the API server's node proxy.
+
+        Needs `get` on `nodes/proxy`, which is cluster-scoped: an install grants it only by
+        opting in (the API chart's `kubeletStats` value). Read without preloading, since the
+        generated client turns this endpoint's JSON into a Python repr string otherwise.
+        """
+        response = self._core_v1.connect_get_node_proxy_with_path(
+            node_name, "stats/summary", _preload_content=False, _request_timeout=10
+        )
+        return json.loads(response.data)
+
     def _newest_pod(self, label_selector: str, namespace: str) -> client.V1Pod | None:
         pods = self._core_v1.list_namespaced_pod(namespace, label_selector=label_selector)
         return self._newest_of(pods.items)

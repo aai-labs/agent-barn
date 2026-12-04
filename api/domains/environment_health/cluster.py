@@ -6,6 +6,7 @@ and times. An Agent is found by an id in a label this platform sets, and named f
 database; the `org-id`, `agent_name` and `org_name` labels are never trusted.
 """
 
+import math
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
@@ -57,6 +58,7 @@ from api.domains.environment_health.models import (
     FiringAlertRead,
     HealthLevel,
     IdleAgentRead,
+    NotMeasuredReason,
     OverdueBackupRead,
     PodIssueRead,
     RolloutState,
@@ -66,6 +68,9 @@ from api.domains.environment_health.models import (
     VolumeClaimRead,
     VolumeGroup,
     VolumeGroupRead,
+    VolumeUsageLevel,
+    VolumeUsageRead,
+    VolumeUsageSource,
     WarningEventRead,
     WorkloadKind,
     WorkloadsRead,
@@ -404,6 +409,25 @@ def storage_committed(claims: Sequence[V1PersistentVolumeClaim]) -> float:
     return sum(requested_storage(claim) or 0.0 for claim in claims)
 
 
+def _claim_group(
+    claim: V1PersistentVolumeClaim, identities: Mapping[UUID, PlatformAgentIdentity]
+) -> tuple[VolumeGroup, UUID | None]:
+    """What a claim belongs to, and the Agent it is for when it is an Agent's or a restore point's."""
+    labels = claim.metadata.labels or {}
+    kind = _kind(labels)
+    agent_id = _agent_id_from_labels(labels) if kind != WorkloadKind.INFRASTRUCTURE else None
+    if kind == WorkloadKind.RESTORE_POINT:
+        return VolumeGroup.RESTORE_POINTS, agent_id
+    if kind == WorkloadKind.AGENT and agent_id is not None:
+        identity = identities.get(agent_id)
+        if identity is None:
+            return VolumeGroup.ORPHANED, agent_id
+        if identity.status == AgentStatus.STOPPED:
+            return VolumeGroup.STOPPED_AGENTS, agent_id
+        return VolumeGroup.ACTIVE_AGENTS, agent_id
+    return VolumeGroup.INFRASTRUCTURE, agent_id
+
+
 def volume_allocation(
     claims: Sequence[V1PersistentVolumeClaim], identities: Mapping[UUID, PlatformAgentIdentity]
 ) -> VolumeAllocationRead:
@@ -417,22 +441,7 @@ def volume_allocation(
     attention: list[VolumeClaimRead] = []
     total = 0.0
     for claim in claims:
-        labels = claim.metadata.labels or {}
-        kind = _kind(labels)
-        agent_id = _agent_id_from_labels(labels) if kind != WorkloadKind.INFRASTRUCTURE else None
-        if kind == WorkloadKind.RESTORE_POINT:
-            group = VolumeGroup.RESTORE_POINTS
-        elif kind == WorkloadKind.AGENT and agent_id is not None:
-            identity = identities.get(agent_id)
-            if identity is None:
-                group = VolumeGroup.ORPHANED
-            elif identity.status == AgentStatus.STOPPED:
-                group = VolumeGroup.STOPPED_AGENTS
-            else:
-                group = VolumeGroup.ACTIVE_AGENTS
-        else:
-            group = VolumeGroup.INFRASTRUCTURE
-
+        group, agent_id = _claim_group(claim, identities)
         size = requested_storage(claim)
         groups[group].claims += 1
         groups[group].requested_bytes += int(size or 0)
@@ -460,6 +469,191 @@ def volume_allocation(
         groups=list(groups.values()),
         attention=attention,
     )
+
+
+# --- volume usage -----------------------------------------------------------
+
+# The pod volume an Agent's claim is mounted as (builders/hermes.py, builders/openclaw.py).
+AGENT_DATA_VOLUME = "data"
+# The Agents' health-server gauges (scripts/*/healthz-server.*), by the field each fills.
+_AGENT_VOLUME_GAUGES = {
+    "agent_volume_size_bytes": "size",
+    "agent_volume_used_bytes": "used",
+    "agent_volume_available_bytes": "available",
+}
+# A file system this much larger than its claim is not the claim's: storage that does not
+# enforce sizes reports the host's disk. Overhead makes a real one a little smaller, and
+# providers round the device up, so a little larger is still the claim.
+SIZE_NOT_ENFORCED_RATIO = 1.25
+
+
+@dataclass(frozen=True)
+class VolumeStats:
+    size: int
+    used: int
+    available: int
+
+
+def _byte_count(value: object) -> int | None:
+    """A non-negative, finite number of bytes, or None. JSON and gauges are untrusted input."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    return int(value)
+
+
+def _stats(size: object, used: object, available: object) -> VolumeStats | None:
+    size_bytes, used_bytes, available_bytes = _byte_count(size), _byte_count(used), _byte_count(available)
+    if size_bytes is None or used_bytes is None or available_bytes is None:
+        return None
+    return VolumeStats(size=size_bytes, used=used_bytes, available=available_bytes)
+
+
+def _running(pod: V1Pod) -> bool:
+    return pod.status is not None and pod.status.phase == "Running"
+
+
+def pod_nodes(pods: Sequence[V1Pod]) -> set[str]:
+    """The nodes running this namespace's pods: the only kubelets worth asking."""
+    return {pod.spec.node_name for pod in pods if _running(pod) and pod.spec and pod.spec.node_name}
+
+
+def _mounted_claims(pod: V1Pod, volume_name: str | None = None) -> list[str]:
+    volumes = (pod.spec.volumes if pod.spec else None) or []
+    return [
+        volume.persistent_volume_claim.claim_name
+        for volume in volumes
+        if volume.persistent_volume_claim is not None and (volume_name is None or volume.name == volume_name)
+    ]
+
+
+def kubelet_volume_stats(summaries: Iterable[object], namespace: str) -> dict[str, VolumeStats]:
+    """Each claim's figures from the kubelets' stats/summary, for this namespace's claims only."""
+    stats: dict[str, VolumeStats] = {}
+    for summary in summaries:
+        for pod in _json_list(summary, "pods"):
+            for volume in _json_list(pod, "volume"):
+                if not isinstance(volume, dict):
+                    continue
+                ref = volume.get("pvcRef")
+                if not isinstance(ref, dict) or ref.get("namespace") != namespace:
+                    continue
+                claim = ref.get("name")
+                figures = _stats(volume.get("capacityBytes"), volume.get("usedBytes"), volume.get("availableBytes"))
+                if isinstance(claim, str) and figures is not None:
+                    stats.setdefault(claim, figures)
+    return stats
+
+
+def _json_list(value: object, key: str) -> Sequence[object]:
+    """`value[key]` when value is a JSON object and that is a list; empty otherwise."""
+    items = value.get(key) if isinstance(value, dict) else None
+    return items if isinstance(items, list) else []
+
+
+def agent_volume_stats(samples: Iterable[PrometheusSample], pods: Sequence[V1Pod]) -> dict[str, VolumeStats]:
+    """Each Agent's own figures, put on the claim its running pod mounts as its data volume.
+
+    A sample is matched by its target's `app` label, which Prometheus takes from the Agent's
+    Service and never from what the pod exports (that would land in `exported_app`). So an
+    Agent can only ever speak for its own volume.
+    """
+    by_app: dict[str, dict[str, object]] = {}
+    for sample in samples:
+        field_name = _AGENT_VOLUME_GAUGES.get(sample.labels.get("__name__", ""))
+        app = sample.labels.get("app")
+        if field_name and app:
+            by_app.setdefault(app, {})[field_name] = sample.value
+    stats: dict[str, VolumeStats] = {}
+    for pod in pods:
+        labels = (pod.metadata.labels if pod.metadata else None) or {}
+        if not _running(pod) or _kind(labels) != WorkloadKind.AGENT:
+            continue
+        reported = by_app.get(labels.get("app", ""), {})
+        figures = _stats(reported.get("size"), reported.get("used"), reported.get("available"))
+        if figures is None:
+            continue
+        for claim in _mounted_claims(pod, AGENT_DATA_VOLUME):
+            stats.setdefault(claim, figures)
+    return stats
+
+
+def _usage_level(ratio: float) -> VolumeUsageLevel:
+    if ratio >= CRITICAL_RATIO:
+        return VolumeUsageLevel.CRITICAL
+    if ratio >= WARN_RATIO:
+        return VolumeUsageLevel.WARNING
+    return VolumeUsageLevel.OK
+
+
+def _claim_capacity(claim: V1PersistentVolumeClaim) -> float | None:
+    """What the volume was given, which can be more than the request; the request otherwise."""
+    capacity = (claim.status.capacity if claim.status else None) or {}
+    return quantity(capacity.get("storage")) or requested_storage(claim)
+
+
+_USAGE_ORDER = {
+    VolumeUsageLevel.CRITICAL: 0,
+    VolumeUsageLevel.WARNING: 1,
+    VolumeUsageLevel.OK: 2,
+    VolumeUsageLevel.NOT_MEASURED: 3,
+}
+
+
+def volume_usage(
+    claims: Sequence[V1PersistentVolumeClaim],
+    identities: Mapping[UUID, PlatformAgentIdentity],
+    pods: Sequence[V1Pod],
+    *,
+    kubelet: Mapping[str, VolumeStats],
+    agent: Mapping[str, VolumeStats],
+) -> list[VolumeUsageRead]:
+    """How full each claim is: the kubelet's figure, else the Agent's own, else not measured."""
+    mounted = {claim for pod in pods if _running(pod) for claim in _mounted_claims(pod)}
+    rows: list[VolumeUsageRead] = []
+    for claim in claims:
+        name = _name(claim.metadata.name)
+        if name is None:
+            continue
+        group, agent_id = _claim_group(claim, identities)
+        requested = requested_storage(claim)
+        row = VolumeUsageRead(
+            name=name,
+            group=group,
+            agent=agent_ref(agent_id, identities) if agent_id else None,
+            requested_bytes=None if requested is None else int(requested),
+            level=VolumeUsageLevel.NOT_MEASURED,
+        )
+        source, figures = (
+            (VolumeUsageSource.KUBELET, kubelet[name])
+            if name in kubelet
+            else (VolumeUsageSource.AGENT, agent[name])
+            if name in agent
+            else (None, None)
+        )
+        capacity = _claim_capacity(claim)
+        if figures is None:
+            reason = NotMeasuredReason.NO_READING if name in mounted else NotMeasuredReason.NOT_MOUNTED
+            row = row.model_copy(update={"not_measured": reason})
+        elif capacity is not None and figures.size > capacity * SIZE_NOT_ENFORCED_RATIO:
+            row = row.model_copy(update={"not_measured": NotMeasuredReason.SIZE_NOT_ENFORCED})
+        else:
+            writable = figures.used + figures.available
+            ratio = figures.used / writable if writable else 1.0
+            row = row.model_copy(
+                update={
+                    "size_bytes": figures.size,
+                    "used_bytes": figures.used,
+                    "available_bytes": figures.available,
+                    "used_ratio": ratio,
+                    "level": _usage_level(ratio),
+                    "source": source,
+                }
+            )
+        rows.append(row)
+    rows.sort(key=lambda row: (_USAGE_ORDER[row.level], -(row.used_ratio or 0.0), row.name))
+    return rows
 
 
 # --- pods -----------------------------------------------------------------

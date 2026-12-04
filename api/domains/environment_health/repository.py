@@ -23,6 +23,10 @@ from api.infrastructure.prometheus.client import PrometheusClient, PrometheusSam
 _FIRING_ALERTS = 'ALERTS{alertstate="firing"}'
 # Each Agent's healthz gauges: whether its runtime works now, and whether it ever did.
 _RUNTIME_HEALTH = '{job="agent", __name__=~"agent_healthz_ok|agent_healthz_ever_connected"}'
+# Each Agent's own figures for its data volume, for when the kubelet cannot be read.
+_AGENT_VOLUMES = (
+    '{job="agent", __name__=~"agent_volume_size_bytes|agent_volume_used_bytes|agent_volume_available_bytes"}'
+)
 _KSM = 'job="kube-state-metrics"'
 
 
@@ -103,6 +107,12 @@ class EnvironmentHealthRepository:
 
     def warning_events(self) -> list[CoreV1Event]:
         return self.k8s.list_warning_events(self.namespace)
+
+    def kubelet_summary(self, node_name: str) -> object:
+        return self.k8s.node_stats_summary(node_name)
+
+    def agent_volumes(self, *, at: datetime) -> list[PrometheusSample]:
+        return self.prometheus.query(_AGENT_VOLUMES, at)
 
     def firing_alerts(self, *, at: datetime) -> list[PrometheusSample]:
         return self.prometheus.query(_FIRING_ALERTS, at)
