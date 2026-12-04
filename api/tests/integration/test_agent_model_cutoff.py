@@ -44,8 +44,8 @@ HAIKU = "claude-haiku-4-5"
 SONNET_STORED = f"litellm/anthropic/{SONNET}"
 HAIKU_STORED = f"litellm/anthropic/{HAIKU}"
 MODEL_UNAVAILABLE_SUMMARY = (
-    "The agent can't run — its model is no longer available to this organization. "
-    "Choose another model, or ask a Platform Administrator."
+    "The agent couldn't run — its model was no longer available to this organization. "
+    "Choose another model or ask a Platform Administrator, then start the agent again."
 )
 _SYSTEM = ActorIdentity(type=ActorIdentityType.SYSTEM, id="test")
 CUT_OFF = (AgentStatus.ERROR, "MODEL_UNAVAILABLE")

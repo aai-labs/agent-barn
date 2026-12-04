@@ -134,6 +134,20 @@ if 'cron_' not in prefixes:
     raise SystemExit('run_job no longer builds its session id with the cron_ prefix')
 "
 
+# patch-cron-toolsets.py: a job's own enabled_toolsets is joined with the compulsory ones.
+check cron-compulsory-toolset-contract python3 -c "
+from cron import scheduler
+
+compulsory = {'agentbarn', 'skills', 'memory', 'terminal'}
+narrowed = scheduler._resolve_cron_enabled_toolsets({'enabled_toolsets': ['web', 'file']}, {})
+if not ({'web', 'file'} | compulsory) <= set(narrowed or []):
+    raise SystemExit(f'a job with its own toolsets lacks the compulsory ones: {narrowed}')
+if 'browser' in narrowed:
+    raise SystemExit(f'a job with its own toolsets is no longer limited to them: {narrowed}')
+if compulsory & set(scheduler._resolve_cron_disabled_toolsets({})):
+    raise SystemExit('cron policy disables a compulsory toolset')
+"
+
 # Chromium is deliberately absent -- browser.cloud_provider=firecrawl routes the
 # browser tool to the shared service. Assert both the absence and that firecrawl
 # is genuinely registered in this runtime: a Hermes upgrade that drops the
