@@ -66,7 +66,7 @@ export function PlatformSharedTranscriptTakedown() {
             spellCheck={false}
             onChange={(event) => setLink(event.target.value)}
           />
-          <FieldDescription>The page link, its download link or the token alone.</FieldDescription>
+          <FieldDescription>The page link or the token alone.</FieldDescription>
           {takeDown.isError && (
             <FieldDescription role="alert" className="text-destructive">
               {takedownError(takeDown.error)}

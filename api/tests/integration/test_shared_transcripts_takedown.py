@@ -50,11 +50,11 @@ def _take_down(context, link: str, token: str):
     "as_pasted",
     [
         lambda token: f"https://agents.example.com/s/{token}",
-        lambda token: f"https://agents.example.com/s/{token}/download?x=1",
+        lambda token: f"https://agents.example.com/s/{token}?utm_source=slack",
         lambda token: f"  /s/{token}  ",
         lambda token: token,
     ],
-    ids=["url", "download-url", "path", "bare-token"],
+    ids=["url", "url-with-query", "path", "bare-token"],
 )
 def test_a_platform_administrator_takes_a_share_link_down_from_what_they_paste(as_pasted):
     with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:

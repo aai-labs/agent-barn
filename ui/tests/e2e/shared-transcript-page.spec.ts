@@ -1,6 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
-
 import { expect, test } from "@playwright/test";
 
 import { SHARE_TOKENS } from "../support/shared-transcript-fixtures.mjs";
@@ -108,41 +105,12 @@ test.describe("Shared Transcript page", () => {
     expect(head).not.toContain("pwned");
   });
 
-  test("downloads the same document as a standalone HTML file", async ({ page, baseURL }) => {
+  test("offers no download: the page is the only copy", async ({ page }) => {
     await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+    await expect(page.getByRole("link", { name: /download/i })).toHaveCount(0);
 
-    const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("link", { name: "Download HTML" }).click();
-    const download = await downloadPromise;
-
-    expect(download.suggestedFilename()).toBe("agent-barn-chat-fixing-the-greeting-b-bug-b.html");
-    const html = await readFile(await download.path(), "utf8");
-    expect(html.startsWith("<!doctype html>")).toBe(true);
-    expect(html).toContain('http-equiv="Content-Security-Policy"');
-    expect(html).toContain("User 1");
-    expect(html).not.toContain("Download HTML");
-    expect(html).not.toMatch(/<script|<img|<iframe/i);
-    expect(html).toContain(`href="${baseURL}/signup"`);
-    expect(html).toContain("font-src data:");
-    expect(html).toContain("data:font/woff2;base64,");
-  });
-
-  test("a downloaded copy shows its embedded fonts offline", async ({ page, context }, testInfo) => {
-    await page.goto(`/s/${SHARE_TOKENS.hostile}`);
-    const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("link", { name: "Download HTML" }).click();
-    const file = testInfo.outputPath("copy.html");
-    await (await downloadPromise).saveAs(file);
-
-    await context.setOffline(true);
-    await page.goto(pathToFileURL(file).href);
-    await page.evaluate(() => document.fonts.ready);
-    const loaded = await page.evaluate(() => [
-      document.fonts.check('700 40px "General Sans"'),
-      document.fonts.check('400 13px "IBM Plex Mono"'),
-      [...document.fonts].filter((font) => font.status === "loaded").length,
-    ]);
-    expect(loaded).toEqual([true, true, 5]);
+    const response = await page.goto(`/s/${SHARE_TOKENS.hostile}/download`);
+    expect(response?.status()).toBe(404);
   });
 
   test("reads as a chat: people on the right, the Agent on the left, each thread in its own card", async ({
@@ -250,7 +218,7 @@ test.describe("Shared Transcript page", () => {
   });
 
   test("answers unknown links with the same not-found page", async ({ page }) => {
-    for (const path of [`/s/${SHARE_TOKENS.unknown}`, "/s/not-a-token", `/s/${SHARE_TOKENS.unknown}/download`]) {
+    for (const path of [`/s/${SHARE_TOKENS.unknown}`, "/s/not-a-token"]) {
       const response = await page.goto(path);
       expect(response?.status()).toBe(404);
       await expect(page.getByRole("heading", { name: "Shared chat not found" })).toBeVisible();

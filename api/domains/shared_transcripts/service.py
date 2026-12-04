@@ -74,7 +74,7 @@ def hash_token(token: str) -> str:
 
 
 def token_from_link(link: str) -> str | None:
-    """The token in a pasted Share Link: its page or download URL, its path or the bare token."""
+    """The token in a pasted Share Link: its URL, its path or the bare token."""
     link = link.strip()
     if _TOKEN_PATTERN.fullmatch(link):
         return link

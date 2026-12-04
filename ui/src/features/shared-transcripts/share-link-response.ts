@@ -2,20 +2,10 @@ import type { NextRequest } from "next/server";
 
 import { cachedRender, renderCacheKey } from "./render-cache";
 import { readPublicTranscript } from "./server";
-import {
-  downloadFilename,
-  transcriptDocument,
-  transcriptHeaders,
-  unavailableDocument,
-  type TranscriptVariant,
-} from "./transcript-document";
+import { transcriptDocument, transcriptHeaders, unavailableDocument } from "./transcript-document";
 
-/** Answers /s/{token} and /s/{token}/download with the standalone transcript document. */
-export async function shareLinkResponse(
-  request: NextRequest,
-  token: string,
-  variant: TranscriptVariant,
-): Promise<Response> {
+/** Answers /s/{token} with the standalone transcript document. */
+export async function shareLinkResponse(request: NextRequest, token: string): Promise<Response> {
   const result = await readPublicTranscript(token);
   if (result.kind === "not-found") {
     return new Response(await unavailableDocument("not-found"), { status: 404, headers: transcriptHeaders() });
@@ -33,14 +23,10 @@ export async function shareLinkResponse(
     });
   }
   const origin = requestOrigin(request);
-  const { html, policy } = await cachedRender(renderCacheKey([variant, origin, token, result.transcript]), () =>
-    transcriptDocument(result.transcript, { origin, token, variant }),
+  const { html, policy } = await cachedRender(renderCacheKey([origin, token, result.transcript]), () =>
+    transcriptDocument(result.transcript, { origin }),
   );
-  const extra: Record<string, string> =
-    variant === "download"
-      ? { "Content-Disposition": `attachment; filename="${downloadFilename(result.transcript.title)}"` }
-      : {};
-  return new Response(html, { status: 200, headers: transcriptHeaders(extra, policy) });
+  return new Response(html, { status: 200, headers: transcriptHeaders({}, policy) });
 }
 
 /**

@@ -7,7 +7,7 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 ## Current state
 
 - Delivered: slice 1. A Web Chat thread can be shared and read at `/s/{token}`; the sharer can revoke. (Its `SHARED_TRANSCRIPTS_ENABLED` flag was removed in slice 3.)
-- The public page is a standalone, script-free HTML document with server-rendered markdown and syntax highlighting, downloadable as a file.
+- The public page is a standalone, script-free HTML document with server-rendered markdown and syntax highlighting. (Its download was removed on 2026-12-04.)
 - Delivered: slice 2. The sharer previews the thread, picks a range minus exclusions (at most 500 in a row), may show their own name, and can rename the share after creating it.
 - Delivered: slice 3. Owners and Admins list, rename and revoke any share in Settings → Shared chats; Members see their own. The deployment flag is gone: sharing is on everywhere.
 - Delivered: slice 4. Agent Owners and Organization Owners/Admins share a channel, direct message or thread from the Conversations tab, always anonymized, with a warning for direct messages.
@@ -17,6 +17,11 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 - Follow-up, shared with the Conversations tab: sharing from Conversations reads the channel's whole history to group it into threads, as each page of the Conversations tab already does (`find_all_channel_messages` with no bounds). Bounding it needs a thread-aware query for both; it goes in a separate PR after this branch.
 
 ## Changes
+
+### 2026-12-04 — no download of the public page
+
+- Removed by decision: the "Download HTML" button and `/s/{token}/download`, with the copy that embedded the fonts as data URIs. Readers had no use for it, and the page is the only copy. A takedown still accepts an old `/download` URL, since the parser only looks for `/s/{token}`.
+- Evidence: a new page test finds no download link and a 404 at `/s/{token}/download`; it failed before the change. All 40 Shared Transcripts Playwright tests and the takedown API tests pass, `make lint-ui check-ui` is clean, and the local Web Chat share's page has no download link.
 
 ### 2026-12-04 — a Web Chat share in a card
 

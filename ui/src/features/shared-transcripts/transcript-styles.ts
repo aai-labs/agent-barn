@@ -6,7 +6,7 @@
  * classes, p1 to p6.
  *
  * The fonts come first, from `fontFaces`: the page links them from /fonts/share on its
- * own origin, and a downloaded copy embeds them so it reads the same offline.
+ * own origin.
  */
 
 /** The font files in `ui/public/fonts/share`. */

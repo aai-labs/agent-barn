@@ -241,8 +241,7 @@ class PublicSharedTranscript(PydanticBaseModel):
 
 
 class SharedTranscriptTakedown(PydanticBaseModel):
-    """A Share Link as a Platform Administrator pastes it: the page URL, its download URL,
-    its path or the bare token."""
+    """A Share Link as a Platform Administrator pastes it: its URL, its path or the bare token."""
 
     model_config = ConfigDict(extra="forbid")
 

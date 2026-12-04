@@ -5,5 +5,5 @@ import { shareLinkResponse } from "@/features/shared-transcripts/share-link-resp
 /** The public Share Link page: a standalone HTML document with no script. */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  return shareLinkResponse(request, token, "page");
+  return shareLinkResponse(request, token);
 }

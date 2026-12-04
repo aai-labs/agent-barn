@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 
 import type { ReactNode } from "react";
 
@@ -10,14 +8,13 @@ type TranscriptMessage = PublicSharedTranscript["messages"][number];
 
 /** Agent Barn's landing page: the barn mark leads readers there, not into this installation. */
 const AGENT_BARN_SITE = "https://agentbarn.dev";
-import { fontFaces, TRANSCRIPT_FONTS, TRANSCRIPT_STYLES } from "./transcript-styles";
+import { fontFaces, TRANSCRIPT_STYLES } from "./transcript-styles";
 import { TranscriptMarkdown } from "./transcript-markdown";
 import { formatShareDate, platformLabel } from "./utils";
 
 /**
  * The Share Link page is one standalone HTML document with its styles inline and no
- * script, like pi's session export but rendered on the server, in the agentbarn.dev look. The same document is
- * served for reading and as a download, so a saved copy reads the same offline.
+ * script, like pi's session export but rendered on the server, in the agentbarn.dev look.
  */
 
 interface Stylesheet {
@@ -45,54 +42,20 @@ function stylesheet(css: string, fontSrc: string): Stylesheet {
 /** The page links the fonts from its own origin. */
 const PAGE_STYLESHEET = stylesheet(fontFaces((font) => `/fonts/share/${font.file}`) + TRANSCRIPT_STYLES, "'self'");
 
-let downloadStylesheet: Promise<Stylesheet> | undefined;
-
-/**
- * A downloaded copy has no origin to load fonts from, so it carries them as data URIs
- * (about 140 KB). Read once per process from `public/`, which the image ships beside the
- * server. If they can't be read, the copy falls back to system fonts rather than failing.
- */
-function loadDownloadStylesheet(): Promise<Stylesheet> {
-  downloadStylesheet ??= Promise.all(
-    TRANSCRIPT_FONTS.map(async (font) => {
-      const bytes = await readFile(path.join(process.cwd(), "public", "fonts", "share", font.file));
-      return [font.file, bytes.toString("base64")] as const;
-    }),
-  ).then(
-    (entries) => {
-      const embedded = new Map<string, string>(entries);
-      const faces = fontFaces((font) => `data:font/woff2;base64,${embedded.get(font.file)}`);
-      return stylesheet(faces + TRANSCRIPT_STYLES, "data:");
-    },
-    (error: unknown) => {
-      console.error("Shared transcript fonts could not be read; downloads use system fonts.", error);
-      downloadStylesheet = undefined;
-      return stylesheet(TRANSCRIPT_STYLES, "'none'");
-    },
-  );
-  return downloadStylesheet;
-}
-
-export type TranscriptVariant = "page" | "download";
-
 interface DocumentOptions {
-  /** The dashboard origin, for the unfurl image and a downloaded copy's links. */
+  /** The dashboard origin, for the unfurl image. */
   origin: string;
-  token: string;
-  variant: TranscriptVariant;
 }
 
-/** The document and the policy it needs, which differs between the page and a download. */
+/** The document and the policy it needs. */
 export async function transcriptDocument(
   transcript: PublicSharedTranscript,
-  { origin, token, variant }: DocumentOptions,
+  { origin }: DocumentOptions,
 ): Promise<{ html: string; policy: string[] }> {
-  const styles = variant === "download" ? await loadDownloadStylesheet() : PAGE_STYLESHEET;
+  const styles = PAGE_STYLESHEET;
   const description = `A conversation with ${transcript.agent_name}, shared from Agent Barn.`;
   const cardUrl = `${origin}/s/card`;
   const people = tintsByPerson(transcript.messages);
-  // A downloaded copy has no origin of its own, so its links are absolute.
-  const home = variant === "download" ? origin : "";
   const html = await render(
     <Shell
       styles={styles}
@@ -116,14 +79,8 @@ export async function transcriptDocument(
       }
     >
       <SiteHeader>
-        {variant === "page" && (
-          <a className="button quiet" href={`/s/${token}/download`} rel="nofollow" download>
-            <DownloadIcon />
-            Download HTML
-          </a>
-        )}
         {transcript.show_signup_cta && (
-          <a className="button primary" href={`${home}/signup`}>
+          <a className="button primary" href="/signup">
             Get started
           </a>
         )}
@@ -166,7 +123,7 @@ export async function transcriptDocument(
       </main>
 
       {/* Sign up here when this installation lets people; otherwise learn about Agent Barn. */}
-      <CtaBand href={transcript.show_signup_cta ? `${home}/signup` : AGENT_BARN_SITE} />
+      <CtaBand href={transcript.show_signup_cta ? "/signup" : AGENT_BARN_SITE} />
     </Shell>,
   );
   return { html, policy: styles.policy };
@@ -279,18 +236,6 @@ export function transcriptHeaders(
   });
 }
 
-/** A filename built from the title: ASCII only, so it needs no header encoding. */
-export function downloadFilename(title: string): string {
-  const slug = title
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60)
-    .replace(/-+$/, "");
-  return `agent-barn-chat-${slug || "transcript"}.html`;
-}
-
 function SiteHeader({ children }: { children?: ReactNode }) {
   return (
     <>
@@ -351,14 +296,6 @@ function BarnMark() {
   );
 }
 
-function DownloadIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true">
-      <path d="M12 3v12M6 10l6 6 6-6M4 21h16" />
-    </svg>
-  );
-}
-
 function Shell({
   styles,
   title,
@@ -376,7 +313,7 @@ function Shell({
       {/* eslint-disable-next-line @next/next/no-head-element */}
       <head>
         <meta charSet="utf-8" />
-        {/* Repeated in the document so a downloaded copy keeps the same policy offline. */}
+        {/* Repeated in the document so a copy saved from the browser keeps the same policy. */}
         <meta httpEquiv="Content-Security-Policy" content={styles.policy.join("; ")} />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="robots" content="noindex, nofollow" />
