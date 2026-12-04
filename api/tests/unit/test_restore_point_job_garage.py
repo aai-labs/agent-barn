@@ -12,11 +12,14 @@ from hamcrest import assert_that, contains_string, equal_to, has_entries, has_it
 
 from api.domains.agents import restore_point_job
 from api.domains.agents.restore_point_job import (
+    ARCHIVE_NAME,
+    ENV_ARCHIVE,
     ENV_ARCHIVE_CONTENT_BYTES,
     ENV_ARCHIVE_FORMAT,
     ENV_ARCHIVE_OBJECT,
     ENV_ARCHIVE_SHA256,
     ENV_BACKUP_OBJECT,
+    ENV_DEST_OBJECT,
     ENV_FIT_CHECK,
     ENV_MAX_ARCHIVE_BYTES,
     ENV_MODE,
@@ -33,12 +36,14 @@ from api.domains.agents.restore_point_job import (
     FORMAT_TAR_GZ,
     FORMAT_TAR_ZST,
     MODE_RESTORE,
+    MODE_TRANSFER,
     STORAGE_LIMIT_MESSAGE,
     ArchiveValidationError,
     StorageLimitError,
     apply_object,
     capture_to_object,
     main,
+    transfer_to_object,
 )
 
 BUCKET = "agent-restore-points-test"
@@ -487,3 +492,121 @@ def test_a_garage_archive_restores_without_judging_the_fit_when_told_to(tmp_path
     main()
 
     assert_that(_tree(target)["workspace/notes.md"], equal_to("kept"))
+
+
+def _volume_archive(root: Path, content: bytes) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / ARCHIVE_NAME).write_bytes(content)
+    return root
+
+
+def test_a_transfer_copies_the_volume_archive_unchanged_and_reports_its_checksum(tmp_path):
+    s3 = FakeS3()
+    archive = _gzip_archive(_volume(tmp_path / "agent"))
+    archive_dir = _volume_archive(tmp_path / "archive", archive)
+
+    manifest = transfer_to_object(archive_dir, s3, BUCKET, "rp/archive.tar.gz", max_bytes=10**9)
+
+    assert_that(s3.objects["rp/archive.tar.gz"], equal_to(archive))
+    assert_that(
+        manifest,
+        equal_to(
+            {
+                "bytes": len(archive),
+                "object_key": "rp/archive.tar.gz",
+                "format": FORMAT_TAR_GZ,
+                "sha256": hashlib.sha256(archive).hexdigest(),
+            }
+        ),
+    )
+    assert_that(s3.reads, equal_to(1))
+
+
+def test_a_transfer_keeps_the_owner_its_capture_recorded_for_a_restore_onto_a_new_volume(tmp_path, monkeypatch):
+    s3 = FakeS3()
+    archive_dir = _volume_archive(tmp_path / "archive", _gzip_archive(_volume(tmp_path / "agent")))
+    (archive_dir / "manifest.json").write_text('{"owner_uid": 1000, "owner_gid": 1000, "owner_mode": 448}')
+
+    transfer_to_object(archive_dir, s3, BUCKET, "rp/archive.tar.gz", max_bytes=10**9)
+
+    assert_that(
+        s3.metadata["rp/archive.tar.gz"], equal_to({"owner-uid": "1000", "owner-gid": "1000", "owner-mode": "448"})
+    )
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    chowns = _chowns(monkeypatch)
+    apply_object(s3, BUCKET, "rp/archive.tar.gz", FORMAT_TAR_GZ, "", target)
+    assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({(1000, 1000)}))
+    assert_that(target.stat().st_mode & 0o777, equal_to(0o700))
+
+
+def test_a_transfer_past_its_byte_budget_keeps_nothing(tmp_path):
+    s3 = FakeS3()
+    archive_dir = _volume_archive(tmp_path / "archive", os.urandom(64 * 1024))
+
+    with pytest.raises(StorageLimitError):
+        transfer_to_object(archive_dir, s3, BUCKET, "rp/archive.tar.gz", max_bytes=1024)
+
+    assert_that(s3.objects, equal_to({}))
+
+
+def test_a_transfer_garage_refuses_over_quota_reports_the_storage_limit(tmp_path):
+    s3 = FakeS3(quota=10)
+    archive_dir = _volume_archive(tmp_path / "archive", b"x" * 100)
+
+    with pytest.raises(StorageLimitError):
+        transfer_to_object(archive_dir, s3, BUCKET, "rp/archive.tar.gz", max_bytes=10**9)
+
+
+def test_a_transfer_without_an_archive_on_the_volume_is_refused(tmp_path):
+    with pytest.raises(ArchiveValidationError, match="no longer on its volume"):
+        transfer_to_object(tmp_path, FakeS3(), BUCKET, "rp/archive.tar.gz", max_bytes=10**9)
+
+
+def test_a_copy_that_reads_back_differently_is_refused(tmp_path, monkeypatch):
+    s3 = FakeS3()
+    archive_dir = _volume_archive(tmp_path / "archive", b"the archive")
+    monkeypatch.setattr(s3, "get_object", lambda **kwargs: {"Body": io.BytesIO(b"something else")})
+
+    with pytest.raises(ArchiveValidationError, match="does not match"):
+        transfer_to_object(archive_dir, s3, BUCKET, "rp/archive.tar.gz", max_bytes=10**9)
+
+
+def test_a_transfer_job_prints_the_manifest_of_its_copy(tmp_path, monkeypatch, capsys):
+    s3 = FakeS3()
+    archive_dir = _volume_archive(tmp_path / "archive", b"the archive")
+    _job_env(
+        monkeypatch,
+        s3,
+        {
+            ENV_MODE: MODE_TRANSFER,
+            ENV_ARCHIVE: str(archive_dir),
+            ENV_DEST_OBJECT: "rp/archive.tar.gz",
+            ENV_MAX_ARCHIVE_BYTES: str(10**9),
+        },
+    )
+
+    main()
+
+    out = capsys.readouterr().out
+    assert_that(out, contains_string('"object_key": "rp/archive.tar.gz"'))
+    assert_that(out, contains_string(hashlib.sha256(b"the archive").hexdigest()))
+
+
+def test_a_transfer_job_without_its_archive_fails_with_the_reason(tmp_path, monkeypatch, capsys):
+    _job_env(
+        monkeypatch,
+        FakeS3(),
+        {
+            ENV_MODE: MODE_TRANSFER,
+            ENV_ARCHIVE: str(tmp_path),
+            ENV_DEST_OBJECT: "rp/archive.tar.gz",
+            ENV_MAX_ARCHIVE_BYTES: str(10**9),
+        },
+    )
+
+    with pytest.raises(SystemExit) as exited:
+        main()
+
+    assert_that(exited.value.code, equal_to(1))
+    assert_that(capsys.readouterr().err, contains_string("no longer on its volume"))

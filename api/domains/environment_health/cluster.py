@@ -895,7 +895,8 @@ def garage_storage(storage: RestorePointStorageHealth, disk: GarageDiskSpace | N
 
     The level follows the quota lines' thresholds on how full the disk is. While new
     restore points go to Garage, free space at or below the minimum also makes it a
-    warning, since every capture into Garage is then refused.
+    warning, since every capture into Garage is then refused, and so does a restore
+    point whose move off its volume stopped after its last allowed attempt.
     """
     target = RestorePointStorageTarget(storage.storage)
     read = GarageStorageRead(
@@ -903,15 +904,23 @@ def garage_storage(storage: RestorePointStorageHealth, disk: GarageDiskSpace | N
         min_free_bytes=storage.garage_min_free_bytes,
         restore_points=storage.garage_archives,
         restore_point_bytes=storage.garage_archive_bytes,
+        transfer_enabled=storage.transfer_enabled,
+        restore_points_on_volumes=storage.on_volumes,
+        restore_points_moving=storage.moving,
+        transfers_stopped=storage.transfers_stopped,
+        old_volumes_kept=storage.volumes_kept,
     )
     if disk is None or disk.total <= 0:
-        return read
+        # A stopped transfer needs an operator whatever the disk says.
+        return read.model_copy(update={"level": CapacityLevel.WARNING}) if storage.transfers_stopped else read
     used = max(disk.total - disk.available, 0)
     ratio = used / disk.total
     if ratio >= CRITICAL_RATIO:
         level = CapacityLevel.CRITICAL
-    elif ratio >= WARN_RATIO or (
-        target == RestorePointStorageTarget.GARAGE and disk.available <= storage.garage_min_free_bytes
+    elif (
+        ratio >= WARN_RATIO
+        or (target == RestorePointStorageTarget.GARAGE and disk.available <= storage.garage_min_free_bytes)
+        or storage.transfers_stopped > 0
     ):
         level = CapacityLevel.WARNING
     else:

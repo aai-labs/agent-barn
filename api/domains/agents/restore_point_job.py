@@ -28,6 +28,8 @@ _READ_MODES: dict[str, Literal["r|gz", "r|zst"]] = {FORMAT_TAR_GZ: "r|gz", FORMA
 
 MODE_CAPTURE = "capture"
 MODE_RESTORE = "restore"
+# Copy a volume's archive into Garage unchanged, for a restore point stored before Garage.
+MODE_TRANSFER = "transfer"
 
 RUNTIME_HERMES = "hermes"
 RUNTIME_OPENCLAW = "openclaw"
@@ -435,6 +437,46 @@ def archive_content_bytes(archive_path: Path) -> int:
         return _members_content_bytes(tar)
 
 
+def transfer_to_object(archive_dir: Path, client: Any, bucket: str, key: str, max_bytes: int) -> dict:
+    """Copy a volume's gzip archive into one object byte for byte, then read the object back.
+
+    The copy counts only once Garage returns the same bytes the volume holds, so a move
+    never trades a good archive for a damaged one. The owner and permissions its capture
+    recorded go into the object's metadata, as a capture into Garage puts them.
+    """
+    archive_path = archive_dir / ARCHIVE_NAME
+    if not archive_path.is_file():
+        raise ArchiveValidationError("The archive is no longer on its volume.")
+    owner, mode = _recorded_volume(archive_dir)
+    metadata = {OBJECT_OWNER_UID: str(owner[0]), OBJECT_OWNER_GID: str(owner[1])} if owner is not None else {}
+    if mode is not None:
+        metadata[OBJECT_OWNER_MODE] = str(mode)
+    try:
+        with (
+            MultipartWriter(client, bucket, key, max_bytes=max_bytes, metadata=metadata) as writer,
+            archive_path.open("rb") as source,
+        ):
+            while chunk := source.read(_READ_CHUNK_BYTES):
+                writer.write(chunk)
+    except ByteBudgetExceeded as exc:
+        raise StorageLimitError(STORAGE_LIMIT_MESSAGE) from exc
+    except ClientError as exc:
+        if _is_quota_refusal(exc):
+            raise StorageLimitError(STORAGE_LIMIT_MESSAGE) from exc
+        raise
+    uploaded = writer.result
+    if uploaded is None:
+        raise RuntimeError("The archive upload did not complete")
+    try:
+        reader = _HashingReader(client.get_object(Bucket=bucket, Key=key)["Body"])
+        reader.drain()
+    except ClientError as exc:
+        raise ArchiveValidationError(f"The copy in Garage could not be read back: {_object_error(exc)}") from exc
+    if reader.digest.hexdigest() != uploaded.sha256:
+        raise ArchiveValidationError("The copy in Garage does not match the archive on its volume.")
+    return {"bytes": uploaded.size, "object_key": key, "format": FORMAT_TAR_GZ, "sha256": uploaded.sha256}
+
+
 class _HashingReader:
     """Passes an object's bytes through while hashing them."""
 
@@ -731,6 +773,22 @@ def main() -> None:
         try:
             manifest = _capture_into(source, runtime, os.environ.get(ENV_DEST), os.environ.get(ENV_DEST_OBJECT))
         except StorageLimitError as exc:
+            emit_failure(str(exc))
+            raise SystemExit(1) from exc
+        emit_result(manifest)
+        return
+
+    if mode == MODE_TRANSFER:
+        client, bucket = _bucket()
+        try:
+            manifest = transfer_to_object(
+                _required_env(ENV_ARCHIVE),
+                client,
+                bucket,
+                _required_text(ENV_DEST_OBJECT),
+                int(_required_text(ENV_MAX_ARCHIVE_BYTES)),
+            )
+        except (ArchiveValidationError, StorageLimitError) as exc:
             emit_failure(str(exc))
             raise SystemExit(1) from exc
         emit_result(manifest)

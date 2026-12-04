@@ -1160,6 +1160,35 @@ def test_garage_that_could_not_be_read_is_unknown_but_keeps_what_the_database_kn
     assert (read.restore_point_storage, read.restore_points) == (RestorePointStorageTarget.PVC, 3)
 
 
+def test_garage_counts_restore_points_moving_off_volumes_and_a_stopped_move_is_a_warning():
+    moving = RestorePointStorageHealth(
+        storage="garage",
+        garage_archives=3,
+        garage_archive_bytes=6 * _GiB,
+        garage_min_free_bytes=20 * _GiB,
+        transfer_enabled=True,
+        on_volumes=12,
+        moving=1,
+        transfers_stopped=2,
+        volumes_kept=3,
+    )
+
+    read = cluster.garage_storage(moving, GarageDiskSpace(available=300 * _GiB, total=500 * _GiB))
+    unread = cluster.garage_storage(moving, None)
+
+    assert (
+        read.transfer_enabled,
+        read.restore_points_on_volumes,
+        read.restore_points_moving,
+        read.transfers_stopped,
+        read.old_volumes_kept,
+    ) == (True, 12, 1, 2, 3)
+    assert (read.level, unread.level) == (CapacityLevel.WARNING, CapacityLevel.WARNING)
+    assert cluster.garage_storage(_storage(), GarageDiskSpace(available=300 * _GiB, total=500 * _GiB)).level == (
+        CapacityLevel.OK
+    )
+
+
 @pytest.mark.parametrize("zero_first", [True, False])
 def test_a_zero_quota_always_wins_over_a_nonzero_quota(zero_first):
     zero = V1ResourceQuota(status=V1ResourceQuotaStatus(hard={"pods": "0"}, used={"pods": "0"}))

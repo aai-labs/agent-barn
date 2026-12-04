@@ -3,13 +3,14 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from injector import inject, singleton
-from sqlalchemy import and_, func, or_, update
+from sqlalchemy import and_, case, func, or_, update
 from sqlmodel import Session, col, select
 
 from api.domains.agents.models import (
     Agent,
     AgentRestorePoint,
     AgentStatus,
+    RestorePointArchiveFormat,
     RestorePointOrigin,
     RestorePointStatus,
     RestorePointStorage,
@@ -342,10 +343,12 @@ class RestorePointRepository:
             return list(session.exec(query).all())
 
     def mark_deleting(self, restore_point_id: UUID, *, from_statuses: tuple[RestorePointStatus, ...]) -> bool:
+        """Never a row being moved into Garage: its transfer Job still reads the volume."""
         return self._conditional_update(
             restore_point_id,
             from_statuses,
             {"status": RestorePointStatus.DELETING},
+            not_moving=True,
         )
 
     def has_active_capture(self, agent_id: UUID) -> bool:
@@ -645,21 +648,203 @@ class RestorePointRepository:
         restore_point_id: UUID,
         from_statuses: tuple[RestorePointStatus, ...],
         values: dict,
+        *,
+        not_moving: bool = False,
     ) -> bool:
+        conditions = [col(AgentRestorePoint.id) == restore_point_id, col(AgentRestorePoint.status).in_(from_statuses)]
+        if not_moving:
+            conditions.append(col(AgentRestorePoint.transfer_job_name).is_(None))
         with Session(self.delegate.engine) as session:
             result = session.exec(
-                update(AgentRestorePoint)
-                .where(
-                    col(AgentRestorePoint.id) == restore_point_id,
-                    col(AgentRestorePoint.status).in_(from_statuses),
-                )
-                .values(**values, updated_at=datetime.now(UTC))
+                update(AgentRestorePoint).where(*conditions).values(**values, updated_at=datetime.now(UTC))
             )
             session.commit()
             return bool(result.rowcount)
 
     def delete(self, restore_point_id: UUID) -> bool:
         return self.delegate.delete_one(AgentRestorePoint, restore_point_id)
+
+    # --- moving restore points from their volumes into Garage -------------------
+
+    def find_transfer_candidates(self, *, max_attempts: int, limit: int) -> list[AgentRestorePoint]:
+        """Restore points still on a volume whose archive can move into Garage, in the order
+        they should move: what a person took or an update relies on first, then scheduled
+        snapshots, oldest first. A failed restore target counts too, since it keeps an
+        intact archive; a failed capture never recorded a size and has none. Rows of
+        deleted Agents are purged, not moved. Backoff between attempts is the caller's.
+        """
+        order = case(
+            (col(AgentRestorePoint.origin) == RestorePointOrigin.MANUAL, 0),
+            (col(AgentRestorePoint.origin) == RestorePointOrigin.PRE_UPGRADE, 1),
+            (col(AgentRestorePoint.origin) == RestorePointOrigin.PRE_RESTORE, 2),
+            (col(AgentRestorePoint.origin) == RestorePointOrigin.PRE_RESET, 3),
+            else_=4,
+        )
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(AgentRestorePoint)
+                .join(Agent, col(Agent.id) == col(AgentRestorePoint.agent_id))
+                .where(
+                    col(Agent.deleted_at).is_(None),
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.PVC,
+                    col(AgentRestorePoint.pvc_name).is_not(None),
+                    col(AgentRestorePoint.transfer_job_name).is_(None),
+                    col(AgentRestorePoint.transfer_attempts) < max_attempts,
+                    or_(
+                        col(AgentRestorePoint.status) == RestorePointStatus.READY,
+                        and_(
+                            col(AgentRestorePoint.status) == RestorePointStatus.FAILED,
+                            col(AgentRestorePoint.archive_bytes).is_not(None),
+                        ),
+                    ),
+                )
+                .order_by(order, col(AgentRestorePoint.created_at))
+                .limit(limit)
+            )
+            return list(session.exec(query).all())
+
+    def find_transferring(self) -> list[AgentRestorePoint]:
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(AgentRestorePoint).where(col(AgentRestorePoint.transfer_job_name).is_not(None))
+                ).all()
+            )
+
+    def claim_transfer(self, restore_point_id: UUID, job_name: str) -> bool:
+        """Mark a restore point as being moved by `job_name`. Only a settled row still on its
+        volume, and only one transfer at a time."""
+        now = datetime.now(UTC)
+        with Session(self.delegate.engine) as session:
+            result = session.exec(
+                update(AgentRestorePoint)
+                .where(
+                    col(AgentRestorePoint.id) == restore_point_id,
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.PVC,
+                    col(AgentRestorePoint.transfer_job_name).is_(None),
+                    col(AgentRestorePoint.status).in_((RestorePointStatus.READY, RestorePointStatus.FAILED)),
+                )
+                .values(transfer_job_name=job_name, transfer_attempted_at=now, updated_at=now)
+            )
+            session.commit()
+            return bool(result.rowcount)
+
+    def complete_transfer(self, restore_point_id: UUID, job_name: str, *, object_key: str, archive_sha256: str) -> bool:
+        """Point the row at its copy in Garage. It keeps its volume's name for the grace period."""
+        now = datetime.now(UTC)
+        with Session(self.delegate.engine) as session:
+            result = session.exec(
+                update(AgentRestorePoint)
+                .where(
+                    col(AgentRestorePoint.id) == restore_point_id,
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.PVC,
+                    col(AgentRestorePoint.transfer_job_name) == job_name,
+                )
+                .values(
+                    storage_backend=RestorePointStorage.GARAGE,
+                    object_key=object_key,
+                    archive_format=RestorePointArchiveFormat.TAR_GZ,
+                    archive_sha256=archive_sha256,
+                    transfer_job_name=None,
+                    transfer_error=None,
+                    transferred_at=now,
+                    verified_at=now,
+                    updated_at=now,
+                )
+            )
+            session.commit()
+            return bool(result.rowcount)
+
+    def fail_transfer(self, restore_point_id: UUID, job_name: str, error: str) -> bool:
+        with Session(self.delegate.engine) as session:
+            result = session.exec(
+                update(AgentRestorePoint)
+                .where(
+                    col(AgentRestorePoint.id) == restore_point_id,
+                    col(AgentRestorePoint.transfer_job_name) == job_name,
+                )
+                .values(
+                    transfer_job_name=None,
+                    transfer_attempts=col(AgentRestorePoint.transfer_attempts) + 1,
+                    transfer_error=error[:500],
+                    updated_at=datetime.now(UTC),
+                )
+            )
+            session.commit()
+            return bool(result.rowcount)
+
+    def find_moved_volumes_due(self, *, moved_before: datetime, limit: int) -> list[AgentRestorePoint]:
+        """Restore points moved into Garage before `moved_before` that still hold their old volume."""
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(AgentRestorePoint)
+                    .where(
+                        col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                        col(AgentRestorePoint.pvc_name).is_not(None),
+                        col(AgentRestorePoint.transferred_at) < moved_before,
+                        col(AgentRestorePoint.status).in_((RestorePointStatus.READY, RestorePointStatus.FAILED)),
+                    )
+                    .order_by(col(AgentRestorePoint.transferred_at))
+                    .limit(limit)
+                ).all()
+            )
+
+    def release_moved_volume(self, restore_point_id: UUID, pvc_name: str) -> bool:
+        now = datetime.now(UTC)
+        with Session(self.delegate.engine) as session:
+            result = session.exec(
+                update(AgentRestorePoint)
+                .where(
+                    col(AgentRestorePoint.id) == restore_point_id,
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                    col(AgentRestorePoint.pvc_name) == pvc_name,
+                )
+                .values(pvc_name=None, pvc_released_at=now, updated_at=now)
+            )
+            session.commit()
+            return bool(result.rowcount)
+
+    def return_moved_to_volumes(self) -> int:
+        """Point every moved restore point that still holds its old volume back at that volume.
+
+        The rollback while the grace period lasts. The copy in Garage keeps its `object_key`,
+        so deleting the row still removes it and a later move overwrites it.
+        """
+        now = datetime.now(UTC)
+        with Session(self.delegate.engine) as session:
+            result = session.exec(
+                update(AgentRestorePoint)
+                .where(
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                    col(AgentRestorePoint.transferred_at).is_not(None),
+                    col(AgentRestorePoint.pvc_name).is_not(None),
+                    col(AgentRestorePoint.status).in_((RestorePointStatus.READY, RestorePointStatus.FAILED)),
+                )
+                .values(storage_backend=RestorePointStorage.PVC, transferred_at=None, updated_at=now)
+            )
+            session.commit()
+            return int(result.rowcount or 0)
+
+    def transfer_totals(self, *, max_attempts: int) -> tuple[int, int, int, int]:
+        """(still on a volume, being moved, given up after `max_attempts`, moved but still holding
+        the old volume), across every Agent."""
+        on_volume = col(AgentRestorePoint.storage_backend) == RestorePointStorage.PVC
+        with Session(self.delegate.engine) as session:
+            row = session.exec(
+                select(
+                    func.count().filter(on_volume),
+                    func.count().filter(col(AgentRestorePoint.transfer_job_name).is_not(None)),
+                    func.count().filter(and_(on_volume, col(AgentRestorePoint.transfer_attempts) >= max_attempts)),
+                    func.count().filter(
+                        and_(
+                            col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                            col(AgentRestorePoint.pvc_name).is_not(None),
+                        )
+                    ),
+                )
+            ).one()
+            return int(row[0]), int(row[1]), int(row[2]), int(row[3])
 
     def delete_for_agent(self, agent_id: UUID) -> None:
         with Session(self.delegate.engine) as session:
@@ -708,6 +893,8 @@ class RestorePointRepository:
                 .where(
                     col(AgentRestorePoint.id) == restore_point_id,
                     col(AgentRestorePoint.status).in_(from_statuses),
+                    # A row being moved into Garage stays put until its transfer Job is done.
+                    col(AgentRestorePoint.transfer_job_name).is_(None),
                 )
                 .with_for_update()
             ).first()

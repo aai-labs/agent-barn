@@ -209,6 +209,13 @@ RESTORE_POINT_MAX_BYTES_PER_AGENT=214748364800
 RESTORE_POINT_GARAGE_MIN_FREE_BYTES=21474836480
 # Garage's S3 endpoint as Job pods reach it. Empty uses the artifact endpoint.
 RESTORE_POINT_S3_JOB_ENDPOINT_URL=
+# Moving restore points still on volumes into Garage (reconciliation runs it):
+# on or off, transfers at once, tries per restore point, and the days a moved
+# restore point keeps its old volume so the move can be undone.
+RESTORE_POINT_TRANSFER_ENABLED=false
+RESTORE_POINT_TRANSFER_MAX_CONCURRENT=1
+RESTORE_POINT_TRANSFER_MAX_ATTEMPTS=5
+RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS=7
 # Garage's data volume, shared by artifacts and restore point archives. Changing it
 # on an installed Garage needs the resize procedure in docs/guidelines/garage.md.
 GARAGE_DATA_SIZE=10Gi
