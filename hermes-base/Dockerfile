@@ -43,6 +43,9 @@ COPY patch-bot-connected-status.py /tmp/patch-bot-connected-status.py
 RUN python3 /tmp/patch-bot-connected-status.py && rm /tmp/patch-bot-connected-status.py
 COPY patch-bot-cron-delivery.py /tmp/patch-bot-cron-delivery.py
 RUN python3 /tmp/patch-bot-cron-delivery.py && rm /tmp/patch-bot-cron-delivery.py
+# Scheduled jobs always get every tool; a job's own enabled_toolsets is not honoured.
+COPY patch-cron-toolsets.py /tmp/patch-cron-toolsets.py
+RUN python3 /tmp/patch-cron-toolsets.py && rm /tmp/patch-cron-toolsets.py
 # WhatsApp pairing must not exit while it is still writing the linked device's credentials.
 COPY patch-whatsapp-pair-flush.py /tmp/patch-whatsapp-pair-flush.py
 RUN python3 /tmp/patch-whatsapp-pair-flush.py && rm /tmp/patch-whatsapp-pair-flush.py

@@ -366,8 +366,8 @@ export const mockModelUnavailableError = {
   code: "MODEL_UNAVAILABLE",
   category: "model_unavailable",
   summary:
-    "The agent can't run — its model is no longer available to this organization. " +
-    "Choose another model, or ask a Platform Administrator.",
+    "The agent couldn't run — its model was no longer available to this organization. " +
+    "Choose another model or ask a Platform Administrator, then start the agent again.",
   detail: null,
 };
 

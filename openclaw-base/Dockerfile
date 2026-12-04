@@ -66,6 +66,11 @@ RUN uv python install 3.12 && \
 
 RUN npm install -g openclaw@2026.8.2
 
+# Scheduled agent turns keep Agent Barn's compulsory tools on top of a job's own toolsAllow.
+COPY agentbarn-cron-compulsory-tools.js patch-cron-compulsory-tools.mjs /tmp/
+RUN node /tmp/patch-cron-compulsory-tools.mjs "$(npm root -g)/openclaw/dist" /tmp/agentbarn-cron-compulsory-tools.js && \
+    rm /tmp/agentbarn-cron-compulsory-tools.js /tmp/patch-cron-compulsory-tools.mjs
+
 # gog (gogcli) — Google Workspace CLI used by the google_workspace integration. Pinned:
 # the OAuth scopes the API requests mirror this version's service map, and auth-state
 # formats have changed across releases.

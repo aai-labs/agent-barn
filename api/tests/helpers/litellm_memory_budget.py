@@ -4,12 +4,13 @@ import socket
 import subprocess
 import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 import httpx
-from testcontainers.postgres import PostgresContainer
 
 from api.tests.core.givenpy import LambdaWith
+from api.tests.helpers.scratch_database import scratch_database
 
 IMAGE = "ghcr.io/berriai/litellm:v1.108.6"
 MASTER_KEY = "sk-memory-budget-contract-master"
@@ -17,7 +18,7 @@ MASTER_KEY = "sk-memory-budget-contract-master"
 
 def pinned_litellm_budget_is_running():
     def step(context):
-        database = PostgresContainer("postgres:16")
+        database = ExitStack()
         directory = tempfile.TemporaryDirectory()
         config_file = Path(directory.name) / "config.yaml"
         config_file.write_text("""model_list:
@@ -35,7 +36,8 @@ general_settings:
         context.litellm_container = None
 
         def start():
-            database.start()
+            database_url = database.enter_context(scratch_database("litellm")).set(drivername="postgresql")
+            database_url = database_url.render_as_string(hide_password=False)
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0))
                 port = listener.getsockname()[1]
@@ -50,7 +52,7 @@ general_settings:
                     "-v",
                     f"{config_file}:/contract.yaml:ro",
                     "-e",
-                    f"DATABASE_URL={database.get_connection_url().replace('+psycopg2', '')}",
+                    f"DATABASE_URL={database_url}",
                     IMAGE,
                     "--config",
                     "/contract.yaml",
@@ -76,7 +78,7 @@ general_settings:
         def stop():
             if context.litellm_container:
                 subprocess.run(["docker", "rm", "-f", context.litellm_container], check=False, capture_output=True)
-            database.stop()
+            database.close()
             directory.cleanup()
 
         return LambdaWith(start, stop)
