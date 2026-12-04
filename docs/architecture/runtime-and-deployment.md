@@ -630,7 +630,17 @@ still exist, oldest-checked first and a bounded number per run, and fails the on
 are gone. It deletes objects in a sample of buckets that no restore point owns, once they
 are older than the same minimum age, and aborts unfinished uploads older than a day. It
 revokes Job keys that have expired or whose Job is no longer running, and skips that step
-when the Job listing failed. Why the archives moved is recorded in
+when the Job listing failed.
+
+With `RESTORE_POINT_TRANSFER_ENABLED`, reconciliation then moves restore points still on
+volumes into Garage. A transfer Job (mode `transfer`) mounts the old volume read-only,
+uploads its `archive.tar.gz` unchanged to `<restore-point-id>/archive.tar.gz` and reads it
+back to compare the SHA-256 before printing the manifest. One conditional update then
+switches the row to Garage; it keeps naming the old volume, which reconciliation deletes
+after `RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS`. A row with a transfer Job is neither
+restored, deleted nor trimmed by retention, because two Jobs cannot share its
+ReadWriteOnce volume across nodes. The operations guide has the settings, the cutover and
+the rollback. Why the archives moved is recorded in
 [`../adr/2026-12-02-restore-points-stored-in-garage.md`](../adr/2026-12-02-restore-points-stored-in-garage.md).
 
 CSI `VolumeSnapshot` is deliberately unused; see

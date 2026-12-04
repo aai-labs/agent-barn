@@ -198,6 +198,14 @@ restorePoints:
   # Garage's S3 endpoint as restore point Job pods reach it. Empty uses the
   # artifact endpoint.
   s3JobEndpointUrl: ""
+  # Moving restore points still on volumes into Garage, run by the reconciliation
+  # CronJob: on or off, transfers at once, tries per restore point, and the days a
+  # moved restore point keeps its old volume so the move can be undone.
+  transfer:
+    enabled: false
+    maxConcurrent: 1
+    maxAttempts: 5
+    pvcGraceDays: 7
 
 # Managed updates (the Update button): how long the new pod has to report ready
 # before the update rolls back. Covers pulling an image the node has not seen.

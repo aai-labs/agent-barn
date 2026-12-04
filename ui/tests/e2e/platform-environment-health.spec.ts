@@ -726,6 +726,7 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(garage.getByTestId("garage-usage")).toHaveText("400 GiB of 500 GiB used · 100 GiB free");
     await expect(garage.getByTestId("garage-restore-points")).toHaveText("Restore points: 4 archives · 271 GiB");
     await expect(garage.getByTestId("garage-refusing")).toHaveCount(0);
+    await expect(garage.getByTestId("garage-transfers")).toHaveCount(0);
 
     await data.environmentHealth.interceptEnvironmentHealth({
       body: mockEnvironmentHealth({
@@ -771,6 +772,39 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(garage).toContainText("New restore points go to a volume each");
     await expect(garage.getByTestId("garage-usage")).toHaveText("Free space not shown: could not be read.");
     await expect(garage.getByTestId("garage-restore-points")).toHaveText("Restore points: 0 archives · 0 B");
+  });
+
+  test("shows restore points moving off their volumes and moves that stopped", async () => {
+    await data.environmentHealth.interceptEnvironmentHealth({
+      body: mockEnvironmentHealth({
+        garage: {
+          restore_point_storage: "garage",
+          total_bytes: 500 * GIB,
+          available_bytes: 100 * GIB,
+          used_bytes: 400 * GIB,
+          ratio: 0.8,
+          min_free_bytes: 20 * GIB,
+          restore_points: 4,
+          restore_point_bytes: 271 * GIB,
+          transfer_enabled: true,
+          restore_points_on_volumes: 12,
+          restore_points_moving: 1,
+          transfers_stopped: 2,
+          old_volumes_kept: 3,
+          level: "warning",
+        },
+      }),
+    });
+
+    await healthPage.goto("storage");
+
+    const garage = healthPage.garageStorage();
+    await expect(garage.getByTestId("garage-transfers")).toHaveText(
+      "Moving into Garage: 12 restore points on volumes · 1 moving · 3 old volumes kept",
+    );
+    await expect(garage.getByTestId("garage-transfers-stopped")).toContainText(
+      "2 moves stopped after the last allowed attempt",
+    );
   });
 
   test("says which parts the service account may not read instead of showing them empty", async () => {

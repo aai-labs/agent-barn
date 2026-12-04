@@ -9,7 +9,7 @@ RUNTIME ?= hermes
 	reconcile-workflows \
 	setup run stop stop-clean test-api-runtime test-integration-isolation \
 	restart-ui \
-	dev-api dev-ingest dev-communications dev-gateway dev-memory dev-ui dev-worker dev-sync-engine jobs-up dev-monitoring reconcile reconcile-restore-points snapshot-restore-points reconcile-llm-budgets run-llm-budget-alerts run-volume-alerts run-tier-sweep run-agent-autostop run-anomaly-checks run-activity-review stripe-setup-tiers report-message-counts backfill-business-actions forward-teams forward-triggers forward-telegram forward-prometheus seed-event-deliveries seed-costs seed-agent-overrides seed-anomaly-history migrate merge-heads rollback makemigrations test-api test-ui lint-ui check-ui coverage check-api check-migrations check-monitoring check-memory fix-api test check fix \
+	dev-api dev-ingest dev-communications dev-gateway dev-memory dev-ui dev-worker dev-sync-engine jobs-up dev-monitoring reconcile reconcile-restore-points transfer-restore-points return-restore-points-to-volumes snapshot-restore-points reconcile-llm-budgets run-llm-budget-alerts run-volume-alerts run-tier-sweep run-agent-autostop run-anomaly-checks run-activity-review stripe-setup-tiers report-message-counts backfill-business-actions forward-teams forward-triggers forward-telegram forward-prometheus seed-event-deliveries seed-costs seed-agent-overrides seed-anomaly-history migrate merge-heads rollback makemigrations test-api test-ui lint-ui check-ui coverage check-api check-migrations check-monitoring check-memory fix-api test check fix \
 	db-up db-down db-logs db-restart redis-up redis-down redis-logs purge-agent-memory
 
 # One-command local dev: validates .env, brings up k3d + LiteLLM, loads agent
@@ -168,6 +168,16 @@ reconcile:
 # does it: `python -m` would re-import the module and break the injector bindings.
 reconcile-restore-points:
 	cd api && uv run python -c "from api.domains.restore_points.reconciliation import main; main()"
+
+# One pass moving restore points from their volumes into Garage; reconciliation runs it
+# on its schedule once RESTORE_POINT_TRANSFER_ENABLED is on.
+transfer-restore-points:
+	cd api && uv run python -c "from api.domains.restore_points.transfer import main; main()"
+
+# Rollback during the grace period: points moved restore points back at the volumes they still
+# hold. Refuses while RESTORE_POINT_TRANSFER_ENABLED is on.
+return-restore-points-to-volumes:
+	cd api && uv run python -c "from api.domains.restore_points.transfer import return_to_volumes_main; return_to_volumes_main()"
 
 snapshot-restore-points:
 	cd api && uv run python -c "from api.domains.restore_points.scheduling import main; main()"

@@ -352,6 +352,14 @@ class GarageStorageRead(PydanticBaseModel):
     # Restore point archives in Garage across every Agent, from the database.
     restore_points: int = 0
     restore_point_bytes: int = 0
+    # Moving restore points off their volumes: whether it runs, how many are still on a
+    # volume, being moved, stopped after their last allowed attempt (an operator has to
+    # look), and moved but still holding their old volume for the grace period.
+    transfer_enabled: bool = False
+    restore_points_on_volumes: int = 0
+    restore_points_moving: int = 0
+    transfers_stopped: int = 0
+    old_volumes_kept: int = 0
     level: CapacityLevel = CapacityLevel.UNKNOWN
 
 

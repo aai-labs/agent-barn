@@ -1289,6 +1289,19 @@ class AgentRestorePoint(BaseModel, table=True):
     transfer_job_name: str | None = SqlField(default=None, nullable=True, max_length=253)
     transfer_attempts: int = SqlField(default=0, nullable=False, sa_column_kwargs={"server_default": "0"})
     transfer_error: str | None = SqlField(default=None, nullable=True, max_length=500)
+    # When the latest transfer started, which the retry backoff counts from.
+    transfer_attempted_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
+    # When a PVC row's archive was moved into Garage. Its old volume is kept for the
+    # grace period counted from here, so the move can be undone.
+    transferred_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
     # When the old volume of a row moved into Garage was deleted.
     pvc_released_at: datetime | None = SqlField(
         default=None,
