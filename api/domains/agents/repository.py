@@ -1475,31 +1475,49 @@ class AgentRepository:
         )
 
     def record_storage_move_step(
-        self, agent_id: UUID, step: StorageMoveStep, *, restore_point_id: UUID | None = None
+        self,
+        agent_id: UUID,
+        step: StorageMoveStep,
+        *,
+        restore_point_id: UUID | None = None,
+        failure_reason: str | None = None,
     ) -> None:
         """Record the step a running move is about to take, and beat. `restore_point_id`, once
-        the backup exists, is kept for every later step."""
+        the backup exists, is kept for every later step; `failure_reason` says why a move is
+        recovering, until it ends."""
         values: dict[str, Any] = {"storage_move_step": step, "storage_move_heartbeat_at": datetime.now(UTC)}
         if restore_point_id is not None:
             values["storage_move_restore_point_id"] = restore_point_id
+        if failure_reason is not None:
+            values["storage_move_failure_reason"] = failure_reason[:500]
         self._update_agent(agent_id, values, col(Agent.storage_move_step).is_not(None))
 
     def finish_storage_move(
-        self, agent_id: UUID, outcome: StorageMoveOutcome, *, failure_reason: str | None = None
+        self,
+        agent_id: UUID,
+        outcome: StorageMoveOutcome,
+        *,
+        failure_reason: str | None = None,
+        backup_removed: bool = False,
     ) -> None:
-        """End a move, saying how. It no longer holds its target size; its backup is kept."""
-        self._update_agent(
-            agent_id,
-            {
-                "storage_move_heartbeat_at": None,
-                "storage_move_step": None,
-                "storage_move_target_size_id": None,
-                "storage_move_by_platform": False,
-                "storage_move_restart": False,
-                "storage_move_outcome": outcome,
-                "storage_move_failure_reason": failure_reason[:500] if failure_reason else None,
-            },
-        )
+        """End a move, saying how. It no longer holds its target size. The backup it took stays
+        named, unless `backup_removed` says it is gone."""
+        values: dict[str, Any] = {
+            "storage_move_heartbeat_at": None,
+            "storage_move_step": None,
+            "storage_move_target_size_id": None,
+            "storage_move_by_platform": False,
+            "storage_move_restart": False,
+            "storage_move_outcome": outcome,
+            "storage_move_failure_reason": failure_reason[:500] if failure_reason else None,
+        }
+        if backup_removed:
+            values["storage_move_restore_point_id"] = None
+        self._update_agent(agent_id, values)
+
+    def record_provisioned_storage(self, agent_id: UUID, storage_bytes: int) -> None:
+        """Record what the Agent's volume asks for, as a move that replaced it knows."""
+        self._update_agent(agent_id, {"provisioned_storage_bytes": storage_bytes})
 
     def release_storage_move(self, agent_id: UUID) -> None:
         """Stop beating for a move its task gave up on. A move that had not finished keeps its
@@ -1917,8 +1935,13 @@ class AgentRepository:
         actor: ActorIdentity,
         actor_display: str,
         by_platform: bool = False,
+        chosen_earlier: bool = False,
     ) -> AgentLifecycleEventResult | None:
         """Set the storage size an Agent gets and stage `agent.agent_storage_size.changed`.
+
+        `chosen_earlier` applies a size a storage move was asked for, once the Agent's files
+        are on it. Whether it could be chosen was settled then: one withdrawn or disabled
+        since is still applied, as it would be to an Agent already on it.
 
         As `set_agent_size_with_event`, with one rule of its own, checked under the row
         lock: a size smaller than the Agent's volume already is, the default it would
@@ -1948,7 +1971,11 @@ class AgentRepository:
                 # No override to clear: the size is the Organization's choice, so it stays.
                 return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
             size = None
-            if agent_storage_size_id is not None:
+            if agent_storage_size_id is not None and chosen_earlier:
+                size = session.get(AgentStorageSize, agent_storage_size_id, with_for_update={"read": True})
+                if size is None:
+                    raise AgentStorageSizeUnavailable(agent_storage_size_id)
+            elif agent_storage_size_id is not None:
                 size = self._lock_choosable_storage_size(
                     session, persisted.organization_id, agent_storage_size_id, any_enabled=by_platform
                 )

@@ -1,0 +1,434 @@
+"""Integration tests for running a move of an Agent's data to a volume of another size (AF-500).
+
+The cluster is a mock: volume claims live in a dict, and each test decides how its capture and
+restore Jobs end. What is checked is what the move does with the Agent, its volume and its backup.
+
+- A move stops the Agent, backs its files up, replaces its volume at the new size, restores the
+  files onto it, records the size and starts the Agent again. The backup goes once it is not needed.
+- Before the old volume is deleted, any failure leaves the Agent as it was, started again.
+- After it, a failed restore puts the volume back at its old size with the files on it. If that
+  fails too, or anything is in doubt, the move stops where it is, interrupted, keeping the backup.
+- An interrupted move resumes from the step it reached.
+"""
+
+import json
+
+from hamcrest import assert_that, contains_string, equal_to, has_length, none, not_none
+from kubernetes.client import (
+    V1Job,
+    V1JobStatus,
+    V1ObjectMeta,
+    V1PersistentVolumeClaim,
+    V1PersistentVolumeClaimSpec,
+    V1ResourceRequirements,
+)
+from kubernetes.client.exceptions import ApiException
+
+from api.core.config import Config
+from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize
+from api.domains.agents.models import (
+    Agent,
+    AgentRestorePoint,
+    AgentStatus,
+    RestorePointOrigin,
+    RestorePointStatus,
+    StorageMoveOutcome,
+    StorageMoveStep,
+    storage_move_in_flight,
+    storage_move_unfinished,
+)
+from api.domains.agents.repository import AgentRepository
+from api.domains.agents.restore_point_job import EXIT_RESTORE_FAILED
+from api.domains.agents.storage_move import StorageMoveService
+from api.domains.events import ActorIdentity, ActorIdentityType
+from api.domains.restore_points.repository import RestorePointRepository
+from api.infrastructure.kubernetes import KubernetesClient
+from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
+from api.tests.core.givenpy import given, then, when
+from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector, set_env_variable
+from api.tests.steps.agent import (
+    TEST_ENCRYPTION_KEY,
+    MockK8sModule,
+    MockLiteLLMModule,
+    there_is_an_agent,
+    use_org_for_auth,
+)
+from api.tests.steps.database import database_is_clean, database_repo_is_ready
+from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
+
+_GIVEN = [
+    set_env_variable(
+        {
+            "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
+            "LITELLM_BASE_URL": "http://litellm:4000",
+            "LITELLM_SECRET_NAME": "litellm",
+            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
+            "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
+            "API_IMAGE": "registry.example.com/agentbarn-api:test",
+            "AGENT_UPDATE_READY_POLL_SECONDS": "0",
+        }
+    ),
+    prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule()]),
+    prepare_api_server(),
+    create_test_client(),
+    database_repo_is_ready(),
+    database_is_clean(),
+    there_is_an_organization_with_user_and_access_token(email="storage-move-runs@example.com"),
+    use_org_for_auth(),
+]
+
+_READY = ("ready", None)
+_OLD_CLAIM = "20Gi"
+
+
+def _delegate(context) -> PostgresRepositoryDelegate:
+    return context.injector.get(PostgresRepositoryDelegate)
+
+
+def _k8s(context):
+    return context.injector.get(KubernetesClient)
+
+
+def _stored_agent(context) -> Agent:
+    agent = _delegate(context).find_by_id(Agent, context.agent.id)
+    assert agent is not None
+    return agent
+
+
+def _volume_name(context) -> str:
+    return f"agent-{context.agent.id}"
+
+
+def _small(context) -> AgentStorageSize:
+    size = AgentStorageSize(name="Small", storage_bytes=5 * GIB, sort_order=5)
+    _delegate(context).save(size)
+    return size
+
+
+class _Cluster:
+    """Volume claims kept in a dict, and Jobs that end as each test says.
+
+    `restores` lists how each restore Job ends, in the order they are created.
+    """
+
+    def __init__(self, context, *, content_bytes: int, capture_ok: bool = True, restores=("ok",)):
+        self.claims: dict[str, V1PersistentVolumeClaim] = {}
+        self.agent_claims_created: list[str] = []
+        self.volume = _volume_name(context)
+        self._restore_outcomes = list(restores)
+        self._restore_jobs: dict[str, str] = {}
+        self._capture_ok = capture_ok
+        self._manifest = json.dumps({"bytes": 4096, "file_count": 3, "content_bytes": content_bytes})
+        self.claims[self.volume] = self._claim(self.volume, _OLD_CLAIM)
+
+        k8s = _k8s(context)
+        k8s.create_pvc.side_effect = self._create_pvc
+        k8s.get_pvc.side_effect = lambda name, namespace: self.claims.get(name)
+        k8s.delete_pvc.side_effect = lambda name, namespace: self.claims.pop(name, None)
+        k8s.has_pods_for_deployment.return_value = False
+        k8s.get_job.side_effect = self._get_job
+        k8s.read_job_logs.side_effect = self._logs
+        k8s.get_job_exit_code.side_effect = lambda name, namespace: (
+            EXIT_RESTORE_FAILED if self._outcome(name) == "failed" else None
+        )
+        k8s.get_pod_name_for_job.return_value = "job-pod"
+        k8s.read_pod_logs.return_value = ""
+        k8s.list_jobs.return_value = []
+        k8s.get_pod_readiness.return_value = _READY
+
+    @staticmethod
+    def _claim(name: str, quantity: str) -> V1PersistentVolumeClaim:
+        return V1PersistentVolumeClaim(
+            metadata=V1ObjectMeta(name=name),
+            spec=V1PersistentVolumeClaimSpec(resources=V1ResourceRequirements(requests={"storage": quantity})),
+        )
+
+    def _create_pvc(self, namespace, manifest):
+        name = manifest.metadata.name
+        if name in self.claims:
+            return self.claims[name]
+        quantity = manifest.spec.resources.requests["storage"]
+        if name == self.volume:
+            self.agent_claims_created.append(quantity)
+        self.claims[name] = self._claim(name, quantity)
+        return self.claims[name]
+
+    def _outcome(self, job_name: str) -> str:
+        if job_name.startswith("rp-cap-"):
+            return "ok" if self._capture_ok else "failed"
+        if job_name not in self._restore_jobs:
+            self._restore_jobs[job_name] = self._restore_outcomes.pop(0) if self._restore_outcomes else "ok"
+        return self._restore_jobs[job_name]
+
+    def _get_job(self, name, namespace):
+        outcome = self._outcome(name)
+        if outcome == "running":
+            return V1Job(status=V1JobStatus(active=1))
+        return V1Job(status=V1JobStatus(succeeded=1) if outcome == "ok" else V1JobStatus(failed=1))
+
+    def _logs(self, name, namespace):
+        if name.startswith("rp-cap-"):
+            return self._manifest + "\n" if self._capture_ok else "capture failed: disk error"
+        return "restore failed: no space left on device" if self._outcome(name) == "failed" else ""
+
+    def finish_running_restores(self) -> None:
+        """A restore Job the move stopped waiting for ends, as one does once it is done or past its
+        deadline."""
+        for name, outcome in self._restore_jobs.items():
+            if outcome == "running":
+                self._restore_jobs[name] = "ok"
+
+    @property
+    def agent_volume_request(self) -> str | None:
+        claim = self.claims.get(self.volume)
+        return claim.spec.resources.requests["storage"] if claim is not None else None
+
+
+def _actor(context) -> ActorIdentity:
+    return ActorIdentity(type=ActorIdentityType.USER, id=context.user.id, organization_id=context.organization.id)
+
+
+def _move(context, target: AgentStorageSize, *, restart: bool) -> None:
+    """Claim a move and run it the way the background task does."""
+    claimed = context.injector.get(AgentRepository).claim_storage_move(
+        context.agent.id, target_size_id=target.id, by_platform=False, restart=restart
+    )
+    assert claimed
+    context.injector.get(StorageMoveService).run(context.agent.id, _actor(context), "Owner")
+
+
+def _resume(context) -> None:
+    assert context.injector.get(AgentRepository).resume_storage_move(context.agent.id)
+    context.injector.get(StorageMoveService).run(context.agent.id, _actor(context), "Owner")
+
+
+def _backups(context) -> list[AgentRestorePoint]:
+    return context.injector.get(RestorePointRepository).find_for_agent_by_origin(
+        context.agent.id, (RestorePointOrigin.PRE_STORAGE_MOVE,), tuple(RestorePointStatus)
+    )
+
+
+def _deployments_created(context) -> int:
+    return _k8s(context).create_deployment.call_count
+
+
+# --- a move that succeeds -------------------------------------------------------------
+
+
+def test_a_running_agent_moves_to_a_smaller_volume_and_runs_again():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+
+        with when("a running Agent on a 20Gi volume is moved to Small"):
+            _move(context, small, restart=True)
+
+        with then("its volume asks for 5Gi, it runs again on Small, and the backup is gone"):
+            assert_that(cluster.agent_volume_request, equal_to("5Gi"))
+            agent = _stored_agent(context)
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+            assert_that(agent.agent_storage_size_id, equal_to(small.id))
+            assert_that(agent.provisioned_storage_bytes, equal_to(5 * GIB))
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.SUCCEEDED))
+            assert_that(agent.storage_move_step, none())
+            assert_that(agent.storage_move_restore_point_id, none())
+            assert_that(_backups(context), has_length(0))
+
+
+def test_a_stopped_agent_moves_and_stays_stopped():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+
+        with when("a stopped Agent is moved to Small"):
+            _move(context, small, restart=False)
+
+        with then("its files are on a 5Gi volume and nothing started it"):
+            assert_that(cluster.agent_volume_request, equal_to("5Gi"))
+            agent = _stored_agent(context)
+            assert_that(agent.status, equal_to(AgentStatus.STOPPED))
+            assert_that(agent.agent_storage_size_id, equal_to(small.id))
+            assert_that(agent.provisioned_storage_bytes, equal_to(5 * GIB))
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.SUCCEEDED))
+            assert_that(_deployments_created(context), equal_to(0))
+
+
+def test_a_move_whose_agent_does_not_come_back_up_keeps_its_backup():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        _Cluster(context, content_bytes=1 * GIB)
+        _k8s(context).get_pod_readiness.return_value = ("crashed", "CreateContainerConfigError")
+
+        with when("the files move, but the Agent never becomes ready on the new volume"):
+            _move(context, small, restart=True)
+
+        with then("the move is done, and its backup stays in case the files are the reason"):
+            agent = _stored_agent(context)
+            assert_that(agent.agent_storage_size_id, equal_to(small.id))
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.SUCCEEDED))
+            [backup] = _backups(context)
+            assert_that(backup.status, equal_to(RestorePointStatus.READY))
+            assert_that(agent.storage_move_restore_point_id, equal_to(backup.id))
+
+
+# --- a move that stops before the old volume goes ---------------------------------------
+
+
+def test_files_that_would_not_fit_leave_the_agent_where_it_was():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=int(4.6 * GIB))
+
+        with when("the Agent's files take more than 90% of Small"):
+            _move(context, small, restart=True)
+
+        with then("the volume is never touched, the Agent runs again, and it says why"):
+            assert_that(cluster.agent_claims_created, equal_to([]))
+            assert_that(cluster.agent_volume_request, equal_to(_OLD_CLAIM))
+            agent = _stored_agent(context)
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+            assert_that(agent.agent_storage_size_id, none())
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.TOO_LARGE))
+            assert_that(agent.storage_move_failure_reason or "", contains_string("Small"))
+            assert_that(_backups(context), has_length(0))
+
+
+def test_a_backup_that_fails_leaves_the_agent_where_it_was():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB, capture_ok=False)
+
+        with when("the backup cannot be taken"):
+            _move(context, small, restart=True)
+
+        with then("the volume is never touched and the Agent runs again"):
+            assert_that(cluster.agent_claims_created, equal_to([]))
+            assert_that(cluster.agent_volume_request, equal_to(_OLD_CLAIM))
+            agent = _stored_agent(context)
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+            assert_that(agent.agent_storage_size_id, none())
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.BACKUP_FAILED))
+            assert_that(storage_move_unfinished(agent), equal_to(False))
+
+
+# --- a move that fails once the old volume is gone --------------------------------------
+
+
+def test_a_failed_restore_puts_the_volume_back_at_its_old_size_with_the_files():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB, restores=("failed", "ok"))
+
+        with when("the files cannot be restored onto the 5Gi volume"):
+            _move(context, small, restart=True)
+
+        with then("the volume is 20Gi again with the files back, the Agent runs, and the backup stays"):
+            assert_that(cluster.agent_claims_created, equal_to(["5Gi", _OLD_CLAIM]))
+            assert_that(cluster.agent_volume_request, equal_to(_OLD_CLAIM))
+            agent = _stored_agent(context)
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+            assert_that(agent.agent_storage_size_id, none())
+            assert_that(agent.provisioned_storage_bytes, equal_to(20 * GIB))
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.MOVE_FAILED))
+            assert_that(agent.storage_move_failure_reason, not_none())
+            [backup] = _backups(context)
+            assert_that(backup.status, equal_to(RestorePointStatus.READY))
+
+
+def test_a_new_volume_the_cluster_refuses_puts_the_old_one_back():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        create = _k8s(context).create_pvc.side_effect
+
+        def refuse_the_small_volume(namespace, manifest):
+            if manifest.metadata.name == cluster.volume and manifest.spec.resources.requests["storage"] == "5Gi":
+                raise ApiException(status=403, reason="exceeded quota")
+            return create(namespace, manifest)
+
+        _k8s(context).create_pvc.side_effect = refuse_the_small_volume
+
+        with when("the cluster refuses to create the 5Gi volume"):
+            _move(context, small, restart=False)
+
+        with then("the 20Gi volume is created again with the files on it"):
+            assert_that(cluster.agent_volume_request, equal_to(_OLD_CLAIM))
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.MOVE_FAILED))
+            assert_that(agent.agent_storage_size_id, none())
+
+
+def test_a_recovery_that_fails_too_leaves_the_move_interrupted_and_the_agent_stopped():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        _Cluster(context, content_bytes=1 * GIB, restores=("failed", "failed"))
+
+        with when("neither the new volume nor the old size can take the files back"):
+            _move(context, small, restart=True)
+
+        with then("the move stops while recovering, nothing starts the Agent, and the backup can be used again"):
+            agent = _stored_agent(context)
+            assert_that(agent.status, equal_to(AgentStatus.STOPPED))
+            assert_that(agent.storage_move_step, equal_to(StorageMoveStep.RECOVERING))
+            assert_that(storage_move_in_flight(agent), equal_to(False))
+            assert_that(storage_move_unfinished(agent), equal_to(True))
+            assert_that(agent.storage_move_failure_reason, not_none())
+            [backup] = _backups(context)
+            assert_that(backup.status, equal_to(RestorePointStatus.READY))
+
+
+def test_a_restore_still_running_when_the_wait_ends_leaves_the_move_interrupted():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB, restores=("running",))
+        context.injector.get(Config).restore_point_restore_timeout_seconds = 0
+
+        with when("the restore onto the new volume has not finished when the move stops waiting"):
+            _move(context, small, restart=False)
+
+        with then("nothing is undone on a guess: the move waits to be finished, at the restore"):
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_step, equal_to(StorageMoveStep.RESTORING))
+            assert_that(storage_move_in_flight(agent), equal_to(False))
+            assert_that(cluster.agent_claims_created, equal_to(["5Gi"]))
+
+
+# --- resuming ---------------------------------------------------------------------------
+
+
+def test_an_interrupted_move_resumes_from_the_restore_and_finishes():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB, restores=("running", "ok"))
+        config = context.injector.get(Config)
+        config.restore_point_restore_timeout_seconds = 0
+        _move(context, small, restart=False)
+        config.restore_point_restore_timeout_seconds = 60
+        cluster.finish_running_restores()
+
+        with when("the interrupted move is resumed"):
+            _resume(context)
+
+        with then("it restores again onto the new volume and finishes"):
+            assert_that(cluster.agent_claims_created, equal_to(["5Gi"]))
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.SUCCEEDED))
+            assert_that(agent.agent_storage_size_id, equal_to(small.id))
+            assert_that(_backups(context), has_length(0))
+
+
+def test_a_move_interrupted_while_recovering_resumes_the_recovery():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB, restores=("failed", "failed", "ok"))
+        _move(context, small, restart=True)
+
+        with when("the move that stopped while recovering is resumed"):
+            _resume(context)
+
+        with then("the volume is back at its old size with the files, and the Agent runs again"):
+            assert_that(cluster.agent_volume_request, equal_to(_OLD_CLAIM))
+            agent = _stored_agent(context)
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.MOVE_FAILED))
+            assert_that(agent.agent_storage_size_id, none())

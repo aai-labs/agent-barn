@@ -70,6 +70,9 @@ class StorageMoveStep(str, enum.Enum):
     RESTORING = "RESTORING"
     # The files are back; the size is being recorded and the Agent started again.
     STARTING = "STARTING"
+    # The new volume could not take the files, so the volume is being put back at its old size
+    # and the files restored onto it. A move that stops here cannot finish, only recover.
+    RECOVERING = "RECOVERING"
 
 
 class StorageMoveOutcome(str, enum.Enum):
@@ -80,11 +83,8 @@ class StorageMoveOutcome(str, enum.Enum):
     BACKUP_FAILED = "BACKUP_FAILED"
     # The files would not fit the new size. Nothing changed; the Agent keeps its volume.
     TOO_LARGE = "TOO_LARGE"
-    # The new volume could not take the files. The volume was put back at its old size
-    # and the files restored onto it.
+    # The files could not be moved. The Agent keeps a volume at its old size with its files.
     MOVE_FAILED = "MOVE_FAILED"
-    # Putting the old volume back failed too. The files are in the backup.
-    RECOVERY_FAILED = "RECOVERY_FAILED"
 
 
 class ManagedUpdateOutcome(str, enum.Enum):

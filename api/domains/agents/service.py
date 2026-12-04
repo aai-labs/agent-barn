@@ -32,7 +32,7 @@ from api.domains.agent_storage_sizes.lookup import (
     AgentStorageSizeLookupService,
 )
 from api.domains.agent_storage_sizes.lookup import to_option as to_storage_option
-from api.domains.agent_storage_sizes.models import format_gibibytes, storage_quantity
+from api.domains.agent_storage_sizes.models import GIB, format_gibibytes, storage_quantity
 from api.domains.agents.aai_cli_artifacts import (
     build_local_tools_policy_md,
     build_tool_context_md,
@@ -428,6 +428,16 @@ def _size_set_by_platform() -> HTTPException:
         status_code=status.HTTP_409_CONFLICT,
         detail="A platform administrator set this agent's size, so it can't be changed here.",
     )
+
+
+# How long a storage move waits for the Agent's old volume to be deleted. The volume is only
+# deleted once no pod mounts it, so this covers the storage driver's own cleanup.
+STORAGE_MOVE_VOLUME_DELETE_TIMEOUT_SECONDS = 300
+
+
+def _storage_quantity_of(storage_bytes: int) -> str:
+    """A byte count as a claim requests it: whole gibibytes as "20Gi", anything else exact."""
+    return f"{storage_bytes // GIB}Gi" if storage_bytes % GIB == 0 else str(storage_bytes)
 
 
 def _requested_storage_bytes(claim: object) -> int | None:
@@ -4494,12 +4504,24 @@ class AgentService:
             agent_id, ManagedUpdateOutcome.ROLLBACK_FAILED, restore_point_id=backup_id
         )
 
-    def _wait_for_ready(self, agent_id: UUID, timeout_seconds: int, poll_seconds: int = 5) -> bool:
-        """Poll the Deployment's newest pod until it is ready, fails for good, or time runs out."""
+    def _wait_for_ready(
+        self,
+        agent_id: UUID,
+        timeout_seconds: int,
+        poll_seconds: int = 5,
+        *,
+        beat: Callable[[], None] | None = None,
+    ) -> bool:
+        """Poll the Deployment's newest pod until it is ready, fails for good, or time runs out.
+
+        `beat` keeps the operation waiting alive; a managed update's by default."""
         deployment = f"agent-{agent_id}"
         deadline = time.monotonic() + timeout_seconds
         while True:
-            self.repository.beat_managed_update(agent_id)
+            if beat is not None:
+                beat()
+            else:
+                self.repository.beat_managed_update(agent_id)
             pod_status, reason = self.k8s.get_pod_readiness(deployment, self.config.k8s_namespace)
             if pod_status == "ready":
                 runtime = self.integrations.runtime(agent_id)
@@ -4526,7 +4548,7 @@ class AgentService:
             return self.k8s.get_pod_restart_count(deployment, self.config.k8s_namespace) >= 2
         return reason in ("CreateContainerConfigError", "CreateContainerError")
 
-    def _wait_for_volume_release(self, agent_id: UUID) -> None:
+    def _wait_for_volume_release(self, agent_id: UUID, *, beat: Callable[[], None] | None = None) -> None:
         """Wait for the stopped pod to let go of the volume.
 
         Capture and restore wait too, but only for the pod's default grace
@@ -4535,10 +4557,91 @@ class AgentService:
         """
         deadline = time.monotonic() + MANAGED_UPDATE_VOLUME_RELEASE_TIMEOUT_SECONDS
         while self.k8s.has_pods_for_deployment(f"agent-{agent_id}", self.config.k8s_namespace):
-            self.repository.beat_managed_update(agent_id)
+            if beat is not None:
+                beat()
+            else:
+                self.repository.beat_managed_update(agent_id)
             if time.monotonic() >= deadline:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=STILL_SHUTTING_DOWN_DETAIL)
             time.sleep(RESTORE_POINT_POD_TERMINATION_POLL_SECONDS)
+
+    # --- what a storage move asks of the Agent -------------------------------------------
+    # A move of the Agent's data to a volume of another size (see storage_move.py) runs from a
+    # background task holding the move, so these skip the guards a person's start and stop meet.
+
+    def stop_for_storage_move(self, agent_id: UUID, actor: ActorIdentity) -> None:
+        """Stop the Agent if it runs, and wait until nothing holds its volume."""
+        with self.repository.lifecycle_lock(agent_id) as acquired:
+            if not acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Agent {agent_id} has a lifecycle operation already in progress",
+                )
+            current = self.repository.get_by_id(agent_id)
+            if current is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
+            if current.status == AgentStatus.RUNNING:
+                self._stop_agent_unchecked(current, actor)
+        # A start that failed to provision is in ERROR, not RUNNING, but may have left its
+        # Deployment behind.
+        self._teardown_workload(agent_id)
+        self._wait_for_volume_release(agent_id, beat=lambda: self.repository.beat_storage_move(agent_id))
+
+    def start_for_storage_move(self, agent_id: UUID, actor: ActorIdentity) -> bool:
+        """Start the Agent and wait until it is ready. False when it did not come up."""
+        try:
+            self.restore_points.reconcile_agent(agent_id)
+            with self.repository.lifecycle_lock(agent_id) as acquired:
+                if not acquired:
+                    return False
+                current = self.repository.get_by_id(agent_id)
+                if current is None:
+                    return False
+                self._start_agent_unchecked(current, actor)
+            return self._wait_for_ready(
+                agent_id,
+                self.config.agent_update_ready_timeout_seconds,
+                poll_seconds=self.config.agent_update_ready_poll_seconds,
+                beat=lambda: self.repository.beat_storage_move(agent_id),
+            )
+        except Exception:
+            logger.exception("A storage move could not start agent %s", agent_id)
+            return False
+
+    def volume_storage_bytes(self, agent_id: UUID) -> int | None:
+        """What the Agent's volume asks for now, or None without a volume or a readable size."""
+        claim = self.k8s.get_pvc(f"agent-{agent_id}", self.config.k8s_namespace)
+        return _requested_storage_bytes(claim) if claim is not None else None
+
+    def replace_volume(self, agent_id: UUID, storage_bytes: int) -> None:
+        """Delete the Agent's volume and create it again, empty, asking for `storage_bytes`.
+
+        Only a storage move does this, with the files in its backup. The claim keeps its name,
+        so nothing that mounts it changes. A volume still being deleted past the wait raises,
+        and nothing is created: the move stops there rather than guess.
+        """
+        agent = self.repository.get_by_id(agent_id)
+        if agent is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
+        ns = self.config.k8s_namespace
+        name = f"agent-{agent_id}"
+        self.k8s.delete_pvc(name, ns)
+        deadline = time.monotonic() + STORAGE_MOVE_VOLUME_DELETE_TIMEOUT_SECONDS
+        while self.k8s.get_pvc(name, ns) is not None:
+            self.repository.beat_storage_move(agent_id)
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"The volume of agent {agent_id} was still being deleted")
+            time.sleep(RESTORE_POINT_POD_TERMINATION_POLL_SECONDS)
+        self.k8s.create_pvc(
+            ns,
+            build_pvc(
+                agent.id,
+                agent.organization_id,
+                ns,
+                self.config.storage_class or None,
+                storage=_storage_quantity_of(storage_bytes),
+            ),
+        )
 
     def _teardown_workload(self, agent_id: UUID) -> None:
         """Delete the Deployment so the RWO PVC is free for a restore Job.

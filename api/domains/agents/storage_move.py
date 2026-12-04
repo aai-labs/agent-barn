@@ -1,0 +1,277 @@
+"""Moving an Agent's data to a volume of another size (AF-500).
+
+A Kubernetes volume claim never shrinks, so a smaller size means a new volume. A move stops the
+Agent, backs its files up as a restore point, deletes its volume and creates it again at the new
+size under the same name, restores the files onto it, records the size and starts the Agent
+again. It runs as a background task holding the move on the Agent row (see
+`AgentRepository.claim_storage_move`), and records each step before taking it, so a move whose
+process died says where it stopped and can be resumed from there.
+
+Only a definite failure changes course. Before the old volume is deleted, one leaves the Agent as
+it was and starts it again. After, the files exist only in the backup: a failed restore puts the
+volume back at its old size and restores the files onto that instead. Anything in doubt, such as
+a Job still running when the wait ends, stops the move where it is, interrupted, with the backup
+kept, so nothing is undone on a guess and the Agent never starts on an empty volume.
+
+See docs/features/agent-storage-sizes.md.
+"""
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from uuid import UUID
+
+from fastapi import HTTPException, status
+from injector import inject, singleton
+from kubernetes.client.exceptions import ApiException
+
+from api.core.config import Config
+from api.domains.agent_storage_sizes.lookup import AgentStorageSizeLookupService
+from api.domains.agent_storage_sizes.models import GIB
+from api.domains.agents.models import (
+    Agent,
+    AgentRestorePoint,
+    RestorePointStatus,
+    StorageMoveOutcome,
+    StorageMoveStep,
+)
+from api.domains.agents.repository import AgentRepository, AgentStorageSizeSetByPlatform
+from api.domains.agents.service import AgentService
+from api.domains.events import ActorIdentity, EventDeliveryDispatcher
+from api.domains.restore_points.service import RestorePointService
+
+logger = logging.getLogger(__name__)
+
+# A move goes ahead only while the files take at most this share of the new size, so the Agent
+# has room to keep working once it runs again.
+FIT_RATIO = 0.9
+
+BACKUP_FAILED_DETAIL = "The backup of the Agent's files could not be taken."
+UNMEASURED_DETAIL = "The backup did not say how much space the Agent's files need."
+UNREAD_VOLUME_DETAIL = "The size of the Agent's volume could not be read."
+VOLUME_REFUSED_DETAIL = "The new volume could not be created."
+RESTORE_FAILED_DETAIL = "The Agent's files could not be restored onto the new volume."
+NOT_STARTED_DETAIL = "The Agent did not come back up on its new volume. Its backup is kept."
+
+
+def _gibibytes(storage_bytes: int) -> str:
+    return f"{storage_bytes / GIB:.1f} GiB"
+
+
+@inject
+@singleton
+@dataclass
+class StorageMoveService:
+    config: Config
+    repository: AgentRepository
+    agents: AgentService
+    restore_points: RestorePointService
+    agent_storage_sizes: AgentStorageSizeLookupService
+    event_delivery_dispatcher: EventDeliveryDispatcher
+
+    def run(self, agent_id: UUID, actor: ActorIdentity, actor_display: str) -> None:
+        """Carry a claimed or resumed move from the step it has reached to its end.
+
+        `actor` is who asked for the move, or for it to be finished: the size change and the
+        backup are recorded as theirs. Whatever stops the task, the heartbeat is released, so a
+        move that did not end reads as interrupted at once.
+        """
+        try:
+            self._advance(agent_id, actor, actor_display)
+        except Exception:
+            logger.exception("The storage move of agent %s stopped before it finished", agent_id)
+        finally:
+            self.repository.release_storage_move(agent_id)
+
+    def _advance(self, agent_id: UUID, actor: ActorIdentity, actor_display: str) -> None:
+        steps: dict[StorageMoveStep, Callable[[Agent, ActorIdentity, str], None]] = {
+            StorageMoveStep.CAPTURING: self._capture,
+            StorageMoveStep.REPLACING: self._replace,
+            StorageMoveStep.RESTORING: self._restore,
+            StorageMoveStep.STARTING: self._start,
+            StorageMoveStep.RECOVERING: self._recover,
+        }
+        while True:
+            agent = self.repository.get_by_id(agent_id)
+            if agent is None or agent.storage_move_step is None:
+                return
+            step = agent.storage_move_step
+            steps[step](agent, actor, actor_display)
+            after = self.repository.get_by_id(agent_id)
+            if after is not None and after.storage_move_step == step:
+                raise RuntimeError(f"The storage move of agent {agent_id} did not leave step {step.value}")
+
+    # --- before the old volume is deleted: a failure leaves the Agent as it was ----------
+
+    def _capture(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> None:
+        try:
+            self.agents.stop_for_storage_move(agent.id, actor)
+            backup = self._backed_up(agent, actor, actor_display)
+        except Exception:
+            logger.exception("The storage move of agent %s could not back its files up", agent.id)
+            self._end_unchanged(agent, actor, StorageMoveOutcome.BACKUP_FAILED, BACKUP_FAILED_DETAIL)
+            return
+        if backup.status != RestorePointStatus.READY:
+            self._end_unchanged(
+                agent, actor, StorageMoveOutcome.BACKUP_FAILED, backup.failure_reason or BACKUP_FAILED_DETAIL
+            )
+            return
+        target = self.agent_storage_sizes.resolve(agent.storage_move_target_size_id)
+        if backup.content_bytes is None:
+            self._end_unchanged(agent, actor, StorageMoveOutcome.BACKUP_FAILED, UNMEASURED_DETAIL, backup.id)
+            return
+        if backup.content_bytes > target.storage_bytes * FIT_RATIO:
+            reason = (
+                f"The Agent's files take {_gibibytes(backup.content_bytes)}, too much for "
+                f"{target.name} ({_gibibytes(target.storage_bytes)}) to leave room to keep working."
+            )
+            self._end_unchanged(agent, actor, StorageMoveOutcome.TOO_LARGE, reason, backup.id)
+            return
+        # Recovery puts the volume back at this size, so it is read before the volume goes.
+        current_size = self.agents.volume_storage_bytes(agent.id) or agent.provisioned_storage_bytes
+        if current_size is None:
+            self._end_unchanged(agent, actor, StorageMoveOutcome.MOVE_FAILED, UNREAD_VOLUME_DETAIL, backup.id)
+            return
+        self.repository.record_provisioned_storage(agent.id, current_size)
+        self.repository.record_storage_move_step(agent.id, StorageMoveStep.REPLACING)
+
+    def _backed_up(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> AgentRestorePoint:
+        """The move's backup, once its capture has ended. A resumed move waits for the one it
+        started rather than taking another."""
+        backup_id = agent.storage_move_restore_point_id
+        if backup_id is None:
+            backup = self.restore_points.capture_for_storage_move(agent.id, actor, actor_display)
+            backup_id = backup.id
+            self.repository.record_storage_move_step(agent.id, StorageMoveStep.CAPTURING, restore_point_id=backup_id)
+        return self.restore_points.wait_until_terminal(
+            agent.id,
+            backup_id,
+            timeout_seconds=self.config.restore_point_capture_timeout_seconds,
+            on_poll=self._beat(agent.id),
+        )
+
+    def _end_unchanged(
+        self,
+        agent: Agent,
+        actor: ActorIdentity,
+        outcome: StorageMoveOutcome,
+        reason: str,
+        backup_id: UUID | None = None,
+    ) -> None:
+        """End a move that never touched the volume: its backup is no use, and the Agent runs
+        again if it was running."""
+        if backup_id is not None:
+            self.restore_points.discard_storage_move_backup(agent.id, backup_id)
+        if agent.storage_move_restart:
+            self.agents.start_for_storage_move(agent.id, actor)
+        self.repository.finish_storage_move(
+            agent.id, outcome, failure_reason=reason, backup_removed=backup_id is not None
+        )
+
+    # --- after it: the files are in the backup until a restore succeeds ------------------
+
+    def _replace(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> None:
+        target = self.agent_storage_sizes.resolve(agent.storage_move_target_size_id)
+        try:
+            self.agents.replace_volume(agent.id, target.storage_bytes)
+        except ApiException:
+            logger.exception("The cluster refused the new volume of agent %s", agent.id)
+            self.repository.record_storage_move_step(
+                agent.id, StorageMoveStep.RECOVERING, failure_reason=VOLUME_REFUSED_DETAIL
+            )
+            return
+        self.repository.record_storage_move_step(agent.id, StorageMoveStep.RESTORING)
+
+    def _restore(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> None:
+        failure = self._restore_backup(agent, actor, actor_display)
+        if failure is None:
+            self.repository.record_storage_move_step(agent.id, StorageMoveStep.STARTING)
+        else:
+            self.repository.record_storage_move_step(agent.id, StorageMoveStep.RECOVERING, failure_reason=failure)
+
+    def _start(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> None:
+        target = self.agent_storage_sizes.resolve(agent.storage_move_target_size_id)
+        self.repository.record_provisioned_storage(agent.id, target.storage_bytes)
+        self._record_size(agent, actor, actor_display)
+        backup_id = agent.storage_move_restore_point_id
+        if agent.storage_move_restart and not self.agents.start_for_storage_move(agent.id, actor):
+            self.repository.finish_storage_move(
+                agent.id, StorageMoveOutcome.SUCCEEDED, failure_reason=NOT_STARTED_DETAIL
+            )
+            return
+        if backup_id is not None:
+            self.restore_points.discard_storage_move_backup(agent.id, backup_id)
+        self.repository.finish_storage_move(agent.id, StorageMoveOutcome.SUCCEEDED, backup_removed=True)
+
+    def _record_size(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> None:
+        with self.repository.lifecycle_lock(agent.id) as acquired:
+            if not acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Agent {agent.id} has a lifecycle operation already in progress",
+                )
+            current = self.repository.get_by_id(agent.id)
+            if current is None:
+                return
+            try:
+                result = self.repository.set_agent_storage_size_with_event(
+                    current,
+                    agent.storage_move_target_size_id,
+                    actor=actor,
+                    actor_display=actor_display,
+                    by_platform=agent.storage_move_by_platform,
+                    chosen_earlier=True,
+                )
+            except AgentStorageSizeSetByPlatform:
+                # A Platform Administrator's override landed during the move. It stands; the
+                # volume it gets is settled at the next start.
+                logger.warning("Agent %s was given a storage size by the platform while it moved", agent.id)
+                return
+        if result is not None:
+            self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
+
+    def _recover(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> None:
+        """Put the volume back at the size it had, with the files on it. A failure here raises,
+        leaving the move interrupted here: resuming it tries the recovery again."""
+        previous_size = agent.provisioned_storage_bytes
+        if previous_size is None:
+            raise RuntimeError(f"The storage move of agent {agent.id} does not know the volume's old size")
+        self.agents.replace_volume(agent.id, previous_size)
+        failure = self._restore_backup(agent, actor, actor_display)
+        if failure is not None:
+            raise RuntimeError(f"The storage move of agent {agent.id} could not recover: {failure}")
+        if agent.storage_move_restart:
+            self.agents.start_for_storage_move(agent.id, actor)
+        self.repository.finish_storage_move(
+            agent.id, StorageMoveOutcome.MOVE_FAILED, failure_reason=agent.storage_move_failure_reason
+        )
+
+    def _restore_backup(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> str | None:
+        """Restore the move's backup onto the Agent's volume. None when it succeeded, else why
+        it failed. A wait that runs out raises: the restore may yet finish."""
+        backup_id = agent.storage_move_restore_point_id
+        if backup_id is None:
+            raise RuntimeError(f"The storage move of agent {agent.id} has no backup to restore")
+        timeout = self.config.restore_point_restore_timeout_seconds
+        # A resumed move first lets a restore an earlier attempt started finish.
+        earlier = self.restore_points.wait_until_terminal(
+            agent.id, backup_id, timeout_seconds=timeout, on_poll=self._beat(agent.id)
+        )
+        if earlier.status == RestorePointStatus.FAILED:
+            self.restore_points.reopen_failed_restore(backup_id)
+        try:
+            self.restore_points.restore_for_storage_move(agent.id, backup_id, actor, actor_display)
+        except HTTPException as exc:
+            if exc.status_code < status.HTTP_500_INTERNAL_SERVER_ERROR:
+                raise
+            return str(exc.detail)
+        restored = self.restore_points.wait_until_terminal(
+            agent.id, backup_id, timeout_seconds=timeout, on_poll=self._beat(agent.id)
+        )
+        if restored.status == RestorePointStatus.READY:
+            return None
+        self.restore_points.reopen_failed_restore(backup_id)
+        return restored.failure_reason or RESTORE_FAILED_DETAIL
+
+    def _beat(self, agent_id: UUID) -> Callable[[], None]:
+        return lambda: self.repository.beat_storage_move(agent_id)
