@@ -41,6 +41,7 @@ _FEATURE_LABELS = {
     TierFeature.AGENT_WEBHOOKS: "agent webhooks",
     TierFeature.AGENT_MEMORY: "agent memory",
     TierFeature.TEAM: "inviting teammates",
+    TierFeature.ANOMALY_DETECTION: "unusual activity checks",
     TierFeature.PRIORITY_SUPPORT: "priority support",
 }
 _PLATFORM_LABELS = {
@@ -137,6 +138,7 @@ _RULES: dict[UsageAction, _Rule] = {
     UsageAction.ENABLE_MEMORY: _AGENT_MEMORY,
     UsageAction.GRANT_MEMORY_ACCESS: _AGENT_MEMORY,
     UsageAction.INVITE_MEMBER: _Feature(TierFeature.TEAM),
+    UsageAction.DETECT_ANOMALIES: _Feature(TierFeature.ANOMALY_DETECTION),
     UsageAction.BUY_CREDIT: _PaidTier(),
 }
 
@@ -153,6 +155,11 @@ class TierUsagePolicy(UsageGuard):
     def allows(self, organization_id: UUID, action: UsageAction, subject: UsageSubject | None = None) -> bool:
         tier = self.repository.for_organization(organization_id)
         return tier is None or _RULES[action].allowed(tier, subject or UsageSubject())
+
+    def allowed_organization_ids(self, action: UsageAction) -> list[UUID]:
+        rule, subject = _RULES[action], UsageSubject()
+        allowed = [tier.id for tier in self.repository.list_all() if rule.allowed(tier, subject)]
+        return self.repository.organizations_on_any(allowed)
 
     def check(
         self,

@@ -8,6 +8,7 @@ from pydantic import BaseModel as PydanticBaseModel
 from pydantic import ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field as SqlField
+from sqlmodel import SQLModel
 
 from api.domains.anomalies.detection import RateSignal, Sensitivity
 from api.infrastructure.postgres.models import BaseModel
@@ -78,15 +79,29 @@ def _check_in(column: str, values: type[StrEnum]) -> str:
     return f"{column} IN ({allowed})"
 
 
+class PlatformAnomalySettings(SQLModel, table=True):
+    """Whether anomaly detection is on for the platform, set by Platform Administrators.
+    No row means off."""
+
+    __tablename__: str = "platform_anomaly_settings"
+    __table_args__ = (sa.CheckConstraint("id = 1", name="ck_platform_anomaly_settings_singleton"),)
+
+    id: int = SqlField(default=1, primary_key=True)
+    enabled: bool = SqlField(default=False, nullable=False)
+    updated_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
+    updated_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+
+
 class OrganizationAnomalySettings(BaseModel, table=True):
-    """Whether an Organization has turned anomaly detection on, and whether what it flags
-    is emailed to Owners and Admins. No row means detection off and alerts on."""
+    """Whether an Organization has turned anomaly detection off, and whether what it flags
+    is emailed to Owners and Admins. No row means detection on and alerts on. Detection
+    also needs the platform switch and the Organization's Tier (`availability`)."""
 
     __tablename__: str = "organization_anomaly_settings"
     __table_args__ = (sa.UniqueConstraint("organization_id", name="uq_organization_anomaly_settings_organization_id"),)
 
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
-    enabled: bool = SqlField(default=False, nullable=False)
+    enabled: bool = SqlField(default=True, nullable=False)
     alerts_enabled: bool = SqlField(
         default=True,
         sa_column=sa.Column(sa.Boolean(), nullable=False, server_default=sa.true()),
@@ -274,8 +289,25 @@ class AgentAnomaly(BaseModel, table=True):
     resolution_note: str | None = SqlField(default=None, nullable=True, sa_type=sa.Text)
 
 
-class AnomalyDetectionSettingsRead(PydanticBaseModel):
+class PlatformAnomalySettingsRead(PydanticBaseModel):
     enabled: bool
+    updated_at: datetime | None = None
+
+
+class PlatformAnomalySettingsUpdate(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
+class AnomalyDetectionSettingsRead(PydanticBaseModel):
+    # Whether a Platform Administrator has detection on. While it is off nothing is
+    # checked, and the Organization's other routes answer 404.
+    platform_enabled: bool
+    enabled: bool
+    # Whether the Organization's Tier allows detection. While it does not, nothing is
+    # checked whatever `enabled` says, and it cannot be turned on.
+    tier_allows: bool
     alerts_enabled: bool
     can_manage: bool
     updated_at: datetime | None

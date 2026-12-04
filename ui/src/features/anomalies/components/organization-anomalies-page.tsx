@@ -13,7 +13,7 @@ import { TaskFilterSelect } from "@/features/tasks/components/task-filter-select
 
 import { useOrganizationAnomalies } from "../hooks/use-agent-anomalies";
 import { useAnomalyDetection } from "../hooks/use-anomaly-detection";
-import { useCanReadAnomalies } from "../hooks/use-can-read-anomalies";
+import { useAnomalyAvailability } from "../hooks/use-anomaly-availability";
 import { AnomalySeveritySchema, type AnomalySeverity } from "../schemas";
 import { REVIEW_FILTERS, SEVERITY_LABELS, type ReviewFilter } from "../utils";
 import { AnomalyRow } from "./agent-anomalies-tab";
@@ -34,7 +34,9 @@ function Muted({ children }: { children: React.ReactNode }) {
 export function OrganizationAnomaliesPage() {
   const router = useRouter();
   const { selectedOrganization } = useOrganizationContext();
-  const canRead = useCanReadAnomalies();
+  // Owners and Admins, while the checks are on for the platform and in the tier.
+  const availability = useAnomalyAvailability();
+  const canRead = availability.activity;
   const [filters, setFilters] = useQueryStates(
     {
       agent: parseAsString,
@@ -53,9 +55,12 @@ export function OrganizationAnomaliesPage() {
   });
 
   useEffect(() => {
-    // A Member who lands here (say, by switching Organizations on this page) goes home.
-    if (selectedOrganization && !canRead) router.replace(`/dashboard/${selectedOrganization.id}`);
-  }, [canRead, selectedOrganization, router]);
+    // A Member who lands here (say, by switching Organizations on this page) goes home,
+    // and so does anyone once the checks are off for the platform or left out of the tier.
+    if (selectedOrganization && !availability.isLoading && !canRead) {
+      router.replace(`/dashboard/${selectedOrganization.id}`);
+    }
+  }, [availability.isLoading, canRead, selectedOrganization, router]);
   if (!canRead) return null;
 
   const filtered = Boolean(filters.agent || filters.severity || filters.status);

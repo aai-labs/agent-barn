@@ -13,11 +13,16 @@ import {
 } from "../schemas";
 import { anomaliesKey } from "../utils";
 
-/** Whether the active Organization checks its Agents for unusual activity, and emails what is flagged. */
-export function useAnomalyDetection() {
-  const orgApiBase = useOrganizationApiBase();
+/**
+ * Whether the active Organization checks its Agents for unusual activity, and emails what
+ * is flagged. `platformEnabled` on the answer says whether the checks are on for the platform.
+ */
+export function useAnomalyDetection({ enabled = true }: { enabled?: boolean } = {}) {
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
+  // Not `useOrganizationApiBase`, which throws without an Organization: the rail asks on
+  // every page, including those with none, where the query below stays off.
+  const orgApiBase = `/api/v1/organizations/${organizationId}`;
 
   const query = useQuery({
     queryKey: anomaliesKey.detection(organizationId),
@@ -27,10 +32,15 @@ export function useAnomalyDetection() {
       });
       return response.data;
     },
-    enabled: Boolean(organizationId),
+    enabled: enabled && Boolean(organizationId),
   });
 
-  return { settings: query.data, isLoading: query.isPending, error: query.error, refetch: query.refetch };
+  return {
+    settings: query.data,
+    isLoading: query.isPending,
+    error: query.error,
+    refetch: query.refetch,
+  };
 }
 
 export function useUpdateAnomalyDetection() {

@@ -4,6 +4,7 @@ import type { AnomalyCategory, AnomalySeverity, AnomalySignal, RateSignal, Sensi
 
 export const anomaliesKey = {
   all: ["anomalies"] as const,
+  platform: () => ["platform-anomaly-settings"] as const,
   detection: (organizationId: string) => ["anomalies", "detection", organizationId] as const,
   agent: (organizationId: string, agentId: string) => ["anomalies", "agent", organizationId, agentId] as const,
   list: (organizationId: string, agentId: string) =>

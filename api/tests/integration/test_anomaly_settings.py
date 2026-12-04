@@ -2,7 +2,10 @@
 
 The contract under test:
 
-- detection is off until an Owner or Admin turns it on; Members cannot see or change it;
+- with detection on for the platform, it is on for an Organization until an Owner or
+  Admin turns it off; Members cannot see or change it;
+- while it is off for the platform, Organizations do not have it at all;
+- an Organization whose Tier does not allow it sees so, and can turn it off but not on;
 - an Owner or Admin may set an Agent's sensitivity and hard caps; nobody else may,
   including a Member who owns the Agent;
 - every change leaves an audit Event behind, and an unchanged value leaves none.
@@ -25,6 +28,7 @@ from api.tests.steps.agent import (
     there_is_agent_access,
     there_is_an_agent,
 )
+from api.tests.steps.anomalies import anomaly_detection_is_on_for_the_platform
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
 from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
@@ -36,6 +40,7 @@ _BASE = [
     create_test_client(),
     database_repo_is_ready(),
     database_is_clean(),
+    anomaly_detection_is_on_for_the_platform(),
 ]
 
 DETECTION = "/api/v1/organizations/{organization_id}/anomaly-detection"
@@ -83,29 +88,32 @@ def put_override(context, body: dict):
     )
 
 
-def test_detection_is_off_until_turned_on():
+def test_detection_is_on_until_turned_off():
     with given(signed_in()) as context:
         response = get_detection(context)
 
         assert_that(response.status_code, equal_to(status.HTTP_200_OK))
-        assert_that(response.json(), has_entries(enabled=False, can_manage=True))
+        assert_that(response.json(), has_entries(enabled=True, tier_allows=True, can_manage=True))
 
 
-def test_an_owner_turns_detection_on():
+def test_an_owner_turns_detection_off_and_on_again():
     with given(signed_in()) as context:
-        with when("the Owner turns detection on"):
-            response = put_detection(context, True)
+        with when("the Owner turns detection off"):
+            response = put_detection(context, False)
 
-        with then("it is on, now and on the next read"):
+        with then("it is off, now and on the next read"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
-            assert_that(get_detection(context).json(), has_entries(enabled=True))
+            assert_that(get_detection(context).json(), has_entries(enabled=False))
+
+        with then("and on again once turned back on"):
+            assert_that(put_detection(context, True).json(), has_entries(enabled=True))
 
 
-def test_an_admin_turns_detection_on():
+def test_an_admin_turns_detection_off():
     with given(signed_in(OrganizationRole.ADMIN)) as context:
-        response = put_detection(context, True)
+        response = put_detection(context, False)
 
-        assert_that(response.json(), has_entries(enabled=True))
+        assert_that(response.json(), has_entries(enabled=False))
 
 
 def test_a_member_cannot_see_whether_detection_is_on():
@@ -125,17 +133,17 @@ def test_an_organization_the_caller_does_not_belong_to_is_out_of_reach():
         assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN))
 
 
-def test_turning_detection_on_is_audited():
+def test_turning_detection_off_is_audited():
     with given(signed_in()) as context:
-        put_detection(context, True)
+        put_detection(context, False)
 
         (event,) = events_named(context, SETTINGS_CHANGED)
-        assert_that(event.payload, has_entries(enabled=True, previous_enabled=False))
+        assert_that(event.payload, has_entries(enabled=False, previous_enabled=True))
 
 
 def test_saving_the_same_value_leaves_no_audit_event():
     with given(signed_in()) as context:
-        put_detection(context, False)
+        put_detection(context, True)
 
         assert_that(events_named(context, SETTINGS_CHANGED), empty())
 

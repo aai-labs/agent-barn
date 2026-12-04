@@ -24,8 +24,18 @@ export const AnomalySignalSchema = z.enum([
 ]);
 export type AnomalySignal = z.infer<typeof AnomalySignalSchema>;
 
-export const AnomalyDetectionSettingsSchema = z.object({
+export const PlatformAnomalySettingsSchema = z.object({
   enabled: z.boolean(),
+  updatedAt: z.string().nullable().optional(),
+});
+export type PlatformAnomalySettings = z.infer<typeof PlatformAnomalySettingsSchema>;
+
+export const AnomalyDetectionSettingsSchema = z.object({
+  /** Whether a Platform Administrator has the checks on. Off hides unusual activity. */
+  platformEnabled: z.boolean(),
+  enabled: z.boolean(),
+  /** Whether the Organization's tier includes the checks. Without it nothing is checked. */
+  tierAllows: z.boolean(),
   alertsEnabled: z.boolean(),
   canManage: z.boolean(),
   updatedAt: z.string().nullable(),

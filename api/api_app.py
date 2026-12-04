@@ -37,7 +37,7 @@ from api.domains.agent_webhooks.routes import agent_webhook_ingress_router, agen
 from api.domains.agents.platform_routes import platform_agents_router
 from api.domains.agents.routes import agents_router
 from api.domains.agents.service import AgentService
-from api.domains.anomalies.routes import anomalies_router
+from api.domains.anomalies.routes import anomalies_router, platform_anomalies_router
 from api.domains.api_keys.routes import router as api_keys_router
 from api.domains.artifacts.routing import router as agent_artifacts_router
 from api.domains.auth.routes import auth_router
@@ -240,6 +240,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(playbook_extractions_router)
     subapi.include_router(platform_playbooks_router)
     subapi.include_router(platform_decisions_router)
+    subapi.include_router(platform_anomalies_router)
     subapi.include_router(integrations_router)
     subapi.include_router(sharepoint_sign_in_router)
     subapi.include_router(microsoft_callback_router)

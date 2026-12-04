@@ -13,6 +13,7 @@ import { AppErrorState } from "@/components/app-error-state";
 import { AgentCostsPanel } from "@/features/costs/components/agent-costs-panel";
 import { AgentResourceUsageTab } from "@/features/resource-usage/components/agent-resource-usage-tab";
 import { AgentAnomaliesTab } from "@/features/anomalies/components/agent-anomalies-tab";
+import { useAnomalyAvailability } from "@/features/anomalies/hooks/use-anomaly-availability";
 import { AgentAvatar } from "./agent-avatar";
 import { AgentLifecycleMenu } from "./agent-lifecycle-menu";
 import { AgentMetaBadges } from "./agent-meta-badges";
@@ -55,7 +56,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
   const canReadActivity = canAgent(agent, "activity.read");
   const { role } = useActiveOrgRole();
   const tierAllowsWorkflows = useTierEntitlements().hasFeature("workflows");
-  const tabs = visibleAgentPageTabs(agent, role);
+  const tabs = visibleAgentPageTabs(agent, role, useAnomalyAvailability().activity);
   const canExtractPlaybooks = tabs.includes("playbooks");
   // The desktop path bar carries the Agent's lifecycle and Share actions; the page's own
   // copies wait for this check so the two never coexist.

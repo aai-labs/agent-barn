@@ -17,7 +17,7 @@ import {
 
 import { useOrganizationBilling } from "@/features/billing/hooks/use-organization-billing";
 import { usePlatformView } from "@/features/organizations/hooks/use-platform-view";
-import { useCanReadAnomalies } from "@/features/anomalies/hooks/use-can-read-anomalies";
+import { useAnomalyAvailability } from "@/features/anomalies/hooks/use-anomaly-availability";
 import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-role";
 import { useAwaitingApprovals } from "@/features/workflows/hooks/use-workflow-runs";
 import { waitsOnViewer } from "@/features/workflows/run-schemas";
@@ -43,7 +43,7 @@ export function useRailModel(): RailModel {
   const pathname = usePathname() ?? "";
   // Owners/admins (and platform admins) manage members and see org spend; plain members can't.
   const { canManage, role, selectedOrganization } = useActiveOrgRole();
-  const canReadAnomalies = useCanReadAnomalies();
+  const anomalies = useAnomalyAvailability();
   // From the view you are in, which a page outside both (your Account) keeps.
   const isPlatformView = usePlatformView();
   // Only the owner buys credit, and only where this organization can.
@@ -139,12 +139,14 @@ export function useRailModel(): RailModel {
       active: pathname.startsWith(`${orgBase}/tasks`),
     },
     // Owners and Admins only, through anomaly.read; a Platform Administrator outside the
-    // Organization has no access to it, unlike the Owner/Admin pages above.
-    ...(canReadAnomalies
+    // Organization has no access to it, unlike the Owner/Admin pages above. Only while the
+    // checks are on for the platform and in the Organization's tier.
+    ...(anomalies.activity
       ? [
           {
             key: "unusual-activity",
-            label: "Unusual activity",
+            // Short enough for the rail; the page it opens is titled Unusual activity.
+            label: "Flagged",
             href: `${orgBase}/unusual-activity`,
             icon: ShieldAlert,
             active: pathname.startsWith(`${orgBase}/unusual-activity`),

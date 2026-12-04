@@ -12,6 +12,7 @@ from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent
 from api.domains.agents.service import AgentService
 from api.domains.anomalies.alerts import quarantines
+from api.domains.anomalies.availability import AnomalyAvailability
 from api.domains.anomalies.classification import (
     MAX_ITEMS_PER_DECISION,
     AgentContext,
@@ -35,7 +36,7 @@ from api.domains.anomalies.detection import (
     rate_baseline,
     rate_threshold,
 )
-from api.domains.anomalies.exceptions import QuarantineNotReleasable
+from api.domains.anomalies.exceptions import AnomalyDetectionUnavailable, QuarantineNotReleasable
 from api.domains.anomalies.models import (
     NEW_SIGNAL_BY_KIND,
     AgentAnomaly,
@@ -54,6 +55,8 @@ from api.domains.anomalies.models import (
     AnomalySignal,
     ClassificationState,
     OrganizationAnomalyRead,
+    PlatformAnomalySettingsRead,
+    PlatformAnomalySettingsUpdate,
     RateBaselineRead,
     ResolutionOutcome,
     ReviewStatus,
@@ -65,6 +68,7 @@ from api.domains.anomalies.repository import (
     AnomalyRepository,
     AnomalySettingsRepository,
     OverrideValues,
+    PlatformAnomalyRepository,
     Review,
     SeenUse,
 )
@@ -75,9 +79,11 @@ from api.domains.costs.service import CostService
 from api.domains.decisions.service import DecisionService
 from api.domains.events import EventDeliveryDispatcher, resolve_actor_identity
 from api.domains.organizations.lookup import OrganizationLookupService
+from api.domains.platform_admin.service import PlatformAdminService
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
 from api.domains.tool_calls.service import ToolCallService
+from api.domains.usage.guard import UsageAction, UsageGuard
 from api.infrastructure.litellm.decisions import DecisionError
 from api.infrastructure.shared.models import PaginatedItems, Pagination
 
@@ -244,8 +250,10 @@ def _baseline_window(until: datetime) -> tuple[datetime, datetime]:
 @singleton
 @dataclass
 class AnomalyCheckService:
-    """The scheduled check: each Agent of each opted-in Organization against its own
-    last fourteen days.
+    """The scheduled check: each Agent of each Organization detection runs for against
+    its own last fourteen days. It runs where it is on for the platform, the Organization's
+    Tier allows it and the Organization has not turned it off, and each run stops it
+    everywhere else.
 
     Background work. It takes Organizations and Agents from persisted rows and reads
     other domains only through their services.
@@ -260,6 +268,7 @@ class AnomalyCheckService:
     decision_service: DecisionService
     conversation_service: ConversationService
     event_delivery_dispatcher: EventDeliveryDispatcher
+    availability: AnomalyAvailability
 
     def windows(self, now: datetime) -> tuple[datetime, datetime | None]:
         """Where the checked hour ends for tool and Business Action figures, and for LLM
@@ -270,7 +279,13 @@ class AnomalyCheckService:
 
     def run_checks(self, now: datetime | None = None) -> CheckSummary:
         until, cost_until = self.windows(now or datetime.now(UTC))
-        organizations = self.repository.enabled_organization_ids()
+        turned_off = self.repository.turned_off_organization_ids()
+        organizations = [
+            organization_id
+            for organization_id in self.availability.available_organization_ids()
+            if organization_id not in turned_off
+        ]
+        self.repository.stop_except(organizations)
         agents = failures = 0
         for organization_id in organizations:
             agent_ids = self.agent_service.live_agent_ids(organization_id)
@@ -315,7 +330,9 @@ class AnomalyCheckService:
         started: list[UUID] = []
         alert_deliveries: list[UUID] = []
         with self.repository.check_writes(organization_id, agent_id, version) as writes:
-            if writes is None:
+            # Asked with the setting locked, so as late as it can be: the platform switch or
+            # the Tier may have changed since the run chose this Organization.
+            if writes is None or not self.availability.available(organization_id):
                 logger.info("Detection changed while agent %s was checked; nothing was recorded", agent_id)
                 return
             for signal, verdict, at in rates:
@@ -638,8 +655,30 @@ class AnomalyService:
     organization_lookup: OrganizationLookupService
     event_delivery_dispatcher: EventDeliveryDispatcher
     agent_service: AgentService
+    platform_repository: PlatformAnomalyRepository
+    platform_admin_service: PlatformAdminService
+    availability: AnomalyAvailability
+    usage: UsageGuard
+
+    def get_platform_settings(self, context: CurrentUserContext) -> PlatformAnomalySettingsRead:
+        self.platform_admin_service.require_platform_admin(context.user)
+        return self.platform_repository.read()
+
+    def update_platform_settings(
+        self, data: PlatformAnomalySettingsUpdate, context: CurrentUserContext
+    ) -> PlatformAnomalySettingsRead:
+        """Turn anomaly detection on or off for every Organization. The next scheduled check
+        stops or starts it; nothing is checked or ended here."""
+        self.platform_admin_service.require_platform_admin(context.user)
+        settings, delivery_ids = self.platform_repository.set_enabled(
+            data.enabled, context.user.id, context.user.full_name or context.user.email
+        )
+        self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
+        return settings
 
     def get_settings(self, organization_id: UUID, context: CurrentUserContext) -> AnomalyDetectionSettingsRead:
+        # Answered while it is off for the platform too, saying so: the web app asks on
+        # every page to decide what to show.
         self.permission_policy.require(context, organization_id, PermissionKey.ANOMALY_READ, detail=READ_DENIED_DETAIL)
         return self._settings_read(organization_id, context)
 
@@ -649,6 +688,10 @@ class AnomalyService:
         self.permission_policy.require(
             context, organization_id, PermissionKey.ANOMALY_MANAGE, detail=MANAGE_DENIED_DETAIL
         )
+        self._require_platform_enabled()
+        if data.enabled:
+            # Only turning it on is new use; turning it off or changing alerts is always allowed.
+            self.usage.check(organization_id, UsageAction.DETECT_ANOMALIES)
         delivery_ids = self.settings_repository.update_settings_with_events(
             organization_id,
             enabled=data.enabled,
@@ -702,6 +745,7 @@ class AnomalyService:
         """Every live Agent's flagged activity, for those who may see the Organization's
         unusual activity (who see all its Agents)."""
         self.permission_policy.require(context, organization_id, PermissionKey.ANOMALY_READ, detail=READ_DENIED_DETAIL)
+        self._require_platform_enabled()
         names = self.agent_service.live_agent_names(organization_id)
         if agent_id is None:
             agent_ids = list(names)
@@ -756,7 +800,9 @@ class AnomalyService:
         """Let a quarantined Agent start again, once its critical activity is resolved. It
         stays stopped until someone starts it. Owners and Admins only: an Agent's own Editor
         can start and stop it, but not this."""
-        agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_MANAGE, REVIEW_DENIED_DETAIL)
+        agent = self._require_agent(
+            agent_id, context, PermissionKey.ANOMALY_MANAGE, REVIEW_DENIED_DETAIL, while_unavailable=True
+        )
 
         def ensure_resolved() -> None:
             # Asked with the Agent locked: critical activity flagged after this looks is
@@ -808,7 +854,8 @@ class AnomalyService:
             seen[SeenKind(row.kind)].append(row.subject)
         settings = self.settings_repository.get_settings(agent.organization_id)
         return AgentNormalBehaviourRead(
-            detection_enabled=settings is not None and settings.enabled,
+            detection_enabled=(settings is None or settings.enabled)
+            and self.availability.plan_allows(agent.organization_id),
             enough_history=has_enough_history(history.active_days),
             active_days=history.active_days,
             rates=rates,
@@ -822,16 +869,36 @@ class AnomalyService:
         )
 
     def _require_agent(
-        self, agent_id: UUID, context: CurrentUserContext, permission: PermissionKey, detail: str
+        self,
+        agent_id: UUID,
+        context: CurrentUserContext,
+        permission: PermissionKey,
+        detail: str,
+        *,
+        while_unavailable: bool = False,
     ) -> Agent:
+        """An Agent stopped for unusual activity keeps everything here while detection is
+        off for the platform, since releasing it takes seeing and resolving what stopped
+        it. `while_unavailable` is for the release itself, which says so when the Agent
+        isn't quarantined rather than hiding."""
         agent = self.agent_authorization.require_visible(context, agent_id)
         self.permission_policy.require(context, agent.organization_id, permission, detail=detail)
+        if not while_unavailable and agent.quarantined_at is None:
+            self._require_platform_enabled()
         return agent
+
+    def _require_platform_enabled(self) -> None:
+        """Asked after authorization, so who may not see unusual activity is refused as
+        before whether or not it is on."""
+        if not self.availability.platform_enabled():
+            raise AnomalyDetectionUnavailable()
 
     def _settings_read(self, organization_id: UUID, context: CurrentUserContext) -> AnomalyDetectionSettingsRead:
         settings = self.settings_repository.get_settings(organization_id)
         return AnomalyDetectionSettingsRead(
-            enabled=settings is not None and settings.enabled,
+            platform_enabled=self.availability.platform_enabled(),
+            enabled=settings is None or settings.enabled,
+            tier_allows=self.availability.plan_allows(organization_id),
             alerts_enabled=settings is None or settings.alerts_enabled,
             can_manage=self.permission_policy.resolve(context, organization_id, PermissionKey.ANOMALY_MANAGE)
             is not None,

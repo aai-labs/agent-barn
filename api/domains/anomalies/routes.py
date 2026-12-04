@@ -14,15 +14,37 @@ from api.domains.anomalies.models import (
     AnomalyDetectionSettingsUpdate,
     AnomalyResolve,
     OrganizationAnomalyRead,
+    PlatformAnomalySettingsRead,
+    PlatformAnomalySettingsUpdate,
     ReviewStatus,
     SeverityLevel,
 )
 from api.domains.anomalies.service import AnomalyService
 from api.domains.auth.models import CurrentUserContext
-from api.domains.auth.utils import get_current_user
+from api.domains.auth.utils import get_current_user, require_platform_admin
 from api.infrastructure.shared.models import PaginatedItems, Pagination
 
 anomalies_router = APIRouter(prefix="/organizations/{organization_id}", tags=["anomalies"])
+platform_anomalies_router = APIRouter(prefix="/platform/settings/anomaly-detection", tags=["platform-settings"])
+
+
+@platform_anomalies_router.get("", response_model=PlatformAnomalySettingsRead)
+def get_platform_anomaly_detection(
+    context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
+    service: Annotated[AnomalyService, Injected(AnomalyService)],
+):
+    """Whether anomaly detection is on for the platform."""
+    return service.get_platform_settings(context)
+
+
+@platform_anomalies_router.put("", response_model=PlatformAnomalySettingsRead)
+def update_platform_anomaly_detection(
+    data: PlatformAnomalySettingsUpdate,
+    context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
+    service: Annotated[AnomalyService, Injected(AnomalyService)],
+):
+    """Turn anomaly detection on or off for the platform."""
+    return service.update_platform_settings(data, context)
 
 
 @anomalies_router.get("/anomaly-detection", response_model=AnomalyDetectionSettingsRead)

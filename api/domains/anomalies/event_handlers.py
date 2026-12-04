@@ -9,6 +9,7 @@ from injector import inject
 from api.core.config import Config
 from api.domains.agents.service import AgentService
 from api.domains.anomalies.alerts import AlertDecision, alert_decision, describe, quarantines
+from api.domains.anomalies.availability import AnomalyAvailability
 from api.domains.anomalies.repository import AnomalyRepository, AnomalySettingsRepository
 from api.domains.events.catalog import (
     AGENT_ANOMALY_ALERT_EMAIL_HANDLER,
@@ -47,11 +48,13 @@ class AnomalyAlertEmailHandler:
     retried rather than sent without its classification.
 
     Whether the Organization still wants alerts is read here too, so turning detection or
-    alerts off also stops one already queued.
+    alerts off also stops one already queued, as does detection being turned off for the
+    platform or the Organization's Tier no longer allowing it.
     """
 
     repository: AnomalyRepository
     settings_repository: AnomalySettingsRepository
+    availability: AnomalyAvailability
     agent_service: AgentService
     organization_lookup: OrganizationLookupService
     email_service: EmailService
@@ -65,7 +68,9 @@ class AnomalyAlertEmailHandler:
             raise TerminalEventHandlerError("Unusual activity alert requires an Organization")
         organization_id = event.organization_id
         settings = self.settings_repository.get_settings(organization_id)
-        if settings is None or not settings.enabled or not settings.alerts_enabled:
+        if settings is not None and not (settings.enabled and settings.alerts_enabled):
+            return
+        if not self.availability.available(organization_id):
             return
         agent_id = UUID(str(event.payload["agent_id"]))
         anomalies = self.repository.anomalies_of_check(UUID(str(event.payload["check_id"])))
