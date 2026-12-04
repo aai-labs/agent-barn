@@ -39,6 +39,10 @@ from api.domains.resource_usage.models import ResourceUsageRange, UsageWindow
 from api.domains.resource_usage.repository import ResourceUsageRepository
 from api.infrastructure.prometheus.client import PrometheusClient, PrometheusError
 
+# One worker runs the whole file, so a run starts the module's Prometheus once and not once
+# on every xdist worker that is dealt one of its tests.
+pytestmark = pytest.mark.xdist_group("prometheus_contract")
+
 _IMAGE = os.environ.get("TESTCONTAINERS_PROMETHEUS_IMAGE", "prom/prometheus:v3.5.0")
 _PASSWORD = "contractPassw0rd123"
 _SCRIPT = Path(__file__).resolve().parents[2] / "domains" / "agents" / "scripts" / "hermes" / "healthz-server.py"

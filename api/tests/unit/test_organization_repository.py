@@ -1,3 +1,4 @@
+import pytest
 from hamcrest import assert_that, equal_to, has_length, is_not, none
 
 from api.domains.organizations.models import OrganizationFilter
@@ -6,6 +7,9 @@ from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import prepare_injector
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
+
+# Reads and writes the PostgreSQL test database, which a unit test has to ask for.
+pytestmark = pytest.mark.usefixtures("test_database")
 
 
 def test_i_can_get_organization_read_with_owner_details():

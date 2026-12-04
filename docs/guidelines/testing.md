@@ -90,7 +90,7 @@ deployment limits cannot change their expected budget contracts.
 | `make fix-api` | Ruff autofix and formatting; modifies files | None |
 | `make check-migrations` | Exactly one Alembic head | None |
 | `make check-memory` | Rendered gateway/backend isolation and authentication contracts | Helm 3.19.0 |
-| `make test-api` | API unit and integration tests, excluding the Kubernetes client test; runs one pytest-xdist worker per CPU, each with its own PostgreSQL container; tests marked `xdist_group("heavy_containers")` (pinned LiteLLM/Hindsight contracts) share one worker so those containers never start concurrently; `SHARD=K/N` runs only every Nth test (CI runs four shards in parallel) | Docker for Testcontainers PostgreSQL and the pinned Prometheus image, plus Node.js for the OpenClaw plugin and healthz metrics tests |
+| `make test-api` | API unit and integration tests, excluding the Kubernetes client test; runs pytest-xdist workers (one per core up to four, half the cores on a larger machine) against a single PostgreSQL container, migrated once into a template database that each worker clones into a database of its own; the workers also share one Garage, and the pinned LiteLLM contracts keep LiteLLM's tables in a scratch database on that PostgreSQL server; the Prometheus contract file is its own `xdist_group`, so one worker starts its Prometheus once; tests marked `xdist_group("heavy_containers")` (pinned LiteLLM/Hindsight contracts) share one worker so those containers never start concurrently; `SHARD=K/N` runs only every Nth test (CI runs four shards in parallel); `WORKERS=N` or `PYTEST_XDIST_AUTO_NUM_WORKERS=N` sets the worker count | Docker for Testcontainers PostgreSQL and the pinned Prometheus image, plus Node.js for the OpenClaw plugin and healthz metrics tests |
 | `make test-api-k8s` | Kubernetes client integration test | Docker plus a configured, disposable Kubernetes cluster whose target namespace already exists |
 | `make test-integration-isolation RUNTIME=both` | Opt-in Secrets/PVC transition contracts in a new disposable k3d cluster | Docker, k3d, kubectl, locally built `HERMES_TEST_IMAGE` and `OPENCLAW_TEST_IMAGE`; no provider accounts |
 | `make test-api-runtime` | Runtime contract tests against an explicitly selected built image | Docker and the image variable required by the selected test, such as `HERMES_TEST_IMAGE` |
@@ -216,6 +216,8 @@ API behavior changes MUST cover:
 - Key validation failures.
 - Not-found and conflict behavior.
 - Migration behavior when the database schema changes.
+
+Every test under `../../api/tests/integration/` gets the migrated PostgreSQL test database. A test under `../../api/tests/unit/` that reads or writes the database MUST ask for it with `pytestmark = pytest.mark.usefixtures("test_database")`; without it `DB_CONNECTION_URL` is an unreachable placeholder and the connection is refused. A run without xdist starts PostgreSQL only when a collected test asks for it, so a unit-only run needs no container.
 
 Integration tests use the real FastAPI app, migrated PostgreSQL, and additive Injector overrides. Follow the [GivenPy scenario conventions](#givenpy-scenarios) used in `../../api/tests/integration/`:
 

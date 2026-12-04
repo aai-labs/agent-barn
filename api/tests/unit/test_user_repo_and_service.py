@@ -1,5 +1,6 @@
 from uuid import uuid7
 
+import pytest
 from hamcrest import assert_that, calling, equal_to, has_length, is_not, none, raises
 
 from api.domains.users.exceptions import EmailTakenHTTPException
@@ -10,6 +11,9 @@ from api.tests.core.modules import prepare_injector
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
 from api.tests.steps.user import there_are_users
+
+# Reads and writes the PostgreSQL test database, which a unit test has to ask for.
+pytestmark = pytest.mark.usefixtures("test_database")
 
 
 def test_i_can_save_new_user():

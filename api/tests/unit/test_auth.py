@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid7
 
+import pytest
 from fastapi import HTTPException
 from hamcrest import assert_that, calling, equal_to, is_not, none, raises
 
@@ -11,6 +12,9 @@ from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import prepare_injector
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.user import there_is_a_user
+
+# Reads and writes the PostgreSQL test database, which a unit test has to ask for.
+pytestmark = pytest.mark.usefixtures("test_database")
 
 
 def test_i_can_save_and_get_refresh_token():

@@ -4298,14 +4298,20 @@ class AgentService:
         self.k8s.delete_deployment(f"agent-{agent_id}", self.config.k8s_namespace)
 
     def rebuild_running_agents_for_maintenance(
-        self, *, apply: bool
+        self, *, apply: bool, agent_ids: Collection[UUID] | None = None
     ) -> tuple[list[Agent], list[tuple[Agent, Exception]]]:
         """Sequentially rebuild running Agent workloads for an operator maintenance task.
+
+        With `agent_ids`, only those of them that are running are rebuilt; the caller
+        compares the returned Agents with what it asked for.
 
         This is intentionally an operator-only seam used by the cutover CLI; no HTTP
         route exposes this cross-Organization lifecycle authority.
         """
         agents = self.repository.find_all_running()
+        if agent_ids is not None:
+            wanted = set(agent_ids)
+            agents = [agent for agent in agents if agent.id in wanted]
         if not apply:
             return agents, []
         actor = ActorIdentity(type=ActorIdentityType.SYSTEM, id="agent-maintenance")

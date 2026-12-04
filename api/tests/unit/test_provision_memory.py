@@ -13,11 +13,6 @@ import pytest
 from api.scripts import provision_memory as bootstrap
 
 
-@pytest.fixture(scope="session", autouse=True)
-def setup_test_database():
-    yield
-
-
 @pytest.fixture
 def supplied_credentials(monkeypatch):
     values = {name: "test-" + name for name in bootstrap.CREDENTIAL_NAMES}
