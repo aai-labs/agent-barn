@@ -143,18 +143,19 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
       ) : (
         !error && (
           <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Tabs value={tab} onValueChange={changeTab}>
-                <TabsList>
-                  <TabsTrigger value="LIVE">
-                    Live <span className="text-xs text-muted-foreground">{data?.liveCount ?? ""}</span>
+            {/* Underlined tabs on the rule above the table, as on the workflow page; search on the right. */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:gap-4 sm:border-b">
+              <Tabs value={tab} onValueChange={changeTab} className="sm:order-first">
+                <TabsList variant="line" className="h-9 w-full justify-start border-b p-0 sm:w-fit sm:border-b-0">
+                  <TabsTrigger value="LIVE" className={LINE_TAB}>
+                    Live <TabCount count={data?.liveCount} />
                   </TabsTrigger>
-                  <TabsTrigger value="REVOKED">
-                    Revoked <span className="text-xs text-muted-foreground">{data?.revokedCount ?? ""}</span>
+                  <TabsTrigger value="REVOKED" className={LINE_TAB}>
+                    Revoked <TabCount count={data?.revokedCount} />
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
-              <InputGroup className="min-w-48 flex-1">
+              <InputGroup className="order-first sm:order-last sm:mb-2 sm:ml-auto sm:w-64">
                 <InputGroupAddon>
                   <SearchIcon />
                 </InputGroupAddon>
@@ -246,6 +247,18 @@ interface ShareRowProps {
   onRename: () => void;
   onRevoke: () => void;
   onRestore: () => void;
+}
+
+const LINE_TAB = "h-full flex-none border-0 px-3 group-data-horizontal/tabs:after:bottom-[-1px]";
+
+/** A tab's count, quiet beside its name. */
+function TabCount({ count }: { count: number | undefined }) {
+  if (count === undefined) return null;
+  return (
+    <span className="rounded-full bg-muted px-1.5 py-px text-xs font-normal text-muted-foreground tabular-nums">
+      {count}
+    </span>
+  );
 }
 
 /** One link: its title (opening it, when live), where, when and by whom, views, then Copy and a menu or Restore. */
