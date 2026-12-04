@@ -36,6 +36,7 @@ import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlement
 import type { Agent, WebChatMessage } from "../schemas";
 import { MAIN_THREAD_ID, useWebChat } from "../hooks/use-web-chat";
 import { useWebChatThreads } from "../hooks/use-web-chat-threads";
+import { canAgent } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { APPROVAL_DATA_PART, WebChatApprovalRenderer } from "./web-chat-approval";
 
@@ -474,6 +475,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
           agentId={agent.id}
           agentName={agent.name}
           source={{ kind: "WEB_CHAT_THREAD", threadId }}
+          seesAgentShares={canAgent(agent, "agent.conversation.share")}
           open={isShareOpen}
           onOpenChange={setIsShareOpen}
         />

@@ -21,6 +21,7 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 ### 2026-12-04 — links shared before, as one bar
 
 - Changed by decision: the "Shared before" list took a third of the dialog, repeated identical default titles, and, expanded, pushed the dialog wider than its frame. It is now one bar: how many links and when the latest was made, Copy latest (Copy link for one), and an "All links" menu listing each by day and time ("Today, 16:42", "Yesterday, 09:02", "20 Nov, 10:00"), views, size and title, with Open and Copy.
+- Added: "Manage links" at the foot of the menu, which now shows for a single link too. It opens the Agent's Shared chats tab for an Agent Owner, or Settings → Shared chats for an Agent Editor, who sees only their own shares.
 - Evidence: the dialog tests now copy the latest link, open the menu and copy an older one, check the day and time labels with a fixed clock in UTC, and show a single link without a menu; all 7 dialog tests and 43 Shared Transcripts Playwright tests pass, `make lint-ui check-ui` is clean. In the local app, Ella's Web Chat (5 links) checked at 1280 and 390 wide, the menu open, with no horizontal overflow.
 
 ### 2026-12-04 — links shared before, in the share dialog

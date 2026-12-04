@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
-import { MOCK_AGENT_ID } from "../pages/data-support/agent-data-support.po";
+import { TEST_ORG_ID } from "../constants";
+import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "../pages/data-support/agent-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { AgentDetailPage } from "../pages/agent-detail-page.po";
 
@@ -180,10 +181,19 @@ test.describe("Share a Web Chat thread", () => {
     );
     await menu.getByRole("button", { name: "Copy the link shared Yesterday, 09:02" }).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(linkTo(2));
+
+    // An Agent Editor sees only their own shares, in Settings.
+    await expect(menu.getByRole("link", { name: "Manage links" })).toHaveAttribute(
+      "href",
+      `/dashboard/${TEST_ORG_ID}/settings?tab=shared-chats`,
+    );
   });
 
-  test("offers one earlier link without a menu", async ({ page }) => {
+  test("offers one earlier link, and sends an Agent Owner to the Agent's Shared chats", async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-12-04T18:00:00Z"));
+    await new DataSupport(page).agents.interceptGetAgentRequest({
+      body: { ...mockAgent, allowed_actions: [...mockAgentAllowedActions, "agent.conversation.share"] },
+    });
     await interceptSharing(page, {
       shares: [
         {
@@ -204,7 +214,12 @@ test.describe("Share a Web Chat thread", () => {
     const bar = page.getByRole("dialog", { name: "Share this chat" }).getByRole("region", { name: "Shared before" });
     await expect(bar).toHaveText(/Shared once before, yesterday at 09:02\./);
     await expect(bar.getByRole("button", { name: "Copy link" })).toBeVisible();
-    await expect(bar.getByRole("button", { name: "All links" })).toHaveCount(0);
+
+    await bar.getByRole("button", { name: "All links" }).click();
+    const menu = page.getByRole("dialog", { name: "Links shared before" });
+    await expect(menu.getByRole("listitem")).toHaveCount(1);
+    await menu.getByRole("link", { name: "Manage links" }).click();
+    await expect(page).toHaveURL(new RegExp(`/agents/${MOCK_AGENT_ID}\\?tab=shared-chats$`));
   });
 
   test("shows nothing shared before when there are no links", async ({ page }) => {

@@ -449,6 +449,8 @@ function MessagePanel({
           agentName={agentName}
           source={sharing}
           directMessage={directMessage}
+          // Only the Agent's Owners share from Conversations, and they see all its shares.
+          seesAgentShares
           open
           onOpenChange={(open) => !open && setSharing(null)}
         />

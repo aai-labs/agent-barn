@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useDeferredValue, useMemo, useRef, useState, type MouseEvent } from "react";
-import { ChevronDown, CopyIcon, ExternalLink, Link2, Link2Off, SearchIcon, TriangleAlert } from "lucide-react";
+import { ArrowRight, ChevronDown, CopyIcon, ExternalLink, Link2, Link2Off, SearchIcon, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
@@ -22,6 +23,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 import { toastError } from "@/shared/toast";
 
@@ -46,6 +48,8 @@ interface ShareThreadDialogProps {
   source: ShareSource;
   /** A Conversations source that is a direct message, which earns a warning. */
   directMessage?: boolean;
+  /** Whether the caller sees every share of the Agent (its Shared chats tab), or only their own in Settings. */
+  seesAgentShares?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -78,10 +82,16 @@ export function ShareThreadDialog({
   agentName,
   source,
   directMessage = false,
+  seesAgentShares = false,
   open,
   onOpenChange,
 }: ShareThreadDialogProps) {
   const [created, setCreated] = useState<SharedTranscriptCreated | null>(null);
+  const { selectedOrganization } = useOrganizationContext();
+  const orgBase = `/dashboard/${selectedOrganization?.id}`;
+  const manageHref = seesAgentShares
+    ? `${orgBase}/agents/${agentId}?tab=shared-chats`
+    : `${orgBase}/settings?tab=shared-chats`;
   const preview = useSharePreview(agentId, source, open && !created);
   const place = placeOf(source, directMessage);
 
@@ -118,6 +128,7 @@ export function ShareThreadDialog({
             source={source}
             place={place}
             preview={preview.data}
+            manageHref={manageHref}
             onCreated={setCreated}
             onCancel={() => handleOpenChange(false)}
           />
@@ -148,11 +159,13 @@ interface ChooseStepProps {
   source: ShareSource;
   place: Place;
   preview: SharedTranscriptPreview;
+  /** Where the sharer manages their links. */
+  manageHref: string;
   onCreated: (created: SharedTranscriptCreated) => void;
   onCancel: () => void;
 }
 
-function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onCancel }: ChooseStepProps) {
+function ChooseStep({ agentId, agentName, source, place, preview, manageHref, onCreated, onCancel }: ChooseStepProps) {
   const { messages, maxMessages, ownName, hasEarlier, shares } = preview;
   // Everything by default, or the latest messages that fit when the thread is longer.
   const [included, setIncluded] = useState(() => new Set(messages.slice(-maxMessages).map((m) => m.id)));
@@ -432,7 +445,7 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
         </Alert>
       )}
 
-      {shares.length > 0 && <EarlierLinks shares={shares} />}
+      {shares.length > 0 && <EarlierLinks shares={shares} manageHref={manageHref} />}
 
       <Field>
         <FieldLabel htmlFor="shared-transcript-title">Title (optional)</FieldLabel>
@@ -576,7 +589,7 @@ function ChooseStep({ agentId, agentName, source, place, preview, onCreated, onC
 }
 
 /** Links already shared from this place: the latest is one click to copy, the rest in a menu. */
-function EarlierLinks({ shares }: { shares: SharedTranscriptListItem[] }) {
+function EarlierLinks({ shares, manageHref }: { shares: SharedTranscriptListItem[]; manageHref: string }) {
   const [latest] = shares;
   const { day, time } = shareMoment(latest.createdAt);
   const when = day === "Today" || day === "Yesterday" ? `${day.toLowerCase()} at ${time}` : `on ${day} at ${time}`;
@@ -600,8 +613,7 @@ function EarlierLinks({ shares }: { shares: SharedTranscriptListItem[] }) {
         >
           <CopyIcon /> {shares.length === 1 ? "Copy link" : "Copy latest"}
         </Button>
-        {shares.length > 1 && (
-          <Popover>
+        <Popover>
             <PopoverTrigger asChild>
               <Button type="button" variant="ghost" size="sm">
                 All links <ChevronDown />
@@ -614,9 +626,15 @@ function EarlierLinks({ shares }: { shares: SharedTranscriptListItem[] }) {
                   <EarlierLink key={share.id} share={share} />
                 ))}
               </ul>
+              <div className="mt-1 border-t px-1 pt-1.5">
+                <Button asChild variant="ghost" size="sm" className="w-full justify-between">
+                  <Link href={manageHref}>
+                    Manage links <ArrowRight />
+                  </Link>
+                </Button>
+              </div>
             </PopoverContent>
           </Popover>
-        )}
       </span>
     </section>
   );
