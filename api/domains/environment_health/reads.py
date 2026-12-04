@@ -17,8 +17,8 @@ from api.infrastructure.prometheus.client import PrometheusError
 
 logger = logging.getLogger(__name__)
 
-# Enough for every cluster read and Prometheus query of the fullest section, so none waits on another.
-_READ_WORKERS = 17
+# Enough for every cluster read, Prometheus query and the Garage read of the fullest section, so none waits on another.
+_READ_WORKERS = 18
 # The kubelets get threads of their own, so a node that does not answer holds none of the
 # others'. Past this many nodes, the rest wait their turn.
 _KUBELET_WORKERS = 8

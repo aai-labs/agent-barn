@@ -17,6 +17,7 @@ from pydantic import Field
 
 from api.domains.agents.models import AgentStatus
 from api.domains.resource_limits.models import ResourceLimitsRead
+from api.domains.restore_points.models import StorageRefusal
 
 
 class EnvironmentSource(str, enum.Enum):
@@ -36,6 +37,8 @@ class EnvironmentSource(str, enum.Enum):
     # Each node's volume figures (the kubelet's stats/summary, `nodes/stats`), which only a
     # cluster-level grant allows; without it Agent volumes fall back to their own health server.
     KUBELET = "kubelet"
+    # Garage's admin API, for its free space.
+    GARAGE = "garage"
 
 
 class SourceState(str, enum.Enum):
@@ -148,6 +151,9 @@ class OverdueBackupRead(PydanticBaseModel):
     agent: AgentRefRead
     # None when it never had one.
     last_backup_at: datetime | None = None
+    # Why the schedule's next backup of it would be refused for storage now, a fixed word.
+    # None when it would not be.
+    storage_refusal: StorageRefusal | None = None
 
 
 class ScheduledBackupsRead(PydanticBaseModel):
@@ -163,6 +169,8 @@ class ScheduledBackupsRead(PydanticBaseModel):
     # quota, say) that is the news, so only the worst few are named in the lists below.
     failed_total: int = 0
     overdue_total: int = 0
+    # Of `overdue_total`, the Agents whose next backup restore point storage would refuse.
+    storage_refused_total: int = 0
     # Most failures first. An Agent named here is not named again under `overdue`.
     failed: list[BackupFailureRead] = Field(default_factory=list)
     # Never backed up first, then the longest without one.
@@ -317,6 +325,34 @@ class VolumeAllocationRead(PydanticBaseModel):
     attention: list[VolumeClaimRead] = Field(default_factory=list)
     # Every claim's fill, fullest first and those not measured last.
     usage: list[VolumeUsageRead] = Field(default_factory=list)
+
+
+class RestorePointStorageTarget(str, enum.Enum):
+    """Where new restore point archives go."""
+
+    PVC = "pvc"
+    GARAGE = "garage"
+
+
+class GarageStorageRead(PydanticBaseModel):
+    """The disk of the in-cluster Garage, which holds Agent artifacts and restore point archives.
+
+    The figures are of its fullest node, since a write can land on any of them. None when
+    they could not be read.
+    """
+
+    # Where new restore point archives go. Captures into Garage are refused once it would
+    # keep less than `min_free_bytes` free.
+    restore_point_storage: RestorePointStorageTarget
+    total_bytes: int | None = None
+    available_bytes: int | None = None
+    used_bytes: int | None = None
+    ratio: float | None = None
+    min_free_bytes: int = 0
+    # Restore point archives in Garage across every Agent, from the database.
+    restore_points: int = 0
+    restore_point_bytes: int = 0
+    level: CapacityLevel = CapacityLevel.UNKNOWN
 
 
 class WorkloadKind(str, enum.Enum):
@@ -495,4 +531,5 @@ class StorageTotalsRead(PydanticBaseModel):
 
 class StorageHealthRead(SectionRead):
     volumes: VolumeAllocationRead = Field(default_factory=VolumeAllocationRead)
+    garage: GarageStorageRead | None = None
     totals: StorageTotalsRead = Field(default_factory=StorageTotalsRead)

@@ -80,6 +80,10 @@ export class EnvironmentHealthPage {
     return this.page.getByTestId("pod-issue");
   }
 
+  garageStorage(): Locator {
+    return this.page.getByTestId("garage-storage");
+  }
+
   volumeGroup(group: string): Locator {
     return this.page.getByTestId(`volume-group-${group}`);
   }
