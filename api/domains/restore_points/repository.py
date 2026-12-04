@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from injector import inject, singleton
-from sqlalchemy import and_, func, or_, update
+from sqlalchemy import ColumnElement, and_, func, or_, update
 from sqlmodel import Session, col, select
 
 from api.domains.agents.models import (
@@ -32,6 +32,22 @@ from api.domains.restore_points.models import (
 )
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.infrastructure.shared.models import PaginatedItems, Pagination
+
+
+def _holds_garage_archive() -> ColumnElement[bool]:
+    """Rows whose archive is in Garage. A failed restore target's is: it is kept for a retry."""
+    return and_(
+        col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+        or_(
+            col(AgentRestorePoint.status).in_(
+                (RestorePointStatus.READY, RestorePointStatus.RESTORING, RestorePointStatus.DELETING)
+            ),
+            and_(
+                col(AgentRestorePoint.status) == RestorePointStatus.FAILED,
+                col(AgentRestorePoint.verified_at).is_not(None),
+            ),
+        ),
+    )
 
 
 @dataclass
@@ -461,31 +477,71 @@ class RestorePointRepository:
             total = session.scalar(
                 select(func.coalesce(func.sum(AgentRestorePoint.archive_bytes), 0)).where(
                     col(AgentRestorePoint.agent_id) == agent_id,
-                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
-                    or_(
-                        col(AgentRestorePoint.status).in_(
-                            (RestorePointStatus.READY, RestorePointStatus.RESTORING, RestorePointStatus.DELETING)
-                        ),
-                        and_(
-                            col(AgentRestorePoint.status) == RestorePointStatus.FAILED,
-                            col(AgentRestorePoint.verified_at).is_not(None),
-                        ),
-                    ),
+                    _holds_garage_archive(),
                 )
             )
             return int(total or 0)
 
-    def garage_reserved_bytes(self, *, except_agent_id: UUID) -> int:
-        """The most the captures into Garage running for other Agents may still write."""
+    def garage_stored_bytes_for_agents(self, agent_ids: list[UUID]) -> dict[UUID, int]:
+        """`garage_stored_bytes` of many Agents at once. Agents with none are left out."""
+        if not agent_ids:
+            return {}
         with Session(self.delegate.engine) as session:
-            total = session.scalar(
-                select(func.coalesce(func.sum(AgentRestorePoint.archive_reserved_bytes), 0)).where(
-                    col(AgentRestorePoint.agent_id) != except_agent_id,
+            query = (
+                select(
+                    col(AgentRestorePoint.agent_id),
+                    func.coalesce(func.sum(AgentRestorePoint.archive_bytes), 0),
+                )
+                .where(
+                    col(AgentRestorePoint.agent_id).in_(agent_ids),
+                    _holds_garage_archive(),
+                )
+                .group_by(col(AgentRestorePoint.agent_id))
+            )
+            return {agent_id: int(total or 0) for agent_id, total in session.exec(query).all()}
+
+    def last_ready_archive_bytes_for_agents(self, agent_ids: list[UUID]) -> dict[UUID, int]:
+        """`last_ready_archive_bytes` of many Agents at once. Agents with no archive are left out."""
+        if not agent_ids:
+            return {}
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(col(AgentRestorePoint.agent_id), col(AgentRestorePoint.archive_bytes))
+                .where(
+                    col(AgentRestorePoint.agent_id).in_(set(agent_ids)),
+                    col(AgentRestorePoint.status) == RestorePointStatus.READY,
+                    col(AgentRestorePoint.archive_bytes).is_not(None),
+                )
+                .distinct(col(AgentRestorePoint.agent_id))
+                .order_by(col(AgentRestorePoint.agent_id), col(AgentRestorePoint.captured_at).desc().nulls_last())
+            )
+            return {agent_id: size for agent_id, size in session.exec(query).all() if size is not None}
+
+    def garage_totals(self) -> tuple[int, int]:
+        """How many archives Garage holds across every Agent, and their bytes, as the rows know them."""
+        with Session(self.delegate.engine) as session:
+            count, total = session.exec(
+                select(func.count(), func.coalesce(func.sum(AgentRestorePoint.archive_bytes), 0)).where(
+                    _holds_garage_archive(),
+                )
+            ).one()
+            return int(count), int(total or 0)
+
+    def garage_reserved_bytes_by_agent(self) -> dict[UUID, int]:
+        """The most each Agent's captures into Garage still running may write. Agents with none are left out."""
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(
+                    col(AgentRestorePoint.agent_id),
+                    func.coalesce(func.sum(AgentRestorePoint.archive_reserved_bytes), 0),
+                )
+                .where(
                     col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
                     col(AgentRestorePoint.status).in_(ACTIVE_CAPTURE_STATUSES),
                 )
+                .group_by(col(AgentRestorePoint.agent_id))
             )
-            return int(total or 0)
+            return {agent_id: int(total or 0) for agent_id, total in session.exec(query).all()}
 
     def find_ids_keeping_archives(self, restore_point_ids: set[UUID]) -> set[UUID]:
         """Which of these restore points an archive in Garage may still belong to.

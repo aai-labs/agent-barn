@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from injector import inject, singleton
 
 from api.core.config import Config
+from api.domains.restore_points.models import StorageRefusal
 from api.infrastructure.s3.provisioner import GarageDiskSpace, GarageProvisioner
 
 # How long one reading of Garage's free space is trusted.
@@ -38,6 +39,13 @@ class CaptureAllowance:
     # Whether the Agent's own limit is what refused it, or what set max_archive_bytes.
     # Otherwise it was Garage's free space.
     limited_by_agent: bool = False
+
+    @property
+    def refusal(self) -> StorageRefusal | None:
+        """Why it is refused. None when it is allowed."""
+        if self.allowed:
+            return None
+        return StorageRefusal.AGENT_FULL if self.limited_by_agent else StorageRefusal.GARAGE_FULL
 
 
 @inject
