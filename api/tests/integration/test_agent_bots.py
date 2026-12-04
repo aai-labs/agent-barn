@@ -67,8 +67,8 @@ RESTORE_POINT = "01a1b000-0000-7000-8000-000000000000"
 CLOSED_MODEL_ID = "claude-sonnet-4-5"
 CLOSED_MODEL = f"litellm/anthropic/{CLOSED_MODEL_ID}"
 MODEL_UNAVAILABLE_SUMMARY = (
-    "The agent can't run — its model is no longer available to this organization. "
-    "Choose another model, or ask a Platform Administrator."
+    "The agent couldn't run — its model was no longer available to this organization. "
+    "Choose another model or ask a Platform Administrator, then start the agent again."
 )
 POD_OPERATIONS = [
     ("post", "/start", None),
