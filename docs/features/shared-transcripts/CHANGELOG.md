@@ -24,6 +24,8 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 - Merged `origin/staging`; the migration now follows staging's head (`c4e81d07a6f3`), so there is one Alembic head, and the navigation test counts both new Platform Settings sections.
 - Fixed: removing the only link on the last page of Shared chats (revoking or restoring it) left "No live links." with no pager; the page now steps back to the new last one.
 - Fixed: Copy link on the created link toasts a refused clipboard write instead of failing silently.
+- Fixed (signoff review): on Teams the person most often mentioned first was taken for the Agent, so "<at>Jane Doe</at> can you approve?" read "@Ella can you approve?"; a Teams mention is now the Agent's only when it is the Agent's name. On WhatsApp a sender stored as a JID (`14155551234@s.whatsapp.net`) now counts as their number, so they are not taken for the Agent either. Each has a test that fails without the fix.
+- Known limits, published as written and visible in the preview: Telegram usernames under five characters, `t.me/…` links, and Telegram mentions inside code.
 - Tests added for gaps the review found: the list stub pages like the API; Shared chats pages through 26 links, steps back when the last page empties, and starts a new tab on its first page; the dialog selects the latest messages that fit and refuses a longer run; a conversation preview ignores another Connection's link on the same channel id. Each fails when its guard is removed.
 - Evidence: 128 Shared Transcripts API tests and all Shared Transcripts Playwright tests pass; `make check-api check-migrations lint-ui check-ui` is clean.
 

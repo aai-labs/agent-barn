@@ -9,7 +9,9 @@ have no mention markup.
 
 The Agent's own platform id is not stored for runtime-owned Connections, so it is
 inferred: the id that opens people's messages to the Agent but never sends one (on
-Telegram, only a bot's username, since people's never end in "bot"). Telegram and
+Telegram, only a bot's username, since people's never end in "bot"; on WhatsApp a sender's
+JID counts as their number). Teams keeps no mention of the Agent's own, so a Teams
+mention is the Agent's only when it is the Agent's name. Telegram and
 WhatsApp mentions are plain text, so an address like ``jane@example.com`` is left alone,
 and Telegram's are left as written inside code, where ``@property`` is a decorator.
 
@@ -52,6 +54,12 @@ _PLAIN_TEXT_MENTIONS = {"telegram", "agentbarn_telegram"}
 def _may_be_agent(platform_key: str, mentioned: str) -> bool:
     # Every Telegram bot's username ends in "bot"; a person who opens messages is not the Agent.
     return not platform_key.endswith("telegram") or mentioned.lower().endswith("bot")
+
+
+def _sender_ids(messages: Sequence[AgentChatMessage]) -> set[str]:
+    """Every sender id, and its number when it is a WhatsApp JID (``14155551234@s.whatsapp.net``)."""
+    ids = {message.sender_id for message in messages if message.sender_id}
+    return ids | {re.sub(r"\D", "", sender.split("@")[0]) for sender in ids}
 
 
 _CODE = re.compile(r"(```[\s\S]*?(?:```|$)|`[^`\n]*`)")
@@ -98,20 +106,26 @@ def mention_rewriter(platform_key: str, messages: Sequence[AgentChatMessage], ag
     if pattern is None:
         return lambda text: text
     other_markup = _OTHER_MARKUP.get(platform_key, [])
-    senders = {message.sender_id for message in messages if message.sender_id}
+    senders = _sender_ids(messages)
     openers = Counter(
         match.group(1)
         for message in messages
         if message.direction == MessageDirection.INBOUND
         and (match := pattern.match(message.content.lstrip())) is not None
-        and match.group(1) not in senders
+        and match.group(1).lstrip("+") not in senders
         and _may_be_agent(platform_key, match.group(1))
     )
     agent_id = openers.most_common(1)[0][0] if openers else None
 
+    def is_agent(mentioned: str) -> bool:
+        # A Teams mention is a display name: the Agent's is its name.
+        if platform_key == "teams":
+            return " ".join(mentioned.split()).casefold() == agent_name.casefold()
+        return mentioned == agent_id
+
     def rewrite_part(text: str, in_code: bool) -> str:
         if not (in_code and platform_key in _PLAIN_TEXT_MENTIONS):
-            text = pattern.sub(lambda match: f"@{agent_name}" if match.group(1) == agent_id else "@someone", text)
+            text = pattern.sub(lambda match: f"@{agent_name}" if is_agent(match.group(1)) else "@someone", text)
         for markup, replacement, carries_id in other_markup:
             if carries_id or not in_code:
                 text = markup.sub(replacement, text)

@@ -256,3 +256,23 @@ def test_a_telegram_person_opening_messages_is_not_taken_for_the_agent():
 def test_telegram_code_keeps_decorators():
     text = "use `@dataclass` and\n```\n@property\ndef name(self): ...\n```"
     assert_that(mention_rewriter("telegram", [], "Ella")(text), equal_to(text))
+
+
+def test_a_teams_person_opening_messages_is_not_taken_for_the_agent():
+    # Teams stores no mention of the Agent's own (the plugin strips it), so openers are people.
+    messages = [
+        _message(MessageDirection.INBOUND, "1", "<at>Jane Doe</at> can you approve?"),
+        _message(MessageDirection.INBOUND, "2", "<at>Jane Doe</at> ping"),
+    ]
+    rewrite = mention_rewriter("teams", messages, "Ella")
+    assert_that(rewrite("<at>Jane Doe</at> can you approve?"), equal_to("@someone can you approve?"))
+    assert_that(rewrite("ask <at>ella</at>"), equal_to("ask @Ella"))
+
+
+def test_a_whatsapp_person_is_known_by_their_number_whatever_form_their_id_takes():
+    messages = [
+        _message(MessageDirection.INBOUND, "14155551234@s.whatsapp.net", "hello all"),
+        _message(MessageDirection.INBOUND, "447700900123@s.whatsapp.net", "@14155551234 can you check?"),
+        _message(MessageDirection.INBOUND, "447700900123@s.whatsapp.net", "@14155551234 any news?"),
+    ]
+    assert_that(mention_rewriter("whatsapp", messages, "Ella")("@14155551234 ok"), equal_to("@someone ok"))
