@@ -15,11 +15,6 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[3] / "helm/hindsight/files/generate_key.py"
 
 
-@pytest.fixture(scope="session", autouse=True)
-def setup_test_database():
-    yield
-
-
 @pytest.fixture
 def hook(monkeypatch):
     state: dict[str, Any] = {"secrets": {}, "keys": {}, "generated": 0, "operations": []}

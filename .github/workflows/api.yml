@@ -55,8 +55,8 @@ jobs:
     name: Test (${{ matrix.shard }}/4)
     needs: [lint]
     runs-on: ubuntu-latest
-    # The suite is ~10k tests; split across runners, each with its own
-    # Postgres per xdist worker (see --shard in tests/conftest.py).
+    # The suite is ~10k tests; split across runners, each with one Postgres
+    # holding a database per xdist worker (see --shard in tests/conftest.py).
     strategy:
       fail-fast: false
       matrix:
