@@ -278,13 +278,16 @@ starts the run only when that Member confirms it themselves:
 Confirming creates the workflow (the Agent as its default Agent) or starts the run (the proposal's
 `client_request_id`, recording its [chat origin](#workflows-from-an-agents-chat)) through the same
 services, with the Member's authority checked again then, and records the result and where it was
-confirmed (`web` or `slack`). When that fails, the proposal is pending again until it lapses.
-Confirming twice does it once. In Slack, Agent Barn then replaces its post with the outcome and the
+confirmed (`web` or `slack`). When creating or starting fails, the proposal is pending again until
+it lapses, unless a newer proposal in the conversation came meanwhile: then it is replaced. Once the
+workflow is created or the run started, the proposal stays confirmed even if recording the result
+fails. Confirming twice does it once. In Slack, Agent Barn then replaces its post with the outcome and the
 new workflow's or run's link.
 
 A proposal is pending until confirmed, cancelled, replaced or lapsed. It lapses 30 minutes after it
 was made; a newer proposal in the same conversation (Connection, location and thread) replaces the
-pending one, so a `confirm` reply means one proposal. The same Agent and `client_request_id` return
+pending one, so a `confirm` reply means one proposal, and Agent Barn changes the replaced one's Slack
+post to say so, without asking for a `confirm`. The same Agent and `client_request_id` return
 the proposal already made, whatever became of it, and a different request under that id is 409; the
 command derives a create's id from the grant's message and the draft without its step ids, and a
 start's as before. A proposal that Agent Barn cannot post is cancelled and the call is 503.

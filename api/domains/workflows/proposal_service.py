@@ -58,6 +58,7 @@ _MENTION = re.compile(r"<[@!][^>]*>")
 # The reply that confirms in Slack: its first word, standing alone.
 _CONFIRM = re.compile(r"confirm(ed)?(?=$|[\s:,.;!])", re.IGNORECASE)
 CONFIRM_WORD = "confirm"
+_REPLACED_OUTCOME = "A newer proposal replaced this one; nothing was done."
 _SHOWN_INPUT_CHARS = 300
 
 
@@ -253,7 +254,7 @@ class WorkflowProposalService:
 
     def _propose(self, member: ChattingMember, proposal: WorkflowProposal) -> ProposalView:
         try:
-            saved, created = self.repository.propose(proposal)
+            saved, created, replaced = self.repository.propose(proposal)
         except WorkflowConflict as exc:
             raise HTTPException(409, str(exc)) from exc
         view = self.repository.view(saved.id)
@@ -267,6 +268,11 @@ class WorkflowProposalService:
         except Exception:
             logger.warning("Could not post workflow proposal %s", saved.id, exc_info=True)
             posted = False
+        # A replaced proposal's post stops asking for a `confirm`, so no reply meant for it can
+        # confirm the newer one.
+        for replaced_id in replaced:
+            if (replaced_view := self.repository.view(replaced_id)) is not None:
+                self._show_outcome_in_slack(replaced_view, _REPLACED_OUTCOME)
         if not posted:
             self.repository.cancel(saved.id, datetime.now(UTC))
             raise HTTPException(
@@ -373,6 +379,7 @@ class WorkflowProposalService:
             if current.proposal.state == "CONFIRMED":
                 return current
             raise HTTPException(409, self._not_pending(current))
+        result: dict[str, UUID]
         try:
             if proposal.kind == "create_workflow":
                 created = self.workflows.create(
@@ -383,7 +390,7 @@ class WorkflowProposalService:
                     ),
                     context,
                 )
-                self.repository.record_result(proposal.id, workflow_id=created.id)
+                result = {"workflow_id": created.id}
             else:
                 assert proposal.workflow_id is not None and proposal.version_id is not None
                 run = self.runs.start(
@@ -403,10 +410,18 @@ class WorkflowProposalService:
                         membership_id=proposal.membership_id,
                     ),
                 )
-                self.repository.record_result(proposal.id, run_id=run.id)
+                result = {"run_id": run.id}
         except Exception:
-            # Nothing was done, so the Member can try again while the proposal lasts.
-            self.repository.release(proposal.id)
+            # Nothing was done, so the Member can try again while the proposal lasts, unless a
+            # newer proposal took its place meanwhile.
+            if self.repository.release(proposal.id) == "REPLACED":
+                self._show_outcome_in_slack(self._reread(view), _REPLACED_OUTCOME)
+            raise
+        try:
+            self.repository.record_result(proposal.id, **result)
+        except Exception:
+            # It was done, so the proposal stays confirmed: confirming again must not do it twice.
+            logger.exception("Workflow proposal %s was carried out, but its result was not recorded", proposal.id)
             raise
         confirmed = self._reread(view)
         self._show_outcome_in_slack(confirmed, f"Confirmed. {self._result_line(confirmed)}")

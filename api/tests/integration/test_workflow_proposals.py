@@ -7,15 +7,20 @@ minutes.
 """
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from hamcrest import assert_that, contains_string, ends_with, equal_to, has_entries, starts_with
+from fastapi import HTTPException
+from hamcrest import assert_that, contains_string, ends_with, equal_to, has_entries, is_not, starts_with
 from sqlalchemy.exc import DBAPIError
-from sqlmodel import Session, text
+from sqlmodel import Session, col, select, text
 
 from api.domains.chat_grants.contract import ChatOrigin
+from api.domains.workflows.models import Workflow
+from api.domains.workflows.proposal_models import WorkflowProposal
+from api.domains.workflows.proposal_repository import WorkflowProposalRepository
 from api.domains.workflows.proposal_service import confirms
+from api.domains.workflows.run_service import WorkflowRunService
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.helpers.workflows import draft
@@ -150,6 +155,72 @@ def test_a_cancelled_proposal_does_nothing() -> None:
         assert_that(origins(context), equal_to([]))
 
 
+def test_a_proposal_whose_work_failed_after_a_newer_one_came_is_replaced(monkeypatch) -> None:
+    with given(SLACK_GIVEN) as context:
+        first = proposed_in_slack(context)
+        repository = context.injector.get(WorkflowProposalRepository)
+
+        def newer_proposal_then_fail(*_args, **_kwargs):
+            # While the first is being carried out, the Agent proposes again in the same thread.
+            claimed = repository.get(UUID(first["id"]))
+            assert claimed is not None
+            newer = WorkflowProposal(
+                **claimed.model_dump(
+                    exclude={"id", "state", "decided_at", "confirmed_in", "slack_ts", "client_request_id"}
+                ),
+                client_request_id=uuid4(),
+            )
+            newer.request_hash = "newer"
+            repository.propose(newer)
+            raise HTTPException(409, "The Agent is not running")
+
+        monkeypatch.setattr(context.injector.get(WorkflowRunService), "start", newer_proposal_then_fail)
+
+        refused = confirm_on_web(context, first)
+
+        with then("the Member sees why it failed"):
+            assert_that(refused.status_code, equal_to(409), refused.text)
+            assert_that(refused.json()["detail"], equal_to("The Agent is not running"))
+        with then("the newer proposal stays the pending one, and the first one's Slack post says so"):
+            assert_that(sorted(item.state for item in proposals(context)), equal_to(["PENDING", "REPLACED"]))
+            assert_that(state(context, first), equal_to("REPLACED"))
+            [(_, ts, updated)] = context.slack.updated
+            assert_that(ts, equal_to("1790000001.000100"))
+            assert_that(updated, contains_string("A newer proposal replaced this one; nothing was done."))
+            assert_that(origins(context), equal_to([]))
+
+
+def test_a_created_workflow_is_not_created_again_when_its_result_was_not_recorded(monkeypatch) -> None:
+    with given(ROUTE_GIVEN) as context:
+        response = context.ingest_client.post(
+            url(context, "/workflows"), headers=chat_headers(context), json={"draft": draft()}
+        )
+        assert_that(response.status_code, equal_to(202), response.text)
+        proposal = response.json()
+        repository = context.injector.get(WorkflowProposalRepository)
+        before = workflows_in(context)
+
+        def lost(*_args, **_kwargs):
+            raise RuntimeError("database went away")
+
+        with when("the workflow is created but recording it on the proposal fails"):
+            monkeypatch.setattr(repository, "record_result", lost)
+            with pytest.raises(RuntimeError):
+                confirm_on_web(context, proposal)
+            monkeypatch.undo()
+
+        with then("the proposal stays confirmed, and confirming again creates nothing more"):
+            assert_that(state(context, proposal), equal_to("CONFIRMED"))
+            again = confirm_on_web(context, proposal)
+            assert_that(again.status_code, equal_to(200), again.text)
+            assert_that(workflows_in(context), equal_to(before + 1))
+
+
+def workflows_in(context) -> int:
+    with Session(context.postgres_delegate.engine) as session:
+        return len(session.exec(select(Workflow).where(col(Workflow.organization_id) == context.organization.id)).all())
+
+
 def test_the_agent_cannot_confirm_a_web_chat_proposal() -> None:
     with given(ROUTE_GIVEN) as context:
         proposal = proposed(context)
@@ -194,9 +265,9 @@ def test_postgresql_keeps_a_proposal_in_its_agent_s_scope_and_what_was_proposed_
 # --- in Slack ---
 
 
-def proposed_in_slack(context, where: ChatOrigin | None = None) -> dict:
+def proposed_in_slack(context, where: ChatOrigin | None = None, title: str = "Week 12") -> dict:
     response, _ = start_from_chat(
-        context, _saved(context, DRAFT, REVIEW), headers=slack_headers(context, where=where), title="Week 12"
+        context, _saved(context, DRAFT, REVIEW), headers=slack_headers(context, where=where), title=title
     )
     assert_that(response.status_code, equal_to(202), response.text)
     return response.json()
@@ -310,6 +381,19 @@ def test_a_slack_proposal_can_be_confirmed_on_its_page_and_slack_shows_it() -> N
         [(channel, ts, updated)] = context.slack.updated
         assert_that((channel, ts), equal_to(("C1", "1790000001.000100")))
         assert_that(updated, contains_string("The run started:"))
+
+
+def test_a_replaced_proposal_s_slack_post_stops_asking_for_a_confirm() -> None:
+    with given(SLACK_GIVEN) as context:
+        first = proposed_in_slack(context)
+        second = proposed_in_slack(context, title="Week 13")
+
+        [(channel, ts, updated)] = context.slack.updated
+        assert_that((channel, ts), equal_to(("C1", "1790000001.000100")))
+        assert_that(updated, contains_string("“Week 12”"))
+        assert_that(updated, contains_string("A newer proposal replaced this one; nothing was done."))
+        assert_that(updated, is_not(contains_string("Reply `confirm`")))
+        assert_that((state(context, first), state(context, second)), equal_to(("REPLACED", "PENDING")))
 
 
 def test_a_proposal_slack_does_not_take_is_withdrawn() -> None:

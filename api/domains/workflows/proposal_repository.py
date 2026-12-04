@@ -32,18 +32,15 @@ class ProposalView:
 class WorkflowProposalRepository:
     delegate: PostgresRepositoryDelegate
 
-    def propose(self, proposal: WorkflowProposal) -> tuple[WorkflowProposal, bool]:
-        """Saves a pending proposal, replacing the conversation's pending one, and says whether it is new.
+    def propose(self, proposal: WorkflowProposal) -> tuple[WorkflowProposal, bool, list[UUID]]:
+        """Saves a pending proposal, replacing the conversation's pending one.
 
-        Asking again with the same client request id returns the proposal already made, whatever
-        became of it; with different contents it is a conflict.
+        Returns the proposal, whether it is new, and the ids of the proposals it replaced. Asking
+        again with the same client request id returns the proposal already made, whatever became
+        of it; with different contents it is a conflict.
         """
         with Session(self.delegate.engine, expire_on_commit=False) as session:
-            # One proposal at a time per conversation, so replacing and inserting never race.
-            session.connection().execute(
-                sa.text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-                {"key": f"workflow-proposal:{proposal.connection_id}:{proposal.location}:{proposal.thread or ''}"},
-            )
+            _lock_conversation(session, proposal)
             existing = session.exec(
                 select(WorkflowProposal).where(
                     col(WorkflowProposal.agent_id) == proposal.agent_id,
@@ -53,20 +50,20 @@ class WorkflowProposalRepository:
             if existing is not None:
                 if existing.request_hash != proposal.request_hash:
                     raise WorkflowConflict("This request id was already used for a different proposal")
-                return existing, False
-            session.exec(
-                update(WorkflowProposal)
-                .where(
-                    col(WorkflowProposal.connection_id) == proposal.connection_id,
-                    col(WorkflowProposal.location) == proposal.location,
-                    sa.func.coalesce(col(WorkflowProposal.thread), "") == (proposal.thread or ""),
-                    col(WorkflowProposal.state) == "PENDING",
+                return existing, False, []
+            replaced = (
+                session.exec(
+                    update(WorkflowProposal)
+                    .where(*_pending_in_conversation(proposal))
+                    .values(state="REPLACED", decided_at=proposal.created_at, updated_at=proposal.created_at)
+                    .returning(col(WorkflowProposal.id))
                 )
-                .values(state="REPLACED", decided_at=proposal.created_at, updated_at=proposal.created_at)
+                .scalars()
+                .all()
             )
             session.add(proposal)
             session.commit()
-            return proposal, True
+            return proposal, True, list(replaced)
 
     def get(self, proposal_id: UUID) -> WorkflowProposal | None:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
@@ -111,19 +108,39 @@ class WorkflowProposalRepository:
             session.commit()
             return changed is not None
 
-    def release(self, proposal_id: UUID) -> None:
-        """Undoes a claim whose work failed, so the Member can confirm again while it lasts."""
+    def release(self, proposal_id: UUID) -> str | None:
+        """Undoes a claim whose work failed, so the Member can confirm again while it lasts.
+
+        A newer proposal made in the conversation meanwhile stays the pending one, and this one is
+        replaced instead. Returns the state it was left in, or None when there was no claim to undo.
+        """
         with Session(self.delegate.engine) as session:
-            session.exec(
+            proposal = session.get(WorkflowProposal, proposal_id)
+            if proposal is None:
+                return None
+            _lock_conversation(session, proposal)
+            newer = session.exec(
+                select(col(WorkflowProposal.id)).where(
+                    *_pending_in_conversation(proposal), col(WorkflowProposal.id) != proposal_id
+                )
+            ).first()
+            values: dict[str, Any] = (
+                {"state": "REPLACED", "decided_at": sa.func.now(), "confirmed_in": None}
+                if newer is not None
+                else {"state": "PENDING", "decided_at": None, "confirmed_in": None}
+            )
+            released = session.exec(
                 update(WorkflowProposal)
                 .where(
                     col(WorkflowProposal.id) == proposal_id,
                     col(WorkflowProposal.state) == "CONFIRMED",
                     col(WorkflowProposal.run_id).is_(None),
                 )
-                .values(state="PENDING", decided_at=None, confirmed_in=None, updated_at=sa.func.now())
-            )
+                .values(updated_at=sa.func.now(), **values)
+                .returning(col(WorkflowProposal.state))
+            ).scalar()
             session.commit()
+            return released
 
     def record_result(self, proposal_id: UUID, *, workflow_id: UUID | None = None, run_id: UUID | None = None) -> None:
         """Records the workflow created or the run started on confirmation."""
@@ -159,3 +176,20 @@ class WorkflowProposalRepository:
             ).first()
             session.commit()
             return changed is not None
+
+
+def _lock_conversation(session: Session, proposal: WorkflowProposal) -> None:
+    """Holds the conversation's proposals until the transaction ends, so only one is ever pending."""
+    session.connection().execute(
+        sa.text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"workflow-proposal:{proposal.connection_id}:{proposal.location}:{proposal.thread or ''}"},
+    )
+
+
+def _pending_in_conversation(proposal: WorkflowProposal) -> list[Any]:
+    return [
+        col(WorkflowProposal.connection_id) == proposal.connection_id,
+        col(WorkflowProposal.location) == proposal.location,
+        sa.func.coalesce(col(WorkflowProposal.thread), "") == (proposal.thread or ""),
+        col(WorkflowProposal.state) == "PENDING",
+    ]
