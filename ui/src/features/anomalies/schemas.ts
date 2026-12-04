@@ -21,6 +21,7 @@ export const AnomalySignalSchema = z.enum([
   "NEW_INTEGRATION",
   "NEW_INTEGRATION_ACTION",
   "NEW_DESTINATION",
+  "RISKY_ACTIVITY",
 ]);
 export type AnomalySignal = z.infer<typeof AnomalySignalSchema>;
 
@@ -40,6 +41,9 @@ export const AnomalyCategorySchema = z.enum([
   "MORE_WORK",
   "NEW_CAPABILITY",
   "RISKY_ACTION",
+  "DATA_LEAK",
+  "PROMPT_INJECTION",
+  "ORDINARY_WORK",
   "OTHER",
 ]);
 export type AnomalyCategory = z.infer<typeof AnomalyCategorySchema>;
@@ -69,6 +73,17 @@ export type AnomalyAcknowledgement = z.infer<typeof AnomalyAcknowledgementSchema
 export const AnomalyResolutionSchema = AnomalyAcknowledgementSchema.extend({ outcome: ResolutionOutcomeSchema });
 export type AnomalyResolution = z.infer<typeof AnomalyResolutionSchema>;
 
+export const ActivityKindSchema = z.enum(["TOOL_CALL", "INBOUND_MESSAGE", "OUTBOUND_MESSAGE"]);
+export type ActivityKind = z.infer<typeof ActivityKindSchema>;
+
+/** The tool call or message risky activity was, with secrets masked. */
+export const AnomalyActivitySchema = z.object({
+  kind: ActivityKindSchema,
+  id: z.string(),
+  excerpt: z.string(),
+});
+export type AnomalyActivity = z.infer<typeof AnomalyActivitySchema>;
+
 export const AnomalySchema = z.object({
   id: z.string(),
   signal: AnomalySignalSchema,
@@ -85,6 +100,8 @@ export const AnomalySchema = z.object({
   classification: AnomalyClassificationSchema.nullable(),
   acknowledgement: AnomalyAcknowledgementSchema.nullable(),
   resolution: AnomalyResolutionSchema.nullable(),
+  // Only for RISKY_ACTIVITY.
+  activity: AnomalyActivitySchema.nullish(),
 });
 export type Anomaly = z.infer<typeof AnomalySchema>;
 

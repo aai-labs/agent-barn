@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from api.domains.anomalies.classification import severity_level
-from api.domains.anomalies.models import AgentAnomaly, AnomalySignal, ClassificationState
+from api.domains.anomalies.models import ActivityKind, AgentAnomaly, AnomalySignal, ClassificationState
 
 # Below this probability that the activity is unusual, a flagged item is more likely
 # noise than something to look at. The UI's "Probably fine" badge uses the same value
@@ -40,6 +40,13 @@ SIGNAL_LABELS: dict[str, str] = {
     AnomalySignal.NEW_INTEGRATION: "New integration",
     AnomalySignal.NEW_INTEGRATION_ACTION: "New action on an integration",
     AnomalySignal.NEW_DESTINATION: "New destination",
+    AnomalySignal.RISKY_ACTIVITY: "Risky activity",
+}
+# Risky activity is named by what it was.
+ACTIVITY_LABELS: dict[str, str] = {
+    ActivityKind.TOOL_CALL: "Risky tool call",
+    ActivityKind.INBOUND_MESSAGE: "Concerning message received",
+    ActivityKind.OUTBOUND_MESSAGE: "Concerning message sent",
 }
 CATEGORY_LABELS: dict[str, str] = {
     "RUNAWAY_LOOP": "Runaway loop",
@@ -47,6 +54,9 @@ CATEGORY_LABELS: dict[str, str] = {
     "MORE_WORK": "More work than usual",
     "NEW_CAPABILITY": "Expected new use",
     "RISKY_ACTION": "Risky action",
+    "DATA_LEAK": "Data leak",
+    "PROMPT_INJECTION": "Prompt injection",
+    "ORDINARY_WORK": "Ordinary work",
     "OTHER": "Other",
 }
 PERCENT_SIGNALS = frozenset({AnomalySignal.TOOL_ERROR_RATE, AnomalySignal.LLM_ERROR_RATE})
@@ -72,9 +82,12 @@ def alert_decision(anomaly: AgentAnomaly) -> AlertDecision:
 
 def quarantines(anomaly: AgentAnomaly) -> bool:
     """Whether it stops its Agent until resolved and released: classified CRITICAL and not
-    probably fine. Unclassified activity never does: there is no severity to go on."""
+    probably fine. Unclassified activity never does: there is no severity to go on. Nor
+    does a message the Agent received, which only alerts: what the Agent does is its own,
+    but anyone who can message it could otherwise get it stopped."""
     return (
-        anomaly.classification_state == ClassificationState.CLASSIFIED.value
+        anomaly.activity_kind != ActivityKind.INBOUND_MESSAGE.value
+        and anomaly.classification_state == ClassificationState.CLASSIFIED.value
         and anomaly.classification_severity is not None
         and severity_level(anomaly.classification_severity) == "CRITICAL"
         and not is_probably_fine(anomaly)
@@ -97,6 +110,12 @@ class AlertItem:
 
 def describe(anomaly: AgentAnomaly) -> AlertItem:
     signal = AnomalySignal(anomaly.signal)
+    if signal is AnomalySignal.RISKY_ACTIVITY and anomaly.activity_kind is not None:
+        return AlertItem(
+            what=ACTIVITY_LABELS.get(anomaly.activity_kind, SIGNAL_LABELS[signal]),
+            detail=anomaly.activity_excerpt or "",
+            classification=_classification(anomaly),
+        )
     if anomaly.subject is not None:
         detail = anomaly.subject
     else:

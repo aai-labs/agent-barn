@@ -14,6 +14,7 @@ from api.domains.conversations.models import (
     ConversationsFilter,
     ConversationThreadRead,
     ConversationThreadsPage,
+    ReviewedMessage,
 )
 from api.domains.conversations.repository import ConversationRepository
 from api.domains.rbac.catalog import PermissionKey
@@ -67,6 +68,14 @@ class ConversationService:
         [since, until], oldest first. Background work only (the anomaly check's
         classification): no caller and no authorization scope."""
         return list(reversed(self.repository.recent_inbound_texts(agent_id, since=since, until=until, limit=limit)))
+
+    def messages_for_review(
+        self, agent_id: UUID, *, after: datetime, after_id: UUID | None = None, until: datetime, limit: int
+    ) -> list[ReviewedMessage]:
+        """At most `limit` of an Agent's messages, both ways, stored in (`after`, `until`],
+        oldest first, for the scheduled activity review. Background work: no caller and
+        no authorization scope."""
+        return self.repository.stored_for_review(agent_id, after=after, after_id=after_id, until=until, limit=limit)
 
     def list_threads(
         self,

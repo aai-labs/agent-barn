@@ -20,7 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, func, select
 
 from api.core.config import get_config
-from api.domains.anomalies.models import AgentAnomaly, AgentAnomalyOverride, AnomalySignal
+from api.domains.anomalies.models import ActivityKind, AgentAnomaly, AgentAnomalyOverride, AnomalySignal
 from api.domains.rbac.catalog import PERMISSION_ID_BY_KEY, PermissionKey
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import prepare_injector, set_env_variable
@@ -67,6 +67,16 @@ AF465_REVIEW_COLUMNS = {
     "resolved_by_display",
     "resolution_outcome",
     "resolution_note",
+}
+# AF-499: the decision model reviewing every tool call and message.
+AF499_REVIEW_REVISION = "c5a1e7d3b9f2"
+AF465_QUARANTINE_REVISION = "0e7a4c9bfd8d"
+AF499_ANOMALY_COLUMNS = {"activity_kind", "activity_id", "activity_excerpt"}
+AF499_STATE_COLUMNS = {
+    "tool_calls_reviewed_through",
+    "tool_calls_reviewed_through_id",
+    "messages_reviewed_through",
+    "messages_reviewed_through_id",
 }
 AF453_PERMISSIONS = (PermissionKey.ANOMALY_READ, PermissionKey.ANOMALY_MANAGE)
 
@@ -295,3 +305,66 @@ def test_the_check_migration_adds_its_indexed_column_and_removes_it_on_downgrade
 
     command.downgrade(scratch_database.config, AF464_ATTEMPTED_REVISION)
     assert_that(check_column(), equal_to(([], [])))
+
+
+def _risky_activity(context, **fields) -> AgentAnomaly:
+    anomaly = _anomaly(context, ended_at=datetime.now(UTC))
+    anomaly.signal = AnomalySignal.RISKY_ACTIVITY.value
+    anomaly.subject = "exec"
+    for name, value in fields.items():
+        setattr(anomaly, name, value)
+    return anomaly
+
+
+def test_risky_activity_records_what_was_flagged():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        anomaly = _risky_activity(
+            context,
+            activity_kind=ActivityKind.TOOL_CALL.value,
+            activity_id=uuid7(),
+            activity_excerpt="rm -rf /data",
+        )
+
+        _insert(context, anomaly)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param({}, id="risky activity without what was flagged"),
+        pytest.param({"activity_kind": "EMAIL", "activity_id": uuid7(), "activity_excerpt": "x"}, id="unknown kind"),
+        pytest.param({"activity_kind": ActivityKind.TOOL_CALL.value, "activity_excerpt": "x"}, id="no id"),
+        pytest.param({"activity_kind": ActivityKind.TOOL_CALL.value, "activity_id": uuid7()}, id="no excerpt"),
+    ],
+)
+def test_risky_activity_must_say_what_was_flagged(fields):
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        assert_that(calling(_insert).with_args(context, _risky_activity(context, **fields)), raises(IntegrityError))
+
+
+def test_other_signals_do_not_name_an_activity():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        anomaly = _anomaly(context)
+        anomaly.activity_kind = ActivityKind.TOOL_CALL.value
+        anomaly.activity_id = uuid7()
+        anomaly.activity_excerpt = "rm -rf /data"
+
+        assert_that(calling(_insert).with_args(context, anomaly), raises(IntegrityError))
+
+
+def test_the_activity_review_migration_adds_its_columns_and_removes_them_on_downgrade(scratch_database):
+    def columns(table: str, wanted: set[str]) -> set[str]:
+        scratch_database.engine.dispose()
+        return {column["name"] for column in inspect(scratch_database.engine).get_columns(table)} & wanted
+
+    command.upgrade(scratch_database.config, AF499_REVIEW_REVISION)
+    assert_that(
+        (columns("agent_anomaly", AF499_ANOMALY_COLUMNS), columns("agent_anomaly_state", AF499_STATE_COLUMNS)),
+        equal_to((AF499_ANOMALY_COLUMNS, AF499_STATE_COLUMNS)),
+    )
+
+    command.downgrade(scratch_database.config, AF465_QUARANTINE_REVISION)
+    assert_that(
+        (columns("agent_anomaly", AF499_ANOMALY_COLUMNS), columns("agent_anomaly_state", AF499_STATE_COLUMNS)),
+        equal_to((set(), set())),
+    )
