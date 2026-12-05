@@ -14,8 +14,8 @@ from api.domains.web_chat.models import MAIN_THREAD_ID
 from api.infrastructure.postgres.models import BaseModel
 
 MAX_SHARED_MESSAGES = 500
-# The public page is rendered on the web app's server for each reader, so a share's text
-# is bounded too, not only its message count.
+# Every reader's page carries the whole text, and their browser renders it, so a share's
+# text is bounded too, not only its message count.
 MAX_SHARED_TEXT_BYTES = 1_000_000
 MAX_TITLE_LENGTH = 200
 # A Conversations sharer's label for one person, such as "Customer".

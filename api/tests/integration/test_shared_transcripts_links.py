@@ -1,7 +1,8 @@
 """Shared Transcripts: the list keeps each Share Link, and a revoked share can be restored
-by anyone who may share from its Agent, whoever revoked it."""
+by an Owner, Admin or Agent Owner, or by its sharer when they revoked it themselves."""
 
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 from fastapi import status
 from hamcrest import assert_that, contains_string, equal_to, has_entries, has_length, not_
@@ -10,6 +11,7 @@ from sqlmodel import Session, select
 from api.domains.agents.models import Agent, AgentAccess
 from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_OWNER_ROLE_ID
 from api.domains.shared_transcripts.models import SharedTranscript
+from api.domains.shared_transcripts.service import SharedTranscriptService
 from api.domains.users.organization_users.models import OrganizationRole, OrganizationUser
 from api.tests.core.givenpy import given, then, when
 from api.tests.integration.test_shared_transcripts import (
@@ -158,6 +160,48 @@ def test_a_sharer_cannot_undo_someone_elses_revocation():
             assert_that(refused.json()["detail"], contains_string("Someone else revoked"))
             assert_that(restored_by_owner.status_code, equal_to(status.HTTP_200_OK), restored_by_owner.text)
             assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_200_OK))
+
+
+def test_a_revocation_made_during_a_sharers_restore_is_judged_by_who_made_it():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        created, member_token = _members_share(context)
+        transcript_id = created["shared_transcript"]["id"]
+        _revoke(context, transcript_id, member_token)
+        found_before_the_lock = SharedTranscriptService._changeable
+
+        def owner_restores_and_revokes_meanwhile(service, *args):
+            # The sharer's restore has read the row (revoked by them) but not locked it yet.
+            transcript = found_before_the_lock(service, *args)
+            with Session(_delegate(context).engine) as session:
+                row = session.exec(select(SharedTranscript).where(SharedTranscript.id == transcript.id)).one()
+                row.revoked_by_user_id = context.user.id
+                session.add(row)
+                session.commit()
+            return transcript
+
+        with when("the Owner revokes it again while the Member's restore is under way"):
+            with patch.object(SharedTranscriptService, "_changeable", owner_restores_and_revokes_meanwhile):
+                response = _restore(context, transcript_id, member_token)
+
+        with then("the Member's restore is refused, and the link stays down"):
+            assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN), response.text)
+            assert_that(response.json()["detail"], contains_string("Someone else revoked"))
+            assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_404_NOT_FOUND))
+
+
+def test_restoring_a_live_link_after_losing_access_says_so():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        member_token, member = _member_token(context, OrganizationRole.MEMBER, AGENT_EDITOR_ROLE_ID)
+        web_chat_thread_has_messages([("user", "a member's question"), ("agent", "an answer")], user=member)(context)
+        created = _shared(context, token=member_token)
+        _remove_agent_access(context, member)
+
+        with when("the sharer, without Agent access, restores the live link"):
+            response = _restore(context, created["shared_transcript"]["id"], member_token)
+
+        with then("they are told they lost access, not that someone else revoked it"):
+            assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN))
+            assert_that(response.json()["detail"], contains_string("no longer have access"))
 
 
 def test_a_sharer_who_lost_access_to_the_agent_can_revoke_but_not_restore():

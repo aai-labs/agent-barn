@@ -19,10 +19,10 @@ The rest of the platform's markup is rewritten too, so no channel, group or role
 named and no id is left: channel links read "#a-channel", user groups "@a-group",
 Discord roles "@a-role". Links keep their label (or the address), except an address that
 names a workspace, server, chat or person: a Slack workspace or file address, a Discord
-message link, invite or attachment, a Teams link, a ``wa.me`` or WhatsApp group link, a
-``t.me`` or ``tg://`` link. Those become "[Slack link]", "[Discord link]", "[Teams link]",
-"[WhatsApp link]" and "[Telegram link]". Discord custom emoji keep their name and slash
-commands theirs.
+message link, invite, attachment or profile, a Teams link, a ``wa.me`` or WhatsApp
+group or chat link, a ``t.me``, ``tg://`` or Telegram Web link, in any case. Those
+become "[Slack link]", "[Discord link]", "[Teams link]", "[WhatsApp link]" and
+"[Telegram link]". Discord custom emoji keep their name and slash commands theirs.
 
 Inside code (a fenced block or an inline span) text is meant literally, so only markup
 that carries an id is rewritten there: a mention, channel, group, role, emoji, command,
@@ -69,19 +69,22 @@ _CODE = re.compile(r"(```[\s\S]*?(?:```|$)|`[^`\n]*`)")
 
 def _address(start: str) -> re.Pattern[str]:
     """An address beginning with ``start``, up to whitespace, markup or a backtick, less
-    trailing punctuation."""
-    return re.compile(rf"\b{start}(?:[^\s<>|`]*[^\s<>|`*.,;:!?'\")\]])?")
+    trailing punctuation. Hosts and schemes ignore case, and the address must not continue
+    another word or host (``best-t.me`` is another site)."""
+    return re.compile(rf"(?<![\w.-]){start}(?:[^\s<>|`]*[^\s<>|`*.,;:!?'\")\]])?", re.IGNORECASE)
 
 
 # Each names a workspace, server, chat, group or person, by name, id or phone number.
-_SLACK_ADDRESS = _address(r"https?://(?:[\w-]+\.)*slack(?:-files)?\.com\b")
+_SLACK_ADDRESS = _address(r"https?://(?:[\w-]+\.)*slack(?:-files|-gov)?\.com\b")
 _DISCORD_ADDRESS = _address(
-    r"https?://(?:(?:[\w-]+\.)?discord(?:app)?\.com/(?:channels|invite)/|discord\.gg/"
+    r"https?://(?:(?:[\w-]+\.)?discord(?:app)?\.com/(?:channels|invite|users)/|discord\.gg/"
     r"|(?:cdn\.discordapp\.com|media\.discordapp\.net)/)"
 )
-_TELEGRAM_ADDRESS = _address(r"(?:(?:https?://)?(?:t|telegram)\.me/|tg://)")
-_WHATSAPP_ADDRESS = _address(r"https?://(?:wa\.me/|api\.whatsapp\.com/send|chat\.whatsapp\.com/)")
-_TEAMS_ADDRESS = _address(r"https?://teams\.(?:microsoft|live)\.com/l/")
+_TELEGRAM_ADDRESS = _address(r"(?:(?:https?://)?(?:t|telegram)\.me/|tg://|https?://web\.telegram\.org/)")
+_WHATSAPP_ADDRESS = _address(
+    r"(?:(?:https?://)?wa\.me/|https?://(?:api|web)\.whatsapp\.com/send|https?://chat\.whatsapp\.com/|whatsapp://)"
+)
+_TEAMS_ADDRESS = _address(r"https?://teams\.(?:(?:microsoft|live)\.com|cloud\.microsoft)/")
 
 _OTHER_MARKUP: dict[str, list[tuple[re.Pattern[str], str, bool]]] = {
     "slack": [

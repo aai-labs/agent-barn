@@ -222,6 +222,28 @@ def test_shared_transcript_events_reach_only_the_security_audit(event_name):
             "see https://teams.microsoft.com/l/message/19:abc@thread.v2/1700?tenantId=t1 now",
             "see [Teams link] now",
         ),
+        # Case doesn't matter in a host, and a phone keyboard capitalises the first word.
+        ("telegram", "T.me/jane_doe is me, HTTPS://T.ME/jane_doe", "[Telegram link] is me, [Telegram link]"),
+        ("whatsapp", "https://Wa.me/14155551234 or wa.me/14155551234", "[WhatsApp link] or [WhatsApp link]"),
+        ("discord", "https://Discord.gg/acme", "[Discord link]"),
+        ("slack", "https://Acme.Slack.com/archives/C01", "[Slack link]"),
+        (
+            "teams",
+            "https://Teams.microsoft.com/l/chat/0/0?users=jane@acme.com and https://teams.live.com/meet/123",
+            "[Teams link] and [Teams link]",
+        ),
+        # More addresses that name a person, chat or workspace.
+        (
+            "whatsapp",
+            "https://web.whatsapp.com/send?phone=14155551234 whatsapp://send?phone=14155551234",
+            "[WhatsApp link] [WhatsApp link]",
+        ),
+        ("telegram", "https://web.telegram.org/k/#@jane_doe", "[Telegram link]"),
+        ("discord", "https://discord.com/users/80351110224678912", "[Discord link]"),
+        ("slack", "https://acme.slack-gov.com/archives/C01", "[Slack link]"),
+        ("teams", "https://teams.cloud.microsoft/l/chat/0/0", "[Teams link]"),
+        # Another site whose name merely ends like one.
+        ("telegram", "see best-t.me/foo", "see best-t.me/foo"),
         # Other sites stay.
         (
             "slack",

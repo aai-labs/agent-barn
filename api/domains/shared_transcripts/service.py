@@ -616,14 +616,15 @@ class SharedTranscriptService:
                 status_code=status.HTTP_409_CONFLICT, detail="Its Agent was deleted, so the link can't be restored."
             )
         if restored.outcome == RestoreOutcome.FORBIDDEN:
-            revoked_by_me = (
-                restored.transcript is not None and restored.transcript.revoked_by_user_id == context.user.id
+            row = restored.transcript
+            revoked_by_another = (
+                row is not None and row.revoked_at is not None and row.revoked_by_user_id != context.user.id
             )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You no longer have access to share from this Agent, so you can't restore its link."
-                if revoked_by_me
-                else "Someone else revoked this link. Ask an Owner, an Admin or the Agent's owner to restore it.",
+                detail="Someone else revoked this link. Ask an Owner, an Admin or the Agent's owner to restore it."
+                if revoked_by_another
+                else "You no longer have access to share from this Agent, so you can't restore its link.",
             )
         if restored.transcript is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
