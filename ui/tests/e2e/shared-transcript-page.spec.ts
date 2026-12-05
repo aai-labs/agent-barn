@@ -224,6 +224,19 @@ test.describe("Shared Transcript page", () => {
     await expect(bodies.nth(4).getByRole("table")).toHaveCount(1);
   });
 
+  test("fades the rendered markdown in over the text it replaces, unless the reader asks for less motion", async ({
+    page,
+  }) => {
+    const animation = () =>
+      page.locator(".message.agent .body > .rendered").evaluate((el) => getComputedStyle(el).animationName);
+
+    await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+    expect(await animation()).toBe("rendered-in");
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await animation()).toBe("none");
+  });
+
   test("the server sends each message as written; the reader's browser renders the markdown", async ({
     browser,
   }) => {

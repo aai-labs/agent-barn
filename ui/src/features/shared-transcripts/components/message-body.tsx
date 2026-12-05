@@ -29,7 +29,10 @@ export function MessageBody({ content }: { content: string }) {
   return (
     <ShowAsWritten fallback={plain}>
       <Suspense fallback={plain}>
-        <TranscriptMarkdown content={content} />
+        {/* Fades in over the plain text it replaces, so the switch doesn't jump. */}
+        <div className="rendered">
+          <TranscriptMarkdown content={content} />
+        </div>
       </Suspense>
     </ShowAsWritten>
   );

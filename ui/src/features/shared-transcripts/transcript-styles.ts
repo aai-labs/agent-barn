@@ -208,7 +208,10 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 .thread[open] .caret { transform: none; }
 .note { margin-top: 32px; padding-top: 14px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 12px; color: var(--stone); }
 
-.body > :first-child { margin-top: 0; }
+.body > :first-child, .body .rendered > :first-child { margin-top: 0; }
+.rendered { animation: rendered-in 220ms ease-out; }
+@keyframes rendered-in { from { opacity: 0.35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .rendered { animation: none; } }
 .body p, .body ul, .body ol, .body pre, .body blockquote, .body table, .body hr { margin-top: 8px; }
 .body p, .body li { white-space: pre-line; }
 .body p.plain { white-space: pre-wrap; }
