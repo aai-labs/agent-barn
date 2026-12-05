@@ -99,7 +99,7 @@ test.describe("Shared Transcript page", () => {
       "content",
       "Fixing the greeting <b>bug</b>",
     );
-    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", /\/s\/card$/);
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", /\/share-card\.png$/);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
     const head = await page.locator("head").innerHTML();
     expect(head).not.toContain("pwned");
@@ -283,7 +283,7 @@ test.describe("Shared Transcript page", () => {
   });
 
   test("serves a generic unfurl image", async ({ request }) => {
-    const response = await request.get("/s/card");
+    const response = await request.get("/share-card.png");
 
     expect(response.status()).toBe(200);
     expect(response.headers()["content-type"]).toBe("image/png");

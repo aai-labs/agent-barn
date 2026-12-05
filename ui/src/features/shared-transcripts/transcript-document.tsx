@@ -54,7 +54,8 @@ export async function transcriptDocument(
 ): Promise<{ html: string; policy: string[] }> {
   const styles = PAGE_STYLESHEET;
   const description = `A conversation with ${transcript.agent_name}, shared from Agent Barn.`;
-  const cardUrl = `${origin}/s/card`;
+  // A static file: rendering it per request with next/og would expose the image renderer publicly.
+  const cardUrl = `${origin}/share-card.png`;
   const people = tintsByPerson(transcript.messages);
   const { renderToStaticMarkup } = await import("react-dom/server");
   const bodies = messageBodies(
