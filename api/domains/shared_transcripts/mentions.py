@@ -17,10 +17,12 @@ and Telegram's are left as written inside code, where ``@property`` is a decorat
 
 The rest of the platform's markup is rewritten too, so no channel, group or role is
 named and no id is left: channel links read "#a-channel", user groups "@a-group",
-Discord roles "@a-role". Links keep their label (or the address), except an address in
-the Slack workspace or a Discord message link, which names the workspace or server and
-its channels: those become "[Slack link]" and "[Discord link]". Discord custom emoji keep
-their name and slash commands theirs.
+Discord roles "@a-role". Links keep their label (or the address), except an address that
+names a workspace, server, chat or person: a Slack workspace or file address, a Discord
+message link, invite or attachment, a Teams link, a ``wa.me`` or WhatsApp group link, a
+``t.me`` or ``tg://`` link. Those become "[Slack link]", "[Discord link]", "[Teams link]",
+"[WhatsApp link]" and "[Telegram link]". Discord custom emoji keep their name and slash
+commands theirs.
 
 Inside code (a fenced block or an inline span) text is meant literally, so only markup
 that carries an id is rewritten there: a mention, channel, group, role, emoji, command,
@@ -64,8 +66,22 @@ def _sender_ids(messages: Sequence[AgentChatMessage]) -> set[str]:
 
 _CODE = re.compile(r"(```[\s\S]*?(?:```|$)|`[^`\n]*`)")
 
-_SLACK_WORKSPACE_URL = re.compile(r"https?://(?:[\w-]+\.)+slack\.com/[^\s<>|]*")
-_DISCORD_CHANNEL_URL = re.compile(r"https?://(?:[\w-]+\.)?discord(?:app)?\.com/channels/[^\s<>|]*")
+
+def _address(start: str) -> re.Pattern[str]:
+    """An address beginning with ``start``, up to whitespace, markup or a backtick, less
+    trailing punctuation."""
+    return re.compile(rf"\b{start}(?:[^\s<>|`]*[^\s<>|`*.,;:!?'\")\]])?")
+
+
+# Each names a workspace, server, chat, group or person, by name, id or phone number.
+_SLACK_ADDRESS = _address(r"https?://(?:[\w-]+\.)*slack(?:-files)?\.com\b")
+_DISCORD_ADDRESS = _address(
+    r"https?://(?:(?:[\w-]+\.)?discord(?:app)?\.com/(?:channels|invite)/|discord\.gg/"
+    r"|(?:cdn\.discordapp\.com|media\.discordapp\.net)/)"
+)
+_TELEGRAM_ADDRESS = _address(r"(?:(?:https?://)?(?:t|telegram)\.me/|tg://)")
+_WHATSAPP_ADDRESS = _address(r"https?://(?:wa\.me/|api\.whatsapp\.com/send|chat\.whatsapp\.com/)")
+_TEAMS_ADDRESS = _address(r"https?://teams\.(?:microsoft|live)\.com/l/")
 
 _OTHER_MARKUP: dict[str, list[tuple[re.Pattern[str], str, bool]]] = {
     "slack": [
@@ -84,7 +100,7 @@ _OTHER_MARKUP: dict[str, list[tuple[re.Pattern[str], str, bool]]] = {
         # In code, only the schemes that name a workspace or a person are hidden.
         (re.compile(r"<(?:slack|tel|sms|callto|skype):[^>]*>"), "[link]", True),
         # A workspace address names the workspace and its channels: a permalink, a file.
-        (_SLACK_WORKSPACE_URL, "[Slack link]", True),
+        (_SLACK_ADDRESS, "[Slack link]", True),
     ],
     "discord": [
         (re.compile(r"<@&\d+>"), "@a-role", True),
@@ -93,9 +109,13 @@ _OTHER_MARKUP: dict[str, list[tuple[re.Pattern[str], str, bool]]] = {
         (re.compile(r"</([\w -]+):\d+>"), r"/\1", True),
         (re.compile(r"<sound:\d+:\d+>"), "[sound]", True),
         (re.compile(r"<(https?:[^>]+)>"), r"\1", False),
-        # A message link names the server and channel by id.
-        (_DISCORD_CHANNEL_URL, "[Discord link]", True),
+        # A message link, invite or attachment names the server or channel.
+        (_DISCORD_ADDRESS, "[Discord link]", True),
     ],
+    "teams": [(_TEAMS_ADDRESS, "[Teams link]", True)],
+    "whatsapp": [(_WHATSAPP_ADDRESS, "[WhatsApp link]", True)],
+    "telegram": [(_TELEGRAM_ADDRESS, "[Telegram link]", True)],
+    "agentbarn_telegram": [(_TELEGRAM_ADDRESS, "[Telegram link]", True)],
 }
 
 

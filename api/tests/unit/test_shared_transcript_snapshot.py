@@ -184,6 +184,50 @@ def test_shared_transcript_events_reach_only_the_security_audit(event_name):
             "[Discord link] and [Discord link]",
         ),
         ("discord", "run </deploy:1099> <sound:1:2>", "run /deploy [sound]"),
+        # Addresses that name a workspace, server, chat or person by name, id or number.
+        (
+            "slack",
+            "<https://acme-corp.slack.com> and https://slack.com/app_redirect?team=T01&channel=C02.",
+            "[Slack link] and [Slack link].",
+        ),
+        (
+            "slack",
+            "https://files.slack.com/files-pri/T01-F02/x.png https://slack-files.com/T01-F02-abc",
+            "[Slack link] [Slack link]",
+        ),
+        (
+            "discord",
+            "https://cdn.discordapp.com/attachments/222/333/x.png https://media.discordapp.net/attachments/222/3/y.png",
+            "[Discord link] [Discord link]",
+        ),
+        (
+            "discord",
+            "join https://discord.gg/acme or https://discord.com/invite/acme",
+            "join [Discord link] or [Discord link]",
+        ),
+        (
+            "telegram",
+            "ask https://t.me/jane_doe or tg://user?id=123456 or telegram.me/acme_team",
+            "ask [Telegram link] or [Telegram link] or [Telegram link]",
+        ),
+        ("agentbarn_telegram", "`t.me/jane_doe`", "`[Telegram link]`"),
+        (
+            "whatsapp",
+            "text https://wa.me/14155551234 or https://api.whatsapp.com/send?phone=14155551234",
+            "text [WhatsApp link] or [WhatsApp link]",
+        ),
+        ("whatsapp", "join https://chat.whatsapp.com/AbCdEf123", "join [WhatsApp link]"),
+        (
+            "teams",
+            "see https://teams.microsoft.com/l/message/19:abc@thread.v2/1700?tenantId=t1 now",
+            "see [Teams link] now",
+        ),
+        # Other sites stay.
+        (
+            "slack",
+            "https://slack.example.org/x and https://notslack.com",
+            "https://slack.example.org/x and https://notslack.com",
+        ),
     ],
 )
 def test_platform_markup_other_than_people_never_names_a_channel_or_group(platform_key, text, expected):
