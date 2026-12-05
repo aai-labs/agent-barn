@@ -101,6 +101,11 @@
   ],
   [
     "DELETE",
+    "/organizations/{organization_id}/shared-transcripts/{shared_transcript_id}",
+    "revoke_shared_transcript_organizations__organization_id__shared_transcripts__shared_transcript_id__delete"
+  ],
+  [
+    "DELETE",
     "/organizations/{organization_id}/skills/{skill_id}",
     "delete_skill_organizations__organization_id__skills__skill_id__delete"
   ],
@@ -536,6 +541,21 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/shared-transcripts",
+    "list_agent_shared_transcripts_organizations__organization_id__agents__agent_id__shared_transcripts_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/shared-transcripts/conversation-preview",
+    "preview_conversation_shared_transcript_organizations__organization_id__agents__agent_id__shared_transcripts_conversation_preview_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/shared-transcripts/preview",
+    "preview_shared_transcript_organizations__organization_id__agents__agent_id__shared_transcripts_preview_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/skills",
     "list_agent_skills_organizations__organization_id__agents__agent_id__skills_get"
   ],
@@ -738,6 +758,11 @@
     "GET",
     "/organizations/{organization_id}/shared-credentials/{credential_id}",
     "get_shared_credential_organizations__organization_id__shared_credentials__credential_id__get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/shared-transcripts",
+    "list_shared_transcripts_organizations__organization_id__shared_transcripts_get"
   ],
   [
     "GET",
@@ -1146,6 +1171,11 @@
   ],
   [
     "GET",
+    "/public/shared-transcripts/{token}",
+    "read_public_shared_transcript_public_shared_transcripts__token__get"
+  ],
+  [
+    "GET",
     "/tiers",
     "list_offered_tiers_tiers_get"
   ],
@@ -1213,6 +1243,11 @@
     "PATCH",
     "/organizations/{organization_id}/shared-credentials/{credential_id}",
     "update_shared_credential_organizations__organization_id__shared_credentials__credential_id__patch"
+  ],
+  [
+    "PATCH",
+    "/organizations/{organization_id}/shared-transcripts/{shared_transcript_id}",
+    "update_shared_transcript_organizations__organization_id__shared_transcripts__shared_transcript_id__patch"
   ],
   [
     "PATCH",
@@ -1501,6 +1536,11 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/shared-transcripts",
+    "create_shared_transcript_organizations__organization_id__agents__agent_id__shared_transcripts_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/agents/{agent_id}/skills",
     "create_agent_skill_organizations__organization_id__agents__agent_id__skills_post"
   ],
@@ -1613,6 +1653,11 @@
     "POST",
     "/organizations/{organization_id}/shared-credentials/{credential_id}/validate",
     "validate_shared_credential_organizations__organization_id__shared_credentials__credential_id__validate_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/shared-transcripts/{shared_transcript_id}/restore",
+    "restore_shared_transcript_organizations__organization_id__shared_transcripts__shared_transcript_id__restore_post"
   ],
   [
     "POST",
@@ -1803,6 +1848,11 @@
     "POST",
     "/platform/settings/llm-providers",
     "add_connection_platform_settings_llm_providers_post"
+  ],
+  [
+    "POST",
+    "/platform/shared-transcripts/takedowns",
+    "take_down_shared_transcript_platform_shared_transcripts_takedowns_post"
   ],
   [
     "POST",

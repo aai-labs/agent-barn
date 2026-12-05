@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Maximize2, MoreHorizontal, Minimize2, Pencil, Plus } from "lucide-react";
+import { Archive, Maximize2, MoreHorizontal, Minimize2, Pencil, Plus, Share2 } from "lucide-react";
 import { useQueryState, parseAsString } from "nuqs";
 import {
   AssistantRuntimeProvider,
@@ -29,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { ShareThreadDialog } from "@/features/shared-transcripts/components/share-thread-dialog";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 import { workflowLinksIn } from "@/features/workflows/chat-links";
@@ -40,6 +41,7 @@ import {
 import type { Agent, WebChatMessage } from "../schemas";
 import { MAIN_THREAD_ID, useWebChat } from "../hooks/use-web-chat";
 import { useWebChatThreads } from "../hooks/use-web-chat-threads";
+import { canAgent } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { APPROVAL_DATA_PART, WebChatApprovalRenderer } from "./web-chat-approval";
 
@@ -382,6 +384,8 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
   const isLive = streamStatus === "streaming";
   const { tier, allowsPlatform } = useTierEntitlements();
   const canSend = allowsPlatform("web");
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const canShare = agent.allowedActions.includes("agent.update") && messages.length > 0;
 
   return (
       <div
@@ -440,6 +444,15 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
                     ? "Connecting…"
                     : "Updates paused"}
               </span>
+              {canShare && (
+                <button
+                  type="button"
+                  className="af-btn af-btn-ghost af-btn-sm flex items-center gap-1.5"
+                  onClick={() => setIsShareOpen(true)}
+                >
+                  <Share2 size={14} /> Share chat
+                </button>
+              )}
               {/* Wrapped: .af-btn sets its own display, which would win over lg:hidden. */}
               <span className="lg:hidden">
                 <button
@@ -475,6 +488,14 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
             />
           </div>
         </div>
+        <ShareThreadDialog
+          agentId={agent.id}
+          agentName={agent.name}
+          source={{ kind: "WEB_CHAT_THREAD", threadId }}
+          seesAgentShares={canAgent(agent, "agent.conversation.share")}
+          open={isShareOpen}
+          onOpenChange={setIsShareOpen}
+        />
       </div>
   );
 }

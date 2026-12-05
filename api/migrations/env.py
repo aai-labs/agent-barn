@@ -37,6 +37,7 @@ import api.domains.playbooks.models
 import api.domains.playbooks.platform_models
 import api.domains.rbac.models
 import api.domains.shared_credentials.models
+import api.domains.shared_transcripts.models
 import api.domains.skills.models
 import api.domains.slack_links.models
 import api.domains.subscriptions.models

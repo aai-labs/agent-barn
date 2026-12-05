@@ -1,0 +1,802 @@
+"use client";
+
+import Link from "next/link";
+import { Fragment, useDeferredValue, useMemo, useRef, useState, type MouseEvent } from "react";
+import { ArrowRight, ChevronDown, CopyIcon, ExternalLink, Link2, Link2Off, SearchIcon, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
+
+import { ConfirmationDialog } from "@/components/confirmation-dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
+import { getErrorDisplay } from "@/shared/api/error/get-error-display";
+import { toastError } from "@/shared/toast";
+
+import {
+  useRenameSharedTranscript,
+  useRevokeSharedTranscript,
+  useSharePreview,
+  useShareTranscript,
+} from "../hooks/use-shared-transcripts";
+import type {
+  ShareSource,
+  SharedTranscriptCreated,
+  SharedTranscriptListItem,
+  SharedTranscriptPreview,
+  SharedTranscriptPreviewMessage,
+} from "../schemas";
+import { defaultTitle, shareMoment } from "../utils";
+
+interface ShareThreadDialogProps {
+  agentId: string;
+  agentName: string;
+  source: ShareSource;
+  /** A Conversations source that is a direct message, which earns a warning. */
+  directMessage?: boolean;
+  /** Whether the caller sees every share of the Agent (its Shared chats tab), or only their own in Settings. */
+  seesAgentShares?: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+const SHARER = "User 1";
+const MAX_LABEL_LENGTH = 40;
+
+/** A label as the API stores it: whitespace collapsed. */
+function cleanLabel(label: string | undefined): string {
+  return (label ?? "").split(/\s+/).filter(Boolean).join(" ");
+}
+
+/** What is being shared, in the dialog's words. */
+type Place = "chat" | "thread" | "channel" | "direct message";
+
+function placeOf(source: ShareSource, directMessage: boolean): Place {
+  if (source.kind === "WEB_CHAT_THREAD") return "chat";
+  if (source.threadRootId) return "thread";
+  return directMessage ? "direct message" : "channel";
+}
+
+/**
+ * Shares a Web Chat thread, or a channel, direct message or thread from Conversations,
+ * as a Shared Transcript. The sharer first previews the messages exactly as they would
+ * appear publicly and picks which to include. The Share Link it then shows stays in the
+ * lists for whoever may revoke it.
+ */
+export function ShareThreadDialog({
+  agentId,
+  agentName,
+  source,
+  directMessage = false,
+  seesAgentShares = false,
+  open,
+  onOpenChange,
+}: ShareThreadDialogProps) {
+  const [created, setCreated] = useState<SharedTranscriptCreated | null>(null);
+  const { selectedOrganization } = useOrganizationContext();
+  const orgBase = `/dashboard/${selectedOrganization?.id}`;
+  const manageHref = seesAgentShares
+    ? `${orgBase}/agents/${agentId}?tab=shared-chats`
+    : `${orgBase}/settings?tab=shared-chats`;
+  const preview = useSharePreview(agentId, source, open && !created);
+  const place = placeOf(source, directMessage);
+
+  function handleOpenChange(next: boolean) {
+    if (!next) setCreated(null);
+    onOpenChange(next);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+        {created ? (
+          <CreatedStep created={created} onDone={() => handleOpenChange(false)} />
+        ) : preview.isPending ? (
+          <LoadingStep place={place} />
+        ) : preview.isError ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Share this {place}</DialogTitle>
+              <DialogDescription role="alert">{getErrorDisplay(preview.error).description}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
+                Close
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <ChooseStep
+            // A fresh preview starts a fresh selection.
+            key={preview.dataUpdatedAt}
+            agentId={agentId}
+            agentName={agentName}
+            source={source}
+            place={place}
+            preview={preview.data}
+            manageHref={manageHref}
+            onCreated={setCreated}
+            onCancel={() => handleOpenChange(false)}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function LoadingStep({ place }: { place: Place }) {
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Share this {place}</DialogTitle>
+        <DialogDescription>Loading the messages…</DialogDescription>
+      </DialogHeader>
+      <div className="flex flex-col gap-2" aria-hidden>
+        <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    </>
+  );
+}
+
+interface ChooseStepProps {
+  agentId: string;
+  agentName: string;
+  source: ShareSource;
+  place: Place;
+  preview: SharedTranscriptPreview;
+  /** Where the sharer manages their links. */
+  manageHref: string;
+  onCreated: (created: SharedTranscriptCreated) => void;
+  onCancel: () => void;
+}
+
+function ChooseStep({ agentId, agentName, source, place, preview, manageHref, onCreated, onCancel }: ChooseStepProps) {
+  const { messages, maxMessages, ownName, hasEarlier, shares } = preview;
+  // Everything by default, or the latest messages that fit when the thread is longer.
+  const [included, setIncluded] = useState(() => new Set(messages.slice(-maxMessages).map((m) => m.id)));
+  const [title, setTitle] = useState("");
+  const [showOwnName, setShowOwnName] = useState(false);
+  const [query, setQuery] = useState("");
+  // Conversations only: the sharer's label for each preview participant, instead of "User N".
+  const [labels, setLabels] = useState<Record<number, string>>({});
+  const needle = useDeferredValue(query).trim().toLocaleLowerCase();
+  const lastToggled = useRef<number | null>(null);
+  const share = useShareTranscript(agentId);
+  // Everyone in a Conversation is anonymized; only a Web Chat sharer may show their name.
+  const anonymized = source.kind === "CONVERSATION";
+
+  const selection = useMemo(() => {
+    const indexes = messages.flatMap((message, index) => (included.has(message.id) ? [index] : []));
+    if (indexes.length === 0) return null;
+    const first = indexes[0];
+    const last = indexes[indexes.length - 1];
+    return {
+      first,
+      last,
+      count: indexes.length,
+      span: last - first + 1,
+      excludedMessageIds: messages
+        .slice(first, last + 1)
+        .filter((message) => !included.has(message.id))
+        .map((message) => message.id),
+      // Exactly what the sharer saw and kept: the API refuses the share if the range now
+      // holds anything else, such as a reply that arrived after the preview.
+      includedMessageIds: indexes.map((index) => messages[index].id),
+    };
+  }, [included, messages]);
+
+  // While searching, the messages shown: those whose text or sender matches, and every
+  // message of a thread that holds a match, so a thread can be found and shared whole.
+  const shown = useMemo(() => {
+    if (!needle) return null;
+    const matches = (message: SharedTranscriptPreviewMessage) =>
+      [message.content, message.senderLabel, message.senderName].some((text) =>
+        text?.toLocaleLowerCase().includes(needle),
+      );
+    const matched = messages.filter(matches);
+    const roots = new Set(matched.map((message) => message.threadRootId).filter((root) => root != null));
+    return new Set(
+      messages
+        .filter((message) => matches(message) || (message.threadRootId != null && roots.has(message.threadRootId)))
+        .map((message) => message.id),
+    );
+  }, [messages, needle]);
+
+  const tooLong = selection !== null && selection.span > maxMessages;
+  const sharerLabel = showOwnName && ownName ? ownName : SHARER;
+
+  // A share numbers its own participants from 1, in order of appearance among the
+  // messages it holds, so the numbers follow the selection.
+  const participantNumbers = useMemo(() => {
+    const numbers = new Map<number, number>();
+    for (const message of messages) {
+      if (included.has(message.id) && message.participant != null && !numbers.has(message.participant)) {
+        numbers.set(message.participant, numbers.size + 1);
+      }
+    }
+    return numbers;
+  }, [included, messages]);
+
+  // Each person in the share, in its order, with the label readers will see and why it
+  // can't be used: readers must tell people apart, and the Agent keeps its own name.
+  const people = useMemo(() => {
+    const seen = new Map<string, string>();
+    return [...participantNumbers].map(([participant, number]) => {
+      const first = messages.find((message) => message.participant === participant);
+      const name = first?.senderName ?? first?.senderLabel ?? `User ${number}`;
+      const label = cleanLabel(labels[participant]) || `User ${number}`;
+      const key = label.toLocaleLowerCase();
+      let problem: string | null = null;
+      if (key === agentName.toLocaleLowerCase()) problem = `${agentName} is the Agent's name.`;
+      else if (seen.has(key)) problem = `${seen.get(key)} already uses this label.`;
+      else seen.set(key, name);
+      return { participant, number, name, label, problem };
+    });
+  }, [participantNumbers, messages, labels, agentName]);
+  const labelProblem = people.some((person) => person.problem !== null);
+  const labelled = people.some((person) => cleanLabel(labels[person.participant]) !== "");
+
+  // Like the share: a thread counts only while it holds two or more included messages,
+  // numbered from 1 in order of appearance.
+  const threads = useMemo(() => {
+    const held = new Map<string, number>();
+    for (const message of messages) {
+      if (message.threadRootId && included.has(message.id)) {
+        held.set(message.threadRootId, (held.get(message.threadRootId) ?? 0) + 1);
+      }
+    }
+    const numbers = new Map<string, number>();
+    for (const [root, count] of held) if (count >= 2) numbers.set(root, numbers.size + 1);
+    return { held, numbers };
+  }, [included, messages]);
+
+  function threadBar(root: string): string {
+    const number = threads.numbers.get(root);
+    if (number) return `Thread ${String(number).padStart(2, "0")} · ${threads.held.get(root)} messages`;
+    return threads.held.get(root) ? "Thread · shared as a single message" : "Thread · left out";
+  }
+
+  function labelFor(message: SharedTranscriptPreviewMessage): string {
+    if (message.fromAgent) return message.senderLabel;
+    if (!anonymized) return sharerLabel;
+    if (!included.has(message.id)) return "Left out";
+    const person = people.find((candidate) => candidate.participant === message.participant);
+    const label = person ? person.label : message.senderLabel;
+    return message.senderName ? `${label} · ${message.senderName}` : label;
+  }
+
+  function toggle(index: number, event: MouseEvent) {
+    event.preventDefault();
+    const id = messages[index].id;
+    const value = !included.has(id);
+    // Shift-click sets every message between the last one toggled and this one.
+    const from = event.shiftKey && lastToggled.current !== null ? Math.min(lastToggled.current, index) : index;
+    const to = event.shiftKey && lastToggled.current !== null ? Math.max(lastToggled.current, index) : index;
+    setIncluded((current) => {
+      const next = new Set(current);
+      for (const message of messages.slice(from, to + 1)) {
+        // A run never reaches messages the search hides.
+        if (shown && !shown.has(message.id)) continue;
+        if (value) next.add(message.id);
+        else next.delete(message.id);
+      }
+      return next;
+    });
+    lastToggled.current = index;
+  }
+
+  async function createLink() {
+    if (!selection) return;
+    const result = await share.mutateAsync({
+      source,
+      firstMessageId: messages[selection.first].id,
+      lastMessageId: messages[selection.last].id,
+      excludedMessageIds: selection.excludedMessageIds,
+      includedMessageIds: selection.includedMessageIds,
+      title: title.trim() || undefined,
+      showOwnName: anonymized ? false : showOwnName,
+      ...(anonymized && labelled
+        ? {
+            participantLabels: Object.fromEntries(
+              people.flatMap((person) => {
+                const label = cleanLabel(labels[person.participant]);
+                return label ? [[String(person.number), label]] : [];
+              }),
+            ),
+          }
+        : {}),
+    });
+    onCreated(result);
+  }
+
+  const messagesPanel = (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-1">
+        <div className="min-w-60 flex-1">
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              aria-label="Search messages"
+              placeholder={anonymized ? "Search messages and names" : "Search messages"}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </InputGroup>
+        </div>
+        <div className="flex gap-1">
+          {shown ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={shown.size === 0}
+              onClick={() => setIncluded(new Set(shown))}
+            >
+              Select only these
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setIncluded(new Set(messages.slice(-maxMessages).map((m) => m.id)))}
+            >
+              {messages.length > maxMessages ? `Select latest ${maxMessages}` : "Select all"}
+            </Button>
+          )}
+          <Button type="button" size="sm" variant="ghost" onClick={() => setIncluded(new Set())}>
+            Clear
+          </Button>
+        </div>
+      </div>
+      <ol
+        aria-label="Messages"
+        className="flex max-h-[42vh] flex-col overflow-y-auto rounded-md border"
+      >
+        {shown?.size === 0 && (
+          <li className="px-3 py-6 text-center text-sm text-muted-foreground">
+            No messages match “{query.trim()}”.
+          </li>
+        )}
+        {messages.map((message, index) => {
+          if (shown && !shown.has(message.id)) return null;
+          const checked = included.has(message.id);
+          const inputId = `shared-transcript-message-${message.id}`;
+          const root = message.threadRootId;
+          const startsThread = root != null && messages[index - 1]?.threadRootId !== root;
+          return (
+            <Fragment key={message.id}>
+              {startsThread && (
+                <li className="border-b bg-muted px-3 py-1.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase">
+                  {threadBar(root)}
+                </li>
+              )}
+              <li
+                className="flex gap-3 border-b px-3 py-2 last:border-b-0 data-[excluded=true]:opacity-55"
+                data-excluded={!checked}
+              >
+                <Checkbox
+                  id={inputId}
+                  checked={checked}
+                  className="mt-0.5"
+                  aria-label={`Include message ${index + 1}`}
+                  onClick={(event) => toggle(index, event)}
+                />
+                <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer">
+                  <span className="block text-xs text-muted-foreground">{labelFor(message)}</span>
+                  <span className="line-clamp-3 text-sm break-words whitespace-pre-wrap">{message.content}</span>
+                </label>
+              </li>
+            </Fragment>
+          );
+        })}
+      </ol>
+      <p className="text-xs text-muted-foreground" aria-live="polite">
+        {selection ? `${selection.count} of ${messages.length} messages selected.` : "No messages selected."}
+        {shown && ` ${shown.size} shown.`}
+        {selection && " Shift-click to select a run."}
+        {hasEarlier && ` Only the latest ${messages.length} messages can be shared.`}
+      </p>
+      {tooLong && selection && (
+        <p role="alert" className="text-xs text-destructive">
+          From the first to the last selected message spans {selection.span} messages; a share holds at most{" "}
+          {maxMessages} in a row.
+        </p>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Share this {place}</DialogTitle>
+        <DialogDescription>
+          {anonymized
+            ? `Creates a public, read-only copy of the messages you choose from this ${place}. Later messages are not added. Tool calls are left out.`
+            : `Creates a public, read-only copy of the messages you choose with ${agentName}. Later messages are not added. Tool calls and approvals are left out.`}
+        </DialogDescription>
+      </DialogHeader>
+
+      {place === "direct message" && (
+        <Alert>
+          <TriangleAlert />
+          <AlertTitle>This is a direct message</AlertTitle>
+          <AlertDescription>
+            {`Someone wrote to ${agentName} privately. Share it only if they would be comfortable with anyone reading it.`}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {shares.length > 0 && <EarlierLinks shares={shares} manageHref={manageHref} />}
+
+      <Field>
+        <FieldLabel htmlFor="shared-transcript-title">Title (optional)</FieldLabel>
+        <Input
+          id="shared-transcript-title"
+          value={title}
+          maxLength={200}
+          placeholder={
+            // A conversation's default never quotes anyone: the API names it after the Agent.
+            anonymized
+              ? `Conversation with ${agentName}`
+              : selection
+                ? defaultTitle(messages[selection.first].content)
+                : "Defaults to the first message"
+          }
+          onChange={(event) => setTitle(event.target.value)}
+        />
+      </Field>
+
+      {anonymized ? (
+        <Tabs defaultValue="messages" className="gap-3">
+          <TabsList variant="line" className="w-full justify-start border-b">
+            <TabsTrigger value="messages" className="flex-none px-2">
+              Messages
+              <span className="text-xs text-muted-foreground tabular-nums">{selection?.count ?? 0}</span>
+            </TabsTrigger>
+            <TabsTrigger value="people" className="flex-none px-2">
+              People
+              <span className="text-xs text-muted-foreground tabular-nums">{people.length}</span>
+              {labelProblem && (
+                <span className="size-1.5 rounded-full bg-destructive" role="img" aria-label="needs attention" />
+              )}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="messages" className="min-h-80">
+            {messagesPanel}
+          </TabsContent>
+          <TabsContent value="people" className="flex min-h-80 flex-col gap-3">
+            {people.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Select messages to see who is in this share.
+              </p>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <p id="shared-transcript-people" className="text-sm text-muted-foreground">
+                    Readers see each person as User 1, User 2 and so on, or the label you give them.
+                  </p>
+                  {labelled && (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setLabels({})}>
+                      Reset to numbers
+                    </Button>
+                  )}
+                </div>
+                <ul
+                  aria-labelledby="shared-transcript-people"
+                  className="flex max-h-[36vh] flex-col overflow-y-auto rounded-md border"
+                >
+                  {people.map((person) => (
+                    <li
+                      key={person.participant}
+                      className="grid grid-cols-1 items-center gap-x-3 gap-y-1 border-b px-3 py-2 last:border-b-0 sm:grid-cols-[9rem_1fr]"
+                    >
+                      <span className="truncate text-sm text-muted-foreground" title={person.name}>
+                        {person.name}
+                      </span>
+                      <Input
+                        value={labels[person.participant] ?? ""}
+                        maxLength={MAX_LABEL_LENGTH}
+                        placeholder={`User ${person.number}`}
+                        aria-label={`Label for ${person.name}`}
+                        aria-invalid={person.problem !== null}
+                        onChange={(event) =>
+                          setLabels((current) => ({ ...current, [person.participant]: event.target.value }))
+                        }
+                      />
+                      {person.problem && (
+                        <span role="alert" className="text-xs text-destructive sm:col-start-2">
+                          {person.problem}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {`The names you see here and the channel's name are never published, but names written inside messages are. Don't use a label that identifies someone unless they'd be comfortable with it. Platform mentions are published as @someone, or @${agentName} for the Agent, so leave out any message that names someone in its text.`}
+            </p>
+          </TabsContent>
+        </Tabs>
+      ) : (
+        <>
+          <div className="flex flex-col gap-2">
+            <span id="shared-transcript-messages" className="text-sm font-medium">
+              Messages
+            </span>
+            {messagesPanel}
+          </div>
+          <Field orientation="horizontal">
+            <Checkbox
+              id="shared-transcript-own-name"
+              checked={showOwnName}
+              disabled={!ownName}
+              onCheckedChange={(value) => setShowOwnName(value === true)}
+            />
+            <div className="flex flex-col gap-0.5">
+              <FieldLabel htmlFor="shared-transcript-own-name">
+                {ownName ? `Show my name, ${ownName}` : "Show my name"}
+              </FieldLabel>
+              <FieldDescription>
+                {ownName
+                  ? `Otherwise your messages show as “${SHARER}”.`
+                  : `Your profile has no name, so your messages show as “${SHARER}”.`}
+              </FieldDescription>
+            </div>
+          </Field>
+        </>
+      )}
+
+      {share.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {getErrorDisplay(share.error).description}
+        </p>
+      )}
+
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          disabled={!selection || tooLong || labelProblem || share.isPending}
+          onClick={() => void createLink().catch(() => {})}
+        >
+          {share.isPending ? "Creating link…" : "Create link"}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+/** Links already shared from this place: the latest is one click to copy, the rest in a menu. */
+function EarlierLinks({ shares, manageHref }: { shares: SharedTranscriptListItem[]; manageHref: string }) {
+  const [latest] = shares;
+  const { day, time } = shareMoment(latest.createdAt);
+  const when = day === "Today" || day === "Yesterday" ? `${day.toLowerCase()} at ${time}` : `on ${day} at ${time}`;
+  const summary =
+    shares.length === 1 ? `Shared once before, ${when}.` : `Shared ${shares.length} times before. Latest ${when}.`;
+
+  return (
+    <section
+      aria-label="Shared before"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg bg-muted py-1.5 pr-1.5 pl-3 text-sm"
+    >
+      <Link2 aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1 basis-48">{summary}</span>
+      <span className="flex items-center gap-1">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="bg-background"
+          onClick={() => void copyShareLink(latest).catch((error) => toastError(error, "Could not copy the link"))}
+        >
+          <CopyIcon /> {shares.length === 1 ? "Copy link" : "Copy latest"}
+        </Button>
+        <Popover>
+            <PopoverTrigger asChild>
+              <Button type="button" variant="ghost" size="sm">
+                All links <ChevronDown />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" aria-label="Links shared before" className="w-96 max-w-[calc(100vw-2rem)] gap-0 p-1.5">
+              <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">Live links, newest first</p>
+              <ul className="flex flex-col">
+                {shares.map((share) => (
+                  <EarlierLink key={share.id} share={share} />
+                ))}
+              </ul>
+              <div className="mt-1 border-t px-1 pt-1.5">
+                <Button asChild variant="ghost" size="sm" className="w-full justify-between">
+                  <Link href={manageHref}>
+                    Manage links <ArrowRight />
+                  </Link>
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
+      </span>
+    </section>
+  );
+}
+
+function EarlierLink({ share }: { share: SharedTranscriptListItem }) {
+  const url = new URL(share.path, window.location.origin).toString();
+  const { day, time } = shareMoment(share.createdAt);
+  const when = `${day}, ${time}`;
+  const views = `${share.viewCount} ${share.viewCount === 1 ? "view" : "views"}`;
+  const by = share.sharedByMe ? "" : ` · by ${share.sharedByDisplay}`;
+
+  return (
+    <li className="flex items-center gap-1 rounded-md py-1.5 pr-1 pl-2 hover:bg-accent">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{when}</p>
+        <p className="truncate text-xs text-muted-foreground">{`${views} · ${share.messageCount} messages · ${share.title}${by}`}</p>
+      </div>
+      <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground">
+        <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open the link shared ${when}`}>
+          <ExternalLink />
+        </a>
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`Copy the link shared ${when}`}
+        onClick={() => void copyShareLink(share).catch((error) => toastError(error, "Could not copy the link"))}
+      >
+        <CopyIcon />
+      </Button>
+    </li>
+  );
+}
+
+async function copyShareLink(share: SharedTranscriptListItem) {
+  await navigator.clipboard.writeText(new URL(share.path, window.location.origin).toString());
+  toast.success("Share link copied");
+}
+
+function CreatedStep({ created, onDone }: { created: SharedTranscriptCreated; onDone: () => void }) {
+  const [savedTitle, setSavedTitle] = useState(created.sharedTranscript.title);
+  const [title, setTitle] = useState(savedTitle);
+  const [revoked, setRevoked] = useState(false);
+  const [confirmRevokeOpen, setConfirmRevokeOpen] = useState(false);
+  const rename = useRenameSharedTranscript();
+  const revoke = useRevokeSharedTranscript();
+
+  const shareUrl = new URL(created.path, window.location.origin).toString();
+  const canSaveTitle = !revoked && title.trim() !== "" && title.trim() !== savedTitle && !rename.isPending;
+
+  async function copyLink() {
+    await navigator.clipboard.writeText(shareUrl);
+    toast.success("Share link copied");
+  }
+
+  async function saveTitle() {
+    const updated = await rename.mutateAsync({ id: created.sharedTranscript.id, title: title.trim() });
+    setSavedTitle(updated.title);
+    setTitle(updated.title);
+    toast.success("Title saved");
+  }
+
+  async function revokeLink() {
+    await revoke.mutateAsync(created.sharedTranscript.id);
+    setConfirmRevokeOpen(false);
+    setRevoked(true);
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Share link ready</DialogTitle>
+        <DialogDescription>
+          {revoked
+            ? "The link is revoked. Anyone who opens it now sees that it was not found."
+            : "Anyone with this link can read it without signing in. You can find it again in Shared chats."}
+        </DialogDescription>
+      </DialogHeader>
+
+      <Field>
+        <FieldLabel htmlFor="shared-transcript-link">Share link</FieldLabel>
+        {/* Read-only, and styled so: muted, monospace, selected whole on focus, copied inline. */}
+        <InputGroup className="bg-muted/60">
+          <InputGroupInput
+            id="shared-transcript-link"
+            value={shareUrl}
+            readOnly
+            disabled={revoked}
+            aria-readonly
+            className="cursor-text font-mono text-[0.8125rem] text-muted-foreground"
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          {!revoked && (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                size="sm"
+                onClick={() => void copyLink().catch((error) => toastError(error, "Could not copy the link"))}
+              >
+                <CopyIcon data-icon="inline-start" />
+                Copy link
+              </InputGroupButton>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
+        <FieldDescription>{created.sharedTranscript.messageCount} messages</FieldDescription>
+      </Field>
+
+      <Field>
+        <FieldLabel htmlFor="shared-transcript-saved-title">Title</FieldLabel>
+        <div className="flex gap-2">
+          <Input
+            id="shared-transcript-saved-title"
+            value={title}
+            maxLength={200}
+            disabled={revoked}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!canSaveTitle}
+            onClick={() => void saveTitle().catch(() => {})}
+          >
+            {rename.isPending ? "Saving…" : "Save title"}
+          </Button>
+        </div>
+        {rename.isError && (
+          <FieldDescription role="alert" className="text-destructive">
+            {getErrorDisplay(rename.error).description}
+          </FieldDescription>
+        )}
+      </Field>
+
+      <DialogFooter>
+        {!revoked && (
+          <Button type="button" variant="outline" onClick={() => setConfirmRevokeOpen(true)}>
+            <Link2Off data-icon="inline-start" />
+            Revoke link
+          </Button>
+        )}
+        <Button type="button" onClick={onDone}>
+          Done
+        </Button>
+      </DialogFooter>
+
+      <ConfirmationDialog
+        open={confirmRevokeOpen}
+        onOpenChange={setConfirmRevokeOpen}
+        title="Revoke this share link?"
+        description="Anyone who opens it will see that it was not found, until it is restored from Shared chats."
+        confirmLabel="Revoke link"
+        pendingLabel="Revoking…"
+        variant="destructive"
+        isPending={revoke.isPending}
+        onConfirm={() =>
+          revokeLink().catch(() => {
+            toast.error("Couldn't revoke the link. Try again.");
+          })
+        }
+      />
+    </>
+  );
+}
