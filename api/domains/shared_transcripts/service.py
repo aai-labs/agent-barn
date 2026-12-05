@@ -17,6 +17,7 @@ from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent
 from api.domains.auth.models import CurrentUserContext
 from api.domains.communications.models import CommunicationConnection
+from api.domains.communications.plugins.email import EmailPlatformPlugin
 from api.domains.communications.plugins.web import WebPlatformPlugin
 from api.domains.communications.repository import CommunicationConnectionRepository
 from api.domains.conversations.models import AgentChatMessage, ConversationsFilter, MessageDirection
@@ -687,12 +688,19 @@ class SharedTranscriptService:
         """The latest non-empty messages of one location, and whether older
         ones exist. A channel holds each thread, root then replies, in the order the
         Conversations tab shows them; a thread holds its root and replies. The
-        Web Chat Connection is not a Conversation: it is shared from the Chat tab."""
+        Web Chat Connection is not a Conversation: it is shared from the Chat tab. An email
+        Connection's can't be shared at all."""
         agent = self.authorization.require_visible(context, agent_id)
         scope = self.authorization.require_action_for_visible(context, agent, PermissionKey.AGENT_CONVERSATION_SHARE)
         connection = self.connections.get_for_agent(source.connection_id, agent.id)
         if connection is None or connection.platform_key == WebPlatformPlugin.key:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
+        if connection.platform_key == EmailPlatformPlugin.key:
+            # Quoted replies, signatures and addresses name people, and nothing rewrites them.
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email conversations can't be shared: quoted replies and signatures would name people.",
+            )
         threads = group_threads(
             self.conversations.find_all_channel_messages(
                 agent_id=agent.id,

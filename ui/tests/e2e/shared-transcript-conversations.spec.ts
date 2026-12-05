@@ -6,6 +6,7 @@ import { DataSupport } from "../pages/data-support/data-support.po";
 
 const SLACK = "11111111-aaaa-4aaa-8aaa-111111111111";
 const TELEGRAM = "22222222-bbbb-4bbb-8bbb-222222222222";
+const EMAIL = "33333333-cccc-4ccc-8ccc-333333333333";
 const SHARE_ID = "5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a";
 const TOKEN = "conversationShareToken_0123456789abcdefghij";
 
@@ -27,6 +28,14 @@ const channels = [
     channel_id: "9001",
     channel_name: "Dana",
     conversation_type: "DM",
+  },
+  {
+    connection_id: EMAIL,
+    connection_name: "Support inbox",
+    platform_key: "email",
+    channel_id: "invoice-thread",
+    channel_name: "Invoice question",
+    conversation_type: "CHANNEL",
   },
 ];
 
@@ -288,6 +297,14 @@ test.describe("Share from Conversations", () => {
       included_message_ids: [id(2), id(3), id(4)],
       participant_labels: { "1": "Support lead", "2": "Customer" },
     });
+  });
+
+  test("an email conversation can't be shared: quoted replies and signatures name people", async ({ page }) => {
+    await openConversations(page, OWNER);
+
+    await page.getByRole("button", { name: /Invoice question/ }).first().click();
+    await expect(page.getByText("Can you reset my password?")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Share (thread|channel|direct message)$/ })).toHaveCount(0);
   });
 
   test("an Agent Editor sees no way to share", async ({ page }) => {

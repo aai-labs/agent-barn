@@ -110,7 +110,8 @@ export function ConversationsTab({ agent }: ConversationsTabProps) {
         agentId={agent.id}
         agentName={agent.name}
         channel={activeChannel}
-        canShare={canAgent(agent, "agent.conversation.share")}
+        // Email can't be shared: quoted replies and signatures would name people.
+        canShare={canAgent(agent, "agent.conversation.share") && activeChannel.platformKey !== "email"}
       />
     </div>
   );

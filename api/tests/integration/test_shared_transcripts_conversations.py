@@ -338,6 +338,25 @@ def test_a_direct_message_is_shared_like_a_channel():
             )
 
 
+def test_an_email_conversation_cannot_be_shared():
+    def an_email_thread(context):
+        context.connection = _connection(context, platform_key="email")
+        for index, (sender, text) in enumerate(
+            [("dana@acme.com", "On Monday, jane@globex.com wrote:\n> call me on +1 415 555 1234"), (None, "Done.")]
+        ):
+            _message(context, context.connection, text, _ROOT_AT + timedelta(minutes=index), sender=sender)
+
+    with given([*_given(), an_email_thread]) as context:
+        with when("the Owner previews and shares the email conversation"):
+            preview = _preview(context, thread=False)
+            shared = _share(context, thread=False)
+
+        with then("both are refused, since quoted replies and signatures can't be anonymized"):
+            for response in (preview, shared):
+                assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
+                assert_that(response.json()["detail"], contains_string("Email conversations can't be shared"))
+
+
 def test_only_the_agents_owners_may_share_a_conversation():
     with given([*_given(), a_slack_channel_with_a_thread()]) as context:
         editor, _ = _member_token(context, OrganizationRole.MEMBER, AGENT_EDITOR_ROLE_ID)
