@@ -210,6 +210,7 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 .body > :first-child { margin-top: 0; }
 .body p, .body ul, .body ol, .body pre, .body blockquote, .body table, .body hr { margin-top: 8px; }
 .body p, .body li { white-space: pre-line; }
+.body p.plain { white-space: pre-wrap; }
 .body h1, .body h2, .body h3, .body h4, .body h5, .body h6 { font-size: 1em; line-height: 1.4; letter-spacing: 0; font-weight: 700; margin-top: 18px; color: var(--ink); }
 .body h1, .body h2 { font-size: 1.15em; }
 .body ul, .body ol { padding-left: 22px; }

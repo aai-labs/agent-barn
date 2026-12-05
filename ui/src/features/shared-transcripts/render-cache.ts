@@ -14,6 +14,7 @@ type Rendered = { html: string; policy: string[] };
 // Each entry keeps its size in UTF-8 bytes, so non-Latin text is counted at its real cost.
 const entries = new Map<string, { rendered: Rendered; size: number }>();
 let bytes = 0;
+const rendering = new Map<string, Promise<Rendered>>();
 
 export function renderCacheKey(parts: unknown): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -26,12 +27,23 @@ export async function cachedRender(key: string, render: () => Promise<Rendered>)
     entries.set(key, hit);
     return hit.rendered;
   }
-  const rendered = await render();
+  // Readers who miss the same key at once wait for one render rather than each starting one.
+  const running = rendering.get(key);
+  if (running) return running;
+  const pending = render();
+  rendering.set(key, pending);
+  try {
+    const rendered = await pending;
+    keep(key, rendered);
+    return rendered;
+  } finally {
+    rendering.delete(key);
+  }
+}
+
+function keep(key: string, rendered: Rendered): void {
   const size = Buffer.byteLength(rendered.html);
-  if (size > MAX_BYTES / 4) return rendered;
-  // Two readers can miss the same key at once: count the entry once.
-  const previous = entries.get(key);
-  if (previous) bytes -= previous.size;
+  if (size > MAX_BYTES / 4) return;
   entries.set(key, { rendered, size });
   bytes += size;
   for (const [oldest, value] of entries) {
@@ -39,5 +51,4 @@ export async function cachedRender(key: string, render: () => Promise<Rendered>)
     entries.delete(oldest);
     bytes -= value.size;
   }
-  return rendered;
 }

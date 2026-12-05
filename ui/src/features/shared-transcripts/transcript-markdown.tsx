@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import Markdown, { type Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
@@ -15,7 +16,7 @@ import remarkGfm from "remark-gfm";
  * cheap: only blocks that name their language, and only up to MAX_HIGHLIGHTED_CHARACTERS.
  * Guessing a language, or highlighting one huge block, can take seconds.
  */
-export function TranscriptMarkdown({ content }: { content: string }) {
+function TranscriptMarkdown({ content }: { content: string }) {
   return (
     <Markdown
       remarkPlugins={[remarkGfm, remarkHtmlAsText]}
@@ -25,6 +26,48 @@ export function TranscriptMarkdown({ content }: { content: string }) {
     >
       {content}
     </Markdown>
+  );
+}
+
+/** Over this many characters, a message is shown as plain text. */
+export const MAX_MARKDOWN_CHARACTERS = 32_000;
+/** Over this many `|`, a message is plain text too: a table's cost grows with its square. */
+export const MAX_MARKDOWN_PIPES = 2_000;
+/** After this long rendering a page's markdown, its remaining messages are plain text. */
+export const MARKDOWN_BUDGET_MS = 500;
+
+/**
+ * Each message's body as HTML. Rendering runs on the web app's server, blocking it, and a
+ * hostile message can take minutes (a 400-row table) or overflow the stack (thousands of
+ * nested quotes). So a message is rendered as markdown only while the page is within its
+ * time budget and the message is small enough; otherwise, or when rendering throws, it is
+ * shown as plain text. Both come from React, so either is escaped.
+ */
+export function messageBodies(
+  contents: string[],
+  renderToStaticMarkup: (element: ReactElement) => string,
+): string[] {
+  const deadline = performance.now() + MARKDOWN_BUDGET_MS;
+  return contents.map((content) => {
+    if (performance.now() < deadline && cheapToRender(content)) {
+      try {
+        return renderToStaticMarkup(<TranscriptMarkdown content={content} />);
+      } catch {
+        // Nested too deep for the stack in a way DEEP_NESTING missed: show it as written.
+      }
+    }
+    return renderToStaticMarkup(<p className="plain">{content}</p>);
+  });
+}
+
+/** A line opening more than 100 quotes or list items: nested that deep, rendering takes long and then overflows the stack. */
+const DEEP_NESTING = /^(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)])){101}/m;
+
+function cheapToRender(content: string): boolean {
+  return (
+    content.length <= MAX_MARKDOWN_CHARACTERS &&
+    content.split("|").length - 1 <= MAX_MARKDOWN_PIPES &&
+    !DEEP_NESTING.test(content)
   );
 }
 

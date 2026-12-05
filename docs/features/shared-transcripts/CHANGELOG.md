@@ -19,6 +19,10 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 
 ## Changes
 
+### 2026-12-05 — security review fixes
+
+- Fixed: one share could block the web app's server for minutes. Markdown cost grows faster than its size (a 400-row table took 56 s; 20,000 nested quotes overflowed the stack and would have given a 500), and concurrent misses each rendered again. A message now renders as markdown only while the page is inside a 500 ms budget and the message is under 32,000 characters, 2,000 `|` and 100 levels of nesting; otherwise, or when rendering throws, it is plain text. Concurrent misses share one render, and a failed render answers with the 503 page. Tests: a page with an overflowing quote, a long message, a wide table and forty slow tables shows each as plain text; dropping the length cap, the pipe cap, the budget or the catch fails it. A script showed 30 concurrent misses render once.
+
 ### 2026-12-04 — review fixes and the merge with staging
 
 - Merged `origin/staging`; the migration now follows staging's head (`c4e81d07a6f3`), so there is one Alembic head, and the navigation test counts both new Platform Settings sections.

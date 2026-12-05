@@ -23,10 +23,18 @@ export async function shareLinkResponse(request: NextRequest, token: string): Pr
     });
   }
   const origin = requestOrigin(request);
-  const { html, policy } = await cachedRender(renderCacheKey([origin, token, result.transcript]), () =>
-    transcriptDocument(result.transcript, { origin }),
-  );
-  return new Response(html, { status: 200, headers: transcriptHeaders({}, policy) });
+  try {
+    const { html, policy } = await cachedRender(renderCacheKey([origin, token, result.transcript]), () =>
+      transcriptDocument(result.transcript, { origin }),
+    );
+    return new Response(html, { status: 200, headers: transcriptHeaders({}, policy) });
+  } catch (error) {
+    console.error("Could not render a Shared Transcript", error);
+    return new Response(await unavailableDocument("down"), {
+      status: 503,
+      headers: transcriptHeaders({ "Retry-After": "30" }),
+    });
+  }
 }
 
 /**

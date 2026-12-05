@@ -9,7 +9,7 @@ type TranscriptMessage = PublicSharedTranscript["messages"][number];
 /** Agent Barn's landing page: the barn mark leads readers there, not into this installation. */
 const AGENT_BARN_SITE = "https://agentbarn.dev";
 import { fontFaces, TRANSCRIPT_STYLES } from "./transcript-styles";
-import { TranscriptMarkdown } from "./transcript-markdown";
+import { messageBodies } from "./transcript-markdown";
 import { formatShareDate, platformLabel } from "./utils";
 
 /**
@@ -56,6 +56,11 @@ export async function transcriptDocument(
   const description = `A conversation with ${transcript.agent_name}, shared from Agent Barn.`;
   const cardUrl = `${origin}/s/card`;
   const people = tintsByPerson(transcript.messages);
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const bodies = messageBodies(
+    transcript.messages.map((message) => message.content),
+    renderToStaticMarkup,
+  );
   const html = await render(
     <Shell
       styles={styles}
@@ -109,12 +114,12 @@ export async function transcriptDocument(
             group.thread === null ? (
               // Outside a thread (all of a Web Chat share) there is nothing to fold or name.
               <div key={group.start} className="card">
-                <Messages messages={group.messages} people={people} />
+                <Messages messages={group.messages} bodies={bodies.slice(group.start)} people={people} />
               </div>
             ) : (
               <details key={group.start} className="thread" open>
                 <ThreadSummary messages={group.messages} people={people} />
-                <Messages messages={group.messages} people={people} />
+                <Messages messages={group.messages} bodies={bodies.slice(group.start)} people={people} />
               </details>
             ),
           )}
@@ -429,7 +434,16 @@ function initial(label: string): string {
 }
 
 /** A run of messages like a chat: people on the right in their tint, the Agent on the left. */
-function Messages({ messages, people }: { messages: TranscriptMessage[]; people: Map<string, number> }) {
+function Messages({
+  messages,
+  bodies,
+  people,
+}: {
+  messages: TranscriptMessage[];
+  /** Each message's rendered body, in the same order: see messageBodies. */
+  bodies: string[];
+  people: Map<string, number>;
+}) {
   return (
     <ol className="messages">
       {messages.map((message, index) => {
@@ -449,9 +463,8 @@ function Messages({ messages, people }: { messages: TranscriptMessage[]; people:
                 {message.from_agent && <span className="tag">Agent</span>}
               </span>
             )}
-            <div className="body">
-              <TranscriptMarkdown content={message.content} />
-            </div>
+            {/* HTML rendered by React from the message, so escaped like the rest of the page. */}
+            <div className="body" dangerouslySetInnerHTML={{ __html: bodies[index] }} />
           </li>
         );
       })}

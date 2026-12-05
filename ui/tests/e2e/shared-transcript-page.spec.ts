@@ -206,6 +206,25 @@ test.describe("Shared Transcript page", () => {
     await expect(bodies.nth(2).locator("code [class^='hljs-']")).toHaveCount(0);
   });
 
+  test("shows a message as plain text when rendering its markdown would be too slow or would fail", async ({
+    page,
+  }) => {
+    const response = await page.goto(`/s/${SHARE_TOKENS.heavy}`);
+
+    expect(response?.status()).toBe(200);
+    const bodies = page.locator(".message .body");
+    await expect(bodies.nth(0).locator("strong")).toHaveText("Fine");
+    // Too deeply nested, too long, too many table cells: each shown as written.
+    for (const index of [1, 2, 3]) {
+      await expect(bodies.nth(index).locator("> p.plain")).toHaveCount(1);
+      await expect(bodies.nth(index).locator("strong, blockquote, table")).toHaveCount(0);
+    }
+    await expect(bodies.nth(2)).toContainText("**Too long**");
+    await expect(bodies.nth(4).getByRole("table")).toHaveCount(1);
+    // Once the page has spent its render budget, the rest is shown as written too.
+    await expect(bodies.last().locator("> p.plain")).toHaveText("**Past the budget**");
+  });
+
   test("aligns table columns with classes, since the page allows no inline style", async ({ page }) => {
     await page.goto(`/s/${SHARE_TOKENS.code}`);
     const table = page.locator(".message .body").nth(3).getByRole("table");
