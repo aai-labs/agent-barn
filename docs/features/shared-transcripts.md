@@ -55,7 +55,7 @@ Sharing is always on: there is no deployment flag and no Organization switch. Or
 
 ## Rate limiting and views
 
-The public read is limited per API process: 100 reads at once then 20 per second in total, and 30 at once then 1 per second per link, answering 429 with `Retry-After`. It cannot be per visitor: the API sees the web app's server, and the shared cluster's ingress hides client addresses (see [trial onboarding](trial-onboarding.md)). Since the per-link budget is shared by all its readers, one client reading a link in a loop keeps it busy for everyone: accepted until the ingress passes client addresses. Each successful read adds one to `view_count`; nothing about the viewer is stored. Unfurl bots count as views.
+The public read is limited per API process: 100 reads at once then 20 per second in total, and 30 at once then 1 per second per link, answering 429 with `Retry-After`. Only a link that would read spends them: the API looks the token up first, so made-up or revoked links are 404 without using the budget real links need. It cannot be per visitor: the API sees the web app's server, and the shared cluster's ingress hides client addresses (see [trial onboarding](trial-onboarding.md)). Since the per-link budget is shared by all its readers, one client reading a link in a loop keeps it busy for everyone: accepted until the ingress passes client addresses. Each successful read adds one to `view_count`; nothing about the viewer is stored. Unfurl bots count as views.
 
 ## Audit
 

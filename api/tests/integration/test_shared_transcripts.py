@@ -23,6 +23,7 @@ from api.domains.conversations.models import AgentChatMessage, ConversationType,
 from api.domains.events.models import OutboxMessage
 from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_VIEWER_ROLE_ID
 from api.domains.shared_transcripts.models import SharedTranscript
+from api.domains.shared_transcripts.rate_limit import TOTAL_BURST
 from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationRole
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -474,6 +475,18 @@ def test_a_busy_link_is_rate_limited():
             assert_that(codes[:30], equal_to([200] * 30))
             assert_that(codes[30], equal_to(status.HTTP_429_TOO_MANY_REQUESTS))
             assert_that(retry_after, is_(not_(None)))
+
+
+def test_reads_of_unknown_links_do_not_spend_the_real_links_limit():
+    with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
+        created = _shared(context)
+        with when("a client reads made-up links far past the whole read's burst, all in the same instant"):
+            with patch("api.domains.shared_transcripts.service.time.monotonic", return_value=1_000_000.0):
+                made_up = [_read_public(context, f"{n:043d}").status_code for n in range(int(TOTAL_BURST) + 20)]
+                real = _read_public(context, created["token"]).status_code
+        with then("each made-up link is not found, and the real one still reads"):
+            assert_that(set(made_up), equal_to({status.HTTP_404_NOT_FOUND}))
+            assert_that(real, equal_to(status.HTTP_200_OK))
 
 
 # Slice 2: choosing what to share.

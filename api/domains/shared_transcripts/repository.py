@@ -312,6 +312,23 @@ class SharedTranscriptRepository:
             session.commit()
             return Restore(RestoreOutcome.RESTORED, transcript, delivery_ids)
 
+    def is_live(self, token_hash: str) -> bool:
+        """Whether a Share Link would read: the cheap check before the read is rate limited."""
+        with Session(self.delegate.engine) as session:
+            return session.exec(self._live(token_hash).with_only_columns(col(SharedTranscript.id))).first() is not None
+
+    @staticmethod
+    def _live(token_hash: str):
+        return (
+            select(SharedTranscript)
+            .join(Agent, col(Agent.id) == col(SharedTranscript.agent_id))
+            .where(
+                col(SharedTranscript.token_hash) == token_hash,
+                col(SharedTranscript.revoked_at).is_(None),
+                col(Agent.deleted_at).is_(None),
+            )
+        )
+
     def read_public(self, token_hash: str) -> tuple[SharedTranscript, list[SharedTranscriptMessage]] | None:
         """Return a live Shared Transcript and its messages, counting the view.
 
@@ -319,15 +336,7 @@ class SharedTranscriptRepository:
         absent, so the caller cannot tell a revoked link from an unknown one.
         """
         with Session(self.delegate.engine, expire_on_commit=False) as session:
-            transcript = session.exec(
-                select(SharedTranscript)
-                .join(Agent, col(Agent.id) == col(SharedTranscript.agent_id))
-                .where(
-                    col(SharedTranscript.token_hash) == token_hash,
-                    col(SharedTranscript.revoked_at).is_(None),
-                    col(Agent.deleted_at).is_(None),
-                )
-            ).one_or_none()
+            transcript = session.exec(self._live(token_hash)).one_or_none()
             if transcript is None:
                 return None
             session.exec(

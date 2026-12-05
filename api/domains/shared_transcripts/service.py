@@ -628,6 +628,10 @@ class SharedTranscriptService:
         if _TOKEN_PATTERN.fullmatch(token) is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
         token_hash = hash_token(token)
+        # Only a link that reads spends the limits: made-up tokens must not use up the
+        # whole read's budget, nor fill the per-link buckets.
+        if not self.repository.is_live(token_hash):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
         now = time.monotonic()
         self._raise_if_limited(self.rate_limiter.take_total(now))
         self._raise_if_limited(self.rate_limiter.take_link(token_hash, now))
