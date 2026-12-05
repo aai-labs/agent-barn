@@ -1,4 +1,3 @@
-import type { ReactElement } from "react";
 import Markdown, { type Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
@@ -9,14 +8,13 @@ import remarkGfm from "remark-gfm";
  * The text was written outside the Organization (by a participant or the Agent's model),
  * so it is treated as hostile: raw HTML is shown as text, never parsed; images become
  * their alt text, so nothing loads from another origin; links keep only http, https and
- * mailto targets and carry rel="nofollow noopener noreferrer". Code blocks are highlighted
- * on the server, so the document needs no script.
+ * mailto targets and carry rel="nofollow noopener noreferrer".
  *
- * The page is rendered on the web app's server for every reader, so highlighting stays
- * cheap: only blocks that name their language, and only up to MAX_HIGHLIGHTED_CHARACTERS.
- * Guessing a language, or highlighting one huge block, can take seconds.
+ * It runs in the reader's browser, so highlighting stays cheap: only blocks that name
+ * their language, and only up to MAX_HIGHLIGHTED_CHARACTERS. Guessing a language, or
+ * highlighting one huge block, can take seconds.
  */
-function TranscriptMarkdown({ content }: { content: string }) {
+export function TranscriptMarkdown({ content }: { content: string }) {
   return (
     <Markdown
       remarkPlugins={[remarkGfm, remarkHtmlAsText]}
@@ -30,40 +28,18 @@ function TranscriptMarkdown({ content }: { content: string }) {
 }
 
 /** Over this many characters, a message is shown as plain text. */
-export const MAX_MARKDOWN_CHARACTERS = 32_000;
+const MAX_MARKDOWN_CHARACTERS = 32_000;
 /** Over this many `|`, a message is plain text too: a table's cost grows with its square. */
-export const MAX_MARKDOWN_PIPES = 2_000;
-/** After this long rendering a page's markdown, its remaining messages are plain text. */
-export const MARKDOWN_BUDGET_MS = 500;
-
-/**
- * Each message's body as HTML. Rendering runs on the web app's server, blocking it, and a
- * hostile message can take minutes (a 400-row table) or overflow the stack (thousands of
- * nested quotes). So a message is rendered as markdown only while the page is within its
- * time budget and the message is small enough; otherwise, or when rendering throws, it is
- * shown as plain text. Both come from React, so either is escaped.
- */
-export function messageBodies(
-  contents: string[],
-  renderToStaticMarkup: (element: ReactElement) => string,
-): string[] {
-  const deadline = performance.now() + MARKDOWN_BUDGET_MS;
-  return contents.map((content) => {
-    if (performance.now() < deadline && cheapToRender(content)) {
-      try {
-        return renderToStaticMarkup(<TranscriptMarkdown content={content} />);
-      } catch {
-        // Nested too deep for the stack in a way DEEP_NESTING missed: show it as written.
-      }
-    }
-    return renderToStaticMarkup(<p className="plain">{content}</p>);
-  });
-}
-
+const MAX_MARKDOWN_PIPES = 2_000;
 /** A line opening more than 100 quotes or list items: nested that deep, rendering takes long and then overflows the stack. */
 const DEEP_NESTING = /^(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)])){101}/m;
 
-function cheapToRender(content: string): boolean {
+/**
+ * Whether a message is worth rendering as markdown in the reader's browser. A hostile
+ * message can take minutes (a 400-row table) or overflow the stack (thousands of nested
+ * quotes), so one too long, too wide or too deep is shown as written.
+ */
+export function markdownIsCheap(content: string): boolean {
   return (
     content.length <= MAX_MARKDOWN_CHARACTERS &&
     content.split("|").length - 1 <= MAX_MARKDOWN_PIPES &&

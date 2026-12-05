@@ -1,9 +1,10 @@
 /**
- * Inline styles for the standalone Share Link document, in the agentbarn.dev look:
- * General Sans and IBM Plex Mono, ink on stone, and the conversation as a chat: people
- * on the right in a tint of their own, the Agent on the left. Allowed by its hash in the
- * Content Security Policy, so it holds no per-transcript values: people's tints are
- * classes, p1 to p6.
+ * The Share Link page's stylesheet, in the agentbarn.dev look: General Sans and IBM
+ * Plex Mono, ink on stone, and the conversation as a chat: people on the right in a tint
+ * of their own, the Agent on the left. The policy allows no inline style attribute, so
+ * nothing per transcript is styled inline: people's tints are classes, p1 to p6. The page
+ * sits under the dashboard's root layout, so these rules also undo the Tailwind reset
+ * where it differs (list markers, link underlines).
  *
  * The fonts come first, from `fontFaces`: the page links them from /fonts/share on its
  * own origin.
@@ -213,10 +214,10 @@ h1 { margin-top: 14px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.04; l
 .body p.plain { white-space: pre-wrap; }
 .body h1, .body h2, .body h3, .body h4, .body h5, .body h6 { font-size: 1em; line-height: 1.4; letter-spacing: 0; font-weight: 700; margin-top: 18px; color: var(--ink); }
 .body h1, .body h2 { font-size: 1.15em; }
-.body ul, .body ol { padding-left: 22px; }
+.body ul, .body ol { padding-left: 22px; list-style: revert; }
 .body li + li { margin-top: 4px; }
 .body li > p { margin-top: 0; }
-.body a { color: var(--orange-text); }
+.body a { color: var(--orange-text); text-decoration: underline; }
 .body blockquote { border-left: 3px solid var(--chip-line); padding-left: 14px; color: var(--stone); }
 .body hr { border: 0; border-top: 1px solid var(--line); }
 .body code { font-family: var(--mono); font-size: 0.85em; background: var(--chip); border: 1px solid var(--chip-line); padding: 0 4px; }

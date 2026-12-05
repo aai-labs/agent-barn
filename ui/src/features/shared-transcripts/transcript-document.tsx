@@ -1,89 +1,34 @@
-import { createHash } from "node:crypto";
-
 import type { ReactNode } from "react";
 
+import { MessageBody } from "./components/message-body";
 import type { PublicSharedTranscript } from "./schemas";
+import { fontFaces, TRANSCRIPT_STYLES } from "./transcript-styles";
+import { formatShareDate, platformLabel } from "./utils";
 
 type TranscriptMessage = PublicSharedTranscript["messages"][number];
 
 /** Agent Barn's landing page: the barn mark leads readers there, not into this installation. */
 const AGENT_BARN_SITE = "https://agentbarn.dev";
-import { fontFaces, TRANSCRIPT_STYLES } from "./transcript-styles";
-import { messageBodies } from "./transcript-markdown";
-import { formatShareDate, platformLabel } from "./utils";
 
 /**
- * The Share Link page is one standalone HTML document with its styles inline and no
- * script, like pi's session export but rendered on the server, in the agentbarn.dev look.
+ * The Share Link page's content, in the agentbarn.dev look, for the /s/{token} page. The
+ * server sends each message as plain text, so the page reads without script and the
+ * server never parses markdown; the reader's browser then renders it (MessageBody).
  */
+const PAGE_CSS = fontFaces((font) => `/fonts/share/${font.file}`) + TRANSCRIPT_STYLES;
 
-interface Stylesheet {
-  css: string;
-  /** The Content Security Policy that allows exactly this stylesheet and its fonts. */
-  policy: string[];
+/** The page's stylesheet, allowed by the Content Security Policy's per-request nonce. */
+function Styles({ nonce }: { nonce: string | undefined }) {
+  // Browsers hide a nonce from the DOM once applied, so hydration sees an empty one.
+  return <style nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />;
 }
 
-/** Nothing runs, only the stylesheet's fonts load, and the page can't be framed or submit forms. */
-function stylesheet(css: string, fontSrc: string): Stylesheet {
-  const hash = createHash("sha256").update(css).digest("base64");
-  return {
-    css,
-    policy: [
-      "default-src 'none'",
-      `style-src 'sha256-${hash}'`,
-      `font-src ${fontSrc}`,
-      "img-src 'none'",
-      "base-uri 'none'",
-      "form-action 'none'",
-    ],
-  };
-}
-
-/** The page links the fonts from its own origin. */
-const PAGE_STYLESHEET = stylesheet(fontFaces((font) => `/fonts/share/${font.file}`) + TRANSCRIPT_STYLES, "'self'");
-
-interface DocumentOptions {
-  /** The dashboard origin, for the unfurl image. */
-  origin: string;
-}
-
-/** The document and the policy it needs. */
-export async function transcriptDocument(
-  transcript: PublicSharedTranscript,
-  { origin }: DocumentOptions,
-): Promise<{ html: string; policy: string[] }> {
-  const styles = PAGE_STYLESHEET;
-  const description = `A conversation with ${transcript.agent_name}, shared from Agent Barn.`;
-  // A static file: rendering it per request with next/og would expose the image renderer publicly.
-  const cardUrl = `${origin}/share-card.png`;
+/** A transcript's page. */
+export function TranscriptPage({ transcript, nonce }: { transcript: PublicSharedTranscript; nonce?: string }) {
   const people = tintsByPerson(transcript.messages);
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const bodies = messageBodies(
-    transcript.messages.map((message) => message.content),
-    renderToStaticMarkup,
-  );
-  const html = await render(
-    <Shell
-      styles={styles}
-      title={`${transcript.title} · Agent Barn`}
-      meta={
-        <>
-          <meta name="description" content={description} />
-          <meta property="og:type" content="article" />
-          <meta property="og:site_name" content="Agent Barn" />
-          <meta property="og:title" content={transcript.title} />
-          <meta property="og:description" content={description} />
-          <meta property="og:image" content={cardUrl} />
-          <meta property="og:image:width" content="1200" />
-          <meta property="og:image:height" content="630" />
-          <meta property="og:image:alt" content="A conversation shared from Agent Barn" />
-          <meta name="twitter:card" content="summary_large_image" />
-          <meta name="twitter:title" content={transcript.title} />
-          <meta name="twitter:description" content={description} />
-          <meta name="twitter:image" content={cardUrl} />
-        </>
-      }
-    >
+  return (
+    <div className="share-page">
+      <Styles nonce={nonce} />
       <SiteHeader>
         {transcript.show_signup_cta && (
           <a className="button primary" href="/signup">
@@ -115,12 +60,12 @@ export async function transcriptDocument(
             group.thread === null ? (
               // Outside a thread (all of a Web Chat share) there is nothing to fold or name.
               <div key={group.start} className="card">
-                <Messages messages={group.messages} bodies={bodies.slice(group.start)} people={people} />
+                <Messages messages={group.messages} people={people} />
               </div>
             ) : (
               <details key={group.start} className="thread" open>
                 <ThreadSummary messages={group.messages} people={people} />
-                <Messages messages={group.messages} bodies={bodies.slice(group.start)} people={people} />
+                <Messages messages={group.messages} people={people} />
               </details>
             ),
           )}
@@ -130,9 +75,8 @@ export async function transcriptDocument(
 
       {/* Sign up here when this installation lets people; otherwise learn about Agent Barn. */}
       <CtaBand href={transcript.show_signup_cta ? "/signup" : AGENT_BARN_SITE} />
-    </Shell>,
+    </div>
   );
-  return { html, policy: styles.policy };
 }
 
 /** Why a Share Link page shows no chat. */
@@ -168,10 +112,11 @@ const UNAVAILABLE: Record<Unavailable, { status: string; title: string; heading:
  * read, so the band can't know whether this installation takes sign-ups: it goes to
  * agentbarn.dev.
  */
-export function unavailableDocument(reason: Unavailable) {
+export function UnavailablePage({ reason, nonce }: { reason: Unavailable; nonce?: string }) {
   const copy = UNAVAILABLE[reason];
-  return render(
-    <Shell styles={PAGE_STYLESHEET} title={`${copy.title} · Agent Barn`}>
+  return (
+    <div className="share-page">
+      <Styles nonce={nonce} />
       <SiteHeader />
       <main className="wrap unavailable">
         <header>
@@ -202,8 +147,13 @@ export function unavailableDocument(reason: Unavailable) {
         </section>
       </main>
       <CtaBand href={AGENT_BARN_SITE} />
-    </Shell>,
+    </div>
   );
+}
+
+/** The browser tab's title for a page that shows no chat. */
+export function unavailableTitle(reason: Unavailable): string {
+  return `${UNAVAILABLE[reason].title} · Agent Barn`;
 }
 
 /** Closes every Share Link page: what Agent Barn is, and where to start. */
@@ -223,23 +173,6 @@ function CtaBand({ href }: { href: string }) {
       </div>
     </section>
   );
-}
-
-/** Response headers for every Share Link document; `policy` comes with the document. */
-export function transcriptHeaders(
-  extra: Record<string, string> = {},
-  policy: string[] = PAGE_STYLESHEET.policy,
-): Headers {
-  return new Headers({
-    "Content-Type": "text/html; charset=utf-8",
-    "Content-Security-Policy": [...policy, "frame-ancestors 'none'"].join("; "),
-    "X-Robots-Tag": "noindex, nofollow",
-    // The token is the whole credential: never send it to a site a link points to.
-    "Referrer-Policy": "no-referrer",
-    "X-Content-Type-Options": "nosniff",
-    "Cache-Control": "private, no-store",
-    ...extra,
-  });
 }
 
 function SiteHeader({ children }: { children?: ReactNode }) {
@@ -264,7 +197,7 @@ function SiteHeader({ children }: { children?: ReactNode }) {
 
 /**
  * Switches to the theme the system didn't choose. A checkbox and CSS :has() do it, since
- * the page runs no script; the name says which way it switches, so it reads right either way.
+ * the switch needs no script; the name says which way it switches, so it reads right either way.
  */
 function ThemeSwitch() {
   return (
@@ -300,45 +233,6 @@ function BarnMark() {
       />
     </svg>
   );
-}
-
-function Shell({
-  styles,
-  title,
-  meta,
-  children,
-}: {
-  styles: Stylesheet;
-  title: string;
-  meta?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <html lang="en">
-      {/* A whole document returned by a Route Handler, not a Next page: next/head does not apply. */}
-      {/* eslint-disable-next-line @next/next/no-head-element */}
-      <head>
-        <meta charSet="utf-8" />
-        {/* Repeated in the document so a copy saved from the browser keeps the same policy. */}
-        <meta httpEquiv="Content-Security-Policy" content={styles.policy.join("; ")} />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="robots" content="noindex, nofollow" />
-        <meta name="referrer" content="no-referrer" />
-        <meta name="color-scheme" content="light dark" />
-        <title>{title}</title>
-        {meta}
-        <style dangerouslySetInnerHTML={{ __html: styles.css }} />
-      </head>
-      <body>{children}</body>
-    </html>
-  );
-}
-
-async function render(element: ReactNode): Promise<string> {
-  // Next refuses a static react-dom/server import anywhere in the App Router graph, Route
-  // Handlers included; loading it on demand is the supported way to render a whole document.
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  return `<!doctype html>${renderToStaticMarkup(element)}`;
 }
 
 interface MessageGroup {
@@ -435,16 +329,7 @@ function initial(label: string): string {
 }
 
 /** A run of messages like a chat: people on the right in their tint, the Agent on the left. */
-function Messages({
-  messages,
-  bodies,
-  people,
-}: {
-  messages: TranscriptMessage[];
-  /** Each message's rendered body, in the same order: see messageBodies. */
-  bodies: string[];
-  people: Map<string, number>;
-}) {
+function Messages({ messages, people }: { messages: TranscriptMessage[]; people: Map<string, number> }) {
   return (
     <ol className="messages">
       {messages.map((message, index) => {
@@ -464,8 +349,9 @@ function Messages({
                 {message.from_agent && <span className="tag">Agent</span>}
               </span>
             )}
-            {/* HTML rendered by React from the message, so escaped like the rest of the page. */}
-            <div className="body" dangerouslySetInnerHTML={{ __html: bodies[index] }} />
+            <div className="body">
+              <MessageBody content={message.content} />
+            </div>
           </li>
         );
       })}

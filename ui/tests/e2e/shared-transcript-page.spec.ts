@@ -20,7 +20,9 @@ test.describe("Shared Transcript page", () => {
     expect(response?.status()).toBe(200);
     const headers = response?.headers() ?? {};
     expect(headers["content-security-policy"]).toContain("default-src 'none'");
-    expect(headers["content-security-policy"]).not.toContain("script-src");
+    // Only scripts carrying the request's nonce run: Next's own, never one in a message.
+    expect(headers["content-security-policy"]).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
+    expect(headers["content-security-policy"]).not.toMatch(/script-src[^;]*'unsafe-inline'/);
     expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
     expect(headers["content-security-policy"]).toContain("font-src 'self'");
     expect(headers["x-robots-tag"]).toBe("noindex, nofollow");
@@ -37,7 +39,7 @@ test.describe("Shared Transcript page", () => {
     await expect(participant).toContainText('<iframe src="https://evil.example"></iframe>');
     await expect(participant).toContainText("[image: a cat photo]");
 
-    expect(await page.locator("script, img, iframe").count()).toBe(0);
+    expect(await page.locator(".transcript").locator("script, img, iframe").count()).toBe(0);
     expect(await page.evaluate(() => (window as { __pwned?: boolean }).__pwned)).toBeUndefined();
     expect(offOrigin).toEqual([]);
 
@@ -100,7 +102,7 @@ test.describe("Shared Transcript page", () => {
       "Fixing the greeting <b>bug</b>",
     );
     await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", /\/share-card\.png$/);
-    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /^noindex, nofollow/);
     const head = await page.locator("head").innerHTML();
     expect(head).not.toContain("pwned");
   });
@@ -171,7 +173,6 @@ test.describe("Shared Transcript page", () => {
     await expect(page.getByRole("checkbox", { name: "Switch to light theme" })).toHaveCount(1);
     await button.click();
     expect(await background()).toBe("rgb(245, 245, 243)");
-    expect(await page.locator("script").count()).toBe(0);
   });
 
   test("names the speaker only when the speaker changes", async ({ page }) => {
@@ -221,14 +222,27 @@ test.describe("Shared Transcript page", () => {
     }
     await expect(bodies.nth(2)).toContainText("**Too long**");
     await expect(bodies.nth(4).getByRole("table")).toHaveCount(1);
-    // Once the page has spent its render budget, the rest is shown as written too.
-    await expect(bodies.last().locator("> p.plain")).toHaveText("**Past the budget**");
+  });
+
+  test("the server sends each message as written; the reader's browser renders the markdown", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false, storageState: { cookies: [], origins: [] } });
+    const page = await context.newPage();
+    await page.goto(`/s/${SHARE_TOKENS.hostile}`);
+
+    const reply = page.locator(".message.agent .body");
+    await expect(reply.locator("> p.plain")).toContainText("## Summary");
+    await expect(reply.locator("> p.plain")).toContainText("| Build | done |");
+    await expect(reply.locator("table, h2, code")).toHaveCount(0);
+    await context.close();
   });
 
   test("aligns table columns with classes, since the page allows no inline style", async ({ page }) => {
     await page.goto(`/s/${SHARE_TOKENS.code}`);
     const table = page.locator(".message .body").nth(3).getByRole("table");
 
+    await expect(table.getByRole("cell")).toHaveCount(3);
     await expect(table.locator("[style]")).toHaveCount(0);
     const aligned = await table
       .getByRole("cell")
@@ -258,8 +272,8 @@ test.describe("Shared Transcript page", () => {
   test("tells readers to come back when the link is busy", async ({ page }) => {
     const response = await page.goto(`/s/${SHARE_TOKENS.busy}`);
 
-    expect(response?.status()).toBe(429);
-    expect(response?.headers()["retry-after"]).toBe("7");
+    // A page can't answer 429: the status is 200 and the page says to come back.
+    expect(response?.status()).toBe(200);
     await expect(page.getByRole("heading", { name: "This page is busy" })).toBeVisible();
   });
 
@@ -269,8 +283,8 @@ test.describe("Shared Transcript page", () => {
     }) => {
       const response = await page.goto(`/s/${token}`);
 
-      expect(response?.status()).toBe(503);
-      expect(response?.headers()["retry-after"]).toBe("30");
+      // A page can't answer 503: the status is 200 and the page says what happened.
+      expect(response?.status()).toBe(200);
       await expect(page.getByRole("heading", { name: "This chat can't be shown right now" })).toBeVisible();
       await expect(page.getByRole("list", { name: "Why a link stops working" })).toHaveCount(0);
     });

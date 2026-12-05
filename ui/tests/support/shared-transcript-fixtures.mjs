@@ -13,8 +13,6 @@ export const SHARE_TOKENS = {
   heavy: "heavyTranscriptToken_0123456789abcdefghijkl",
 };
 
-// A table under the pipe limit, slow enough that forty of them run past the render budget.
-const SLOW_TABLE = "| a | b | c | d |\n| - | - | - | - |\n" + "| 1 | 2 | 3 | 4 |\n".repeat(395);
 
 const LONG_LINE = "const total = items.filter((x) => x.ok).map((x) => x.value).reduce((a, b) => a + b, 0);\n";
 
@@ -111,8 +109,7 @@ export const PUBLIC_TRANSCRIPTS = {
       { from_agent: false, sender_label: "User 1", content: ">".repeat(20_000) + " deep" },
       { from_agent: true, sender_label: "Ella", content: "**Too long** " + "word ".repeat(7_000) },
       { from_agent: true, sender_label: "Ella", content: "**Too many cells**\n\n" + "| a ".repeat(2_001) },
-      ...Array.from({ length: 40 }, () => ({ from_agent: true, sender_label: "Ella", content: SLOW_TABLE })),
-      { from_agent: true, sender_label: "Ella", content: "**Past the budget**" },
+      { from_agent: true, sender_label: "Ella", content: "| a | b |\n| - | - |\n| 1 | 2 |" },
     ],
     show_signup_cta: false,
   },
