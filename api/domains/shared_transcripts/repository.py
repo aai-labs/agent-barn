@@ -1,6 +1,6 @@
 import enum
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID, uuid4
@@ -278,11 +278,13 @@ class SharedTranscriptRepository:
         event_name: str,
         now: datetime,
         *,
-        allowed: bool,
+        allowed: Callable[[SharedTranscript], bool],
     ) -> Restore:
         """Reopen a revoked Shared Transcript's Share Link. A live one is left alone and
         records nothing; a taken-down one, or one whose Agent is deleted, stays revoked.
-        ``allowed`` is the caller's Permission, weighed after those, which say more."""
+        ``allowed`` decides whether the caller may restore the row as locked, so a
+        revocation made meanwhile is judged by who made it; it is weighed after those
+        outcomes, which say more."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             found = session.exec(
                 select(SharedTranscript, col(Agent.deleted_at).is_not(None))
@@ -300,7 +302,7 @@ class SharedTranscriptRepository:
                 return Restore(RestoreOutcome.TAKEN_DOWN, transcript)
             if agent_deleted:
                 return Restore(RestoreOutcome.AGENT_DELETED, transcript)
-            if not allowed:
+            if not allowed(transcript):
                 return Restore(RestoreOutcome.FORBIDDEN, transcript)
             if transcript.revoked_at is None:
                 return Restore(RestoreOutcome.RESTORED, transcript)

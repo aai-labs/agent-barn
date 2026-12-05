@@ -554,6 +554,7 @@ class SharedTranscriptService:
             can_restore=share_status == SharedTranscriptStatus.REVOKED and may_restore(transcript),
             shared_by_display=transcript.shared_by_display,
             shared_by_me=transcript.shared_by_user_id == context.user.id,
+            revoked_by_me=transcript.revoked_at is not None and transcript.revoked_by_user_id == context.user.id,
         )
 
     def revoke(self, context: CurrentUserContext, transcript_id: UUID) -> None:
@@ -589,20 +590,20 @@ class SharedTranscriptService:
         )
 
     def restore(self, context: CurrentUserContext, transcript_id: UUID) -> SharedTranscriptRead:
-        """Reopen a revoked share's same Share Link. Who revoked it doesn't matter: anyone who
-        may revoke it may restore it, but a sharer only while they still hold the Permission
-        they shared with. A Platform Administrator's takedown, or a share of a deleted
-        Agent, can't be restored."""
+        """Reopen a revoked share's same Share Link. Owners, Admins and the Agent's Agent
+        Owners may restore any; a sharer only a revocation they made, and only while they
+        still hold the Permission they shared with, so a sharer can't undo the revocation
+        of someone who pulled their link. A Platform Administrator's takedown, or a share
+        of a deleted Agent, can't be restored."""
         organization_id = context.require_current_user_organization().organization_id
         transcript = self._changeable(context, organization_id, transcript_id)
-        allowed = self._restore_check(context, self._manages(context, organization_id))(transcript)
         restored = self.repository.restore(
             transcript.id,
             organization_id,
             self._actor(context),
             SHARED_TRANSCRIPT_RESTORED,
             datetime.now(UTC),
-            allowed=allowed,
+            allowed=self._restore_check(context, self._manages(context, organization_id)),
         )
         if restored.outcome == RestoreOutcome.TAKEN_DOWN:
             raise HTTPException(
@@ -614,9 +615,14 @@ class SharedTranscriptService:
                 status_code=status.HTTP_409_CONFLICT, detail="Its Agent was deleted, so the link can't be restored."
             )
         if restored.outcome == RestoreOutcome.FORBIDDEN:
+            revoked_by_me = (
+                restored.transcript is not None and restored.transcript.revoked_by_user_id == context.user.id
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You no longer have access to share from this Agent, so you can't restore its link.",
+                detail="You no longer have access to share from this Agent, so you can't restore its link."
+                if revoked_by_me
+                else "Someone else revoked this link. Ask an Owner, an Admin or the Agent's owner to restore it.",
             )
         if restored.transcript is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
@@ -727,8 +733,9 @@ class SharedTranscriptService:
 
     def _restore_check(self, context: CurrentUserContext, manages: bool) -> Callable[[SharedTranscript], bool]:
         """Whether the caller may restore a share: an Owner or Admin, one of its Agent's
-        Agent Owners, or its sharer while they still hold the Permission they shared with
-        (``agent.update`` for a Web Chat thread, ``agent.conversation.share`` otherwise).
+        Agent Owners, or its sharer, when they revoked it themselves and still hold the
+        Permission they shared with (``agent.update`` for a Web Chat thread,
+        ``agent.conversation.share`` otherwise).
         Answers are kept per Agent and Permission, for a page of rows."""
         held: dict[tuple[UUID, PermissionKey], bool] = {}
 
@@ -745,7 +752,12 @@ class SharedTranscriptService:
                 if transcript.source_kind == SharedTranscriptSourceKind.WEB_CHAT_THREAD
                 else PermissionKey.AGENT_CONVERSATION_SHARE
             )
-            return transcript.shared_by_user_id == context.user.id and allows(transcript.agent_id, sharing_permission)
+            own_revocation = transcript.revoked_at is None or transcript.revoked_by_user_id == context.user.id
+            return (
+                transcript.shared_by_user_id == context.user.id
+                and own_revocation
+                and allows(transcript.agent_id, sharing_permission)
+            )
 
         return check
 

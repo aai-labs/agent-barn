@@ -23,6 +23,7 @@ function share(overrides: Record<string, unknown>) {
     status: "LIVE",
     shared_by_display: "member@example.com",
     shared_by_me: false,
+    revoked_by_me: false,
     can_restore: false,
     path: "/s/liveShareToken_0123456789abcdefghijklmnopqrstu",
     ...overrides,
@@ -246,12 +247,31 @@ test.describe("Settings → Shared chats", () => {
 
   test("a Member who lost access to the Agent can't restore their share", async ({ page }) => {
     await openSharedChats(page, "MEMBER", [
-      share({ shared_by_me: true, status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z", can_restore: false }),
+      share({
+        shared_by_me: true,
+        status: "REVOKED",
+        revoked_at: "2026-12-03T11:00:00Z",
+        revoked_by_me: true,
+        can_restore: false,
+      }),
     ]);
 
     await page.getByRole("tab", { name: "Revoked 1" }).click();
     const table = page.getByRole("table", { name: "Shared chats" });
     await expect(table).toContainText("You no longer have access to share from this Agent, so you can't restore it.");
+    await expect(page.getByRole("button", { name: "Restore Rotating API keys" })).toHaveCount(0);
+  });
+
+  test("a Member can't restore a share someone else revoked, and is told who can", async ({ page }) => {
+    await openSharedChats(page, "MEMBER", [
+      share({ shared_by_me: true, status: "REVOKED", revoked_at: "2026-12-03T11:00:00Z", can_restore: false }),
+    ]);
+
+    await page.getByRole("tab", { name: "Revoked 1" }).click();
+    const table = page.getByRole("table", { name: "Shared chats" });
+    await expect(table).toContainText(
+      "Someone else revoked this link. Ask an Owner, an Admin or the Agent's owner to restore it.",
+    );
     await expect(page.getByRole("button", { name: "Restore Rotating API keys" })).toHaveCount(0);
   });
 

@@ -29,6 +29,8 @@ export const SharedTranscriptListItemSchema = SharedTranscriptSchema.extend({
   canRestore: z.boolean(),
   sharedByDisplay: z.string(),
   sharedByMe: z.boolean(),
+  // This viewer revoked it: a sharer who can't restore it has lost access to the Agent.
+  revokedByMe: z.boolean(),
 });
 export type SharedTranscriptListItem = z.infer<typeof SharedTranscriptListItemSchema>;
 

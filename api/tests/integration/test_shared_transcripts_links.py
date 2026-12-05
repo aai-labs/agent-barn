@@ -141,19 +141,22 @@ def test_a_sharer_is_told_the_agent_was_deleted_rather_than_that_they_lost_acces
             assert_that(response.json()["detail"], contains_string("Agent was deleted"))
 
 
-def test_a_sharer_restores_what_an_owner_revoked_while_they_may_still_share():
+def test_a_sharer_cannot_undo_someone_elses_revocation():
     with given([*_given(), web_chat_thread_has_messages(_THREAD)]) as context:
         created, member_token = _members_share(context)
         transcript_id = created["shared_transcript"]["id"]
         _revoke(context, transcript_id)
 
-        with when("the Member who shared it, still an Agent Editor, restores it"):
+        with when("the Member who shared it, still an Agent Editor, tries to restore what the Owner revoked"):
             listed = _list(context, member_token).json()["items"]
-            response = _restore(context, transcript_id, member_token)
+            refused = _restore(context, transcript_id, member_token)
+            restored_by_owner = _restore(context, transcript_id)
 
-        with then("who revoked it doesn't matter: the link reads again"):
-            assert_that(listed[0], has_entries(status="REVOKED", can_restore=True))
-            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        with then("it stays down until the Owner restores it"):
+            assert_that(listed[0], has_entries(status="REVOKED", can_restore=False, revoked_by_me=False))
+            assert_that(refused.status_code, equal_to(status.HTTP_403_FORBIDDEN), refused.text)
+            assert_that(refused.json()["detail"], contains_string("Someone else revoked"))
+            assert_that(restored_by_owner.status_code, equal_to(status.HTTP_200_OK), restored_by_owner.text)
             assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_200_OK))
 
 
@@ -172,8 +175,9 @@ def test_a_sharer_who_lost_access_to_the_agent_can_revoke_but_not_restore():
 
         with then("taking it down works, bringing it back doesn't"):
             assert_that(revoked.status_code, equal_to(status.HTTP_204_NO_CONTENT))
-            assert_that(listed[0], has_entries(status="REVOKED", can_restore=False))
+            assert_that(listed[0], has_entries(status="REVOKED", can_restore=False, revoked_by_me=True))
             assert_that(restored.status_code, equal_to(status.HTTP_403_FORBIDDEN))
+            assert_that(restored.json()["detail"], contains_string("no longer have access"))
             assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_404_NOT_FOUND))
 
 
@@ -188,6 +192,9 @@ def test_a_sharer_restores_their_own_revocation():
 
         with then("the link reads again"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(
+                _list(context, member_token).json()["items"][0], has_entries(status="LIVE", revoked_by_me=False)
+            )
             assert_that(_read_public(context, created["token"]).status_code, equal_to(status.HTTP_200_OK))
 
 
@@ -217,9 +224,12 @@ def test_the_list_says_who_may_restore_and_a_deleted_agents_share_reads_as_such(
             _revoke(context, own_id, member_token)
             listed = {item["id"]: item for item in _list(context, member_token).json()["items"]}
 
-        with then("both offer Restore, whoever revoked them, to the Member and the Owner alike"):
-            assert_that(listed[owners["shared_transcript"]["id"]], has_entries(status="REVOKED", can_restore=True))
-            assert_that(listed[own_id], has_entries(status="REVOKED", can_restore=True))
+        with then("the Member may restore only the one they revoked; the Owner may restore both"):
+            assert_that(
+                listed[owners["shared_transcript"]["id"]],
+                has_entries(status="REVOKED", can_restore=False, revoked_by_me=False),
+            )
+            assert_that(listed[own_id], has_entries(status="REVOKED", can_restore=True, revoked_by_me=True))
             assert_that([item["can_restore"] for item in _list(context).json()["items"]], equal_to([True, True]))
 
         with when("the Agent is deleted"):

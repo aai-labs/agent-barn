@@ -278,7 +278,9 @@ function ShareRow({ item, showAgent, showSharer, onRename, onRevoke, onRestore }
     item.status === "TAKEN_DOWN"
       ? "A Platform Administrator took this link down. It can't be restored."
       : item.status === "REVOKED" && !item.canRestore
-        ? "You no longer have access to share from this Agent, so you can't restore it."
+        ? item.revokedByMe
+          ? "You no longer have access to share from this Agent, so you can't restore it."
+          : "Someone else revoked this link. Ask an Owner, an Admin or the Agent's owner to restore it."
         : null;
 
   async function copy() {

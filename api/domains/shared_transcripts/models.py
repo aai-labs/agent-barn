@@ -221,6 +221,8 @@ class SharedTranscriptListItem(SharedTranscriptRead):
     path: str
     # Revoked, and the caller may undo it: a sharer only their own revocation.
     can_restore: bool
+    # The caller revoked it, so a sharer who can't restore it has lost access to the Agent.
+    revoked_by_me: bool
     status: SharedTranscriptStatus
     shared_by_display: str
     shared_by_me: bool

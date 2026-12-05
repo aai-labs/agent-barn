@@ -174,6 +174,7 @@ test.describe("Share a Web Chat thread", () => {
       can_restore: false,
       shared_by_display: "Ada Lovelace",
       shared_by_me: true,
+      revoked_by_me: false,
     });
     const linkTo = (id: number) => `${baseURL}/s/earlierTranscriptToken${id}_0123456789abcdefghi`;
     await interceptSharing(page, {
@@ -230,6 +231,7 @@ test.describe("Share a Web Chat thread", () => {
           can_restore: false,
           shared_by_display: "Ada Lovelace",
           shared_by_me: true,
+          revoked_by_me: false,
         },
       ],
     });
