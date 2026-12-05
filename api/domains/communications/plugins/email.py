@@ -106,6 +106,10 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
     credential_uniqueness_scope = CredentialUniquenessScope.NONE
     supports_progress_updates = False
 
+    def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
+        settings = EmailSettings.model_validate(raw_settings)
+        return settings.sender_policy == "allowlist"
+
     def __init__(self, config: EmailValidationConfig, client: EmailClient) -> None:
         self._config = config
         self._client = client

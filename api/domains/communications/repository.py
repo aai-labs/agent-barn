@@ -7,7 +7,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from injector import inject, singleton
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, select, update
 
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import agent_scope_predicates
@@ -140,6 +140,19 @@ class CommunicationConnectionRepository:
                 )
             ).one_or_none()
 
+    def remember_workspace(self, connection_id: UUID, team_id: str) -> None:
+        """Keeps the workspace Slack reported for a Connection; a credential change clears it."""
+        with Session(self.delegate.engine) as session:
+            session.exec(
+                update(CommunicationConnection)
+                .where(
+                    col(CommunicationConnection.id) == connection_id,
+                    col(CommunicationConnection.external_workspace_id).is_(None),
+                )
+                .values(external_workspace_id=team_id)
+            )
+            session.commit()
+
     def related_bot_platform_keys(self, agent: Agent) -> set[str]:
         relation = (
             col(Agent.id) == agent.parent_agent_id
@@ -155,6 +168,23 @@ class CommunicationConnectionRepository:
                 ).all()
             )
 
+    def enabled_in_pod(self, agent: Agent) -> list[CommunicationConnection]:
+        """The enabled Connections of every Agent sharing this Agent's runtime: its Parent Agent and their Bots."""
+        root = agent.parent_agent_id or agent.id
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(CommunicationConnection)
+                    .join(Agent, col(Agent.id) == col(CommunicationConnection.agent_id))
+                    .where(
+                        sa.or_(col(Agent.id) == root, col(Agent.parent_agent_id) == root),
+                        col(Agent.deleted_at).is_(None),
+                        col(CommunicationConnection.enabled).is_(True),
+                        col(CommunicationConnection.retired_at).is_(None),
+                    )
+                ).all()
+            )
+
     def get_active_by_platform_key(self, agent_id: UUID, platform_key: str) -> CommunicationConnection | None:
         with Session(self.delegate.engine) as session:
             return session.exec(
@@ -164,6 +194,24 @@ class CommunicationConnectionRepository:
                     col(CommunicationConnection.retired_at).is_(None),
                 )
             ).one_or_none()
+
+    def list_enabled_by_platform_in_scope(
+        self, platform_key: str, authorization_scope: AuthorizationScope
+    ) -> list[tuple[CommunicationConnection, str]]:
+        """Turned-on Connections of one Platform on the Agents in scope, with each Agent's name."""
+        with Session(self.delegate.engine) as session:
+            rows = session.exec(
+                select(CommunicationConnection, Agent.name)
+                .join(Agent, col(Agent.id) == col(CommunicationConnection.agent_id))
+                .where(
+                    col(CommunicationConnection.platform_key) == platform_key,
+                    col(CommunicationConnection.enabled).is_(True),
+                    col(CommunicationConnection.retired_at).is_(None),
+                    *agent_scope_predicates(authorization_scope),
+                )
+                .order_by(col(Agent.name).asc(), col(CommunicationConnection.id).asc())
+            ).all()
+            return [(connection, name) for connection, name in rows]
 
     def list_enabled_email_page(
         self, *, after_id: UUID | None = None, limit: int = 100

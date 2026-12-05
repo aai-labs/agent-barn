@@ -214,6 +214,9 @@ class CommunicationConnection(BaseModel, table=True):
     )
     credentials_encrypted: str = SqlField(nullable=False, sa_type=sa.Text)
     external_identity: str | None = SqlField(default=None, nullable=True, max_length=512)
+    # The provider workspace the credentials belong to (a Slack team id), learned from the
+    # provider when first needed and cleared whenever the credentials change.
+    external_workspace_id: str | None = SqlField(default=None, nullable=True, max_length=64)
     credential_fingerprint: str | None = SqlField(default=None, nullable=True, max_length=128)
     credential_scope_key: str | None = SqlField(default=None, nullable=True, max_length=128)
     observed_status: ConnectionObservedStatus | None = SqlField(
@@ -924,6 +927,22 @@ class CommunicationDirectoryEntryRead(PydanticBaseModel):
     id: str = Field(min_length=1, max_length=512)
     label: str = Field(min_length=1, max_length=255)
     detail: str | None = Field(default=None, max_length=255)
+
+
+class SlackWorkspaceConnectionRead(PydanticBaseModel):
+    """A Slack Connection through which the workspace's people can be searched."""
+
+    agent_id: UUID
+    agent_name: str
+    connection_id: UUID
+
+
+class SlackWorkspaceRead(PydanticBaseModel):
+    """A Slack workspace reached by an enabled Slack Connection of an Agent the caller can update."""
+
+    team_id: str
+    name: str
+    connections: list[SlackWorkspaceConnectionRead]
 
 
 class CommunicationDirectoryPreview(PydanticBaseModel):

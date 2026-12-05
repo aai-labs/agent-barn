@@ -1,5 +1,5 @@
 import re
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
@@ -178,6 +178,10 @@ class SlackPlatformPlugin(PlatformPlugin):
     settings_model = SlackSettings
     credentials_model = SlackCredentials
     credential_uniqueness_scope = CredentialUniquenessScope.GLOBAL
+
+    def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
+        settings = SlackSettings.model_validate(raw_settings)
+        return settings.group_policy == "allowlist" and settings.dm_policy in ("off", "allowlist")
 
     def __init__(self, config: SlackValidationConfig) -> None:
         self._skip_validation = config.skip_slack_token_validation

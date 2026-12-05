@@ -12,10 +12,46 @@ Related context: [Feature specification](../agent-workflows.md), [live architect
 - [PR #365](https://github.com/aai-labs/agent-barn/pull/365) (AF-390, merged into staging): Hermes step commands are approved live or after the session parks; late decisions resume the step's own session. Checked on local k3d with a real Hermes Agent (live approve, park and late approve).
 - In transition: [PR #367](https://github.com/aai-labs/agent-barn/pull/367) (AF-439, API slice) moves workflows to the Organization and removes the `/agents/{agent_id}/…` workflow routes, and [PR #368](https://github.com/aai-labs/agent-barn/pull/368) (UI slice) moves the screens to the Organization routes. Neither works without the other; both must reach staging together through the `AF-439-organization-workflows` integration branch.
 - In review: Approval steps (API and UI) on branch `workflow-approval-steps`, on staging after AF-439 ([PR #366](https://github.com/aai-labs/agent-barn/pull/366)). Its migration follows staging's head `0a07b0b57b62`.
+- In transition: managing workflows from Agents is complete on the `integration/workflows-from-agents` integration branch and reaches staging as one piece: Slack Links ([AF-498](https://aai-labs.atlassian.net/browse/AF-498), [PR #433](https://github.com/aai-labs/agent-barn/pull/433)), workflows through an Agent ([AF-470](https://aai-labs.atlassian.net/browse/AF-470), [PR #431](https://github.com/aai-labs/agent-barn/pull/431)), approval requests in Slack ([AF-487](https://aai-labs.atlassian.net/browse/AF-487), [PR #432](https://github.com/aai-labs/agent-barn/pull/432)) and Workflow Proposals ([AF-504](https://aai-labs.atlassian.net/browse/AF-504), [PR #445](https://github.com/aai-labs/agent-barn/pull/445)). Migration `52b9adb39b9c` joins its head `0278405162d2` with staging's `c4e81d07a6f3`.
 - Next: OpenClaw approvals ([AF-444](https://aai-labs.atlassian.net/browse/AF-444)) and out-of-app approval notifications ([AF-393](https://aai-labs.atlassian.net/browse/AF-393)). Future reviews must pin exact IDs/checksums independently of bearer URL lifetime.
 - Blockers: live model/session execution on both runtimes, truthful OpenClaw stop/quiescence and run-read-policy acceptance remain open. Deployment/provisioning is separate operational work. Explicit recovery/reconciliation is not exposed by this slice.
 
 ## Changes
+
+### 2026-12-02 — AF-504 — [PR #445](https://github.com/aai-labs/agent-barn/pull/445)
+
+- Delivered: [Workflow Proposals](../agent-workflows.md#workflow-proposals). Creating a workflow or starting a run from an Agent's chat only proposes it; Agent Barn posts the proposal into the conversation and does it once the Member confirms it themselves, on its Web Chat card or page while signed in, or with a `confirm` reply in Slack that Agent Barn reads. A proposal lapses after 30 minutes, and a newer one in the same conversation replaces it; a replaced proposal's Slack post stops asking for a `confirm`. Why: [ADR](../../adr/2026-12-02-chat-changes-wait-for-the-members-confirmation.md).
+- Changed: the Agent's `POST …/workflows` and `POST …/workflow-runs` return a 202 proposal; new Agent routes `GET …/workflow-proposals/{id}` and `POST …/workflow-proposals/{id}/confirmation`, and product routes `GET`, `POST …/confirm` and `POST …/cancel` under `/api/v1/organizations/{organization_id}/workflow-proposals/{id}`. The `agentbarn-workflow` command gains `proposal` and `confirm` and says a lost answer is an unconfirmed proposal; both plugins and the Agents' workflow instructions follow. Web Chat shows proposal cards, and the Workflows page opens `?workflowProposal=`. Migration `0278405162d2` after `cedffd50dc9e` adds `workflow_proposal` and its guard trigger. Running Agents need a restart to get the new command and instructions.
+- Verification: new Workflow Proposal and migration integration tests; the Agent workflow route, Slack decision and chat origin migration suites; the command and plugin unit tests; the Web Chat workflow card Playwright spec.
+
+### 2026-12-01 — AF-470 — [PR #431](https://github.com/aai-labs/agent-barn/pull/431)
+
+- Delivered: [workflows from an Agent's chat](../agent-workflows.md#workflows-from-an-agents-chat). An Agent lists, reads and creates workflows and starts and follows runs for the Member it is chatting with in Web Chat or Slack, through a [chat grant](../chat-grants.md); a linked Member decides an Approval step by replying in Slack; run news goes back to the conversation; Web Chat shows workflow and run links as cards. The runtimes answer `/agentbarn link`, and a Slack user is also linked by a verified email match.
+- Changed: `POST /ingest/v1/agents/{agent_id}/chat-grants` and the Agent-facing `/ingest/v1/agents/{agent_id}/workflows…` and `…/workflow-runs…` routes; the `agentbarn-workflow` command and the Hermes and OpenClaw `agentbarn-workflows` plugins; the Slack app manifest's slash command and `commands` scope. No grant is issued while a Connection of the Agent's runtime lets anyone talk to it, and a Slack grant goes only to whoever wrote last. Migrations `8f8ee3274532` (`workflow_run_chat_origin`) and `035c4a6f2c07` (`workflow_run_chat_news`), joined to the integration branch's head by `2f13caf07d0d`.
+- Follow-up: AF-487 sends approval requests to Slack. [AF-505](https://aai-labs.atlassian.net/browse/AF-505) adds editing workflows through an Agent, and [AF-504](https://aai-labs.atlassian.net/browse/AF-504) a confirmation the server checks before a workflow is created or a run started from chat.
+
+### 2026-12-01 — AF-498 — [PR #433](https://github.com/aai-labs/agent-barn/pull/433)
+
+- Delivered: Slack Links ([feature](../slack-links.md)). Agent Barn sends a one-time link to the Slack user an Agent names, and a signed-in Member who opens it is linked to that Slack user in that workspace. Members list and end their own links on the account page.
+- Changed: `POST /ingest/v1/agents/{agent_id}/slack-links/requests`; `GET`, `POST` and `DELETE /api/v1/organizations/{organization_id}/slack-links`; `POST …/slack-links/requests/lookup`. Migration `89c5ac64845c` after staging head `ccf1daffb6a9` adds `slack_link`, `slack_link_request` and `communication_connection.external_workspace_id`.
+- Follow-up: AF-470 adds the runtime's `/agentbarn link`, the manifest's slash command and `commands` scope, and linking by email.
+
+### 2026-11-30 — Approval requests for Approval steps and to the run's initiator
+
+- Changed: **Send approval requests** now also messages when a run waits at an Approval step, with a **Review and decide** link; the message never shows the step's instructions or results, and settles on approve, request changes, reject or lapse. Each round sends its own message.
+- Added: `approval_notice.recipient`, `slack_user` (as before) or `run_initiator`. The run's initiator is reached through their active Slack Link in the run's Agent's workspace, never by email; without one nothing is sent. The editor's **Send to** chooses between them.
+- Changed: the live command card reads "Decide within about N minutes, by <time>, and the step carries on straight away. After that it pauses, and picks up again whenever you decide."
+- Migration: `e4b7c2a91d53` after `7d1e5a9c3b20` adds `workflow.approval_notice_recipient` and the notice's `step_approval_id`, `recipient` and `membership_id`.
+- Verification: approval notice and both notice migration integration tests, the workflow, run, approval, Approval step, chat news, Slack decision, Slack Link and chat grant suites, the public API contract test, and the workflows and workflow-runs Playwright specs.
+
+### 2026-11-27 — Send approval requests to Slack
+
+- Added: a workflow setting, **Send approval requests** (off by default), that sends one Slack user, chosen by search, a direct message when a step's command needs a decision. The message has a title, the time left and a **Review and approve** link to the run; it never contains the command, and the decision is made on the web.
+- Added: `approval_notice` on workflow create, `PATCH` and reads (recipient fields only for those who may change the workflow); `GET /organizations/{organization_id}/slack-workspaces` for the workspaces reached through Agents the caller can update. A newly chosen user is checked on save; turning it on without a user is refused.
+- Added: the `workflow.approval_notice` handler on `workflow.run.changed`. Agent Barn posts with the run's own Agent's Slack Connection when its workspace matches, and updates the message as the request is parked, approved, declined or lapses. Slack failures are retried by the outbox without touching the step or a decision; refusals are recorded. No runtime or trigger server change.
+- Changed: people who cannot read a run's Agent see why when they open its link, and the approval card names `agent.update` for those who cannot decide.
+- Migration: `cb14de9a231b` after `463f987cd60d` adds the workflow's `approval_notice_*` columns and `workflow_approval_notice`.
+- Verification: new approval notice and migration integration tests, the workflow, run, approval and Communications suites, and the workflows and workflow-runs Playwright specs.
 
 ### 2026-11-19 — Workflows on for every installation
 

@@ -121,6 +121,11 @@
   ],
   [
     "DELETE",
+    "/organizations/{organization_id}/slack-links/{link_id}",
+    "unlink_slack_organizations__organization_id__slack_links__link_id__delete"
+  ],
+  [
+    "DELETE",
     "/organizations/{organization_id}/sync-providers/{provider_key}/connection",
     "abandon_sync_provider_connection_organizations__organization_id__sync_providers__provider_key__connection_delete"
   ],
@@ -791,6 +796,16 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/slack-links",
+    "list_slack_links_organizations__organization_id__slack_links_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/slack-workspaces",
+    "list_slack_workspaces_organizations__organization_id__slack_workspaces_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/subscription",
     "read_subscription_organizations__organization_id__subscription_get"
   ],
@@ -868,6 +883,11 @@
     "GET",
     "/organizations/{organization_id}/workflow-capabilities",
     "get_workflow_capabilities_organizations__organization_id__workflow_capabilities_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/workflow-proposals/{proposal_id}",
+    "get_proposal_organizations__organization_id__workflow_proposals__proposal_id__get"
   ],
   [
     "GET",
@@ -1666,6 +1686,16 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/slack-links",
+    "link_slack_organizations__organization_id__slack_links_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/slack-links/requests/lookup",
+    "read_slack_link_request_organizations__organization_id__slack_links_requests_lookup_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/subscription",
     "start_subscription_organizations__organization_id__subscription_post"
   ],
@@ -1738,6 +1768,16 @@
     "POST",
     "/organizations/{organization_id}/transfer-ownership",
     "transfer_ownership_organizations__organization_id__transfer_ownership_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/workflow-proposals/{proposal_id}/cancel",
+    "cancel_proposal_organizations__organization_id__workflow_proposals__proposal_id__cancel_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/workflow-proposals/{proposal_id}/confirm",
+    "confirm_proposal_organizations__organization_id__workflow_proposals__proposal_id__confirm_post"
   ],
   [
     "POST",

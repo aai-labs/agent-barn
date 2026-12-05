@@ -39,6 +39,7 @@ import api.domains.rbac.models
 import api.domains.shared_credentials.models
 import api.domains.shared_transcripts.models
 import api.domains.skills.models
+import api.domains.slack_links.models
 import api.domains.subscriptions.models
 import api.domains.sync_provider.models
 import api.domains.templates.models
@@ -47,6 +48,7 @@ import api.domains.tool_calls.models
 import api.domains.users.models
 import api.domains.users.organization_users.models
 import api.domains.workflows.models
+import api.domains.workflows.proposal_models
 import api.domains.workflows.run_models  # noqa: F401
 from api.core.config import get_config
 from api.migrations.autogenerate import include_object

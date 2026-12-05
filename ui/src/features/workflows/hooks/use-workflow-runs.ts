@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useState } from "react";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { api } from "@/shared/api";
 import {
@@ -131,18 +132,33 @@ export function useAwaitingApprovals(
   });
 }
 
-export function useWorkflowRun(runId: string) {
+/** How often a run that waits for a person is read again when followed until it settles. */
+const WAITING_RUN_INTERVAL = 10_000;
+// A run can wait days for a person; a card follows it this long, then only when the window regains focus.
+const FOLLOW_WAITING_RUN_FOR = 10 * 60_000;
+
+export function useWorkflowRun(
+  runId: string,
+  {
+    followUntilSettled = false,
+  }: {
+    /** Also read it again while it waits for a person, as a chat card that shows its live state does. */
+    followUntilSettled?: boolean;
+  } = {},
+) {
   const scope = useRunScope();
+  const [followingSince] = useState(() => Date.now());
   return useQuery({
     queryKey: [...scope.key, runId],
     enabled: scope.enabled && Boolean(runId),
     refetchOnWindowFocus: true,
-    refetchInterval: (query) =>
-      !query.state.error &&
-      query.state.data &&
-      isRunProgressing(query.state.data.state)
-        ? 3000
-        : false,
+    refetchInterval: (query) => {
+      const run = query.state.data;
+      if (query.state.error || !run) return false;
+      if (isRunProgressing(run.state)) return 3000;
+      const following = followUntilSettled && !run.settledAt;
+      return following && Date.now() - followingSince < FOLLOW_WAITING_RUN_FOR ? WAITING_RUN_INTERVAL : false;
+    },
     queryFn: async () =>
       (
         await api.get<WorkflowRun>(`${scope.base}/${runId}`, {
