@@ -11,6 +11,9 @@ export const SHARE_TOKENS = {
   unreachable: "unreachTranscriptToken_0123456789abcdefghij",
   garbled: "garbledTranscriptToken_0123456789abcdefghij",
   heavy: "heavyTranscriptToken_0123456789abcdefghijkl",
+  // Not a token's shape: the stub serves a transcript for it anyway, so the page proves it
+  // refuses the shape itself rather than asking the API.
+  malformed: "not-a-token",
 };
 
 
@@ -114,3 +117,5 @@ export const PUBLIC_TRANSCRIPTS = {
     show_signup_cta: false,
   },
 };
+
+PUBLIC_TRANSCRIPTS[SHARE_TOKENS.malformed] = PUBLIC_TRANSCRIPTS[SHARE_TOKENS.threads];

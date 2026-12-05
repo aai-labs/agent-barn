@@ -275,7 +275,9 @@ test.describe("Shared Transcript page", () => {
   });
 
   test("answers unknown links with the same not-found page", async ({ page }) => {
-    for (const path of [`/s/${SHARE_TOKENS.unknown}`, "/s/not-a-token"]) {
+    // A path that isn't a token's shape is refused before the API is asked, even though the
+    // stub would serve a transcript for it.
+    for (const path of [`/s/${SHARE_TOKENS.unknown}`, `/s/${SHARE_TOKENS.malformed}`]) {
       const response = await page.goto(path);
       expect(response?.status()).toBe(404);
       await expect(page.getByRole("heading", { name: "Shared chat not found" })).toBeVisible();

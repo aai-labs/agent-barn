@@ -9,9 +9,13 @@ type Props = { params: Promise<{ token: string }> };
 
 const NOINDEX = { index: false, follow: false, nocache: true } as const;
 
+/** A Share Link token's shape: `secrets.token_urlsafe(32)`. Anything else can't open a share. */
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+
 /** The unfurl card: the title and the Agent's name, never message text. */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { token } = await params;
+  if (!TOKEN_SHAPE.test(token)) return { title: unavailableTitle("not-found"), robots: NOINDEX, referrer: "no-referrer" };
   const result = await readPublicTranscript(token);
   if (result.kind !== "found") {
     return { title: unavailableTitle(result.kind), robots: NOINDEX, referrer: "no-referrer" };
@@ -40,6 +44,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  */
 export default async function SharedTranscriptPage({ params }: Props) {
   const { token } = await params;
+  // Checked here too, so a typo or a probe never costs a call to the API.
+  if (!TOKEN_SHAPE.test(token)) notFound();
   const [result, nonce] = await Promise.all([readPublicTranscript(token), requestNonce()]);
   if (result.kind === "not-found") notFound();
   if (result.kind !== "found") return <UnavailablePage reason={result.kind} nonce={nonce} />;

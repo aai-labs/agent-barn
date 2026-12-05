@@ -42,7 +42,7 @@ Sharing is always on: there is no deployment flag and no Organization switch. Or
 
 ## Public page
 
-`/s/{token}` is a Next page (`ui/src/app/s/[token]/page.tsx`, listed in `PUBLIC_PATHS` so no signed-in provider loads). The web app's server fetches the public read with no cookie or token, once per request for the page and its metadata (`readPublicTranscript` is cached per request), so the page never depends on dashboard credentials. Each read counts a view. There is no download: the page is the only copy.
+`/s/{token}` is a Next page (`ui/src/app/s/[token]/page.tsx`, listed in `PUBLIC_PATHS` so no signed-in provider loads). The web app's server fetches the public read with no cookie or token, once per request for the page and its metadata (`readPublicTranscript` is cached per request), so the page never depends on dashboard credentials. A path that isn't a token's shape (43 URL-safe characters) is 404 without calling the API. Each read counts a view. There is no download: the page is the only copy.
 
 The server never parses markdown: it sends the page with every message as plain text, so the page reads without script, and the reader's browser then renders each message's markdown (`MessageBody`, which loads the renderer on its own); the rendered markdown fades in over the text in 220 ms, or at once when the reader prefers reduced motion. There is no `loading.tsx`: a loading screen would send status 200 before the page knows whether the link exists, so a dead link could no longer answer 404. A hostile message therefore costs only the reader who opens it, and the server's work is the same for a huge transcript as a small one. (Until 2026-12-05 the page was a script-free document rendered on the server; see the change log.)
 
