@@ -39,6 +39,8 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
+// Only the page itself: /s and deeper paths fall to the dashboard's prerendered 404,
+// whose scripts carry no nonce.
 export const config = {
-  matcher: ["/s/:path*"],
+  matcher: ["/s/:token"],
 };

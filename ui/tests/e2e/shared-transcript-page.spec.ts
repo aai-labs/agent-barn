@@ -115,6 +115,17 @@ test.describe("Shared Transcript page", () => {
     expect(response?.status()).toBe(404);
   });
 
+  test("paths around the page get the dashboard's own 404, outside the page's policy", async ({ page }) => {
+    for (const path of ["/s", `/s/${SHARE_TOKENS.hostile}/download`]) {
+      const response = await page.goto(path);
+
+      expect(response?.status()).toBe(404);
+      // The page's nonce policy would block the prerendered 404's scripts and leave it loading.
+      expect(response?.headers()["content-security-policy"]).toBeUndefined();
+      await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    }
+  });
+
   test("reads as a chat: people on the right, the Agent on the left, each thread in its own card", async ({
     page,
   }) => {

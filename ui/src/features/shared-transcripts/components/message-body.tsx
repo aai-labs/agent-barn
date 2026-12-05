@@ -2,7 +2,7 @@
 
 import { Component, lazy, Suspense, useSyncExternalStore, type ReactNode } from "react";
 
-import { markdownIsCheap } from "../transcript-markdown";
+import { markdownIsCheap } from "../markdown-cost";
 
 // Loaded on its own, so the page shows its text before the markdown renderer arrives.
 const TranscriptMarkdown = lazy(() =>
