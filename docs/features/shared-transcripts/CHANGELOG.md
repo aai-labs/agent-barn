@@ -1,7 +1,7 @@
 # Shared Transcripts — change log
 
-Status: Active (all slices delivered on the branch; awaiting review)
-Epic: no ticket yet
+Status: Active (merged to staging on 2026-12-05 in #450)
+Epic: AF-527
 Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr/2026-12-03-shared-transcripts-are-snapshots-on-the-dashboard-origin.md), [`CONTEXT.md`](../../../CONTEXT.md), [RBAC brief](../rbac/IMPLEMENTATION-BRIEF.md)
 
 ## Current state
@@ -16,6 +16,7 @@ Related context: [Shared Transcripts](../shared-transcripts.md), [ADR](../../adr
 - Dropped by decision: an Organization switch for sharing. Sharing is always allowed.
 - Follow-ups from the 2026-12-04 review, left by decision: a network reconnect refetches the share dialog's preview and clears the selection (`refetchOnReconnect: false`); the web app's and ingress's logs still record `/s/{token}`; the dialog compares participant labels with `toLocaleLowerCase` where the server uses `casefold`, so "Straße"/"STRASSE" pass the dialog and get the server's 400.
 - Follow-ups from the 2026-12-05 security review, rated low: there is no cap on how many shares one person creates (each up to 1 MB); a rename, which changes the public title and unfurl, records no audit event; `AGENT_TOKEN_ENCRYPTION_KEY` encrypts both Agent credentials and Share Link tokens.
+- Fixed 2026-12-05, after merge: one unbroken word in any message (a URL, a long identifier) widened the share dialog past the screen with a horizontal scrollbar, and every row stopped wrapping. The rows now use `overflow-wrap: anywhere`, which, unlike `break-word`, lets the dialog's grid column shrink.
 - Follow-up, shared with the Conversations tab: sharing from Conversations reads the channel's whole history to group it into threads, as each page of the Conversations tab already does (`find_all_channel_messages` with no bounds). Bounding it needs a thread-aware query for both; it goes in a separate PR after this branch.
 
 ## Changes

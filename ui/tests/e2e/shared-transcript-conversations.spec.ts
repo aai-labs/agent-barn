@@ -259,6 +259,33 @@ test.describe("Share from Conversations", () => {
     });
   });
 
+  test("long messages wrap inside the dialog instead of widening it", async ({ page }) => {
+    await openConversations(page, OWNER);
+    const long = [
+      "*Not specified.*\n\nThe documents define `CAUTION` as a safety message type — \"Indicates a hazardous situation which, if not avoided, could result in injury\" — but the ingested text has no image metadata at all.",
+      "crawl the bitbucket and give me a strategy to ingest the image metadata into the agent metadata store for every manual we have",
+      "See https://bitbucket.example.com/projects/DOCS/repos/manuals/browse/very/long/path/that/never/breaks/anywhere/at/all/caution-icon.svg",
+    ];
+    await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/conversation-preview**", (route) =>
+      route.fulfill({
+        json: {
+          messages: channelPreview.map((item, index) => ({ ...item, content: long[index % long.length] })),
+          has_earlier: false,
+          max_messages: 500,
+          own_name: null,
+        },
+      }),
+    );
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await expect(dialog.getByText("7 of 7 messages selected.", { exact: false })).toBeVisible();
+
+    const overflow = await dialog.evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(overflow).toBe(0);
+    await expect(dialog.getByRole("button", { name: "Create link" })).toBeInViewport();
+  });
+
   test("a sharer labels people instead of numbering them", async ({ page }) => {
     const sent = await openConversations(page, OWNER);
 
