@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useQueryState, parseAsString } from "nuqs";
 import { Share2 } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ShareThreadDialog } from "@/features/shared-transcripts/components/share-thread-dialog";
 import type { ShareSource } from "@/features/shared-transcripts/schemas";
@@ -58,13 +59,9 @@ export function ConversationsTab({ agent }: ConversationsTabProps) {
         <div className="font-medium text-[0.9375rem] mb-2" style={{ color: "var(--ink)" }}>
           Failed to load conversations
         </div>
-        <button
-          onClick={() => refetch()}
-          className="text-[0.844rem] px-4 py-1.5 rounded-lg hover:bg-[var(--bg-soft)] transition-colors"
-          style={{ color: "var(--accent, #4f46e5)", border: "1px solid var(--line-strong)" }}
-        >
+        <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
           Retry
-        </button>
+        </Button>
       </div>
     );
   }
