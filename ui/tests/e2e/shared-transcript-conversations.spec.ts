@@ -342,8 +342,14 @@ test.describe("Share from Conversations", () => {
   });
 });
 
-/** A long channel's preview, served a hundred at a time, latest first, like the API. */
-async function serveLongChannel(page: Page, total: number) {
+/** What a test makes one preview request do: answer, fail with a status, or drop. */
+type Answer = "ok" | number | "drop";
+
+/**
+ * A long channel's preview, served a hundred at a time, latest first, like the API.
+ * `answer` decides each request by its number (0 for the first) and may wait first.
+ */
+async function serveLongChannel(page: Page, total: number, answer: (call: number) => Answer | Promise<Answer> = () => "ok") {
   const longId = (index: number) => `${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`;
   const at = (index: number) => new Date(Date.UTC(2026, 11, 1) + index * 60_000).toISOString();
   const all = Array.from({ length: total }, (_, index) => ({
@@ -357,9 +363,12 @@ async function serveLongChannel(page: Page, total: number) {
     thread_key: null,
   }));
   const cursors: (string | null)[] = [];
-  await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/conversation-preview**", (route) => {
+  await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/conversation-preview**", async (route) => {
     const before = new URL(route.request().url()).searchParams.get("before_id");
     cursors.push(before);
+    const outcome = await answer(cursors.length - 1);
+    if (outcome === "drop") return route.abort("connectionfailed");
+    if (outcome !== "ok") return route.fulfill({ status: outcome, json: { detail: "Unavailable" } });
     const end = before === null ? total : all.findIndex((message) => message.id === before);
     const start = Math.max(0, end - 100);
     return route.fulfill({
@@ -414,5 +423,158 @@ test.describe("Share a long channel from Conversations", () => {
     const included = sent.create?.included_message_ids as string[];
     expect(included).toHaveLength(500);
     expect(sent.create).toMatchObject({ first_message_id: longId(120), last_message_id: longId(619) });
+  });
+});
+
+/** A promise and the function that settles it, to hold a request until the test lets it go. */
+function gate() {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { opened, open };
+}
+
+test.describe("Share from Conversations on a slow or failing connection", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("a slow first page says so", async ({ page }) => {
+    await page.clock.install();
+    await openConversations(page, OWNER);
+    const held = gate();
+    await serveLongChannel(page, 150, async () => {
+      await held.opened;
+      return "ok" as const;
+    });
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await expect(dialog.getByText("Loading the messages…")).toBeVisible();
+    await page.clock.fastForward(6000);
+    await expect(dialog.getByText("This is taking longer than usual", { exact: false })).toBeVisible();
+
+    held.open();
+    await expect(dialog.getByText("100 of 100 loaded messages selected.", { exact: false })).toBeVisible();
+  });
+
+  test("a first page that fails can be tried again; a refusal is not offered again", async ({ page }) => {
+    await openConversations(page, OWNER);
+    let down = true;
+    const { cursors } = await serveLongChannel(page, 150, () => (down ? 503 : "ok"));
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await expect(dialog.getByRole("alert")).toContainText("Couldn't load the messages.");
+    // One silent retry, then the sharer decides.
+    expect(cursors).toHaveLength(2);
+
+    down = false;
+    await dialog.getByRole("button", { name: "Try again" }).click();
+    await expect(dialog.getByText("100 of 100 loaded messages selected.", { exact: false })).toBeVisible();
+  });
+
+  test("a refused first page offers no Try again and is asked once", async ({ page }) => {
+    await openConversations(page, OWNER);
+    const { cursors } = await serveLongChannel(page, 150, () => 403);
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await expect(dialog.getByRole("alert")).toContainText("You do not have permission");
+    await expect(dialog.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    expect(cursors).toHaveLength(1);
+  });
+
+  test("an earlier page that fails waits for Try again instead of retrying on every scroll", async ({ page }) => {
+    await openConversations(page, OWNER);
+    let down = true;
+    const { cursors } = await serveLongChannel(page, 250, (call) => (call > 0 && down ? "drop" : "ok"));
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    const list = dialog.getByRole("list", { name: "Messages" });
+    await expect(dialog.getByText("100 of 100 loaded messages selected.", { exact: false })).toBeVisible();
+
+    await list.evaluate((element) => element.scrollTo({ top: 0 }));
+    await expect(list.getByRole("alert")).toContainText("Couldn't load earlier messages.");
+    const asked = cursors.length;
+    await list.evaluate((element) => element.scrollTo({ top: 40 }));
+    await list.evaluate((element) => element.scrollTo({ top: 0 }));
+    await page.waitForTimeout(1500);
+    expect(cursors).toHaveLength(asked);
+
+    down = false;
+    await list.getByRole("button", { name: "Try again" }).click();
+    await expect(dialog.getByText("100 of 200 loaded messages selected.", { exact: false })).toBeVisible();
+  });
+
+  test("Select all that fails part way leaves the selection as it was, and Try again finishes it", async ({
+    page,
+  }) => {
+    const sent = await openConversations(page, OWNER);
+    let down = true;
+    await serveLongChannel(page, 620, (call) => (call >= 3 && down ? 503 : "ok"));
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await dialog.getByRole("checkbox", { name: "Include message 100" }).click();
+    await expect(dialog.getByText("99 of 100 loaded messages selected.", { exact: false })).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Select all" }).click();
+    await expect(dialog.getByRole("alert").filter({ hasText: "Select all stopped" })).toBeVisible();
+    await expect(dialog.getByText("99 of 300 loaded messages selected.", { exact: false })).toBeVisible();
+
+    down = false;
+    await dialog.getByRole("button", { name: "Try again" }).click();
+    await expect(dialog.getByText("500 of 500 loaded messages selected.", { exact: false })).toBeVisible();
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await expect(page.getByRole("dialog", { name: "Share link ready" })).toBeVisible();
+    expect(sent.create?.included_message_ids).toHaveLength(500);
+  });
+
+  test("Stop ends Select all and keeps the selection", async ({ page }) => {
+    await openConversations(page, OWNER);
+    const held = gate();
+    await serveLongChannel(page, 620, async (call) => {
+      if (call >= 2) await held.opened;
+      return "ok" as const;
+    });
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await dialog.getByRole("button", { name: "Select all" }).click();
+    await expect(dialog.getByText("Loading messages to select: 200 of up to 500…", { exact: false })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Create link" })).toBeDisabled();
+
+    await dialog.getByRole("button", { name: "Stop" }).click();
+    await expect(dialog.getByText("100 of 200 loaded messages selected.", { exact: false })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Select all" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Create link" })).toBeEnabled();
+    held.open();
+  });
+
+  test("while a link is created the dialog stays open, and a lost answer says the link may exist", async ({
+    page,
+  }) => {
+    await openConversations(page, OWNER);
+    await serveLongChannel(page, 20);
+    const held = gate();
+    await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts", async (route) => {
+      await held.opened;
+      return route.abort("connectionfailed");
+    });
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await expect(dialog.getByRole("button", { name: "Creating link…" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+
+    held.open();
+    await expect(dialog.getByRole("alert").filter({ hasText: "No answer came back" })).toContainText(
+      "the link may have been created",
+    );
+    await expect(dialog.getByRole("link", { name: "Shared chats" })).toHaveAttribute("href", /tab=shared-chats/);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
   });
 });

@@ -164,6 +164,33 @@ test.describe("Settings → Shared chats", () => {
     expect(sent.lists.at(-1)?.searchParams.get("page")).toBe("1");
   });
 
+  test("dims the rows on screen while the next page loads", async ({ page }) => {
+    const many = Array.from({ length: 26 }, (_, index) =>
+      share({
+        id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        title: `Chat ${String(index + 1).padStart(2, "0")}`,
+        created_at: `2026-12-03T10:${String(59 - index).padStart(2, "0")}:00Z`,
+      }),
+    );
+    await openSharedChats(page, "OWNER", many);
+    const table = page.getByRole("table", { name: "Shared chats" });
+    await expect(table.getByRole("row")).toHaveCount(26);
+
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/api/v1/organizations/${TEST_ORG_ID}/shared-transcripts**page=2**`, async (route) => {
+      await released;
+      return route.fallback();
+    });
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.locator("[data-stale=true]")).toHaveAttribute("aria-busy", "true");
+    await expect(page.getByText("Loading…", { exact: true })).toBeVisible();
+
+    release();
+    await expect(page.locator("[data-stale=true]")).toHaveCount(0);
+    await expect(table.getByRole("row")).toHaveCount(2);
+  });
+
   test("a new tab starts on its first page", async ({ page }) => {
     const many = Array.from({ length: 26 }, (_, index) =>
       share({ id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, title: `Chat ${index + 1}` }),

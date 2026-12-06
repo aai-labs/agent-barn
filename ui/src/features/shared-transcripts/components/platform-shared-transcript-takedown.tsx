@@ -11,6 +11,7 @@ import { ApiError } from "@/shared/api/error/errors";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
 import { useTakeDownSharedTranscript } from "../hooks/use-shared-transcripts";
+import { isNoResponse } from "../request-errors";
 import type { SharedTranscriptTakenDown } from "../schemas";
 
 /**
@@ -103,6 +104,10 @@ export function PlatformSharedTranscriptTakedown() {
 }
 
 function takedownError(error: unknown): string {
+  // It may have gone through; a second takedown of the same link changes nothing.
+  if (isNoResponse(error)) {
+    return "No answer came back, so the link may already be taken down. Taking it down again is safe.";
+  }
   // The API says what was wrong with the link (not a Share Link, or no such link).
   if (error instanceof ApiError && (error.status === 400 || error.status === 404) && error.message) {
     return error.message;

@@ -5,6 +5,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { api } from "@/shared/api";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 
+import { isRetryable } from "../request-errors";
 import {
   SharedTranscriptCreatedSchema,
   SharedTranscriptPageSchema,
@@ -28,6 +29,8 @@ export const sharedTranscriptsKey = {
     ["shared-transcripts", orgApiBase, "list", agentId ?? "organization", tab, query, page] as const,
   preview: (orgApiBase: string, agentId: string, source: ShareSource) =>
     ["shared-transcripts", orgApiBase, "preview", agentId, source] as const,
+  // Creating a link, so the dialog can tell one is in flight.
+  create: ["shared-transcripts", "create"] as const,
 };
 
 export const SHARED_TRANSCRIPTS_PAGE_SIZE = 25;
@@ -67,13 +70,15 @@ export function useSharePreview(agentId: string, source: ShareSource, enabled: b
   return useInfiniteQuery({
     queryKey: sharedTranscriptsKey.preview(orgApiBase, agentId, source),
     initialPageParam: null as SharedTranscriptPreviewCursor | null,
-    queryFn: async ({ pageParam }) => {
+    // Closing the dialog drops the query, which aborts a request still on its way.
+    queryFn: async ({ pageParam, signal }) => {
       // Query params are not decamelized by the API client, so they are written in snake_case.
       const response =
         source.kind === "WEB_CHAT_THREAD"
           ? await api.get(`${orgApiBase}/agents/${agentId}/shared-transcripts/preview`, {
               params: { thread_id: source.threadId },
               schema: SharedTranscriptPreviewSchema,
+              signal,
             })
           : await api.get(`${orgApiBase}/agents/${agentId}/shared-transcripts/conversation-preview`, {
               params: {
@@ -85,6 +90,7 @@ export function useSharePreview(agentId: string, source: ShareSource, enabled: b
                   : {}),
               },
               schema: SharedTranscriptPreviewSchema,
+              signal,
             });
       return response.data;
     },
@@ -94,14 +100,26 @@ export function useSharePreview(agentId: string, source: ShareSource, enabled: b
     gcTime: 0,
     // A refetch would reload every page and could reset the sharer's choice.
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    // Once more after a lost connection or a server error, never after a refusal.
+    retry: (failures, error) => failures < 1 && isRetryable(error),
   });
+}
+
+/** Stops loading the preview's next page, keeping the pages already loaded. */
+export function useStopSharePreview(agentId: string, source: ShareSource) {
+  const orgApiBase = useOrganizationApiBase();
+  const queryClient = useQueryClient();
+  return () => queryClient.cancelQueries({ queryKey: sharedTranscriptsKey.preview(orgApiBase, agentId, source) });
 }
 
 export function useShareTranscript(agentId: string) {
   const orgApiBase = useOrganizationApiBase();
   const queryClient = useQueryClient();
   return useMutation({
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.lists(orgApiBase) }),
+    mutationKey: sharedTranscriptsKey.create,
+    // Settled, not only on success: a link may have been made though no answer came back.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.lists(orgApiBase) }),
     mutationFn: async ({ title, ...selection }: ShareSelection) => {
       const response = await api.post<SharedTranscriptCreated>(
         `${orgApiBase}/agents/${agentId}/shared-transcripts`,

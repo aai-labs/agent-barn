@@ -39,6 +39,7 @@ import {
   useRevokeSharedTranscript,
   useSharedTranscripts,
 } from "../hooks/use-shared-transcripts";
+import { useSlow } from "../hooks/use-slow";
 import type { SharedTranscriptListItem, SharedTranscriptTab } from "../schemas";
 import { platformLabel, shareMoment } from "../utils";
 
@@ -66,10 +67,14 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
   const [tab, setTab] = useState<SharedTranscriptTab>("LIVE");
   const [search, setSearch] = useState("");
   const query = useDeferredValue(search.trim());
-  const { data, isLoading, error, refetch } = useSharedTranscripts(page, onAgent ? scope.agentId : undefined, {
-    tab,
-    query,
-  });
+  const { data, isLoading, isPlaceholderData, error, refetch } = useSharedTranscripts(
+    page,
+    onAgent ? scope.agentId : undefined,
+    { tab, query },
+  );
+  // The rows on screen are the previous page's, tab's or search's while the new ones load.
+  const stale = isPlaceholderData;
+  const slow = useSlow(isLoading || stale);
   const [renaming, setRenaming] = useState<SharedTranscriptListItem | null>(null);
   const [revoking, setRevoking] = useState<SharedTranscriptListItem | null>(null);
   const revoke = useRevokeSharedTranscript();
@@ -175,13 +180,19 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
             </div>
 
             {isLoading ? (
-              <p className="m-0 py-8 text-center text-sm text-muted-foreground">Loading shared chats…</p>
+              <p className="m-0 py-8 text-center text-sm text-muted-foreground" aria-live="polite">
+                {slow ? "Still loading shared chats. The connection may be slow." : "Loading shared chats…"}
+              </p>
             ) : items.length === 0 ? (
               <p className="m-0 rounded-lg border py-8 text-center text-sm text-muted-foreground">
                 {query ? `No links match “${query}”.` : tab === "LIVE" ? "No live links." : "No revoked links."}
               </p>
             ) : (
-              <div className="overflow-hidden rounded-lg border">
+              <div
+                className="overflow-hidden rounded-lg border transition-opacity data-[stale=true]:opacity-50"
+                data-stale={stale}
+                aria-busy={stale}
+              >
                 <table aria-label="Shared chats" className="w-full table-fixed border-collapse text-sm">
                   <thead className="hidden sm:table-header-group">
                     <tr className="border-b text-left text-xs text-muted-foreground">
@@ -210,6 +221,11 @@ export function SharedTranscriptsPanel({ scope }: { scope: SharedTranscriptsScop
               </div>
             )}
 
+            {stale && (
+              <p className="m-0 text-center text-xs text-muted-foreground" aria-live="polite">
+                {slow ? "Still loading. The connection may be slow." : "Loading…"}
+              </p>
+            )}
             <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
           </div>
         )

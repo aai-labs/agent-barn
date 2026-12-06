@@ -12,7 +12,18 @@ import {
   useState,
   type MouseEvent,
 } from "react";
-import { ArrowRight, ChevronDown, CopyIcon, ExternalLink, Link2, Link2Off, SearchIcon, TriangleAlert } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  CopyIcon,
+  ExternalLink,
+  Link2,
+  Link2Off,
+  RotateCw,
+  SearchIcon,
+  TriangleAlert,
+} from "lucide-react";
+import { useIsMutating } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
@@ -38,11 +49,15 @@ import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 import { toastError } from "@/shared/toast";
 
 import {
+  sharedTranscriptsKey,
   useRenameSharedTranscript,
   useRevokeSharedTranscript,
   useSharePreview,
   useShareTranscript,
+  useStopSharePreview,
 } from "../hooks/use-shared-transcripts";
+import { useSlow } from "../hooks/use-slow";
+import { isNoResponse, isRetryable } from "../request-errors";
 import type {
   ShareSource,
   SharedTranscriptCreated,
@@ -103,6 +118,10 @@ export function ShareThreadDialog({
     ? `${orgBase}/agents/${agentId}?tab=shared-chats`
     : `${orgBase}/settings?tab=shared-chats`;
   const preview = useSharePreview(agentId, source, open && !created);
+  const stopLoading = useStopSharePreview(agentId, source);
+  // While a link is being created, the dialog stays open: closing it would leave the
+  // sharer not knowing whether the link exists.
+  const creating = useIsMutating({ mutationKey: sharedTranscriptsKey.create }) > 0;
   const place = placeOf(source, directMessage);
   const loaded = preview.data ? combinePages(preview.data.pages) : null;
 
@@ -114,29 +133,26 @@ export function ShareThreadDialog({
   }
 
   function handleOpenChange(next: boolean) {
+    if (!next && creating) return;
     if (!next) setCreated(null);
     onOpenChange(next);
   }
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl" showCloseButton={!creating}>
         {created ? (
           <CreatedStep created={created} onDone={() => handleOpenChange(false)} />
-        ) : preview.isPending ? (
+        ) : !loaded && preview.isError ? (
+          <LoadFailedStep
+            place={place}
+            error={preview.error}
+            retrying={preview.isFetching}
+            onRetry={() => void preview.refetch()}
+            onClose={() => handleOpenChange(false)}
+          />
+        ) : !loaded ? (
           <LoadingStep place={place} />
-        ) : preview.isError || !loaded ? (
-          <>
-            <DialogHeader>
-              <DialogTitle>Share this {place}</DialogTitle>
-              <DialogDescription role="alert">{getErrorDisplay(preview.error).description}</DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
-                Close
-              </Button>
-            </DialogFooter>
-          </>
         ) : (
           <ChooseStep
             // A fresh preview starts a fresh selection; loading earlier pages keeps it.
@@ -149,6 +165,7 @@ export function ShareThreadDialog({
             hasMore={preview.hasNextPage}
             loadingMore={preview.isFetchingNextPage}
             onLoadEarlier={loadEarlier}
+            onStopLoading={() => void stopLoading()}
             manageHref={manageHref}
             onCreated={setCreated}
             onCancel={() => handleOpenChange(false)}
@@ -160,16 +177,58 @@ export function ShareThreadDialog({
 }
 
 function LoadingStep({ place }: { place: Place }) {
+  const slow = useSlow(true);
   return (
     <>
       <DialogHeader>
         <DialogTitle>Share this {place}</DialogTitle>
-        <DialogDescription>Loading the messages…</DialogDescription>
+        <DialogDescription aria-live="polite">
+          {slow
+            ? "Still loading the messages. This is taking longer than usual, so the connection may be slow."
+            : "Loading the messages…"}
+        </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2" aria-hidden>
         <Skeleton className="h-9 w-full" />
         <Skeleton className="h-40 w-full" />
       </div>
+    </>
+  );
+}
+
+/** The first page didn't load. Trying again is offered only where it may work. */
+function LoadFailedStep({
+  place,
+  error,
+  retrying,
+  onRetry,
+  onClose,
+}: {
+  place: Place;
+  error: unknown;
+  retrying: boolean;
+  onRetry: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Share this {place}</DialogTitle>
+        <DialogDescription role="alert">
+          {retrying ? "Trying again…" : `Couldn't load the messages. ${getErrorDisplay(error).description}`}
+        </DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>
+          Close
+        </Button>
+        {isRetryable(error) && (
+          <Button type="button" disabled={retrying} onClick={onRetry}>
+            <RotateCw data-icon="inline-start" />
+            {retrying ? "Trying again…" : "Try again"}
+          </Button>
+        )}
+      </DialogFooter>
     </>
   );
 }
@@ -200,6 +259,8 @@ interface ChooseStepProps {
   hasMore: boolean;
   loadingMore: boolean;
   onLoadEarlier: () => Promise<LoadedPreview>;
+  /** Stops a page that is loading, keeping those loaded. */
+  onStopLoading: () => void;
   /** Where the sharer manages their links. */
   manageHref: string;
   onCreated: (created: SharedTranscriptCreated) => void;
@@ -215,6 +276,7 @@ function ChooseStep({
   hasMore,
   loadingMore,
   onLoadEarlier,
+  onStopLoading,
   manageHref,
   onCreated,
   onCancel,
@@ -227,7 +289,12 @@ function ChooseStep({
   const [query, setQuery] = useState("");
   // Conversations only: the sharer's label for each preview participant, instead of "User N".
   const [labels, setLabels] = useState<Record<string, string>>({});
-  const [selectingAll, setSelectingAll] = useState(false);
+  // While Select all loads earlier pages: how many messages are loaded so far.
+  const [selecting, setSelecting] = useState<number | null>(null);
+  const stopSelecting = useRef(false);
+  // A page that failed to load, and whether loading it was for Select all. Scrolling
+  // doesn't try again until the sharer does, so a dead connection isn't asked in a loop.
+  const [loadFailure, setLoadFailure] = useState<{ forSelectAll: boolean; error: unknown } | null>(null);
   const needle = useDeferredValue(query).trim().toLocaleLowerCase();
   // By id: loading earlier messages moves every index.
   const lastToggled = useRef<string | null>(null);
@@ -237,6 +304,9 @@ function ChooseStep({
   // sharer's place once they do.
   const keepPlace = useRef<number | null>(null);
   const share = useShareTranscript(agentId);
+  const slowEarlier = useSlow(loadingMore && selecting === null);
+  const slowSelect = useSlow(selecting !== null);
+  const slowCreate = useSlow(share.isPending);
   // Everyone in a Conversation is anonymized; only a Web Chat sharer may show their name.
   const anonymized = source.kind === "CONVERSATION";
 
@@ -362,35 +432,44 @@ function ChooseStep({
     lastToggled.current = id;
   }
 
-  async function loadEarlier(): Promise<LoadedPreview | null> {
+  async function loadEarlier(forSelectAll = false): Promise<LoadedPreview | null> {
     const element = list.current;
     if (element) keepPlace.current = element.scrollHeight - element.scrollTop;
+    setLoadFailure(null);
     try {
       return await onLoadEarlier();
     } catch (error) {
       keepPlace.current = null;
-      toastError(error, "Could not load earlier messages");
+      if (!stopSelecting.current) setLoadFailure({ forSelectAll, error });
       return null;
     }
   }
 
   // Select all reaches past the loaded messages: it loads earlier pages until a share's
-  // limit is loaded or the history ends, then selects the latest that fit.
+  // limit is loaded or the history ends, then selects the latest that fit. Stopped or
+  // failed part way, it leaves the selection as it was.
   async function selectAll() {
-    setSelectingAll(true);
+    stopSelecting.current = false;
+    setSelecting(messages.length);
     try {
       let loaded: SharedTranscriptPreviewMessage[] = messages;
       let more = hasMore;
       while (more && loaded.length < maxMessages) {
-        const next = await loadEarlier();
-        if (!next) return;
+        const next = await loadEarlier(true);
+        if (stopSelecting.current || !next) return;
         loaded = next.messages;
         more = next.hasMore;
+        setSelecting(loaded.length);
       }
       setIncluded(new Set(loaded.slice(-maxMessages).map((m) => m.id)));
     } finally {
-      setSelectingAll(false);
+      setSelecting(null);
     }
+  }
+
+  function stopSelectAll() {
+    stopSelecting.current = true;
+    onStopLoading();
   }
 
   // The list opens on the latest messages, like the conversation itself.
@@ -413,7 +492,7 @@ function ChooseStep({
   useEffect(() => {
     const root = list.current;
     const target = topOfList.current;
-    if (!root || !target || !hasMore || loadingMore || selectingAll) return;
+    if (!root || !target || !hasMore || loadingMore || selecting !== null || loadFailure) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) onReachTop();
@@ -422,7 +501,7 @@ function ChooseStep({
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [hasMore, loadingMore, selectingAll]);
+  }, [hasMore, loadingMore, selecting, loadFailure]);
 
   async function createLink() {
     if (!selection) return;
@@ -476,18 +555,22 @@ function ChooseStep({
             >
               Select only these
             </Button>
+          ) : selecting !== null ? (
+            <Button type="button" size="sm" variant="ghost" onClick={stopSelectAll}>
+              Stop
+            </Button>
           ) : (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={selectingAll}
-              onClick={() => void selectAll()}
-            >
-              {selectingAll ? "Loading…" : messages.length > maxMessages ? `Select latest ${maxMessages}` : "Select all"}
+            <Button type="button" size="sm" variant="ghost" onClick={() => void selectAll()}>
+              {messages.length > maxMessages ? `Select latest ${maxMessages}` : "Select all"}
             </Button>
           )}
-          <Button type="button" size="sm" variant="ghost" onClick={() => setIncluded(new Set())}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={selecting !== null}
+            onClick={() => setIncluded(new Set())}
+          >
             Clear
           </Button>
         </div>
@@ -499,10 +582,34 @@ function ChooseStep({
         className="flex max-h-[42vh] flex-col overflow-y-auto rounded-md border"
       >
         {hasMore && (
-          <li ref={topOfList} className="flex justify-center border-b px-3 py-1.5">
-            <Button type="button" size="sm" variant="ghost" disabled={loadingMore} onClick={() => void loadEarlier()}>
-              {loadingMore ? "Loading earlier messages…" : "Load earlier messages"}
-            </Button>
+          <li ref={topOfList} className="flex flex-col items-center gap-1 border-b px-3 py-1.5 text-center">
+            {loadFailure && !loadFailure.forSelectAll ? (
+              <>
+                <span role="alert" className="text-xs text-destructive">
+                  {`Couldn't load earlier messages. ${getErrorDisplay(loadFailure.error).description}`}
+                </span>
+                {isRetryable(loadFailure.error) && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => void loadEarlier()}>
+                    <RotateCw data-icon="inline-start" />
+                    Try again
+                  </Button>
+                )}
+              </>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={loadingMore || selecting !== null}
+                onClick={() => void loadEarlier()}
+              >
+                {loadingMore
+                  ? slowEarlier
+                    ? "Still loading earlier messages…"
+                    : "Loading earlier messages…"
+                  : "Load earlier messages"}
+              </Button>
+            )}
           </li>
         )}
         {shown?.size === 0 && (
@@ -544,10 +651,25 @@ function ChooseStep({
           );
         })}
       </ol>
+      {loadFailure?.forSelectAll && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+          <span className="min-w-0 flex-1 basis-60">
+            {`Select all stopped: some messages didn't load, so the selection hasn't changed. ${getErrorDisplay(loadFailure.error).description}`}
+          </span>
+          {isRetryable(loadFailure.error) && (
+            <Button type="button" size="sm" variant="outline" onClick={() => void selectAll()}>
+              <RotateCw data-icon="inline-start" />
+              Try again
+            </Button>
+          )}
+        </div>
+      )}
       <p className="text-xs text-muted-foreground" aria-live="polite">
-        {selection
-          ? `${selection.count} of ${messages.length} ${hasMore ? "loaded " : ""}messages selected.`
-          : "No messages selected."}
+        {selecting !== null
+          ? `Loading messages to select: ${selecting} of up to ${maxMessages}…${slowSelect ? " The connection is slow; Stop keeps the selection as it is." : ""}`
+          : selection
+            ? `${selection.count} of ${messages.length} ${hasMore ? "loaded " : ""}messages selected.`
+            : "No messages selected."}
         {shown && ` ${shown.size} shown${hasMore ? " (search covers the loaded messages)" : ""}.`}
         {selection && " Shift-click to select a run."}
         {hasEarlier && !hasMore && ` Only the latest ${messages.length} messages can be shared.`}
@@ -706,18 +828,33 @@ function ChooseStep({
 
       {share.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {getErrorDisplay(share.error).description}
+          {isNoResponse(share.error) ? (
+            <>
+              No answer came back, so the link may have been created. Check{" "}
+              <Link href={manageHref} className="underline underline-offset-2">
+                Shared chats
+              </Link>{" "}
+              before trying again.
+            </>
+          ) : (
+            getErrorDisplay(share.error).description
+          )}
         </p>
       )}
 
       {/* Kept in view while the dialog scrolls, so a short screen still reaches Create link. */}
       <DialogFooter className="sticky -bottom-6 z-10 -mx-6 -mb-6 border-t bg-popover px-6 py-4">
-        <Button type="button" variant="outline" onClick={onCancel}>
+        {slowCreate && (
+          <span aria-live="polite" className="text-xs text-muted-foreground sm:mr-auto sm:self-center">
+            {"Still creating the link. Keep this open until it's ready."}
+          </span>
+        )}
+        <Button type="button" variant="outline" disabled={share.isPending} onClick={onCancel}>
           Cancel
         </Button>
         <Button
           type="button"
-          disabled={!selection || tooLong || labelProblem || share.isPending}
+          disabled={!selection || tooLong || labelProblem || share.isPending || selecting !== null}
           onClick={() => void createLink().catch(() => {})}
         >
           {share.isPending ? "Creating link…" : "Create link"}
