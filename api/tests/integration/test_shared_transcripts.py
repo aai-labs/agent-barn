@@ -740,3 +740,28 @@ def test_a_share_is_limited_to_a_megabyte_of_text():
             assert_that(too_long.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
             assert_that(too_long.json()["detail"], contains_string("1 MB"))
             assert_that(fits.status_code, equal_to(status.HTTP_201_CREATED), fits.text)
+
+
+def test_a_web_chat_share_publishes_no_email_address_or_known_secret():
+    key = "sk-proj-" + "A1b2C3d4E5f6G7h8I9j0K1l2"
+    with given(
+        [
+            *_given(),
+            web_chat_thread_has_messages(
+                [("user", f"Mail ops@acme.io the key {key}"), ("agent", "Sent to `ops@acme.io`.")]
+            ),
+        ]
+    ) as context:
+        with when("the Owner previews and shares the thread"):
+            preview = _preview(context)
+            response = _share(context)
+
+        with then("the preview, the default title and the page all show placeholders"):
+            expected = contains_exactly("Mail [email] the key [secret]", "Sent to `[email]`.")
+            assert_that([message["content"] for message in preview.json()["messages"]], expected)
+            assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+            assert_that(response.json()["shared_transcript"]["title"], equal_to("Mail [email] the key [secret]"))
+            public = _read_public(context, response.json()["token"])
+            assert_that([message["content"] for message in public.json()["messages"]], expected)
+            assert_that(public.text, not_(contains_string("acme.io")))
+            assert_that(public.text, not_(contains_string(key)))

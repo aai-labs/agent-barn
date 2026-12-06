@@ -42,15 +42,22 @@ export const SharedTranscriptPreviewSchema = z.object({
       senderLabel: z.string(),
       content: z.string(),
       occurredAt: z.string(),
-      // Conversations only: the participant's number across the preview, and their
-      // name for the sharer's eyes. Neither is published.
-      participant: z.number().nullable().optional(),
+      // Conversations only: the same key for one person on every page, and their name
+      // for the sharer's eyes. Neither is published.
+      participant: z.string().nullable().optional(),
       senderName: z.string().nullable().optional(),
-      // Conversations only: the root of the message's thread, when that thread has replies.
-      threadRootId: z.string().nullable().optional(),
+      // Conversations only: the message's thread, the same on every page, when that
+      // thread has two or more messages.
+      threadKey: z.string().nullable().optional(),
+      // Conversations only: whether it starts its thread; the thread's other messages
+      // show under it.
+      threadRoot: z.boolean().optional(),
     }),
   ),
   hasEarlier: z.boolean(),
+  // Conversations only: where the earlier page starts; null on the earliest page and on
+  // a Web Chat preview, which comes whole.
+  nextCursor: z.object({ beforeOccurredAt: z.string(), beforeId: z.string() }).nullable().optional(),
   maxMessages: z.number(),
   ownName: z.string().nullable(),
   // Live links already shared from this place, newest first, to copy again.
@@ -58,6 +65,7 @@ export const SharedTranscriptPreviewSchema = z.object({
 });
 export type SharedTranscriptPreview = z.infer<typeof SharedTranscriptPreviewSchema>;
 export type SharedTranscriptPreviewMessage = SharedTranscriptPreview["messages"][number];
+export type SharedTranscriptPreviewCursor = NonNullable<SharedTranscriptPreview["nextCursor"]>;
 
 /** Where a Shared Transcript is copied from. */
 export type ShareSource =

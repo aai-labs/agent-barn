@@ -1,10 +1,11 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 
+import { isRetryable } from "../request-errors";
 import {
   SharedTranscriptCreatedSchema,
   SharedTranscriptPageSchema,
@@ -14,6 +15,7 @@ import {
   type ShareSelection,
   type ShareSource,
   type SharedTranscriptPage,
+  type SharedTranscriptPreviewCursor,
   type SharedTranscript,
   type SharedTranscriptCreated,
   type SharedTranscriptTab,
@@ -27,6 +29,8 @@ export const sharedTranscriptsKey = {
     ["shared-transcripts", orgApiBase, "list", agentId ?? "organization", tab, query, page] as const,
   preview: (orgApiBase: string, agentId: string, source: ShareSource) =>
     ["shared-transcripts", orgApiBase, "preview", agentId, source] as const,
+  // Creating a link, so the dialog can tell one is in flight.
+  create: ["shared-transcripts", "create"] as const,
 };
 
 export const SHARED_TRANSCRIPTS_PAGE_SIZE = 25;
@@ -56,40 +60,66 @@ export function useSharedTranscripts(
   });
 }
 
-/** The messages as they would be shared, read fresh each time the Share dialog opens. */
+/**
+ * The messages as they would be shared, read fresh each time the Share dialog opens. A
+ * Conversation comes a page at a time, latest first; `fetchNextPage` loads the page
+ * before the earliest one loaded. A Web Chat thread comes whole.
+ */
 export function useSharePreview(agentId: string, source: ShareSource, enabled: boolean) {
   const orgApiBase = useOrganizationApiBase();
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: sharedTranscriptsKey.preview(orgApiBase, agentId, source),
-    queryFn: async () => {
+    initialPageParam: null as SharedTranscriptPreviewCursor | null,
+    // Closing the dialog drops the query, which aborts a request still on its way.
+    queryFn: async ({ pageParam, signal }) => {
       // Query params are not decamelized by the API client, so they are written in snake_case.
       const response =
         source.kind === "WEB_CHAT_THREAD"
           ? await api.get(`${orgApiBase}/agents/${agentId}/shared-transcripts/preview`, {
               params: { thread_id: source.threadId },
               schema: SharedTranscriptPreviewSchema,
+              signal,
             })
           : await api.get(`${orgApiBase}/agents/${agentId}/shared-transcripts/conversation-preview`, {
               params: {
                 connection_id: source.connectionId,
                 channel_id: source.channelId,
                 ...(source.threadRootId ? { thread_root_id: source.threadRootId } : {}),
+                ...(pageParam
+                  ? { before_occurred_at: pageParam.beforeOccurredAt, before_id: pageParam.beforeId }
+                  : {}),
               },
               schema: SharedTranscriptPreviewSchema,
+              signal,
             });
       return response.data;
     },
+    getNextPageParam: (page) => page.nextCursor ?? null,
     enabled: enabled && !!orgApiBase,
     staleTime: 0,
     gcTime: 0,
+    // A refetch would reload every page and could reset the sharer's choice.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    // Once more after a lost connection or a server error, never after a refusal.
+    retry: (failures, error) => failures < 1 && isRetryable(error),
   });
+}
+
+/** Stops loading the preview's next page, keeping the pages already loaded. */
+export function useStopSharePreview(agentId: string, source: ShareSource) {
+  const orgApiBase = useOrganizationApiBase();
+  const queryClient = useQueryClient();
+  return () => queryClient.cancelQueries({ queryKey: sharedTranscriptsKey.preview(orgApiBase, agentId, source) });
 }
 
 export function useShareTranscript(agentId: string) {
   const orgApiBase = useOrganizationApiBase();
   const queryClient = useQueryClient();
   return useMutation({
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.lists(orgApiBase) }),
+    mutationKey: sharedTranscriptsKey.create,
+    // Settled, not only on success: a link may have been made though no answer came back.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: sharedTranscriptsKey.lists(orgApiBase) }),
     mutationFn: async ({ title, ...selection }: ShareSelection) => {
       const response = await api.post<SharedTranscriptCreated>(
         `${orgApiBase}/agents/${agentId}/shared-transcripts`,

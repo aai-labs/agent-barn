@@ -1,8 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useDeferredValue, useMemo, useRef, useState, type MouseEvent } from "react";
-import { ArrowRight, ChevronDown, CopyIcon, ExternalLink, Link2, Link2Off, SearchIcon, TriangleAlert } from "lucide-react";
+import {
+  useDeferredValue,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
+import {
+  ArrowRight,
+  ChevronDown,
+  CopyIcon,
+  ExternalLink,
+  Link2,
+  Link2Off,
+  RotateCw,
+  SearchIcon,
+  TriangleAlert,
+} from "lucide-react";
+import { useIsMutating } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
@@ -24,15 +44,20 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
+import { cn } from "@/lib/utils";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 import { toastError } from "@/shared/toast";
 
 import {
+  sharedTranscriptsKey,
   useRenameSharedTranscript,
   useRevokeSharedTranscript,
   useSharePreview,
   useShareTranscript,
+  useStopSharePreview,
 } from "../hooks/use-shared-transcripts";
+import { useSlow } from "../hooks/use-slow";
+import { isNoResponse, isRetryable } from "../request-errors";
 import type {
   ShareSource,
   SharedTranscriptCreated,
@@ -41,6 +66,22 @@ import type {
   SharedTranscriptPreviewMessage,
 } from "../schemas";
 import { defaultTitle, shareMoment } from "../utils";
+
+interface MessageEntry {
+  message: SharedTranscriptPreviewMessage;
+  // Its place in time order, which the checkboxes are named by.
+  index: number;
+}
+
+interface ThreadItem {
+  kind: "thread";
+  key: string;
+  // Null while the message that starts the thread isn't loaded.
+  root: MessageEntry | null;
+  replies: MessageEntry[];
+}
+
+type ListItem = { kind: "message"; entry: MessageEntry } | ThreadItem;
 
 interface ShareThreadDialogProps {
   agentId: string;
@@ -93,41 +134,54 @@ export function ShareThreadDialog({
     ? `${orgBase}/agents/${agentId}?tab=shared-chats`
     : `${orgBase}/settings?tab=shared-chats`;
   const preview = useSharePreview(agentId, source, open && !created);
+  const stopLoading = useStopSharePreview(agentId, source);
+  // While a link is being created, the dialog stays open: closing it would leave the
+  // sharer not knowing whether the link exists.
+  const creating = useIsMutating({ mutationKey: sharedTranscriptsKey.create }) > 0;
   const place = placeOf(source, directMessage);
+  const loaded = preview.data ? combinePages(preview.data.pages) : null;
+
+  /** Loads the page before the earliest one loaded, and returns every loaded message. */
+  async function loadEarlier(): Promise<LoadedPreview> {
+    const result = await preview.fetchNextPage();
+    if (result.isError || !result.data) throw result.error ?? new Error("Could not load earlier messages");
+    return combinePages(result.data.pages);
+  }
 
   function handleOpenChange(next: boolean) {
+    if (!next && creating) return;
     if (!next) setCreated(null);
     onOpenChange(next);
   }
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl" showCloseButton={!creating}>
         {created ? (
           <CreatedStep created={created} onDone={() => handleOpenChange(false)} />
-        ) : preview.isPending ? (
+        ) : !loaded && preview.isError ? (
+          <LoadFailedStep
+            place={place}
+            error={preview.error}
+            retrying={preview.isFetching}
+            onRetry={() => void preview.refetch()}
+            onClose={() => handleOpenChange(false)}
+          />
+        ) : !loaded ? (
           <LoadingStep place={place} />
-        ) : preview.isError ? (
-          <>
-            <DialogHeader>
-              <DialogTitle>Share this {place}</DialogTitle>
-              <DialogDescription role="alert">{getErrorDisplay(preview.error).description}</DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
-                Close
-              </Button>
-            </DialogFooter>
-          </>
         ) : (
           <ChooseStep
-            // A fresh preview starts a fresh selection.
-            key={preview.dataUpdatedAt}
+            // A fresh preview starts a fresh selection; loading earlier pages keeps it.
+            key={loaded.messages.at(-1)?.id ?? "empty"}
             agentId={agentId}
             agentName={agentName}
             source={source}
             place={place}
-            preview={preview.data}
+            preview={loaded}
+            hasMore={preview.hasNextPage}
+            loadingMore={preview.isFetchingNextPage}
+            onLoadEarlier={loadEarlier}
+            onStopLoading={() => void stopLoading()}
             manageHref={manageHref}
             onCreated={setCreated}
             onCancel={() => handleOpenChange(false)}
@@ -139,11 +193,16 @@ export function ShareThreadDialog({
 }
 
 function LoadingStep({ place }: { place: Place }) {
+  const slow = useSlow(true);
   return (
     <>
       <DialogHeader>
         <DialogTitle>Share this {place}</DialogTitle>
-        <DialogDescription>Loading the messages…</DialogDescription>
+        <DialogDescription aria-live="polite">
+          {slow
+            ? "Still loading the messages. This is taking longer than usual, so the connection may be slow."
+            : "Loading the messages…"}
+        </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2" aria-hidden>
         <Skeleton className="h-9 w-full" />
@@ -153,19 +212,91 @@ function LoadingStep({ place }: { place: Place }) {
   );
 }
 
+/** The first page didn't load. Trying again is offered only where it may work. */
+function LoadFailedStep({
+  place,
+  error,
+  retrying,
+  onRetry,
+  onClose,
+}: {
+  place: Place;
+  error: unknown;
+  retrying: boolean;
+  onRetry: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Share this {place}</DialogTitle>
+        <DialogDescription role="alert">
+          {retrying ? "Trying again…" : `Couldn't load the messages. ${getErrorDisplay(error).description}`}
+        </DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>
+          Close
+        </Button>
+        {isRetryable(error) && (
+          <Button type="button" disabled={retrying} onClick={onRetry}>
+            <RotateCw data-icon="inline-start" />
+            {retrying ? "Trying again…" : "Try again"}
+          </Button>
+        )}
+      </DialogFooter>
+    </>
+  );
+}
+
+/** Every loaded page as one preview, oldest message first. Pages come latest first. */
+interface LoadedPreview extends SharedTranscriptPreview {
+  hasMore: boolean;
+}
+
+function combinePages(pages: SharedTranscriptPreview[]): LoadedPreview {
+  const [latest] = pages;
+  const earliest = pages[pages.length - 1];
+  return {
+    ...latest,
+    messages: [...pages].reverse().flatMap((page) => page.messages),
+    hasEarlier: earliest.hasEarlier,
+    hasMore: earliest.nextCursor != null,
+  };
+}
+
 interface ChooseStepProps {
   agentId: string;
   agentName: string;
   source: ShareSource;
   place: Place;
   preview: SharedTranscriptPreview;
+  /** Whether earlier messages can be loaded, and whether they are loading. */
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadEarlier: () => Promise<LoadedPreview>;
+  /** Stops a page that is loading, keeping those loaded. */
+  onStopLoading: () => void;
   /** Where the sharer manages their links. */
   manageHref: string;
   onCreated: (created: SharedTranscriptCreated) => void;
   onCancel: () => void;
 }
 
-function ChooseStep({ agentId, agentName, source, place, preview, manageHref, onCreated, onCancel }: ChooseStepProps) {
+function ChooseStep({
+  agentId,
+  agentName,
+  source,
+  place,
+  preview,
+  hasMore,
+  loadingMore,
+  onLoadEarlier,
+  onStopLoading,
+  manageHref,
+  onCreated,
+  onCancel,
+}: ChooseStepProps) {
   const { messages, maxMessages, ownName, hasEarlier, shares } = preview;
   // Everything by default, or the latest messages that fit when the thread is longer.
   const [included, setIncluded] = useState(() => new Set(messages.slice(-maxMessages).map((m) => m.id)));
@@ -173,10 +304,25 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
   const [showOwnName, setShowOwnName] = useState(false);
   const [query, setQuery] = useState("");
   // Conversations only: the sharer's label for each preview participant, instead of "User N".
-  const [labels, setLabels] = useState<Record<number, string>>({});
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  // While Select all loads earlier pages: how many messages are loaded so far.
+  const [selecting, setSelecting] = useState<number | null>(null);
+  const stopSelecting = useRef(false);
+  // A page that failed to load, and whether loading it was for Select all. Scrolling
+  // doesn't try again until the sharer does, so a dead connection isn't asked in a loop.
+  const [loadFailure, setLoadFailure] = useState<{ forSelectAll: boolean; error: unknown } | null>(null);
   const needle = useDeferredValue(query).trim().toLocaleLowerCase();
-  const lastToggled = useRef<number | null>(null);
+  // By id: loading earlier messages moves every index.
+  const lastToggled = useRef<string | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const topOfList = useRef<HTMLLIElement>(null);
+  // The list's distance from its bottom before earlier messages load above, to keep the
+  // sharer's place once they do.
+  const keepPlace = useRef<number | null>(null);
   const share = useShareTranscript(agentId);
+  const slowEarlier = useSlow(loadingMore && selecting === null);
+  const slowSelect = useSlow(selecting !== null);
+  const slowCreate = useSlow(share.isPending);
   // Everyone in a Conversation is anonymized; only a Web Chat sharer may show their name.
   const anonymized = source.kind === "CONVERSATION";
 
@@ -209,10 +355,10 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
         text?.toLocaleLowerCase().includes(needle),
       );
     const matched = messages.filter(matches);
-    const roots = new Set(matched.map((message) => message.threadRootId).filter((root) => root != null));
+    const roots = new Set(matched.map((message) => message.threadKey).filter((root) => root != null));
     return new Set(
       messages
-        .filter((message) => matches(message) || (message.threadRootId != null && roots.has(message.threadRootId)))
+        .filter((message) => matches(message) || (message.threadKey != null && roots.has(message.threadKey)))
         .map((message) => message.id),
     );
   }, [messages, needle]);
@@ -223,7 +369,7 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
   // A share numbers its own participants from 1, in order of appearance among the
   // messages it holds, so the numbers follow the selection.
   const participantNumbers = useMemo(() => {
-    const numbers = new Map<number, number>();
+    const numbers = new Map<string, number>();
     for (const message of messages) {
       if (included.has(message.id) && message.participant != null && !numbers.has(message.participant)) {
         numbers.set(message.participant, numbers.size + 1);
@@ -256,14 +402,62 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
   const threads = useMemo(() => {
     const held = new Map<string, number>();
     for (const message of messages) {
-      if (message.threadRootId && included.has(message.id)) {
-        held.set(message.threadRootId, (held.get(message.threadRootId) ?? 0) + 1);
+      if (message.threadKey && included.has(message.id)) {
+        held.set(message.threadKey, (held.get(message.threadKey) ?? 0) + 1);
       }
     }
     const numbers = new Map<string, number>();
     for (const [root, count] of held) if (count >= 2) numbers.set(root, numbers.size + 1);
     return { held, numbers };
   }, [included, messages]);
+
+  // As the Conversations tab shows them: each thread's messages together under the one
+  // that starts it, wherever they fall in time. A thread whose start isn't loaded yet
+  // shows where its first loaded message is.
+  const layout = useMemo(() => {
+    const items: ListItem[] = [];
+    const byThread = new Map<string, ThreadItem>();
+    messages.forEach((message, index) => {
+      const entry = { message, index };
+      const key = message.threadKey;
+      if (key == null) {
+        items.push({ kind: "message", entry });
+        return;
+      }
+      let thread = byThread.get(key);
+      if (!thread) {
+        thread = { kind: "thread", key, root: null, replies: [] };
+        byThread.set(key, thread);
+        items.push(thread);
+      }
+      if (message.threadRoot && !thread.root) thread.root = entry;
+      else thread.replies.push(entry);
+    });
+    const order = items.flatMap((item) =>
+      item.kind === "message"
+        ? [item.entry.message.id]
+        : [...(item.root ? [item.root] : []), ...item.replies].map((entry) => entry.message.id),
+    );
+    return { items, order };
+  }, [messages]);
+  const byId = useMemo(() => new Map(messages.map((message) => [message.id, message])), [messages]);
+  // Threads the sharer folded; a search shows every thread open.
+  const [folded, setFolded] = useState<Set<string>>(() => new Set());
+
+  function toggleThread(thread: ThreadItem) {
+    const ids = [...(thread.root ? [thread.root] : []), ...thread.replies]
+      .map((entry) => entry.message.id)
+      .filter((id) => !shown || shown.has(id));
+    const value = !ids.every((id) => included.has(id));
+    setIncluded((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (value) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
 
   function threadBar(root: string): string {
     const number = threads.numbers.get(root);
@@ -280,16 +474,18 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
     return message.senderName ? `${label} · ${message.senderName}` : label;
   }
 
-  function toggle(index: number, event: MouseEvent) {
+  function toggle(id: string, event: MouseEvent) {
     event.preventDefault();
-    const id = messages[index].id;
     const value = !included.has(id);
-    // Shift-click sets every message between the last one toggled and this one.
-    const from = event.shiftKey && lastToggled.current !== null ? Math.min(lastToggled.current, index) : index;
-    const to = event.shiftKey && lastToggled.current !== null ? Math.max(lastToggled.current, index) : index;
+    // Shift-click sets every message shown between the last one toggled and this one.
+    const at = layout.order.indexOf(id);
+    const previous = lastToggled.current === null ? -1 : layout.order.indexOf(lastToggled.current);
+    const run = event.shiftKey && previous !== -1;
+    const from = run ? Math.min(previous, at) : at;
+    const to = run ? Math.max(previous, at) : at;
     setIncluded((current) => {
       const next = new Set(current);
-      for (const message of messages.slice(from, to + 1)) {
+      for (const message of layout.order.slice(from, to + 1).map((other) => byId.get(other)!)) {
         // A run never reaches messages the search hides.
         if (shown && !shown.has(message.id)) continue;
         if (value) next.add(message.id);
@@ -297,8 +493,81 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
       }
       return next;
     });
-    lastToggled.current = index;
+    lastToggled.current = id;
   }
+
+  async function loadEarlier(forSelectAll = false): Promise<LoadedPreview | null> {
+    const element = list.current;
+    if (element) keepPlace.current = element.scrollHeight - element.scrollTop;
+    setLoadFailure(null);
+    try {
+      return await onLoadEarlier();
+    } catch (error) {
+      keepPlace.current = null;
+      // A page Select all was loading when the sharer stopped it failed on purpose.
+      if (!(forSelectAll && stopSelecting.current)) setLoadFailure({ forSelectAll, error });
+      return null;
+    }
+  }
+
+  // Select all reaches past the loaded messages: it loads earlier pages until a share's
+  // limit is loaded or the history ends, then selects the latest that fit. Stopped or
+  // failed part way, it leaves the selection as it was.
+  async function selectAll() {
+    stopSelecting.current = false;
+    setSelecting(messages.length);
+    try {
+      let loaded: SharedTranscriptPreviewMessage[] = messages;
+      let more = hasMore;
+      while (more && loaded.length < maxMessages) {
+        const next = await loadEarlier(true);
+        if (stopSelecting.current || !next) return;
+        loaded = next.messages;
+        more = next.hasMore;
+        setSelecting(loaded.length);
+      }
+      setIncluded(new Set(loaded.slice(-maxMessages).map((m) => m.id)));
+    } finally {
+      setSelecting(null);
+    }
+  }
+
+  function stopSelectAll() {
+    stopSelecting.current = true;
+    onStopLoading();
+  }
+
+  // The list opens on the latest messages, like the conversation itself.
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, []);
+
+  // Earlier messages load above: keep what the sharer was looking at in place.
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element && keepPlace.current !== null) {
+      element.scrollTop = element.scrollHeight - keepPlace.current;
+      keepPlace.current = null;
+    }
+  }, [messages.length]);
+
+  // Scrolling to the top of the list loads the messages before it.
+  const onReachTop = useEffectEvent(() => void loadEarlier());
+  useEffect(() => {
+    const root = list.current;
+    const target = topOfList.current;
+    // Not while searching: a short list would keep the top in view and load the whole history.
+    if (!root || !target || !hasMore || loadingMore || selecting !== null || loadFailure || needle) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) onReachTop();
+      },
+      { root, rootMargin: "120px 0px 0px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, selecting, loadFailure, needle]);
 
   async function createLink() {
     if (!selection) return;
@@ -322,6 +591,53 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
         : {}),
     });
     onCreated(result);
+  }
+
+  function row({ message, index }: MessageEntry) {
+    const checked = included.has(message.id);
+    const inputId = `shared-transcript-message-${message.id}`;
+    const at = new Date(message.occurredAt);
+    return (
+      <div
+        className="flex items-start gap-2.5 rounded-lg px-2 py-1.5 data-[excluded=true]:opacity-55"
+        data-excluded={!checked}
+      >
+        <Checkbox
+          id={inputId}
+          checked={checked}
+          className="mt-0.5"
+          aria-label={`Include message ${index + 1}`}
+          onClick={(event) => toggle(message.id, event)}
+        />
+        {/* `anywhere`, not `break-words`: only it lets an unbroken URL stop widening the dialog. */}
+        <label htmlFor={inputId} className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 wrap-anywhere">
+          <time
+            dateTime={message.occurredAt}
+            title={at.toLocaleString()}
+            className="mt-0.5 w-14 shrink-0 text-[0.7rem] text-[var(--ink-3)] tabular-nums"
+          >
+            {at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          </time>
+          <span className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2.5 gap-y-0.5">
+            <span
+              className={cn(
+                "mt-0.5 inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[0.65rem] font-semibold tracking-wide text-black",
+                !checked && message.participant != null
+                  ? "bg-muted text-muted-foreground"
+                  : message.fromAgent
+                    ? "bg-[rgba(74,222,128,0.35)]"
+                    : "bg-[rgba(167,139,250,0.35)]",
+              )}
+            >
+              {labelFor(message)}
+            </span>
+            <span className="line-clamp-3 min-w-0 flex-1 basis-48 text-sm leading-relaxed whitespace-pre-wrap">
+              {message.content}
+            </span>
+          </span>
+        </label>
+      </div>
+    );
   }
 
   const messagesPanel = (
@@ -352,69 +668,164 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
             >
               Select only these
             </Button>
+          ) : selecting !== null ? (
+            <Button type="button" size="sm" variant="ghost" onClick={stopSelectAll}>
+              Stop
+            </Button>
           ) : (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setIncluded(new Set(messages.slice(-maxMessages).map((m) => m.id)))}
-            >
+            <Button type="button" size="sm" variant="ghost" onClick={() => void selectAll()}>
               {messages.length > maxMessages ? `Select latest ${maxMessages}` : "Select all"}
             </Button>
           )}
-          <Button type="button" size="sm" variant="ghost" onClick={() => setIncluded(new Set())}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={selecting !== null}
+            onClick={() => setIncluded(new Set())}
+          >
             Clear
           </Button>
         </div>
       </div>
       <ol
+        ref={list}
         aria-label="Messages"
-        className="flex max-h-[42vh] flex-col overflow-y-auto rounded-md border"
+        aria-busy={loadingMore}
+        className="flex max-h-[42vh] flex-col gap-0.5 overflow-y-auto rounded-md border p-1"
       >
+        {hasMore && (
+          <li ref={topOfList} className="flex flex-col items-center gap-1 border-b px-3 py-1.5 text-center">
+            {loadFailure && !loadFailure.forSelectAll ? (
+              <>
+                <span role="alert" className="text-xs text-destructive">
+                  {`Couldn't load earlier messages. ${getErrorDisplay(loadFailure.error).description}`}
+                </span>
+                {isRetryable(loadFailure.error) && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => void loadEarlier()}>
+                    <RotateCw data-icon="inline-start" />
+                    Try again
+                  </Button>
+                )}
+              </>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={loadingMore || selecting !== null}
+                onClick={() => void loadEarlier()}
+              >
+                {loadingMore
+                  ? slowEarlier
+                    ? "Still loading earlier messages…"
+                    : "Loading earlier messages…"
+                  : "Load earlier messages"}
+              </Button>
+            )}
+          </li>
+        )}
         {shown?.size === 0 && (
           <li className="px-3 py-6 text-center text-sm text-muted-foreground">
             No messages match “{query.trim()}”.
           </li>
         )}
-        {messages.map((message, index) => {
-          if (shown && !shown.has(message.id)) return null;
-          const checked = included.has(message.id);
-          const inputId = `shared-transcript-message-${message.id}`;
-          const root = message.threadRootId;
-          const startsThread = root != null && messages[index - 1]?.threadRootId !== root;
+        {layout.items.map((item) => {
+          if (item.kind === "message") {
+            if (shown && !shown.has(item.entry.message.id)) return null;
+            return <li key={item.entry.message.id}>{row(item.entry)}</li>;
+          }
+          const root = item.root && (!shown || shown.has(item.root.message.id)) ? item.root : null;
+          const replies = item.replies.filter((entry) => !shown || shown.has(entry.message.id));
+          if (!root && replies.length === 0) return null;
+          const all = [...(item.root ? [item.root] : []), ...item.replies].filter(
+            (entry) => !shown || shown.has(entry.message.id),
+          );
+          const open = Boolean(shown) || !folded.has(item.key);
+          const label = threadBar(item.key);
           return (
-            <Fragment key={message.id}>
-              {startsThread && (
-                <li className="border-b bg-muted px-3 py-1.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase">
-                  {threadBar(root)}
-                </li>
+            <li key={item.key} className="flex flex-col">
+              {replies.length === 0 && root && row(root)}
+              {replies.length > 0 && (
+                <div
+                  role="group"
+                  aria-label={label}
+                  className="my-1 overflow-hidden rounded-lg border border-[var(--line-strong)]"
+                >
+                  <div className="flex items-center gap-2 bg-[var(--bg-soft)] px-2">
+                    <Checkbox
+                      checked={all.every((entry) => included.has(entry.message.id))}
+                      aria-label={`Include the whole thread: ${label}`}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        toggleThread(item);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      disabled={Boolean(shown)}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left text-xs font-medium text-[var(--ink-3)]"
+                      onClick={() =>
+                        setFolded((current) => {
+                          const next = new Set(current);
+                          if (next.has(item.key)) next.delete(item.key);
+                          else next.add(item.key);
+                          return next;
+                        })
+                      }
+                    >
+                      <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", !open && "-rotate-90")} />
+                      <span className="shrink-0">{label}</span>
+                      {/* Wraps rather than truncates: a line that can't wrap sets the dialog's
+                          narrowest width, and would widen it past a phone's screen. */}
+                      {!item.root && hasMore && (
+                        <span className="min-w-0 font-normal">
+                          · started earlier; scroll up to load its first message
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                  {/* The message that starts the thread stays in view when it's folded, so a folded
+                      thread still says what it is about. */}
+                  <div className="flex flex-col bg-[var(--bg)] px-1 py-1">
+                    {root && row(root)}
+                    {open && (
+                      <ol aria-label="Replies" className="flex flex-col gap-0.5">
+                        {replies.map((entry) => (
+                          <li key={entry.message.id}>{row(entry)}</li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                </div>
               )}
-              <li
-                className="flex gap-3 border-b px-3 py-2 last:border-b-0 data-[excluded=true]:opacity-55"
-                data-excluded={!checked}
-              >
-                <Checkbox
-                  id={inputId}
-                  checked={checked}
-                  className="mt-0.5"
-                  aria-label={`Include message ${index + 1}`}
-                  onClick={(event) => toggle(index, event)}
-                />
-                {/* `anywhere`, not `break-words`: only it lets an unbroken URL stop widening the dialog. */}
-                <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer wrap-anywhere">
-                  <span className="block text-xs text-muted-foreground">{labelFor(message)}</span>
-                  <span className="line-clamp-3 text-sm whitespace-pre-wrap">{message.content}</span>
-                </label>
-              </li>
-            </Fragment>
+            </li>
           );
         })}
       </ol>
+      {loadFailure?.forSelectAll && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+          <span className="min-w-0 flex-1 basis-60">
+            {`Select all stopped: some messages didn't load, so the selection hasn't changed. ${getErrorDisplay(loadFailure.error).description}`}
+          </span>
+          {isRetryable(loadFailure.error) && (
+            <Button type="button" size="sm" variant="outline" onClick={() => void selectAll()}>
+              <RotateCw data-icon="inline-start" />
+              Try again
+            </Button>
+          )}
+        </div>
+      )}
       <p className="text-xs text-muted-foreground" aria-live="polite">
-        {selection ? `${selection.count} of ${messages.length} messages selected.` : "No messages selected."}
-        {shown && ` ${shown.size} shown.`}
+        {selecting !== null
+          ? `Loading messages to select: ${selecting} of up to ${maxMessages}…${slowSelect ? " The connection is slow; Stop keeps the selection as it is." : ""}`
+          : selection
+            ? `${selection.count} of ${messages.length} ${hasMore ? "loaded " : ""}messages selected.`
+            : "No messages selected."}
+        {shown && ` ${shown.size} shown${hasMore ? " (search covers the loaded messages)" : ""}.`}
         {selection && " Shift-click to select a run."}
-        {hasEarlier && ` Only the latest ${messages.length} messages can be shared.`}
+        {hasEarlier && !hasMore && ` Only the latest ${messages.length} messages can be shared.`}
       </p>
       {tooLong && selection && (
         <p role="alert" className="text-xs text-destructive">
@@ -436,15 +847,19 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
         </DialogDescription>
       </DialogHeader>
 
-      {place === "direct message" && (
-        <Alert>
-          <TriangleAlert />
-          <AlertTitle>This is a direct message</AlertTitle>
-          <AlertDescription>
-            {`Someone wrote to ${agentName} privately. Share it only if they would be comfortable with anyone reading it.`}
-          </AlertDescription>
-        </Alert>
-      )}
+      {/* Always shown, so a note: an alert would be announced as if something went wrong. */}
+      <Alert
+        role="note"
+        className="border-[color-mix(in_srgb,var(--warn)_28%,transparent)] bg-[var(--warn-soft)] *:data-[slot=alert-description]:text-[var(--ink-2)]"
+      >
+        <TriangleAlert className="text-[var(--warn)]" />
+        <AlertTitle>{place === "direct message" ? "This is a direct message" : "Anyone with the link can read it"}</AlertTitle>
+        <AlertDescription>
+          {place === "direct message" &&
+            `Someone wrote to ${agentName} privately. Share it only if they would be comfortable with anyone reading it. `}
+          {`Email addresses and common API keys are replaced${anonymized ? ", and people are numbered" : ""}. Anything else in the text, such as phone numbers, passwords or customer details, is published as written, so leave out messages that hold it.`}
+        </AlertDescription>
+      </Alert>
 
       {shares.length > 0 && <EarlierLinks shares={shares} manageHref={manageHref} />}
 
@@ -567,19 +982,35 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
         </>
       )}
 
-      {share.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          {getErrorDisplay(share.error).description}
-        </p>
-      )}
-
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel}>
+      {/* Kept in view while the dialog scrolls, so a short screen still reaches Create link. */}
+      <DialogFooter className="sticky -bottom-6 z-10 -mx-6 -mb-6 border-t bg-popover px-6 py-4">
+        {slowCreate && (
+          <span aria-live="polite" className="text-xs text-muted-foreground sm:mr-auto sm:self-center">
+            {"Still creating the link. Keep this open until it's ready."}
+          </span>
+        )}
+        {/* In the footer, not above it: the sticky footer would cover it until the sharer scrolled. */}
+        {share.isError && (
+          <p role="alert" className="text-sm text-destructive sm:mr-auto sm:self-center">
+            {isNoResponse(share.error) ? (
+              <>
+                No answer came back, so the link may have been created. Check{" "}
+                <Link href={manageHref} className="underline underline-offset-2">
+                  Shared chats
+                </Link>{" "}
+                before trying again.
+              </>
+            ) : (
+              getErrorDisplay(share.error).description
+            )}
+          </p>
+        )}
+        <Button type="button" variant="outline" disabled={share.isPending} onClick={onCancel}>
           Cancel
         </Button>
         <Button
           type="button"
-          disabled={!selection || tooLong || labelProblem || share.isPending}
+          disabled={!selection || tooLong || labelProblem || share.isPending || selecting !== null}
           onClick={() => void createLink().catch(() => {})}
         >
           {share.isPending ? "Creating link…" : "Create link"}
