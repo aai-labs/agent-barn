@@ -49,6 +49,9 @@ export const SharedTranscriptPreviewSchema = z.object({
       // Conversations only: the message's thread, the same on every page, when that
       // thread has two or more messages.
       threadKey: z.string().nullable().optional(),
+      // Conversations only: whether it starts its thread; the thread's other messages
+      // show under it.
+      threadRoot: z.boolean().optional(),
     }),
   ),
   hasEarlier: z.boolean(),

@@ -203,6 +203,29 @@ def match_roots(messages: Sequence[AgentChatMessage], thread_sizes: Mapping[str,
     return {message_id: key for message_id, key in keys.items() if thread_sizes.get(key, 0) + (key in rooted) >= 2}
 
 
+def thread_roots(messages: Sequence[AgentChatMessage], thread_of: Mapping[UUID, str]) -> set[UUID]:
+    """The messages among ``messages`` that start their thread, as the Conversations tab
+    shows them: one matched to a thread without carrying its id (see ``match_roots``), or
+    else the earliest carrying the thread's id at its provider timestamp. A thread whose
+    root isn't among ``messages`` has none."""
+    roots: dict[str, UUID] = {}
+    for message in messages:
+        key = thread_of.get(message.id)
+        if key is not None and not message.thread_id:
+            roots[key] = message.id
+    for message in sorted(messages, key=lambda m: (m.occurred_at, m.id)):
+        key = thread_of.get(message.id)
+        if (
+            key is not None
+            and key not in roots
+            and message.thread_id == key
+            and _PROVIDER_TIMESTAMP.fullmatch(key)
+            and abs(message.occurred_at.timestamp() - float(key)) <= _ROOT_MATCH_SECONDS
+        ):
+            roots[key] = message.id
+    return set(roots.values())
+
+
 @dataclass(frozen=True)
 class _Location:
     """One Conversations location the sharer may share from: a channel or direct message,
@@ -322,6 +345,7 @@ class SharedTranscriptService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
         rewrite = self._mention_rewriter(location)
         thread_of = self._threads(location, page)
+        roots = thread_roots(page, thread_of)
         return SharedTranscriptPreview(
             messages=[
                 SharedTranscriptPreviewMessage(
@@ -333,6 +357,7 @@ class SharedTranscriptService:
                     participant=None if from_agent else participant_key(message),
                     sender_name=None if from_agent else (message.sender_name or message.sender_id),
                     thread_key=thread_of.get(message.id),
+                    thread_root=message.id in roots,
                 )
                 for message in page
                 for from_agent in [message.direction == MessageDirection.OUTBOUND]

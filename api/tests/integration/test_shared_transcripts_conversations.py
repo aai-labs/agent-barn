@@ -266,6 +266,10 @@ def test_sharing_a_channel_holds_its_messages_in_time_order_each_with_its_thread
             assert_that(keys[5], not_(equal_to(None)))
             assert_that(keys[7], equal_to(first))
 
+        with then("the preview marks where each thread starts, whether or not its root carries the thread id"):
+            roots = [message["thread_root"] for message in preview.json()["messages"]]
+            assert_that(roots, contains_exactly(True, False, False, False, False, True, False, False))
+
         with then("the page numbers each thread; a lone message is in none"):
             assert_that(
                 [message["thread"] for message in body["messages"]],

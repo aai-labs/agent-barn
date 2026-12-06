@@ -67,7 +67,12 @@ const threadPreview = [
   { id: id(2), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Which account?" },
   { id: id(3), from_agent: false, sender_label: "User 2", participant: "p2", sender_name: "Bob", content: "Acme, since Monday" },
   { id: id(4), from_agent: false, sender_label: "User 1", participant: "p1", sender_name: "Alice", content: "Same for Globex" },
-].map((item, index) => ({ ...item, occurred_at: `2026-12-02T09:0${index + 1}:00Z`, thread_key: "t1" }));
+].map((item, index) => ({
+  ...item,
+  occurred_at: `2026-12-02T09:0${index + 1}:00Z`,
+  thread_key: "t1",
+  thread_root: index === 0,
+}));
 
 /** The channel's preview: the thread above, then a second one about an invoice. */
 const channelPreview = [
@@ -76,7 +81,12 @@ const channelPreview = [
     { id: id(7), from_agent: false, sender_label: "User 3", participant: "p3", sender_name: "Cara", content: "Where is my invoice PDF?" },
     { id: id(8), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Under Billing, Documents." },
     { id: id(9), from_agent: false, sender_label: "User 3", participant: "p3", sender_name: "Cara", content: "Found it, thanks" },
-  ].map((item, index) => ({ ...item, occurred_at: `2026-12-02T11:0${index}:00Z`, thread_key: "t7" })),
+  ].map((item, index) => ({
+    ...item,
+    occurred_at: `2026-12-02T11:0${index}:00Z`,
+    thread_key: "t7",
+    thread_root: index === 0,
+  })),
 ];
 
 const dmPreview = [
@@ -257,6 +267,50 @@ test.describe("Share from Conversations", () => {
       included_message_ids: [id(7), id(8), id(9)],
       show_own_name: false,
     });
+  });
+
+  test("a reply posted after other messages shows under its thread, like the channel", async ({ page }) => {
+    const sent = await openConversations(page, OWNER);
+    const late = {
+      id: "0000000a-0000-4000-8000-000000000000",
+      from_agent: true,
+      sender_label: "Maya",
+      participant: null,
+      sender_name: null,
+      content: "Fixed for both now",
+      occurred_at: "2026-12-02T12:00:00Z",
+      thread_key: "t1",
+      thread_root: false,
+    };
+    await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/conversation-preview**", (route) =>
+      route.fulfill({
+        json: { messages: [...channelPreview, late], has_earlier: false, max_messages: 500, own_name: null },
+      }),
+    );
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    const first = dialog.getByRole("list", { name: "Thread 01 · 5 messages" });
+    await expect(first.getByText("Fixed for both now")).toBeVisible();
+    await expect(first.getByText("Under Billing, Documents.")).toHaveCount(0);
+
+    // Shift-click runs down the list as shown: the first thread, not the invoice thread posted before the late reply.
+    await dialog.getByRole("checkbox", { name: "Include message 1" }).click();
+    await dialog.getByRole("checkbox", { name: "Include message 8" }).click({ modifiers: ["Shift"] });
+    await expect(dialog.getByText("Thread · left out")).toBeVisible();
+    await expect(dialog.getByRole("checkbox", { name: "Include message 5" })).toBeChecked();
+
+    // A thread's checkbox takes the whole thread back; folding it hides its replies, not its first message.
+    await dialog.getByRole("checkbox", { name: "Include the whole thread: Thread · left out" }).click();
+    await expect(first).toBeVisible();
+    await dialog.getByRole("button", { name: "Thread 01 · 5 messages" }).click();
+    await expect(dialog.getByText("Fixed for both now")).toHaveCount(0);
+    await expect(dialog.getByText("Billing export is failing")).toBeVisible();
+    await dialog.getByRole("checkbox", { name: "Include the whole thread: Thread 01 · 5 messages" }).click();
+
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await expect(page.getByRole("dialog", { name: "Share link ready" })).toBeVisible();
+    expect(sent.create).toMatchObject({ included_message_ids: [id(7), id(8), id(9)] });
   });
 
   test("long messages wrap inside the dialog instead of widening it", async ({ page }) => {

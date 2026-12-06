@@ -173,6 +173,9 @@ class SharedTranscriptPreviewMessage(PydanticBaseModel):
     # Conversations only: the thread it is in, the same on every page, when that thread has
     # two or more messages. A share numbers a thread only while it holds two or more of them.
     thread_key: str | None = None
+    # Conversations only: whether it starts its thread, so the dialog can show the thread's
+    # other messages under it, the way the Conversations tab does.
+    thread_root: bool = False
 
 
 class SharedTranscriptPreview(PydanticBaseModel):

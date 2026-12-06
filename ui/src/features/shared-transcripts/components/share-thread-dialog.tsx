@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import {
-  Fragment,
   useDeferredValue,
   useEffect,
   useEffectEvent,
@@ -45,6 +44,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
+import { cn } from "@/lib/utils";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 import { toastError } from "@/shared/toast";
 
@@ -66,6 +66,22 @@ import type {
   SharedTranscriptPreviewMessage,
 } from "../schemas";
 import { defaultTitle, shareMoment } from "../utils";
+
+interface MessageEntry {
+  message: SharedTranscriptPreviewMessage;
+  // Its place in time order, which the checkboxes are named by.
+  index: number;
+}
+
+interface ThreadItem {
+  kind: "thread";
+  key: string;
+  // Null while the message that starts the thread isn't loaded.
+  root: MessageEntry | null;
+  replies: MessageEntry[];
+}
+
+type ListItem = { kind: "message"; entry: MessageEntry } | ThreadItem;
 
 interface ShareThreadDialogProps {
   agentId: string;
@@ -395,6 +411,54 @@ function ChooseStep({
     return { held, numbers };
   }, [included, messages]);
 
+  // As the Conversations tab shows them: each thread's messages together under the one
+  // that starts it, wherever they fall in time. A thread whose start isn't loaded yet
+  // shows where its first loaded message is.
+  const layout = useMemo(() => {
+    const items: ListItem[] = [];
+    const byThread = new Map<string, ThreadItem>();
+    messages.forEach((message, index) => {
+      const entry = { message, index };
+      const key = message.threadKey;
+      if (key == null) {
+        items.push({ kind: "message", entry });
+        return;
+      }
+      let thread = byThread.get(key);
+      if (!thread) {
+        thread = { kind: "thread", key, root: null, replies: [] };
+        byThread.set(key, thread);
+        items.push(thread);
+      }
+      if (message.threadRoot && !thread.root) thread.root = entry;
+      else thread.replies.push(entry);
+    });
+    const order = items.flatMap((item) =>
+      item.kind === "message"
+        ? [item.entry.message.id]
+        : [...(item.root ? [item.root] : []), ...item.replies].map((entry) => entry.message.id),
+    );
+    return { items, order };
+  }, [messages]);
+  const byId = useMemo(() => new Map(messages.map((message) => [message.id, message])), [messages]);
+  // Threads the sharer folded; a search shows every thread open.
+  const [folded, setFolded] = useState<Set<string>>(() => new Set());
+
+  function toggleThread(thread: ThreadItem) {
+    const ids = [...(thread.root ? [thread.root] : []), ...thread.replies]
+      .map((entry) => entry.message.id)
+      .filter((id) => !shown || shown.has(id));
+    const value = !ids.every((id) => included.has(id));
+    setIncluded((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (value) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+
   function threadBar(root: string): string {
     const number = threads.numbers.get(root);
     if (number) return `Thread ${String(number).padStart(2, "0")} · ${threads.held.get(root)} messages`;
@@ -410,18 +474,18 @@ function ChooseStep({
     return message.senderName ? `${label} · ${message.senderName}` : label;
   }
 
-  function toggle(index: number, event: MouseEvent) {
+  function toggle(id: string, event: MouseEvent) {
     event.preventDefault();
-    const id = messages[index].id;
     const value = !included.has(id);
-    // Shift-click sets every message between the last one toggled and this one.
-    const previous = lastToggled.current === null ? -1 : messages.findIndex((m) => m.id === lastToggled.current);
+    // Shift-click sets every message shown between the last one toggled and this one.
+    const at = layout.order.indexOf(id);
+    const previous = lastToggled.current === null ? -1 : layout.order.indexOf(lastToggled.current);
     const run = event.shiftKey && previous !== -1;
-    const from = run ? Math.min(previous, index) : index;
-    const to = run ? Math.max(previous, index) : index;
+    const from = run ? Math.min(previous, at) : at;
+    const to = run ? Math.max(previous, at) : at;
     setIncluded((current) => {
       const next = new Set(current);
-      for (const message of messages.slice(from, to + 1)) {
+      for (const message of layout.order.slice(from, to + 1).map((other) => byId.get(other)!)) {
         // A run never reaches messages the search hides.
         if (shown && !shown.has(message.id)) continue;
         if (value) next.add(message.id);
@@ -527,6 +591,53 @@ function ChooseStep({
     onCreated(result);
   }
 
+  function row({ message, index }: MessageEntry) {
+    const checked = included.has(message.id);
+    const inputId = `shared-transcript-message-${message.id}`;
+    const at = new Date(message.occurredAt);
+    return (
+      <div
+        className="flex items-start gap-2.5 rounded-lg px-2 py-1.5 data-[excluded=true]:opacity-55"
+        data-excluded={!checked}
+      >
+        <Checkbox
+          id={inputId}
+          checked={checked}
+          className="mt-0.5"
+          aria-label={`Include message ${index + 1}`}
+          onClick={(event) => toggle(message.id, event)}
+        />
+        {/* `anywhere`, not `break-words`: only it lets an unbroken URL stop widening the dialog. */}
+        <label htmlFor={inputId} className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 wrap-anywhere">
+          <time
+            dateTime={message.occurredAt}
+            title={at.toLocaleString()}
+            className="mt-0.5 w-14 shrink-0 text-[0.7rem] text-[var(--ink-3)] tabular-nums"
+          >
+            {at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          </time>
+          <span className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2.5 gap-y-0.5">
+            <span
+              className={cn(
+                "mt-0.5 inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[0.65rem] font-semibold tracking-wide text-black",
+                !checked && message.participant != null
+                  ? "bg-muted text-muted-foreground"
+                  : message.fromAgent
+                    ? "bg-[rgba(74,222,128,0.35)]"
+                    : "bg-[rgba(167,139,250,0.35)]",
+              )}
+            >
+              {labelFor(message)}
+            </span>
+            <span className="line-clamp-3 min-w-0 flex-1 basis-48 text-sm leading-relaxed whitespace-pre-wrap">
+              {message.content}
+            </span>
+          </span>
+        </label>
+      </div>
+    );
+  }
+
   const messagesPanel = (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-1">
@@ -579,7 +690,7 @@ function ChooseStep({
         ref={list}
         aria-label="Messages"
         aria-busy={loadingMore}
-        className="flex max-h-[42vh] flex-col overflow-y-auto rounded-md border"
+        className="flex max-h-[42vh] flex-col gap-0.5 overflow-y-auto rounded-md border p-1"
       >
         {hasMore && (
           <li ref={topOfList} className="flex flex-col items-center gap-1 border-b px-3 py-1.5 text-center">
@@ -617,37 +728,64 @@ function ChooseStep({
             No messages match “{query.trim()}”.
           </li>
         )}
-        {messages.map((message, index) => {
-          if (shown && !shown.has(message.id)) return null;
-          const checked = included.has(message.id);
-          const inputId = `shared-transcript-message-${message.id}`;
-          const root = message.threadKey;
-          const startsThread = root != null && messages[index - 1]?.threadKey !== root;
+        {layout.items.map((item) => {
+          if (item.kind === "message") {
+            if (shown && !shown.has(item.entry.message.id)) return null;
+            return <li key={item.entry.message.id}>{row(item.entry)}</li>;
+          }
+          const root = item.root && (!shown || shown.has(item.root.message.id)) ? item.root : null;
+          const replies = item.replies.filter((entry) => !shown || shown.has(entry.message.id));
+          if (!root && replies.length === 0) return null;
+          const all = [...(item.root ? [item.root] : []), ...item.replies].filter(
+            (entry) => !shown || shown.has(entry.message.id),
+          );
+          const open = Boolean(shown) || !folded.has(item.key);
+          const label = threadBar(item.key);
           return (
-            <Fragment key={message.id}>
-              {startsThread && (
-                <li className="border-b bg-muted px-3 py-1.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase">
-                  {threadBar(root)}
-                </li>
+            <li key={item.key} className="flex flex-col">
+              {root && row(root)}
+              {replies.length > 0 && (
+                <div className="mt-0.5 mb-1 ml-6 overflow-hidden rounded-lg border border-[var(--line-strong)]">
+                  <div className="flex items-center gap-2 bg-[var(--bg-soft)] px-2">
+                    <Checkbox
+                      checked={all.every((entry) => included.has(entry.message.id))}
+                      aria-label={`Include the whole thread: ${label}`}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        toggleThread(item);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      disabled={Boolean(shown)}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left text-xs font-medium text-[var(--ink-3)]"
+                      onClick={() =>
+                        setFolded((current) => {
+                          const next = new Set(current);
+                          if (next.has(item.key)) next.delete(item.key);
+                          else next.add(item.key);
+                          return next;
+                        })
+                      }
+                    >
+                      <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", !open && "-rotate-90")} />
+                      <span className="truncate">{label}</span>
+                      {!item.root && hasMore && (
+                        <span className="truncate font-normal">· started earlier; scroll up to load its first message</span>
+                      )}
+                    </button>
+                  </div>
+                  {open && (
+                    <ol aria-label={label} className="flex flex-col gap-0.5 bg-[var(--bg)] px-1 py-1">
+                      {replies.map((entry) => (
+                        <li key={entry.message.id}>{row(entry)}</li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
               )}
-              <li
-                className="flex gap-3 border-b px-3 py-2 last:border-b-0 data-[excluded=true]:opacity-55"
-                data-excluded={!checked}
-              >
-                <Checkbox
-                  id={inputId}
-                  checked={checked}
-                  className="mt-0.5"
-                  aria-label={`Include message ${index + 1}`}
-                  onClick={(event) => toggle(index, event)}
-                />
-                {/* `anywhere`, not `break-words`: only it lets an unbroken URL stop widening the dialog. */}
-                <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer wrap-anywhere">
-                  <span className="block text-xs text-muted-foreground">{labelFor(message)}</span>
-                  <span className="line-clamp-3 text-sm whitespace-pre-wrap">{message.content}</span>
-                </label>
-              </li>
-            </Fragment>
+            </li>
           );
         })}
       </ol>
