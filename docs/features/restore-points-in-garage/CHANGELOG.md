@@ -6,14 +6,37 @@ Related context: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../
 
 ## Current state
 
-- Delivered: the decision ([ADR](../../adr/2026-12-02-restore-points-stored-in-garage.md)) and the groundwork for it: the schema, per-Agent restore point
-  buckets, per-Job keys, the Garage S3 helpers and the capacity guard. Nothing calls them yet;
-  every restore point still lives on its own volume.
-- In transition: `pvc_name` is nullable and the new storage columns are unused.
-- Next: AF-519, storing new archives in Garage behind a switch.
-- Blockers: none.
+- Delivered: the decision ([ADR](../../adr/2026-12-02-restore-points-stored-in-garage.md)), the groundwork, and new archives stored in Garage behind
+  `RESTORE_POINT_STORAGE`, which defaults to `pvc`.
+- In transition: two storage backends side by side, both always readable and restorable, so
+  switching back to `pvc` is the rollback. `RESTORE_POINT_STORAGE` and `RESTORE_POINT_SIZE` are
+  temporary.
+- Next: AF-520, Garage's free space and storage refusals on environment health.
+- Blockers: no capture, restore or transfer Job has yet reached Garage from a cluster.
+  Verification so far is unit tests and integration tests against the local Compose Garage. The
+  local k3d forwarder was checked from pods, but the restore point Job image has not run there.
+  Watch staging's first runs before switching anything on in prod.
 
 ## Changes
+
+### 2026-12-03 — AF-519 — New archives in Garage behind a switch
+
+- Delivered: `RESTORE_POINT_STORAGE` (`pvc` by default, or `garage`) decides where new archives
+  go; both kinds stay readable and restorable. With `garage`, capture streams a zstd tar into the
+  Agent's bucket under a per-Job key held in a Job-owned Secret, and restore checks the archive's
+  SHA-256 before wiping, then extracts the same object version.
+- Delivered: capture, restore and scheduled snapshots are refused before any Job starts when
+  Garage is not configured, the Agent is at its limit, or Garage would drop below its minimum free
+  space.
+- Delivered: storage moves (AF-500) capture into and restore from Garage too. A restore from
+  Garage judges whether the files fit before any safety copy, from the `content_bytes` the
+  capture recorded (measuring the object only when there is none), and gives a new volume the
+  captured owner and permissions, which travel in the object's metadata.
+- Changed: reconciliation verifies stored archives, sweeps orphan objects and unfinished uploads,
+  and revokes stale Job keys. The jobs worker, which runs the restore point passes, already loads
+  the Garage Secrets, in the cluster and in the local Compose stack. Docs: operations, runtime
+  and deployment, Agents, Garage.
+- Follow-up: AF-520, Garage on environment health.
 
 ### 2026-12-03 — AF-518 — Groundwork, no change in behaviour
 
