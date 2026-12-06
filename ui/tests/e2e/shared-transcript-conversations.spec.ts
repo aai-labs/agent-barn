@@ -165,6 +165,8 @@ test.describe("Share from Conversations", () => {
   test("an Owner shares part of a thread with every person anonymized", async ({ page }) => {
     const sent = await openConversations(page, OWNER);
 
+    // The channel counts the thread's first message with its replies, as the dialog does.
+    await expect(page.getByText("Thread · 4 messages")).toBeVisible();
     await page.getByRole("button", { name: "Share thread" }).click();
     const dialog = page.getByRole("dialog", { name: "Share this thread" });
     await expect(dialog.getByText("User 1 · Alice").first()).toBeVisible();
@@ -290,7 +292,8 @@ test.describe("Share from Conversations", () => {
 
     await page.getByRole("button", { name: "Share channel" }).click();
     const dialog = page.getByRole("dialog", { name: "Share this channel" });
-    const first = dialog.getByRole("list", { name: "Thread 01 · 5 messages" });
+    const first = dialog.getByRole("group", { name: "Thread 01 · 5 messages" });
+    await expect(first.getByText("Billing export is failing")).toBeVisible();
     await expect(first.getByText("Fixed for both now")).toBeVisible();
     await expect(first.getByText("Under Billing, Documents.")).toHaveCount(0);
 
@@ -305,7 +308,7 @@ test.describe("Share from Conversations", () => {
     await expect(first).toBeVisible();
     await dialog.getByRole("button", { name: "Thread 01 · 5 messages" }).click();
     await expect(dialog.getByText("Fixed for both now")).toHaveCount(0);
-    await expect(dialog.getByText("Billing export is failing")).toBeVisible();
+    await expect(first.getByText("Billing export is failing")).toBeVisible();
     await dialog.getByRole("checkbox", { name: "Include the whole thread: Thread 01 · 5 messages" }).click();
 
     await dialog.getByRole("button", { name: "Create link" }).click();

@@ -743,9 +743,13 @@ function ChooseStep({
           const label = threadBar(item.key);
           return (
             <li key={item.key} className="flex flex-col">
-              {root && row(root)}
+              {replies.length === 0 && root && row(root)}
               {replies.length > 0 && (
-                <div className="mt-0.5 mb-1 ml-6 overflow-hidden rounded-lg border border-[var(--line-strong)]">
+                <div
+                  role="group"
+                  aria-label={label}
+                  className="my-1 overflow-hidden rounded-lg border border-[var(--line-strong)]"
+                >
                   <div className="flex items-center gap-2 bg-[var(--bg-soft)] px-2">
                     <Checkbox
                       checked={all.every((entry) => included.has(entry.message.id))}
@@ -776,13 +780,21 @@ function ChooseStep({
                       )}
                     </button>
                   </div>
-                  {open && (
-                    <ol aria-label={label} className="flex flex-col gap-0.5 bg-[var(--bg)] px-1 py-1">
-                      {replies.map((entry) => (
-                        <li key={entry.message.id}>{row(entry)}</li>
-                      ))}
-                    </ol>
-                  )}
+                  {/* The message that starts the thread stays in view when it's folded, so a folded
+                      thread still says what it is about. */}
+                  <div className="flex flex-col bg-[var(--bg)] px-1 py-1">
+                    {root && row(root)}
+                    {open && (
+                      <ol
+                        aria-label="Replies"
+                        className={cn("flex flex-col gap-0.5", root && "ml-7 border-l border-[var(--line-strong)] pl-1")}
+                      >
+                        {replies.map((entry) => (
+                          <li key={entry.message.id}>{row(entry)}</li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
                 </div>
               )}
             </li>

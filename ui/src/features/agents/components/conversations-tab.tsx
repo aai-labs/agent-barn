@@ -420,9 +420,10 @@ function MessagePanel({
         )}
         {allThreads.map((thread) => (
           <div key={thread.root.id}>
-            <MessageRow message={thread.root} agentName={agentName} />
+            {thread.replies.length === 0 && <MessageRow message={thread.root} agentName={agentName} />}
             {thread.replies.length > 0 && (
               <ThreadBlock
+                root={thread.root}
                 messages={thread.replies}
                 agentName={agentName}
                 onShare={
@@ -461,11 +462,9 @@ function MessagePanel({
 function MessageRow({
   message,
   agentName,
-  indent = false,
 }: {
   message: ConversationMessage;
   agentName: string;
-  indent?: boolean;
 }) {
   const isIn = message.direction === "INBOUND";
   const time = new Date(message.occurredAt).toLocaleTimeString([], {
@@ -476,7 +475,7 @@ function MessageRow({
 
   return (
     <div
-      className={`flex items-start gap-3 py-1.5 px-2 rounded-lg ${indent ? "ml-6" : ""}`}
+      className="flex items-start gap-3 py-1.5 px-2 rounded-lg"
       style={{ background: "transparent" }}
     >
       <span
@@ -507,10 +506,13 @@ function MessageRow({
 }
 
 function ThreadBlock({
+  root,
   messages,
   agentName,
   onShare,
 }: {
+  /** The message that starts the thread; it stays in view when the thread is folded. */
+  root: ConversationMessage;
   messages: ConversationMessage[];
   agentName: string;
   /** Shares the thread, root included; absent for anyone who may not share. */
@@ -519,7 +521,7 @@ function ThreadBlock({
   const [expanded, setExpanded] = useState(true);
   return (
     <div
-      className="ml-4 mt-1 mb-1 rounded-lg overflow-hidden"
+      className="mt-1 mb-1 rounded-lg overflow-hidden"
       style={{ border: "1px solid var(--line-strong)" }}
     >
       <div className="flex items-center gap-2 pr-2" style={{ background: "var(--bg-soft)" }}>
@@ -531,7 +533,7 @@ function ThreadBlock({
             {expanded ? "▾" : "▸"}
           </span>
           <span className="text-[0.75rem] font-medium" style={{ color: "var(--ink-3)" }}>
-            Thread · {messages.length} {messages.length === 1 ? "message" : "messages"}
+            Thread · {messages.length + 1} messages
           </span>
         </button>
         {onShare && (
@@ -540,13 +542,16 @@ function ThreadBlock({
           </button>
         )}
       </div>
-      {expanded && (
-        <div className="px-2 py-1 flex flex-col gap-0.5" style={{ background: "var(--bg)" }}>
-          {messages.map((msg) => (
-            <MessageRow key={msg.id} message={msg} agentName={agentName} indent />
-          ))}
-        </div>
-      )}
+      <div className="px-2 py-1 flex flex-col gap-0.5" style={{ background: "var(--bg)" }}>
+        <MessageRow message={root} agentName={agentName} />
+        {expanded && (
+          <div className="ml-6 flex flex-col gap-0.5 pl-1" style={{ borderLeft: "1px solid var(--line-strong)" }}>
+            {messages.map((msg) => (
+              <MessageRow key={msg.id} message={msg} agentName={agentName} />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
