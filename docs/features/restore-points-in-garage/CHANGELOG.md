@@ -6,18 +6,31 @@ Related context: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../
 
 ## Current state
 
-- Delivered: the decision ([ADR](../../adr/2026-12-02-restore-points-stored-in-garage.md)), the groundwork, and new archives stored in Garage behind
-  `RESTORE_POINT_STORAGE`, which defaults to `pvc`.
+- Delivered: the decision ([ADR](../../adr/2026-12-02-restore-points-stored-in-garage.md)), the groundwork, new archives stored in Garage behind
+  `RESTORE_POINT_STORAGE` (default `pvc`), and Garage's free space and storage refusals on
+  environment health.
 - In transition: two storage backends side by side, both always readable and restorable, so
   switching back to `pvc` is the rollback. `RESTORE_POINT_STORAGE` and `RESTORE_POINT_SIZE` are
-  temporary.
-- Next: AF-520, Garage's free space and storage refusals on environment health.
+  temporary. Restore points taken before the switch stay on their volumes.
+- Next: AF-521, moving existing restore points off their volumes into Garage.
 - Blockers: no capture, restore or transfer Job has yet reached Garage from a cluster.
   Verification so far is unit tests and integration tests against the local Compose Garage. The
   local k3d forwarder was checked from pods, but the restore point Job image has not run there.
   Watch staging's first runs before switching anything on in prod.
 
 ## Changes
+
+### 2026-12-04 — AF-520 — Garage on environment health
+
+- Delivered: environment health shows Garage's disk (its fullest node) under Storage, with the
+  restore point archives it holds, where new restore points go and the reserve captures keep
+  free. Its level follows the quota lines' thresholds; while restore points go to Garage, free
+  space at or below the reserve is a warning too.
+- Delivered: an overdue scheduled backup says why storage would refuse the next one, decided at
+  read time by the same check a capture runs.
+- Changed: idle Agents count only their own volume claims and restore points are counted from the
+  database, so a restore point's volume is no longer counted twice. Docs: environment health.
+- Follow-up: AF-521, moving existing restore points into Garage.
 
 ### 2026-12-03 — AF-519 — New archives in Garage behind a switch
 
