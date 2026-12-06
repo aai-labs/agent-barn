@@ -218,7 +218,7 @@ def a_later_thread_whose_root_carries_its_own_thread_id():
     return step
 
 
-def test_sharing_a_channel_holds_each_thread_with_its_replies():
+def test_sharing_a_channel_holds_its_messages_in_time_order_each_with_its_thread():
     with given([*_given(), a_slack_channel_with_a_thread(), a_later_thread_whose_root_carries_its_own_thread_id()]) as (
         context
     ):
@@ -226,7 +226,7 @@ def test_sharing_a_channel_holds_each_thread_with_its_replies():
             preview = _preview(context, thread=False)
             response = _share(context, thread=False)
 
-        with then("each thread follows its root, in the order the Conversations tab shows them"):
+        with then("the messages come in the order they were posted; a late reply comes last"):
             assert_that(preview.status_code, equal_to(status.HTTP_200_OK), preview.text)
             assert_that(
                 [message["content"] for message in preview.json()["messages"]],
@@ -235,10 +235,10 @@ def test_sharing_a_channel_holds_each_thread_with_its_replies():
                     "Which account?",
                     "Acme, since Monday",
                     "Same for Globex",
-                    "Fixed for both now",
                     "Deploy is done",
                     "Release notes are out",
                     "Thanks!",
+                    "Fixed for both now",
                 ),
             )
             assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
@@ -250,25 +250,26 @@ def test_sharing_a_channel_holds_each_thread_with_its_replies():
                     "Helpful Agent",
                     "User 2",
                     "User 1",
-                    "Helpful Agent",
                     "User 3",
                     "User 4",
+                    "Helpful Agent",
                     "Helpful Agent",
                 ),
             )
 
-        with then("the preview tells the sharer which thread each message is in, by its root"):
-            roots = [message["thread_root_id"] for message in preview.json()["messages"]]
-            root = str(context.root.id)
-            assert_that(roots[:5], contains_exactly(root, root, root, root, root))
-            assert_that(roots[5], equal_to(None))
-            assert_that(roots[6], equal_to(roots[7]))
-            assert_that(roots[6], not_(equal_to(None)))
+        with then("the preview tells the sharer which thread each message is in, a root without a thread id too"):
+            keys = [message["thread_key"] for message in preview.json()["messages"]]
+            first = f"{_ROOT_AT.timestamp():.6f}"
+            assert_that(keys[:4], contains_exactly(first, first, first, first))
+            assert_that(keys[4], equal_to(None))
+            assert_that(keys[5], equal_to(keys[6]))
+            assert_that(keys[5], not_(equal_to(None)))
+            assert_that(keys[7], equal_to(first))
 
-        with then("the page can show which thread each message is in; a lone message is in none"):
+        with then("the page numbers each thread; a lone message is in none"):
             assert_that(
                 [message["thread"] for message in body["messages"]],
-                contains_exactly(1, 1, 1, 1, 1, None, 2, 2),
+                contains_exactly(1, 1, 1, 1, None, 2, 2, 1),
             )
 
 
@@ -277,18 +278,19 @@ def test_the_preview_shows_the_sharer_who_each_participant_is():
         with when("the Owner previews the thread"):
             response = _preview(context)
 
-        with then("each message carries its participant number and the sender's name"):
+        with then("each message carries the same key for the same person, never their id, and their name"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
             preview = response.json()
+            rows = [(m["participant"], m["sender_name"], m["from_agent"]) for m in preview["messages"]]
+            alice, bob = rows[0][0], rows[2][0]
             assert_that(
-                [(m["sender_label"], m["participant"], m["sender_name"], m["from_agent"]) for m in preview["messages"]],
+                rows,
                 contains_exactly(
-                    ("User 1", 1, "Alice", False),
-                    ("Helpful Agent", None, None, True),
-                    ("User 2", 2, "Bob", False),
-                    ("User 1", 1, "Alice", False),
+                    (alice, "Alice", False), (None, None, True), (bob, "Bob", False), (alice, "Alice", False)
                 ),
             )
+            assert_that(alice, not_(equal_to(bob)))
+            assert_that(response.text, not_(contains_string("U-ALICE")))
             assert_that(preview["own_name"], equal_to(None))
 
 
@@ -516,3 +518,100 @@ def test_a_shared_conversation_publishes_no_email_address_or_known_secret():
             assert_that([message["content"] for message in public.json()["messages"]], expected)
             assert_that(public.text, not_(contains_string("acme.io")))
             assert_that(public.text, not_(contains_string(token)))
+
+
+def a_long_slack_channel(count: int):
+    """``count`` messages, alternating Alice and the Agent, one a minute, none in a thread."""
+
+    def step(context):
+        context.connection = _connection(context)
+        messages = [
+            AgentChatMessage(
+                id=uuid7(),
+                agent_id=context.agent.id,
+                connection_id=context.connection.id,
+                openclaw_msg_id=f"msg-{uuid7()}",
+                session_key="agent:main:slack:channel:c0support",
+                channel_id=_CHANNEL,
+                direction=MessageDirection.INBOUND if index % 2 == 0 else MessageDirection.OUTBOUND,
+                conversation_type=ConversationType.CHANNEL,
+                sender_id="U-ALICE" if index % 2 == 0 else None,
+                sender_name="Alice" if index % 2 == 0 else None,
+                content=f"message {index}",
+                occurred_at=_ROOT_AT + timedelta(minutes=index),
+            )
+            for index in range(count)
+        ]
+        context.injector.get(ConversationRepository).upsert_messages(messages)
+
+    return step
+
+
+def _contents(response) -> list[str]:
+    return [message["content"] for message in response.json()["messages"]]
+
+
+def test_the_preview_comes_in_pages_of_a_hundred_without_reading_the_whole_history(monkeypatch):
+    with given([*_given(), a_long_slack_channel(230)]) as context:
+        monkeypatch.setattr(
+            ConversationRepository,
+            "find_all_channel_messages",
+            lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("read the whole history")),
+        )
+
+        with when("the Owner opens the preview and loads earlier pages with each cursor"):
+            pages = [_preview(context, thread=False)]
+            while (cursor := pages[-1].json()["next_cursor"]) is not None:
+                pages.append(_preview(context, thread=False, **cursor))
+
+        with then("the latest hundred come first, each page oldest first, and the last page ends the history"):
+            assert_that([page.status_code for page in pages], contains_exactly(200, 200, 200))
+            assert_that(_contents(pages[0]), equal_to([f"message {index}" for index in range(130, 230)]))
+            assert_that(_contents(pages[1]), equal_to([f"message {index}" for index in range(30, 130)]))
+            assert_that(_contents(pages[2]), equal_to([f"message {index}" for index in range(30)]))
+            assert_that([page.json()["has_earlier"] for page in pages], contains_exactly(True, True, False))
+
+        with then("Alice has the same key on every page"):
+            keys = {m["participant"] for page in pages for m in page.json()["messages"] if not m["from_agent"]}
+            assert_that(len(keys), equal_to(1))
+
+
+def test_a_range_across_pages_is_shared_and_a_longer_one_is_refused(monkeypatch):
+    with given([*_given(), a_long_slack_channel(620)]) as context:
+        monkeypatch.setattr(
+            ConversationRepository,
+            "find_all_channel_messages",
+            lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("read the whole history")),
+        )
+        pages = [_preview(context, thread=False)]
+        while len(pages) < 6 and (cursor := pages[-1].json()["next_cursor"]) is not None:
+            pages.append(_preview(context, thread=False, **cursor))
+        ids = [m["id"] for page in reversed(pages) for m in page.json()["messages"]]
+        latest_500 = ids[-500:]
+
+        with when("the Owner shares the latest 500, loaded over five pages"):
+            shared = _share(
+                context,
+                thread=False,
+                first_message_id=latest_500[0],
+                last_message_id=latest_500[-1],
+                included_message_ids=latest_500,
+            )
+
+        with then("all 500 are shared"):
+            assert_that(shared.status_code, equal_to(status.HTTP_201_CREATED), shared.text)
+            assert_that(shared.json()["shared_transcript"]["message_count"], equal_to(500))
+
+        with when("the Owner asks for 501 in a row"):
+            refused = _share(context, thread=False, first_message_id=ids[-501], last_message_id=ids[-1])
+
+        with then("it is refused with the limit"):
+            assert_that(refused.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(refused.json()["detail"], contains_string("at most 500 messages in a row"))
+
+
+def test_a_cursor_needs_both_parts():
+    with given([*_given(), a_long_slack_channel(3)]) as context:
+        response = _preview(context, thread=False, before_id=str(uuid7()))
+
+        assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))

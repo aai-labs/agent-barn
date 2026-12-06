@@ -1,14 +1,16 @@
 import logging
 import re
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from fastapi_injector import Injected
 
 from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.routes import get_current_user
 from api.domains.auth.utils import require_platform_admin
+from api.domains.conversations.repository import MessagePosition
 from api.domains.shared_transcripts.models import (
     MAX_TITLE_LENGTH,
     ConversationSource,
@@ -101,10 +103,16 @@ def preview_conversation_shared_transcript(
     connection_id: UUID,
     channel_id: Annotated[str, Query(min_length=1, max_length=512)],
     thread_root_id: UUID | None = None,
+    before_occurred_at: datetime | None = None,
+    before_id: UUID | None = None,
 ) -> SharedTranscriptPreview:
-    """A channel's or direct message's top-level messages, or with ``thread_root_id`` one thread."""
+    """One page of a channel's or direct message's messages, or with ``thread_root_id`` one
+    thread's: the latest, or with the previous page's ``next_cursor`` the page before it."""
     source = ConversationSource(connection_id=connection_id, channel_id=channel_id, thread_root_id=thread_root_id)
-    return service.preview_conversation(context, agent_id, source)
+    if (before_occurred_at is None) != (before_id is None):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Send both parts of the cursor.")
+    before = None if before_id is None or before_occurred_at is None else MessagePosition(before_occurred_at, before_id)
+    return service.preview_conversation(context, agent_id, source, before)
 
 
 @shared_transcripts_router.post(

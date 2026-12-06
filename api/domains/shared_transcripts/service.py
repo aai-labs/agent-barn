@@ -6,7 +6,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -20,9 +20,8 @@ from api.domains.communications.models import CommunicationConnection
 from api.domains.communications.plugins.email import EmailPlatformPlugin
 from api.domains.communications.plugins.web import WebPlatformPlugin
 from api.domains.communications.repository import CommunicationConnectionRepository
-from api.domains.conversations.models import AgentChatMessage, ConversationsFilter, MessageDirection
-from api.domains.conversations.repository import ConversationRepository
-from api.domains.conversations.service import group_threads
+from api.domains.conversations.models import AgentChatMessage, ConversationsCursor, MessageDirection
+from api.domains.conversations.repository import ConversationRepository, LocationThread, MessagePosition
 from api.domains.events.catalog import (
     SHARED_TRANSCRIPT_CREATED,
     SHARED_TRANSCRIPT_RESTORED,
@@ -32,7 +31,7 @@ from api.domains.events.catalog import (
 from api.domains.events.dispatch import EventDeliveryDispatcher
 from api.domains.onboarding.settings_service import TrialSettingsService
 from api.domains.rbac.catalog import PermissionKey
-from api.domains.rbac.policy import PermissionPolicy
+from api.domains.rbac.policy import AuthorizationScope, PermissionPolicy
 from api.domains.shared_transcripts.mentions import mention_rewriter
 from api.domains.shared_transcripts.models import (
     MAX_EARLIER_SHARES,
@@ -40,6 +39,7 @@ from api.domains.shared_transcripts.models import (
     MAX_SHARED_MESSAGES,
     MAX_SHARED_TEXT_BYTES,
     MAX_TITLE_LENGTH,
+    PREVIEW_PAGE_SIZE,
     ConversationSource,
     CopiedMessage,
     PublicSharedTranscript,
@@ -76,6 +76,12 @@ _LINK_TOKEN = re.compile(r"/s/([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])")
 _NOT_FOUND = "Shared Transcript not found"
 _CONVERSATION_NOT_FOUND = "Conversation not found"
 _SHARER = "User 1"
+# How many of a channel's latest messages the Agent's own mention id is inferred from.
+_MENTION_SAMPLE = 500
+# A thread's root without a thread id of its own is the message posted within this many
+# seconds of the provider timestamp its replies carry, as the Conversations tab matches it.
+_ROOT_MATCH_SECONDS = 5.0
+_PROVIDER_TIMESTAMP = re.compile(r"[0-9]{1,12}(?:\.[0-9]+)?")
 
 
 def hash_token(token: str) -> str:
@@ -154,12 +160,12 @@ def participant_labels(requested: Mapping[int, str], people: int, agent_name: st
     return labels
 
 
-def thread_numbers(messages: Sequence[AgentChatMessage], thread_of: dict[UUID, UUID]) -> list[int | None]:
+def thread_numbers(messages: Sequence[AgentChatMessage], thread_of: Mapping[UUID, object]) -> list[int | None]:
     """Each message's thread in a share, numbered from 1 in order of appearance. A thread
     counts only while the share holds two or more of its messages; a message outside a
-    thread, or left alone in one, has None. ``thread_of`` maps a message to its root."""
+    thread, or left alone in one, has None. ``thread_of`` maps a message to its thread."""
     held = Counter(thread_of.get(message.id) for message in messages)
-    numbers: dict[UUID, int] = {}
+    numbers: dict[object, int] = {}
     result: list[int | None] = []
     for message in messages:
         root = thread_of.get(message.id)
@@ -167,16 +173,46 @@ def thread_numbers(messages: Sequence[AgentChatMessage], thread_of: dict[UUID, U
     return result
 
 
+def participant_key(message: AgentChatMessage) -> str:
+    """The same opaque key for every message from one sender, without their platform id."""
+    sender = message.sender_id or message.sender_name or ""
+    return hashlib.sha256(sender.encode()).hexdigest()[:16]
+
+
+def match_roots(messages: Sequence[AgentChatMessage], thread_sizes: Mapping[str, int]) -> dict[UUID, str]:
+    """Each message in a thread of two or more messages, mapped to the thread's id. A
+    message without a thread id is a thread's root when it was posted within
+    ``_ROOT_MATCH_SECONDS`` of a thread's provider timestamp; each thread has one root.
+    ``thread_sizes`` counts the messages carrying each thread id in the whole channel."""
+    stamps = {key: float(key) for key in thread_sizes if _PROVIDER_TIMESTAMP.fullmatch(key)}
+    keys = {message.id: message.thread_id for message in messages if message.thread_id}
+    rooted: set[str] = set()
+    for message in sorted(messages, key=lambda m: (m.occurred_at, m.id)):
+        if message.thread_id:
+            continue
+        at = message.occurred_at.timestamp()
+        near = [
+            (abs(stamp - at), key)
+            for key, stamp in stamps.items()
+            if key not in rooted and abs(stamp - at) <= _ROOT_MATCH_SECONDS
+        ]
+        if near:
+            key = min(near)[1]
+            keys[message.id] = key
+            rooted.add(key)
+    return {message_id: key for message_id, key in keys.items() if thread_sizes.get(key, 0) + (key in rooted) >= 2}
+
+
 @dataclass(frozen=True)
 class _Location:
-    """The shareable messages of one Conversations location, oldest first."""
+    """One Conversations location the sharer may share from: a channel or direct message,
+    or one thread of it."""
 
     agent: Agent
     connection: CommunicationConnection
-    messages: list[AgentChatMessage]
-    has_earlier: bool
-    # Every message in a thread with replies, mapped to the thread's root.
-    thread_of: dict[UUID, UUID]
+    channel_id: str
+    scope: AuthorizationScope
+    thread: LocationThread | None
 
 
 def select_messages(
@@ -267,30 +303,51 @@ class SharedTranscriptService:
         )
 
     def preview_conversation(
-        self, context: CurrentUserContext, agent_id: UUID, source: ConversationSource
+        self,
+        context: CurrentUserContext,
+        agent_id: UUID,
+        source: ConversationSource,
+        before: MessagePosition | None = None,
     ) -> SharedTranscriptPreview:
-        """The latest messages of a channel, direct message or thread, numbered as they
-        would be shared. Each carries its sender's name for the sharer alone."""
-        location = self._conversation_window(context, agent_id, source)
-        agent, window = location.agent, location.messages
-        rewrite = mention_rewriter(location.connection.platform_key, window, agent.name)
+        """One page of a channel's, direct message's or thread's messages with text, in plain
+        time order, ending just before ``before`` (the latest page without it). Each
+        carries its sender's name for the sharer alone. Only this page and a sample for
+        inferring the Agent's mentions are read, never the whole history."""
+        location = self._locate(context, agent_id, source)
+        agent = location.agent
+        rows = self._messages(location, before=before, limit=PREVIEW_PAGE_SIZE + 1)
+        has_earlier = len(rows) > PREVIEW_PAGE_SIZE
+        page = list(reversed(rows[:PREVIEW_PAGE_SIZE]))
+        if not page and before is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
+        rewrite = self._mention_rewriter(location)
+        thread_of = self._threads(location, page)
         return SharedTranscriptPreview(
             messages=[
                 SharedTranscriptPreviewMessage(
                     id=message.id,
-                    from_agent=number is None,
-                    sender_label=agent.name if number is None else f"User {number}",
+                    from_agent=from_agent,
+                    sender_label=agent.name if from_agent else "User",
                     content=redact(rewrite(message.content)),
                     occurred_at=message.occurred_at,
-                    participant=number,
-                    sender_name=None if number is None else (message.sender_name or message.sender_id),
-                    thread_root_id=location.thread_of.get(message.id),
+                    participant=None if from_agent else participant_key(message),
+                    sender_name=None if from_agent else (message.sender_name or message.sender_id),
+                    thread_key=thread_of.get(message.id),
                 )
-                for message, number in zip(window, participant_numbers(window), strict=True)
+                for message in page
+                for from_agent in [message.direction == MessageDirection.OUTBOUND]
             ],
-            has_earlier=location.has_earlier,
+            has_earlier=has_earlier,
+            next_cursor=(
+                ConversationsCursor(before_occurred_at=page[0].occurred_at, before_id=page[0].id)
+                if has_earlier
+                else None
+            ),
             own_name=None,
-            shares=self._earlier_shares(
+            # The links shared before come with the first page only.
+            shares=[]
+            if before is not None
+            else self._earlier_shares(
                 context,
                 agent.id,
                 kinds=[SharedTranscriptSourceKind.CONVERSATION_CHANNEL, SharedTranscriptSourceKind.CONVERSATION_THREAD],
@@ -367,16 +424,18 @@ class SharedTranscriptService:
         published, so no name is ever shown, and mentions lose their platform ids."""
         if data.show_own_name:
             raise _bad_request("Only a Web Chat sharer can show their name. Conversations are always anonymized.")
-        location = self._conversation_window(context, agent_id, source)
+        location = self._locate(context, agent_id, source)
         agent, connection = location.agent, location.connection
-        selected = self._select(location.messages, data)
+        selected = self._select(self._range(location, data), data)
         people = max((number for number in participant_numbers(selected) if number is not None), default=0)
         labels = participant_labels(data.participant_labels, people, agent.name)
-        rewrite = mention_rewriter(connection.platform_key, location.messages, agent.name)
+        rewrite = self._mention_rewriter(location)
         copied = [
             replace(message, content=rewrite(message.content), thread=thread)
             for message, thread in zip(
-                snapshot_messages(selected, labels=labels), thread_numbers(selected, location.thread_of), strict=True
+                snapshot_messages(selected, labels=labels),
+                thread_numbers(selected, self._threads(location, selected)),
+                strict=True,
             )
         ]
         return self._create(
@@ -686,13 +745,9 @@ class SharedTranscriptService:
         window = messages[1:] if has_earlier else messages
         return [message for message in window if message.content.strip()], has_earlier
 
-    def _conversation_window(
-        self, context: CurrentUserContext, agent_id: UUID, source: ConversationSource
-    ) -> _Location:
-        """The latest non-empty messages of one location, and whether older
-        ones exist. A channel holds each thread, root then replies, in the order the
-        Conversations tab shows them; a thread holds its root and replies. The
-        Web Chat Connection is not a Conversation: it is shared from the Chat tab. An email
+    def _locate(self, context: CurrentUserContext, agent_id: UUID, source: ConversationSource) -> _Location:
+        """The location to share from, once the requester may share it. The Web Chat
+        Connection is not a Conversation: it is shared from the Chat tab. An email
         Connection's can't be shared at all."""
         agent = self.authorization.require_visible(context, agent_id)
         scope = self.authorization.require_action_for_visible(context, agent, PermissionKey.AGENT_CONVERSATION_SHARE)
@@ -705,34 +760,105 @@ class SharedTranscriptService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Email conversations can't be shared: quoted replies and signatures would name people.",
             )
-        threads = group_threads(
-            self.conversations.find_all_channel_messages(
-                agent_id=agent.id,
-                connection_id=connection.id,
-                channel_id=source.channel_id,
-                filter=ConversationsFilter(),
-                authorization_scope=scope,
-            )
-        )
+        location = _Location(agent, connection, source.channel_id, scope, thread=None)
         if source.thread_root_id is None:
-            # Slack keeps nearly every exchange in a thread, so the roots alone would be
-            # the people's opening lines without the Agent's answers.
-            location = [message for root, replies in threads for message in (root, *replies)]
-        else:
-            thread = next((thread for thread in threads if thread[0].id == source.thread_root_id), None)
-            if thread is None:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
-            location = [thread[0], *thread[1]]
-        if not threads:
+            return location
+        roots = self._messages(location, ids=[source.thread_root_id], limit=1)
+        if not roots:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
-        location = [message for message in location if message.content.strip()]
-        return _Location(
-            agent=agent,
-            connection=connection,
-            messages=location[-MAX_PREVIEW_MESSAGES:],
-            has_earlier=len(location) > MAX_PREVIEW_MESSAGES,
-            thread_of={message.id: root.id for root, replies in threads if replies for message in (root, *replies)},
+        root = roots[0]
+        key = root.thread_id or match_roots([root], self._thread_sizes(location, [root])).get(root.id)
+        thread = LocationThread(root_id=root.id, key=key)
+        if root.thread_id and self._is_reply(location, root, root.thread_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
+        return replace(location, thread=thread)
+
+    def _is_reply(self, location: _Location, message: AgentChatMessage, key: str) -> bool:
+        """Whether a message carrying thread id ``key`` is a reply, not its thread's root:
+        the thread holds an earlier message, or a message without a thread id was posted at
+        ``key``, the thread's provider timestamp (the root the Conversations tab shows)."""
+        thread = LocationThread(root_id=message.id, key=key)
+        if self._messages(
+            replace(location, thread=thread), before=MessagePosition(message.occurred_at, message.id), limit=1
+        ):
+            return True
+        if not _PROVIDER_TIMESTAMP.fullmatch(key):
+            return False
+        stamp = datetime.fromtimestamp(float(key), UTC)
+        near = self._messages(
+            location,
+            since=MessagePosition(stamp - timedelta(seconds=_ROOT_MATCH_SECONDS), UUID(int=0)),
+            until=MessagePosition(stamp + timedelta(seconds=_ROOT_MATCH_SECONDS), UUID(int=(1 << 128) - 1)),
+            limit=50,
         )
+        return any(not candidate.thread_id for candidate in near)
+
+    def _messages(self, location: _Location, *, limit: int, **bounds) -> list[AgentChatMessage]:
+        """The location's messages with text, newest first, within ``bounds``."""
+        return self.conversations.find_location_messages(
+            location.agent.id,
+            location.connection.id,
+            location.channel_id,
+            location.scope,
+            limit=limit,
+            thread=location.thread,
+            **bounds,
+        )
+
+    def _range(self, location: _Location, data: SharedTranscriptCreate) -> list[AgentChatMessage]:
+        """The messages from the share's first to its last, oldest first, read without
+        the rest of the history. Without a first message the range reaches back as far
+        as a share may hold; without a last it ends at the newest."""
+        ends = {data.first_message_id, data.last_message_id} - {None}
+        found = {message.id: message for message in self._messages(location, ids=list(ends), limit=2)} if ends else {}
+        if set(found) != ends:
+            raise _bad_request("That message is no longer in this thread. Reopen the preview and try again.")
+
+        def position(message_id: UUID | None) -> MessagePosition | None:
+            if message_id is None:
+                return None
+            message = found[message_id]
+            return MessagePosition(message.occurred_at, message.id)
+
+        rows = self._messages(
+            location,
+            since=position(data.first_message_id),
+            until=position(data.last_message_id),
+            limit=MAX_SHARED_MESSAGES + 1,
+        )
+        if not rows and not ends:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
+        if data.first_message_id is not None and len(rows) > MAX_SHARED_MESSAGES:
+            raise _bad_request(
+                f"A Shared Transcript holds at most {MAX_SHARED_MESSAGES} messages in a row. Choose a shorter range."
+            )
+        return list(reversed(rows))
+
+    def _thread_sizes(self, location: _Location, messages: Sequence[AgentChatMessage]) -> dict[str, int]:
+        unthreaded = [message.occurred_at.timestamp() for message in messages if not message.thread_id]
+        return self.conversations.find_thread_sizes(
+            location.agent.id,
+            location.connection.id,
+            location.channel_id,
+            thread_ids=sorted({message.thread_id for message in messages if message.thread_id}),
+            root_times=(min(unthreaded) - _ROOT_MATCH_SECONDS, max(unthreaded) + _ROOT_MATCH_SECONDS)
+            if unthreaded
+            else None,
+        )
+
+    def _threads(self, location: _Location, messages: Sequence[AgentChatMessage]) -> dict[UUID, str]:
+        """Each of ``messages`` in a thread of two or more messages, mapped to the thread."""
+        if location.thread is not None:
+            # Every message of a thread share is in the one thread.
+            whole = location.thread.key is not None
+            return {message.id: str(location.thread.root_id) for message in messages} if whole else {}
+        return match_roots(messages, self._thread_sizes(location, messages))
+
+    def _mention_rewriter(self, location: _Location) -> Callable[[str], str]:
+        """Rewrites mentions, with the Agent's own id inferred from the channel's latest
+        messages, the same for every page and for the share."""
+        sample = self._messages(replace(location, thread=None), limit=_MENTION_SAMPLE)
+        return mention_rewriter(location.connection.platform_key, sample, location.agent.name)
 
     @staticmethod
     def _own_name(context: CurrentUserContext) -> str | None:

@@ -10,6 +10,7 @@ from pydantic import ConfigDict, Field
 from sqlmodel import Column
 from sqlmodel import Field as SqlField
 
+from api.domains.conversations.models import ConversationsCursor
 from api.domains.web_chat.models import MAIN_THREAD_ID
 from api.infrastructure.postgres.models import BaseModel
 
@@ -20,8 +21,10 @@ MAX_SHARED_TEXT_BYTES = 1_000_000
 MAX_TITLE_LENGTH = 200
 # A Conversations sharer's label for one person, such as "Customer".
 MAX_PARTICIPANT_LABEL_LENGTH = 40
-# How far back a preview reaches: the latest messages of a thread. A range is chosen inside it.
+# How far back a Web Chat preview reaches: the latest messages of a thread. A range is chosen inside it.
 MAX_PREVIEW_MESSAGES = 1000
+# How many messages one page of a Conversations preview holds; earlier pages load on request.
+PREVIEW_PAGE_SIZE = 100
 # How many live links already shared from a place the share dialog offers to copy again.
 MAX_EARLIER_SHARES = 20
 
@@ -161,14 +164,15 @@ class SharedTranscriptPreviewMessage(PydanticBaseModel):
     sender_label: str
     content: str
     occurred_at: datetime
-    # Conversations only. The participant's number across the whole preview: a share
-    # renumbers its own participants from 1 in order of appearance.
-    participant: int | None = None
+    # Conversations only. The same for every message from one person on every page, and
+    # not their platform id. A share numbers its own participants from 1 in order of
+    # appearance among the messages it holds.
+    participant: str | None = None
     # Conversations only, for the sharer to tell participants apart. Never copied.
     sender_name: str | None = None
-    # Conversations only: the root of the thread it is in, when that thread has replies.
-    # A share numbers a thread only while it holds two or more of its messages.
-    thread_root_id: UUID | None = None
+    # Conversations only: the thread it is in, the same on every page, when that thread has
+    # two or more messages. A share numbers a thread only while it holds two or more of them.
+    thread_key: str | None = None
 
 
 class SharedTranscriptPreview(PydanticBaseModel):
@@ -177,6 +181,9 @@ class SharedTranscriptPreview(PydanticBaseModel):
     messages: list[SharedTranscriptPreviewMessage]
     # True when the thread has older messages than the preview reaches.
     has_earlier: bool
+    # Conversations only: where the next, earlier page starts. None on a Web Chat preview,
+    # which comes whole, and on a Conversation's earliest page.
+    next_cursor: ConversationsCursor | None = None
     max_messages: int = MAX_SHARED_MESSAGES
     # The sharer's own name, offered for "show my name". None when their profile has none.
     own_name: str | None
