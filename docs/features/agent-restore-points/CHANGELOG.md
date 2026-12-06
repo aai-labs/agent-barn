@@ -15,7 +15,8 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
 - Delivered: scheduled snapshots of every running Agent (AF-401), kept on a rolling window.
 - Delivered: moving an Agent to smaller storage (AF-500) goes through a `PRE_STORAGE_MOVE`
   restore point, and captures measure what their files take once restored.
-- Next: nothing planned. Storage remains unmetered per Organization — the bounds are
+- Next: moving the archives into Garage, tracked under AF-517 in
+  [`../restore-points-in-garage/CHANGELOG.md`](../restore-points-in-garage/CHANGELOG.md). Storage remains unmetered per Organization — the bounds are
   `RESTORE_POINT_MAX_PER_AGENT` and `RESTORE_POINT_SCHEDULED_MAX_PER_AGENT`, both per Agent.
 - Blockers: **no capture or restore has yet run end to end in a cluster with a rebuilt API
   image.** Every check so far is unit tests, mocked services, and the Kubernetes client against
