@@ -167,6 +167,13 @@ def _mounted_claims(job: V1Job) -> set[str]:
     return {v.persistent_volume_claim.claim_name for v in volumes or [] if v.persistent_volume_claim is not None}
 
 
+def _finished(job: V1Job) -> bool:
+    """Whether the Job has ended, read from its Complete or Failed condition. A Job between
+    retries has neither, so it counts as running."""
+    conditions = job.status.conditions if job.status is not None else None
+    return any(c.type in ("Complete", "Failed") and c.status == "True" for c in conditions or [])
+
+
 def _ran_safety_copy(job: V1Job) -> bool:
     """Whether this restore Job copied the volume aside before wiping it.
 
@@ -664,6 +671,21 @@ class RestorePointService:
             return
         if self.repository.mark_deleting(row.id, from_statuses=(RestorePointStatus.READY,)):
             self._remove(agent, row)
+
+    def release_agent_volume(self, agent_id: UUID) -> None:
+        """Delete the finished restore point Jobs that mount the Agent's volume, so a storage
+        move can delete it.
+
+        A finished Job's pod holds the volume's deletion until the Job TTL reaps it, as
+        `_release` says of a restore point's own volume. By then the move's backup is READY,
+        its measurements read, and any restore has ended, so nothing still needs those Jobs. A
+        running one is left alone: the move's wait for the volume ends and the move stops there.
+        """
+        namespace = self.config.k8s_namespace
+        claim = f"agent-{agent_id}"
+        for job in self.k8s.list_jobs(namespace, f"{COMPONENT_LABEL_KEY}={COMPONENT_LABEL}"):
+            if claim in _mounted_claims(job) and _finished(job):
+                self.k8s.delete_job(job.metadata.name, namespace)
 
     def capture_scheduled(self, agent_id: UUID) -> AgentRestorePoint | None:
         """Take a scheduled snapshot of a running Agent, or None when now is not the moment.

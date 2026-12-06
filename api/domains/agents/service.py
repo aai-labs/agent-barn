@@ -4717,14 +4717,16 @@ class AgentService:
         """Delete the Agent's volume and create it again, empty, asking for `storage_bytes`.
 
         Only a storage move does this, with the files in its backup. The claim keeps its name,
-        so nothing that mounts it changes. A volume still being deleted past the wait raises,
-        and nothing is created: the move stops there rather than guess.
+        so nothing that mounts it changes. The finished restore point Jobs that mount it go
+        first, since their pods would hold its deletion. A volume still being deleted past the
+        wait raises, and nothing is created: the move stops there rather than guess.
         """
         agent = self.repository.get_by_id(agent_id)
         if agent is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
         ns = self.config.k8s_namespace
         name = f"agent-{agent_id}"
+        self.restore_points.release_agent_volume(agent_id)
         self.k8s.delete_pvc(name, ns)
         deadline = time.monotonic() + STORAGE_MOVE_VOLUME_DELETE_TIMEOUT_SECONDS
         while self.k8s.get_pvc(name, ns) is not None:

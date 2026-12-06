@@ -48,7 +48,10 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
   copy, since the backup is the copy; a failed one is made restorable again for recovery.
 - Changed: while a move is unfinished, capture, restore and deletion are refused (`409`), no
   scheduled snapshot is taken, and retention removes nothing from the Agent.
-- Not verified yet: a move on a live cluster, for either runtime.
+- Delivered: `RestorePointService.release_agent_volume` deletes the finished restore point Jobs
+  that mount an Agent's volume, so a move can delete it. Found on k3d: the backup's finished
+  capture pod kept the old volume `Terminating` until the Job TTL, and the move stopped
+  interrupted. Running Jobs are left alone.
 
 ### 2026-10-27 — AF-401 — Scheduled snapshots replace the reset
 

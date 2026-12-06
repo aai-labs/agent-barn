@@ -9,23 +9,34 @@ restore Jobs end. What is checked is what the move does with the Agent, its volu
 - After it, a failed restore puts the volume back at its old size with the files on it. If that
   fails too, or anything is in doubt, the move stops where it is, interrupted, keeping the backup.
 - An interrupted move resumes from the step it reached.
+- A volume is only deleted once no Job mounts it, as in the cluster: the move removes the finished
+  restore point Jobs that still mount the Agent's, and leaves a running one alone.
 """
 
 import json
 
+import pytest
 from hamcrest import assert_that, contains_string, equal_to, has_length, none, not_none
 from kubernetes.client import (
     V1Job,
+    V1JobCondition,
+    V1JobSpec,
     V1JobStatus,
     V1ObjectMeta,
     V1PersistentVolumeClaim,
     V1PersistentVolumeClaimSpec,
+    V1PersistentVolumeClaimVolumeSource,
+    V1PodSpec,
+    V1PodTemplateSpec,
     V1ResourceRequirements,
+    V1Volume,
 )
 from kubernetes.client.exceptions import ApiException
 
 from api.core.config import Config
 from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize
+from api.domains.agents import service as agent_service
+from api.domains.agents.builders.restore_point import COMPONENT_LABEL, COMPONENT_LABEL_KEY
 from api.domains.agents.models import (
     Agent,
     AgentRestorePoint,
@@ -78,6 +89,15 @@ _GIVEN = [
 ]
 
 _READY = ("ready", None)
+
+
+@pytest.fixture(autouse=True)
+def _volume_deletion_waits_no_time(monkeypatch):
+    """A claim still being deleted is seen at once rather than after the move's real wait."""
+    monkeypatch.setattr(agent_service, "STORAGE_MOVE_VOLUME_DELETE_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(agent_service, "RESTORE_POINT_POD_TERMINATION_POLL_SECONDS", 0)
+
+
 _OLD_CLAIM = "20Gi"
 
 
@@ -108,11 +128,15 @@ def _small(context) -> AgentStorageSize:
 class _Cluster:
     """Volume claims kept in a dict, and Jobs that end as each test says.
 
-    `restores` lists how each restore Job ends, in the order they are created.
+    `restores` lists how each restore Job ends, in the order they are created. Jobs stay, finished
+    or not, until deleted, and a claim any of them mounts is only marked for deletion, as volume
+    protection does: it goes once the last Job mounting it does.
     """
 
     def __init__(self, context, *, content_bytes: int, capture_ok: bool = True, restores=("ok",)):
         self.claims: dict[str, V1PersistentVolumeClaim] = {}
+        self.jobs: dict[str, V1Job] = {}
+        self.terminating: set[str] = set()
         self.agent_claims_created: list[str] = []
         self.volume = _volume_name(context)
         self._restore_outcomes = list(restores)
@@ -124,7 +148,10 @@ class _Cluster:
         k8s = _k8s(context)
         k8s.create_pvc.side_effect = self._create_pvc
         k8s.get_pvc.side_effect = lambda name, namespace: self.claims.get(name)
-        k8s.delete_pvc.side_effect = lambda name, namespace: self.claims.pop(name, None)
+        k8s.delete_pvc.side_effect = self._delete_pvc
+        k8s.create_job.side_effect = self._create_job
+        k8s.delete_job.side_effect = self._delete_job
+        k8s.list_jobs.side_effect = self._list_jobs
         k8s.has_pods_for_deployment.return_value = False
         k8s.get_job.side_effect = self._get_job
         k8s.read_job_logs.side_effect = self._logs
@@ -133,7 +160,6 @@ class _Cluster:
         )
         k8s.get_pod_name_for_job.return_value = "job-pod"
         k8s.read_pod_logs.return_value = ""
-        k8s.list_jobs.return_value = []
         k8s.get_pod_readiness.return_value = _READY
 
     @staticmethod
@@ -153,6 +179,47 @@ class _Cluster:
         self.claims[name] = self._claim(name, quantity)
         return self.claims[name]
 
+    def _mounted(self, claim: str) -> bool:
+        return any(claim in _claims_of(job) for job in self.jobs.values())
+
+    def _delete_pvc(self, name, namespace):
+        if name not in self.claims:
+            return
+        if self._mounted(name):
+            self.terminating.add(name)
+        else:
+            self.claims.pop(name)
+
+    def _create_job(self, namespace, manifest):
+        self.jobs[manifest.metadata.name] = manifest
+        return manifest
+
+    def _delete_job(self, name, namespace):
+        self.jobs.pop(name, None)
+        for claim in [c for c in self.terminating if not self._mounted(c)]:
+            self.terminating.discard(claim)
+            self.claims.pop(claim, None)
+
+    def _list_jobs(self, namespace, label_selector=""):
+        wanted = {key: value for key, _, value in (term.partition("=") for term in label_selector.split(",") if term)}
+        return [
+            V1Job(metadata=job.metadata, spec=job.spec, status=self._get_job(name, namespace).status)
+            for name, job in self.jobs.items()
+            if all((job.metadata.labels or {}).get(k) == v for k, v in wanted.items())
+        ]
+
+    def add_running_job(self, name: str, *claims: str) -> None:
+        """A restore point Job, not the move's, still running with these claims mounted."""
+        volumes = [
+            V1Volume(name=f"volume-{i}", persistent_volume_claim=V1PersistentVolumeClaimVolumeSource(claim_name=c))
+            for i, c in enumerate(claims)
+        ]
+        self.jobs[name] = V1Job(
+            metadata=V1ObjectMeta(name=name, labels={COMPONENT_LABEL_KEY: COMPONENT_LABEL}),
+            spec=V1JobSpec(template=V1PodTemplateSpec(spec=V1PodSpec(containers=[], volumes=volumes))),
+        )
+        self._restore_jobs[name] = "running"
+
     def _outcome(self, job_name: str) -> str:
         if job_name.startswith("rp-cap-"):
             return "ok" if self._capture_ok else "failed"
@@ -164,7 +231,9 @@ class _Cluster:
         outcome = self._outcome(name)
         if outcome == "running":
             return V1Job(status=V1JobStatus(active=1))
-        return V1Job(status=V1JobStatus(succeeded=1) if outcome == "ok" else V1JobStatus(failed=1))
+        if outcome == "ok":
+            return V1Job(status=V1JobStatus(succeeded=1, conditions=[V1JobCondition(type="Complete", status="True")]))
+        return V1Job(status=V1JobStatus(failed=1, conditions=[V1JobCondition(type="Failed", status="True")]))
 
     def _logs(self, name, namespace):
         if name.startswith("rp-cap-"):
@@ -182,6 +251,11 @@ class _Cluster:
     def agent_volume_request(self) -> str | None:
         claim = self.claims.get(self.volume)
         return claim.spec.resources.requests["storage"] if claim is not None else None
+
+
+def _claims_of(job: V1Job) -> set[str]:
+    volumes = job.spec.template.spec.volumes if job.spec and job.spec.template.spec else None
+    return {v.persistent_volume_claim.claim_name for v in volumes or [] if v.persistent_volume_claim}
 
 
 def _actor(context) -> ActorIdentity:
@@ -391,6 +465,44 @@ def test_a_restore_still_running_when_the_wait_ends_leaves_the_move_interrupted(
             assert_that(agent.storage_move_step, equal_to(StorageMoveStep.RESTORING))
             assert_that(storage_move_in_flight(agent), equal_to(False))
             assert_that(cluster.agent_claims_created, equal_to(["5Gi"]))
+
+
+# --- the Jobs that mount the Agent's volume ----------------------------------------------
+
+
+def test_the_finished_backup_job_no_longer_holds_the_old_volume():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+
+        with when("a move replaces the volume its finished backup Job still mounts"):
+            _move(context, small, restart=True)
+
+        with then("the old volume is deleted, and the Agent runs again on the new one"):
+            assert_that(cluster.agent_claims_created, equal_to(["5Gi"]))
+            assert_that(cluster.terminating, equal_to(set()))
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.SUCCEEDED))
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+
+
+def test_a_job_still_running_on_the_volume_is_left_alone_and_the_move_waits():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        cluster.add_running_job("rp-res-elsewhere", cluster.volume, "restore-point-elsewhere")
+
+        with when("a move meets a Job that is still running with the Agent's volume mounted"):
+            _move(context, small, restart=False)
+
+        with then("the Job runs on, no new volume is made, and the move stops to be finished later"):
+            assert_that("rp-res-elsewhere" in cluster.jobs, equal_to(True))
+            assert_that(cluster.agent_claims_created, equal_to([]))
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_step, equal_to(StorageMoveStep.REPLACING))
+            assert_that(storage_move_in_flight(agent), equal_to(False))
+            [backup] = _backups(context)
+            assert_that(backup.status, equal_to(RestorePointStatus.READY))
 
 
 # --- resuming ---------------------------------------------------------------------------
