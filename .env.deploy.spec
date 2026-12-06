@@ -12,6 +12,14 @@ KUBECONFIG=$HOME/.kube/config
 # deploy.sh's `kubectl apply` line at k8s/agent-farm-user.staging.yaml.
 NAMESPACE=agent-farm
 
+# Optional. Lets the environment health page measure every volume (platform ones
+# too) by reading the kubelet. Set it to the ServiceAccount, in NAMESPACE, that
+# the API pod's kubeconfig (POD_KUBECONFIG_B64) authenticates as, e.g.
+# agent-farm-user. Needs cluster-admin to apply, and grants read access to the
+# kubelet on every node, for all namespaces (see k8s/kubelet-stats-reader.yaml).
+# Leave empty to skip: Agent volumes are still measured from inside each Agent.
+KUBELET_STATS_SERVICE_ACCOUNT=
+
 # ── Container registry ───────────────────────────────────────────────────────
 REGISTRY_PREFIX=registry.k8s.aai-labs.com
 REGISTRY_SERVER=registry.k8s.aai-labs.com

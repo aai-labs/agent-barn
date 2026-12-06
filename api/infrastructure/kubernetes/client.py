@@ -400,7 +400,7 @@ class KubernetesClient:
         """One node's kubelet stats/summary, as parsed JSON, through the API server's node proxy.
 
         Needs `get` on `nodes/proxy`, which is cluster-scoped: an install grants it only by
-        opting in (the API chart's `kubeletStats` value). Read without preloading, since the
+        opting in (`k8s/kubelet-stats-reader.yaml`). Read without preloading, since the
         generated client turns this endpoint's JSON into a Python repr string otherwise.
         """
         response = self._core_v1.connect_get_node_proxy_with_path(
