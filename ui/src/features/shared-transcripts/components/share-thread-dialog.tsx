@@ -785,10 +785,7 @@ function ChooseStep({
                   <div className="flex flex-col bg-[var(--bg)] px-1 py-1">
                     {root && row(root)}
                     {open && (
-                      <ol
-                        aria-label="Replies"
-                        className={cn("flex flex-col gap-0.5", root && "ml-7 border-l border-[var(--line-strong)] pl-1")}
-                      >
+                      <ol aria-label="Replies" className="flex flex-col gap-0.5">
                         {replies.map((entry) => (
                           <li key={entry.message.id}>{row(entry)}</li>
                         ))}

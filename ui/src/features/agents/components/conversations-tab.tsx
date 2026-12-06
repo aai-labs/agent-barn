@@ -544,13 +544,7 @@ function ThreadBlock({
       </div>
       <div className="px-2 py-1 flex flex-col gap-0.5" style={{ background: "var(--bg)" }}>
         <MessageRow message={root} agentName={agentName} />
-        {expanded && (
-          <div className="ml-6 flex flex-col gap-0.5 pl-1" style={{ borderLeft: "1px solid var(--line-strong)" }}>
-            {messages.map((msg) => (
-              <MessageRow key={msg.id} message={msg} agentName={agentName} />
-            ))}
-          </div>
-        )}
+        {expanded && messages.map((msg) => <MessageRow key={msg.id} message={msg} agentName={agentName} />)}
       </div>
     </div>
   );
