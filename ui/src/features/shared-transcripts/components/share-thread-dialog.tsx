@@ -504,7 +504,8 @@ function ChooseStep({
       return await onLoadEarlier();
     } catch (error) {
       keepPlace.current = null;
-      if (!stopSelecting.current) setLoadFailure({ forSelectAll, error });
+      // A page Select all was loading when the sharer stopped it failed on purpose.
+      if (!(forSelectAll && stopSelecting.current)) setLoadFailure({ forSelectAll, error });
       return null;
     }
   }
@@ -556,7 +557,8 @@ function ChooseStep({
   useEffect(() => {
     const root = list.current;
     const target = topOfList.current;
-    if (!root || !target || !hasMore || loadingMore || selecting !== null || loadFailure) return;
+    // Not while searching: a short list would keep the top in view and load the whole history.
+    if (!root || !target || !hasMore || loadingMore || selecting !== null || loadFailure || needle) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) onReachTop();
@@ -565,7 +567,7 @@ function ChooseStep({
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [hasMore, loadingMore, selecting, loadFailure]);
+  }, [hasMore, loadingMore, selecting, loadFailure, needle]);
 
   async function createLink() {
     if (!selection) return;

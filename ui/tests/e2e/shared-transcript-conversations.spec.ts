@@ -589,9 +589,9 @@ test.describe("Share from Conversations on a slow or failing connection", () => 
   test("Stop ends Select all and keeps the selection", async ({ page }) => {
     await openConversations(page, OWNER);
     const held = gate();
-    await serveLongChannel(page, 620, async (call) => {
-      if (call >= 2) await held.opened;
-      return "ok" as const;
+    const { cursors } = await serveLongChannel(page, 620, async (call) => {
+      if (call === 2) await held.opened;
+      return call > 2 ? 503 : ("ok" as const);
     });
 
     await page.getByRole("button", { name: "Share channel" }).click();
@@ -605,6 +605,28 @@ test.describe("Share from Conversations on a slow or failing connection", () => 
     await expect(dialog.getByRole("button", { name: "Select all" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Create link" })).toBeEnabled();
     held.open();
+
+    // A page that fails after Stop is reported, not retried for ever behind the sharer's back.
+    await dialog.getByRole("list", { name: "Messages", exact: true }).evaluate((list) => list.scrollTo({ top: 0 }));
+    await expect(dialog.getByText("Couldn't load earlier messages.", { exact: false })).toBeVisible();
+    const asked = cursors.length;
+    await page.waitForTimeout(1500);
+    expect(cursors.length).toBe(asked);
+  });
+
+  test("a search doesn't load earlier pages by itself, even when few rows are left to fill the list", async ({
+    page,
+  }) => {
+    await openConversations(page, OWNER);
+    const { cursors } = await serveLongChannel(page, 620);
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await dialog.getByRole("searchbox", { name: "Search messages" }).fill("message 619");
+    await expect(dialog.getByText("1 shown", { exact: false })).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(cursors).toHaveLength(1);
+    await expect(dialog.getByRole("button", { name: "Load earlier messages" })).toBeVisible();
   });
 
   test("while a link is created the dialog stays open, and a lost answer says the link may exist", async ({
