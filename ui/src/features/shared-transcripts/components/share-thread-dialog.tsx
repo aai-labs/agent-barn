@@ -982,28 +982,28 @@ function ChooseStep({
         </>
       )}
 
-      {share.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          {isNoResponse(share.error) ? (
-            <>
-              No answer came back, so the link may have been created. Check{" "}
-              <Link href={manageHref} className="underline underline-offset-2">
-                Shared chats
-              </Link>{" "}
-              before trying again.
-            </>
-          ) : (
-            getErrorDisplay(share.error).description
-          )}
-        </p>
-      )}
-
       {/* Kept in view while the dialog scrolls, so a short screen still reaches Create link. */}
       <DialogFooter className="sticky -bottom-6 z-10 -mx-6 -mb-6 border-t bg-popover px-6 py-4">
         {slowCreate && (
           <span aria-live="polite" className="text-xs text-muted-foreground sm:mr-auto sm:self-center">
             {"Still creating the link. Keep this open until it's ready."}
           </span>
+        )}
+        {/* In the footer, not above it: the sticky footer would cover it until the sharer scrolled. */}
+        {share.isError && (
+          <p role="alert" className="text-sm text-destructive sm:mr-auto sm:self-center">
+            {isNoResponse(share.error) ? (
+              <>
+                No answer came back, so the link may have been created. Check{" "}
+                <Link href={manageHref} className="underline underline-offset-2">
+                  Shared chats
+                </Link>{" "}
+                before trying again.
+              </>
+            ) : (
+              getErrorDisplay(share.error).description
+            )}
+          </p>
         )}
         <Button type="button" variant="outline" disabled={share.isPending} onClick={onCancel}>
           Cancel

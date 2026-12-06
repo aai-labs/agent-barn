@@ -679,6 +679,16 @@ test.describe("Share from Conversations on a slow or failing connection", () => 
       "the link may have been created",
     );
     await expect(dialog.getByRole("link", { name: "Shared chats" })).toHaveAttribute("href", /tab=shared-chats/);
+    // In view without scrolling: nothing, such as the sticky footer, covers it.
+    const covered = await dialog
+      .getByRole("alert")
+      .filter({ hasText: "No answer came back" })
+      .evaluate((alert) => {
+        const box = alert.getBoundingClientRect();
+        const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return !top || !alert.contains(top);
+      });
+    expect(covered).toBe(false);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
   });
