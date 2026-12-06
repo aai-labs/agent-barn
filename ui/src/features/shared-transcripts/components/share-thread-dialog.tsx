@@ -400,9 +400,10 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
                   aria-label={`Include message ${index + 1}`}
                   onClick={(event) => toggle(index, event)}
                 />
-                <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer">
+                {/* `anywhere`, not `break-words`: only it lets an unbroken URL stop widening the dialog. */}
+                <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer wrap-anywhere">
                   <span className="block text-xs text-muted-foreground">{labelFor(message)}</span>
-                  <span className="line-clamp-3 text-sm break-words whitespace-pre-wrap">{message.content}</span>
+                  <span className="line-clamp-3 text-sm whitespace-pre-wrap">{message.content}</span>
                 </label>
               </li>
             </Fragment>
