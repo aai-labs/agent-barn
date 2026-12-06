@@ -316,6 +316,32 @@ test.describe("Share from Conversations", () => {
     expect(sent.create).toMatchObject({ included_message_ids: [id(7), id(8), id(9)] });
   });
 
+  test("a thread whose first message isn't loaded yet fits a phone screen", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openConversations(page, OWNER);
+    await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/conversation-preview**", (route) =>
+      // The page before never answers, so the thread's first message stays unloaded.
+      new URL(route.request().url()).searchParams.has("before_id")
+        ? new Promise<void>(() => {})
+        : route.fulfill({
+        json: {
+          // The invoice thread's replies, its first message on the page before.
+          messages: channelPreview.slice(5),
+          has_earlier: true,
+          next_cursor: { before_occurred_at: "2026-12-02T11:01:00Z", before_id: id(8) },
+          max_messages: 500,
+          own_name: null,
+        },
+      }),
+    );
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await expect(dialog.getByText("started earlier", { exact: false })).toBeVisible();
+    const overflow = await dialog.evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(overflow).toBe(0);
+  });
+
   test("long messages wrap inside the dialog instead of widening it", async ({ page }) => {
     await openConversations(page, OWNER);
     const long = [

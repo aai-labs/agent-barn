@@ -776,9 +776,13 @@ function ChooseStep({
                       }
                     >
                       <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", !open && "-rotate-90")} />
-                      <span className="truncate">{label}</span>
+                      <span className="shrink-0">{label}</span>
+                      {/* Wraps rather than truncates: a line that can't wrap sets the dialog's
+                          narrowest width, and would widen it past a phone's screen. */}
                       {!item.root && hasMore && (
-                        <span className="truncate font-normal">· started earlier; scroll up to load its first message</span>
+                        <span className="min-w-0 font-normal">
+                          · started earlier; scroll up to load its first message
+                        </span>
                       )}
                     </button>
                   </div>
