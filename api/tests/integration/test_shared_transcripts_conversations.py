@@ -494,3 +494,25 @@ def test_a_conversation_without_a_title_is_named_after_the_agent_not_a_message()
         with then("the title names the Agent and quotes no one"):
             assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
             assert_that(response.json()["shared_transcript"]["title"], equal_to("Conversation with Helpful Agent"))
+
+
+def test_a_shared_conversation_publishes_no_email_address_or_known_secret():
+    with given([*_given()]) as context:
+        with when("someone posts an address in Slack markup and a token, and the Owner shares the channel"):
+            context.connection = _connection(context)
+            token = "xoxb-" + "1234567890-A1b2C3d4E5f6G7h8"
+            _message(
+                context, context.connection, "Reach me at <mailto:dana@acme.io|dana@acme.io>", _ROOT_AT, sender="Dana"
+            )
+            _message(context, context.connection, f"Use {token}", _ROOT_AT + timedelta(minutes=1), sender="Dana")
+            preview = _preview(context, thread=False)
+            response = _share(context, thread=False)
+
+        with then("the preview and the page show placeholders"):
+            expected = contains_exactly("Reach me at [email]", "Use [secret]")
+            assert_that([message["content"] for message in preview.json()["messages"]], expected)
+            assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+            public = _read_public(context, response.json()["token"])
+            assert_that([message["content"] for message in public.json()["messages"]], expected)
+            assert_that(public.text, not_(contains_string("acme.io")))
+            assert_that(public.text, not_(contains_string(token)))

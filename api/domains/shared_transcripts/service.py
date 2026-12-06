@@ -60,6 +60,7 @@ from api.domains.shared_transcripts.models import (
     WebChatThreadSource,
 )
 from api.domains.shared_transcripts.rate_limit import PublicReadRateLimiter
+from api.domains.shared_transcripts.redaction import redact
 from api.domains.shared_transcripts.repository import (
     AuditActor,
     ListedShares,
@@ -249,7 +250,7 @@ class SharedTranscriptService:
                     id=message.id,
                     from_agent=label.from_agent,
                     sender_label=agent.name if label.from_agent else label.sender_label,
-                    content=message.content,
+                    content=redact(message.content),
                     occurred_at=message.occurred_at,
                 )
                 for message, label in zip(window, labels, strict=True)
@@ -279,7 +280,7 @@ class SharedTranscriptService:
                     id=message.id,
                     from_agent=number is None,
                     sender_label=agent.name if number is None else f"User {number}",
-                    content=rewrite(message.content),
+                    content=redact(rewrite(message.content)),
                     occurred_at=message.occurred_at,
                     participant=number,
                     sender_name=None if number is None else (message.sender_name or message.sender_id),
@@ -350,7 +351,7 @@ class SharedTranscriptService:
             agent,
             data,
             snapshot_messages(selected, sharer_label=sharer_label),
-            fallback_title=default_title(selected[0].content),
+            fallback_title=default_title(redact(selected[0].content)),
             platform_key=WebPlatformPlugin.key,
             source_kind=SharedTranscriptSourceKind.WEB_CHAT_THREAD,
             source_connection_id=selected[0].connection_id,
@@ -421,6 +422,8 @@ class SharedTranscriptService:
         source_channel_id: str,
         source_thread_id: str | None,
     ) -> SharedTranscriptCreated:
+        # Every share, from any source: no email address or well-known secret is published.
+        messages = [replace(message, content=redact(message.content)) for message in messages]
         if sum(len(message.content.encode()) for message in messages) > MAX_SHARED_TEXT_BYTES:
             raise _bad_request(
                 f"A Shared Transcript holds at most {MAX_SHARED_TEXT_BYTES // 1_000_000} MB of text. "
