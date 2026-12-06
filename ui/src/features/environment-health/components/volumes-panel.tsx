@@ -1,7 +1,9 @@
+import { formatPercent } from "@/features/costs/format";
+import { UsageMeter } from "@/features/resource-usage/components/usage-meter";
 import { formatBytes } from "@/features/resource-usage/format";
 
-import type { SourceState, VolumeAllocation, VolumeGroup } from "../schemas";
-import { VOLUME_GROUP_LABELS } from "../utils";
+import type { SourceState, VolumeAllocation, VolumeGroup, VolumeUsage } from "../schemas";
+import { NOT_MEASURED_TEXT, TONE_COLOR, VOLUME_GROUP_LABELS, volumeUsageTone } from "../utils";
 import { AgentLabel, EmptyRow, Section, ExpandableList } from "./section";
 
 const GROUP_COLOR: Record<VolumeGroup, string> = {
@@ -13,6 +15,52 @@ const GROUP_COLOR: Record<VolumeGroup, string> = {
 };
 
 /**
+ * One volume's used and free space against what its file system holds. A volume with no
+ * trustworthy figure says why instead of showing one.
+ */
+function measuredFigures(volume: VolumeUsage) {
+  const { level, usedRatio: ratio, usedBytes: used, availableBytes: available, sizeBytes: size } = volume;
+  if (level === "not_measured" || ratio === null || used === null || available === null || size === null) {
+    return null;
+  }
+  return { ratio, used, available, size };
+}
+
+function VolumeUsageRow({ volume }: { volume: VolumeUsage }) {
+  const figures = measuredFigures(volume);
+  const color = TONE_COLOR[volumeUsageTone(volume.level)];
+  return (
+    <li className="px-4 py-2.5 text-[13px]" data-testid="volume-usage" data-level={volume.level}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 truncate font-mono text-[12.5px]" style={{ color: "var(--ink)" }}>
+          {volume.name}
+        </span>
+        <span className="min-w-0 text-[12.5px]" style={{ color: "var(--ink-4)" }}>
+          {volume.agent?.agentName ? <AgentLabel agent={volume.agent} /> : VOLUME_GROUP_LABELS[volume.group]}
+        </span>
+        {figures && (
+          <span className="ml-auto text-[12px] font-medium" style={{ color }}>
+            {formatPercent(figures.ratio)}
+          </span>
+        )}
+      </div>
+      {figures ? (
+        <>
+          <UsageMeter ratio={figures.ratio} label={`${volume.name} used`} className="mt-1.5" />
+          <p className="m-0 mt-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
+            {formatBytes(figures.used)} used · {formatBytes(figures.available)} free of {formatBytes(figures.size)}
+          </p>
+        </>
+      ) : (
+        <p className="m-0 mt-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
+          Not measured: {volume.notMeasured ? NOT_MEASURED_TEXT[volume.notMeasured] : "no reading yet"}.
+        </p>
+      )}
+    </li>
+  );
+}
+
+/**
  * Every volume claim in the namespace, by what it belongs to. A stopped agent keeps its
  * volume, and an orphaned one is left behind by an agent that no longer exists; both count
  * against the storage quota.
@@ -20,10 +68,12 @@ const GROUP_COLOR: Record<VolumeGroup, string> = {
 export function VolumesPanel({
   volumes,
   attentionTotal,
+  usageTotal,
   state,
 }: {
   volumes: VolumeAllocation;
   attentionTotal: number;
+  usageTotal: number;
   state: SourceState | undefined;
 }) {
   const total = volumes.totalRequestedBytes;
@@ -74,6 +124,14 @@ export function VolumesPanel({
             ))}
           </dl>
         </div>
+      )}
+
+      {volumes.usage.length > 0 && (
+        <ExpandableList total={usageTotal} className="mt-3" testId="volume-usage-list" summary="How full each volume is">
+          {volumes.usage.map((volume) => (
+            <VolumeUsageRow key={volume.name} volume={volume} />
+          ))}
+        </ExpandableList>
       )}
 
       {volumes.attention.length > 0 && (

@@ -5,8 +5,10 @@ import type {
   CapacityLine,
   EnvironmentSource,
   HealthLevel,
+  NotMeasuredReason,
   SourceState,
   VolumeGroup,
+  VolumeUsageLevel,
 } from "./schemas";
 
 export const environmentHealthKey = {
@@ -29,6 +31,8 @@ export const SOURCE_LABELS: Record<EnvironmentSource, string> = {
   resource_quotas: "Resource quota",
   events: "Events",
   prometheus: "Monitoring",
+  // Without it, Agent volumes are still measured from inside each Agent; platform ones are not.
+  kubelet: "Platform volume usage",
 };
 
 /** Why a source is missing, in the words an administrator would act on. */
@@ -37,6 +41,20 @@ export const SOURCE_STATE_TEXT: Record<Exclude<SourceState, "available">, string
   unavailable: "could not be read",
   not_configured: "not set up in this environment",
 };
+
+/** Why a volume shows no figure, rather than a number that would mislead. */
+export const NOT_MEASURED_TEXT: Record<NotMeasuredReason, string> = {
+  not_mounted: "nothing running uses it",
+  size_not_enforced: "this storage doesn't enforce volume sizes",
+  no_reading: "no reading yet",
+};
+
+export function volumeUsageTone(level: VolumeUsageLevel): Tone {
+  if (level === "critical") return "err";
+  if (level === "warning") return "warn";
+  if (level === "ok") return "ok";
+  return "muted";
+}
 
 export const VOLUME_GROUP_LABELS: Record<VolumeGroup, string> = {
   infrastructure: "Platform services",
