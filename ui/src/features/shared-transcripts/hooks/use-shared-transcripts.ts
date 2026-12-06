@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
@@ -14,6 +14,7 @@ import {
   type ShareSelection,
   type ShareSource,
   type SharedTranscriptPage,
+  type SharedTranscriptPreviewCursor,
   type SharedTranscript,
   type SharedTranscriptCreated,
   type SharedTranscriptTab,
@@ -56,12 +57,17 @@ export function useSharedTranscripts(
   });
 }
 
-/** The messages as they would be shared, read fresh each time the Share dialog opens. */
+/**
+ * The messages as they would be shared, read fresh each time the Share dialog opens. A
+ * Conversation comes a page at a time, latest first; `fetchNextPage` loads the page
+ * before the earliest one loaded. A Web Chat thread comes whole.
+ */
 export function useSharePreview(agentId: string, source: ShareSource, enabled: boolean) {
   const orgApiBase = useOrganizationApiBase();
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: sharedTranscriptsKey.preview(orgApiBase, agentId, source),
-    queryFn: async () => {
+    initialPageParam: null as SharedTranscriptPreviewCursor | null,
+    queryFn: async ({ pageParam }) => {
       // Query params are not decamelized by the API client, so they are written in snake_case.
       const response =
         source.kind === "WEB_CHAT_THREAD"
@@ -74,14 +80,20 @@ export function useSharePreview(agentId: string, source: ShareSource, enabled: b
                 connection_id: source.connectionId,
                 channel_id: source.channelId,
                 ...(source.threadRootId ? { thread_root_id: source.threadRootId } : {}),
+                ...(pageParam
+                  ? { before_occurred_at: pageParam.beforeOccurredAt, before_id: pageParam.beforeId }
+                  : {}),
               },
               schema: SharedTranscriptPreviewSchema,
             });
       return response.data;
     },
+    getNextPageParam: (page) => page.nextCursor ?? null,
     enabled: enabled && !!orgApiBase,
     staleTime: 0,
     gcTime: 0,
+    // A refetch would reload every page and could reset the sharer's choice.
+    refetchOnWindowFocus: false,
   });
 }
 

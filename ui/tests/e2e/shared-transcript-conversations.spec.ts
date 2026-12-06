@@ -63,24 +63,24 @@ const thread = {
 
 /** The preview the API gives for the thread: numbered across the thread, names for the sharer. */
 const threadPreview = [
-  { id: id(1), from_agent: false, sender_label: "User 1", participant: 1, sender_name: "Alice", content: "Billing export is failing" },
+  { id: id(1), from_agent: false, sender_label: "User 1", participant: "p1", sender_name: "Alice", content: "Billing export is failing" },
   { id: id(2), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Which account?" },
-  { id: id(3), from_agent: false, sender_label: "User 2", participant: 2, sender_name: "Bob", content: "Acme, since Monday" },
-  { id: id(4), from_agent: false, sender_label: "User 1", participant: 1, sender_name: "Alice", content: "Same for Globex" },
-].map((item, index) => ({ ...item, occurred_at: `2026-12-02T09:0${index + 1}:00Z`, thread_root_id: id(1) }));
+  { id: id(3), from_agent: false, sender_label: "User 2", participant: "p2", sender_name: "Bob", content: "Acme, since Monday" },
+  { id: id(4), from_agent: false, sender_label: "User 1", participant: "p1", sender_name: "Alice", content: "Same for Globex" },
+].map((item, index) => ({ ...item, occurred_at: `2026-12-02T09:0${index + 1}:00Z`, thread_key: "t1" }));
 
 /** The channel's preview: the thread above, then a second one about an invoice. */
 const channelPreview = [
   ...threadPreview,
   ...[
-    { id: id(7), from_agent: false, sender_label: "User 3", participant: 3, sender_name: "Cara", content: "Where is my invoice PDF?" },
+    { id: id(7), from_agent: false, sender_label: "User 3", participant: "p3", sender_name: "Cara", content: "Where is my invoice PDF?" },
     { id: id(8), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Under Billing, Documents." },
-    { id: id(9), from_agent: false, sender_label: "User 3", participant: 3, sender_name: "Cara", content: "Found it, thanks" },
-  ].map((item, index) => ({ ...item, occurred_at: `2026-12-02T11:0${index}:00Z`, thread_root_id: id(7) })),
+    { id: id(9), from_agent: false, sender_label: "User 3", participant: "p3", sender_name: "Cara", content: "Found it, thanks" },
+  ].map((item, index) => ({ ...item, occurred_at: `2026-12-02T11:0${index}:00Z`, thread_key: "t7" })),
 ];
 
 const dmPreview = [
-  { id: id(5), from_agent: false, sender_label: "User 1", participant: 1, sender_name: "Dana", content: "Can you reset my password?" },
+  { id: id(5), from_agent: false, sender_label: "User 1", participant: "p1", sender_name: "Dana", content: "Can you reset my password?" },
   { id: id(6), from_agent: true, sender_label: "Maya", participant: null, sender_name: null, content: "Done." },
 ].map((item, index) => ({ ...item, occurred_at: `2026-12-02T10:0${index}:00Z` }));
 
@@ -196,7 +196,7 @@ test.describe("Share from Conversations", () => {
     await page.getByRole("button", { name: /Dana/ }).first().click();
     await page.getByRole("button", { name: "Share direct message" }).click();
     const dialog = page.getByRole("dialog", { name: "Share this direct message" });
-    await expect(dialog.getByRole("alert").filter({ hasText: "This is a direct message" })).toBeVisible();
+    await expect(dialog.getByRole("note").filter({ hasText: "This is a direct message" })).toBeVisible();
     await expect(dialog.getByText("Someone wrote to Maya privately.", { exact: false })).toBeVisible();
     await expect(dialog.getByText("User 1 · Dana")).toBeVisible();
     await expect(dialog.getByText(/^Thread/)).toHaveCount(0);
@@ -339,5 +339,80 @@ test.describe("Share from Conversations", () => {
 
     await expect(page.getByText("Billing export is failing")).toBeVisible();
     await expect(page.getByRole("button", { name: /^Share (thread|channel|direct message)$/ })).toHaveCount(0);
+  });
+});
+
+/** A long channel's preview, served a hundred at a time, latest first, like the API. */
+async function serveLongChannel(page: Page, total: number) {
+  const longId = (index: number) => `${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`;
+  const at = (index: number) => new Date(Date.UTC(2026, 11, 1) + index * 60_000).toISOString();
+  const all = Array.from({ length: total }, (_, index) => ({
+    id: longId(index),
+    from_agent: index % 2 === 1,
+    sender_label: index % 2 === 1 ? "Maya" : "User",
+    participant: index % 2 === 1 ? null : "alice",
+    sender_name: index % 2 === 1 ? null : "Alice",
+    content: `message ${index}`,
+    occurred_at: at(index),
+    thread_key: null,
+  }));
+  const cursors: (string | null)[] = [];
+  await page.route("**/api/v1/organizations/*/agents/*/shared-transcripts/conversation-preview**", (route) => {
+    const before = new URL(route.request().url()).searchParams.get("before_id");
+    cursors.push(before);
+    const end = before === null ? total : all.findIndex((message) => message.id === before);
+    const start = Math.max(0, end - 100);
+    return route.fulfill({
+      json: {
+        messages: all.slice(start, end),
+        has_earlier: start > 0,
+        next_cursor: start > 0 ? { before_occurred_at: at(start), before_id: longId(start) } : null,
+        max_messages: 500,
+        own_name: null,
+      },
+    });
+  });
+  return { cursors, longId };
+}
+
+test.describe("Share a long channel from Conversations", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("opens on the latest hundred and loads earlier ones on scrolling up", async ({ page }) => {
+    await openConversations(page, OWNER);
+    const { cursors, longId } = await serveLongChannel(page, 250);
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await expect(dialog.getByRole("note").filter({ hasText: "Anyone with the link can read it" })).toContainText(
+      "Email addresses and common API keys are replaced",
+    );
+    await expect(dialog.getByText("100 of 100 loaded messages selected.", { exact: false })).toBeVisible();
+    await expect(dialog.getByText("message 249", { exact: true })).toBeInViewport();
+
+    await dialog.getByRole("list", { name: "Messages" }).evaluate((list) => list.scrollTo({ top: 0 }));
+    await expect(dialog.getByText("100 of 200 loaded messages selected.", { exact: false })).toBeVisible();
+    expect(cursors.slice(0, 2)).toEqual([null, longId(150)]);
+    // The place the sharer scrolled to stays on screen once the earlier page is above it.
+    await expect(dialog.getByText("message 150", { exact: true })).toBeInViewport();
+  });
+
+  test("Select all loads the messages not loaded yet, up to the most a share holds", async ({ page }) => {
+    const sent = await openConversations(page, OWNER);
+    const { cursors, longId } = await serveLongChannel(page, 620);
+
+    await page.getByRole("button", { name: "Share channel" }).click();
+    const dialog = page.getByRole("dialog", { name: "Share this channel" });
+    await expect(dialog.getByText("100 of 100 loaded messages selected.", { exact: false })).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Select all" }).click();
+    await expect(dialog.getByText("500 of 500 loaded messages selected.", { exact: false })).toBeVisible();
+    expect(cursors).toHaveLength(5);
+
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await expect(page.getByRole("dialog", { name: "Share link ready" })).toBeVisible();
+    const included = sent.create?.included_message_ids as string[];
+    expect(included).toHaveLength(500);
+    expect(sent.create).toMatchObject({ first_message_id: longId(120), last_message_id: longId(619) });
   });
 });

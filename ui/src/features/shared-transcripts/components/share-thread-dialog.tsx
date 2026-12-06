@@ -1,7 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useDeferredValue, useMemo, useRef, useState, type MouseEvent } from "react";
+import {
+  Fragment,
+  useDeferredValue,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import { ArrowRight, ChevronDown, CopyIcon, ExternalLink, Link2, Link2Off, SearchIcon, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
@@ -94,6 +104,14 @@ export function ShareThreadDialog({
     : `${orgBase}/settings?tab=shared-chats`;
   const preview = useSharePreview(agentId, source, open && !created);
   const place = placeOf(source, directMessage);
+  const loaded = preview.data ? combinePages(preview.data.pages) : null;
+
+  /** Loads the page before the earliest one loaded, and returns every loaded message. */
+  async function loadEarlier(): Promise<LoadedPreview> {
+    const result = await preview.fetchNextPage();
+    if (result.isError || !result.data) throw result.error ?? new Error("Could not load earlier messages");
+    return combinePages(result.data.pages);
+  }
 
   function handleOpenChange(next: boolean) {
     if (!next) setCreated(null);
@@ -107,7 +125,7 @@ export function ShareThreadDialog({
           <CreatedStep created={created} onDone={() => handleOpenChange(false)} />
         ) : preview.isPending ? (
           <LoadingStep place={place} />
-        ) : preview.isError ? (
+        ) : preview.isError || !loaded ? (
           <>
             <DialogHeader>
               <DialogTitle>Share this {place}</DialogTitle>
@@ -121,13 +139,16 @@ export function ShareThreadDialog({
           </>
         ) : (
           <ChooseStep
-            // A fresh preview starts a fresh selection.
-            key={preview.dataUpdatedAt}
+            // A fresh preview starts a fresh selection; loading earlier pages keeps it.
+            key={loaded.messages.at(-1)?.id ?? "empty"}
             agentId={agentId}
             agentName={agentName}
             source={source}
             place={place}
-            preview={preview.data}
+            preview={loaded}
+            hasMore={preview.hasNextPage}
+            loadingMore={preview.isFetchingNextPage}
+            onLoadEarlier={loadEarlier}
             manageHref={manageHref}
             onCreated={setCreated}
             onCancel={() => handleOpenChange(false)}
@@ -153,19 +174,51 @@ function LoadingStep({ place }: { place: Place }) {
   );
 }
 
+/** Every loaded page as one preview, oldest message first. Pages come latest first. */
+interface LoadedPreview extends SharedTranscriptPreview {
+  hasMore: boolean;
+}
+
+function combinePages(pages: SharedTranscriptPreview[]): LoadedPreview {
+  const [latest] = pages;
+  const earliest = pages[pages.length - 1];
+  return {
+    ...latest,
+    messages: [...pages].reverse().flatMap((page) => page.messages),
+    hasEarlier: earliest.hasEarlier,
+    hasMore: earliest.nextCursor != null,
+  };
+}
+
 interface ChooseStepProps {
   agentId: string;
   agentName: string;
   source: ShareSource;
   place: Place;
   preview: SharedTranscriptPreview;
+  /** Whether earlier messages can be loaded, and whether they are loading. */
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadEarlier: () => Promise<LoadedPreview>;
   /** Where the sharer manages their links. */
   manageHref: string;
   onCreated: (created: SharedTranscriptCreated) => void;
   onCancel: () => void;
 }
 
-function ChooseStep({ agentId, agentName, source, place, preview, manageHref, onCreated, onCancel }: ChooseStepProps) {
+function ChooseStep({
+  agentId,
+  agentName,
+  source,
+  place,
+  preview,
+  hasMore,
+  loadingMore,
+  onLoadEarlier,
+  manageHref,
+  onCreated,
+  onCancel,
+}: ChooseStepProps) {
   const { messages, maxMessages, ownName, hasEarlier, shares } = preview;
   // Everything by default, or the latest messages that fit when the thread is longer.
   const [included, setIncluded] = useState(() => new Set(messages.slice(-maxMessages).map((m) => m.id)));
@@ -173,9 +226,16 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
   const [showOwnName, setShowOwnName] = useState(false);
   const [query, setQuery] = useState("");
   // Conversations only: the sharer's label for each preview participant, instead of "User N".
-  const [labels, setLabels] = useState<Record<number, string>>({});
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  const [selectingAll, setSelectingAll] = useState(false);
   const needle = useDeferredValue(query).trim().toLocaleLowerCase();
-  const lastToggled = useRef<number | null>(null);
+  // By id: loading earlier messages moves every index.
+  const lastToggled = useRef<string | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const topOfList = useRef<HTMLLIElement>(null);
+  // The list's distance from its bottom before earlier messages load above, to keep the
+  // sharer's place once they do.
+  const keepPlace = useRef<number | null>(null);
   const share = useShareTranscript(agentId);
   // Everyone in a Conversation is anonymized; only a Web Chat sharer may show their name.
   const anonymized = source.kind === "CONVERSATION";
@@ -209,10 +269,10 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
         text?.toLocaleLowerCase().includes(needle),
       );
     const matched = messages.filter(matches);
-    const roots = new Set(matched.map((message) => message.threadRootId).filter((root) => root != null));
+    const roots = new Set(matched.map((message) => message.threadKey).filter((root) => root != null));
     return new Set(
       messages
-        .filter((message) => matches(message) || (message.threadRootId != null && roots.has(message.threadRootId)))
+        .filter((message) => matches(message) || (message.threadKey != null && roots.has(message.threadKey)))
         .map((message) => message.id),
     );
   }, [messages, needle]);
@@ -223,7 +283,7 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
   // A share numbers its own participants from 1, in order of appearance among the
   // messages it holds, so the numbers follow the selection.
   const participantNumbers = useMemo(() => {
-    const numbers = new Map<number, number>();
+    const numbers = new Map<string, number>();
     for (const message of messages) {
       if (included.has(message.id) && message.participant != null && !numbers.has(message.participant)) {
         numbers.set(message.participant, numbers.size + 1);
@@ -256,8 +316,8 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
   const threads = useMemo(() => {
     const held = new Map<string, number>();
     for (const message of messages) {
-      if (message.threadRootId && included.has(message.id)) {
-        held.set(message.threadRootId, (held.get(message.threadRootId) ?? 0) + 1);
+      if (message.threadKey && included.has(message.id)) {
+        held.set(message.threadKey, (held.get(message.threadKey) ?? 0) + 1);
       }
     }
     const numbers = new Map<string, number>();
@@ -285,8 +345,10 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
     const id = messages[index].id;
     const value = !included.has(id);
     // Shift-click sets every message between the last one toggled and this one.
-    const from = event.shiftKey && lastToggled.current !== null ? Math.min(lastToggled.current, index) : index;
-    const to = event.shiftKey && lastToggled.current !== null ? Math.max(lastToggled.current, index) : index;
+    const previous = lastToggled.current === null ? -1 : messages.findIndex((m) => m.id === lastToggled.current);
+    const run = event.shiftKey && previous !== -1;
+    const from = run ? Math.min(previous, index) : index;
+    const to = run ? Math.max(previous, index) : index;
     setIncluded((current) => {
       const next = new Set(current);
       for (const message of messages.slice(from, to + 1)) {
@@ -297,8 +359,70 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
       }
       return next;
     });
-    lastToggled.current = index;
+    lastToggled.current = id;
   }
+
+  async function loadEarlier(): Promise<LoadedPreview | null> {
+    const element = list.current;
+    if (element) keepPlace.current = element.scrollHeight - element.scrollTop;
+    try {
+      return await onLoadEarlier();
+    } catch (error) {
+      keepPlace.current = null;
+      toastError(error, "Could not load earlier messages");
+      return null;
+    }
+  }
+
+  // Select all reaches past the loaded messages: it loads earlier pages until a share's
+  // limit is loaded or the history ends, then selects the latest that fit.
+  async function selectAll() {
+    setSelectingAll(true);
+    try {
+      let loaded: SharedTranscriptPreviewMessage[] = messages;
+      let more = hasMore;
+      while (more && loaded.length < maxMessages) {
+        const next = await loadEarlier();
+        if (!next) return;
+        loaded = next.messages;
+        more = next.hasMore;
+      }
+      setIncluded(new Set(loaded.slice(-maxMessages).map((m) => m.id)));
+    } finally {
+      setSelectingAll(false);
+    }
+  }
+
+  // The list opens on the latest messages, like the conversation itself.
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, []);
+
+  // Earlier messages load above: keep what the sharer was looking at in place.
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element && keepPlace.current !== null) {
+      element.scrollTop = element.scrollHeight - keepPlace.current;
+      keepPlace.current = null;
+    }
+  }, [messages.length]);
+
+  // Scrolling to the top of the list loads the messages before it.
+  const onReachTop = useEffectEvent(() => void loadEarlier());
+  useEffect(() => {
+    const root = list.current;
+    const target = topOfList.current;
+    if (!root || !target || !hasMore || loadingMore || selectingAll) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) onReachTop();
+      },
+      { root, rootMargin: "120px 0px 0px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, selectingAll]);
 
   async function createLink() {
     if (!selection) return;
@@ -357,9 +481,10 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() => setIncluded(new Set(messages.slice(-maxMessages).map((m) => m.id)))}
+              disabled={selectingAll}
+              onClick={() => void selectAll()}
             >
-              {messages.length > maxMessages ? `Select latest ${maxMessages}` : "Select all"}
+              {selectingAll ? "Loading…" : messages.length > maxMessages ? `Select latest ${maxMessages}` : "Select all"}
             </Button>
           )}
           <Button type="button" size="sm" variant="ghost" onClick={() => setIncluded(new Set())}>
@@ -368,9 +493,18 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
         </div>
       </div>
       <ol
+        ref={list}
         aria-label="Messages"
+        aria-busy={loadingMore}
         className="flex max-h-[42vh] flex-col overflow-y-auto rounded-md border"
       >
+        {hasMore && (
+          <li ref={topOfList} className="flex justify-center border-b px-3 py-1.5">
+            <Button type="button" size="sm" variant="ghost" disabled={loadingMore} onClick={() => void loadEarlier()}>
+              {loadingMore ? "Loading earlier messages…" : "Load earlier messages"}
+            </Button>
+          </li>
+        )}
         {shown?.size === 0 && (
           <li className="px-3 py-6 text-center text-sm text-muted-foreground">
             No messages match “{query.trim()}”.
@@ -380,8 +514,8 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
           if (shown && !shown.has(message.id)) return null;
           const checked = included.has(message.id);
           const inputId = `shared-transcript-message-${message.id}`;
-          const root = message.threadRootId;
-          const startsThread = root != null && messages[index - 1]?.threadRootId !== root;
+          const root = message.threadKey;
+          const startsThread = root != null && messages[index - 1]?.threadKey !== root;
           return (
             <Fragment key={message.id}>
               {startsThread && (
@@ -411,10 +545,12 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
         })}
       </ol>
       <p className="text-xs text-muted-foreground" aria-live="polite">
-        {selection ? `${selection.count} of ${messages.length} messages selected.` : "No messages selected."}
-        {shown && ` ${shown.size} shown.`}
+        {selection
+          ? `${selection.count} of ${messages.length} ${hasMore ? "loaded " : ""}messages selected.`
+          : "No messages selected."}
+        {shown && ` ${shown.size} shown${hasMore ? " (search covers the loaded messages)" : ""}.`}
         {selection && " Shift-click to select a run."}
-        {hasEarlier && ` Only the latest ${messages.length} messages can be shared.`}
+        {hasEarlier && !hasMore && ` Only the latest ${messages.length} messages can be shared.`}
       </p>
       {tooLong && selection && (
         <p role="alert" className="text-xs text-destructive">
@@ -436,15 +572,16 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
         </DialogDescription>
       </DialogHeader>
 
-      {place === "direct message" && (
-        <Alert>
-          <TriangleAlert />
-          <AlertTitle>This is a direct message</AlertTitle>
-          <AlertDescription>
-            {`Someone wrote to ${agentName} privately. Share it only if they would be comfortable with anyone reading it.`}
-          </AlertDescription>
-        </Alert>
-      )}
+      {/* Always shown, so a note: an alert would be announced as if something went wrong. */}
+      <Alert role="note">
+        <TriangleAlert />
+        <AlertTitle>{place === "direct message" ? "This is a direct message" : "Anyone with the link can read it"}</AlertTitle>
+        <AlertDescription>
+          {place === "direct message" &&
+            `Someone wrote to ${agentName} privately. Share it only if they would be comfortable with anyone reading it. `}
+          {`Email addresses and common API keys are replaced${anonymized ? ", and people are numbered" : ""}. Anything else in the text, such as phone numbers, passwords or customer details, is published as written, so leave out messages that hold it.`}
+        </AlertDescription>
+      </Alert>
 
       {shares.length > 0 && <EarlierLinks shares={shares} manageHref={manageHref} />}
 
@@ -573,7 +710,8 @@ function ChooseStep({ agentId, agentName, source, place, preview, manageHref, on
         </p>
       )}
 
-      <DialogFooter>
+      {/* Kept in view while the dialog scrolls, so a short screen still reaches Create link. */}
+      <DialogFooter className="sticky -bottom-6 z-10 -mx-6 -mb-6 border-t bg-popover px-6 py-4">
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
