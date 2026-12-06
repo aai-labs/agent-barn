@@ -49,7 +49,7 @@ from api.domains.agents.models import (
     storage_move_unfinished,
 )
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.restore_point_job import EXIT_RESTORE_FAILED
+from api.domains.agents.restore_point_job import EXIT_RESTORE_FAILED, EXIT_RESTORE_TOO_LARGE
 from api.domains.agents.storage_move import StorageMoveService
 from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.restore_points.repository import RestorePointRepository
@@ -155,9 +155,10 @@ class _Cluster:
         k8s.has_pods_for_deployment.return_value = False
         k8s.get_job.side_effect = self._get_job
         k8s.read_job_logs.side_effect = self._logs
-        k8s.get_job_exit_code.side_effect = lambda name, namespace: (
-            EXIT_RESTORE_FAILED if self._outcome(name) == "failed" else None
-        )
+        k8s.get_job_exit_code.side_effect = lambda name, namespace: {
+            "failed": EXIT_RESTORE_FAILED,
+            "too_large": EXIT_RESTORE_TOO_LARGE,
+        }.get(self._outcome(name))
         k8s.get_pod_name_for_job.return_value = "job-pod"
         k8s.read_pod_logs.return_value = ""
         k8s.get_pod_readiness.return_value = _READY
@@ -238,6 +239,8 @@ class _Cluster:
     def _logs(self, name, namespace):
         if name.startswith("rp-cap-"):
             return self._manifest + "\n" if self._capture_ok else "capture failed: disk error"
+        if self._outcome(name) == "too_large":
+            return "The restore point's files take 5.00 GiB, more than the 4.92 GiB the agent's storage holds."
         return "restore failed: no space left on device" if self._outcome(name) == "failed" else ""
 
     def finish_running_restores(self) -> None:
@@ -465,6 +468,22 @@ def test_a_restore_still_running_when_the_wait_ends_leaves_the_move_interrupted(
             assert_that(agent.storage_move_step, equal_to(StorageMoveStep.RESTORING))
             assert_that(storage_move_in_flight(agent), equal_to(False))
             assert_that(cluster.agent_claims_created, equal_to(["5Gi"]))
+
+
+def test_files_the_new_volume_cannot_hold_put_the_volume_back_at_its_old_size():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB, restores=("too_large", "ok"))
+
+        with when("the restore onto the new volume finds the files too large for it"):
+            _move(context, small, restart=True)
+
+        with then("the move is not taken for done: the volume is back at its old size, with the files"):
+            assert_that(cluster.agent_volume_request, equal_to(_OLD_CLAIM))
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.MOVE_FAILED))
+            assert_that(agent.agent_storage_size_id, none())
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
 
 
 # --- the Jobs that mount the Agent's volume ----------------------------------------------

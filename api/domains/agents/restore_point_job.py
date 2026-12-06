@@ -31,6 +31,11 @@ SIZE_SETTING_NAME = "RESTORE_POINT_SIZE"
 
 EXIT_BACKUP_FAILED = 2
 EXIT_RESTORE_FAILED = 3
+# The archive's files would not fit the volume they were to be restored onto. Checked before
+# anything else runs, so the volume and any safety copy are untouched.
+EXIT_RESTORE_TOO_LARGE = 4
+
+_GIB = 1024**3
 
 _READ_CHUNK_BYTES = 1024 * 1024
 
@@ -103,6 +108,10 @@ OPENCLAW_BOT_HOME_EXCLUDED = (".config", ".local", "aai-cli")
 
 class ArchiveValidationError(Exception):
     pass
+
+
+class ArchiveTooLargeError(Exception):
+    """The archive's files take more than the volume they would be restored onto holds."""
 
 
 class DestinationFullError(Exception):
@@ -280,6 +289,42 @@ def validate_archive(archive_path: Path, target: Path) -> None:
         raise ArchiveValidationError(f"The archive could not be read: {exc}") from exc
 
 
+def archive_content_bytes(archive_path: Path) -> int:
+    """What extracting the archive writes, counted as its capture counted `content_bytes`.
+
+    Measured from the archive itself, so a restore point captured before captures recorded it,
+    or whose measurements the API could not read, is checked too.
+    """
+    content_bytes = 0
+    directories: set[str] = set()
+    with tarfile.open(archive_path, "r:gz") as tar:
+        for member in tar:
+            content_bytes += _whole_blocks(member.size) if member.isreg() else CONTENT_BLOCK_BYTES
+            directories.update(_parent_directories(member.name))
+    return content_bytes + len(directories) * CONTENT_BLOCK_BYTES
+
+
+def volume_capacity_bytes(target: Path) -> int:
+    """How much the volume can hold, leaving out the blocks its filesystem keeps for root.
+
+    The Job may not run as root, and an emptied volume frees all the rest. Where storage does
+    not enforce sizes this is the node's disk, so nothing is refused there.
+    """
+    stats = os.statvfs(target)
+    reserved = stats.f_bfree - stats.f_bavail
+    return (stats.f_blocks - reserved) * stats.f_frsize
+
+
+def assert_archive_fits(target: Path, archive_dir: Path) -> None:
+    needed = archive_content_bytes(archive_dir / ARCHIVE_NAME)
+    capacity = volume_capacity_bytes(target)
+    if needed > capacity:
+        raise ArchiveTooLargeError(
+            f"The restore point's files take {needed / _GIB:.2f} GiB, more than the "
+            f"{capacity / _GIB:.2f} GiB the agent's storage holds."
+        )
+
+
 def _wipe_contents(target: Path) -> None:
     for entry in target.iterdir():
         if entry.is_dir() and not entry.is_symlink():
@@ -374,6 +419,15 @@ def main() -> None:
     target = _required_env(ENV_TARGET)
     backup = os.environ.get(ENV_BACKUP)
     archive_dir = _required_env(ENV_ARCHIVE)
+
+    try:
+        assert_archive_fits(target, archive_dir)
+    except ArchiveTooLargeError as exc:
+        emit_failure(str(exc))
+        raise SystemExit(EXIT_RESTORE_TOO_LARGE) from exc
+    except tarfile.TarError, OSError, EOFError:
+        # An archive that cannot be read is refused by validation, with its own reason.
+        pass
 
     if backup:
         try:

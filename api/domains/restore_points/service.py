@@ -42,7 +42,12 @@ from api.domains.agents.models import (
 from api.domains.agents.override_repository import AgentOverrideRepository
 from api.domains.agents.provisioning_errors import AgentProvisioningOperation
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.restore_point_job import ENV_BACKUP, EXIT_BACKUP_FAILED, EXIT_RESTORE_FAILED
+from api.domains.agents.restore_point_job import (
+    ENV_BACKUP,
+    EXIT_BACKUP_FAILED,
+    EXIT_RESTORE_FAILED,
+    EXIT_RESTORE_TOO_LARGE,
+)
 from api.domains.agents.selection import SelectionValidator
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import ActorIdentity, ActorIdentityType
@@ -106,6 +111,34 @@ SCHEDULED_DID_NOT_RUN_DETAIL = (
     f"or its files need longer to archive: raise {CAPTURE_TIMEOUT_SETTING}."
 )
 SYSTEM_ACTOR_DISPLAY = "Agent Barn"
+RESTORE_POINT_TOO_LARGE = "RESTORE_POINT_TOO_LARGE"
+NOT_TAKEN_TOO_LARGE_DETAIL = "Not taken: the restore it was for did not fit the Agent's storage, so nothing changed."
+
+
+class RestorePointTooLarge(HTTPException):
+    """A restore point whose files take more than the storage the Agent has now, as after a move
+    to a smaller size. Refused before anything changes; it fits again once the Agent has more."""
+
+    def __init__(self, content_bytes: int, provisioned_storage_bytes: int) -> None:
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": RESTORE_POINT_TOO_LARGE,
+                "message": (
+                    "This restore point holds more than this agent's storage does now. "
+                    "Give the agent more storage to restore it."
+                ),
+                "content_bytes": content_bytes,
+                "provisioned_storage_bytes": provisioned_storage_bytes,
+            },
+        )
+
+
+def fits_storage(content_bytes: int | None, provisioned_storage_bytes: int | None) -> bool | None:
+    """Whether a restore point's files fit the Agent's storage; None when either is unknown."""
+    if content_bytes is None or provisioned_storage_bytes is None:
+        return None
+    return content_bytes <= provisioned_storage_bytes
 
 
 def _display(context: CurrentUserContext) -> str:
@@ -130,6 +163,8 @@ def _selection_type(agent: Agent) -> str:
 class _RestoreOutcome(str, enum.Enum):
     BACKUP_FAILED = "BACKUP_FAILED"
     EXTRACTION_FAILED = "EXTRACTION_FAILED"
+    # The archive would not fit the Agent's volume; refused before the safety copy or the wipe.
+    TOO_LARGE = "TOO_LARGE"
     UNKNOWN = "UNKNOWN"
 
 
@@ -267,11 +302,14 @@ class RestorePointService:
         scope = self._read_scope(agent_id, context)
         self.reconcile_agent(agent_id)
         page = self.repository.find_by_agent(agent_id, pagination, scope)
+        has = self._provisioned_storage_bytes(agent_id)
         return AgentRestorePointList(
             page=page.page,
             page_size=page.page_size,
             total=page.total,
-            items=page.items,
+            items=[
+                item.model_copy(update={"fits_storage": fits_storage(item.content_bytes, has)}) for item in page.items
+            ],
             cap=self.config.restore_point_max_per_agent,
             manual_count=self.repository.count_manual_for_agent(agent_id),
             scheduled_cap=self.config.restore_point_scheduled_max_per_agent,
@@ -449,6 +487,8 @@ class RestorePointService:
                 )
             if outcome == _RestoreOutcome.BACKUP_FAILED:
                 self.repository.mark_restored(row.id)
+            elif outcome == _RestoreOutcome.TOO_LARGE:
+                self._resolve_too_large(row, reason)
             elif row.backup_skipped_by_user:
                 self.repository.mark_restore_retryable(row.id, reason[:_MAX_FAILURE_REASON])
             else:
@@ -457,10 +497,25 @@ class RestorePointService:
 
         if outcome == _RestoreOutcome.EXTRACTION_FAILED:
             self._succeed(row)
+        elif outcome == _RestoreOutcome.TOO_LARGE:
+            self._fail_capture(row, NOT_TAKEN_TOO_LARGE_DETAIL)
         elif outcome == _RestoreOutcome.BACKUP_FAILED:
             self._fail_capture(row, reason)
         else:
             self._fail(row, reason)
+
+    def _resolve_too_large(self, row: AgentRestorePoint, reason: str) -> None:
+        """A restore its Job refused because the files would not fit: nothing changed, so the
+        restore point can be used again once the Agent has more storage, and says why.
+
+        A storage move reads a ready backup as a restore that succeeded, so while one is
+        unfinished the row fails instead, and the move recovers from it.
+        """
+        agent = self.agent_repository.get_by_id(row.agent_id)
+        if agent is not None and storage_move_unfinished(agent):
+            self._fail(row, reason)
+        else:
+            self.repository.mark_restore_retryable(row.id, reason[:_MAX_FAILURE_REASON])
 
     def _restore_outcome(self, job: V1Job, job_name: str, namespace: str) -> _RestoreOutcome:
         if self.k8s.get_pod_name_for_job(job_name, namespace) is None:
@@ -470,6 +525,8 @@ class RestorePointService:
             return _RestoreOutcome.BACKUP_FAILED
         if exit_code == EXIT_RESTORE_FAILED:
             return _RestoreOutcome.EXTRACTION_FAILED
+        if exit_code == EXIT_RESTORE_TOO_LARGE:
+            return _RestoreOutcome.TOO_LARGE
         if not _ran_safety_copy(job):
             # The missing manifest below proves the wipe never ran only because
             # the safety copy prints one first. Without that phase nothing runs
@@ -549,7 +606,16 @@ class RestorePointService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Restore point {restore_point_id} not found",
             )
-        return AgentRestorePointRead.model_validate(restore_point)
+        return self._read(restore_point)
+
+    def _provisioned_storage_bytes(self, agent_id: UUID) -> int | None:
+        agent = self.agent_repository.get_by_id(agent_id)
+        return agent.provisioned_storage_bytes if agent is not None else None
+
+    def _read(self, row: AgentRestorePoint) -> AgentRestorePointRead:
+        read = AgentRestorePointRead.model_validate(row)
+        read.fits_storage = fits_storage(row.content_bytes, self._provisioned_storage_bytes(row.agent_id))
+        return read
 
     def create_restore_point(
         self,
@@ -982,6 +1048,14 @@ class RestorePointService:
                 )
             if target.status != RestorePointStatus.READY:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_READY_DETAIL)
+            # A managed update rolls back to a backup it took minutes earlier, of this volume.
+            if (
+                not managed_update
+                and target.content_bytes is not None
+                and current.provisioned_storage_bytes is not None
+                and fits_storage(target.content_bytes, current.provisioned_storage_bytes) is False
+            ):
+                raise RestorePointTooLarge(target.content_bytes, current.provisioned_storage_bytes)
             if self.repository.find_owing_replay_for_agent(agent_id):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CAPTURE_IN_FLIGHT_DETAIL)
 
@@ -1031,7 +1105,7 @@ class RestorePointService:
         self._dispatch(result.delivery_ids)
 
         refreshed = self.repository.get_in_scope(restore_point_id, agent_id, scope)
-        return AgentRestorePointRead.model_validate(refreshed or target)
+        return self._read(refreshed or target)
 
     def _apply_recorded_configuration_after_restore(self, row: AgentRestorePoint) -> None:
         """Write the recorded configuration once the restore has confirmed success.

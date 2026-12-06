@@ -154,6 +154,9 @@ class AgentRestorePointRead(PydanticBaseModel):
     changed_file_count: int | None
     skipped_file_count: int | None
     content_bytes: int | None = None
+    # Whether its files fit the storage the Agent has now; None when either is unknown. One
+    # that does not, as after a move to a smaller size, cannot be restored until it has more.
+    fits_storage: bool | None = None
     failure_reason: str | None
     # True while a confirmed restore still owes the Agent its recorded configuration.
     reapply_configuration: bool = False

@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from hamcrest import assert_that, calling, empty, equal_to, greater_than, has_item, is_not, raises
+from hamcrest import assert_that, calling, empty, equal_to, greater_than, has_item, is_not, matches_regexp, raises
 
 from api.domains.agents import restore_point_job
 from api.domains.agents.builders.openclaw import build_config_map
@@ -24,6 +24,7 @@ from api.domains.agents.restore_point_job import (
     ENV_TARGET,
     EXIT_BACKUP_FAILED,
     EXIT_RESTORE_FAILED,
+    EXIT_RESTORE_TOO_LARGE,
     HERMES_EXCLUDED,
     MANIFEST_NAME,
     MODE_RESTORE,
@@ -32,11 +33,13 @@ from api.domains.agents.restore_point_job import (
     OPENCLAW_EXCLUDED,
     ArchiveValidationError,
     apply_archive,
+    archive_content_bytes,
     capture,
     is_excluded,
     main,
     restore,
     validate_archive,
+    volume_capacity_bytes,
 )
 
 _HERMES = "hermes"
@@ -1002,3 +1005,83 @@ def test_an_openclaw_capture_with_bots_keeps_their_sessions_and_drops_their_cred
     assert_that(names, has_item(f"agents/{OPENCLAW_BOT}/agent/sessions/session.jsonl"))
     assert_that(names, is_not(has_item(f"workspace-{OPENCLAW_BOT}/AGENTS.md")))
     assert_that(names, is_not(has_item(f"bots/{OPENCLAW_BOT}/aai-cli/key")))
+
+
+# --- an archive larger than the volume it would be restored onto ---------------------
+
+
+def _captured(tmp_path) -> tuple[Path, dict]:
+    source, archive_dir = tmp_path / "src", tmp_path / "arc"
+    source.mkdir()
+    archive_dir.mkdir()
+    _write(source, "memories/USER.md", "captured profile")
+    _write(source, "workspace/notes.md", "x" * 10_000)
+    return archive_dir, capture(source, archive_dir, _HERMES)
+
+
+def test_an_archive_is_measured_as_its_capture_measured_it(tmp_path):
+    archive_dir, manifest = _captured(tmp_path)
+
+    assert_that(archive_content_bytes(archive_dir / ARCHIVE_NAME), equal_to(manifest["content_bytes"]))
+
+
+def test_a_volumes_capacity_leaves_out_the_space_kept_for_its_superuser(monkeypatch):
+    class _Stat:
+        f_frsize = 4096
+        f_blocks = 1000
+        f_bfree = 600
+        f_bavail = 550
+
+    monkeypatch.setattr(restore_point_job.os, "statvfs", lambda path: _Stat())
+
+    assert_that(volume_capacity_bytes(Path("/volume")), equal_to((1000 - 50) * 4096))
+
+
+def _volume_holds(monkeypatch, capacity: int) -> None:
+    monkeypatch.setattr(restore_point_job, "volume_capacity_bytes", lambda target: capacity)
+
+
+def test_main_refuses_an_archive_larger_than_the_volume_before_taking_any_backup(tmp_path, monkeypatch, capsys):
+    archive_dir, manifest = _captured(tmp_path)
+    target, backup = tmp_path / "tgt", tmp_path / "bak"
+    target.mkdir()
+    backup.mkdir()
+    _write(target, "workspace/live.md", "live content")
+    _restore_env(monkeypatch, target, backup, archive_dir)
+    _volume_holds(monkeypatch, manifest["content_bytes"] - 1)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+
+    assert_that(exc_info.value.code, equal_to(EXIT_RESTORE_TOO_LARGE))
+    assert_that((target / "workspace/live.md").read_text(), equal_to("live content"))
+    assert_that(list(backup.iterdir()), empty())
+    assert_that(capsys.readouterr().err, matches_regexp(r"(?i)more than the .* the agent's storage holds"))
+
+
+def test_main_refuses_it_without_a_safety_copy_too(tmp_path, monkeypatch):
+    archive_dir, manifest = _captured(tmp_path)
+    target = tmp_path / "tgt"
+    target.mkdir()
+    _restore_env(monkeypatch, target, tmp_path / "bak", archive_dir)
+    monkeypatch.delenv(ENV_BACKUP)
+    _volume_holds(monkeypatch, manifest["content_bytes"] - 1)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+
+    assert_that(exc_info.value.code, equal_to(EXIT_RESTORE_TOO_LARGE))
+    assert_that(list(target.iterdir()), empty())
+
+
+def test_main_restores_an_archive_that_just_fits(tmp_path, monkeypatch):
+    archive_dir, manifest = _captured(tmp_path)
+    target, backup = tmp_path / "tgt", tmp_path / "bak"
+    target.mkdir()
+    backup.mkdir()
+    _restore_env(monkeypatch, target, backup, archive_dir)
+    _volume_holds(monkeypatch, manifest["content_bytes"])
+
+    main()
+
+    assert_that((target / "memories/USER.md").read_text(), equal_to("captured profile"))
