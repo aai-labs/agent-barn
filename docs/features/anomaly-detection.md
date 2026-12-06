@@ -2,8 +2,9 @@
 
 ## Read when
 
-Read before changing how Agents are checked for unusual activity: the Organization
-opt-in, what counts as an Agent's normal and how it is learned, the scheduled check, how
+Read before changing how Agents are checked for unusual activity: the platform switch,
+the Tier feature and the Organization's setting that together decide whether an
+Organization is checked, what counts as an Agent's normal and how it is learned, the scheduled check, how
 flagged activity is classified by the decision model and what is sent to it, who is
 alerted about it and when, how Owners and Admins acknowledge and resolve it, the
 Organization-wide Unusual activity page, quarantining an Agent for critical activity,
@@ -11,8 +12,9 @@ Anomaly records, the per-Agent override, or who may see any of it.
 
 ## Role in the system
 
-An Organization may turn on checks that compare each of its Agents' activity with what
-is normal for that Agent, learned from its own last 14 days. A check that sees something
+Where it is on ([When detection runs](#when-detection-runs)), checks compare each of an
+Organization's Agents' activity with what is normal for that Agent, learned from its own
+last 14 days. A check that sees something
 unusual records an **Anomaly**, shown on the Agent's Unusual activity tab and on the
 Organization's Unusual activity page. Owners and Admins are emailed about what is worth a
 look ([Alerts](#alerts)), acknowledge and resolve it ([Review](#review)), and an Agent with
@@ -28,7 +30,7 @@ Delivery state across the epic's slices is in the [change log](anomaly-detection
 ## Authorization
 
 - Everything here needs the Organization Permissions `anomaly.read` (see Anomalies, the
-  normal and the opt-in) or `anomaly.manage` (change the opt-in or an Agent's override,
+  normal and the setting) or `anomaly.manage` (change the setting or an Agent's override,
   acknowledge or resolve an Anomaly, release a quarantined Agent).
   Only Owners and Admins hold them, and no Agent Access Role carries them: watching
   Agents is oversight of the Organization, so a Member who owns an Agent does not see its
@@ -38,23 +40,73 @@ Delivery state across the epic's slices is in the [change log](anomaly-detection
   without the Permission is `403`, as for `agent.size.manage`.
 - The scheduled check is background work under the RBAC brief's exception: no router
   reaches it, and it takes Organizations and Agents from persisted rows.
+- The platform switch is read and changed by Platform Administrators only
+  (`PlatformAdminService.require_platform_admin`).
 
-## Opt-in
+## When detection runs
 
-- `organization_anomaly_settings.enabled`, off by default (no row is off). Owners and
-  Admins change it in **Settings → Unusual activity**.
+An Organization's Agents are checked only while all three hold
+(`AnomalyAvailability` answers the first two):
+
+1. **It is on for the platform.** `platform_anomaly_settings` is a single row, off by
+   default (no row is off). A Platform Administrator changes it in **Platform settings →
+   Unusual activity**, after confirming what turning it on or off does. Each change
+   records the Platform-scoped `platform.anomaly_detection.changed` in the security audit
+   log. No migration turns it on: an environment has no detection until someone does.
+2. **The Organization's Tier has the `anomaly_detection` feature**
+   ([Tiers](tiers.md#tier-entitlements)): every seeded Tier but Free and none, so a trial,
+   which runs on Free's terms, is not checked. Unlike the other features it is judged on
+   every check, not only when something new is started: an Organization that loses it
+   stops being checked without a Tier Hold, and one that gains it is checked from the next
+   run.
+3. **The Organization has not turned it off.** `organization_anomaly_settings.enabled`
+   is on unless turned off (no row is on). Owners and Admins change it in **Settings →
+   Unusual activity**, so an Organization that does not want to pay for the checks can
+   stop them. Turning it on is refused with `TIER_FEATURE_UNAVAILABLE` (`403`) while the
+   Tier lacks the feature; turning it off, and changing alerts, are always allowed.
+
+An eligible Organization is therefore checked, classified at its Agents' cost and has its
+Agents quarantined for critical activity without having opted in.
+
 - The setting says up front that checks may use an AI model provider and are billed to
-  each Agent, so turning on classification later needs no second consent.
-- Turning it off stops the checks and forgets how far they had read each Agent
-  (`agent_anomaly_state`). Turning it back on makes the next check learn what the Agents
-  did meanwhile rather than flag all of it as a first use. Anomalies already recorded stay;
-  ongoing ones end when it is turned off, since nothing watches them any more.
-- Each change records `organization.anomaly_detection.changed` in the security audit log.
+  each Agent.
+- The scheduled check is where all three are enforced. Each run first stops detection for
+  every Organization that is not eligible: its ongoing Anomalies end, since nothing
+  watches them any more, and how far the checks had read each Agent
+  (`agent_anomaly_state`) is forgotten, so when it is eligible again the next check learns
+  what the Agents did meanwhile rather than flag all of it as a first use. An Organization
+  turning its own setting off does the same at once. The platform switch and a Tier change
+  therefore take effect within one run, up to 15 minutes.
+- What is underneath is kept through all of it: the Organization's setting and alerts
+  choice, recorded Anomalies and each Agent's override.
+- While it is off for the platform, the Organization routes below answer `404` (after
+  authorization, so a caller without the Permission still gets `403`), and the web app
+  shows no Unusual activity page, Agent tab or Settings section. The settings read is the
+  exception: it answers with `platform_enabled: false`, which is how the web app knows
+  what to hide. While only the Tier lacks the feature, the settings read reports
+  `tier_allows: false` and the web app keeps the Settings section, with a note naming the
+  Tier in place of the switches, and hides the page and the tab; the other routes still
+  answer, with what was recorded before.
+- **A quarantined Agent keeps what releasing it takes.** It stays quarantined whatever
+  changes, and a release needs its critical activity resolved, so while an Agent is
+  quarantined its own routes (its Anomalies, acknowledging and resolving them, its normal
+  and override, the release) answer even with detection off for the platform, and its
+  Unusual activity tab stays in the web app even when the Tier lacks the feature. The tab
+  says why nothing new is flagged (off for the platform, left out of the Tier, or turned
+  off by the Organization) and points to Settings only when the Organization can turn it
+  on there. Once released it is like any other Agent.
+- An Organization whose settings row said off before this without anyone having chosen
+  that (the row was created by changing only its alerts) counts as on: migration
+  `c4e81d07a6f3` sets those on, and leaves off every Organization that ever recorded
+  `organization.anomaly_detection.changed`.
+- Each change of the Organization's setting records
+  `organization.anomaly_detection.changed` in the security audit log.
 - `organization_anomaly_settings.alerts_enabled`, on by default (no row is on), says
   whether what the checks flag is emailed (see [Alerts](#alerts)). Owners and Admins
   change it in the same section, through the same `PUT /anomaly-detection` (either field,
   or both, in one transaction; one left out stays as it is). It cannot be changed in the UI
-  while checks are off, and turning checks off or on leaves it as it was. Changing it
+  while checks are off or the Tier lacks the feature, and turning checks off or on leaves
+  it as it was. Changing it
   leaves `updated_at` alone, since that is the version a running check compares before it
   records. Each change records `organization.anomaly_alerts.changed`.
 
@@ -180,9 +232,11 @@ five minutes after each cost sync starts (`make run-anomaly-checks` locally).
   and its cursor in one transaction, so one that fails part way leaves nothing behind and
   its retry records each first use once. That transaction share-locks the Organization's
   `organization_anomaly_settings` row, which turning detection off locks for update, and
-  records nothing if the setting changed since the check started: a check running while
-  detection is turned off cannot reopen what turning off ended, or bring back the cursor
-  it forgot.
+  records nothing if the setting changed since the check started, or if detection is no
+  longer on for the platform and allowed by the Tier: a check running while detection is
+  turned off cannot reopen what turning off ended, or bring back the cursor it forgot. The
+  row is created, saying on, for an Organization that has none, so there is always one to
+  lock.
 - Each Agent is checked on its own: one failing is logged, the rest still run and the Job
   succeeds, so it is not restarted to check every Agent again. The next run, 15 minutes
   later, retries the failed Agent. A run that cannot check at all (no database) fails.
@@ -303,8 +357,9 @@ classified". It links to the Agent's Unusual activity tab and uses the tab's wor
   failed send is retried, and a message the mail provider refuses is dead-lettered.
 - Nobody is emailed about an Agent deleted before delivery, and with mail delivery off the
   handler does nothing, as for the other notifications.
-- **Turned off.** The handler reads the Organization's settings when the email is due, so
-  turning alerts or detection off also stops an alert already queued.
+- **Turned off.** The handler reads the Organization's settings, the platform switch and
+  the Tier when the email is due, so turning alerts or detection off, for the Organization
+  or the platform, or losing the Tier feature, also stops an alert already queued.
 
 ### Trying it locally
 
@@ -401,7 +456,8 @@ are refused). An unchanged save records nothing.
 
 | Route | Permission |
 | --- | --- |
-| `GET`/`PUT /organizations/{id}/anomaly-detection` | `anomaly.read` / `anomaly.manage` |
+| `GET`/`PUT /platform/settings/anomaly-detection` (`enabled`) | Platform Administrator |
+| `GET`/`PUT /organizations/{id}/anomaly-detection` (the read adds `platform_enabled` and `tier_allows`) | `anomaly.read` / `anomaly.manage` |
 | `GET /organizations/{id}/agents/{agent_id}/anomalies` (newest first, paged) | `anomaly.read` |
 | `GET /organizations/{id}/agents/{agent_id}/normal-behaviour` | `anomaly.read` |
 | `PUT /organizations/{id}/agents/{agent_id}/anomaly-override` | `anomaly.manage` |

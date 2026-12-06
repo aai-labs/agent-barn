@@ -1,13 +1,15 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid7
 
 from injector import inject, singleton
 from pydantic import ValidationError
+from sqlalchemy import text
+from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, col, select
 
 from api.domains.communications.models import ApprovalRequest, CommunicationDelivery, CommunicationDeliveryStatus
-from api.domains.conversations.models import AgentChatMessage, MessageDirection
+from api.domains.conversations.models import AgentChatMessage, ConversationType, MessageDirection
 from api.domains.web_chat.models import WebChatThread
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
@@ -42,6 +44,51 @@ def _approval(raw: object) -> ApprovalRequest | None:
 @dataclass
 class WebChatRepository:
     delegate: PostgresRepositoryDelegate
+
+    def post_agent_message(
+        self,
+        *,
+        agent_id: UUID,
+        connection_id: UUID,
+        channel_id: str,
+        thread_id: str | None,
+        content: str,
+        message_key: str,
+    ) -> bool:
+        """Post a message from the Agent into a Web Chat thread without a reply to send it as.
+
+        Web Chat shows the thread's messages as they are stored, so no delivery is queued. A
+        message with the same key is posted once: whether this call posted it is returned.
+        """
+        now = datetime.now(UTC)
+        values = {
+            "id": uuid7(),
+            "created_at": now,
+            "updated_at": now,
+            "agent_id": agent_id,
+            "connection_id": connection_id,
+            "openclaw_msg_id": f"outbound:{message_key}",
+            "session_key": f"{connection_id}:{channel_id}:{thread_id or 'root'}",
+            "channel_id": channel_id,
+            "thread_id": thread_id,
+            "direction": MessageDirection.OUTBOUND,
+            "conversation_type": ConversationType.DM,
+            "content": content,
+            "occurred_at": now,
+        }
+        statement = (
+            insert(AgentChatMessage)
+            .values(**values)
+            .on_conflict_do_nothing(
+                index_elements=["connection_id", "openclaw_msg_id"],
+                index_where=text("connection_id IS NOT NULL"),
+            )
+            .returning(col(AgentChatMessage.id))
+        )
+        with Session(self.delegate.engine) as session:
+            posted = session.scalars(statement).first()
+            session.commit()
+            return posted is not None
 
     def list_thread_messages(
         self,

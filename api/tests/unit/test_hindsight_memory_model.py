@@ -12,11 +12,6 @@ BANK = "organization-bank"
 UNAVAILABLE = "Organization memory processing settings unavailable"
 
 
-@pytest.fixture(scope="session", autouse=True)
-def setup_test_database():
-    yield
-
-
 class _Client:
     def __init__(self, payload: dict):
         self.payload = payload

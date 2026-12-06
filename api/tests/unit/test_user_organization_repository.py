@@ -1,3 +1,4 @@
+import pytest
 from hamcrest import assert_that, equal_to
 
 from api.domains.users.organization_users.models import OrganizationRole
@@ -7,6 +8,9 @@ from api.tests.core.modules import prepare_injector
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
 from api.tests.steps.user import there_is_a_user
+
+# Reads and writes the PostgreSQL test database, which a unit test has to ask for.
+pytestmark = pytest.mark.usefixtures("test_database")
 
 
 def test_i_can_get_user_organization_by_user_and_org_id():

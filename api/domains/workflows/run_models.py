@@ -1,6 +1,7 @@
 """Durable WF02 execution records. Each attempt runs as a new session in the Agent chosen for the run,
 except one continuing a late approval decision, which resumes its step's session."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -96,6 +97,44 @@ class WorkflowRun(BaseModel, table=True):
     rerun_of_run_id: UUID | None = SqlField(
         default=None, foreign_key="workflow_run.id", ondelete="SET NULL", index=True
     )
+
+
+@dataclass(frozen=True)
+class ChatStart:
+    """The chat message a run is started from, and the Member who sent it."""
+
+    connection_id: UUID
+    location: str
+    thread: str | None
+    membership_id: UUID
+
+
+class WorkflowRunChatOrigin(BaseModel, table=True):
+    """Where a run started from an Agent's chat came from, so news of it can go back there.
+
+    Runs started anywhere else have none. The connection belongs to the run's Agent and the Membership
+    to its Organization; PostgreSQL checks both on insert and keeps the origin from changing."""
+
+    __tablename__: str = "workflow_run_chat_origin"
+    run_id: UUID = SqlField(foreign_key="workflow_run.id", ondelete="CASCADE", unique=True)
+    connection_id: UUID | None = SqlField(
+        default=None, foreign_key="communication_connection.id", ondelete="SET NULL", index=True
+    )
+    location: str
+    thread: str | None = None
+    # The chatting Member who started the run.
+    membership_id: UUID | None = SqlField(default=None, foreign_key="user_organization.id", ondelete="SET NULL")
+
+
+class WorkflowRunChatNews(BaseModel, table=True):
+    """A piece of news about a run already posted to a chat that keeps no message of its own (Slack).
+
+    Claimed before posting, so each piece goes out once however often the run's event arrives."""
+
+    __tablename__: str = "workflow_run_chat_news"
+    __table_args__ = (sa.UniqueConstraint("run_id", "key", name="uq_workflow_run_chat_news_key"),)
+    run_id: UUID = SqlField(foreign_key="workflow_run.id", ondelete="CASCADE")
+    key: str = SqlField(max_length=128)
 
 
 class WorkflowAttempt(BaseModel, table=True):
@@ -324,3 +363,110 @@ class WorkflowRunRead(DTO):
     step_approval: StepApprovalRead | None = None
     # Every Approval step round of the run, oldest first; only present on the single-run read.
     step_approvals: list[StepApprovalRead] = Field(default_factory=list)
+
+
+class AgentStepDecisionCreate(StrictDTO):
+    """A decision at a run's Approval step that a person gave in Slack. Agent Barn reads it from their
+    own reply there; the Agent only names which decision it understood."""
+
+    decision: Literal["approve", "request_changes", "reject"]
+
+
+class AgentWorkflowRunCreate(StrictDTO):
+    """A run an Agent proposes for the Member it is chatting with, started once they confirm it. It
+    always runs as that Agent, so the body names no Agent."""
+
+    workflow_id: UUID
+    version_id: UUID
+    title: Name | None = None
+    client_request_id: UUID
+    inputs: dict[str, InputValue] = Field(default_factory=dict, max_length=30)
+
+
+class AgentWorkflowStepRead(DTO):
+    id: UUID
+    name: str
+    type: Literal["agent", "approval"]
+    state: str
+    # The step's reported result once it has completed.
+    summary: str | None = None
+
+
+class AgentWorkflowRunRead(DTO):
+    """What an Agent may tell the Member about a run: its progress and result, and whether it waits for a
+    person. The Agent never decides; a linked Member's own reply in Slack can, otherwise the run page."""
+
+    id: UUID
+    workflow_id: UUID
+    version_id: UUID
+    version_number: int
+    name: str
+    title: str | None
+    agent_id: UUID
+    state: RunState
+    reason: str | None
+    steps: list[AgentWorkflowStepRead]
+    final_summary: str | None
+    final_artifacts: list[dict[str, Any]]
+    created_at: datetime
+    settled_at: datetime | None
+    awaiting_decision: bool
+    # A command the run's step asked to run, or an Approval step; null while nothing waits for a person.
+    waiting_for: Literal["command_approval", "approval_step"] | None
+    # Where a person sees the run and makes any decision it waits for.
+    run_page_path: str
+    # The same page as a full link, to share in chat.
+    run_page_url: str
+    started_from_chat: bool
+
+
+ApprovalNoticeState = Literal["PENDING", "SENT", "SKIPPED", "FAILED"]
+
+
+class WorkflowApprovalNotice(BaseModel, table=True):
+    """The Slack direct message about one approval request or Approval step round, when the
+    workflow sends approval requests.
+
+    Recorded when the request is raised or the round opens, with the recipient chosen on the
+    workflow at that moment; Agent Barn posts and updates it in the background. It never holds
+    the command.
+    """
+
+    __tablename__: str = "workflow_approval_notice"
+    __table_args__ = (
+        sa.CheckConstraint("state IN ('PENDING','SENT','SKIPPED','FAILED')", name="ck_workflow_approval_notice_state"),
+        sa.CheckConstraint(
+            "(request_id IS NULL) <> (step_approval_id IS NULL)", name="ck_workflow_approval_notice_subject"
+        ),
+        sa.CheckConstraint(
+            "recipient = 'run_initiator' OR (recipient = 'slack_user' "
+            "AND slack_user_id IS NOT NULL AND slack_team_id IS NOT NULL)",
+            name="ck_workflow_approval_notice_recipient",
+        ),
+    )
+    # What waits for a decision: a command's approval request, or an Approval step round.
+    request_id: UUID | None = SqlField(
+        default=None, foreign_key="workflow_approval_request.id", ondelete="CASCADE", unique=True
+    )
+    step_approval_id: UUID | None = SqlField(
+        default=None, foreign_key="workflow_step_approval.id", ondelete="CASCADE", unique=True
+    )
+    run_id: UUID = SqlField(foreign_key="workflow_run.id", ondelete="CASCADE", index=True)
+    platform: str = "slack"
+    recipient: str = SqlField(
+        default="slack_user", sa_column=sa.Column(sa.String(), nullable=False, server_default="slack_user")
+    )
+    # The run's initiator, when they are the recipient; their Slack user is found when the message is sent.
+    membership_id: UUID | None = SqlField(default=None, foreign_key="user_organization.id", ondelete="SET NULL")
+    # The chosen user, or the initiator's linked Slack user once found.
+    slack_user_id: str | None = None
+    slack_team_id: str | None = None
+    state: str = "PENDING"
+    # The run's Agent's Slack Connection that posted it; later updates use the same bot.
+    connection_id: UUID | None = SqlField(default=None, foreign_key="communication_connection.id", ondelete="SET NULL")
+    channel_id: str | None = None
+    message_ts: str | None = None
+    # The request or round state the message currently shows.
+    shown_state: str | None = None
+    # Why nothing was sent, or why sending failed: a short code, never message content.
+    outcome: str | None = SqlField(default=None, max_length=100)

@@ -582,6 +582,19 @@ export class AgentDataSupport {
   /** The Agent ids of each batch health request, in order. */
   readonly batchHealthRequests: string[][] = [];
 
+  /** The main Web Chat thread reads as these messages; sending and the stream do nothing. */
+  async interceptWebChatHistory(messages: Record<string, unknown>[]) {
+    await this.page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route, request) => {
+      const path = new URL(request.url()).pathname;
+      const history = path.endsWith("/messages") && request.method() === "GET";
+      await route.fulfill({
+        status: 200,
+        contentType: path.endsWith("/stream") ? "text/event-stream" : "application/json",
+        body: path.endsWith("/stream") ? ": keep-alive\n\n" : JSON.stringify(history ? messages : []),
+      });
+    });
+  }
+
   async interceptWebChatApprovalPrompt({
     answer,
     prompt = mockWebChatApprovalPrompt,

@@ -257,8 +257,10 @@ makemigrations:
 	uv run python -m alembic revision --autogenerate -m "$$message"
 
 # SHARD=K/N runs one slice of the suite (CI splits it across runners).
+# WORKERS=N sets the pytest-xdist workers; the default is every core up to four, and half of them above that.
+WORKERS ?= auto
 test-api:
-	cd api && uv run python -m pytest tests --ignore=tests/integration/test_kubernetes_client.py -n auto --dist loadgroup -v $(if $(SHARD),--shard=$(SHARD))
+	cd api && uv run python -m pytest tests --ignore=tests/integration/test_kubernetes_client.py -n $(WORKERS) --dist loadgroup -v $(if $(SHARD),--shard=$(SHARD))
 
 test-api-k8s:
 	cd api && uv run python -m pytest tests/integration/test_kubernetes_client.py -v
@@ -276,10 +278,10 @@ test-ui:
 	cd ui && pnpm test
 
 lint-ui:
-	cd ui && pnpm lint
+	cd ui && pnpm lint $(ESLINT_ARGS)
 
 check-ui:
-	cd ui && pnpm exec tsc --noEmit
+	cd ui && pnpm exec tsc --noEmit $(TSC_ARGS)
 
 coverage:
 	cd api && uv run python -m pytest tests -v --cov=api --cov-report=term-missing --cov-report=xml

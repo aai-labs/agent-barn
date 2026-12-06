@@ -15,7 +15,7 @@ handler wiring, the same for Hermes and OpenClaw:
   resolution; another critical item of the same check still does.
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -27,7 +27,7 @@ from api.domains.agents.models import Agent, AgentStatus, AgentType
 from api.domains.agents.repository import AgentRepository
 from api.domains.agents.service import AgentService
 from api.domains.anomalies.event_handlers import AnomalyQuarantineHandler
-from api.domains.anomalies.models import AgentAnomaly
+from api.domains.anomalies.models import AgentAnomaly, PlatformAnomalySettings
 from api.domains.anomalies.repository import AnomalyRepository
 from api.domains.events.catalog import AGENT_ANOMALY_QUARANTINE_HANDLER
 from api.domains.events.handlers import RetryableEventHandlerError
@@ -52,6 +52,7 @@ from api.tests.steps.agent import there_is_agent_access
 from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
 
 RELEASE = "/api/v1/organizations/{organization_id}/agents/{agent_id}/quarantine/release"
+ANOMALIES = "/api/v1/organizations/{organization_id}/agents/{agent_id}/anomalies"
 RESOLVE = "/api/v1/organizations/{organization_id}/agents/{agent_id}/anomalies/{anomaly_id}/resolve"
 
 
@@ -254,6 +255,34 @@ def test_an_admin_releases_the_agent_once_its_critical_activity_is_resolved():
             assert_that(_agent(context).status, equal_to(AgentStatus.STOPPED))
             (event,) = events_named(context, "agent.quarantine_released")
             assert_that(event.payload, has_entries(agent_id=str(context.agent.id)))
+
+
+def test_a_quarantined_agent_is_resolved_and_released_while_detection_is_off_for_the_platform():
+    with given([*_given(a_critical_classification()), *_api()]) as context:
+        _flag_a_spike(context)
+        _quarantine(context)
+
+        with when("detection is turned off for the platform"):
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                session.merge(PlatformAnomalySettings(id=1, enabled=False, updated_at=datetime.now(UTC)))
+                session.commit()
+
+        with then("an Admin still sees what stopped the Agent, resolves it and releases the Agent"):
+            listed = context.client.get(
+                ANOMALIES.format(organization_id=context.organization.id, agent_id=context.agent.id),
+                headers={"Authorization": f"Bearer {context.access_token}"},
+            )
+            assert_that(listed.status_code, equal_to(status.HTTP_200_OK), listed.text)
+            _resolve_everything(context)
+            assert_that(_post(context, RELEASE).status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that(_agent(context).quarantined_at, none())
+
+        with then("once released it has nothing here any more, like every other Agent"):
+            again = context.client.get(
+                ANOMALIES.format(organization_id=context.organization.id, agent_id=context.agent.id),
+                headers={"Authorization": f"Bearer {context.access_token}"},
+            )
+            assert_that(again.status_code, equal_to(status.HTTP_404_NOT_FOUND))
 
 
 def test_releasing_an_agent_that_is_not_quarantined_is_a_conflict():

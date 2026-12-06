@@ -1,6 +1,7 @@
 import datetime as dt
 from uuid import UUID
 
+import pytest
 from hamcrest import assert_that, equal_to, none, not_none
 from sqlmodel import Session
 
@@ -16,6 +17,9 @@ from api.tests.steps.agent import (
 )
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
+
+# Reads and writes the PostgreSQL test database, which a unit test has to ask for.
+pytestmark = pytest.mark.usefixtures("test_database")
 
 _GIVEN = [
     set_env_variable({"AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY}),

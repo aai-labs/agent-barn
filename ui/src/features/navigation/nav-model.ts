@@ -15,6 +15,7 @@ import {
   PackageOpen,
   MessageSquare,
   MessagesSquare,
+  Share2,
   Receipt,
   Send,
   Settings2,
@@ -200,6 +201,7 @@ export function isPlatformPageActive(pathname: string, href: string) {
 export const AGENT_TAB_ICONS: Record<AgentPageTab, LucideIcon> = {
   chat: MessageSquare,
   conversations: MessagesSquare,
+  "shared-chats": Share2,
   "tool-calls": Wrench,
   logs: SquareTerminal,
   memory: Brain,
@@ -217,7 +219,7 @@ export const AGENT_TAB_ICONS: Record<AgentPageTab, LucideIcon> = {
 
 export const AGENT_TAB_GROUPS: { key: string; label?: string; tabs: AgentPageTab[] }[] = [
   // The Overview (the About section) opens the Agent, so it leads the list.
-  { key: "talk", tabs: ["about", "chat", "conversations", "memory"] },
+  { key: "talk", tabs: ["about", "chat", "conversations", "shared-chats", "memory"] },
   { key: "work", label: "Work", tabs: ["tool-calls", "logs", "workflows", "files", "playbooks", "tasks", "file-sync"] },
   { key: "health", label: "Health", tabs: ["activity", "costs", "unusual-activity", "resource-usage"] },
 ];

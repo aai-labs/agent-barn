@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from injector import inject, singleton
+from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, col, select
 from sqlmodel.sql.expression import SelectOfScalar
 
@@ -35,11 +36,15 @@ from api.domains.workflows.run_models import (
     AttemptFailure,
     AttemptRead,
     AttemptResult,
+    ChatStart,
+    WorkflowApprovalNotice,
     WorkflowApprovalRequest,
     WorkflowAttempt,
     WorkflowCheckpoint,
     WorkflowHistory,
     WorkflowRun,
+    WorkflowRunChatNews,
+    WorkflowRunChatOrigin,
     WorkflowRunCreate,
     WorkflowStepApproval,
 )
@@ -120,6 +125,15 @@ class WorkflowRunRepository:
                 )
             )
 
+    def started_from_chat(self, run_ids: Iterable[UUID]) -> set[UUID]:
+        """The runs among these, already authorized, that were started from an Agent's chat."""
+        with Session(self.delegate.engine) as session:
+            return set(
+                session.exec(
+                    select(WorkflowRunChatOrigin.run_id).where(col(WorkflowRunChatOrigin.run_id).in_(set(run_ids)))
+                )
+            )
+
     def agents(self, agent_ids: Iterable[UUID]) -> dict[UUID, Agent]:
         """The Agents of already authorized runs, including deleted ones."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
@@ -141,6 +155,35 @@ class WorkflowRunRepository:
             ).one_or_none()
             version = session.get(WorkflowVersion, run.version_id) if run else None
             return (run, version) if run and version else None
+
+    def chat_origin(self, run_id: UUID) -> WorkflowRunChatOrigin | None:
+        """Where a run started from an Agent's chat came from; None for any other run."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            return session.exec(
+                select(WorkflowRunChatOrigin).where(col(WorkflowRunChatOrigin.run_id) == run_id)
+            ).one_or_none()
+
+    def claim_chat_news(self, run_id: UUID, key: str) -> bool:
+        """Marks a piece of the run's news as posted; False when it already was."""
+        with Session(self.delegate.engine) as session:
+            claimed = session.exec(
+                insert(WorkflowRunChatNews)
+                .values(id=uuid4(), run_id=run_id, key=key, created_at=sa.func.now(), updated_at=sa.func.now())
+                .on_conflict_do_nothing(constraint="uq_workflow_run_chat_news_key")
+                .returning(col(WorkflowRunChatNews.id))
+            ).first()
+            session.commit()
+            return claimed is not None
+
+    def release_chat_news(self, run_id: UUID, key: str) -> None:
+        """Undoes a claim whose news could not be posted, so a retry posts it."""
+        with Session(self.delegate.engine) as session:
+            session.exec(
+                sa.delete(WorkflowRunChatNews).where(
+                    col(WorkflowRunChatNews.run_id) == run_id, col(WorkflowRunChatNews.key) == key
+                )
+            )
+            session.commit()
 
     def progress(self, run: WorkflowRun) -> tuple[dict[int, dict[str, Any]], AttemptRead | None]:
         """Step results and wall-clock timing plus the running step's live attempt.
@@ -305,6 +348,7 @@ class WorkflowRunRepository:
         membership_id: UUID,
         runtime: str,
         rerun_of_run_id: UUID | None = None,
+        chat_start: ChatStart | None = None,
     ) -> tuple[WorkflowRun, list[UUID]]:
         request_hash = start_hash(payload, user_id, rerun_of_run_id)
         workflow_id, agent_id = payload.workflow_id, payload.agent_id
@@ -376,6 +420,16 @@ class WorkflowRunRepository:
                 raise WorkflowConflict("Workflow file inputs exceed the file-reference context limit")
             session.add(run)
             session.flush()
+            if chat_start is not None:
+                session.add(
+                    WorkflowRunChatOrigin(
+                        run_id=run.id,
+                        connection_id=chat_start.connection_id,
+                        location=chat_start.location,
+                        thread=chat_start.thread,
+                        membership_id=chat_start.membership_id,
+                    )
+                )
             delivery_ids = (
                 self._event(
                     session,
@@ -628,7 +682,9 @@ class WorkflowRunRepository:
                 col(WorkflowStepApproval.step_index) == run.next_step,
             )
         ).one()
-        session.add(WorkflowStepApproval(run_id=run.id, step_index=run.next_step, round=rounds + 1))
+        step_approval = WorkflowStepApproval(run_id=run.id, step_index=run.next_step, round=rounds + 1)
+        session.add(step_approval)
+        self._stage_notice(session, run, step_approval=step_approval)
         run.state = "AWAITING_APPROVAL"
         run.reason = f"Waiting for approval at step {run.next_step + 1}: {steps[run.next_step]['name']}"
         return run.reason
@@ -829,6 +885,7 @@ class WorkflowRunRepository:
                 live_until=now + timedelta(seconds=live_seconds),
             )
             session.add(request)
+            self._stage_notice(session, run, request=request)
             # The deadline covers the whole window; a decision gives back the part not waited.
             attempt.expires_at += request.live_until - now + timedelta(seconds=workflow_config.DISPATCH_GRACE_SECONDS)
             session.add(attempt)
@@ -838,6 +895,34 @@ class WorkflowRunRepository:
             )
             session.commit()
             return request, delivery_ids
+
+    @staticmethod
+    def _stage_notice(
+        session: Session,
+        run: WorkflowRun,
+        request: WorkflowApprovalRequest | None = None,
+        step_approval: WorkflowStepApproval | None = None,
+    ) -> None:
+        """Note whom to tell about a command request or an Approval step round, as the workflow
+        says now; Slack is told in the background."""
+        workflow = session.get_one(Workflow, run.workflow_id)
+        if not workflow.approval_notice_enabled:
+            return
+        initiator = workflow.approval_notice_recipient == "run_initiator"
+        if not initiator and not (workflow.approval_notice_user_id and workflow.approval_notice_team_id):
+            return
+        session.add(
+            WorkflowApprovalNotice(
+                request_id=request.id if request is not None else None,
+                step_approval_id=step_approval.id if step_approval is not None else None,
+                run_id=run.id,
+                recipient=workflow.approval_notice_recipient,
+                # The initiator's Slack user is found in the run's Agent's workspace when sending.
+                membership_id=run.initiating_membership_id if initiator else None,
+                slack_user_id=None if initiator else workflow.approval_notice_user_id,
+                slack_team_id=None if initiator else workflow.approval_notice_team_id,
+            )
+        )
 
     def _bound_request(
         self, session: Session, attempt_id: UUID, token: str, request_id: UUID
@@ -1083,6 +1168,28 @@ class WorkflowRunRepository:
             query = query.where(col(WorkflowStepApproval.state) == "WAITING")
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             return list(session.exec(query.order_by(col(WorkflowStepApproval.created_at))))
+
+    def waiting_in_conversation(self, connection_id: UUID, location: str, thread: str | None) -> list[UUID]:
+        """Runs waiting at an Approval step that a reply in this conversation and thread could decide.
+
+        Not authorized: callers only use it to tell whether a reply there is ambiguous. A run started
+        in a thread is decided in that thread; one started outside any thread (in a direct message)
+        is decided anywhere in the conversation, so it counts for every reply there."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            return list(
+                session.exec(
+                    select(WorkflowRunChatOrigin.run_id)
+                    .join(WorkflowStepApproval, col(WorkflowStepApproval.run_id) == col(WorkflowRunChatOrigin.run_id))
+                    .where(
+                        col(WorkflowRunChatOrigin.connection_id) == connection_id,
+                        col(WorkflowRunChatOrigin.location) == location,
+                        sa.or_(col(WorkflowRunChatOrigin.thread).is_(None), col(WorkflowRunChatOrigin.thread) == thread)
+                        if thread is not None
+                        else col(WorkflowRunChatOrigin.thread).is_(None),
+                        col(WorkflowStepApproval.state) == "WAITING",
+                    )
+                )
+            )
 
     def current_approval(self, run: WorkflowRun) -> WorkflowApprovalRequest | None:
         """The latest request of the run's current step. Callers must already have authorized the run."""

@@ -498,7 +498,8 @@ def _parse_step_reply(text: str, *, require_envelope: bool = False) -> tuple[boo
     """The Agent is asked for {"summary", "criteria_met"}; plain prose still counts as the summary."""
     if not text.strip():
         raise RuntimeError("The Agent returned an empty reply")
-    decoder = json.JSONDecoder()
+    # Models often write a multi-line Markdown summary with raw line breaks inside the string.
+    decoder = json.JSONDecoder(strict=False)
     # Repair the specific extra quote observed in a model response.
     candidate = re.sub(r',\s*"\s*"criteria_met"\s*:', ', "criteria_met":', text)
     looks_like_envelope = bool(re.search(r'"(?:summary|criteria_met)"\s*:', candidate))

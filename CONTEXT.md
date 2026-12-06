@@ -65,7 +65,7 @@ The state of an Agent, Connection, Agent Webhook or Agent Memory that was stoppe
 _Avoid_: paused, blocked
 
 **Tier Entitlement**:
-One feature or Platform an Organization's Tier lets it use. It is checked after authorization and is not a Permission: it refuses only new or more use, so what an Organization already has can still be read, edited, disabled and deleted.
+One feature or Platform an Organization's Tier lets it use. It is checked after authorization and is not a Permission: it refuses only new or more use, so what an Organization already has can still be read, edited, disabled and deleted. Anomaly detection is the exception: it stops while the Tier does not allow it and resumes when it does.
 _Avoid_: tier permission, feature flag
 
 **Credit**:
@@ -240,9 +240,24 @@ _Avoid_: runtime
 An Agent-owned configured relationship to one bot, application, account, or endpoint on a Platform. An Agent may have one active Communication Connection per Platform; retired Connections preserve history and may be replaced.
 _Avoid_: channel, integration, platform config
 
+**Chat Grant**:
+Short-lived authority for an Agent to act for the Member whose chat message it is answering, issued only for a Member's recent message and rechecked against their current Membership on every use.
+_Avoid_: delegated token, user impersonation
+
+**Chat Origin**:
+The conversation a piece of work was started from in chat (Connection, location and thread), kept so the Agent can report back there.
+
+**Workflow Proposal**:
+A workflow to create or a run to start that an Agent asked for in chat on a Member's behalf, posted by Agent Barn into that conversation and done only once that Member confirms it themselves; it lapses unconfirmed after 30 minutes.
+_Avoid_: pending run, draft run, chat confirmation
+
 **Agent Barn Telegram**:
 The Platform through which Agents use one Telegram bot owned by Agent Barn and shared by every Organization, instead of a bot the Organization brings to the `telegram` Platform. Its Connections hold no credentials. People reach an Agent on it only after Telegram Account Linking, and only in private chats.
 _Avoid_: shared Telegram, Agent Barn bot Connection
+
+**Slack Link**:
+Which Member of an Organization a Slack user is, in one Slack workspace, so the Organization's Agents in that workspace can act for them. Made automatically when the Slack email is the Member's verified email, or by typing `/agentbarn link` to an Agent in Slack and opening, signed in, the one-time link Agent Barn sends to that Slack user.
+_Avoid_: Slack account linking, Slack identity
 
 **Telegram Account Linking**:
 Tying one person's Telegram account to one Agent's Agent Barn Telegram Connection, by opening a single-use link that a Member with `agent.update` issued and pressing Start. The link acts on that Member's authority and ends when they lose it. A Telegram account is linked to at most one Agent at a time; linking another ends the previous link, and that Agent keeps its own messages and files in the chat.
@@ -463,6 +478,14 @@ _Avoid_: sync rule, file type
 An inbound or outbound chat message ingested from an agent runtime and associated with a channel, direct message, session, and optional thread.
 _Avoid_: conversation
 
+**Shared Transcript**:
+An immutable public snapshot of a contiguous range of one Agent's Conversation Messages from one location: a Web Chat thread, a channel, a direct message, or a thread. The sharer previews it and may exclude individual messages before sharing. It holds messages only, never Tool Calls. Senders other than the Agent appear as numbered participants, except that a Web Chat sharer may show their own name. Later messages, edits, or deletions in the source never change it; only its title may be edited. It belongs to the Organization, not the sharer, and outlives the sharer's Membership.
+_Avoid_: shared conversation, published conversation, public chat
+
+**Share Link**:
+The unguessable public URL through which anyone, without signing in, reads one Shared Transcript. It stays live until revoked. The sharer, an Organization Owner or Admin, or one of the Agent's Agent Owners can revoke it. Restoring reopens the same link: an Owner, Admin or Agent Owner may restore any; the sharer only a revocation they made, and only while they may still share from that Agent. A Platform Administrator's takedown is a revocation that can't be restored; deleting the Agent also ends it for good. Suspending the Organization is meant to make it unavailable only for as long as that lasts (not yet enforced: Organization suspension is not implemented). Sharing is always allowed; there is no Organization switch.
+_Avoid_: public link, publish link
+
 **Telemetry Event**:
 A runtime-originated operational fact received through Ingest and used to maintain product activity records such as Conversation Messages and Tool Calls.
 _Avoid_: domain event, outbox message, audit event
@@ -480,7 +503,7 @@ The kind of business result a write Business Action produces, such as `PULL_REQU
 _Avoid_: action type, category
 
 **Anomaly**:
-Something an Agent did that was unusual for that Agent: a rate well above its normal (model tokens or calls, tool calls, failed tool calls, writes), an hourly cap passed, or the first use of a tool, integration, integration action or destination in its baseline window. A rate Anomaly lasts while the deviation does; a first use is a single moment. Recorded only for Organizations that turned anomaly detection on. See [`anomaly-detection.md`](docs/features/anomaly-detection.md).
+Something an Agent did that was unusual for that Agent: a rate well above its normal (model tokens or calls, tool calls, failed tool calls, writes), an hourly cap passed, or the first use of a tool, integration, integration action or destination in its baseline window. A rate Anomaly lasts while the deviation does; a first use is a single moment. Recorded only while anomaly detection is on for the platform, allowed by the Organization's Tier, and not turned off by the Organization. See [`anomaly-detection.md`](docs/features/anomaly-detection.md).
 _Avoid_: alert, incident, event
 
 **Baseline window**:
@@ -617,6 +640,15 @@ One person's Approve or Decline on one Workflow Approval Request; a Decline may
 carry verbatim guidance. A late Decision does not release the command; it
 continues the step's session with that context, and the Agent may ask again.
 _Avoid_: grant, verdict, allowlist entry
+
+**Approval Notice**:
+A Slack direct message telling one person that a Workflow Approval Request or a Step
+Approval waits for a decision: the Slack user chosen on a Workflow (under Send
+approval requests), or the run's initiator through their Slack Link. It shows the
+workflow, Agent and step (and time left for a command), never the command or what to
+check, and links to the run, where the person decides if they hold `agent.update` on
+the run's Agent. Agent Barn sends and updates it; it records no Approval Decision.
+_Avoid_: approval DM button, Slack approval, notification decision
 
 **Awaiting Approval**:
 The run state in which the run waits for a person: either a step's session has

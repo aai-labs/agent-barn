@@ -42,6 +42,13 @@ def test_extra_quote_before_criteria_key_preserves_failure(trigger_server) -> No
     assert summary == "## Problem\n\nNo file"
 
 
+def test_raw_line_breaks_inside_the_summary_still_count(trigger_server) -> None:
+    reply = 'Listed them.\n{"summary": "## Oldest repo\n\n| Repo | Created |\n|---|---|\n| web | 2025 |", "criteria_met": true}'
+    met, summary = trigger_server._parse_step_reply(reply)
+    assert met is True
+    assert summary == "## Oldest repo\n\n| Repo | Created |\n|---|---|\n| web | 2025 |"
+
+
 @pytest.mark.parametrize(
     "reply",
     [

@@ -41,6 +41,9 @@ class UsageAction(str, enum.Enum):
     ENABLE_MEMORY = "enable_memory"
     GRANT_MEMORY_ACCESS = "grant_memory_access"
     INVITE_MEMBER = "invite_member"
+    # Checking Agents for unusual activity. Unlike the rest it is asked on every check, not
+    # only when turned on: detection stops while the plan does not allow it.
+    DETECT_ANOMALIES = "detect_anomalies"
     BUY_CREDIT = "buy_credit"
 
 
@@ -66,6 +69,11 @@ class UsageGuard(ABC):
     @abstractmethod
     def allows(self, organization_id: UUID, action: UsageAction, subject: UsageSubject | None = None) -> bool:
         """Whether the action is allowed, for hiding or filtering what would be refused."""
+
+    @abstractmethod
+    def allowed_organization_ids(self, action: UsageAction) -> list[UUID]:
+        """Every Organization the action is allowed for, for background work that runs for
+        all of them. Only for actions whose answer depends on nothing but the Organization."""
 
     @abstractmethod
     def summary(self, organization_id: UUID, *, coverage: bool = False) -> UsageSummary:

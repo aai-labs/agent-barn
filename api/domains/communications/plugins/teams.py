@@ -141,6 +141,10 @@ class TeamsPlatformPlugin(PlatformPlugin):
     credentials_model = TeamsCredentials
     credential_uniqueness_scope = CredentialUniquenessScope.GLOBAL
 
+    def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
+        settings = TeamsSettings.model_validate(raw_settings)
+        return settings.group_policy == "allowlist" and settings.dm_policy in ("off", "allowlist")
+
     def __init__(self, config: TeamsValidationConfig) -> None:
         self._skip_validation = config.skip_teams_token_validation
         self._publisher_name = config.teams_publisher_name

@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Any, Protocol
 
 from pydantic import Field, model_validator
 
@@ -113,6 +113,10 @@ class TelegramPlatformPlugin(PlatformPlugin):
     settings_model = TelegramSettings
     credentials_model = TelegramCredentials
     credential_uniqueness_scope = CredentialUniquenessScope.GLOBAL
+
+    def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
+        settings = TelegramSettings.model_validate(raw_settings)
+        return settings.group_policy == "allowlist" and settings.dm_policy in ("off", "allowlist")
 
     def __init__(self, config: TelegramValidationConfig) -> None:
         self._skip_validation = config.skip_telegram_token_validation

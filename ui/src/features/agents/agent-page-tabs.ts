@@ -6,6 +6,7 @@ import { canAgent } from "./utils";
 export type AgentPageTab =
   | "chat"
   | "conversations"
+  | "shared-chats"
   | "tool-calls"
   | "logs"
   | "memory"
@@ -23,6 +24,7 @@ export type AgentPageTab =
 export const AGENT_PAGE_TABS: AgentPageTab[] = [
   "chat",
   "conversations",
+  "shared-chats",
   "tool-calls",
   "logs",
   "memory",
@@ -41,6 +43,7 @@ export const AGENT_PAGE_TABS: AgentPageTab[] = [
 export const AGENT_PAGE_TAB_LABELS: Record<AgentPageTab, string> = {
   chat: "Chat",
   conversations: "Conversations",
+  "shared-chats": "Shared chats",
   "tool-calls": "Tool calls",
   logs: "Logs",
   memory: "Memory",
@@ -66,8 +69,10 @@ export const DEFAULT_AGENT_TAB: AgentPageTab = "about";
  * panel, so both gate on the same Permissions.
  */
 export function visibleAgentPageTabs(
-  agent: Pick<Agent, "allowedActions" | "parentAgentId"> | null | undefined,
+  agent: (Pick<Agent, "allowedActions" | "parentAgentId"> & Partial<Pick<Agent, "quarantinedAt">>) | null | undefined,
   role: OrganizationRole | undefined,
+  /** Whether unusual activity shows in this Organization (`useAnomalyAvailability().activity`). */
+  unusualActivity: boolean,
 ): AgentPageTab[] {
   const canReadActivity = canAgent(agent, "activity.read");
   const canReadCosts = canAgent(agent, "cost.read");
@@ -81,6 +86,9 @@ export function visibleAgentPageTabs(
       : []),
     // The Agent's workflow runs are readable with agent.read. Workflows themselves belong
     // to the Organization.
+    // Every share of this Agent, for those who may publish its conversations: Agent Owners
+    // and, through implicit Agent Owner authority, Organization Owners and Admins.
+    ...(canAgent(agent, "agent.conversation.share") ? (["shared-chats"] as AgentPageTab[]) : []),
     ...(canAgent(agent, "agent.read") ? (["workflows", "files"] as AgentPageTab[]) : []),
     ...(canExtractPlaybooks ? (["playbooks"] as AgentPageTab[]) : []),
     ...(canAgent(agent, "task.read") ? (["tasks"] as AgentPageTab[]) : []),
@@ -99,7 +107,9 @@ export function visibleAgentPageTabs(
     ...(canReadActivity ? (["resource-usage"] as AgentPageTab[]) : []),
     // Oversight of the Organization's Agents, held by Owners and Admins through the
     // Organization Permissions anomaly.read and anomaly.manage, never by an Agent role.
-    ...(role === "OWNER" || role === "ADMIN" ? (["unusual-activity"] as AgentPageTab[]) : []),
+    // Only while the checks are on for the platform and in the Organization's tier, or for
+    // an Agent they stopped: releasing it is done there, whatever has changed since.
+    ...((unusualActivity || Boolean(agent?.quarantinedAt)) && (role === "OWNER" || role === "ADMIN") ? (["unusual-activity"] as AgentPageTab[]) : []),
     "about",
   ];
   return agent?.parentAgentId ? tabs.filter((tab) => !AGENT_POD_TABS.includes(tab)) : tabs;

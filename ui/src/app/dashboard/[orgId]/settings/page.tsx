@@ -7,6 +7,7 @@ import { MemoryItemsViewer } from "@/features/agent-memory/components/memory-ite
 import { MemoryAccessPanel } from "@/features/agent-memory/components/memory-access-panel";
 import { AgentDefaultsPanel } from "@/features/agent-settings/components/agent-defaults-panel";
 import { UnusualActivityPanel } from "@/features/anomalies/components/unusual-activity-panel";
+import { useAnomalyAvailability } from "@/features/anomalies/hooks/use-anomaly-availability";
 import { TemplatesPanel } from "@/features/templates/components/templates-panel";
 import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-role";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/features/organizations/components/organization-settings-utils";
 import { McpServersPanel } from "@/features/mcp-servers/components/mcp-servers-panel";
 import { SharedCredentialsPanel } from "@/features/shared-credentials/components/shared-credentials-panel";
+import { SharedTranscriptsPanel } from "@/features/shared-transcripts/components/shared-transcripts-panel";
 import { SkillsPanel } from "@/features/skills/components/skills-panel";
 import { SpendLimitsPanel } from "@/features/spend-limits/components/spend-limits-panel";
 import { SyncProvidersPanel } from "@/features/sync-provider/components/sync-providers-panel";
@@ -32,7 +34,8 @@ export default function SettingsPage() {
       .withOptions({ scroll: false, history: "replace" }),
   );
 
-  const visibleSections = visibleOrganizationSettingsSections(canManage, isMembershipAdmin);
+  const anomalies = useAnomalyAvailability();
+  const visibleSections = visibleOrganizationSettingsSections(canManage, isMembershipAdmin, anomalies.settings);
   // A Member who deep-links to an admin-only section lands on the first one they can
   // see rather than an empty page.
   const section =
@@ -67,6 +70,8 @@ export default function SettingsPage() {
           {/* mcp_server.manage belongs to Owner and Admin Memberships only, not platform administrators. */}
           {section.key === "mcp-servers" && <McpServersPanel canManage={isMembershipAdmin} />}
           {section.key === "unusual-activity" && <UnusualActivityPanel />}
+          {/* shared_transcript.manage belongs to Owner and Admin Memberships; Members see their own shares. */}
+          {section.key === "shared-chats" && <SharedTranscriptsPanel scope={{ kind: "organization", canManage: isMembershipAdmin }} />}
           {section.key === "sync" && <SyncProvidersPanel canManage={canManage} />}
           {section.key === "tier" && selectedOrganization && (
             <TierHoldsPanel organizationId={selectedOrganization.id} canManage={isMembershipAdmin} />

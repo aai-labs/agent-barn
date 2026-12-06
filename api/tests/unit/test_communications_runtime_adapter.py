@@ -2,6 +2,7 @@ import ast
 import importlib.util
 import io
 import json
+import tempfile
 import threading
 from pathlib import Path
 from types import ModuleType
@@ -36,6 +37,7 @@ def _load_adapter(
         env["VERBOSE_MODE"] = "true" if verbose_mode else "false"
     for key, value in env.items():
         monkeypatch.setenv(key, value)
+    monkeypatch.setenv("AGENTBARN_RUN_SESSIONS_DIR", tempfile.mkdtemp(prefix="agentbarn-run-sessions-"))
     spec = importlib.util.spec_from_file_location("communications_runtime_adapter_test", _ADAPTER_PATH)
     if spec is None or spec.loader is None:
         raise RuntimeError("Could not load Communications runtime adapter")
@@ -1002,3 +1004,32 @@ def test_a_pod_without_bots_keeps_its_session_keys(monkeypatch):
     adapter = _load_adapter(monkeypatch, runtime_kind="openclaw")
 
     assert adapter.session_key_for(_delivery()) == "connection:connection-1:user-1:thread-1"
+
+
+def test_a_hermes_run_names_its_conversation_while_it_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tools that act for the person in the conversation find it by the run id Hermes binds them to."""
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    session_key = adapter.session_key_for(_DELIVERY)
+    recorded = Path(adapter._RUN_SESSIONS_DIR) / "run-1"
+    seen_during_run: list[str] = []
+
+    def fake_http_request(method, url, *, headers, payload=None):
+        if url.endswith("/v1/runs"):
+            return {"run_id": "run-1"}
+        if url.endswith("/replies"):
+            seen_during_run.append(recorded.read_text())
+        return None
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter.urllib.request, "urlopen", _fake_urlopen([("run.completed", {"text": "done"})]))
+
+    adapter._run_and_drain(_DELIVERY, session_key)
+
+    assert seen_during_run == [session_key]
+    assert not recorded.exists()
+
+
+def test_a_run_id_that_is_not_a_plain_name_is_not_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    adapter._remember_run_session("../escape", "connection:x:y:z")
+    assert list(Path(adapter._RUN_SESSIONS_DIR).iterdir()) == []

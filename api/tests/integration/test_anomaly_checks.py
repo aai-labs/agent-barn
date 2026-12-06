@@ -45,6 +45,7 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import prepare_injector, set_env_variable
 from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLLMModule, there_is_an_agent
+from api.tests.steps.anomalies import anomaly_detection_is_on_for_the_platform
 from api.tests.steps.cost import cost_records_are_clean
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
@@ -78,6 +79,7 @@ _GIVEN = [
     prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule()]),
     database_repo_is_ready(),
     database_is_clean(),
+    anomaly_detection_is_on_for_the_platform(),
     cost_records_are_clean(),
     there_is_an_organization(),
     there_is_an_agent(),
@@ -189,8 +191,9 @@ def _in_last_hour(now: datetime = NOW) -> datetime:
     return now - timedelta(minutes=40)
 
 
-def test_agents_in_organizations_without_detection_are_not_checked():
+def test_agents_in_organizations_that_turned_detection_off_are_not_checked():
     with given([*_GIVEN, costs_are_synced_until(NOW), usual_activity()]) as context:
+        _save(context, OrganizationAnomalySettings(organization_id=context.organization.id, enabled=False))
         _save(context, *[_tool_call(context.agent, at) for at in _spread(_in_last_hour(), 300, minutes=30)])
 
         _check(context)

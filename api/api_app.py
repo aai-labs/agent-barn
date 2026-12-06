@@ -37,7 +37,7 @@ from api.domains.agent_webhooks.routes import agent_webhook_ingress_router, agen
 from api.domains.agents.platform_routes import platform_agents_router
 from api.domains.agents.routes import agents_router
 from api.domains.agents.service import AgentService
-from api.domains.anomalies.routes import anomalies_router
+from api.domains.anomalies.routes import anomalies_router, platform_anomalies_router
 from api.domains.api_keys.routes import router as api_keys_router
 from api.domains.artifacts.routing import router as agent_artifacts_router
 from api.domains.auth.routes import auth_router
@@ -77,9 +77,15 @@ from api.domains.resource_usage.platform_routes import platform_resource_usage_r
 from api.domains.resource_usage.routes import agent_overview_router, resource_usage_router
 from api.domains.restore_points.routes import restore_points_router
 from api.domains.shared_credentials.routes import shared_credentials_router
+from api.domains.shared_transcripts.routes import (
+    platform_shared_transcripts_router,
+    public_shared_transcripts_router,
+    shared_transcripts_router,
+)
 from api.domains.skills.repository import SkillRepository
 from api.domains.skills.routes import agent_skills_router, platform_skills_router, skills_router
 from api.domains.skills.skill_seeder import seed_aai_cli_skills
+from api.domains.slack_links.routes import slack_link_router
 from api.domains.subscriptions.routes import (
     organization_subscription_router,
     platform_organization_tier_router,
@@ -94,6 +100,7 @@ from api.domains.users.organization_users.routes import member_router, platform_
 from api.domains.users.routes import users_router
 from api.domains.users.service import UserService
 from api.domains.web_chat.routes import web_chat_router
+from api.domains.workflows.proposal_routes import router as workflow_proposals_router
 from api.domains.workflows.routes import router as workflows_router
 from api.domains.workflows.run_routes import router as workflow_runs_router
 from api.domains.workflows.runtime_routes import router as workflow_runtime_router
@@ -177,6 +184,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(agent_artifacts_router)
     subapi.include_router(workflows_router)
     subapi.include_router(workflow_runs_router)
+    subapi.include_router(workflow_proposals_router)
     app_v1.include_router(workflow_runtime_router)
     subapi.include_router(agent_settings_router)
     subapi.include_router(platform_default_model_router)
@@ -200,6 +208,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(platform_organization_settings_router)
     subapi.include_router(platform_billing_router)
     subapi.include_router(stripe_webhook_router)
+    subapi.include_router(slack_link_router)
     subapi.include_router(agent_memory_router)
     subapi.include_router(memory_grants_router)
     subapi.include_router(organization_memory_router)
@@ -209,6 +218,9 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(conversations_router)
     subapi.include_router(communications_router)
     subapi.include_router(web_chat_router)
+    subapi.include_router(shared_transcripts_router)
+    subapi.include_router(public_shared_transcripts_router)
+    subapi.include_router(platform_shared_transcripts_router)
     subapi.include_router(costs_router)
     subapi.include_router(platform_costs_router)
     subapi.include_router(discovery_router)
@@ -232,6 +244,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(playbook_extractions_router)
     subapi.include_router(platform_playbooks_router)
     subapi.include_router(platform_decisions_router)
+    subapi.include_router(platform_anomalies_router)
     subapi.include_router(integrations_router)
     subapi.include_router(sharepoint_sign_in_router)
     subapi.include_router(microsoft_callback_router)

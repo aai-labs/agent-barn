@@ -1,11 +1,24 @@
 "use client";
 
-import { BookOpenCheck, Brain, Building2, CreditCard, Gauge, KeyRound, Layers, Scale, Sparkles } from "lucide-react";
+import {
+  BookOpenCheck,
+  Brain,
+  Building2,
+  CreditCard,
+  Gauge,
+  KeyRound,
+  Layers,
+  Scale,
+  Share2,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
 import { parseAsStringEnum, useQueryState } from "nuqs";
 
 import { SettingsPageLayout } from "@/components/settings/settings-page-layout";
 import { PlatformMemorySettings } from "@/features/agent-memory/components/platform-memory-settings";
 import { PlatformDefaultModelSettings } from "@/features/agent-settings/components/platform-default-model-settings";
+import { PlatformAnomalySettings } from "@/features/anomalies/components/platform-anomaly-settings";
 import { AgentSizesSettings } from "@/features/agent-sizes/components/agent-sizes-settings";
 import { PlatformBillingSettings } from "@/features/billing/components/platform-billing-settings";
 import { PlatformDecisionSettings } from "@/features/decisions/components/platform-decision-settings";
@@ -13,6 +26,7 @@ import { PlatformLlmProviderSettings } from "@/features/llm-providers/components
 import { PlatformTrialSettings } from "@/features/onboarding/components/platform-trial-settings";
 import { PlatformOrganizationSettings } from "@/features/organizations/components/platform-organization-settings";
 import { PlatformPlaybookSettings } from "@/features/playbooks/components/platform-playbook-settings";
+import { PlatformSharedTranscriptTakedown } from "@/features/shared-transcripts/components/platform-shared-transcript-takedown";
 import { TiersSettings } from "@/features/tiers/components/tiers-settings";
 
 export const PLATFORM_SETTINGS_SECTIONS = {
@@ -46,6 +60,11 @@ export const PLATFORM_SETTINGS_SECTIONS = {
     Icon: Scale,
     description: "The model that answers the platform's questions about Agents, for every Organization.",
   },
+  "unusual-activity": {
+    label: "Unusual activity",
+    Icon: ShieldAlert,
+    description: "Whether Agents are checked for unusual activity, for every Organization.",
+  },
   trials: {
     label: "Signup & trials",
     Icon: Sparkles,
@@ -60,6 +79,11 @@ export const PLATFORM_SETTINGS_SECTIONS = {
     label: "Billing",
     Icon: CreditCard,
     description: "How organizations buy the credit their agents spend.",
+  },
+  "shared-chats": {
+    label: "Shared chats",
+    Icon: Share2,
+    description: "Take down a shared chat from its link, in any organization.",
   },
 } as const;
 
@@ -95,9 +119,11 @@ export function PlatformSettings() {
         )}
         {active === "playbooks" && <PlatformPlaybookSettings />}
         {active === "decisions" && <PlatformDecisionSettings />}
+        {active === "unusual-activity" && <PlatformAnomalySettings />}
         {active === "trials" && <PlatformTrialSettings />}
         {active === "tiers" && <TiersSettings />}
         {active === "billing" && <PlatformBillingSettings />}
+        {active === "shared-chats" && <PlatformSharedTranscriptTakedown />}
       </SettingsPageLayout>
     </div>
   );

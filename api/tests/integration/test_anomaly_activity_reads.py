@@ -32,6 +32,7 @@ from api.tests.steps.agent import (
     there_is_an_agent,
     there_is_an_agent_in_another_org,
 )
+from api.tests.steps.anomalies import anomaly_detection_is_on_for_the_platform
 from api.tests.steps.cost import cost_records_are_clean
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
@@ -43,6 +44,7 @@ _GIVEN = [
     prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule()]),
     database_repo_is_ready(),
     database_is_clean(),
+    anomaly_detection_is_on_for_the_platform(),
     cost_records_are_clean(),
     there_is_an_organization(),
     there_is_an_agent_in_another_org(),

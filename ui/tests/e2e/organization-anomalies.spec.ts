@@ -31,7 +31,13 @@ const ITEMS = [
   mockAnomaly({ agent_id: REX_ID, agent_name: "Rex" }),
 ];
 
-async function open(page: Page, { role = "OWNER" }: { role?: string } = {}) {
+async function open(
+  page: Page,
+  {
+    role = "OWNER",
+    detection = {},
+  }: { role?: string; detection?: { tierAllows?: boolean; platformEnabled?: boolean } } = {},
+) {
   const data = new DataSupport(page);
   await data.auth.interceptRefreshRequest();
   await data.users.interceptGetUserContextRequest({ userContext: contextWithRole(role) });
@@ -47,7 +53,7 @@ async function open(page: Page, { role = "OWNER" }: { role?: string } = {}) {
       ],
     },
   });
-  await data.anomalies.interceptDetection({ enabled: true });
+  await data.anomalies.interceptDetection(detection);
   const mock = await data.anomalies.interceptOrganization({ anomalies: ITEMS.map((item) => ({ ...item })) });
   const anomaliesPage = new OrganizationAnomaliesPage(page);
   await anomaliesPage.goto();
@@ -114,6 +120,20 @@ test.describe("Organization · Unusual activity", () => {
     const { anomaliesPage } = await open(page);
 
     await expect(anomaliesPage.navLink()).toBeVisible();
+  });
+
+  test("nobody finds it or stays on it while the checks are off for the platform", async ({ page }) => {
+    const { anomaliesPage } = await open(page, { detection: { platformEnabled: false } });
+
+    await expect(page).toHaveURL(`/dashboard/${TEST_ORG_ID}`);
+    await expect(anomaliesPage.navLink()).toHaveCount(0);
+  });
+
+  test("nobody finds it or stays on it while the organization's tier leaves the checks out", async ({ page }) => {
+    const { anomaliesPage } = await open(page, { detection: { tierAllows: false } });
+
+    await expect(page).toHaveURL(`/dashboard/${TEST_ORG_ID}`);
+    await expect(anomaliesPage.navLink()).toHaveCount(0);
   });
 
   test("Members neither find it nor stay on it", async ({ page }) => {

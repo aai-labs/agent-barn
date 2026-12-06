@@ -101,6 +101,11 @@
   ],
   [
     "DELETE",
+    "/organizations/{organization_id}/shared-transcripts/{shared_transcript_id}",
+    "revoke_shared_transcript_organizations__organization_id__shared_transcripts__shared_transcript_id__delete"
+  ],
+  [
+    "DELETE",
     "/organizations/{organization_id}/skills/{skill_id}",
     "delete_skill_organizations__organization_id__skills__skill_id__delete"
   ],
@@ -113,6 +118,11 @@
     "DELETE",
     "/organizations/{organization_id}/skills/{skill_id}/versions/{version}",
     "delete_skill_version_organizations__organization_id__skills__skill_id__versions__version__delete"
+  ],
+  [
+    "DELETE",
+    "/organizations/{organization_id}/slack-links/{link_id}",
+    "unlink_slack_organizations__organization_id__slack_links__link_id__delete"
   ],
   [
     "DELETE",
@@ -531,6 +541,21 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/shared-transcripts",
+    "list_agent_shared_transcripts_organizations__organization_id__agents__agent_id__shared_transcripts_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/shared-transcripts/conversation-preview",
+    "preview_conversation_shared_transcript_organizations__organization_id__agents__agent_id__shared_transcripts_conversation_preview_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/shared-transcripts/preview",
+    "preview_shared_transcript_organizations__organization_id__agents__agent_id__shared_transcripts_preview_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/skills",
     "list_agent_skills_organizations__organization_id__agents__agent_id__skills_get"
   ],
@@ -736,6 +761,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/shared-transcripts",
+    "list_shared_transcripts_organizations__organization_id__shared_transcripts_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/skills",
     "list_skills_organizations__organization_id__skills_get"
   ],
@@ -763,6 +793,16 @@
     "GET",
     "/organizations/{organization_id}/skills/{skill_id}/versions/{version}",
     "get_skill_version_organizations__organization_id__skills__skill_id__versions__version__get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/slack-links",
+    "list_slack_links_organizations__organization_id__slack_links_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/slack-workspaces",
+    "list_slack_workspaces_organizations__organization_id__slack_workspaces_get"
   ],
   [
     "GET",
@@ -843,6 +883,11 @@
     "GET",
     "/organizations/{organization_id}/workflow-capabilities",
     "get_workflow_capabilities_organizations__organization_id__workflow_capabilities_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/workflow-proposals/{proposal_id}",
+    "get_proposal_organizations__organization_id__workflow_proposals__proposal_id__get"
   ],
   [
     "GET",
@@ -986,6 +1031,11 @@
   ],
   [
     "GET",
+    "/platform/settings/anomaly-detection",
+    "get_platform_anomaly_detection_platform_settings_anomaly_detection_get"
+  ],
+  [
+    "GET",
     "/platform/settings/billing",
     "read_billing_settings_platform_settings_billing_get"
   ],
@@ -1121,6 +1171,11 @@
   ],
   [
     "GET",
+    "/public/shared-transcripts/{token}",
+    "read_public_shared_transcript_public_shared_transcripts__token__get"
+  ],
+  [
+    "GET",
     "/tiers",
     "list_offered_tiers_tiers_get"
   ],
@@ -1188,6 +1243,11 @@
     "PATCH",
     "/organizations/{organization_id}/shared-credentials/{credential_id}",
     "update_shared_credential_organizations__organization_id__shared_credentials__credential_id__patch"
+  ],
+  [
+    "PATCH",
+    "/organizations/{organization_id}/shared-transcripts/{shared_transcript_id}",
+    "update_shared_transcript_organizations__organization_id__shared_transcripts__shared_transcript_id__patch"
   ],
   [
     "PATCH",
@@ -1476,6 +1536,11 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/shared-transcripts",
+    "create_shared_transcript_organizations__organization_id__agents__agent_id__shared_transcripts_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/agents/{agent_id}/skills",
     "create_agent_skill_organizations__organization_id__agents__agent_id__skills_post"
   ],
@@ -1591,6 +1656,11 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/shared-transcripts/{shared_transcript_id}/restore",
+    "restore_shared_transcript_organizations__organization_id__shared_transcripts__shared_transcript_id__restore_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/skills",
     "create_skill_organizations__organization_id__skills_post"
   ],
@@ -1613,6 +1683,16 @@
     "POST",
     "/organizations/{organization_id}/skills/{skill_id}/source-update",
     "apply_source_update_organizations__organization_id__skills__skill_id__source_update_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/slack-links",
+    "link_slack_organizations__organization_id__slack_links_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/slack-links/requests/lookup",
+    "read_slack_link_request_organizations__organization_id__slack_links_requests_lookup_post"
   ],
   [
     "POST",
@@ -1691,6 +1771,16 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/workflow-proposals/{proposal_id}/cancel",
+    "cancel_proposal_organizations__organization_id__workflow_proposals__proposal_id__cancel_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/workflow-proposals/{proposal_id}/confirm",
+    "confirm_proposal_organizations__organization_id__workflow_proposals__proposal_id__confirm_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/workflow-runs",
     "start_run_organizations__organization_id__workflow_runs_post"
   ],
@@ -1758,6 +1848,11 @@
     "POST",
     "/platform/settings/llm-providers",
     "add_connection_platform_settings_llm_providers_post"
+  ],
+  [
+    "POST",
+    "/platform/shared-transcripts/takedowns",
+    "take_down_shared_transcript_platform_shared_transcripts_takedowns_post"
   ],
   [
     "POST",
@@ -1908,6 +2003,11 @@
     "PUT",
     "/platform/settings/agent-memory",
     "update_settings_platform_settings_agent_memory_put"
+  ],
+  [
+    "PUT",
+    "/platform/settings/anomaly-detection",
+    "update_platform_anomaly_detection_platform_settings_anomaly_detection_put"
   ],
   [
     "PUT",

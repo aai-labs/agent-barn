@@ -24,6 +24,7 @@ from api.domains.workflows.run_models import (
     AttemptFailure,
     AttemptRead,
     AttemptResult,
+    ChatStart,
     RunState,
     StepApprovalDecisionCreate,
     StepApprovalRead,
@@ -288,8 +289,23 @@ class WorkflowRunService:
             ],
         )
 
-    def start(self, payload: WorkflowRunCreate, context: CurrentUserContext) -> WorkflowRunRead:
-        return self._start(payload, context)
+    def start(
+        self,
+        payload: WorkflowRunCreate,
+        context: CurrentUserContext,
+        chat_start: ChatStart | None = None,
+    ) -> WorkflowRunRead:
+        """Start a run; one started from an Agent's chat records that chat with the new run."""
+        return self._start(payload, context, chat_start=chat_start)
+
+    def check_start(self, payload: WorkflowRunCreate, context: CurrentUserContext) -> None:
+        """Refuses as `start` would for a new run, without starting anything."""
+        membership = context.require_current_user_organization()
+        agent = self.authorization.require_action(context, payload.agent_id, PermissionKey.AGENT_UPDATE)
+        self.usage.check(membership.organization_id, UsageAction.RUN_WORKFLOW)
+        if self.definitions.get(payload.workflow_id, membership.organization_id) is None:
+            raise HTTPException(404, "Workflow not found")
+        self._admissible(payload, membership.organization_id, agent)
 
     def rerun(self, run_id: UUID, payload: WorkflowRunRerun, context: CurrentUserContext) -> WorkflowRunRead:
         """Start a new run of a settled run's own version and inputs on the same Agent."""
@@ -318,6 +334,8 @@ class WorkflowRunService:
         payload: WorkflowRunCreate,
         context: CurrentUserContext,
         rerun_of: WorkflowRun | None = None,
+        *,
+        chat_start: ChatStart | None = None,
     ) -> WorkflowRunRead:
         membership = context.require_current_user_organization()
         # Starting needs agent.update on the chosen Agent; the workflow itself is open to every Member.
@@ -336,13 +354,7 @@ class WorkflowRunService:
             return self.get(existing, context)
         if rerun_of and rerun_of.content_expired:
             raise HTTPException(409, "This run's inputs were removed by retention; start a new run instead")
-        version = self.definitions.version(payload.version_id, payload.workflow_id, membership.organization_id)
-        if version is None:
-            raise HTTPException(404, "Saved workflow version not found")
-        draft = WorkflowDraft.model_validate(version.snapshot)
-        validate_inputs(draft, payload.inputs)
-        if agent.status != AgentStatus.RUNNING:
-            raise HTTPException(409, "Start the Agent before running a workflow")
+        self._admissible(payload, membership.organization_id, agent)
         # Steps run as sessions in this Agent, under its own tools, integrations, approvals and spend limits.
         runtime = AgentType(agent.agent_type).value
         try:
@@ -353,11 +365,20 @@ class WorkflowRunService:
                 membership.id,
                 runtime,
                 rerun_of_run_id,
+                chat_start,
             )
         except WorkflowConflict as exc:
             raise HTTPException(409, str(exc)) from exc
         self.dispatcher.enqueue_immediate(delivery_ids)
         return self.get(run.id, context)
+
+    def _admissible(self, payload: WorkflowRunCreate, organization_id: UUID, agent: Agent) -> None:
+        version = self.definitions.version(payload.version_id, payload.workflow_id, organization_id)
+        if version is None:
+            raise HTTPException(404, "Saved workflow version not found")
+        validate_inputs(WorkflowDraft.model_validate(version.snapshot), payload.inputs)
+        if agent.status != AgentStatus.RUNNING:
+            raise HTTPException(409, "Start the Agent before running a workflow")
 
     def cancel(self, run_id: UUID, revision: int, context: CurrentUserContext) -> WorkflowRunRead:
         self._writable(run_id, context)
