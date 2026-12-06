@@ -1,11 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Loader2, RotateCcw, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Loader2,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { formatDate } from "@/shared/date";
 import { toastError } from "@/shared/toast";
 
@@ -15,8 +25,15 @@ import {
   useDeleteRestorePoint,
   useRestoreRestorePoint,
 } from "../hooks/use-restore-point-actions";
-import { isRestorePointBusy, useRestorePoints } from "../hooks/use-restore-points";
-import type { Agent, AgentConfigurationVersion, RestorePoint } from "../schemas";
+import {
+  isRestorePointBusy,
+  useRestorePoints,
+} from "../hooks/use-restore-points";
+import type {
+  Agent,
+  AgentConfigurationVersion,
+  RestorePoint,
+} from "../schemas";
 import { AgentConfigurationSection } from "./agent-configuration-section";
 import { RestorePointConfigDiff } from "./restore-point-config-diff";
 import { RestorePointRestoreDialog } from "./restore-point-restore-dialog";
@@ -123,17 +140,29 @@ export function AgentRestorePointsSettings({
   // A scheduled snapshot in progress blocks nothing: the server stops it for a capture or a restore.
   // Nor does a restore point being deleted, which never touches the Agent's own volume.
   const hasWorkInFlight = restorePoints.some(
-    (item) => isRestorePointBusy(item) && item.origin !== "SCHEDULED" && item.status !== "DELETING",
+    (item) =>
+      isRestorePointBusy(item) &&
+      item.origin !== "SCHEDULED" &&
+      item.status !== "DELETING",
   );
-  const scheduledSnapshots = restorePoints.filter((item) => item.origin === "SCHEDULED");
-  const otherRestorePoints = restorePoints.filter((item) => item.origin !== "SCHEDULED");
+  const scheduledSnapshots = restorePoints.filter(
+    (item) => item.origin === "SCHEDULED",
+  );
+  const otherRestorePoints = restorePoints.filter(
+    (item) => item.origin !== "SCHEDULED",
+  );
   const atCap = cap > 0 && manualCount >= cap;
+
+  const tooLargeText = `This holds more than ${agent.name}'s storage does now. Give it more storage to restore it.`;
 
   // Stated up front rather than discovered through a 409.
   function restoreBlockedReason(restorePoint: RestorePoint): string | null {
     if (isRunning) return "Stop the Agent before restoring a restore point.";
-    if (hasWorkInFlight) return "A capture or restore is already running for this Agent.";
-    if (restorePoint.status !== "READY") return "Only a ready restore point can be restored.";
+    if (hasWorkInFlight)
+      return "A capture or restore is already running for this Agent.";
+    if (restorePoint.status !== "READY")
+      return "Only a ready restore point can be restored.";
+    if (restorePoint.fitsStorage === false) return tooLargeText;
     return null;
   }
 
@@ -145,7 +174,8 @@ export function AgentRestorePointsSettings({
         : "Checking this Agent's restore points…";
     }
     if (isRunning) return "Stop the Agent before capturing a restore point.";
-    if (hasWorkInFlight) return "A capture or restore is already running for this Agent.";
+    if (hasWorkInFlight)
+      return "A capture or restore is already running for this Agent.";
     if (atCap) {
       return `All ${cap} captures are used. Delete one before capturing another.`;
     }
@@ -156,7 +186,9 @@ export function AgentRestorePointsSettings({
 
   // A failed backup leaves its target READY again. Backups that already existed when this restore
   // started are ignored, so an older failure is never taken for this one.
-  const startedTarget = restorePoints.find((item) => item.id === startedRestore?.restorePointId);
+  const startedTarget = restorePoints.find(
+    (item) => item.id === startedRestore?.restorePointId,
+  );
   const failedBackup =
     startedRestore && startedTarget?.status === "READY" && !hasWorkInFlight
       ? restorePoints.find(
@@ -204,18 +236,26 @@ export function AgentRestorePointsSettings({
     const isExpanded = expandedId === restorePoint.id;
     const originBadge = RESTORE_POINT_ORIGIN_BADGE[restorePoint.origin];
     const timestamp = restorePointTime(restorePoint);
-    const unsettledFiles = (restorePoint.changedFileCount ?? 0) + (restorePoint.skippedFileCount ?? 0);
+    const unsettledFiles =
+      (restorePoint.changedFileCount ?? 0) +
+      (restorePoint.skippedFileCount ?? 0);
     return (
       <div
         key={restorePoint.id}
         className="rounded-xl p-3"
-        style={{ border: "1px solid var(--line)", background: "var(--bg-elev)" }}
+        style={{
+          border: "1px solid var(--line)",
+          background: "var(--bg-elev)",
+        }}
         data-testid="restore-point-row"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[0.88rem] font-medium" style={{ color: "var(--ink)" }}>
+              <span
+                className="text-[0.88rem] font-medium"
+                style={{ color: "var(--ink)" }}
+              >
                 {restorePointLabel(restorePoint)}
               </span>
               {originBadge && (
@@ -231,7 +271,10 @@ export function AgentRestorePointsSettings({
               )}
               <StatusPill restorePoint={restorePoint} />
             </div>
-            <div className="mt-1 text-[0.78rem]" style={{ color: "var(--ink-3)" }}>
+            <div
+              className="mt-1 text-[0.78rem]"
+              style={{ color: "var(--ink-3)" }}
+            >
               {formatDate(timestamp.value)}
               {!timestamp.isCaptureTime && " (requested)"}
               {" · "}
@@ -239,10 +282,22 @@ export function AgentRestorePointsSettings({
               {restorePoint.fileCount !== null &&
                 ` · ${restorePoint.fileCount} ${restorePoint.fileCount === 1 ? "file" : "files"}`}
             </div>
+            {restorePoint.fitsStorage === false && (
+              <div
+                className="mt-0.5 text-[0.78rem]"
+                data-testid="restore-point-too-large"
+                style={{ color: "var(--warn)" }}
+              >
+                {tooLargeText}
+              </div>
+            )}
             {unsettledFiles > 0 && (
-              <div className="mt-0.5 text-[0.78rem]" style={{ color: "var(--warn)" }}>
-                {unsettledFiles} {unsettledFiles === 1 ? "file" : "files"} changed while this was taken. They may be
-                incomplete or missing.
+              <div
+                className="mt-0.5 text-[0.78rem]"
+                style={{ color: "var(--warn)" }}
+              >
+                {unsettledFiles} {unsettledFiles === 1 ? "file" : "files"}{" "}
+                changed while this was taken. They may be incomplete or missing.
               </div>
             )}
           </div>
@@ -254,7 +309,11 @@ export function AgentRestorePointsSettings({
               aria-expanded={isExpanded}
               onClick={() => setExpandedId(isExpanded ? null : restorePoint.id)}
             >
-              {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              {isExpanded ? (
+                <ChevronDown size={14} />
+              ) : (
+                <ChevronRight size={14} />
+              )}
               Configuration
             </button>
             {canManage && (
@@ -263,7 +322,9 @@ export function AgentRestorePointsSettings({
                   reason={restoreBlockedReason(restorePoint)}
                   onClick={() => {
                     setBackupIdsWhenOpened(
-                      restorePoints.filter((item) => item.origin === "PRE_RESTORE").map((item) => item.id),
+                      restorePoints
+                        .filter((item) => item.origin === "PRE_RESTORE")
+                        .map((item) => item.id),
                     );
                     setRestoreTarget(restorePoint);
                   }}
@@ -284,15 +345,23 @@ export function AgentRestorePointsSettings({
         </div>
 
         {restorePoint.reapplyConfiguration && (
-          <p className="mb-0 mt-2 text-[0.78rem]" style={{ color: "var(--ink-3)" }}>
-            The recorded configuration will be re-applied once the files are back.
+          <p
+            className="mb-0 mt-2 text-[0.78rem]"
+            style={{ color: "var(--ink-3)" }}
+          >
+            The recorded configuration will be re-applied once the files are
+            back.
           </p>
         )}
 
         {restorePoint.configurationError && (
           <div className="mt-2 text-[0.78rem]" role="alert">
             <p className="mb-0" style={{ color: "var(--err)" }}>
-              The recorded configuration was not re-applied: {nameSkillsInMessage(restorePoint.configurationError, restorePoint.configManifest.skills)}
+              The recorded configuration was not re-applied:{" "}
+              {nameSkillsInMessage(
+                restorePoint.configurationError,
+                restorePoint.configManifest.skills,
+              )}
             </p>
             {canManage && canEditConfiguration && (
               <button
@@ -300,7 +369,9 @@ export function AgentRestorePointsSettings({
                 className="af-btn af-btn-sm mt-1.5"
                 disabled={applyConfiguration.isPending || isRunning}
                 onClick={() => {
-                  applyConfiguration.mutateAsync(restorePoint.id).catch(toastError);
+                  applyConfiguration
+                    .mutateAsync(restorePoint.id)
+                    .catch(toastError);
                 }}
               >
                 Re-apply configuration
@@ -310,7 +381,8 @@ export function AgentRestorePointsSettings({
         )}
 
         {restorePoint.failureReason &&
-          (restorePoint.status === "FAILED" || restorePoint.status === "READY") && (
+          (restorePoint.status === "FAILED" ||
+            restorePoint.status === "READY") && (
             <p
               className="mb-0 mt-2 text-[0.78rem]"
               style={{ color: "var(--err)" }}
@@ -354,7 +426,10 @@ export function AgentRestorePointsSettings({
       >
         {hasCapacityData && (
           <div className="mb-6" data-testid="scheduled-snapshots">
-            <h3 className="m-0 text-[0.88rem] font-semibold" style={{ color: "var(--ink)" }}>
+            <h3
+              className="m-0 text-[0.88rem] font-semibold"
+              style={{ color: "var(--ink)" }}
+            >
               Scheduled snapshots
             </h3>
             <p
@@ -367,11 +442,17 @@ export function AgentRestorePointsSettings({
                 : "Scheduled snapshots are turned off."}
             </p>
             {scheduledSnapshots.length > 0 ? (
-              <div className="flex flex-col gap-2">{scheduledSnapshots.map(renderRow)}</div>
+              <div className="flex flex-col gap-2">
+                {scheduledSnapshots.map(renderRow)}
+              </div>
             ) : (
               scheduleIntervalMinutes > 0 && (
-                <p className="m-0 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
-                  No scheduled snapshot yet. The first is taken while the Agent runs.
+                <p
+                  className="m-0 text-[0.84rem]"
+                  style={{ color: "var(--ink-3)" }}
+                >
+                  No scheduled snapshot yet. The first is taken while the Agent
+                  runs.
                 </p>
               )
             )}
@@ -380,7 +461,10 @@ export function AgentRestorePointsSettings({
 
         {hasCapacityData && (
           <>
-            <h3 className="m-0 text-[0.88rem] font-semibold" style={{ color: "var(--ink)" }}>
+            <h3
+              className="m-0 text-[0.88rem] font-semibold"
+              style={{ color: "var(--ink)" }}
+            >
               Your restore points
             </h3>
             <p
@@ -390,9 +474,10 @@ export function AgentRestorePointsSettings({
             >
               {manualCount} of {cap} captures used.{" "}
               <span style={{ color: "var(--ink-4)" }}>
-                Backups taken before an update or a restore do not count here. Once they and your
-                captures pass {cap}, the oldest backup is removed, but never the newest one. Your
-                own captures are never removed.
+                Backups taken before an update or a restore do not count here.
+                Once they and your captures pass {cap}, the oldest backup is
+                removed, but never the newest one. Your own captures are never
+                removed.
               </span>
             </p>
           </>
@@ -430,18 +515,22 @@ export function AgentRestorePointsSettings({
             className="mb-5 rounded-xl p-3 text-[0.8rem]"
             style={{
               background: "color-mix(in srgb, var(--err) 5%, transparent)",
-              border: "1px solid color-mix(in srgb, var(--err) 35%, var(--line))",
+              border:
+                "1px solid color-mix(in srgb, var(--err) 35%, var(--line))",
               color: "var(--ink-2)",
             }}
             role="alert"
             data-testid="restore-backup-failed"
           >
-            <div className="font-medium">The backup snapshot failed, so nothing was restored</div>
+            <div className="font-medium">
+              The backup snapshot failed, so nothing was restored
+            </div>
             <p className="mb-0 mt-1" style={{ color: "var(--ink-3)" }}>
               {failedBackup.failureReason ?? "No reason was given."}
             </p>
             <p className="mb-0 mt-1" style={{ color: "var(--ink-3)" }}>
-              You can restore without it, but the current files cannot be brought back afterwards.
+              You can restore without it, but the current files cannot be
+              brought back afterwards.
             </p>
             <div className="mt-2 flex gap-2">
               <button
@@ -452,9 +541,15 @@ export function AgentRestorePointsSettings({
                 data-testid="restore-without-backup-button"
                 onClick={() => void restoreWithoutBackupSnapshot()}
               >
-                {restoreWithoutBackup.isPending ? "Starting…" : "Restore without backup snapshot"}
+                {restoreWithoutBackup.isPending
+                  ? "Starting…"
+                  : "Restore without backup snapshot"}
               </button>
-              <button type="button" className="af-btn af-btn-sm" onClick={() => setStartedRestore(null)}>
+              <button
+                type="button"
+                className="af-btn af-btn-sm"
+                onClick={() => setStartedRestore(null)}
+              >
                 Dismiss
               </button>
             </div>
@@ -462,7 +557,10 @@ export function AgentRestorePointsSettings({
         )}
 
         {isLoading && (
-          <div className="h-24 animate-pulse rounded-xl" style={{ background: "var(--bg-soft)" }} />
+          <div
+            className="h-24 animate-pulse rounded-xl"
+            style={{ background: "var(--bg-soft)" }}
+          />
         )}
 
         {error && (
@@ -507,7 +605,10 @@ export function AgentRestorePointsSettings({
           if (!open) setRestoreTarget(null);
         }}
         onRestoreStarted={(started) => {
-          setStartedRestore({ ...started, knownBackupIds: backupIdsWhenOpened });
+          setStartedRestore({
+            ...started,
+            knownBackupIds: backupIdsWhenOpened,
+          });
           setRestoreTarget(null);
         }}
       />

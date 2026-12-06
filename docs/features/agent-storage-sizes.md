@@ -54,6 +54,8 @@ A Kubernetes volume claim can be enlarged but never shrunk, so a size smaller th
 
 A larger size never moves anything: it applies at the next start (see below), and storage that cannot grow keeps the volume it has.
 
+**Restore points after a move.** An Agent keeps the restore points it had, and one taken on the larger volume can hold more than the smaller one does. Restoring a restore point whose `content_bytes` is more than `provisioned_storage_bytes` is refused (`409`, code `RESTORE_POINT_TOO_LARGE`, with both) before any Job runs; the restore point read says so in `fits_storage` (null when either is unknown), and the UI disables its Restore. A managed update's rollback is not checked: it restores a backup of the same volume taken minutes earlier. The restore Job checks again from the archive itself, before its safety copy and the wipe, against what the volume can hold (`statvfs`, less the blocks kept for root), so a restore point captured before `content_bytes` existed is covered too. A refusal there exits `EXIT_RESTORE_TOO_LARGE`: the restore point goes back to ready with the reason and its unused backup is released, except during a storage move, whose restore fails so the move recovers. Where storage does not enforce sizes the volume is the node's disk, so only the first check applies.
+
 ## The volume
 
 At every start, `AgentService._ensure_volume` resolves the Agent's storage size (its chosen one, else the default) and creates its volume claim asking for exactly that (`20Gi`). Kubernetes only reads a claim's request when it creates it, so for a claim that already exists:

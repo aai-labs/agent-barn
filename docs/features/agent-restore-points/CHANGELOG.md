@@ -52,6 +52,12 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
   that mount an Agent's volume, so a move can delete it. Found on k3d: the backup's finished
   capture pod kept the old volume `Terminating` until the Job TTL, and the move stopped
   interrupted. Running Jobs are left alone.
+- Delivered: a restore point larger than the Agent's storage now, as after a move to a smaller
+  size, is refused (`409`, `RESTORE_POINT_TOO_LARGE`) before any Job runs, and its read carries
+  `fits_storage`. The restore Job also measures the archive before its safety copy and exits
+  `EXIT_RESTORE_TOO_LARGE` (4) when it would not fit the volume, so unmeasured restore points
+  are covered; nothing changes, the row returns to `READY` with the reason, and the unused
+  backup is released. A managed update's rollback is not checked.
 
 ### 2026-10-27 — AF-401 — Scheduled snapshots replace the reset
 

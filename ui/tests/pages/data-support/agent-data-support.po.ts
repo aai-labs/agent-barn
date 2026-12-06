@@ -1743,7 +1743,7 @@ export class AgentDataSupport {
     agentId?: string;
     restorePointId?: string;
     status?: number;
-    detail?: string;
+    detail?: unknown;
     body?: unknown;
   } = {}) {
     await this.page.route(

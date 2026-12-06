@@ -600,6 +600,9 @@ export const RestorePointSchema = z.object({
   // Files that shrank or vanished while a snapshot of a running Agent read them.
   changedFileCount: z.number().int().nullable().default(null),
   skippedFileCount: z.number().int().nullable().default(null),
+  // Whether its files fit the storage the Agent has now, as after a move to a smaller size;
+  // null when that can't be told.
+  fitsStorage: z.boolean().nullish(),
   failureReason: z.string().nullable(),
   // True while a confirmed restore still owes the Agent its recorded configuration.
   reapplyConfiguration: z.boolean().default(false),
