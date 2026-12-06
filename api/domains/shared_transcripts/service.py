@@ -203,11 +203,14 @@ def match_roots(messages: Sequence[AgentChatMessage], thread_sizes: Mapping[str,
     return {message_id: key for message_id, key in keys.items() if thread_sizes.get(key, 0) + (key in rooted) >= 2}
 
 
-def thread_roots(messages: Sequence[AgentChatMessage], thread_of: Mapping[UUID, str]) -> set[UUID]:
+def thread_roots(
+    messages: Sequence[AgentChatMessage], thread_of: Mapping[UUID, str], thread_sizes: Mapping[str, int]
+) -> set[UUID]:
     """The messages among ``messages`` that start their thread, as the Conversations tab
     shows them: one matched to a thread without carrying its id (see ``match_roots``), or
-    else the earliest carrying the thread's id at its provider timestamp. A thread whose
-    root isn't among ``messages`` has none."""
+    else the earliest carrying the thread's id at its provider timestamp, or else, for a
+    thread not named by a timestamp, its earliest message when ``messages`` hold all of it.
+    A thread whose root isn't among ``messages`` has none."""
     roots: dict[str, UUID] = {}
     for message in messages:
         key = thread_of.get(message.id)
@@ -221,6 +224,16 @@ def thread_roots(messages: Sequence[AgentChatMessage], thread_of: Mapping[UUID, 
             and message.thread_id == key
             and _PROVIDER_TIMESTAMP.fullmatch(key)
             and abs(message.occurred_at.timestamp() - float(key)) <= _ROOT_MATCH_SECONDS
+        ):
+            roots[key] = message.id
+    held = Counter(thread_of[message.id] for message in messages if message.id in thread_of)
+    for message in sorted(messages, key=lambda m: (m.occurred_at, m.id)):
+        key = thread_of.get(message.id)
+        if (
+            key is not None
+            and key not in roots
+            and not _PROVIDER_TIMESTAMP.fullmatch(key)
+            and held[key] >= thread_sizes.get(key, 0)
         ):
             roots[key] = message.id
     return set(roots.values())
@@ -344,8 +357,13 @@ class SharedTranscriptService:
         if not page and before is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
         rewrite = self._mention_rewriter(location)
-        thread_of = self._threads(location, page)
-        roots = thread_roots(page, thread_of)
+        if location.thread is None:
+            sizes = self._thread_sizes(location, page)
+            thread_of = match_roots(page, sizes)
+            roots = thread_roots(page, thread_of, sizes)
+        else:
+            thread_of = self._threads(location, page)
+            roots = {location.thread.root_id} if thread_of else set()
         return SharedTranscriptPreview(
             messages=[
                 SharedTranscriptPreviewMessage(
@@ -849,7 +867,9 @@ class SharedTranscriptService:
             location,
             since=position(data.first_message_id),
             until=position(data.last_message_id),
-            limit=MAX_SHARED_MESSAGES + 1,
+            # One more than a share holds tells a too-long range from one that fits; without
+            # a first message the range simply stops at what a share holds.
+            limit=MAX_SHARED_MESSAGES + 1 if data.first_message_id is not None else MAX_SHARED_MESSAGES,
         )
         if not rows and not ends:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_CONVERSATION_NOT_FOUND)
@@ -860,8 +880,11 @@ class SharedTranscriptService:
         return list(reversed(rows))
 
     def _thread_sizes(self, location: _Location, messages: Sequence[AgentChatMessage]) -> dict[str, int]:
+        """How many messages each thread among ``messages`` has in the whole channel, its
+        root included wherever it is, so a thread split across preview pages is a thread on
+        each of them, as it is in the share."""
         unthreaded = [message.occurred_at.timestamp() for message in messages if not message.thread_id]
-        return self.conversations.find_thread_sizes(
+        sizes = self.conversations.find_thread_sizes(
             location.agent.id,
             location.connection.id,
             location.channel_id,
@@ -870,6 +893,23 @@ class SharedTranscriptService:
             if unthreaded
             else None,
         )
+        # A lone reply may still have a root without a thread id, posted at the thread's
+        # provider timestamp on another page.
+        lone = [key for key, count in sizes.items() if count < 2 and _PROVIDER_TIMESTAMP.fullmatch(key)]
+        if lone:
+            window = timedelta(seconds=_ROOT_MATCH_SECONDS)
+            stamps = {key: datetime.fromtimestamp(float(key), UTC) for key in lone}
+            times = self.conversations.find_unthreaded_times(
+                location.agent.id,
+                location.connection.id,
+                location.channel_id,
+                location.scope,
+                windows=[(stamp - window, stamp + window) for stamp in stamps.values()],
+            )
+            for key, stamp in stamps.items():
+                if any(abs(at - stamp) <= window for at in times):
+                    sizes[key] += 1
+        return sizes
 
     def _threads(self, location: _Location, messages: Sequence[AgentChatMessage]) -> dict[UUID, str]:
         """Each of ``messages`` in a thread of two or more messages, mapped to the thread."""

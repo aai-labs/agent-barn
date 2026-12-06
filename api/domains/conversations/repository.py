@@ -537,6 +537,37 @@ class ConversationRepository:
             )
             return list(session.exec(query).all())
 
+    def find_unthreaded_times(
+        self,
+        agent_id: UUID,
+        connection_id: UUID,
+        channel_id: str,
+        authorization_scope: AuthorizationScope,
+        *,
+        windows: list[tuple[datetime, datetime]],
+    ) -> list[datetime]:
+        """When the channel's messages with text and no thread id were posted, within any of
+        ``windows`` (inclusive): the roots of threads named by their provider timestamp."""
+        if not windows:
+            return []
+        message = AgentChatMessage
+        occurred_at = col(message.occurred_at)
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(occurred_at)
+                .join(Agent, col(Agent.id) == col(message.agent_id))
+                .where(
+                    col(message.agent_id) == agent_id,
+                    col(message.connection_id) == connection_id,
+                    col(message.channel_id) == channel_id,
+                    col(message.thread_id).is_(None),
+                    col(message.content).op("~")(r"\S"),
+                    or_(*(occurred_at.between(start, end) for start, end in windows)),
+                    *agent_scope_predicates(authorization_scope),
+                )
+            )
+            return list(session.exec(query).all())
+
     def find_thread_sizes(
         self,
         agent_id: UUID,

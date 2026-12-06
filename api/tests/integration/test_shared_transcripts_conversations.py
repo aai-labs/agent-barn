@@ -619,3 +619,77 @@ def test_a_cursor_needs_both_parts():
         response = _preview(context, thread=False, before_id=str(uuid7()))
 
         assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
+
+
+def a_thread_split_across_preview_pages():
+    """A long channel whose 21st message starts a thread with one reply posted at the end:
+    the reply is on the latest page, its root two pages back."""
+
+    def step(context):
+        a_long_slack_channel(150)(context)
+        root_at = _ROOT_AT + timedelta(minutes=20)
+        _message(
+            context,
+            context.connection,
+            "Late answer to message 20",
+            _ROOT_AT + timedelta(minutes=200),
+            thread_id=f"{root_at.timestamp():.6f}",
+        )
+
+    return step
+
+
+def test_a_thread_split_across_pages_is_a_thread_on_each_page():
+    with given([*_given(), a_thread_split_across_preview_pages()]) as context:
+        with when("the Owner loads the page with the reply, then the page with its root"):
+            latest = _preview(context, thread=False)
+            earlier = _preview(context, thread=False, **latest.json()["next_cursor"])
+
+        with then("the reply and its root carry the same thread, and the root starts it"):
+            reply = latest.json()["messages"][-1]
+            root = next(m for m in earlier.json()["messages"] if m["content"] == "message 20")
+            assert_that(reply["content"], equal_to("Late answer to message 20"))
+            assert_that(reply["thread_key"], not_(equal_to(None)))
+            assert_that(root["thread_key"], equal_to(reply["thread_key"]))
+            assert_that((root["thread_root"], reply["thread_root"]), equal_to((True, False)))
+
+
+def a_thread_whose_root_carries_its_own_thread_id():
+    def step(context):
+        context.connection = _connection(context)
+        key = f"{_ROOT_AT.timestamp():.6f}"
+        context.root = _message(
+            context, context.connection, "Release notes are out", _ROOT_AT, sender="Dan", thread_id=key
+        )
+        _message(context, context.connection, "Thanks!", _ROOT_AT + timedelta(minutes=5), thread_id=key)
+
+    return step
+
+
+def a_thread_named_without_a_timestamp():
+    """Like Teams: replies carry an id that isn't a provider timestamp."""
+
+    def step(context):
+        context.connection = _connection(context, platform_key="msteams")
+        _message(context, context.connection, "Is the VPN down?", _ROOT_AT, sender="Eve", thread_id="reply-to-abc")
+        _message(context, context.connection, "Not for me", _ROOT_AT + timedelta(minutes=1), thread_id="reply-to-abc")
+
+    return step
+
+
+def test_the_preview_marks_where_a_thread_starts_however_its_root_is_stored():
+    with given([*_given(), a_thread_whose_root_carries_its_own_thread_id()]) as context:
+        with when("the Owner previews the thread on its own"):
+            response = _preview(context)
+
+        with then("its root starts it"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that([m["thread_root"] for m in response.json()["messages"]], contains_exactly(True, False))
+
+    with given([*_given(), a_thread_named_without_a_timestamp()]) as context:
+        with when("the Owner previews the channel"):
+            response = _preview(context, thread=False)
+
+        with then("its earliest message starts it, as in the Conversations tab"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that([m["thread_root"] for m in response.json()["messages"]], contains_exactly(True, False))
