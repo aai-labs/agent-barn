@@ -37,8 +37,24 @@ jobs:
       - name: Install dependencies
         working-directory: ui
         run: pnpm install --frozen-lockfile
-      - run: make lint-ui
-      - run: make check-ui
+      # From scratch, ESLint and tsc re-check every file: ~55s of this job. Both caches
+      # key results by file content, so a warm one re-checks only what changed. PRs
+      # start from the cache ui-lint-cache.yml saves on staging. The lockfile is in the
+      # key because ESLint's cache does not notice a plugin upgrade on its own.
+      - name: Restore lint caches
+        uses: actions/cache/restore@v5
+        with:
+          path: ui/.ci-cache
+          key: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-
+      - run: make lint-ui ESLINT_ARGS="--cache --cache-strategy content --cache-location .ci-cache/eslint"
+      - run: make check-ui TSC_ARGS="--tsBuildInfoFile .ci-cache/tsc.tsbuildinfo"
+      - name: Save lint caches
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v5
+        with:
+          path: ui/.ci-cache
+          key: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-${{ github.sha }}
 
   # Checks run alongside lint rather than after it: lint takes ~80s, and gating on
   # it put that on every run's critical path. A lint failure still fails the
