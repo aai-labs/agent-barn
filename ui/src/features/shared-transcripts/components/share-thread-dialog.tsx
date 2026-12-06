@@ -695,8 +695,11 @@ function ChooseStep({
       </DialogHeader>
 
       {/* Always shown, so a note: an alert would be announced as if something went wrong. */}
-      <Alert role="note">
-        <TriangleAlert />
+      <Alert
+        role="note"
+        className="border-[color-mix(in_srgb,var(--warn)_28%,transparent)] bg-[var(--warn-soft)] *:data-[slot=alert-description]:text-[var(--ink-2)]"
+      >
+        <TriangleAlert className="text-[var(--warn)]" />
         <AlertTitle>{place === "direct message" ? "This is a direct message" : "Anyone with the link can read it"}</AlertTitle>
         <AlertDescription>
           {place === "direct message" &&
