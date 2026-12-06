@@ -884,6 +884,18 @@ That editorial process does not change tag, image, or deployment rules.
   an operational configuration change, not a release-version change.
 - On k3s, use `deploy.yml` rather than manually publishing mutable `latest` tags. Public hosted releases are git tags via `deploy-public.yml`.
 
+### Environment health volume usage
+
+- **Measuring platform volumes needs an opt-in, cluster-wide grant.** Environment health reads
+  each volume's usage from the kubelet, which needs `get` on `nodes/proxy`. That cannot be
+  limited to a namespace: it opens the kubelet's read API on every node, for every namespace.
+  It is never in a chart. Set `KUBELET_STATS_SERVICE_ACCOUNT` in `.env.deploy` to the
+  ServiceAccount the API pod's kubeconfig (`POD_KUBECONFIG_B64`) authenticates as, and
+  `deploy.sh` applies `k8s/kubelet-stats-reader.yaml` and binds it; this needs cluster-admin.
+  Without it, Agent volumes are measured from inside each Agent and platform volumes show as
+  not measured. Do not grant it on the shared cluster. Check with
+  `kubectl auth can-i get nodes --subresource=proxy` against the pod's kubeconfig.
+
 ### Agent Restore Points
 
 - **The API's cluster identity needs `batch/jobs` (`create`, `get`, `list`, `delete`) and
