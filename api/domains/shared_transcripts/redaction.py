@@ -47,12 +47,13 @@ _SECRETS = [
 
 # The value after "Bearer", whatever issued it.
 _BEARER = re.compile(r"(\bBearer\s+)[A-Za-z0-9._~+/-]{16,}=*", re.IGNORECASE)
-# The password in ``scheme://user:password@host``.
-_URL_PASSWORD = re.compile(r"(\b[a-z][\w+.-]*://[^\s:/@]+:)[^\s/@]+(@)", re.IGNORECASE)
+# The password in ``scheme://user:password@host``, the user possibly empty (``redis://:pw@``)
+# and the password possibly holding ``@``: it runs to the last ``@`` before the path.
+# A scheme starts a token and is short, so a long run of ``-`` or ``.`` costs linear time.
+_URL_PASSWORD = re.compile(r"((?<![\w+.-])[a-z][a-z0-9+.-]{0,30}://[^\s:/@]*:)[^\s/?#]*(@)", re.IGNORECASE)
 
-_EMAIL = re.compile(
-    r"(?<![\w.%+-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?![\w-])"
-)
+# Letters in any script. An address may sit inside ``_…_`` (italics), so ``_`` ends one.
+_EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@(?:[^\W_](?:[\w-]*[^\W_])?\.)+[^\W\d_]{2,}(?![^\W_]|-)")
 
 
 def redact(text: str) -> str:
