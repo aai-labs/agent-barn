@@ -50,10 +50,12 @@ jobs:
       - run: make check-api-probes
       - run: make check-agent-models
 
+  # Checks run alongside lint rather than after it: lint takes ~20s, and gating on
+  # it put that on every run's critical path. A lint failure still fails the
+  # workflow (and ci-gate), and `push` still waits for every check.
   test:
     if: inputs.run_checks
     name: Test (${{ matrix.shard }}/4)
-    needs: [lint]
     runs-on: ubuntu-latest
     # The suite is ~10k tests; split across runners, each with one Postgres
     # holding a database per xdist worker (see --shard in tests/conftest.py).
@@ -75,7 +77,6 @@ jobs:
   test-k8s:
     if: inputs.run_checks
     name: Test k8s integration
-    needs: [lint]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -105,11 +106,9 @@ jobs:
           K8S_NAMESPACE: agent-farm
         run: make test-api-k8s
 
-  # Runs alongside the tests rather than after them; `push` still waits for both.
   build:
     if: inputs.run_checks
     name: Build
-    needs: [lint]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

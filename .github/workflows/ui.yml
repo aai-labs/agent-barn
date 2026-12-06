@@ -37,20 +37,39 @@ jobs:
       - name: Install dependencies
         working-directory: ui
         run: pnpm install --frozen-lockfile
-      - run: make lint-ui
-      - run: make check-ui
+      # From scratch, ESLint and tsc re-check every file: ~55s of this job. Both caches
+      # key results by file content, so a warm one re-checks only what changed. PRs
+      # start from the cache ui-lint-cache.yml saves on staging. The lockfile is in the
+      # key because ESLint's cache does not notice a plugin upgrade on its own.
+      - name: Restore lint caches
+        uses: actions/cache/restore@v5
+        with:
+          path: ui/.ci-cache
+          key: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-
+      - run: make lint-ui ESLINT_ARGS="--cache --cache-strategy content --cache-location .ci-cache/eslint"
+      - run: make check-ui TSC_ARGS="--tsBuildInfoFile .ci-cache/tsc.tsbuildinfo"
+      - name: Save lint caches
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v5
+        with:
+          path: ui/.ci-cache
+          key: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-${{ github.sha }}
 
+  # Checks run alongside lint rather than after it: lint takes ~80s, and gating on
+  # it put that on every run's critical path. A lint failure still fails the
+  # workflow (and ci-gate), and `push` still waits for every check.
   test:
     if: inputs.run_checks
-    name: Test (${{ matrix.shard }}/4)
-    needs: [lint]
+    name: Test (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     # The e2e suite is ~1 hour of test time; one runner with 2 workers took
-    # ~30 min. Each shard builds the app once (~1 min) and runs a quarter.
+    # ~30 min, four shards ~9.5 min. Each shard builds the app once (~1 min)
+    # and runs an eighth. Playwright splits by test count, not duration.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     container:
       image: mcr.microsoft.com/playwright:v1.62.0-noble
     steps:
@@ -72,13 +91,11 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Run e2e tests
         working-directory: ui
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/4
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/8
 
-  # Runs alongside the tests rather than after them; `push` still waits for both.
   build:
     if: inputs.run_checks
     name: Build
-    needs: [lint]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
