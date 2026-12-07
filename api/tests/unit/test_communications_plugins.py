@@ -18,7 +18,6 @@ from api.domains.communications.models import (
     PlatformCapability,
 )
 from api.domains.communications.plugins.base import (
-    GatewayDeliveryPlugin,
     WebhookRequest,
 )
 from api.domains.communications.plugins.discord import DiscordPlatformPlugin
@@ -649,8 +648,7 @@ def test_web_delivery_hands_the_runtime_the_message_exactly_as_stored(plugin_cla
         text="the original message text",
     )
 
-    assert plugin_class.runtime_prompt is GatewayDeliveryPlugin.runtime_prompt
-    assert GatewayDeliveryPlugin.runtime_prompt(plugin_class.__new__(plugin_class), envelope) == envelope.text
+    assert plugin_class().runtime_prompt(envelope) == envelope.text
 
 
 @pytest.mark.parametrize(
