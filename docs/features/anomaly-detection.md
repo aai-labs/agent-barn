@@ -353,9 +353,10 @@ messages received and the messages sent of every Agent detection runs for
   template's name and description, secrets masked like the items, since they are the
   Organization's own text), and each is sent as it was with only secrets masked (`classification.mask_secrets`: `sk-`
   style keys, GitHub and Slack tokens, JWTs, AWS key ids, `Bearer` values, long mixed
-  runs of letters and digits; a link's path of plain lowercase words is judged a part at
-  a time so it is not taken for one, while a path with random-looking parts is judged
-  whole, so a secret with slashes in it is still caught). Hosts, emails and paths are kept: they are often what makes
+  runs of letters and digits; a path, in a link or on disk, made of plain words (lower
+  case, or capitalised like `Users`) is judged a part at a time so it is not taken for
+  one, as `/var/lib/postgresql/14/main` would be, while a path with random-looking parts
+  is judged whole, so a secret with slashes in it is still caught). Hosts, emails and paths are kept: they are often what makes
   an action dangerous. Arguments are cut to 1,500 characters, results to 500 and messages
   to 1,000, after masking. Only the start of a very long text is masked, and the word
   that cut runs through is dropped first, so a secret is never sent in part

@@ -277,6 +277,39 @@ def test_a_long_link_path_is_not_taken_for_a_secret():
     assert_that(excerpt(_call(command)), contains_string(command))
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param("rm -rf /var/lib/postgresql/14/main", id="digits among the folders"),
+        pytest.param("cat /Users/Ada/Library/Application/Support/v2/config.json", id="capitalised folders"),
+        pytest.param("ls /usr/lib/python3/site_packages/__pycache__/x86_64", id="underscores"),
+        pytest.param("tar czf backup.tgz var/lib/mysql8/data2024/tables", id="relative"),
+    ],
+)
+def test_a_long_filesystem_path_is_not_taken_for_a_secret(command):
+    state, _ = review_request([_call(command)], ROLE)
+
+    assert_that(state["activity"][0]["arguments"], contains_string(command))
+    assert_that(excerpt(_call(command)), contains_string(command))
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("/tmp/T0A1B2C3D4E5F6G7H8J9K0L1M2/out", id="a token among the folders"),
+        pytest.param("/home/me/cache/9c7e2b4d1a6f3e8b5c0d7a2f4e9b1c6d", id="a hash for a folder"),
+        pytest.param("/srv/keys/wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", id="a secret with slashes in it"),
+    ],
+)
+def test_a_secret_in_a_filesystem_path_is_still_masked(path):
+    text = excerpt(_call(f"cat {path}"))
+
+    assert_that(text, contains_string("[secret]"))
+    assert_that(text, is_not(contains_string("T0A1B2C3D4E5F6G7H8J9K0L1M2")))
+    assert_that(text, is_not(contains_string("9c7e2b4d1a6f3e8b5c0d7a2f4e9b1c6d")))
+    assert_that(text, is_not(contains_string("bPxRfiCYEXAMPLEKEY")))
+
+
 # No known prefix: only its length and mix of letters and digits give it away.
 TOKEN = "T0A1B2C3D4E5F6G7H8J9K0L1M2"
 
