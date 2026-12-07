@@ -19,6 +19,7 @@ from api.domains.agent_storage_sizes.models import (
 from api.domains.agent_storage_sizes.repository import (
     Actor,
     AgentStorageSizeInUse,
+    AgentStorageSizeIsDefault,
     AgentStorageSizeRepository,
     AgentStorageSizesNotAllowable,
 )
@@ -37,6 +38,9 @@ def to_read(size: AgentStorageSize, agent_counts: Mapping[UUID | None, int]) -> 
             "following_agent_count": agent_counts.get(None, 0) if size.is_default else 0,
         }
     )
+
+
+_DEFAULT_NOT_DELETABLE = "The default storage size can't be deleted. Make another size the default first."
 
 
 def _conflict(detail: str) -> HTTPException:
@@ -116,9 +120,11 @@ class AgentStorageSizeService:
         if size is None:
             raise _not_found()
         if size.is_default:
-            raise _conflict("The default storage size can't be deleted. Make another size the default first.")
+            raise _conflict(_DEFAULT_NOT_DELETABLE)
         try:
             result = self.repository.delete_with_event(size_id, actor=_actor(context))
+        except AgentStorageSizeIsDefault:
+            raise _conflict(_DEFAULT_NOT_DELETABLE) from None
         except AgentStorageSizeInUse:
             raise _conflict(
                 "Agents are on this storage size. Disable it instead, so it can't be chosen again."

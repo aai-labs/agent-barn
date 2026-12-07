@@ -5,13 +5,15 @@ Sizes, since what an Agent stores does not follow its CPU and memory. The migrat
 "Standard" at 1Gi, the volume every Agent has had, as the default.
 """
 
-from uuid import uuid4, uuid7
+from unittest.mock import patch
+from uuid import UUID, uuid4, uuid7
 
 import pytest
 from fastapi import status
 from hamcrest import assert_that, contains_exactly, contains_inanyorder, equal_to, has_entries, has_length
 
 from api.domains.agent_storage_sizes.models import STANDARD_STORAGE_SIZE_ID
+from api.domains.agent_storage_sizes.repository import AgentStorageSizeRepository
 from api.domains.events.catalog import (
     PLATFORM_AGENT_STORAGE_SIZE_CHANGED,
     PLATFORM_AGENT_STORAGE_SIZE_CREATED,
@@ -239,6 +241,25 @@ def test_the_default_can_be_neither_disabled_nor_deleted():
             equal_to(status.HTTP_409_CONFLICT),
         )
         assert_that(_sizes(context)[0], has_entries(enabled=True, is_default=True))
+
+
+def test_a_size_made_the_default_after_the_delete_checked_it_is_kept():
+    with given([*_BASE_GIVEN, *_platform_admin("storage-admin-race@example.com")]) as context:
+        large = _create(context).json()
+        stale = context.injector.get(AgentStorageSizeRepository).get(UUID(large["id"]))
+        assert_that(_patch(context, large["id"], {"is_default": True}).status_code, equal_to(status.HTTP_200_OK))
+
+        with when("a delete read the size just before another administrator made it the default"):
+            with patch.object(AgentStorageSizeRepository, "get", return_value=stale):
+                response = context.client.delete(f"{_URL}/{large['id']}", headers=_auth(context.access_token))
+
+        with then("the delete is refused and the catalog keeps its default"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+            assert_that(
+                [(size["name"], size["is_default"]) for size in _sizes(context)],
+                contains_inanyorder(("Standard", False), ("Large", True)),
+            )
+            assert_that(_events(context, PLATFORM_AGENT_STORAGE_SIZE_DELETED), has_length(0))
 
 
 def test_a_disabled_size_must_be_enabled_before_it_becomes_the_default():
