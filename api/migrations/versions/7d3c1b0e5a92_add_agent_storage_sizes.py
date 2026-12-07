@@ -1,7 +1,7 @@
 """Add the Agent Storage Size catalog, seeded with the volume every Agent has today
 
 Revision ID: 7d3c1b0e5a92
-Revises: 58be5b1ae52e
+Revises: 5c2e8f1a7d34
 Create Date: 2026-11-29
 
 AF-488: a platform-managed catalog of the volume sizes an Agent can get, apart from Agent
@@ -19,7 +19,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "7d3c1b0e5a92"
-down_revision: str | Sequence[str] | None = "58be5b1ae52e"
+down_revision: str | Sequence[str] | None = "5c2e8f1a7d34"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
