@@ -70,7 +70,7 @@ AF465_REVIEW_COLUMNS = {
 }
 # AF-499: the decision model reviewing every tool call and message.
 AF499_REVIEW_REVISION = "c5a1e7d3b9f2"
-AF465_QUARANTINE_REVISION = "0e7a4c9bfd8d"
+PRE_AF499_REVISION = "b3f1c7a2d940"
 AF499_ANOMALY_COLUMNS = {"activity_kind", "activity_id", "activity_excerpt"}
 AF499_STATE_COLUMNS = {
     "tool_calls_reviewed_through",
@@ -363,7 +363,7 @@ def test_the_activity_review_migration_adds_its_columns_and_removes_them_on_down
         equal_to((AF499_ANOMALY_COLUMNS, AF499_STATE_COLUMNS)),
     )
 
-    command.downgrade(scratch_database.config, AF465_QUARANTINE_REVISION)
+    command.downgrade(scratch_database.config, PRE_AF499_REVISION)
     assert_that(
         (columns("agent_anomaly", AF499_ANOMALY_COLUMNS), columns("agent_anomaly_state", AF499_STATE_COLUMNS)),
         equal_to((set(), set())),
