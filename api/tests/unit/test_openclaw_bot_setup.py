@@ -445,6 +445,18 @@ def _init(tmp_path: Path, existing: dict, overlay: dict) -> dict:
     return json.loads((state / "openclaw.json").read_text())
 
 
+def test_the_bootstrap_limits_reach_a_saved_config_and_every_bot(tmp_path):
+    saved = _overlay([])
+    saved["agents"]["defaults"].update(bootstrapMaxChars=20_000, bootstrapTotalMaxChars=60_000)
+
+    merged = _init(tmp_path, saved, _overlay(_bots()))
+
+    # Bots set no override of their own, so they inherit the gateway defaults.
+    assert merged["agents"]["defaults"]["bootstrapMaxChars"] == 40_000
+    assert merged["agents"]["defaults"]["bootstrapTotalMaxChars"] == 80_000
+    assert all("bootstrapMaxChars" not in entry for entry in merged["agents"]["entries"].values())
+
+
 def test_the_first_bot_makes_the_saved_config_multi_agent(tmp_path):
     overlay = _overlay(_bots())
 

@@ -148,4 +148,16 @@ def test_scheduled_runs_policy_md_does_not_route_sends_through_the_deprecated_cl
     sends their gateway supports, such as a scheduled header plus thread reply."""
     md = build_scheduled_runs_policy_md()
     assert "agentbarn-message" not in md
-    assert "message tool" not in md
+    assert "Do not call the message tool" not in md
+    assert "Do not use the message tool" not in md
+
+
+def test_scheduled_runs_policy_md_makes_the_final_response_the_send_when_no_tool_exists():
+    """Hermes cron runs have no send tool, so a template step that says "send the team
+    lead a message" left agents hunting for the retired client and delivering a
+    complaint about it. Without a tool, the message itself is the final response."""
+    md = build_scheduled_runs_policy_md()
+    assert "no tool for sending a message" in md
+    assert "no command or script to\nlook for" in md
+    assert "write that message as your final response" in md
+    assert "Do not mention the missing tool" in md

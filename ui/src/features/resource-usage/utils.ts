@@ -93,9 +93,12 @@ export const resourceUsageKey = {
   /** Under the Agent's own key, so anything that refreshes the Agent refreshes this. */
   agent: (agentId: string, range: ResourceUsageRange) =>
     [...agentsKey.detail(agentId), "resource-usage", range] as const,
-  /** Under the Agent lists, so starting, stopping or deleting one refreshes the overview. */
-  overview: (period: string) =>
-    agentsKey.list({ scope: { view: "overview" }, filters: { period } }),
+  /**
+   * Under the Agent lists, so starting, stopping or deleting one refreshes the overview.
+   * Names the Organization, so one Organization's answer is never another's.
+   */
+  overview: (organizationId: string, period: string) =>
+    agentsKey.list({ scope: { view: "overview" }, filters: { organizationId, period } }),
   /** Not under the Agent keys: it is Platform data, and no Organization's cache is its. */
   platform: (range: ResourceUsageRange, organizationId: string | null) =>
     ["platform", "resource-usage", range, organizationId] as const,
