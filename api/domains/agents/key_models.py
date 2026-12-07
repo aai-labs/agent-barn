@@ -18,13 +18,13 @@ from api.infrastructure.litellm.client import LiteLLMClient
 logger = logging.getLogger(__name__)
 
 
-def _runtime_model_name(model: str) -> str:
+def runtime_model_name(model: str) -> str:
     _, sep, name = model.partition("/")
     return name if sep else model
 
 
 def key_models(agent_models: Iterable[str], platform_models: Iterable[str]) -> list[str]:
-    names = {_runtime_model_name(model) for model in agent_models} | set(platform_models)
+    names = {runtime_model_name(model) for model in agent_models} | set(platform_models)
     return sorted(name for name in names if name)
 
 

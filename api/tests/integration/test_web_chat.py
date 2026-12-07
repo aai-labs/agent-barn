@@ -6,6 +6,7 @@ from uuid import UUID, uuid7
 
 from fastapi import status
 from hamcrest import assert_that, contains_inanyorder, equal_to, has_key, has_length, is_, none, not_
+from injector import Module, provider, singleton
 from sqlmodel import Session, select
 from starlette.testclient import TestClient
 
@@ -22,8 +23,16 @@ from api.domains.communications.models import (
 from api.domains.conversations.models import AgentChatMessage, ConversationType, MessageDirection
 from api.domains.rbac.catalog import AGENT_VIEWER_ROLE_ID
 from api.domains.users.organization_users.models import OrganizationRole
-from api.domains.web_chat.models import MAIN_THREAD_ID
+from api.domains.web_chat.models import MAIN_THREAD_ID, WebChatThread
 from api.domains.web_chat.repository import WebChatRepository
+from api.domains.web_chat.titles import WebChatTitleService
+from api.domains.web_chat.transport import WebChatTitleQueue
+from api.infrastructure.litellm.completions import (
+    CompletionError,
+    CompletionFailure,
+    CompletionResult,
+    LiteLLMCompletionClient,
+)
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import (
@@ -33,6 +42,7 @@ from api.tests.core.modules import (
     set_env_variable,
 )
 from api.tests.steps.agent import (
+    FAKE_LITELLM_KEY,
     TEST_ENCRYPTION_KEY,
     MockK8sModule,
     MockLiteLLMModule,
@@ -48,6 +58,44 @@ from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_u
 
 _BASE = "/api/v1/organizations/{organization_id}/agents"
 
+
+class _RecordingTitleQueue(WebChatTitleQueue):
+    def __init__(self) -> None:
+        self.enqueued: list[UUID] = []
+
+    def enqueue(self, thread_row_id: UUID) -> None:
+        self.enqueued.append(thread_row_id)
+
+
+class _ScriptedCompletions(LiteLLMCompletionClient):
+    def __init__(self) -> None:
+        self.reply = "Title"
+        self.failure: CompletionFailure | None = None
+        self.calls: list[tuple[str, str, list[dict[str, str]]]] = []
+
+    def complete(self, api_key, model, messages, *, max_tokens, json_response=False, timeout_seconds=180):
+        self.calls.append((api_key, model, messages))
+        if self.failure is not None:
+            raise CompletionError(self.failure)
+        return CompletionResult(content=self.reply, prompt_tokens=40, completion_tokens=5, cost_usd=None)
+
+
+class _TitleModule(Module):
+    def __init__(self) -> None:
+        self.queue = _RecordingTitleQueue()
+        self.completions = _ScriptedCompletions()
+
+    @provider
+    @singleton
+    def provide_queue(self) -> WebChatTitleQueue:
+        return self.queue
+
+    @provider
+    @singleton
+    def provide_completions(self) -> LiteLLMCompletionClient:
+        return self.completions
+
+
 _GIVEN = [
     set_env_variable(
         {
@@ -58,7 +106,7 @@ _GIVEN = [
             "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
         }
     ),
-    prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule()]),
+    prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule(), _TitleModule()]),
     prepare_api_server(),
     create_test_client(),
     database_repo_is_ready(),
@@ -660,6 +708,108 @@ def test_renaming_a_thread_overrides_the_derived_title():
         with then("the custom name sticks, overriding the derived title"):
             threads = list_response.json()
             assert_that(threads[0]["title"], equal_to("My renamed thread"))
+
+
+def _titled_chat_given() -> tuple[list, _TitleModule]:
+    titles = _TitleModule()
+    steps = [
+        _GIVEN[0],
+        prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule(), titles]),
+        *_GIVEN[2:-1],
+        there_is_an_agent(status=AgentStatus.RUNNING),
+    ]
+    return steps, titles
+
+
+def _thread_titles(context) -> dict[str, str]:
+    response = context.client.get(f"{_BASE}/{context.agent.id}/web-chat/threads", headers=_auth(context))
+    assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+    return {thread["thread_id"]: thread["title"] for thread in response.json()}
+
+
+def test_a_new_chat_gets_a_generated_title_once_the_agent_has_replied():
+    steps, titles = _titled_chat_given()
+    with given(steps) as context:
+        titles.completions.reply = '"Weather in Vilnius."\nExtra line'
+        with when("I start a chat and list it before the Agent replies"):
+            _send(context, "what's the weather in Vilnius?", thread_id="thread-a")
+            before_reply = _thread_titles(context)
+            queued_before_reply = list(titles.queue.enqueued)
+        with when("the Agent replies and the chat list is read twice"):
+            _agent_replies(context, "Sunny and 21 degrees.")
+            _thread_titles(context)
+            _thread_titles(context)
+        with when("the worker generates the title"):
+            for thread_row_id in titles.queue.enqueued:
+                context.injector.get(WebChatTitleService).generate(thread_row_id)
+            after = _thread_titles(context)
+        with then("one title was requested, on the Agent's model and key, and replaces the first message"):
+            assert_that(before_reply, equal_to({"thread-a": "what's the weather in Vilnius?"}))
+            assert_that(queued_before_reply, equal_to([]))
+            assert_that(titles.queue.enqueued, has_length(1))
+            api_key, model, messages = titles.completions.calls[0]
+            assert_that(model, equal_to("openrouter/gpt-5-mini"))
+            assert_that(api_key, equal_to(FAKE_LITELLM_KEY))
+            assert_that(
+                messages[1]["content"],
+                equal_to("User:\nwhat's the weather in Vilnius?\n\nAssistant:\nSunny and 21 degrees."),
+            )
+            assert_that(after, equal_to({"thread-a": "Weather in Vilnius"}))
+
+
+def test_chats_started_before_titles_existed_are_not_titled():
+    steps, titles = _titled_chat_given()
+    with given(steps) as context:
+        delegate = context.injector.get(PostgresRepositoryDelegate)
+        _send(context, "first", thread_id="thread-a")
+        with Session(delegate.engine) as session:
+            row = session.exec(select(WebChatThread).where(WebChatThread.thread_id == "thread-a")).one()
+            row.title_wanted = False
+            session.add(row)
+            session.commit()
+        with when("the Agent replies, I send again and the chat list is read"):
+            _agent_replies(context, "Hello.")
+            _send(context, "second", thread_id="thread-a")
+            titles_listed = _thread_titles(context)
+        with then("no title is requested and the first message stays the title"):
+            assert_that(titles.queue.enqueued, equal_to([]))
+            assert_that(titles_listed, equal_to({"thread-a": "first"}))
+
+
+def test_a_custom_name_wins_over_a_generated_title():
+    steps, titles = _titled_chat_given()
+    with given(steps) as context:
+        titles.completions.reply = "Generated name"
+        _send(context, "hello there", thread_id="thread-a")
+        _agent_replies(context, "Hi!")
+        _thread_titles(context)
+        with when("I rename the chat before the worker runs"):
+            context.client.patch(
+                f"{_BASE}/{context.agent.id}/web-chat/threads/thread-a",
+                headers=_auth(context),
+                json={"display_name": "Mine"},
+            )
+            for thread_row_id in titles.queue.enqueued:
+                context.injector.get(WebChatTitleService).generate(thread_row_id)
+        with then("the model is not called and the custom name stays"):
+            assert_that(titles.completions.calls, equal_to([]))
+            assert_that(_thread_titles(context), equal_to({"thread-a": "Mine"}))
+
+
+def test_a_failed_title_keeps_the_first_message_and_is_not_requested_again():
+    steps, titles = _titled_chat_given()
+    with given(steps) as context:
+        titles.completions.failure = CompletionFailure.BUDGET_EXCEEDED
+        _send(context, "hello there", thread_id="thread-a")
+        _agent_replies(context, "Hi!")
+        _thread_titles(context)
+        with when("the worker's model call fails and the list is read again"):
+            for thread_row_id in titles.queue.enqueued:
+                context.injector.get(WebChatTitleService).generate(thread_row_id)
+            listed = _thread_titles(context)
+        with then("the first message stays the title and no second request is queued"):
+            assert_that(listed, equal_to({"thread-a": "hello there"}))
+            assert_that(titles.queue.enqueued, has_length(1))
 
 
 def test_renaming_a_thread_with_no_messages_yet_still_persists():

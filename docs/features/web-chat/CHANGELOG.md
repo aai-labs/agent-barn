@@ -6,9 +6,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Current state
 
-- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files.
+- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles.
 - In transition: nothing.
-- Next: generated titles; feedback; search.
+- Next: feedback; search.
 - Blockers: none.
 
 ## Changes
@@ -69,3 +69,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 - Delivered: `POST .../web-chat/messages` takes up to 10 `attachment_ids`, each a `READY` file of the Agent, and each message lists its `attachments` with `available`. The Agent's prompt lists each file with its id and the `agentbarn-artifacts retrieve` command. The Chat tab's composer uploads files as they are chosen, and sent files show under their message as download chips, or "Unavailable" once expired or deleted.
 - Changed: the files travel in the inbound envelope's `attachments`, not `provider_metadata` as planned, since `provider_metadata` holds only scalar values. A message may now have empty text when it carries files.
 - Verified live on local k3d (Hermes `v2026.8.19`, OpenClaw `2026.8.2`): a CSV attached in the Chat tab uploaded on choosing it, and each Agent fetched it and answered with a value found only in the file. After the file was deleted from the Agent's Artifacts tab, its chip under the message showed "Unavailable".
+
+### 2026-12-07 — Generated chat titles
+
+- Delivered: `web_chat_thread.title_wanted`, `title_requested_at` and `generated_title` (migration `3d7a9e2c5b14`). Sending a chat's first message marks it; once the Agent has replied, reading the chat list requests a title once and queues `web_chat.generate_title` on the new `web_chat_titles` queue. The worker asks the Agent's model, billed to the Agent's key, for a title of at most six words from the first message and first reply, and wakes the chat list. A custom name wins; a failed call keeps the first-message title.
+- Changed: titles are generated only for chats started after this change, by the user's decision, so opening a Chat tab never bills a title for every existing chat. The plan's `title_requested_at` alone could not tell new chats from old ones, hence `title_wanted`.
+- Verified live on local k3d (Hermes `v2026.8.19`, OpenClaw `2026.8.2`, both on Z.ai GLM 5.2): a new chat on each Agent was titled within seconds of the reply ("Sourdough starter holiday care tips", "Explaining recursion to a ten year old"), and the open chat list showed the title without a reload. Of the 19 Web Chat chats in the database, only those two were marked and titled; the older ones kept their first-message titles.

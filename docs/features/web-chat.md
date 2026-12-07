@@ -29,8 +29,22 @@ is in the [Communications change log](communications/CHANGELOG.md). Bots support
   as a [Shared Transcript](shared-transcripts.md).
 - `web_chat_thread` holds only what messages cannot: a chat's custom name and when it was
   archived. A chat otherwise exists through its messages.
-- A chat's title is its custom name, else its first message from the Member (whitespace
-  collapsed, cut at 48 characters), else "Main chat" for `main`.
+- A chat's title is its custom name, else its generated title, else its first message from
+  the Member (whitespace collapsed, cut at 48 characters), else "Main chat" for `main`.
+
+## Generated titles
+
+A chat whose first message is sent through Web Chat is marked for a generated title; chats
+that already had messages when titles were introduced keep their first-message title.
+When the Member's chat list is read (`GET threads` or `GET threads/stream`) and a marked
+chat has a reply from the Agent, no custom name and no title yet, the API records the
+request once and queues it for the worker
+(`../../api/domains/web_chat/titles.py`). The worker asks the Agent's model, on the
+Agent's own model key so the call is billed to the Agent, for a title of at most six
+words from the chat's first message and first reply, keeps its first line (at most 80
+characters), stores it and wakes the chat list stream. A failed call is not retried: the
+chat keeps its first-message title. A custom name always wins, including one set before
+the title arrives.
 
 ## The Web Chat Connection
 

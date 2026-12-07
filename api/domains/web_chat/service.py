@@ -40,6 +40,7 @@ from api.domains.web_chat.models import (
     WebChatThreadRead,
 )
 from api.domains.web_chat.repository import ThreadSummary, WebChatDeliveryState, WebChatRepository
+from api.domains.web_chat.titles import WebChatTitleService
 from api.infrastructure.communication_signals import (
     CommunicationSignalBus,
     CommunicationSignalType,
@@ -63,6 +64,7 @@ class WebChatService:
     signals: CommunicationSignalBus
     usage: UsageGuard
     artifacts: ArtifactService
+    titles: WebChatTitleService
 
     def send_message(
         self,
@@ -84,6 +86,11 @@ class WebChatService:
         connection = self._get_or_create_connection(agent.id, agent.organization_id)
         location = self._location(context, thread_id)
         self.web_chat_repository.restore_thread_if_deleted(
+            connection_id=connection.id,
+            channel_id=location.id,
+            thread_id=location.thread_id or MAIN_THREAD_ID,
+        )
+        self.web_chat_repository.want_title_if_new(
             connection_id=connection.id,
             channel_id=location.id,
             thread_id=location.thread_id or MAIN_THREAD_ID,
@@ -228,7 +235,9 @@ class WebChatService:
             limit=limit,
             before_message_id=before_message_id,
         )
-        return self._thread_reads(connection_id=connection_id, channel_id=channel_id, summaries=summaries)
+        return self._thread_reads(
+            connection_id=connection_id, channel_id=channel_id, summaries=summaries, request_titles=True
+        )
 
     def _thread_reads(
         self,
@@ -236,8 +245,21 @@ class WebChatService:
         connection_id: UUID,
         channel_id: str,
         summaries: list[ThreadSummary],
+        request_titles: bool = False,
     ) -> list[WebChatThreadRead]:
         metadata = self.web_chat_repository.list_thread_metadata(connection_id=connection_id, channel_id=channel_id)
+        if request_titles:
+            untitled = [
+                summary.thread_id
+                for summary in summaries
+                if (meta := metadata.get(summary.thread_id)) is not None
+                and meta.title_wanted
+                and meta.title_requested_at is None
+                and meta.generated_title is None
+                and meta.display_name is None
+            ]
+            if untitled:
+                self.titles.request(connection_id=connection_id, channel_id=channel_id, thread_ids=untitled)
         threads = []
         for summary in summaries:
             meta = metadata.get(summary.thread_id)
@@ -246,7 +268,7 @@ class WebChatService:
                     thread_id=summary.thread_id,
                     title=self._title_for(
                         summary.thread_id,
-                        meta.display_name if meta else None,
+                        (meta.display_name or meta.generated_title) if meta else None,
                         summary.first_content,
                     ),
                     last_message_id=summary.last_message_id,

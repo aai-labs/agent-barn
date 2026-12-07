@@ -50,6 +50,15 @@ class WebChatThread(BaseModel, table=True):
         default=None,
         sa_column=Column(sa.DateTime(timezone=True), nullable=True),
     )
+    title_wanted: bool = SqlField(
+        default=False,
+        sa_column=Column(sa.Boolean(), nullable=False, server_default=sa.false()),
+    )
+    title_requested_at: datetime | None = SqlField(
+        default=None,
+        sa_column=Column(sa.DateTime(timezone=True), nullable=True),
+    )
+    generated_title: str | None = SqlField(default=None, nullable=True, max_length=255)
 
 
 class WebChatAttachmentRead(PydanticBaseModel):
