@@ -825,6 +825,21 @@ test.describe("Platform opened agent rows (platform_admin)", () => {
     await expect(usage).toContainText("CPU throttled, 7d");
   });
 
+  test("an open row stays open through a range change and moves to the new range", async () => {
+    const asked = await data.resourceUsage.interceptPlatformAgentDetails();
+    await usagePage.gotoAgentResourceUsage();
+    await usagePage.agentToggle(PLATFORM_CY_ID).click();
+    const usage = usagePage.agentDetails().getByTestId("platform-agent-usage");
+    await expect(usage).toContainText("Peak memory, 24h");
+
+    await usagePage.chooseRange("Last 7 days");
+
+    await expect(usage).toContainText("Peak memory, 7d");
+    await expect(usagePage.agentToggle(PLATFORM_CY_ID)).toHaveAttribute("aria-expanded", "true");
+    // Asked again for the new range, not reopened from scratch.
+    expect(asked).toEqual([PLATFORM_CY_ID, PLATFORM_CY_ID]);
+  });
+
   test("has no Cost panel and no links, since an organization's agent pages are not an admin's to open", async () => {
     await data.resourceUsage.interceptPlatformAgentDetails();
     await usagePage.gotoAgentResourceUsage();

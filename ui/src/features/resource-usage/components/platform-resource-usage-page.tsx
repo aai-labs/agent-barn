@@ -56,8 +56,10 @@ export function PlatformResourceUsagePage({ agentsOnly = false }: { agentsOnly?:
   const [orgName, setOrgName] = useQueryState("orgName", parseAsString.withOptions({ history: "replace" }));
   const { usage, isLoadingUsage, isFetching, error, refetch } = usePlatformResourceUsage(range, orgId);
 
+  // From the data, not the URL: while a new range loads, the last answer stays on screen.
+  const shownRange = usage?.range ?? range;
   const rangeLabel =
-    RESOURCE_USAGE_RANGES.find((option) => option.value === range)?.label.toLowerCase() ?? range;
+    RESOURCE_USAGE_RANGES.find((option) => option.value === shownRange)?.label.toLowerCase() ?? shownRange;
 
   const selectOrganization = (organization: { id: string; name: string } | null) => {
     void setOrgId(organization?.id ?? null);
