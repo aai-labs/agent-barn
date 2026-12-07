@@ -91,14 +91,17 @@ function convertMessage(message: WebChatMessage, organizationId: string): Thread
   };
 }
 
-function withLiveReply(messages: WebChatMessage[]): WebChatMessage[] {
-  const writing = messages.findLast(
+function liveTurn(messages: WebChatMessage[]): WebChatMessage | undefined {
+  return messages.findLast(
     (message) =>
       message.direction === "INBOUND"
       && message.deliveryStatus === "PROCESSING"
-      && !message.cancelRequestedAt
-      && !!message.liveText,
+      && !message.cancelRequestedAt,
   );
+}
+
+function withLiveReply(messages: WebChatMessage[]): WebChatMessage[] {
+  const writing = liveTurn(messages);
   if (!writing?.liveText) return messages;
   return [
     ...messages,
@@ -110,6 +113,7 @@ function withLiveReply(messages: WebChatMessage[]): WebChatMessage[] {
       approval: null,
       errorMessage: null,
       liveText: null,
+      liveStatus: null,
     },
   ];
 }
@@ -134,6 +138,8 @@ interface ChatThreadProps {
   agentName: string;
   organizationId: string;
   messages: WebChatMessage[];
+  /** What the Agent is doing for the open turn, shown in place of "is working". */
+  liveStatus: string | null;
   isAgentWorking: boolean;
   isAwaitingReply: boolean;
   canAnswerApprovals: boolean;
@@ -150,6 +156,7 @@ function ChatThread({
   agentName,
   organizationId,
   messages,
+  liveStatus,
   isAgentWorking,
   isAwaitingReply,
   canAnswerApprovals,
@@ -191,7 +198,7 @@ function ChatThread({
       <WorkflowChatCardRenderer organizationId={organizationId} />
       <Thread
         components={{ UserMessage: WebChatUserMessage }}
-        workingMessage={`${agentName} is working`}
+        workingMessage={liveStatus ?? `${agentName} is working`}
         beforeMessages={
           hasEarlierMessages ? (
             <div className="mb-6 flex justify-center">
@@ -547,6 +554,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
     loadEarlierMessages,
   } = useWebChat(agent.id, threadId ?? "", threadId !== null);
   const shownMessages = useMemo(() => withLiveReply(messages), [messages]);
+  const liveStatus = useMemo(() => liveTurn(messages)?.liveStatus ?? null, [messages]);
   const { threads, isLoading: isLoadingThreads } = useWebChatThreads(agent.id, true, { live: true });
 
   useEffect(() => {
@@ -686,6 +694,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
                 agentName={agent.name}
                 organizationId={agent.organizationId}
                 messages={shownMessages}
+                liveStatus={liveStatus}
                 isAgentWorking={isAgentWorking}
                 isAwaitingReply={isAwaitingReply}
                 canAnswerApprovals={agent.allowedActions.includes("agent.update") && !isArchived}

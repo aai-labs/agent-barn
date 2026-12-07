@@ -38,6 +38,7 @@ function sameMessageState(a: WebChatMessage, b: WebChatMessage) {
     && a.approval?.approvalId === b.approval?.approvalId
     && a.errorMessage === b.errorMessage
     && a.liveText === b.liveText
+    && a.liveStatus === b.liveStatus
   );
 }
 

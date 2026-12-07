@@ -334,6 +334,7 @@ export const WebChatMessageSchema = z.object({
   // no terminal error exists, while an older replica may omit the field.
   errorMessage: z.string().nullable().optional(),
   liveText: z.string().nullish(),
+  liveStatus: z.string().nullish(),
 });
 
 export const WebChatThreadSchema = z.object({

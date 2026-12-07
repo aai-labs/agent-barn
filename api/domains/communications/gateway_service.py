@@ -225,8 +225,8 @@ class CommunicationsGatewayService:
             awaiting_input=awaiting_input,
         )
 
-    def set_runtime_live_text(self, agent: Agent, delivery_id: UUID, text: str) -> bool:
-        if not self.delivery_repository.set_live_text(delivery_id, agent_id=agent.id, text=text):
+    def set_runtime_live(self, agent: Agent, delivery_id: UUID, text: str | None, status: str | None) -> bool:
+        if not self.delivery_repository.set_live(delivery_id, agent_id=agent.id, text=text, status=status):
             return False
         self._publish_signal(
             agent.id,

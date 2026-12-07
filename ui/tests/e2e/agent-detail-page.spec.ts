@@ -373,6 +373,49 @@ test.describe("Agent Detail Page", () => {
     await expect(page.getByText("It is sunny", { exact: true })).toHaveCount(0);
   });
 
+  test("shows what the agent is doing in the working line, not as its answer", async ({ page }) => {
+    let answering = false;
+    const question = (liveText: string | null, liveStatus: string | null) => ({
+      id: "00000000-0000-4000-8000-000000000001",
+      direction: "INBOUND",
+      content: "Am I allowed to deploy?",
+      occurred_at: "2026-09-01T08:00:00Z",
+      delivery_status: "PROCESSING",
+      cancel_requested_at: null,
+      error_message: null,
+      live_text: liveText,
+      live_status: liveStatus,
+    });
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/messages")) {
+        const body = [question(null, "Let me check my role scope first.")];
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        return;
+      }
+      if (url.pathname.endsWith("/threads")) {
+        await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+        return;
+      }
+      if (url.pathname.endsWith("/web-chat/stream") && answering) {
+        const frame = `data: ${JSON.stringify(question("Yes, you can deploy.", null))}\n\n`;
+        await route.fulfill({ status: 200, contentType: "text/event-stream", body: frame });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": keep-alive\n\n" });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    const workingLine = page.locator('[data-slot="aui_assistant-message-indicator"]');
+    await expect(workingLine).toHaveText("Let me check my role scope first.");
+    await expect(page.getByText("Let me check my role scope first.")).toHaveCount(1);
+
+    answering = true;
+
+    await expect(page.getByText("Yes, you can deploy.", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Let me check my role scope first.")).toHaveCount(0);
+  });
+
   test("archiving the open main chat moves to another chat and keeps it read-only until restored", async ({ page }) => {
     const archived = new Set<string>();
     const restoreRequests: string[] = [];

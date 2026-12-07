@@ -60,6 +60,7 @@ _LEASE_HEARTBEAT_SECONDS = 60
 _PROGRESS_RELAY_MIN_SECONDS = 3
 _LIVE_TEXT_MIN_SECONDS = 0.5
 _LIVE_TEXT_MAX_CHARS = 100_000
+_LIVE_STATUS_MAX_CHARS = 200
 
 _APPROVAL_COMMAND_MAX_CHARS = 2_500
 _APPROVAL_CHOICES = frozenset({"once", "session", "always", "deny"})
@@ -417,45 +418,54 @@ def post_reply_best_effort(delivery_id: str, text: str, *, suffix: str = "", app
         print(f"[communications-adapter] progress relay failed: {exc}", flush=True)
 
 
-class LiveText:
-    """The answer text a Hermes turn is writing, sent at most every _LIVE_TEXT_MIN_SECONDS."""
+class LiveTurn:
+    """What a Hermes turn is writing and doing: text at most every _LIVE_TEXT_MIN_SECONDS, steps at once."""
 
     def __init__(self, delivery_id: str) -> None:
         self.delivery_id = delivery_id
         self.text = ""
-        self.sent = ""
+        self.status: str | None = None
+        self.sent: tuple[str | None, str | None] = (None, None)
         self.sent_at = float("-inf")
-        self.segment_ended = False
         self.enabled = True
 
     def add(self, delta: str) -> None:
-        if self.segment_ended:
-            self.text = ""
-            self.segment_ended = False
         self.text += delta
+        if self.text.strip():
+            self.status = None
         if time.monotonic() - self.sent_at >= _LIVE_TEXT_MIN_SECONDS:
             self.flush()
 
-    def end_segment(self) -> None:
+    def step(self, line: str) -> None:
+        status = " ".join(self.text.split()) or line
+        if len(status) > _LIVE_STATUS_MAX_CHARS:
+            status = status[: _LIVE_STATUS_MAX_CHARS - 1].rstrip() + "…"
+        self.text = ""
+        self.status = status or None
         self.flush()
-        self.segment_ended = True
+
+    def clear(self) -> None:
+        self.text = ""
+        self.status = None
+        self.flush()
 
     def flush(self) -> None:
-        text = self.text[:_LIVE_TEXT_MAX_CHARS]
-        if not self.enabled or not text.strip() or text == self.sent:
+        text = self.text[:_LIVE_TEXT_MAX_CHARS] if self.text.strip() else None
+        state = (text, self.status)
+        if not self.enabled or state == self.sent:
             return
         try:
             http_request(
                 "PUT",
                 f"{COMMUNICATIONS_URL}/agents/{AGENT_ID}/deliveries/{self.delivery_id}/live",
                 headers=communications_headers(),
-                payload={"text": text},
+                payload={"text": text, "status": self.status},
             )
         except Exception as exc:
             self.enabled = False
-            print(f"[communications-adapter] live text stopped for {self.delivery_id}: {exc}", flush=True)
+            print(f"[communications-adapter] live updates stopped for {self.delivery_id}: {exc}", flush=True)
             return
-        self.sent = text
+        self.sent = state
         self.sent_at = time.monotonic()
 
 
@@ -751,7 +761,7 @@ def _drain_run(
     )
     sequence = 0
     last_progress_at = float("-inf")
-    live_text = LiveText(delivery_id) if live_updates else None
+    live = LiveTurn(delivery_id) if live_updates else None
     with urllib.request.urlopen(req, timeout=900) as response:
         for sse_event, data in iter_sse_events(response):
             if not data:
@@ -763,8 +773,8 @@ def _drain_run(
             event = payload.get("event", sse_event)
 
             if event == "approval.request":
-                if live_text is not None:
-                    live_text.end_segment()
+                if live is not None:
+                    live.clear()
                 choices = payload.get("choices") or ["once", "session", "always", "deny"]
                 if MANUAL_APPROVAL:
                     choices = [choice for choice in choices if choice in _MANUAL_APPROVAL_CHOICES] or choices
@@ -795,13 +805,11 @@ def _drain_run(
             # a distinct "thinking" step), so it always either duplicates or
             # cuts off the real final reply below.
             if event == "message.delta":
-                if live_text is not None:
-                    live_text.add(payload.get("delta") or "")
+                if live is not None:
+                    live.add(payload.get("delta") or "")
                 continue
 
             if event in ("tool.started", "subagent.start", "subagent.complete"):
-                if live_text is not None:
-                    live_text.end_segment()
                 if (
                     VERBOSE_MODE
                     and progress_updates
@@ -809,6 +817,8 @@ def _drain_run(
                 ):
                     post_reply_best_effort(delivery_id, _progress_line(event, payload), suffix=str(sequence))
                     last_progress_at = time.monotonic()
+                if live is not None:
+                    live.step(_progress_line(event, payload))
                 continue
 
             if event == "run.completed":

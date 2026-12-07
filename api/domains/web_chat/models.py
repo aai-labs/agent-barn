@@ -63,6 +63,7 @@ class WebChatMessageRead(PydanticBaseModel):
     approval: ApprovalRequest | None = None
     error_message: str | None = None
     live_text: str | None = None
+    live_status: str | None = None
 
 
 class WebChatMessageCreate(PydanticBaseModel):

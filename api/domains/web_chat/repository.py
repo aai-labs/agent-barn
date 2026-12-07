@@ -30,6 +30,7 @@ class WebChatDeliveryState:
     approval: ApprovalRequest | None = None
     error_message: str | None = None
     live_text: str | None = None
+    live_status: str | None = None
 
 
 def _approval(raw: object) -> ApprovalRequest | None:
@@ -145,6 +146,7 @@ class WebChatRepository:
                     approval=_approval(row.envelope.get("approval")),
                     error_message=row.last_error_message,
                     live_text=row.live_text,
+                    live_status=row.live_status,
                 )
                 for row in rows
             }
@@ -184,6 +186,7 @@ class WebChatRepository:
                 approval=_approval(delivery.envelope.get("approval")),
                 error_message=delivery.last_error_message,
                 live_text=delivery.live_text,
+                live_status=delivery.live_status,
             )
 
     def list_threads(

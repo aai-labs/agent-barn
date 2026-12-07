@@ -11,7 +11,7 @@ from api.domains.communications.models import (
     AcceptedCommunicationRead,
     RuntimeDeliveryRead,
     RuntimeDeliveryResult,
-    RuntimeLiveTextUpdate,
+    RuntimeLiveUpdate,
     RuntimeReplyCreate,
 )
 from api.domains.communications.transport import NativeTransportUnsupported
@@ -132,16 +132,16 @@ def renew_runtime_delivery_lease(
     "/{agent_id}/deliveries/{delivery_id}/live",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-def set_runtime_live_text(
+def set_runtime_live(
     agent_id: UUID,
     delivery_id: UUID,
-    update: RuntimeLiveTextUpdate,
+    update: RuntimeLiveUpdate,
     service: Annotated[CommunicationsGatewayService, Injected(CommunicationsGatewayService)],
     authorization: Annotated[str, Header()],
     protocol_version: Annotated[str, Header(alias="X-AgentBarn-Communications-Version")],
 ) -> Response:
     agent = _authenticate(service, agent_id, authorization, protocol_version)
-    if not service.set_runtime_live_text(agent, delivery_id, update.text):
+    if not service.set_runtime_live(agent, delivery_id, update.text, update.status):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Communication Delivery not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

@@ -6,9 +6,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Current state
 
-- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes; Hermes answers appear while they are written.
+- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes; Hermes answers appear while they are written, and the working line says what Hermes is doing.
 - In transition: nothing.
-- Next: progress line on Hermes; attachments; search; generated titles; feedback.
+- Next: attachments; search; generated titles; feedback.
 - Blockers: none.
 
 ## Changes
@@ -48,3 +48,11 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 - Changed: the plan's `live_updated_at` column was left out, since nothing reads it. A reply now also publishes `message_changed` for the message it answers, so the live text and the reply change together.
 - Verified live on local k3d (Hermes `v2026.8.19`): a 900-word answer made 11 live-text writes, all `204`, before its reply and completion; the Chat tab showed the text growing mid-sentence with Stop available, and the stored reply then showed once, with no leftover live bubble.
 - Unchanged: OpenClaw sends only the whole reply; its streaming chat completions can fail a turn when the runtime replaces text it already streamed.
+
+### 2026-12-07 — The working line says what Hermes is doing
+
+- Delivered: `communication_delivery.live_status` (migration `8c4e2a7d91f3`). The runtime live route now takes `{"text", "status"}`, each nullable, and replaces both; a reply or completion clears both. On a tool call or subagent event the Hermes adapter sends at once: the text written since the last step becomes the status, else the step's progress line, whatever `verbose_mode` is. Web Chat messages carry `live_status`, and the Chat tab's working line shows it instead of "is working". Running Hermes Agents pick this up on Update or restart.
+- Fixed: text Hermes wrote before a tool call ("Let me check my role scope first…") showed as the answer, then vanished, because Hermes' final reply holds only the text written after the last tool call. That text now shows in the working line, and the answer bubble shows only the text being written.
+- Changed: the plan wrote a status only for tool and subagent progress lines; the text before a tool call takes precedence, since it says the same in the Agent's words.
+- Verified live on local k3d (Hermes `v2026.8.19`), asking for three tool steps with a sentence before each: the working line showed each sentence and then "Running terminal: date", six live writes were all `204`, and the answer bubble held only the final summary, which the stored reply then replaced. When Hermes starts two tools at once, the second tool's line replaces the sentence within a fraction of a second.
+- Unchanged: OpenClaw shows no status; its HTTP stream carries no tool events.

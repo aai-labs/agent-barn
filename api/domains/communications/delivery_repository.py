@@ -438,8 +438,8 @@ class CommunicationDeliveryRepository:
             session.commit()
             return True
 
-    def set_live_text(self, delivery_id: UUID, *, agent_id: UUID, text: str) -> bool:
-        """Store the answer a live, uncancelled runtime claim is still writing."""
+    def set_live(self, delivery_id: UUID, *, agent_id: UUID, text: str | None, status: str | None) -> bool:
+        """Store what a live, uncancelled runtime claim is writing and doing."""
         now = datetime.now(UTC)
         with Session(self.delegate.engine) as session:
             delivery = session.exec(
@@ -461,6 +461,7 @@ class CommunicationDeliveryRepository:
             if delivery is None:
                 return False
             delivery.live_text = text
+            delivery.live_status = status
             session.add(delivery)
             session.commit()
             return True
@@ -540,6 +541,7 @@ class CommunicationDeliveryRepository:
             )
             session.add(delivery)
             source.live_text = None
+            source.live_status = None
             session.add(source)
             if self.operations is not None:
                 self.operations.stage_journal(
@@ -963,6 +965,7 @@ class CommunicationDeliveryRepository:
     ) -> None:
         delivery.lease_expires_at = None
         delivery.live_text = None
+        delivery.live_status = None
         safe_details = CommunicationOperationalRepository.safe_error_details(error_details)
         delivery.last_error_code = CommunicationOperationalRepository.safe_error_code(
             error_code

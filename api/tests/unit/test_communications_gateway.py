@@ -488,6 +488,27 @@ def test_only_web_chat_shows_live_text() -> None:
     assert GatewayDeliveryPlugin.supports_live_updates is False
 
 
+def test_a_live_update_stores_text_and_status_and_signals_only_when_stored() -> None:
+    connection = cast(CommunicationConnection, _connection())
+    service, deliveries = _service(connection, _delivery_plugin())
+    agent = cast(Agent, SimpleNamespace(id=uuid4(), status=AgentStatus.RUNNING))
+    delivery_id = uuid4()
+    signals = cast(Mock, service.signals)
+
+    deliveries.set_live.return_value = False
+    refused = service.set_runtime_live(agent, delivery_id, None, "Reading notes.md")
+    refused_signals = signals.publish.call_count
+    deliveries.set_live.return_value = True
+    stored = service.set_runtime_live(agent, delivery_id, None, "Reading notes.md")
+
+    assert (refused, refused_signals, stored) == (False, 0, True)
+    deliveries.set_live.assert_called_with(delivery_id, agent_id=agent.id, text=None, status="Reading notes.md")
+    published_agent_id, published_signal = signals.publish.call_args.args
+    assert published_agent_id == agent.id
+    assert published_signal.type == CommunicationSignalType.MESSAGE_CHANGED
+    assert published_signal.delivery_id == delivery_id
+
+
 def test_a_claimed_delivery_carries_the_prompt_its_platform_builds_for_the_runtime() -> None:
     connection = cast(CommunicationConnection, _connection())
     plugin = _delivery_plugin()
