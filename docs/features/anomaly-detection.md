@@ -305,7 +305,7 @@ state moves to `CLASSIFIED`.
   reach a provider that has not seen them before.
 - **Billing.** Calls are billed to the Agent's own LiteLLM key through
   `DecisionService.decide`, so they count against its and its Organization's limits. The
-  opt-in already says checks may use a model provider and are billed to each Agent.
+  setting already says checks may use a model provider and are billed to each Agent.
 - **Failures.** Any `DecisionError` (spend limit reached, no usable key, provider down,
   malformed answer) is logged and leaves the Anomalies `STATISTICS_ONLY`; the check
   carries on. Once the check is done trying, however that ended, it sets each one's
@@ -324,15 +324,19 @@ state moves to `CLASSIFIED`.
 
 The statistics only see counts and first uses, so a single harmful command run with a tool
 the Agent always uses, at its usual pace, passes them. The review closes that gap: every
-minute, the decision model reads each opted-in Agent's new tool calls (tool, arguments and
-result), the messages it received and the messages it sent, and judges each one.
+minute, the decision model reads the new tool calls (tool, arguments and result), the
+messages received and the messages sent of every Agent detection runs for
+([When detection runs](#when-detection-runs)), and judges each one.
 
 - **Run by** `ActivityReviewService.run_reviews`, in the `activity-review` Deployment: one
   replica, replaced rather than rolled so two never review (and bill) the same activity,
   looping every 60 seconds (`api/domains/anomalies/reviews.py`, `make run-activity-review`
   for one pass). Not a CronJob: one a minute would start 1,440 pods a day. It touches the
   heartbeat its liveness probe reads when it starts and after each Agent, so a long pass
-  over many Agents is not taken for a hung one.
+  over many Agents is not taken for a hung one. It picks Organizations as the check does,
+  and asks again whether detection runs for the Organization once its settings row is
+  locked to record, so turning it off for the platform or a Tier change mid-review records
+  nothing. Stopping detection where it no longer runs is left to the check.
 - **What it reads.** Tool calls and messages stored since the Agent's review cursors
   (`agent_anomaly_state.tool_calls_reviewed_through`, `messages_reviewed_through`, by
   `created_at`, and `…_through_id` among rows stored at the same moment), up to 30

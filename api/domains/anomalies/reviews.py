@@ -25,7 +25,7 @@ HEARTBEAT = Path("/tmp/activity-review-heartbeat")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Review opted-in Agents' new activity.")
+    parser = argparse.ArgumentParser(description="Review the new activity of every Agent detection runs for.")
     parser.add_argument("--watch", action="store_true", help="Run now and every minute.")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)

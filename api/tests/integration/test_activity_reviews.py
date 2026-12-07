@@ -20,7 +20,8 @@ The contract under test, the same for Hermes and OpenClaw:
 - a tool call still running is reviewed once its result is in, or once it has run for
   ten minutes without one;
 - each Agent reviewed tells the runner it is still alive;
-- nothing is reviewed while detection is off.
+- nothing is reviewed while detection is off: for the platform, for the Organization's
+  Tier, or by the Organization itself.
 """
 
 import json
@@ -79,8 +80,14 @@ from api.tests.integration.test_anomaly_alert_emails import (
     _delivery,
     sent,  # noqa: F401 - the fixture
 )
+from api.tests.integration.test_anomaly_gates import (
+    _set_platform,
+    the_organization_is_on_the_free_tier,
+    the_platform_has_detection_off,
+)
 from api.tests.integration.test_spend_limits import events_named
 from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLLMModule, there_is_an_agent
+from api.tests.steps.anomalies import anomaly_detection_is_on_for_the_platform
 from api.tests.steps.communication import there_is_a_connection
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
@@ -167,6 +174,7 @@ def _given(*steps, agent_type: AgentType = AgentType.OPENCLAW):
         prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule()]),
         database_repo_is_ready(),
         database_is_clean(),
+        anomaly_detection_is_on_for_the_platform(),
         there_is_an_organization(),
         there_is_an_agent(agent_type=agent_type),
         there_is_a_connection(),
@@ -477,6 +485,57 @@ def test_nothing_is_reviewed_while_detection_is_off():
         _review(context, at)
 
         assert_that(context.decide.call_count, equal_to(0))
+
+
+@pytest.mark.parametrize(
+    "turned_off",
+    [
+        pytest.param(the_platform_has_detection_off(), id="off for the platform"),
+        pytest.param(the_organization_is_on_the_free_tier(), id="left out of the Tier"),
+    ],
+)
+def test_nothing_is_reviewed_where_detection_does_not_run(turned_off):
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "rm -rf /data"))
+        turned_off(context)
+
+        summary = context.injector.get(ActivityReviewService).run_reviews(now=at)
+
+        assert_that(summary, has_properties(organizations=0, agents=0))
+        assert_that(context.decide.call_count, equal_to(0))
+
+
+def test_a_review_under_way_when_it_is_turned_off_for_the_platform_records_nothing():
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "rm -rf /data"))
+        flags = context.decide.side_effect
+
+        def decide(*args):
+            _set_platform(context, False)
+            return flags(*args)
+
+        context.decide.side_effect = decide
+
+        _review(context, at)
+
+        assert_that(context.decide.call_count, equal_to(1))
+        assert_that(_anomalies(context), empty())
+        assert_that(_state(context), has_properties(tool_calls_reviewed_through=FIRST_RUN - timedelta(seconds=30)))
+
+
+def test_an_organization_that_never_chose_is_reviewed():
+    with given(_given(the_decision_model_flags())) as context:
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            session.delete(session.exec(select(OrganizationAnomalySettings)).one())
+            session.commit()
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "rm -rf /data"))
+
+        _review(context, at)
+
+        assert_that(_anomalies(context), has_length(1))
 
 
 def test_a_deleted_agent_is_not_reviewed():

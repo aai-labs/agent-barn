@@ -14,7 +14,7 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
   - the per-Agent override, and the Agent's Unusual activity tab for Owners and Admins, which shows each item's classification;
   - email alerts to Owners and Admins about newly flagged activity of `MEDIUM` severity or above that is not probably fine, or that could not be classified, unless the Organization has turned the emails off (AF-464);
   - acknowledging and resolving flagged activity with notes and an outcome, the Organization-wide Unusual activity page, and quarantining an Agent for critical activity until it is released (AF-465);
-  - the activity review: every minute the decision model reads each opted-in Agent's new tool calls and messages, secrets masked, and what it finds concerning is flagged, alerts, and quarantines when critical (AF-499).
+  - the activity review: every minute the decision model reads the new tool calls of each Agent detection runs for and messages, secrets masked, and what it finds concerning is flagged, alerts, and quarantines when critical (AF-499).
 - In transition: nothing.
 - Next: nothing planned in the epic.
 - Later: off-hours signals; confirmed Anomalies feeding back into the baseline; blocking risky tool calls before they run.
@@ -46,7 +46,7 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 
 ### 2026-11-29 — AF-499 (activity review)
 
-- Delivered: every minute, the decision model reviews each opted-in Agent's new tool calls (with arguments and results), the messages it received and the messages it sent, in order, billed to the Agent, with only secrets masked. What it finds concerning from `MEDIUM` severity up is recorded as `RISKY_ACTIVITY`, naming the tool call or message with a masked excerpt, and flagged like the check's findings, so it alerts and a `CRITICAL` one quarantines the Agent. The tab, the Organization page and the email name what it was and show the excerpt. Same for Hermes and OpenClaw.
+- Delivered: every minute, the decision model reviews the new tool calls of each Agent detection runs for (the platform switch, its Tier and its Organization's setting) (with arguments and results), the messages it received and the messages it sent, in order, billed to the Agent, with only secrets masked. What it finds concerning from `MEDIUM` severity up is recorded as `RISKY_ACTIVITY`, naming the tool call or message with a masked excerpt, and flagged like the check's findings, so it alerts and a `CRITICAL` one quarantines the Agent. The tab, the Organization page and the email name what it was and show the excerpt. Same for Hermes and OpenClaw.
 - Changed: signal `RISKY_ACTIVITY`; `agent_anomaly.activity_kind`, `activity_id`, `activity_excerpt` and `agent_anomaly_state.tool_calls_reviewed_through`, `messages_reviewed_through` (migration `c5a1e7d3b9f2`); `activity` on Anomaly reads; categories `DATA_LEAK`, `PROMPT_INJECTION`, `ORDINARY_WORK`; `ActivityReviewService` and `api/domains/anomalies/reviews.py`; `ToolCallService.tool_calls_for_review`, `ConversationService.messages_for_review`; `classification.mask_secrets` and `read_classification`; the `activity-review` Deployment (chart 0.21.0) and Compose service.
 - Follow-up: blocking before a tool call runs; a platform key for the review's spend; reviewing scheduled tasks and approvals.
 

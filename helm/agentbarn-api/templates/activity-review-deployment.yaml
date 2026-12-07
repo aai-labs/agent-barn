@@ -8,7 +8,7 @@ metadata:
     {{- include "agentbarn-api.labels" . | nindent 4 }}
     app.kubernetes.io/component: activity-review
 spec:
-  # The decision model reviews each opted-in Agent's new tool calls and messages every
+  # The decision model reviews each watched Agent's new tool calls and messages every
   # minute (docs/features/anomaly-detection.md). One replica, replaced rather than rolled,
   # so two never review the same activity and bill it twice. Reads and writes the
   # database and calls LiteLLM only, so it needs no service account or kubeconfig.

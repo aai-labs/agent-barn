@@ -300,12 +300,7 @@ class AnomalyCheckService:
 
     def run_checks(self, now: datetime | None = None) -> CheckSummary:
         until, cost_until = self.windows(now or datetime.now(UTC))
-        turned_off = self.repository.turned_off_organization_ids()
-        organizations = [
-            organization_id
-            for organization_id in self.availability.available_organization_ids()
-            if organization_id not in turned_off
-        ]
+        organizations = _detected_organization_ids(self.repository, self.availability)
         self.repository.stop_except(organizations)
         agents = failures = 0
         for organization_id in organizations:
@@ -638,6 +633,17 @@ def _cap_findings(override: AgentAnomalyOverride | None, history: AgentHistory, 
     ]
 
 
+def _detected_organization_ids(repository: AnomalyRepository, availability: AnomalyAvailability) -> list[UUID]:
+    """The Organizations whose Agents are checked and reviewed: on for the platform, in
+    their Tier, and not turned off by the Organization."""
+    turned_off = repository.turned_off_organization_ids()
+    return [
+        organization_id
+        for organization_id in availability.available_organization_ids()
+        if organization_id not in turned_off
+    ]
+
+
 def _summarise(
     observations: Iterable[tuple[SeenKind, str, datetime]],
 ) -> tuple[list[SeenUse], dict[tuple[SeenKind, str], int]]:
@@ -676,7 +682,8 @@ REVIEW_RESULT_WAIT = timedelta(minutes=10)
 @singleton
 @dataclass
 class ActivityReviewService:
-    """The decision model's review of every opted-in Agent's activity, run every minute.
+    """The decision model's review of the activity of every Agent detection runs for, run
+    every minute.
 
     Each run reads an Agent's tool calls and messages stored since its cursors, asks the
     model about them in order, and records what it finds concerning as RISKY_ACTIVITY,
@@ -692,12 +699,15 @@ class ActivityReviewService:
     conversation_service: ConversationService
     decision_service: DecisionService
     event_delivery_dispatcher: EventDeliveryDispatcher
+    availability: AnomalyAvailability
 
     def run_reviews(self, now: datetime | None = None, *, heartbeat: Callable[[], None] = lambda: None) -> CheckSummary:
-        """One pass over every opted-in Agent. `heartbeat` is called after each Agent, so a
-        long pass still shows it is alive."""
+        """One pass over every Agent detection runs for. `heartbeat` is called after each
+        Agent, so a long pass still shows it is alive."""
         until = (now or datetime.now(UTC)) - REVIEW_STORAGE_LAG
-        organizations = self.repository.enabled_organization_ids()
+        # The scheduled check stops detection where it no longer runs; the review only
+        # leaves those Organizations alone.
+        organizations = _detected_organization_ids(self.repository, self.availability)
         agents = failures = 0
         for organization_id in organizations:
             for agent_id in self.agent_service.live_agent_ids(organization_id):
@@ -814,7 +824,9 @@ class ActivityReviewService:
     ) -> None:
         deliveries: list[UUID] = []
         with self.repository.check_writes(organization_id, agent_id, version) as writes:
-            if writes is None:
+            # Asked with the setting locked, as the check does: the platform switch or the
+            # Tier may have changed since the run chose this Organization.
+            if writes is None or not self.availability.available(organization_id):
                 logger.info("Detection changed while agent %s was reviewed; nothing was recorded", agent_id)
                 return
             started = [
