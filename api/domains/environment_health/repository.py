@@ -108,8 +108,9 @@ class EnvironmentHealthRepository:
     def warning_events(self) -> list[CoreV1Event]:
         return self.k8s.list_warning_events(self.namespace)
 
-    def kubelet_summary(self, node_name: str) -> object:
-        return self.k8s.node_stats_summary(node_name)
+    def kubelet_summary(self, address: str) -> object:
+        """The summary of the kubelet at a node's address. Nothing in it is narrowed to the namespace yet."""
+        return self.k8s.kubelet_stats_summary(address)
 
     def agent_volumes(self, *, at: datetime) -> list[PrometheusSample]:
         return self.prometheus.query(_AGENT_VOLUMES, at)

@@ -65,6 +65,9 @@ def _claim(name: str, size: str = "1Gi", labels: dict[str, str] | None = None) -
     )
 
 
+_NODE_ADDRESSES = {"node-a": "10.0.0.1", "node-b": "10.0.0.2", "node-c": "10.0.0.3"}
+
+
 def _pod(
     name: str, claim: str, *, labels: dict[str, str] | None = None, node: str = "node-a", phase: str = "Running"
 ) -> V1Pod:
@@ -77,7 +80,7 @@ def _pod(
                 V1Volume(name="data", persistent_volume_claim=V1PersistentVolumeClaimVolumeSource(claim_name=claim))
             ],
         ),
-        status=V1PodStatus(phase=phase),
+        status=V1PodStatus(phase=phase, host_ip=_NODE_ADDRESSES[node]),
     )
 
 
@@ -123,18 +126,21 @@ def _usage(claims, identities, pods, *, summaries=(), samples=()) -> list[Volume
 # --- which nodes to ask ------------------------------------------------------
 
 
-def test_only_the_nodes_running_this_namespaces_pods_are_asked():
+def test_only_the_nodes_running_this_namespaces_pods_are_asked_at_their_address():
+    no_address = _pod("no-address", "c5", node="node-c")
+    no_address.status.host_ip = None
     pods = [
         _pod("a", "c1", node="node-a"),
         _pod("b", "c2", node="node-b"),
         _pod("c", "c3", node="node-a"),
         _pod("done", "c4", node="node-c", phase="Succeeded"),
+        no_address,
         V1Pod(
             metadata=V1ObjectMeta(name="pending"), spec=V1PodSpec(containers=[]), status=V1PodStatus(phase="Pending")
         ),
     ]
 
-    assert_that(cluster.pod_nodes(pods), equal_to({"node-a", "node-b"}))
+    assert_that(cluster.kubelet_addresses(pods), equal_to({"node-a": "10.0.0.1", "node-b": "10.0.0.2"}))
 
 
 # --- what each source reports --------------------------------------------------
@@ -325,6 +331,21 @@ def test_a_mounted_volume_with_no_reading_is_not_measured():
     [row] = _usage([claim], {}, [_pod("postgres-app-0", "data-postgres-app-0")])
 
     assert_that(row, has_properties(level=VolumeUsageLevel.NOT_MEASURED, not_measured=NotMeasuredReason.NO_READING))
+
+
+def test_a_reading_of_zero_bytes_is_no_reading_not_a_full_volume():
+    # A volume just mounted, or a driver that reports nothing, gives the kubelet zeros.
+    claim = _claim("data-postgres-app-0", "10Gi")
+    pod = _pod("postgres-app-0", "data-postgres-app-0")
+
+    [row] = _usage(
+        [claim], {}, [pod], summaries=[_summary(_kubelet_volume("data-postgres-app-0", size=0, used=0, available=0))]
+    )
+
+    assert_that(
+        row,
+        has_properties(level=VolumeUsageLevel.NOT_MEASURED, not_measured=NotMeasuredReason.NO_READING, used_ratio=None),
+    )
 
 
 # --- levels and order ------------------------------------------------------------

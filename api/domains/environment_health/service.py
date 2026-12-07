@@ -63,6 +63,9 @@ T = TypeVar("T")
 
 # One thread per cluster read and Prometheus query, so none waits on another.
 _READ_WORKERS = 16
+# The kubelets get threads of their own, so a node that does not answer holds none of the
+# others'. Past this many nodes, the rest wait their turn.
+_KUBELET_WORKERS = 8
 
 
 def _state_of(error: Exception) -> SourceState:
@@ -80,6 +83,8 @@ def _kubelet_summaries(
 
     With no pods to place them, no node is asked and the kubelet shares the pods' state. A
     refusal on any node is a refusal: the grant is cluster-wide, so it is missing everywhere.
+    A 401 is one too: the kubelet does not take this account's credentials at all. A node
+    that cannot be reached is logged without its traceback, since it repeats on every load.
     """
     if reads is None:
         sources[EnvironmentSource.KUBELET] = sources[EnvironmentSource.PODS]
@@ -90,9 +95,10 @@ def _kubelet_summaries(
         try:
             summaries.append(read.result())
         except Exception as error:
-            state = _state_of(error)
+            unauthorized = isinstance(error, ApiException) and error.status == 401
+            state = SourceState.FORBIDDEN if unauthorized else _state_of(error)
             if state == SourceState.UNAVAILABLE:
-                logger.warning("Environment health cannot read the kubelet of node %s", node, exc_info=True)
+                logger.warning("Environment health cannot read the kubelet of node %s: %s", node, type(error).__name__)
             states.add(state)
     sources[EnvironmentSource.KUBELET] = next(
         (
@@ -220,7 +226,10 @@ class EnvironmentHealthService:
         prometheus = repository.prometheus_configured
         # Every cluster and Prometheus read at once: each waits on the network, and one after
         # another they would add up to the page's load time.
-        with ThreadPoolExecutor(max_workers=_READ_WORKERS, thread_name_prefix="environment-health") as pool:
+        with (
+            ThreadPoolExecutor(max_workers=_READ_WORKERS, thread_name_prefix="environment-health") as pool,
+            ThreadPoolExecutor(max_workers=_KUBELET_WORKERS, thread_name_prefix="environment-kubelet") as kubelets,
+        ):
             pods_read = pool.submit(repository.pods)
             deployments_read = pool.submit(repository.deployments)
             stateful_sets_read = pool.submit(repository.stateful_sets)
@@ -242,7 +251,10 @@ class EnvironmentHealthService:
             pods = settle(EnvironmentSource.PODS, pods_read)
             # Only the nodes running this namespace's pods, and only once the pods are known.
             kubelet_reads = (
-                {node: pool.submit(repository.kubelet_summary, node) for node in sorted(cluster.pod_nodes(pods))}
+                {
+                    node: kubelets.submit(repository.kubelet_summary, address)
+                    for node, address in sorted(cluster.kubelet_addresses(pods).items())
+                }
                 if pods is not None
                 else None
             )

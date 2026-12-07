@@ -887,14 +887,22 @@ That editorial process does not change tag, image, or deployment rules.
 ### Environment health volume usage
 
 - **Measuring platform volumes needs an opt-in, cluster-wide grant.** Environment health reads
-  each volume's usage from the kubelet, which needs `get` on `nodes/proxy`. That cannot be
-  limited to a namespace: it opens the kubelet's read API on every node, for every namespace.
-  It is never in a chart. Set `KUBELET_STATS_SERVICE_ACCOUNT` in `.env.deploy` to the
-  ServiceAccount the API pod's kubeconfig (`POD_KUBECONFIG_B64`) authenticates as, and
-  `deploy.sh` applies `k8s/kubelet-stats-reader.yaml` and binds it; this needs cluster-admin.
-  Without it, Agent volumes are measured from inside each Agent and platform volumes show as
-  not measured. Do not grant it on the shared cluster. Check with
-  `kubectl auth can-i get nodes --subresource=proxy` against the pod's kubeconfig.
+  each volume's usage from each node's kubelet directly, on port 10250, which needs `get` on
+  `nodes/stats`. That cannot be limited to a namespace: it shows every pod on every node, in
+  every namespace, with its resource and volume figures (not logs, exec or port-forward, which
+  the kubelet authorizes as `nodes/proxy`). It is never in a chart. Set
+  `KUBELET_STATS_SERVICE_ACCOUNT` in `.env.deploy` to the ServiceAccount the API pod's
+  kubeconfig (`POD_KUBECONFIG_B64`) authenticates as, and `deploy.sh` applies
+  `k8s/kubelet-stats-reader.yaml` and binds it; this needs cluster-admin. Without it, Agent
+  volumes are measured from inside each Agent and platform volumes show as not measured. Do
+  not grant it on the shared cluster. Check with `kubectl auth can-i get nodes
+  --subresource=stats` against the pod's kubeconfig.
+- **The kubelets must be reachable and prove who they are.** The API pod must reach each
+  node's address (the pods' `hostIP`) on port 10250, and each kubelet's serving certificate
+  must be signed by the cluster CA, as on k3s; the API's credentials are never sent to a
+  kubelet it cannot verify. Where kubelets serve self-signed certificates, the source shows
+  "could not be read" and the page falls back as without the grant. A new grant can take
+  about 30 seconds to apply, since the kubelet caches a refusal for that long.
 
 ### Agent Restore Points
 

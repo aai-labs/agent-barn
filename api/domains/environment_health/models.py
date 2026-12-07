@@ -33,8 +33,8 @@ class EnvironmentSource(str, enum.Enum):
     RESOURCE_QUOTAS = "resource_quotas"
     EVENTS = "events"
     PROMETHEUS = "prometheus"
-    # Each node's volume figures (`nodes/proxy` stats/summary), which only a cluster-level
-    # grant allows; without it Agent volumes fall back to their own health server.
+    # Each node's volume figures (the kubelet's stats/summary, `nodes/stats`), which only a
+    # cluster-level grant allows; without it Agent volumes fall back to their own health server.
     KUBELET = "kubelet"
 
 

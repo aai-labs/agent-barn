@@ -7,11 +7,17 @@
 #
 # This is the only cluster-scoped grant Agent Barn has, so it is opt-in and never
 # part of a chart:
-# - `get` on `nodes/proxy` cannot be limited to a namespace. It opens the
-#   kubelet's read API on every node, which covers every pod on that node in any
-#   namespace, logs included. Grant it only where the cluster owner accepts that.
+# - `get` on `nodes/stats` cannot be limited to a namespace. The API reads each
+#   kubelet's /stats/summary directly (port 10250), which lists every pod on that
+#   node in any namespace, with its CPU, memory and file system figures and the
+#   names of the volumes and claims it mounts. It does not reach logs, exec,
+#   attach or port-forward: the kubelet authorizes those as `nodes/proxy`, which
+#   this does not grant.
 # - Creating it needs cluster-admin. On a cluster where the deployer only owns a
 #   namespace (the shared k3s cluster), it cannot be applied.
+# - The API pod must reach each node on port 10250, and each kubelet's serving
+#   certificate must be signed by the cluster CA (as on k3s); a kubelet that cannot
+#   prove it is the node is never sent the API's credentials.
 #
 # deploy.sh applies this and binds it when KUBELET_STATS_SERVICE_ACCOUNT is set
 # (see .env.deploy.spec). By hand, bind it to the ServiceAccount the API pod's
@@ -26,5 +32,5 @@ metadata:
   name: agent-barn-kubelet-stats
 rules:
   - apiGroups: [""]
-    resources: ["nodes/proxy"]
+    resources: ["nodes/stats"]
     verbs: ["get"]

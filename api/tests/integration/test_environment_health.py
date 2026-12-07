@@ -156,8 +156,8 @@ def _quiet_cluster(context) -> None:
     ):
         getattr(k8s, method).return_value = []
         getattr(k8s, method).side_effect = None
-    k8s.node_stats_summary.return_value = {"pods": []}
-    k8s.node_stats_summary.side_effect = None
+    k8s.kubelet_stats_summary.return_value = {"pods": []}
+    k8s.kubelet_stats_summary.side_effect = None
 
 
 def _agent_labels(agent_id, org_label=None) -> dict[str, str]:
@@ -1007,6 +1007,10 @@ def test_a_lost_volume_makes_the_overall_health_a_warning():
 # --- volume usage (AF-506) -------------------------------------------------
 
 
+# Each node's address, as a pod on it reports it: the kubelet is read there.
+_NODE_ADDRESSES = {"node-a": "10.0.0.1", "node-b": "10.0.0.2"}
+
+
 def _mounting_pod(name: str, claim: str, labels: dict[str, str] | None = None, node: str = "node-a") -> V1Pod:
     pod = _pod(name, labels)
     pod.spec = V1PodSpec(
@@ -1014,6 +1018,7 @@ def _mounting_pod(name: str, claim: str, labels: dict[str, str] | None = None, n
         node_name=node,
         volumes=[V1Volume(name="data", persistent_volume_claim=V1PersistentVolumeClaimVolumeSource(claim_name=claim))],
     )
+    pod.status.host_ip = _NODE_ADDRESSES[node]
     return pod
 
 
@@ -1061,10 +1066,10 @@ def test_the_kubelet_measures_agent_and_platform_volumes():
             _mounting_pod("postgres-app-0", "data-postgres-app-0", node="node-b"),
         ]
         summaries = {
-            "node-a": _kubelet_summary(f"agent-{ada}", size=_GiB, used=_GiB // 2),
-            "node-b": _kubelet_summary("data-postgres-app-0", size=10 * _GiB, used=_GiB),
+            _NODE_ADDRESSES["node-a"]: _kubelet_summary(f"agent-{ada}", size=_GiB, used=_GiB // 2),
+            _NODE_ADDRESSES["node-b"]: _kubelet_summary("data-postgres-app-0", size=10 * _GiB, used=_GiB),
         }
-        k8s.node_stats_summary.side_effect = lambda node: summaries[node]
+        k8s.kubelet_stats_summary.side_effect = lambda address: summaries[address]
 
         body = _get(context).json()
 
@@ -1082,12 +1087,14 @@ def test_the_kubelet_measures_agent_and_platform_volumes():
         assert_that(body["level"], equal_to("ok"))
 
 
-def test_without_kubelet_access_agents_report_their_own_volume_and_platform_volumes_are_not_measured():
+# 403: the account may not read node stats. 401: the kubelet does not accept the account at all.
+@pytest.mark.parametrize("status", [403, 401])
+def test_without_kubelet_access_agents_report_their_own_volume_and_platform_volumes_are_not_measured(status):
     with given(
         [
             *_BASE_GIVEN,
-            _two_organizations("env-vol-c@example.com", "env-vol-d@example.com"),
-            *_platform_admin("env-admin-vol-fallback@example.com"),
+            _two_organizations(f"env-vol-c{status}@example.com", f"env-vol-d{status}@example.com"),
+            *_platform_admin(f"env-admin-vol-fallback{status}@example.com"),
         ]
     ) as context:
         _quiet_cluster(context)
@@ -1101,7 +1108,7 @@ def test_without_kubelet_access_agents_report_their_own_volume_and_platform_volu
             _mounting_pod(f"agent-{ada}-0", f"agent-{ada}", _agent_labels(ada)),
             _mounting_pod("postgres-app-0", "data-postgres-app-0"),
         ]
-        k8s.node_stats_summary.side_effect = _forbidden()
+        k8s.kubelet_stats_summary.side_effect = ApiException(status=status, reason="Refused")
 
         def answer(promql: str, at):
             return _volume_gauges(ada, size=_GiB, used=int(0.8 * _GiB)) if "agent_volume" in promql else []
@@ -1124,7 +1131,7 @@ def test_a_full_platform_volume_makes_the_page_critical():
         k8s = _cluster(context)
         k8s.list_pvcs.return_value = [_claim("data-postgres-app-0", "10Gi")]
         k8s.list_pods.return_value = [_mounting_pod("postgres-app-0", "data-postgres-app-0")]
-        k8s.node_stats_summary.return_value = _kubelet_summary(
+        k8s.kubelet_stats_summary.return_value = _kubelet_summary(
             "data-postgres-app-0", size=10 * _GiB, used=int(9.5 * _GiB)
         )
 
@@ -1144,12 +1151,12 @@ def test_one_node_that_cannot_answer_keeps_the_others_readings():
             _mounting_pod("garage-0", "data-garage-0", node="node-b"),
         ]
 
-        def summary(node: str) -> dict:
-            if node == "node-b":
+        def summary(address: str) -> dict:
+            if address == _NODE_ADDRESSES["node-b"]:
                 raise ApiException(status=503, reason="Service Unavailable")
             return _kubelet_summary("data-postgres-app-0", size=10 * _GiB, used=_GiB)
 
-        k8s.node_stats_summary.side_effect = summary
+        k8s.kubelet_stats_summary.side_effect = summary
 
         body = _get(context).json()
 

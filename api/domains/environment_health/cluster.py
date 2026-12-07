@@ -514,9 +514,17 @@ def _running(pod: V1Pod) -> bool:
     return pod.status is not None and pod.status.phase == "Running"
 
 
-def pod_nodes(pods: Sequence[V1Pod]) -> set[str]:
-    """The nodes running this namespace's pods: the only kubelets worth asking."""
-    return {pod.spec.node_name for pod in pods if _running(pod) and pod.spec and pod.spec.node_name}
+def kubelet_addresses(pods: Sequence[V1Pod]) -> dict[str, str]:
+    """The nodes running this namespace's pods, the only kubelets worth asking, by the address to ask.
+
+    A pod's `hostIP` is its node's address, so the nodes themselves need not be read, which
+    would take a cluster-wide `get nodes`.
+    """
+    return {
+        pod.spec.node_name: pod.status.host_ip
+        for pod in pods
+        if _running(pod) and pod.spec and pod.spec.node_name and pod.status and pod.status.host_ip
+    }
 
 
 def _mounted_claims(pod: V1Pod, volume_name: str | None = None) -> list[str]:
@@ -633,14 +641,17 @@ def volume_usage(
             else (None, None)
         )
         capacity = _claim_capacity(claim)
+        writable = 0 if figures is None else figures.used + figures.available
         if figures is None:
             reason = NotMeasuredReason.NO_READING if name in mounted else NotMeasuredReason.NOT_MOUNTED
             row = row.model_copy(update={"not_measured": reason})
+        elif figures.size == 0 or writable == 0:
+            # Zeros come from a volume just mounted or a driver that reports nothing: not a full volume.
+            row = row.model_copy(update={"not_measured": NotMeasuredReason.NO_READING})
         elif capacity is not None and figures.size > capacity * SIZE_NOT_ENFORCED_RATIO:
             row = row.model_copy(update={"not_measured": NotMeasuredReason.SIZE_NOT_ENFORCED})
         else:
-            writable = figures.used + figures.available
-            ratio = figures.used / writable if writable else 1.0
+            ratio = figures.used / writable
             row = row.model_copy(
                 update={
                     "size_bytes": figures.size,
