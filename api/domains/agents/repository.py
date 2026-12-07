@@ -1523,7 +1523,7 @@ class AgentRepository:
     def release_storage_move(self, agent_id: UUID) -> None:
         """Stop beating for a move its task gave up on. A move that had not finished keeps its
         step, so it reads as interrupted at once rather than once its heartbeat goes stale."""
-        self._update_agent(agent_id, {"storage_move_heartbeat_at": None})
+        self._update_agent(agent_id, {"storage_move_heartbeat_at": None}, col(Agent.storage_move_step).is_not(None))
 
     def _update_agent(self, agent_id: UUID, values: dict[str, Any], *conditions: Any) -> None:
         with Session(self.delegate.engine) as session:

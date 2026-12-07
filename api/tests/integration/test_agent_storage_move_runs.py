@@ -573,6 +573,29 @@ def test_a_job_still_running_on_the_volume_is_left_alone_and_the_move_waits():
 # --- resuming ---------------------------------------------------------------------------
 
 
+def test_a_move_asked_for_as_the_last_one_ends_is_left_to_its_own_task(monkeypatch):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        small = _small(context)
+        _Cluster(context, content_bytes=1 * GIB)
+        repository = context.injector.get(StorageMoveService).repository
+        finish = repository.finish_storage_move
+
+        def finish_then_ask_again(agent_id, *args, **kwargs):
+            finish(agent_id, *args, **kwargs)
+            assert repository.claim_storage_move(agent_id, target_size_id=None, by_platform=False, restart=False)
+
+        monkeypatch.setattr(repository, "finish_storage_move", finish_then_ask_again)
+
+        with when("another move is claimed the moment the first one ends"):
+            _move(context, small, restart=False)
+
+        with then("the first move's task neither runs the new move nor makes it read as interrupted"):
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_step, equal_to(StorageMoveStep.CAPTURING))
+            assert_that(agent.storage_move_restore_point_id, none())
+            assert_that(storage_move_in_flight(agent), equal_to(True))
+
+
 def test_an_interrupted_move_resumes_from_the_restore_and_finishes():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
         small = _small(context)
