@@ -14,6 +14,13 @@ export class AgentDetailPage {
     await this.page.goto(`/dashboard/${TEST_ORG_ID}/agents/${agentId}?tab=chat`);
   }
 
+  /** Chooses files with the Chat composer's paperclip. */
+  async attachChatFiles(files: { name: string; mimeType: string; buffer: Buffer }[]) {
+    const chooser = this.page.waitForEvent("filechooser");
+    await this.page.getByRole("button", { name: "Attach files" }).click();
+    await (await chooser).setFiles(files);
+  }
+
   async openFocusedActivity(agentId: string) {
     await this.page.goto(`/dashboard/${TEST_ORG_ID}/agents/${agentId}?tab=activity` +
       "&from=2026-09-10T00:00:00Z&to=2026-09-13T00:00:00Z" +

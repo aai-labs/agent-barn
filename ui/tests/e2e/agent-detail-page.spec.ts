@@ -26,6 +26,7 @@ import {
 } from "../pages/data-support/agent-data-support.po";
 import { mockCustomSkill, mockPlatformSkill, MOCK_PLATFORM_SKILL_ID } from "../pages/data-support/skill-data-support.po";
 import { agentCost, costRecord } from "../pages/data-support/cost-data-support.po";
+import { ArtifactDataSupport } from "../pages/data-support/artifact-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { AgentDetailPage } from "../pages/agent-detail-page.po";
 import { CommunicationConnectionDetailPage } from "../pages/communication-connection-detail-page.po";
@@ -625,6 +626,21 @@ test.describe("Agent Detail Page", () => {
     await expect.poll(() => sent).toEqual([{ text: "What do these show?", thread_id: "main", attachment_ids: [fileId] }]);
     await expect(page.getByRole("button", { name: "Download numbers.csv" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Remove numbers.csv" })).toHaveCount(0);
+  });
+
+  test("a file that fails to upload stays in the composer as failed and can be removed", async ({ page }) => {
+    const artifacts = new ArtifactDataSupport(page);
+    artifacts.uploadFailure = { status: 500, detail: "Storage unavailable" };
+    await artifacts.intercept(MOCK_AGENT_ID);
+    await dataSupportPage.agents.interceptWebChatHistory([]);
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await agentDetailPage.attachChatFiles([{ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") }]);
+
+    await expect(page.getByText("Upload failed")).toBeVisible();
+    expect(artifacts.uploads).toBe(1);
+    await page.getByRole("button", { name: "Remove notes.txt" }).click();
+    await expect(page.getByText("notes.txt")).toHaveCount(0);
   });
 
   test("stops the active web chat generation", async ({ page }) => {

@@ -1,9 +1,21 @@
 "use client";
 
 import { useMemo } from "react";
-import type { AttachmentAdapter } from "@assistant-ui/react";
-import { DownloadIcon, PaperclipIcon } from "lucide-react";
+import { type Attachment as ComposerAttachment, type AttachmentAdapter, AttachmentPrimitive } from "@assistant-ui/react";
+import { File as FileIcon, XIcon } from "lucide-react";
 
+import {
+  Attachment,
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentGroup,
+  AttachmentMedia,
+  AttachmentTitle,
+  AttachmentTrigger,
+} from "@/components/ui/attachment";
+import { getFileKind } from "@/features/artifacts/components/file-type-icon";
 import { useArtifactDownload, useArtifactStorage, useArtifactUpload } from "@/features/artifacts/hooks/use-artifacts";
 import type { Artifact } from "@/features/artifacts/schemas";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
@@ -59,6 +71,47 @@ export function useWebChatAttachmentAdapter(agentId: string): AttachmentAdapter 
   }, [ready, upload, base]);
 }
 
+function FileKindIcon({ filename, contentType }: { filename: string; contentType: string }) {
+  const Icon = getFileKind({ filename, contentType })?.icon ?? FileIcon;
+  return <Icon aria-hidden="true" />;
+}
+
+export function WebChatComposerAttachment({ attachment }: { attachment: ComposerAttachment }) {
+  const { status } = attachment;
+  const state = status.type === "running" ? "uploading" : status.type === "incomplete" ? "error" : "done";
+  const detail =
+    status.type === "running"
+      ? "Uploading…"
+      : status.type === "incomplete"
+        ? "Upload failed"
+        : attachment.file
+          ? formatBytes(attachment.file.size)
+          : undefined;
+  return (
+    <Attachment
+      size="sm"
+      state={state}
+      className="max-w-60"
+      title={status.type === "incomplete" && status.message ? status.message : attachment.name}
+    >
+      <AttachmentMedia>
+        <FileKindIcon filename={attachment.name} contentType={attachment.contentType ?? ""} />
+      </AttachmentMedia>
+      <AttachmentContent>
+        <AttachmentTitle>{attachment.name}</AttachmentTitle>
+        {detail && <AttachmentDescription>{detail}</AttachmentDescription>}
+      </AttachmentContent>
+      <AttachmentActions>
+        <AttachmentPrimitive.Remove asChild>
+          <AttachmentAction aria-label={`Remove ${attachment.name}`}>
+            <XIcon />
+          </AttachmentAction>
+        </AttachmentPrimitive.Remove>
+      </AttachmentActions>
+    </Attachment>
+  );
+}
+
 export function WebChatMessageAttachments({
   agentId,
   attachments,
@@ -68,35 +121,32 @@ export function WebChatMessageAttachments({
 }) {
   const download = useArtifactDownload(agentId);
   return (
-    <ul className="mt-2 flex flex-wrap justify-end gap-1.5" aria-label="Attached files">
+    <AttachmentGroup role="list" aria-label="Attached files" className="mt-2 flex-wrap justify-end overflow-visible">
       {attachments.map((file) => (
-        <li key={file.id}>
-          {file.available ? (
-            <button
-              type="button"
-              className="border-border/60 bg-background hover:bg-muted flex max-w-60 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs"
-              title={`Download ${file.filename}`}
+        <Attachment
+          key={file.id}
+          role="listitem"
+          size="sm"
+          state={file.available ? "done" : "idle"}
+          className="max-w-60"
+          title={file.available ? file.filename : `${file.filename} has expired or was deleted`}
+        >
+          <AttachmentMedia>
+            <FileKindIcon filename={file.filename} contentType={file.contentType} />
+          </AttachmentMedia>
+          <AttachmentContent className="text-left">
+            <AttachmentTitle>{file.filename}</AttachmentTitle>
+            <AttachmentDescription>{file.available ? formatBytes(file.size) : "Unavailable"}</AttachmentDescription>
+          </AttachmentContent>
+          {file.available && (
+            <AttachmentTrigger
               aria-label={`Download ${file.filename}`}
               disabled={download.isPending}
               onClick={() => download.mutate(file.id)}
-            >
-              <PaperclipIcon className="size-3.5 shrink-0" />
-              <span className="truncate">{file.filename}</span>
-              <span className="text-muted-foreground shrink-0">{formatBytes(file.size)}</span>
-              <DownloadIcon className="text-muted-foreground size-3 shrink-0" />
-            </button>
-          ) : (
-            <span
-              className="border-border/60 text-muted-foreground flex max-w-60 items-center gap-1.5 rounded-lg border border-dashed px-2 py-1 text-xs"
-              title={`${file.filename} has expired or was deleted`}
-            >
-              <PaperclipIcon className="size-3.5 shrink-0" />
-              <span className="truncate line-through">{file.filename}</span>
-              <span className="shrink-0">Unavailable</span>
-            </span>
+            />
           )}
-        </li>
+        </Attachment>
       ))}
-    </ul>
+    </AttachmentGroup>
   );
 }

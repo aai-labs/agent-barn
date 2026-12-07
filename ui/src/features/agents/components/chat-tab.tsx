@@ -55,7 +55,11 @@ import { useArchivedWebChatThreads, useWebChatThreads } from "../hooks/use-web-c
 import { canAgent } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { APPROVAL_DATA_PART, WebChatApprovalRenderer } from "./web-chat-approval";
-import { useWebChatAttachmentAdapter, WebChatMessageAttachments } from "./web-chat-attachments";
+import {
+  useWebChatAttachmentAdapter,
+  WebChatComposerAttachment,
+  WebChatMessageAttachments,
+} from "./web-chat-attachments";
 
 interface ChatTabProps {
   agent: Agent;
@@ -221,7 +225,7 @@ function ChatThread({
         />
         <WorkflowChatCardRenderer organizationId={organizationId} />
         <Thread
-          components={{ UserMessage: WebChatUserMessage }}
+          components={{ UserMessage: WebChatUserMessage, ComposerAttachment: WebChatComposerAttachment }}
           workingMessage={liveStatus ?? `${agentName} is working`}
           beforeMessages={
             hasEarlierMessages ? (
