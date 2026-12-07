@@ -30,6 +30,7 @@ import { CapacitySection } from "./capacity-section";
 import { OrganizationsByUsage } from "./organizations-by-usage";
 import { PlatformAgentsUsageTable } from "./platform-agents-usage-table";
 import { CpuChart, MemoryChart } from "./resource-usage-charts";
+import { RefreshFailedNotice } from "./refresh-failed-notice";
 import { ResourceUsageNotice } from "./resource-usage-notice";
 import { UsageStatCard } from "./usage-stat-card";
 
@@ -54,7 +55,8 @@ export function PlatformResourceUsagePage({ agentsOnly = false }: { agentsOnly?:
   );
   const [orgId, setOrgId] = useQueryState("orgId", parseAsString.withOptions({ history: "replace" }));
   const [orgName, setOrgName] = useQueryState("orgName", parseAsString.withOptions({ history: "replace" }));
-  const { usage, isLoadingUsage, isFetching, error, refetch } = usePlatformResourceUsage(range, orgId);
+  const { usage, isLoadingUsage, isShowingPrevious, isFetching, updatedAt, error, refetch } =
+    usePlatformResourceUsage(range, orgId);
 
   // From the data, not the URL: while a new range loads, the last answer stays on screen.
   const shownRange = usage?.range ?? range;
@@ -108,7 +110,8 @@ export function PlatformResourceUsagePage({ agentsOnly = false }: { agentsOnly?:
         </div>
       </div>
 
-      {error ? (
+      {/* A failed refresh keeps the page, and its opened rows, with a note above it. */}
+      {error && !usage ? (
         <AppErrorState
           error={error}
           title="We couldn't load resource usage"
@@ -124,65 +127,86 @@ export function PlatformResourceUsagePage({ agentsOnly = false }: { agentsOnly?:
       ) : (
         usage && (
           <>
-            {usage.availability !== "available" && (
-              <div className="mb-4">
-                <ResourceUsageNotice
-                  availability={usage.availability}
-                  state={null}
-                  onRetry={() => {
-                    void refetch();
-                  }}
-                  isRetrying={isFetching}
-                />
-              </div>
+            {error && (
+              <RefreshFailedNotice
+                updatedAt={updatedAt}
+                onRetry={() => {
+                  void refetch();
+                }}
+                isRetrying={isFetching}
+              />
             )}
-            {!agentsOnly && <UsageStats usage={usage} />}
-            {/* Outside the availability check: the limits are in the database and stay editable. */}
-            {!agentsOnly && <CapacitySection capacity={usage.capacity} />}
-            {usage.availability === "available" && (
-              <>
-                {!agentsOnly && (
-                  <>
-                    <OrganizationsByUsage
-                      organizations={usage.organizations}
-                      activeOrganizationId={orgId}
-                      onSelect={selectOrganization}
-                    />
-                    <div className="mb-6 grid gap-3" style={CHART_GRID_STYLE}>
-                      <ChartCard
-                        title="Memory"
-                        subtitle="In use, excluding cache. Each agent's highest reading in a step, added up."
-                        testId="platform-usage-memory-chart"
-                      >
-                        <MemoryChart series={usage.series} range={usage.range} limitBytes={null} />
-                      </ChartCard>
-                      <ChartCard
-                        title="CPU"
-                        subtitle={`Cores in use, all agents together, ${rangeLabel}.`}
-                        testId="platform-usage-cpu-chart"
-                      >
-                        <CpuChart series={usage.series} range={usage.range} limitCores={null} />
-                      </ChartCard>
-                    </div>
-                  </>
-                )}
-                {agentsOnly && (
-                  <>
-                    <h2 className="m-0 mb-3 text-[14px] font-semibold" style={{ color: "var(--ink)" }}>
-                      Heaviest agents
-                    </h2>
-                    <PlatformAgentsUsageTable
-                      agents={usage.agents}
-                      needUpdate={usage.totals.agentsRestartRequired ?? 0}
-                      range={range}
-                    />
-                    <p className="m-0 mt-3 text-[12.5px]" style={{ color: "var(--ink-4)" }}>
-                      Readings are current, refreshed every minute.
-                    </p>
-                  </>
-                )}
-              </>
-            )}
+            <div
+              className="transition-opacity data-[stale=true]:opacity-50"
+              data-stale={isShowingPrevious}
+              aria-busy={isShowingPrevious}
+              data-testid="platform-usage-content"
+            >
+              {usage.availability !== "available" && (
+                <div className="mb-4">
+                  <ResourceUsageNotice
+                    availability={usage.availability}
+                    state={null}
+                    // The refresh notice above already offers Retry while a refresh has failed.
+                    onRetry={
+                      error
+                        ? undefined
+                        : () => {
+                            void refetch();
+                          }
+                    }
+                    isRetrying={isFetching}
+                  />
+                </div>
+              )}
+              {!agentsOnly && <UsageStats usage={usage} />}
+              {/* Outside the availability check: the limits are in the database and stay editable. */}
+              {!agentsOnly && <CapacitySection capacity={usage.capacity} />}
+              {usage.availability === "available" && (
+                <>
+                  {!agentsOnly && (
+                    <>
+                      <OrganizationsByUsage
+                        organizations={usage.organizations}
+                        activeOrganizationId={orgId}
+                        onSelect={selectOrganization}
+                      />
+                      <div className="mb-6 grid gap-3" style={CHART_GRID_STYLE}>
+                        <ChartCard
+                          title="Memory"
+                          subtitle="In use, excluding cache. Each agent's highest reading in a step, added up."
+                          testId="platform-usage-memory-chart"
+                        >
+                          <MemoryChart series={usage.series} range={usage.range} limitBytes={null} />
+                        </ChartCard>
+                        <ChartCard
+                          title="CPU"
+                          subtitle={`Cores in use, all agents together, ${rangeLabel}.`}
+                          testId="platform-usage-cpu-chart"
+                        >
+                          <CpuChart series={usage.series} range={usage.range} limitCores={null} />
+                        </ChartCard>
+                      </div>
+                    </>
+                  )}
+                  {agentsOnly && (
+                    <>
+                      <h2 className="m-0 mb-3 text-[14px] font-semibold" style={{ color: "var(--ink)" }}>
+                        Heaviest agents
+                      </h2>
+                      <PlatformAgentsUsageTable
+                        agents={usage.agents}
+                        needUpdate={usage.totals.agentsRestartRequired ?? 0}
+                        range={range}
+                      />
+                      <p className="m-0 mt-3 text-[12.5px]" style={{ color: "var(--ink-4)" }}>
+                        Readings are current, refreshed every minute.
+                      </p>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
           </>
         )
       )}

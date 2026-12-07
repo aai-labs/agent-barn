@@ -235,6 +235,23 @@ test.describe("Agents overview", () => {
     await expect(overview.row("Maya")).toContainText("Working");
   });
 
+  test("offers one Retry when a refresh fails while the usage source is unreachable", async ({ page }) => {
+    await dataSupportPage.resourceUsage.interceptAgentOverview({
+      body: mockAgentOverview([mockOverviewItem({ resource_usage: null })], {
+        resource_usage_availability: "unavailable",
+      }),
+    });
+    await overview.goto();
+    await expect(page.getByTestId("resource-usage-notice").getByRole("button", { name: "Retry" })).toBeVisible();
+
+    await dataSupportPage.resourceUsage.interceptAgentOverview({ status: 500 });
+    await page.getByRole("button", { name: "Refresh" }).click();
+
+    await expect(page.getByTestId("refresh-failed-notice")).toBeVisible();
+    await expect(page.getByTestId("resource-usage-notice")).toContainText("unavailable right now");
+    await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(1);
+  });
+
   test("says when monitoring is not set up, without offering a retry", async ({ page }) => {
     await dataSupportPage.resourceUsage.interceptAgentOverview({
       body: mockAgentOverview([mockOverviewItem({ resource_usage: null })], {
@@ -415,6 +432,59 @@ test.describe("Agents overview", () => {
       await expect(usage).toContainText("Peak memory, 7d");
       await expect(usage).toContainText("CPU throttled, 7d");
       await expect(overview.toggleFor("Maya")).toHaveAttribute("aria-expanded", "true");
+    });
+
+    test("a failed refresh keeps the table and the opened row, and says how old the figures are", async ({ page }) => {
+      const loadedAt = new Date("2026-12-07T09:05:00");
+      await page.clock.setFixedTime(loadedAt);
+      await overview.goto();
+      await overview.toggleFor("Maya").click();
+      await expect(overview.details()).toBeAttached();
+
+      await dataSupportPage.resourceUsage.interceptAgentOverview({ status: 500 });
+      // A refresh later the same day fails: the note names when the figures on screen arrived.
+      await page.clock.setFixedTime(new Date("2026-12-07T09:47:00"));
+      await page.getByRole("button", { name: "Refresh" }).click();
+
+      const notice = page.getByTestId("refresh-failed-notice");
+      const shownTime = await page.evaluate(
+        (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        loadedAt.getTime(),
+      );
+      await expect(notice).toContainText(`Couldn't refresh. These figures are from ${shownTime}.`);
+      await expect(page.getByText("We couldn't load your agents")).toHaveCount(0);
+      await expect(overview.rows()).toHaveCount(2);
+      await expect(overview.toggleFor("Maya")).toHaveAttribute("aria-expanded", "true");
+
+      await dataSupportPage.resourceUsage.interceptAgentOverview({
+        body: mockAgentOverview([mockOverviewItem(), ADA]),
+      });
+      await notice.getByRole("button", { name: "Retry" }).click();
+      await expect(notice).toHaveCount(0);
+      await expect(overview.toggleFor("Maya")).toHaveAttribute("aria-expanded", "true");
+    });
+
+    test("dims the table while a new period loads, and brightens it when the answer arrives", async ({ page }) => {
+      let answerNewPeriod = () => {};
+      const newPeriodHeld = new Promise<void>((resolve) => {
+        answerNewPeriod = resolve;
+      });
+      // Registered last, so it answers first: hold the new period's answer.
+      await page.route("**/api/v1/organizations/*/agent-overview?*period=SEVEN_DAYS*", async (route) => {
+        await newPeriodHeld;
+        await route.fallback();
+      });
+      await overview.goto();
+      const content = page.getByTestId("agents-overview-content");
+      await expect(content).toHaveAttribute("aria-busy", "false");
+
+      await overview.choosePeriod("Last 7 days");
+
+      await expect(content).toHaveAttribute("aria-busy", "true");
+      await expect(content).toHaveAttribute("data-stale", "true");
+      await expect(overview.rows()).toHaveCount(2);
+      answerNewPeriod();
+      await expect(content).toHaveAttribute("aria-busy", "false");
     });
 
     test("switching organization loads afresh instead of showing the last one's agents", async ({ page }) => {
