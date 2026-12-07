@@ -832,6 +832,56 @@ def test_a_tool_call_waiting_for_its_result_is_kept_when_a_decision_fails():
         assert_that(_reviewed_results(context), contains_exactly(contains_string("hunter2")))
 
 
+def test_a_tool_call_running_through_several_reviews_is_kept_until_its_result_is_in():
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        running = _shell(context, at, "cat /etc/secrets", running=True)
+        _save(context, running)
+
+        with when("it is still running at the next review, which reviews and records something else"):
+            _review(context, at)
+            _save(context, _shell(context, at + timedelta(minutes=1), "ls"))
+            _review(context, at + timedelta(minutes=1))
+
+        with then("it is still waiting for its result"):
+            assert_that(_reviewed_activity(context), equal_to([["ls"]]))
+            state = _state(context)
+            assert state is not None
+            assert_that(state.tool_calls_awaiting_result, equal_to([str(running.id)]))
+
+        with when("it finishes"):
+            _completes(context, running, {"output": "db_password=hunter2"})
+            _review(context, at + timedelta(minutes=2))
+
+        with then("it is reviewed with its result, and nothing waits any more"):
+            assert_that(_reviewed_activity(context), equal_to([["ls"], ["cat /etc/secrets"]]))
+            assert_that(_reviewed_results(context)[-1], contains_string("hunter2"))
+            state = _state(context)
+            assert state is not None
+            assert_that(state.tool_calls_awaiting_result, empty())
+
+
+def test_a_tool_call_waiting_longer_than_the_review_reaches_back_is_passed_over():
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        running = _shell(context, at, "cat /etc/secrets", running=True)
+        _save(context, running)
+        _review(context, at)
+
+        with when("the review fails for over an hour while the call finishes"):
+            the_decision_model_fails()(context)
+            _completes(context, running, {"output": "db_password=hunter2"})
+            _review(context, at + timedelta(minutes=1))
+            the_decision_model_flags()(context)
+            _review(context, at + timedelta(minutes=62))
+
+        with then("it is no longer reviewed or waited for, like the rest of what is that far behind"):
+            assert_that(context.decide.call_count, equal_to(0))
+            state = _state(context)
+            assert state is not None
+            assert_that(state.tool_calls_awaiting_result, empty())
+
+
 def test_each_agent_reviewed_tells_the_runner_it_is_still_alive():
     with given(_given(the_decision_model_flags())) as context:
         at = _reviewed_once(context) + timedelta(minutes=1)
