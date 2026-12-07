@@ -10,7 +10,7 @@ from uuid import UUID
 
 from injector import inject, singleton
 
-from api.domains.anomalies.repository import PlatformAnomalyRepository
+from api.domains.anomalies.repository import AnomalyRepository, PlatformAnomalyRepository
 from api.domains.usage.guard import UsageAction, UsageGuard
 
 
@@ -20,6 +20,7 @@ from api.domains.usage.guard import UsageAction, UsageGuard
 class AnomalyAvailability:
     platform_repository: PlatformAnomalyRepository
     usage: UsageGuard
+    repository: AnomalyRepository
 
     def platform_enabled(self) -> bool:
         return self.platform_repository.read().enabled
@@ -35,3 +36,13 @@ class AnomalyAvailability:
         if not self.platform_enabled():
             return []
         return self.usage.allowed_organization_ids(UsageAction.DETECT_ANOMALIES)
+
+    def detected_organization_ids(self) -> list[UUID]:
+        """Every Organization whose Agents are checked and reviewed: available, and not
+        turned off by the Organization itself."""
+        turned_off = self.repository.turned_off_organization_ids()
+        return [
+            organization_id
+            for organization_id in self.available_organization_ids()
+            if organization_id not in turned_off
+        ]

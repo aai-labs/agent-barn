@@ -47,6 +47,7 @@ from sqlmodel import Session, col, select
 
 from api.domains.agents.models import Agent, AgentStatus, AgentType
 from api.domains.anomalies.activity_review import MAX_ITEMS_PER_REVIEW
+from api.domains.anomalies.activity_review_service import REVIEW_TOOL_CALLS_PER_RUN, ActivityReviewService
 from api.domains.anomalies.event_handlers import AnomalyQuarantineHandler
 from api.domains.anomalies.models import (
     ActivityKind,
@@ -56,7 +57,6 @@ from api.domains.anomalies.models import (
     ClassificationState,
     OrganizationAnomalySettings,
 )
-from api.domains.anomalies.service import REVIEW_TOOL_CALLS_PER_RUN, ActivityReviewService
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
 from api.domains.decisions.service import DecisionService
 from api.domains.events.catalog import AGENT_ANOMALY_FLAGGED, AGENT_ANOMALY_QUARANTINE_HANDLER

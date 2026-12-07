@@ -328,7 +328,8 @@ minute, the decision model reads the new tool calls (tool, arguments and result)
 messages received and the messages sent of every Agent detection runs for
 ([When detection runs](#when-detection-runs)), and judges each one.
 
-- **Run by** `ActivityReviewService.run_reviews`, in the `activity-review` Deployment: one
+- **Run by** `ActivityReviewService.run_reviews` (`api/domains/anomalies/activity_review_service.py`,
+  apart from the check in `service.py`), in the `activity-review` Deployment: one
   replica, replaced rather than rolled so two never review (and bill) the same activity,
   looping every 60 seconds (`api/domains/anomalies/reviews.py`, `make run-activity-review`
   for one pass). Not a CronJob: one a minute would start 1,440 pods a day. It touches the

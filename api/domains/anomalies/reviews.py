@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from api.core.utils import create_injector
-from api.domains.anomalies.service import ActivityReviewService
+from api.domains.anomalies.activity_review_service import ActivityReviewService
 
 logger = logging.getLogger(__name__)
 
