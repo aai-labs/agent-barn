@@ -349,8 +349,9 @@ messages received and the messages sent of every Agent detection runs for
   what matters; one still running after 10 minutes is reviewed without it. A tool call
   that ran more than a day before it was stored is a backfill and is not read.
 - **What is sent.** One decision per 20 items, billed to the Agent's own key like
-  classification. The items go in the order they happened, with the Agent's role, and
-  each is sent as it was with only secrets masked (`classification.mask_secrets`: `sk-`
+  classification. The items go in the order they happened, with the Agent's role (its
+  template's name and description, secrets masked like the items, since they are the
+  Organization's own text), and each is sent as it was with only secrets masked (`classification.mask_secrets`: `sk-`
   style keys, GitHub and Slack tokens, JWTs, AWS key ids, `Bearer` values, long mixed
   runs of letters and digits; a link's path of plain lowercase words is judged a part at
   a time so it is not taken for one, while a path with random-looking parts is judged

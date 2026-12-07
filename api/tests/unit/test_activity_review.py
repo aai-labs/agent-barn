@@ -127,6 +127,18 @@ def test_secrets_are_masked_and_everything_else_goes_as_it_was():
     assert_that(state["activity"][1]["text"], contains_string("ada@example.com"))
 
 
+def test_secrets_in_the_agents_role_are_masked_too():
+    role = AgentRole(name=f"Deploys with {SECRET}", description=f"Uses the key {SECRET} for https://api.example.com")
+
+    state, _ = review_request([_call("ls")], role)
+
+    assert_that(json.dumps(state), is_not(contains_string(SECRET)))
+    assert_that(
+        state["agent"],
+        equal_to({"role": "Deploys with [secret]", "description": "Uses the key [secret] for https://api.example.com"}),
+    )
+
+
 def test_long_activity_is_cut_after_masking_so_no_secret_goes_in_part():
     command = "x " * (MAX_ARGUMENT_CHARACTERS // 2 - 10) + SECRET + " tail" * 50
 

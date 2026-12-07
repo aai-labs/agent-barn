@@ -103,9 +103,10 @@ def review_request(items: Sequence[ReviewItem], role: AgentRole | None) -> tuple
     ordered = _ordered(items)
     first = ordered[0].occurred_at
     state = {
+        # The role is the Organization's own text, so it may hold secrets as activity may.
         "agent": {
-            "role": role.name if role is not None else None,
-            "description": role.description if role is not None else None,
+            "role": mask_secrets(role.name) if role is not None else None,
+            "description": mask_secrets(role.description) if role is not None and role.description else None,
         },
         "activity": [_entry(_ref(index), item, first) for index, item in enumerate(ordered)],
     }
