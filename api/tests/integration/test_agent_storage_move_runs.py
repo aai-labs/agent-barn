@@ -142,6 +142,7 @@ class _Cluster:
         self._restore_outcomes = list(restores)
         self._restore_jobs: dict[str, str] = {}
         self._capture_ok = capture_ok
+        self.capture_running = False
         self._manifest = json.dumps({"bytes": 4096, "file_count": 3, "content_bytes": content_bytes})
         self.claims[self.volume] = self._claim(self.volume, _OLD_CLAIM)
 
@@ -223,6 +224,8 @@ class _Cluster:
 
     def _outcome(self, job_name: str) -> str:
         if job_name.startswith("rp-cap-"):
+            if self.capture_running:
+                return "running"
             return "ok" if self._capture_ok else "failed"
         if job_name not in self._restore_jobs:
             self._restore_jobs[job_name] = self._restore_outcomes.pop(0) if self._restore_outcomes else "ok"
@@ -386,6 +389,49 @@ def test_a_backup_that_fails_leaves_the_agent_where_it_was():
             assert_that(agent.agent_storage_size_id, none())
             assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.BACKUP_FAILED))
             assert_that(storage_move_unfinished(agent), equal_to(False))
+
+
+def test_a_backup_still_running_when_the_wait_ends_leaves_the_move_interrupted():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        cluster.capture_running = True
+        context.injector.get(Config).restore_point_capture_timeout_seconds = 0
+
+        with when("the backup has not finished when the move stops waiting"):
+            _move(context, small, restart=True)
+
+        with then("the Agent is not started while its files are still being read, and the backup is kept"):
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_step, equal_to(StorageMoveStep.CAPTURING))
+            assert_that(storage_move_in_flight(agent), equal_to(False))
+            assert_that(agent.status, equal_to(AgentStatus.STOPPED))
+            assert_that(agent.storage_move_outcome, none())
+            assert_that(_backups(context), has_length(1))
+            assert_that(agent.storage_move_restore_point_id, equal_to(_backups(context)[0].id))
+            assert_that(cluster.agent_volume_request, equal_to(_OLD_CLAIM))
+
+
+def test_a_move_interrupted_while_backing_up_resumes_with_the_same_backup():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        cluster.capture_running = True
+        config = context.injector.get(Config)
+        config.restore_point_capture_timeout_seconds = 0
+        _move(context, small, restart=True)
+        config.restore_point_capture_timeout_seconds = 60
+        cluster.capture_running = False
+
+        with when("the interrupted move is resumed once the backup has finished"):
+            _resume(context)
+
+        with then("it moves the files from that backup and runs the Agent again"):
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.SUCCEEDED))
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+            assert_that(cluster.agent_claims_created, equal_to(["5Gi"]))
+            assert_that(_backups(context), has_length(0))
 
 
 # --- a move that fails once the old volume is gone --------------------------------------

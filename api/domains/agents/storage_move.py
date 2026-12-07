@@ -30,7 +30,6 @@ from api.domains.agent_storage_sizes.lookup import AgentStorageSizeLookupService
 from api.domains.agent_storage_sizes.models import GIB
 from api.domains.agents.models import (
     Agent,
-    AgentRestorePoint,
     RestorePointStatus,
     StorageMoveOutcome,
     StorageMoveStep,
@@ -104,13 +103,24 @@ class StorageMoveService:
     # --- before the old volume is deleted: a failure leaves the Agent as it was ----------
 
     def _capture(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> None:
-        try:
-            self.agents.stop_for_storage_move(agent.id, actor)
-            backup = self._backed_up(agent, actor, actor_display)
-        except Exception:
-            logger.exception("The storage move of agent %s could not back its files up", agent.id)
-            self._end_unchanged(agent, actor, StorageMoveOutcome.BACKUP_FAILED, BACKUP_FAILED_DETAIL)
-            return
+        backup_id = agent.storage_move_restore_point_id
+        if backup_id is None:
+            try:
+                self.agents.stop_for_storage_move(agent.id, actor)
+                backup_id = self.restore_points.capture_for_storage_move(agent.id, actor, actor_display).id
+            except Exception:
+                logger.exception("The storage move of agent %s could not back its files up", agent.id)
+                self._end_unchanged(agent, actor, StorageMoveOutcome.BACKUP_FAILED, BACKUP_FAILED_DETAIL)
+                return
+            self.repository.record_storage_move_step(agent.id, StorageMoveStep.CAPTURING, restore_point_id=backup_id)
+        # Once a backup is under way its Job may be reading the volume: a wait that ends without
+        # its result stops the move here, interrupted, and the Agent is not started on a guess.
+        backup = self.restore_points.wait_until_terminal(
+            agent.id,
+            backup_id,
+            timeout_seconds=self.config.restore_point_capture_timeout_seconds,
+            on_poll=self._beat(agent.id),
+        )
         if backup.status != RestorePointStatus.READY:
             self._end_unchanged(
                 agent, actor, StorageMoveOutcome.BACKUP_FAILED, backup.failure_reason or BACKUP_FAILED_DETAIL
@@ -134,21 +144,6 @@ class StorageMoveService:
             return
         self.repository.record_provisioned_storage(agent.id, current_size)
         self.repository.record_storage_move_step(agent.id, StorageMoveStep.REPLACING)
-
-    def _backed_up(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> AgentRestorePoint:
-        """The move's backup, once its capture has ended. A resumed move waits for the one it
-        started rather than taking another."""
-        backup_id = agent.storage_move_restore_point_id
-        if backup_id is None:
-            backup = self.restore_points.capture_for_storage_move(agent.id, actor, actor_display)
-            backup_id = backup.id
-            self.repository.record_storage_move_step(agent.id, StorageMoveStep.CAPTURING, restore_point_id=backup_id)
-        return self.restore_points.wait_until_terminal(
-            agent.id,
-            backup_id,
-            timeout_seconds=self.config.restore_point_capture_timeout_seconds,
-            on_poll=self._beat(agent.id),
-        )
 
     def _end_unchanged(
         self,
