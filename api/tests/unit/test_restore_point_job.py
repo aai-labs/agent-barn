@@ -467,6 +467,68 @@ def test_a_restore_from_a_capture_that_recorded_no_owner_keeps_the_volumes_own(t
     assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({owner}))
 
 
+def test_capture_records_the_volumes_permissions(tmp_path):
+    source, dest = tmp_path / "src", tmp_path / "dst"
+    source.mkdir()
+    source.chmod(0o700)
+    dest.mkdir()
+    _write(source, "workspace/notes.md")
+
+    manifest = capture(source, dest, _HERMES)
+
+    assert_that(manifest["owner_mode"], equal_to(0o700))
+
+
+def _archive_with_mode(tmp_path, mode: int | None) -> Path:
+    archive_dir = _archive_owned_by(tmp_path, (os.getuid(), os.getgid()))
+    manifest = json.loads((archive_dir / MANIFEST_NAME).read_text())
+    if mode is None:
+        manifest.pop("owner_mode", None)
+    else:
+        manifest["owner_mode"] = mode
+    (archive_dir / MANIFEST_NAME).write_text(json.dumps(manifest))
+    return archive_dir
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_a_restore_onto_a_new_volume_gives_it_the_captured_volumes_permissions(tmp_path):
+    archive_dir = _archive_with_mode(tmp_path, 0o700)
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    # A new volume's root is open to everyone until something narrows it.
+    target.chmod(0o777)
+
+    apply_archive(target, archive_dir)
+
+    assert_that(_mode(target), equal_to(0o700))
+
+
+def test_a_restore_onto_a_volume_in_use_keeps_its_own_permissions(tmp_path):
+    archive_dir = _archive_with_mode(tmp_path, 0o700)
+    target = tmp_path / "volume"
+    target.mkdir()
+    target.chmod(0o750)
+    _write(target, "workspace/stale.md")
+
+    apply_archive(target, archive_dir)
+
+    assert_that(_mode(target), equal_to(0o750))
+
+
+def test_a_restore_from_a_capture_that_recorded_no_permissions_leaves_the_new_volumes(tmp_path):
+    archive_dir = _archive_with_mode(tmp_path, None)
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    target.chmod(0o755)
+
+    apply_archive(target, archive_dir)
+
+    assert_that(_mode(target), equal_to(0o755))
+
+
 def test_a_volume_holding_only_excluded_state_captures_zero_files(tmp_path):
     source, dest = tmp_path / "src", tmp_path / "dst"
     source.mkdir()

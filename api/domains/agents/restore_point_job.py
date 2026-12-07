@@ -259,6 +259,9 @@ def capture(source: Path, dest: Path, runtime: str) -> dict:
         # Who owns the volume, so a restore onto a new one can give the files back to the Agent.
         "owner_uid": source.stat().st_uid,
         "owner_gid": source.stat().st_gid,
+        # And its permissions: a new volume's root is open to everyone, and not every runtime
+        # narrows it again at start.
+        "owner_mode": stat.S_IMODE(source.stat().st_mode),
     }
     (dest / MANIFEST_NAME).write_text(json.dumps(manifest))
     return manifest
@@ -352,6 +355,16 @@ def _recorded_owner(archive_dir: Path) -> tuple[int, int] | None:
     return (uid, gid) if isinstance(uid, int) and isinstance(gid, int) else None
 
 
+def _recorded_mode(archive_dir: Path) -> int | None:
+    """The permissions of the volume the archive was captured from, when its capture recorded them."""
+    try:
+        manifest = json.loads((archive_dir / MANIFEST_NAME).read_text())
+    except OSError, ValueError:
+        return None
+    mode = manifest.get("owner_mode")
+    return mode if isinstance(mode, int) else None
+
+
 def _owner_for(target: Path, archive_dir: Path) -> tuple[int, int]:
     """Who the extracted files belong to: the volume's own owner, unless the volume is new.
 
@@ -373,12 +386,17 @@ def apply_archive(target: Path, archive_dir: Path) -> None:
     validate_archive(archive_path, target)
 
     uid, gid = _owner_for(target, archive_dir)
+    # Read before the wipe empties a volume in use, which keeps its own permissions.
+    new_volume = not any(target.iterdir())
     _wipe_contents(target)
 
     with tarfile.open(archive_path, "r:gz") as tar:
         tar.extractall(target, filter="data")
 
     _apply_ownership(target, uid, gid)
+    mode = _recorded_mode(archive_dir) if new_volume else None
+    if mode is not None:
+        os.chmod(target, mode)
 
 
 def restore(target: Path, backup: Path, archive_dir: Path, runtime: str) -> None:

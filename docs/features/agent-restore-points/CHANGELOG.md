@@ -42,7 +42,10 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
 - Delivered: the capture records who owns the volume it reads. A restore onto an empty volume
   gives the files that owner, since the extraction filter drops each file's owner and a new
   volume belongs to whoever created it; OpenClaw only takes back its volume's top directory at
-  start, so its files would otherwise stay root's. A restore onto a volume in use is unchanged.
+  start, so its files would otherwise stay root's. It also records the volume's permissions
+  (`owner_mode`) and gives them to the empty volume's top directory, which is otherwise open to
+  everyone: found on k3d, where a moved OpenClaw Agent's `~/.openclaw` went from 700 to 777. A
+  restore onto a volume in use is unchanged.
 - Changed: `PRE_STORAGE_MOVE` counts with the other automatic backups (`PRE_UPGRADE`,
   `PRE_RESTORE`) against `RESTORE_POINT_MAX_PER_AGENT`. The move's restore runs without a safety
   copy, since the backup is the copy; a failed one is made restorable again for recovery.
