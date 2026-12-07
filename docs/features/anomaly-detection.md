@@ -361,7 +361,8 @@ messages received and the messages sent of every Agent detection runs for
   aside until its result is in, since the result is often what matters: the cursor moves
   past it, so what was stored after it is reviewed meanwhile, and its id waits in
   `agent_anomaly_state.tool_calls_awaiting_result` until it has finished, when it is
-  reviewed with its result. One still running after 10 minutes is reviewed without it. A tool call
+  reviewed with its result. One still running after 10 minutes is reviewed without it, and one
+  left waiting more than an hour behind is passed over like the rest of what is that old. A tool call
   that ran more than a day before it was stored is a backfill and is not read.
 - **What is sent.** One decision per 20 items, billed to the Agent's own key like
   classification. The items go in the order they happened, with the Agent's role (its
