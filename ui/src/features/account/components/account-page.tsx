@@ -1,5 +1,7 @@
 "use client";
 
+import { SlackLinksSection } from "@/features/slack-links/components/slack-links-section";
+
 import { ChangePasswordSection } from "./change-password-section";
 import { ApiKeysSection } from "./api-keys-section";
 
@@ -19,6 +21,7 @@ export function AccountPage() {
       <div className="flex flex-col gap-6">
         <ChangePasswordSection />
         <ApiKeysSection />
+        <SlackLinksSection />
       </div>
     </div>
   );

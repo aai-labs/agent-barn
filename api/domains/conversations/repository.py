@@ -23,6 +23,20 @@ from api.domains.rbac.policy import AuthorizationScope
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
 
+class MessagePosition(NamedTuple):
+    """A message's place in plain time order."""
+
+    occurred_at: datetime
+    id: UUID
+
+
+class LocationThread(NamedTuple):
+    """One thread of a channel: its root, and the thread id its replies carry, if any."""
+
+    root_id: UUID
+    key: str | None
+
+
 class MessageCount(NamedTuple):
     agent_id: UUID
     organization_id: UUID
@@ -473,3 +487,119 @@ class ConversationRepository:
                 )
             )
             return list(session.exec(query).all())
+
+    def find_location_messages(
+        self,
+        agent_id: UUID,
+        connection_id: UUID,
+        channel_id: str,
+        authorization_scope: AuthorizationScope,
+        *,
+        limit: int,
+        thread: LocationThread | None = None,
+        ids: list[UUID] | None = None,
+        before: MessagePosition | None = None,
+        until: MessagePosition | None = None,
+        since: MessagePosition | None = None,
+    ) -> list[AgentChatMessage]:
+        """A channel's (or with ``thread`` one thread's) messages with text, newest first,
+        in plain time order: ``before`` excludes its position, ``until`` and ``since``
+        include theirs. Bounded by ``limit``, so a long history is never read whole."""
+        message = AgentChatMessage
+        filters = [
+            col(message.agent_id) == agent_id,
+            col(message.connection_id) == connection_id,
+            col(message.channel_id) == channel_id,
+            # Python's str.strip() and \S agree on what is blank.
+            col(message.content).op("~")(r"\S"),
+        ]
+        if thread is not None:
+            in_thread = col(message.id) == thread.root_id
+            if thread.key is not None:
+                in_thread = or_(in_thread, col(message.thread_id) == thread.key)
+            filters.append(in_thread)
+        if ids is not None:
+            filters.append(col(message.id).in_(ids))
+        position = sa.tuple_(col(message.occurred_at), col(message.id))
+        if before is not None:
+            filters.append(position < sa.tuple_(sa.literal(before.occurred_at), sa.literal(before.id)))
+        if until is not None:
+            filters.append(position <= sa.tuple_(sa.literal(until.occurred_at), sa.literal(until.id)))
+        if since is not None:
+            filters.append(position >= sa.tuple_(sa.literal(since.occurred_at), sa.literal(since.id)))
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(message)
+                .join(Agent, col(Agent.id) == col(message.agent_id))
+                .where(*filters, *agent_scope_predicates(authorization_scope))
+                .order_by(col(message.occurred_at).desc(), col(message.id).desc())
+                .limit(limit)
+            )
+            return list(session.exec(query).all())
+
+    def find_unthreaded_times(
+        self,
+        agent_id: UUID,
+        connection_id: UUID,
+        channel_id: str,
+        authorization_scope: AuthorizationScope,
+        *,
+        windows: list[tuple[datetime, datetime]],
+    ) -> list[datetime]:
+        """When the channel's messages with text and no thread id were posted, within any of
+        ``windows`` (inclusive): the roots of threads named by their provider timestamp."""
+        if not windows:
+            return []
+        message = AgentChatMessage
+        occurred_at = col(message.occurred_at)
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(occurred_at)
+                .join(Agent, col(Agent.id) == col(message.agent_id))
+                .where(
+                    col(message.agent_id) == agent_id,
+                    col(message.connection_id) == connection_id,
+                    col(message.channel_id) == channel_id,
+                    col(message.thread_id).is_(None),
+                    col(message.content).op("~")(r"\S"),
+                    or_(*(occurred_at.between(start, end) for start, end in windows)),
+                    *agent_scope_predicates(authorization_scope),
+                )
+            )
+            return list(session.exec(query).all())
+
+    def find_thread_sizes(
+        self,
+        agent_id: UUID,
+        connection_id: UUID,
+        channel_id: str,
+        *,
+        thread_ids: list[str],
+        root_times: tuple[float, float] | None,
+    ) -> dict[str, int]:
+        """How many messages with text carry each thread id: those in ``thread_ids``, and
+        the provider timestamps between ``root_times`` (epoch seconds), which name the
+        threads whose root has no thread id of its own (Slack's ``thread_ts``)."""
+        message = AgentChatMessage
+        thread_id = col(message.thread_id)
+        wanted = thread_id.in_(thread_ids)
+        if root_times is not None:
+            as_time = sa.case(
+                (thread_id.op("~")(r"^[0-9]{1,12}(\.[0-9]+)?$"), sa.cast(thread_id, sa.Float)),
+                else_=None,
+            )
+            wanted = or_(wanted, as_time.between(*root_times))
+        query = (
+            select(thread_id, sa.func.count())
+            .where(
+                col(message.agent_id) == agent_id,
+                col(message.connection_id) == connection_id,
+                col(message.channel_id) == channel_id,
+                thread_id.is_not(None),
+                wanted,
+                col(message.content).op("~")(r"\S"),
+            )
+            .group_by(thread_id)
+        )
+        with Session(self.delegate.engine) as session:
+            return {key: count for key, count in session.exec(query).all() if key is not None}

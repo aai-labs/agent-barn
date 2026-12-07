@@ -1,0 +1,53 @@
+name: UI lint cache
+
+# Saves the ESLint and tsc caches from staging. A pull request can restore caches
+# from its own branch or its base branch only, and CI checks run on pull requests,
+# so without this every PR's first lint would start cold. See the lint job in ui.yml.
+on:
+  push:
+    branches: [staging]
+    paths:
+      - "ui/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-lint-cache
+  cancel-in-progress: true
+
+jobs:
+  save:
+    name: Save
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: ui/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - name: Install dependencies
+        working-directory: ui
+        run: pnpm install --frozen-lockfile
+      - name: Restore lint caches
+        uses: actions/cache/restore@v5
+        with:
+          path: ui/.ci-cache
+          key: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-
+      # Findings are not this workflow's concern: both tools cache files with errors
+      # too, and CI reports them on the pull request.
+      - run: make lint-ui ESLINT_ARGS="--cache --cache-strategy content --cache-location .ci-cache/eslint"
+        continue-on-error: true
+      - run: make check-ui TSC_ARGS="--tsBuildInfoFile .ci-cache/tsc.tsbuildinfo"
+        continue-on-error: true
+      - name: Save lint caches
+        uses: actions/cache/save@v5
+        with:
+          path: ui/.ci-cache
+          key: ui-lint-${{ runner.os }}-${{ hashFiles('ui/pnpm-lock.yaml') }}-${{ github.sha }}

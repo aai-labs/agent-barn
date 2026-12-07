@@ -138,6 +138,8 @@ Agent Memory adds Organization-scoped events handled by `security_audit.projecti
 
 File Sync adds `agent.file_sync.enabled` and `agent.file_sync.disabled`, handled by `security_audit.projection`. The Subject is the Agent whose per-Agent File Sync switch changed. The payload carries the Organization and Agent ids and display snapshots of the actor and the Agent, and nothing about the folder or its files. See [Sync providers](sync-provider/README.md#agent-file-sync).
 
+Shared Transcripts add `shared_transcript.created`, `shared_transcript.revoked`, `shared_transcript.restored` and `shared_transcript.taken_down` (a Platform Administrator's takedown, whose actor is a User with no Organization), handled by `security_audit.projection`. The Subject is the Agent whose messages were copied. The payload carries the Organization, Agent and Shared Transcript ids, the title, the message count and display snapshots of the actor and the Agent, and no message text. See [Shared Transcripts](shared-transcripts.md#audit).
+
 Organization MCP Servers add the Organization-scoped `organization.mcp_server.created`, `organization.mcp_server.updated` and `organization.mcp_server.deleted` events, projected by `security_audit.projection`. Each commits with the change it records. The Subject is the Organization, or for an Agent MCP Server its Agent, and the payload carries the server's id, identifier, URL host (never its path, which may hold a key), scope, enabled flag, `restricted`, `agent_id` for an Agent server, authentication type, the changed field names for an update, and the attachment count, never the credential. An unchanged save records nothing. See [`Organization MCP Servers`](mcp-servers.md#audit). Changing an Agent's MCP Server Attachments stages `agent.updated` with a `field_changes.mcp_servers` entry listing the previous and new server identifiers. Signing an OAuth server in or out for the Organization stages `organization.mcp_server.updated` with `changed_fields` `["sign_in"]` or `["sign_out"]`. Setting or removing an Agent MCP Credential stages `agent.updated` with `field_changes.mcp_server_identity.<identifier>`, whose previous and new values are `organization` or `agent`. No grant or token is ever in a payload.
 
 Playbooks add the Platform-scoped `platform.playbook_model.changed` event, carrying previous/current model IDs and display snapshots, and the Organization-scoped `playbook.extraction.requested` event, both projected by `security_audit.projection`. It commits with the queued run; its Subject is the source Agent whose transcripts the run reads, and its payload carries IDs, the target Skill name, the window length, the session bound, and display snapshots, never transcript or playbook content. See [`Playbooks`](playbooks.md).
@@ -394,6 +396,17 @@ failures leave committed deliveries pending for reconciliation. A scheduled
 workflow operator pass handles missed events, expired attempts and retention. Run inputs, reasoning, files and capability credentials never enter
 the event payload. These are workflow wakeup facts, not Security Audit or product
 analytics projections. See the [workflow feature](agent-workflows.md#wf02-execution-and-outputs).
+
+The `workflow.chat_news` handler of the same event posts news of a run started
+from an Agent's chat back into that Web Chat thread; see [Workflows from an Agent's
+chat](agent-workflows.md#workflows-from-an-agents-chat). It reads the run through
+the starting Membership's own scope and posts each piece of news once.
+
+The same event also goes to `workflow.approval_notice`, a delivery of its own, which
+posts and updates the run's [Approval Notices](agent-workflows.md#send-approval-requests)
+in Slack. It reads the notice and its request or Step Approval as they are now, so duplicate or late
+events only bring a message up to date. Slack being unreachable raises a retryable
+error for that delivery alone; the controller's delivery and the run are unaffected.
 
 ## Personal API Key security events
 

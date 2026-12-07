@@ -67,6 +67,7 @@ line-length = 120
 "domains/agents/scripts/memory-gateway-ready.py" = "py312"
 "domains/agents/scripts/agentbarn_memory.py" = "py312"
 "domains/agents/scripts/agentbarn_task.py" = "py312"
+"domains/agents/scripts/agentbarn_workflow.py" = "py312"
 "domains/agents/scripts/file-sync.py" = "py312"
 "domains/agents/scripts/agentbarn_artifacts.py" = "py312"
 
@@ -85,6 +86,7 @@ ignore = ["B008", "BLE001", "S110"]
 "domains/agents/scripts/hermes/plugins/telemetry-push/__init__.py" = ["N999"]
 "domains/agents/scripts/hermes/plugins/agentbarn-observer/__init__.py" = ["N999"]
 "domains/agents/scripts/hermes/plugins/agentbarn-tasks/__init__.py" = ["N999"]
+"domains/agents/scripts/hermes/plugins/agentbarn-workflows/__init__.py" = ["N999"]
 "domains/agents/scripts/hermes/plugins/agentbarn-listen-in/__init__.py" = ["N999"]
 "domains/agents/scripts/hermes/plugins/agentbarn-slack-access/__init__.py" = ["N999"]
 "domains/agents/scripts/hermes/plugins/agentbarn-slack-compat/__init__.py" = ["N999"]

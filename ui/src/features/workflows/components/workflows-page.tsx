@@ -37,6 +37,7 @@ import {
 } from "./workflow-editor-dialog";
 import { WorkflowHistory } from "./workflow-history";
 import { WorkflowList } from "./workflow-list";
+import { WorkflowProposalDialog } from "./workflow-proposal";
 import { WorkflowRunDialog } from "./workflow-run-dialog";
 import { WorkflowRunList } from "./workflow-run-list";
 import { WorkflowRunDetail } from "./workflow-runs";
@@ -57,6 +58,8 @@ const urlText = parseAsString
 export function WorkflowsPage({ organizationId }: { organizationId: string }) {
   const [selected, setSelected] = useQueryState("workflow", urlText);
   const [runId, setRunId] = useQueryState("workflowRun", urlText);
+  // A proposal an Agent made in chat, opened from its link to be confirmed or cancelled.
+  const [proposalId, setProposalId] = useQueryState("workflowProposal", urlText);
   const [landingTab, setLandingTab] = useQueryState("workflowsTab", workflowsTabParser);
   const [view, setView] = useQueryState("workflowView", workflowViewParser);
   const [page, setPage] = useQueryState("workflowPage", workflowPageParser);
@@ -163,6 +166,20 @@ export function WorkflowsPage({ organizationId }: { organizationId: string }) {
             // The link's Agent was for this run; later runs start from each workflow's default.
             void setPreferredAgent(null);
             openRun(run.id);
+          }}
+        />
+      )}
+      {proposalId && (
+        <WorkflowProposalDialog
+          proposalId={proposalId}
+          onClose={() => void setProposalId("")}
+          onOpenRun={(id) => {
+            void setProposalId("");
+            openRun(id);
+          }}
+          onOpenWorkflow={(id) => {
+            void setProposalId("");
+            openWorkflow(id);
           }}
         />
       )}

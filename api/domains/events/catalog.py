@@ -34,6 +34,10 @@ AGENT_MEMORY_GRANT_CREATED = "agent.memory_grant.created"
 AGENT_MEMORY_GRANT_REVOKED = "agent.memory_grant.revoked"
 AGENT_FILE_SYNC_ENABLED = "agent.file_sync.enabled"
 AGENT_FILE_SYNC_DISABLED = "agent.file_sync.disabled"
+SHARED_TRANSCRIPT_CREATED = "shared_transcript.created"
+SHARED_TRANSCRIPT_REVOKED = "shared_transcript.revoked"
+SHARED_TRANSCRIPT_TAKEN_DOWN = "shared_transcript.taken_down"
+SHARED_TRANSCRIPT_RESTORED = "shared_transcript.restored"
 PLAYBOOK_EXTRACTION_REQUESTED = "playbook.extraction.requested"
 TEMPLATE_CREATED = "template.created"
 TEMPLATE_UPDATED = "template.updated"
@@ -125,6 +129,9 @@ AGENT_ANOMALY_QUARANTINE_HANDLER = "agent.anomaly_quarantine.action"
 PRODUCT_ANALYTICS_HANDLER = "product_analytics.posthog"
 WORKFLOW_RUN_CHANGED = "workflow.run.changed"
 WORKFLOW_CONTROLLER_HANDLER = "workflow.controller"
+# Posts news of a run started from an Agent's chat back into that chat.
+WORKFLOW_CHAT_NEWS_HANDLER = "workflow.chat_news"
+WORKFLOW_APPROVAL_NOTICE_HANDLER = "workflow.approval_notice"
 MAX_LISTED_MODEL_IDS = 20
 MAX_LISTED_ORGANIZATION_IDS = 20
 
@@ -344,6 +351,24 @@ class AgentFileSyncChangedPayload(BaseModel):
 
     organization_id: UUID
     agent_id: UUID
+    actor_display: str
+    subject_display: str
+
+
+class SharedTranscriptChangedPayload(BaseModel):
+    """The Subject is the Agent whose Conversation Messages the Shared Transcript copies.
+
+    Carries no message content: the title is the only text, and it is already
+    visible to anyone holding the Share Link.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    shared_transcript_id: UUID
+    title: str
+    message_count: int
     actor_display: str
     subject_display: str
 
@@ -1221,7 +1246,7 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_name=WORKFLOW_RUN_CHANGED,
             schema_version=1,
             payload_model=WorkflowRunChangedPayload,
-            handler_names=(WORKFLOW_CONTROLLER_HANDLER,),
+            handler_names=(WORKFLOW_CONTROLLER_HANDLER, WORKFLOW_CHAT_NEWS_HANDLER, WORKFLOW_APPROVAL_NOTICE_HANDLER),
         )
     )
     for event_name, payload_model in (
@@ -1326,6 +1351,10 @@ def build_default_event_registry() -> DomainEventRegistry:
         (AGENT_MEMORY_GRANT_REVOKED, AgentMemoryGrantPayload),
         (AGENT_FILE_SYNC_ENABLED, AgentFileSyncChangedPayload),
         (AGENT_FILE_SYNC_DISABLED, AgentFileSyncChangedPayload),
+        (SHARED_TRANSCRIPT_CREATED, SharedTranscriptChangedPayload),
+        (SHARED_TRANSCRIPT_REVOKED, SharedTranscriptChangedPayload),
+        (SHARED_TRANSCRIPT_TAKEN_DOWN, SharedTranscriptChangedPayload),
+        (SHARED_TRANSCRIPT_RESTORED, SharedTranscriptChangedPayload),
     ):
         registry.register(
             DomainEventDefinition(

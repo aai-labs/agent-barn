@@ -276,6 +276,37 @@ class CommunicationDeliveryRepository:
                 .limit(1)
             ).one_or_none()
 
+    def latest_claimed_inbound(
+        self, *, agent_id: UUID, ordering_key: str, platform_key: str, since: datetime
+    ) -> tuple[CommunicationDelivery, CommunicationConnection] | None:
+        """The newest inbound message on a thread that the Agent's runtime picked up since a moment.
+
+        Answers "who is this Agent talking to in this conversation right now" for a chat grant;
+        only a delivery the runtime actually claimed counts, and only on the named platform.
+        """
+        with Session(self.delegate.engine) as session:
+            row = session.exec(
+                select(CommunicationDelivery, CommunicationConnection)
+                .join(
+                    CommunicationConnection,
+                    col(CommunicationConnection.id) == col(CommunicationDelivery.connection_id),
+                )
+                .where(
+                    col(CommunicationDelivery.agent_id) == agent_id,
+                    col(CommunicationConnection.agent_id) == agent_id,
+                    col(CommunicationConnection.platform_key) == platform_key,
+                    col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
+                    col(CommunicationDelivery.ordering_key) == ordering_key,
+                    col(CommunicationDelivery.claimed_at) >= since,
+                )
+                .order_by(col(CommunicationDelivery.claimed_at).desc())
+                .limit(1)
+            ).one_or_none()
+            if row is None:
+                return None
+            session.expunge_all()
+            return row[0], row[1]
+
     def request_cancel(self, delivery_id: UUID, *, agent_id: UUID) -> CommunicationDeliveryStatus | None:
         """Mark an inbound delivery for cancellation.
 

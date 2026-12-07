@@ -30,6 +30,8 @@ class CredentialClass(str, enum.Enum):
     API_KEY = "API_KEY"
     SERVICE = "SERVICE"
     RUNTIME = "RUNTIME"
+    # An Agent acting for the Member it is chatting with; never platform authority.
+    CHAT_GRANT = "CHAT_GRANT"
 
 
 class TokenData(PydanticBaseModel):

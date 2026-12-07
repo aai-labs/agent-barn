@@ -174,6 +174,7 @@ def test_member_creation_persists_creator_access_and_effective_permission_keys()
                 PermissionKey.AGENT_ACCESS_MANAGE.value,
                 PermissionKey.AGENT_SECRET_MANAGE.value,
                 PermissionKey.AGENT_MEMORY_MANAGE.value,
+                PermissionKey.AGENT_CONVERSATION_SHARE.value,
                 PermissionKey.ACTIVITY_READ.value,
                 PermissionKey.COST_READ.value,
                 PermissionKey.TASK_READ.value,

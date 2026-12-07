@@ -278,10 +278,10 @@ test-ui:
 	cd ui && pnpm test
 
 lint-ui:
-	cd ui && pnpm lint
+	cd ui && pnpm lint $(ESLINT_ARGS)
 
 check-ui:
-	cd ui && pnpm exec tsc --noEmit
+	cd ui && pnpm exec tsc --noEmit $(TSC_ARGS)
 
 coverage:
 	cd api && uv run python -m pytest tests -v --cov=api --cov-report=term-missing --cov-report=xml

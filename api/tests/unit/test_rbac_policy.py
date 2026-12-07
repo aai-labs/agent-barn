@@ -81,6 +81,8 @@ def test_organization_role_permission_matrix_is_exact():
         PermissionKey.ANOMALY_MANAGE,
         # Registering an Organization MCP Server lends its credential to the Organization's Agents.
         PermissionKey.MCP_SERVER_MANAGE,
+        # Listing, renaming and revoking any of the Organization's Shared Transcripts.
+        PermissionKey.SHARED_TRANSCRIPT_MANAGE,
     }
     expected = {
         OrganizationRole.OWNER: owner_permissions,

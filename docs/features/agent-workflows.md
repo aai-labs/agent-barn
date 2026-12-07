@@ -128,8 +128,10 @@ adapter, background completion, polling state, generation record or model config
 
 ## API
 
-Base: `/api/v1/organizations/{organization_id}`. No workflow route is nested
-under an Agent; the Agent that runs a run is a field of the run. The earlier
+Base: `/api/v1/organizations/{organization_id}`. No product workflow route is
+nested under an Agent; the Agent that runs a run is a field of the run. (The
+Agent-authenticated routes under [Workflows from an Agent's chat](#workflows-from-an-agents-chat)
+are served by the Ingest app.) The earlier
 `/agents/{agent_id}/workflow-capabilities`, `/agents/{agent_id}/workflows…` and
 `/agents/{agent_id}/workflow-runs…` routes are removed.
 
@@ -137,9 +139,9 @@ under an Agent; the Agent that runs a run is a field of the run. The earlier
 | --- | --- |
 | `GET /workflow-capabilities` | `authoring` (always true) and `execution`; web review only |
 | `GET /workflows` | Paginated card summaries, including archives; no full snapshots. Each carries `default_agent_name` and `run_count`, both limited to Agents the caller can read. Filters: `created_by_me=true`, `archived=true\|false` |
-| `POST /workflows` | `{draft, default_agent_id?}`; 201 immutable v1 |
-| `GET /workflows/{id}` | Latest saved snapshot, revision, archive status, creator, default Agent and current allowed actions |
-| `PATCH /workflows/{id}` | `{expected_revision, default_agent_id}` (null clears it); new revision, no new version, or 409. Sending the default it already has changes nothing and keeps the revision |
+| `POST /workflows` | `{draft, default_agent_id?, approval_notice?}`; 201 immutable v1 |
+| `GET /workflows/{id}` | Latest saved snapshot, revision, archive status, creator, default Agent, [approval notice](#send-approval-requests) and current allowed actions |
+| `PATCH /workflows/{id}` | `{expected_revision, default_agent_id?, approval_notice?}`; a field left out keeps its value, and a null `default_agent_id` clears it. New revision, no new version, or 409. Sending the values it already has changes nothing and keeps the revision |
 | `GET /workflows/{id}/versions` | Paginated immutable snapshots, newest first |
 | `POST /workflows/{id}/versions` | Full draft plus `expected_revision`; 201 new version or 409 |
 | `POST /workflows/{id}/archive` | `expected_revision`; 204, versions retained |
@@ -151,6 +153,9 @@ under an Agent; the Agent that runs a run is a field of the run. The earlier
 | `POST /workflow-runs/{run_id}/re-run` | `client_request_id` only; see [Run again](#run-again) |
 | `POST /workflow-runs/{run_id}/approvals/{request_id}/decision` | See [Workflow approvals](#workflow-approvals-af-390) |
 | `POST /workflow-runs/{run_id}/step-approvals/{approval_id}/decision` | `{decision: approve\|request_changes\|reject, note?}`; see [Approval steps](#approval-steps) |
+| `GET /workflow-proposals/{proposal_id}` | One of the caller's own [Workflow Proposals](#workflow-proposals); anyone else's is 404 |
+| `POST /workflow-proposals/{proposal_id}/confirm` | Creates the workflow or starts the run, with the caller's own authority; needs a signed-in session (a Personal API key is 403). 409 once replaced, cancelled or lapsed; confirming again returns the first result |
+| `POST /workflow-proposals/{proposal_id}/cancel` | Cancels a pending proposal; 409 once decided |
 
 Lists default to page size 20, maximum 100. List items retain definition metadata
 and current allowed actions; their `version` contains provenance, name,
@@ -169,6 +174,191 @@ Run reads carry `agent_id`, `agent_name` and `agent_archived`, the optional
 the pinned version. `status=active` selects runs that have not settled;
 `status=settled` selects Succeeded, Failed, Cancelled and Rejected runs. Run behavior is
 described under WF02 below.
+
+## Workflows from an Agent's chat
+
+An Agent can list and read workflows, propose new workflows and runs, and follow
+runs for the Member it is chatting with. These routes are served by the Ingest app under
+`/ingest/v1/agents/{agent_id}` and authenticated by the Agent's ingest key, like
+[Agent Tasks](agent-tasks.md). The key alone is not enough: every call also needs
+the `X-Agentbarn-Chat-Grant` header, a [chat grant](chat-grants.md) for the Member
+whose Web Chat or Slack message the Agent is answering (a Slack user must be a
+[Slack Link](slack-links.md)ed Member). Without a grant the call is 403; a wrong key
+is 401. Channels with no platform User, such as Discord, get nothing.
+
+Each call acts with that Member's own authority through the same services as the
+product routes under [Ownership and authority](#ownership-and-authority), checked
+again on every call: Membership, the Tier and Agent Access all
+apply as they do for the Member on the web. Creating a workflow and starting a run
+only propose; see [Workflow Proposals](#workflow-proposals).
+
+| Route | Behavior |
+| --- | --- |
+| `GET /workflows` | The Organization's workflow summaries, as `GET /workflows` above. Unarchived only unless `archived=true` |
+| `POST /workflows` | `{draft, client_request_id?}`; 202 [Workflow Proposal](#workflow-proposals). Once confirmed, the Member is the creator and the Agent being chatted with is the default Agent. A body naming any other field, such as `default_agent_id`, is 422 |
+| `GET /workflows/{id}` | The latest version, with its steps and inputs, so the Agent can collect inputs |
+| `POST /workflow-runs` | `{workflow_id, version_id, client_request_id, title?, inputs}`; 202 [Workflow Proposal](#workflow-proposals). Once confirmed, it always runs as the Agent being chatted with: the body names no Agent, and one that does is 422. Needs the Member's `agent.update` on that Agent, checked when proposed and again when confirmed |
+| `GET /workflow-runs` | This Agent's runs the Member can read, newest first. Filters: `workflow_id`, `awaiting_decision=true`, `status=active\|settled` |
+| `GET /workflow-runs/{run_id}` | One run of this Agent; a run of another Agent is 404 |
+| `GET /workflow-proposals/{proposal_id}` | One of this Agent's proposals for this Member, with `page_url` and, once confirmed, `result_url` (the new workflow's or run's page); any other is 404 |
+| `POST /workflow-proposals/{proposal_id}/confirmation` | Slack only: the Member's own `confirm` reply, read by Agent Barn (see [Workflow Proposals](#workflow-proposals)); 403 otherwise, 409 once replaced, cancelled or lapsed |
+| `POST /workflow-runs/{run_id}/decision` | `{decision: approve\|request_changes\|reject}`. Slack only: the decision the linked Member replied at the run's waiting Approval step, read from their reply by Agent Barn (see [Decisions in Slack](#decisions-in-slack)). 409 when the run does not wait at an Approval step or several runs wait in that conversation; 403 otherwise |
+
+Workflow reads here are the product read plus `page_path`,
+`/dashboard/{organization_id}/workflows?workflow={id}`, and `page_url`, that page under the
+configured `WEB_APP_URL`, for the Agent to share.
+
+Run reads here are a smaller shape than the product read: state, reason, each
+step's state and summary, the final summary and files, `awaiting_decision` and
+`waiting_for` (`command_approval` or `approval_step`), `started_from_chat`, and
+`run_page_path`, `/dashboard/{organization_id}/workflows?workflowRun={run_id}`, with
+`run_page_url` the same page under the configured `WEB_APP_URL`.
+They carry no `allowed_actions`, approval commands or inputs. The Agent never
+decides on its own: there are no cancel or re-run routes, commands and Web Chat
+runs are decided on the run page, and the one decision route takes only what a
+linked Member replied in Slack.
+
+A run started from a confirmed proposal records its chat origin in `workflow_run_chat_origin`, one
+row per run: the Communication Connection, the location and thread the message
+came from, and the chatting Member's Membership. Runs started anywhere else have
+none. PostgreSQL requires the Connection to belong to the run's Agent and the
+Membership to its Organization, and keeps the row unchanged afterwards; removing
+the Connection or the Membership only clears that reference.
+
+The conversation a run came from hears its news. The `workflow.chat_news` handler
+of `workflow.run.changed` posts a message from the Agent into that Web Chat thread
+or Slack conversation when the run starts waiting for a person (an Approval step
+round, with what to check, or a command to approve) and when it ends: finished,
+with the last Agent step's summary (up to 1,500 characters), rejected, failed,
+blocked or cancelled. Each message carries the run page link. It is the platform's
+text, not a model turn, so the Agent's own session does not see it. Nothing is
+posted for starting, which the Agent already reported. Each piece of news is posted
+once per run (one per Approval step round, one per command request, one per
+ending), however often the event is delivered. It is posted only while the Member
+who started the run still holds `agent.update` on the Agent, read through that
+Membership's own scope, and while the origin Connection is still the Agent's Web
+Chat or Slack Connection; otherwise the news is dropped.
+
+- **Web Chat:** the message is stored as the thread's own Agent message, keyed by
+  run and news, and an open chat is woken.
+- **Slack:** the Agent's Slack app posts it with `chat.postMessage` and the
+  Connection's bot token, into the thread the run came from (in a DM without a
+  thread, into the DM). In a channel it starts by mentioning the Member's linked
+  Slack user. Markdown bold becomes Slack's, and `&`, `<` and `>` are escaped. It
+  is posted only while the Connection still has the workspace it had, the Member is
+  still [linked](slack-links.md) there, and the Connection's DM and channel rules
+  still allow the conversation. Slack keeps no message of ours to check against, so
+  each piece of news is claimed in `workflow_run_chat_news` (unique per run and
+  key) before posting; when Slack refuses the post, the claim is undone and the
+  delivery fails, so its retry posts it. News of a waiting Approval step also
+  carries an "Open run page" button and the replies that decide it, limited to the
+  step's allowed decisions: `approve`, `changes <what to fix>`, `reject <why>`.
+
+### Workflow Proposals
+
+Why: [ADR](../adr/2026-12-02-chat-changes-wait-for-the-members-confirmation.md). An Agent's
+`POST /workflows` and `POST /workflow-runs` make a Workflow Proposal (`workflow_proposal`) for the
+chatting Member, checked up front as the product's create or start would be, and do nothing more.
+Agent Barn posts it into the conversation the grant's message came from and creates the workflow or
+starts the run only when that Member confirms it themselves:
+
+- **Web Chat:** an Agent message keyed `workflow-proposal:{id}` with the proposal's page link, which
+  shows as a card with **Confirm and start** (or **Confirm and create**) and **Cancel**. Only the
+  signed-in viewer it was proposed for sees it; a Personal API key cannot confirm.
+- **Slack:** a message in the origin thread (mentioning the linked Slack user in a channel) that
+  lists the run's version and inputs or the new workflow's steps and inputs, with an "Open proposal"
+  button and "Reply `confirm` here". When the Member replies, the Agent's `confirm` passes it on, and
+  Agent Barn confirms only after reading the reply itself: the grant's message, as Slack returns it,
+  is the Member's own, in the conversation and thread of the post, written after it, and its first
+  word after any mentions is `confirm` or `confirmed`, standing alone. A Web Chat proposal cannot be
+  confirmed this way.
+- **Its page:** `/dashboard/{organization_id}/workflows?workflowProposal={id}`, for the Member it
+  was made for, from either channel.
+
+Confirming creates the workflow (the Agent as its default Agent) or starts the run (the proposal's
+`client_request_id`, recording its [chat origin](#workflows-from-an-agents-chat)) through the same
+services, with the Member's authority checked again then, and records the result and where it was
+confirmed (`web` or `slack`). When creating or starting fails, the proposal is pending again until
+it lapses, unless a newer proposal in the conversation came meanwhile: then it is replaced. Once the
+workflow is created or the run started, the proposal stays confirmed even if recording the result
+fails. Confirming twice does it once. In Slack, Agent Barn then replaces its post with the outcome and the
+new workflow's or run's link.
+
+A proposal is pending until confirmed, cancelled, replaced or lapsed. It lapses 30 minutes after it
+was made; a newer proposal in the same conversation (Connection, location and thread) replaces the
+pending one, so a `confirm` reply means one proposal, and Agent Barn changes the replaced one's Slack
+post to say so, without asking for a `confirm`. The same Agent and `client_request_id` return
+the proposal already made, whatever became of it, and a different request under that id is 409; the
+command derives a create's id from the grant's message and the draft without its step ids, and a
+start's as before. A proposal that Agent Barn cannot post is cancelled and the call is 503.
+PostgreSQL requires the Connection to be the Agent's, the Membership to be in its Organization and
+the version to be the workflow's, and keeps what was proposed unchanged afterwards.
+
+### Decisions in Slack
+
+Why: [ADR](../adr/2026-11-24-slack-decisions-are-read-from-the-members-reply.md). A
+linked Member decides at a run's Approval step by replying in the Slack conversation
+the run's news went to. The reply reaches the Agent as an ordinary message; the
+Agent's `decide` passes on which decision it understood, and Agent Barn takes it
+only after reading the reply itself:
+
+- the run is this Agent's, waits at an Approval step, and was started from this
+  conversation: the same Slack Connection and channel, and its thread when it was
+  started in one (a run started in a DM is decided anywhere in that DM);
+- no other run that the reply could decide waits at an Approval step, since a reply does
+  not name its run: one started in the reply's thread, or one started outside any thread
+  of that conversation (decided anywhere in it);
+- the message the chat grant rests on is, as Slack returns it with the Connection's
+  bot token, the linked Member's own (no `bot_id`, no `subtype`), written after the
+  step started waiting;
+- its first words, after any mentions, are the decision: `approve`/`approved`,
+  `reject`/`rejected`, or `changes`/`change`/`request changes`, standing alone
+  (`approve-ish` says nothing). The rest of the reply is the note; `changes` needs one.
+
+The decision is then made through the same service as the run page, with the
+Member's own authority and the step's allowed decisions, and recorded as theirs.
+Web Chat Members, and anything else, decide on the run page.
+
+In the pod, `/usr/local/bin/agentbarn-workflow` (`api/domains/agents/scripts/agentbarn_workflow.py`)
+is the one client of these routes: `list`, `show`, `create` (a plan on standard input, with step
+names, ids and input keys filled in as the editor does), `start` (inputs on standard input; the
+latest version unless one is named), `proposal`/`confirm` and `runs`/`run`. Each call first asks
+for a chat grant for the conversation in `AGENTBARN_SESSION_KEY`. `create` and `start` propose.
+Their `client_request_id` is derived from the grant's `message_id` and the draft (without step
+ids), or the workflow, version and inputs (not the title), so repeating the same request in answer
+to the same message proposes it once; when the answer is lost, the command says the proposal is
+unconfirmed, names its request id, and says to repeat the command with `--request-id`. All of a
+call's requests stay within
+120 seconds, inside the runtimes' 150-second limit for the command. The `agentbarn_workflow` tool of the Hermes and
+OpenClaw `agentbarn-workflows` plugins sets that variable for the turn's conversation and runs the
+command; `AGENTS.md` tells the Agent to agree on a new workflow and a run's inputs with the person
+first, that `create` and `start` only propose and the person confirms themselves (on the Web Chat
+card, or in Slack by replying `confirm`, which it passes on with `confirm PROPOSAL_ID`), never to
+say anything was created or started until `proposal` shows it confirmed, to share links as they
+are, to pass on a Slack reply that decides an Approval step with
+`decide RUN_ID --decision approve|changes|reject`, and to send them to `run_page_url` for any
+other decision. OpenClaw names the conversation to
+its tools. Hermes binds an API-server turn's tools to its run id instead, so the Communications
+adapter records each run's conversation under `AGENTBARN_RUN_SESSIONS_DIR` (default
+`/tmp/agentbarn-run-sessions`) while it runs; the file names the conversation and holds no
+credential.
+
+### Cards in Web Chat
+
+Web Chat shows each workflow, run or proposal page that an Agent message links to as a card under the
+message: up to three per message, and only pages of the Organization the chat belongs to, at any
+host, since the Agent's links use `WEB_APP_URL`. The link stays in the text; the card is the web
+app's own reading of it, through the viewer's own access, so a message cannot make a card say
+anything the API does not. A run card shows the run's title, its state (or "Waiting for a
+decision" at an Approval step) and its current step or why it ended; it is read again every 3
+seconds while the run progresses and every 10 seconds, for up to 10 minutes, while it waits for
+a person; after that it is read again when the window regains focus. Its Open button shows the run page in a dialog over the chat. A workflow card
+shows the name, version and number of steps, and opens the workflow's page. A proposal card shows
+what would be done (the run's version, Agent and inputs, or the new workflow's steps) with its
+Confirm and Cancel buttons while it waits, read again every 10 seconds; once confirmed it becomes
+the new run's or workflow's card. A link the viewer cannot read keeps no card. Messages from the person get no cards. Agent Barn's proposal
+message and run news always carry their page links, and Agents are told to share the links they
+get, so all show as cards.
 
 ## Availability
 
@@ -325,6 +515,9 @@ migration and rollback guidance.
 
 Implementation lives in `api/domains/workflows/` and
 `ui/src/features/workflows/`.
+Approval notices live in `api/domains/workflows/approval_notices.py` and
+`approval_notice_repository.py`, with the Slack calls behind
+`api/domains/communications/slack_messaging.py`.
 Schema migrations: `a38801c6e001` after `c42e91b7a603` creates authoring records;
 `a38802d7f002` adds the Platform authoring setting, which `463f987cd60d` removes. Merge revision `c32e42bb0396`
 joins it with staging head `d72b85f19c40`. Execution revision `a38901e8a003`
@@ -334,9 +527,13 @@ specification together. Execution pins an immutable saved version and validates
 actual run inputs; what a step may do is governed by the configuration of the
 Agent chosen for the run. Migration `e4b439a1c7d2` moves ownership to the
 Organization; see [Organization ownership migration](#organization-ownership-migration-af-439).
+Migration `8f8ee3274532` after `b7e2c41d9a63` adds `workflow_run_chat_origin`
+([Workflows from an Agent's chat](#workflows-from-an-agents-chat)); its downgrade
+drops the table and keeps the runs.
 
-Command approvals are delivered by [Workflow approvals](#workflow-approvals-af-390);
-notifications, provider adapters and fanout belong to later AF-387 slices. No release version bump accompanies WF02.
+Command approvals are delivered by [Workflow approvals](#workflow-approvals-af-390),
+and a Slack direct message about them, and about Approval steps, by [Send approval requests](#send-approval-requests);
+other notifications, provider adapters and fanout belong to later AF-387 slices. No release version bump accompanies WF02.
 
 ## WF02 execution and outputs
 
@@ -521,7 +718,8 @@ each completed step's `summary`, shown under “What each step did”, and a
 completion card. The last step is excluded from the per-step card on success to
 avoid repeating its text. Run and selected-step file attachments are delivered
 through the shared [Agent artifact service](agent-artifacts.md) alongside summaries.
-Dedicated preview pages and approval notifications remain follow-ups.
+Dedicated preview pages remain a follow-up; command approvals and Approval steps can
+also reach one person in Slack ([Send approval requests](#send-approval-requests)).
 
 ## Workflow approvals (AF-390)
 
@@ -564,8 +762,12 @@ Hermes command approval; they never widen what its approval mode allows.
 - **Bounds.** The third decline in one step blocks the run (cancel only) and fences
   the session.
 - **Authority.** Deciding requires current `agent.update` on the run's Agent, checked at
-  decision time; the decider is recorded. Runtime callbacks use the attempt
-  capability and cannot decide. A late decision continues only while the Agent runs,
+  decision time; the decider is recorded. Runtime callbacks cannot record a decision:
+  the attempt capability reaches only raise, status, park and released
+  (`/workflow-runtime/v1/attempts/{id}/approvals…`), and released is refused (409)
+  unless a person already approved the request. Only the product route
+  `POST /workflow-runs/{run_id}/approvals/{request_id}/decision`, with a signed-in
+  person's `agent.update`, decides. A late decision continues only while the Agent runs,
   the initiator keeps authority and the decider still holds `agent.update`; until then
   the run stays Awaiting Approval with the decision recorded. If the decider lost
   access, the request returns to `PARKED` for someone else to decide. Agent stops,
@@ -600,6 +802,98 @@ parked runs. Agents need the updated trigger server (Agent update/restart) for l
 approvals; older trigger servers keep the previous stop-and-block behavior. Refusing
 an empty resumed session needs the updated Hermes base image; older images ignore
 `resume_require_history`.
+
+## Send approval requests
+
+Terms follow [`CONTEXT.md`](../../CONTEXT.md): **Approval Notice**. A workflow can
+send a Slack direct message whenever one of its steps raises a
+[Workflow Approval Request](#workflow-approvals-af-390) and whenever a run opens a
+round at one of its [Approval steps](#approval-steps). It goes to one chosen Slack
+user, or to whoever started the run. Slack only tells them; the decision is made on
+the web, which checks their access when they decide.
+
+- **Slack app.** The messages are direct messages from the Agent's Slack app, which
+  Slack refuses with `messages_tab_disabled` (recorded as `FAILED`, see Failures)
+  unless the app's **App Home → Messages Tab** is on. The
+  [generated manifest](agents.md#invariants) turns it on; an app made from an older manifest
+  needs it turned on under the Slack app's settings.
+- **Setting.** `approval_notice` on the workflow, outside its versions: `enabled`
+  (off by default), `platform` (`slack` only), `recipient` (`slack_user`, the default,
+  or `run_initiator`), `slack_user_id`, `slack_user_name` (the name when chosen) and
+  `slack_team_id` (the workspace the user was chosen from). One switch covers both
+  command requests and Approval steps. Turning it on for `slack_user` without a user
+  is refused (422); the database refuses it too. With `run_initiator` no user is
+  needed; a user already chosen is kept but not used. It is
+  changed with the default Agent's authority (creator or `workflow.manage`), through
+  `PATCH /workflows/{id}` or on create. Reads return `recipient` and the user fields
+  only to those who may change the workflow; everyone else sees only whether it is on.
+- **Choosing the user.** `GET /organizations/{organization_id}/slack-workspaces`
+  lists the Slack workspaces reached by an enabled Slack Connection of an Agent the
+  caller holds `agent.update` on, each with those Connections. The editor searches
+  people through one of them with the Connection's existing directory route
+  (`…/connections/{connection_id}/directory/users`, which needs that same
+  `agent.update`); with more than one workspace the author picks the workspace first.
+  Saving a newly chosen user repeats the check on the server: the workspace must be
+  one the author reaches that way and the user an active, human member of it, or the
+  save is refused (400); the stored name is the one Slack reports. Keeping an
+  already-saved user in the same workspace is not re-checked. The person chosen needs no Slack link and is
+  not matched by email.
+- **The run's initiator.** With `run_initiator` the message goes to the run's
+  initiating Membership (whoever started it, or requested the re-run) as their active
+  [Slack Link](slack-links.md) in the workspace of the run's own Agent's Slack
+  Connection. They are never found by email. Without a link there, or when the
+  Membership is gone, nothing is sent (`no_slack_link`, `no_initiator`) and the request
+  waits on the web. The link is looked up when the message is posted, so a link made
+  after the request was raised still counts. A run started in a Slack thread also gets
+  that thread's [run news](#workflows-from-an-agents-chat); both are sent.
+- **Who is told.** When a request is raised or an Approval step round opens, the API
+  notes the workflow's current recipient beside it (`workflow_approval_notice`, with
+  either `request_id` or `step_approval_id`), in the same transaction and without
+  calling Slack; the runtime's response stays `{id, live_seconds}`. A handler of its
+  own on `workflow.run.changed` (`workflow.approval_notice`) then posts the message
+  only if the run's own Agent has an enabled Slack Connection whose workspace (Slack
+  `auth.test`, cached for ten minutes) is the stored one, or for `run_initiator` the
+  one the link is looked up in. Otherwise nothing is sent and the request stays on
+  the web; another Agent's Slack in that workspace is never used. Changing or turning
+  off the setting later does not redirect a request or round already open. Each
+  round at an Approval step (after Request changes, the next one) sends its own
+  message.
+- **The message.** For a command: a title, the Agent, the step number and the
+  workflow's name, the time left while live (Slack shows the deadline in the reader's
+  time zone; a message first posted after it says the step is paused), and one link button, **Review and approve**. For an Approval step: a
+  title, the Agent, the workflow, the step number and name, and **Review and decide**;
+  never the step's instructions or the results under review. Both link to
+  `{WEB_APP_URL}/dashboard/{organization_id}/workflows?workflowRun={run_id}`. The link
+  is a plain URL with no token; opening it needs a signed-in session and never
+  decides. The message never contains the command or guidance.
+- **Keeping it current.** The handler updates the message as the request moves on:
+  `PARKED` keeps the button and says the step is paused, waiting for a decision; the
+  button goes away on `APPROVED` (and `RELEASED`, which follows it), `DECLINED` and
+  `LAPSED`. An Approval step message keeps its button while `WAITING` and settles on
+  `APPROVED`, `CHANGES_REQUESTED`, `REJECTED` and `LAPSED`. A request or round that
+  settled before the message was posted is not posted. The
+  Slack channel and message timestamp are stored with the notice, and later updates
+  use the same Connection's bot. Work on one notice is serialized with a
+  transaction-level advisory lock, never a lock on the request, so a decision on the
+  web never waits for Slack.
+- **Failures.** The handler has its own Event Delivery, so a slow, failing or
+  unreachable Slack never touches the step, the run or a decision. Slack being
+  unreachable or rate limiting is retried by the outbox; a Slack refusal (for example
+  `user_not_found`) is recorded on the notice as `FAILED` with its code and not
+  retried. The runtime never learns whom to message.
+- **Opening the link.** The run page shows the approval card with the command and
+  Approve and Decline to those with `agent.update`. Someone who can read the Agent
+  but not update it sees the request and a refusal naming `agent.update`; someone who
+  cannot read it sees that the run runs on an Agent they cannot access, rather than
+  an empty page.
+
+Migration `cb14de9a231b` adds the workflow's `approval_notice_*` columns, off for
+every existing workflow, and `workflow_approval_notice`. Its downgrade drops both;
+messages already posted stay in Slack unchanged. Migration `e4b7c2a91d53` (after
+`7d1e5a9c3b20`) adds `approval_notice_recipient` (`slack_user` for every existing
+workflow) and lets a notice point at an Approval step round or name the run's
+initiator. Its downgrade deletes those notices and turns off workflows that send to
+the run's initiator without a chosen user. No Agent update or restart is needed.
 
 ## Approval steps
 

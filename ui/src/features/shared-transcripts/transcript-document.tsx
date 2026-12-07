@@ -1,0 +1,360 @@
+import type { ReactNode } from "react";
+
+import { MessageBody } from "./components/message-body";
+import type { PublicSharedTranscript } from "./schemas";
+import { fontFaces, TRANSCRIPT_STYLES } from "./transcript-styles";
+import { formatShareDate, platformLabel } from "./utils";
+
+type TranscriptMessage = PublicSharedTranscript["messages"][number];
+
+/** Agent Barn's landing page: the barn mark leads readers there, not into this installation. */
+const AGENT_BARN_SITE = "https://agentbarn.dev";
+
+/**
+ * The Share Link page's content, in the agentbarn.dev look, for the /s/{token} page. The
+ * server sends each message as plain text, so the page reads without script and the
+ * server never parses markdown; the reader's browser then renders it (MessageBody).
+ */
+const PAGE_CSS = fontFaces((font) => `/fonts/share/${font.file}`) + TRANSCRIPT_STYLES;
+
+/** The page's stylesheet, allowed by the Content Security Policy's per-request nonce. */
+function Styles({ nonce }: { nonce: string | undefined }) {
+  // Browsers hide a nonce from the DOM once applied, so hydration sees an empty one.
+  return <style nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />;
+}
+
+/** A transcript's page. */
+export function TranscriptPage({ transcript, nonce }: { transcript: PublicSharedTranscript; nonce?: string }) {
+  const people = tintsByPerson(transcript.messages);
+  return (
+    <div className="share-page">
+      <Styles nonce={nonce} />
+      <SiteHeader>
+        {transcript.show_signup_cta && (
+          <a className="button primary" href="/signup">
+            Get started
+          </a>
+        )}
+      </SiteHeader>
+
+      <main className="wrap">
+        <header>
+          <div className="kicker">
+            <span className="badge">Shared chat</span>
+            <span>{platformLabel(transcript.platform_key)}</span>
+            <span className="dot" aria-hidden="true">
+              ·
+            </span>
+            <span>{transcript.messages.length} messages</span>
+            <span className="dot" aria-hidden="true">
+              ·
+            </span>
+            <span>{formatShareDate(transcript.shared_at)}</span>
+          </div>
+          <h1>{transcript.title}</h1>
+          <p className="with">with {transcript.agent_name}</p>
+        </header>
+
+        <article className="transcript" aria-label="Conversation">
+          {groupByThread(transcript.messages).map((group) =>
+            group.thread === null ? (
+              // Outside a thread (all of a Web Chat share) there is nothing to fold or name.
+              <div key={group.start} className="card">
+                <Messages messages={group.messages} people={people} />
+              </div>
+            ) : (
+              <details key={group.start} className="thread" open>
+                <ThreadSummary messages={group.messages} people={people} />
+                <Messages messages={group.messages} people={people} />
+              </details>
+            ),
+          )}
+          <p className="note">A copy taken when it was shared. Later messages in the chat are not included.</p>
+        </article>
+      </main>
+
+      {/* Sign up here when this installation lets people; otherwise learn about Agent Barn. */}
+      <CtaBand href={transcript.show_signup_cta ? "/signup" : AGENT_BARN_SITE} />
+    </div>
+  );
+}
+
+/** Why a Share Link page shows no chat. */
+export type Unavailable = "not-found" | "busy" | "down";
+
+const UNAVAILABLE: Record<Unavailable, { status: string; title: string; heading: string; lede: string; panel: string }> = {
+  "not-found": {
+    status: "404",
+    title: "Not found",
+    heading: "Shared chat not found",
+    lede: "This link doesn't open a chat.",
+    panel: "Why the link doesn't open",
+  },
+  busy: {
+    status: "429",
+    title: "Busy",
+    heading: "This page is busy",
+    lede: "Try again in a moment.",
+    panel: "Why the page is busy",
+  },
+  down: {
+    status: "503",
+    title: "Unavailable",
+    heading: "This chat can't be shown right now",
+    lede: "Try again in a moment.",
+    panel: "Why the chat can't be shown",
+  },
+};
+
+/**
+ * The page for a link that doesn't open: one page for every reason (unknown, revoked,
+ * taken down, Agent deleted), so it never tells a reader which it was. No transcript was
+ * read, so the band can't know whether this installation takes sign-ups: it goes to
+ * agentbarn.dev.
+ */
+export function UnavailablePage({ reason, nonce }: { reason: Unavailable; nonce?: string }) {
+  const copy = UNAVAILABLE[reason];
+  return (
+    <div className="share-page">
+      <Styles nonce={nonce} />
+      <SiteHeader />
+      <main className="wrap unavailable">
+        <header>
+          <div className="kicker">
+            <span className="badge">{copy.status}</span>
+            <span>Shared chat</span>
+          </div>
+          <h1>{copy.heading}</h1>
+          <p className="with">{copy.lede}</p>
+        </header>
+        <section className="panel" aria-label={copy.panel}>
+          {reason === "busy" ? (
+            <p>Too many people are reading this chat right now. Reload the page in a few seconds.</p>
+          ) : reason === "down" ? (
+            <p>{"Agent Barn couldn't load this chat. The link still works: reload the page in a little while."}</p>
+          ) : (
+            <>
+              <h2>Why a link stops working</h2>
+              <ul aria-label="Why a link stops working">
+                <li>The link was mistyped or cut short.</li>
+                <li>The person who shared it revoked it.</li>
+                <li>It was taken down.</li>
+                <li>The Agent it came from was deleted.</li>
+              </ul>
+              <p className="hint">If someone sent it to you, ask them for a new link.</p>
+            </>
+          )}
+        </section>
+      </main>
+      <CtaBand href={AGENT_BARN_SITE} />
+    </div>
+  );
+}
+
+/** The browser tab's title for a page that shows no chat. */
+export function unavailableTitle(reason: Unavailable): string {
+  return `${UNAVAILABLE[reason].title} · Agent Barn`;
+}
+
+/** Closes every Share Link page: what Agent Barn is, and where to start. */
+function CtaBand({ href }: { href: string }) {
+  return (
+    <section className="cta-band" aria-label="Agent Barn">
+      <div className="wrap">
+        <div>
+          <h2>
+            Run your AI agents <span>from one place.</span>
+          </h2>
+          <p>Agent Barn hosts, connects and watches your agents across chat, email and Slack.</p>
+        </div>
+        <a className="button primary" href={href}>
+          Get started
+        </a>
+      </div>
+    </section>
+  );
+}
+
+function SiteHeader({ children }: { children?: ReactNode }) {
+  return (
+    <>
+      <div className="stripe" />
+      <header className="site-header">
+        <div className="wrap">
+          <a className="brand" href={AGENT_BARN_SITE}>
+            <BarnMark />
+            <span>Agent Barn</span>
+          </a>
+          <nav className="actions">
+            {children}
+            <ThemeSwitch />
+          </nav>
+        </div>
+      </header>
+    </>
+  );
+}
+
+/**
+ * Switches to the theme the system didn't choose. A checkbox and CSS :has() do it, since
+ * the switch needs no script; the name says which way it switches, so it reads right either way.
+ */
+function ThemeSwitch() {
+  return (
+    <>
+      <input type="checkbox" id="theme" className="theme-input" />
+      <label htmlFor="theme" className="theme button quiet" title="Switch theme">
+        <span className="when-light">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
+          </svg>
+          <span className="sr-only">Switch to dark theme</span>
+        </span>
+        <span className="when-dark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+          </svg>
+          <span className="sr-only">Switch to light theme</span>
+        </span>
+      </label>
+    </>
+  );
+}
+
+/** The agentbarn.dev pixel barn, drawn inline: the page's policy loads no images. */
+function BarnMark() {
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden="true" shapeRendering="crispEdges">
+      <path
+        fill="#ee5a1c"
+        fillRule="evenodd"
+        d="M10 2h11v4h4v4h3v18H2V10h4V6h4zM10 17v4h15v-4zM10 25v3h15v-3z"
+      />
+    </svg>
+  );
+}
+
+interface MessageGroup {
+  /** The thread's number, or null for a run of messages outside any thread. */
+  thread: number | null;
+  /** The position of its first message in the transcript. */
+  start: number;
+  messages: TranscriptMessage[];
+}
+
+/** Consecutive messages of one thread together, and runs outside a thread together. */
+function groupByThread(messages: TranscriptMessage[]): MessageGroup[] {
+  const groups: MessageGroup[] = [];
+  messages.forEach((message, index) => {
+    const thread = message.thread ?? null;
+    const last = groups.at(-1);
+    if (last && last.thread === thread) last.messages.push(message);
+    else groups.push({ thread, start: index, messages: [message] });
+  });
+  return groups;
+}
+
+/** How many tints people cycle through; each has a class in the stylesheet. */
+const PERSON_TINTS = 6;
+
+/** Each person's tint, by order of first appearance: the page allows no inline style. */
+function tintsByPerson(messages: TranscriptMessage[]): Map<string, number> {
+  const tints = new Map<string, number>();
+  for (const message of messages) {
+    if (!message.from_agent && !tints.has(message.sender_label)) {
+      tints.set(message.sender_label, (tints.size % PERSON_TINTS) + 1);
+    }
+  }
+  return tints;
+}
+
+/** How many faces a thread's header shows before "+N". */
+const MAX_FACES = 4;
+
+/** A thread card's header: its size, who took part and, while folded, its first line. */
+function ThreadSummary({ messages, people }: { messages: TranscriptMessage[]; people: Map<string, number> }) {
+  const speakers = [...new Map(messages.map((message) => [message.sender_label, message])).values()];
+  const first = firstLine(messages);
+  return (
+    <summary>
+      <b>Thread</b>
+      <span className="dot" aria-hidden="true">
+        ·
+      </span>
+      <span>{messages.length} messages</span>
+      {first && <span className="first">{first}</span>}
+      <span className="sr-only">{` with ${listNames(speakers.map((message) => message.sender_label))}`}</span>
+      <span className="faces" aria-hidden="true">
+        {speakers.slice(0, MAX_FACES).map((message) => (
+          <span
+            key={message.sender_label}
+            className={message.from_agent ? "avatar is-agent" : `avatar p${people.get(message.sender_label) ?? 1}`}
+          >
+            {initial(message.sender_label)}
+          </span>
+        ))}
+        {speakers.length > MAX_FACES && <span className="more">+{speakers.length - MAX_FACES}</span>}
+      </span>
+      <span className="caret" aria-hidden="true" />
+    </summary>
+  );
+}
+
+/** "A", "A and B", "A, B and C". */
+function listNames(names: string[]): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+const FIRST_LINE_LENGTH = 90;
+
+/** A thread's first line a person wrote with words in it, as plain text, else the
+ * Agent's. Many threads open with a bare mention of the Agent and get the same reply, so
+ * neither tells them apart. */
+function firstLine(messages: TranscriptMessage[]): string | null {
+  const lines = messages.flatMap((message) => {
+    const text = message.content.replace(/[`*_>#[\]]/g, "").replace(/\s+/g, " ").trim();
+    return text.replace(/@\S+/g, "").trim() === "" ? [] : [{ text, fromAgent: message.from_agent }];
+  });
+  const text = (lines.find((line) => !line.fromAgent) ?? lines[0])?.text;
+  if (!text) return null;
+  return text.length > FIRST_LINE_LENGTH ? `${text.slice(0, FIRST_LINE_LENGTH).trimEnd()}…` : text;
+}
+
+/** An avatar's letter: a numbered user's number, otherwise the label's first letter. */
+function initial(label: string): string {
+  const numbered = /^User (\d+)$/.exec(label);
+  if (numbered) return numbered[1];
+  return (Array.from(label.trim())[0] ?? "?").toLocaleUpperCase();
+}
+
+/** A run of messages like a chat: people on the right in their tint, the Agent on the left. */
+function Messages({ messages, people }: { messages: TranscriptMessage[]; people: Map<string, number> }) {
+  return (
+    <ol className="messages">
+      {messages.map((message, index) => {
+        // Who is speaking shows only when the speaker changes.
+        const speaks = index === 0 || messages[index - 1].sender_label !== message.sender_label;
+        const kind = message.from_agent ? "agent" : `participant p${people.get(message.sender_label) ?? 1}`;
+        return (
+          <li key={index} className={speaks ? `message ${kind} speaks` : `message ${kind}`}>
+            {speaks && (
+              <span className="avatar" aria-hidden="true">
+                {initial(message.sender_label)}
+              </span>
+            )}
+            {speaks && (
+              <span className="sender">
+                {message.sender_label}
+                {message.from_agent && <span className="tag">Agent</span>}
+              </span>
+            )}
+            <div className="body">
+              <MessageBody content={message.content} />
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
