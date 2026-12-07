@@ -442,6 +442,19 @@ def test_a_restore_onto_a_new_volume_gives_the_files_the_captured_volumes_owner(
     assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({(1000, 1000)}))
 
 
+def test_a_new_ext4_volume_holding_only_lost_and_found_gets_the_captured_volumes_owner(tmp_path, monkeypatch):
+    archive_dir = _archive_owned_by(tmp_path, (1000, 1000))
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    # Formatting a block volume as ext4 leaves this folder on it.
+    (target / "lost+found").mkdir()
+    chowns = _chowns(monkeypatch)
+
+    apply_archive(target, archive_dir)
+
+    assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({(1000, 1000)}))
+
+
 def test_a_restore_onto_a_volume_in_use_keeps_the_volumes_own_owner(tmp_path, monkeypatch):
     archive_dir = _archive_owned_by(tmp_path, (1000, 1000))
     target = tmp_path / "volume"
@@ -504,6 +517,20 @@ def test_a_restore_onto_a_new_volume_gives_it_the_captured_volumes_permissions(t
     apply_archive(target, archive_dir)
 
     assert_that(_mode(target), equal_to(0o700))
+
+
+def test_a_new_ext4_volume_holding_only_lost_and_found_gets_the_captured_volumes_permissions(tmp_path):
+    archive_dir = _archive_with_mode(tmp_path, 0o700)
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    target.chmod(0o777)
+    (target / "lost+found").mkdir()
+
+    apply_archive(target, archive_dir)
+
+    assert_that(_mode(target), equal_to(0o700))
+    # The file system's own folder stays where it was.
+    assert_that((target / "lost+found").is_dir(), equal_to(True))
 
 
 def test_a_restore_onto_a_volume_in_use_keeps_its_own_permissions(tmp_path):

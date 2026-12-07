@@ -45,7 +45,8 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
   start, so its files would otherwise stay root's. It also records the volume's permissions
   (`owner_mode`) and gives them to the empty volume's top directory, which is otherwise open to
   everyone: found on k3d, where a moved OpenClaw Agent's `~/.openclaw` went from 700 to 777. A
-  restore onto a volume in use is unchanged.
+  restore onto a volume in use is unchanged. A volume holding only `lost+found`, which
+  formatting an ext4 block volume leaves, counts as empty, and the restore keeps that folder.
 - Changed: `PRE_STORAGE_MOVE` counts with the other automatic backups (`PRE_UPGRADE`,
   `PRE_RESTORE`) against `RESTORE_POINT_MAX_PER_AGENT`. The move's restore runs without a safety
   copy, since the backup is the copy; a failed one is made restorable again for recovery.

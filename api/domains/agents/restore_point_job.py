@@ -328,8 +328,21 @@ def assert_archive_fits(target: Path, archive_dir: Path) -> None:
         )
 
 
+# What formatting a block volume as ext4 leaves on it: the file system's, not the Agent's.
+FILESYSTEM_ENTRIES = frozenset({"lost+found"})
+
+
+def _agent_entries(target: Path) -> list[Path]:
+    return [entry for entry in target.iterdir() if entry.name not in FILESYSTEM_ENTRIES]
+
+
+def _is_new_volume(target: Path) -> bool:
+    """Whether the volume holds none of an Agent's files yet, as one a move creates."""
+    return not _agent_entries(target)
+
+
 def _wipe_contents(target: Path) -> None:
-    for entry in target.iterdir():
+    for entry in _agent_entries(target):
         if entry.is_dir() and not entry.is_symlink():
             shutil.rmtree(entry)
         else:
@@ -374,7 +387,7 @@ def _owner_for(target: Path, archive_dir: Path) -> tuple[int, int]:
     from instead. Not every runtime takes its files back at start.
     """
     target_stat = target.stat()
-    if not any(target.iterdir()):
+    if _is_new_volume(target):
         recorded = _recorded_owner(archive_dir)
         if recorded is not None:
             return recorded
@@ -387,7 +400,7 @@ def apply_archive(target: Path, archive_dir: Path) -> None:
 
     uid, gid = _owner_for(target, archive_dir)
     # Read before the wipe empties a volume in use, which keeps its own permissions.
-    new_volume = not any(target.iterdir())
+    new_volume = _is_new_volume(target)
     _wipe_contents(target)
 
     with tarfile.open(archive_path, "r:gz") as tar:
