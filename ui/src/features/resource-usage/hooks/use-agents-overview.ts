@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { api } from "@/shared/api";
@@ -15,6 +15,10 @@ import {
 /**
  * Every Agent the caller can read, with status, spend over the period, and current
  * CPU and memory. Each figure the caller may not see comes back null, per Agent.
+ *
+ * A period change keeps the last answer on screen while the new period loads, so the
+ * table stays mounted and its opened rows stay open. An Organization switch remounts the
+ * page and drops this cache, so it never shows another Organization's Agents.
  */
 export function useAgentsOverview(period: OverviewPeriod) {
   const orgApiBase = useOrganizationApiBase();
@@ -28,6 +32,7 @@ export function useAgentsOverview(period: OverviewPeriod) {
       return response.data;
     },
     refetchInterval: RESOURCE_USAGE_REFETCH_MS,
+    placeholderData: keepPreviousData,
   });
 
   return {

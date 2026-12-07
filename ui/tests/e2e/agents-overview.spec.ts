@@ -408,10 +408,11 @@ test.describe("Agents overview", () => {
       expect(requests.map((request) => request.get("range"))).toEqual(["14d"]);
 
       await overview.choosePeriod("Last 7 days");
-      await overview.toggleFor("Maya").click();
 
+      // The row stays open through the period change and moves to the new range.
       await expect(usage).toContainText("Peak memory, 7d");
       await expect(usage).toContainText("CPU throttled, 7d");
+      await expect(overview.toggleFor("Maya")).toHaveAttribute("aria-expanded", "true");
     });
 
     test("does not ask for resource usage of a stopped agent", async ({ page }) => {

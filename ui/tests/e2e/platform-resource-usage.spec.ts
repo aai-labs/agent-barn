@@ -205,6 +205,51 @@ test.describe("Platform resource usage (platform_admin)", () => {
     expect(requests.at(-1)?.get("organization_id")).toBeNull();
   });
 
+  test("narrowing to an organization loads afresh instead of showing every organization meanwhile", async ({
+    page,
+  }) => {
+    await data.resourceUsage.interceptPlatformResourceUsage();
+    let answerNarrowed = () => {};
+    const narrowedHeld = new Promise<void>((resolve) => {
+      answerNarrowed = resolve;
+    });
+    // Registered last, so it answers first: hold the narrowed answer until the check below.
+    await page.route("**/api/v1/platform/resource-usage?*organization_id=*", async (route) => {
+      await narrowedHeld;
+      await route.fallback();
+    });
+    await usagePage.goto();
+    await expect(usagePage.organizationRows()).toHaveCount(3);
+
+    await usagePage.organizationRow(PLATFORM_ACME_ID).click();
+
+    await expect(page.getByTestId("platform-usage-skeleton")).toBeVisible();
+    await expect(usagePage.organizationRow(PLATFORM_GLOBEX_ID)).toHaveCount(0);
+    answerNarrowed();
+    await expect(usagePage.organizationRows()).toHaveCount(1);
+    await expect(usagePage.organizationRow(PLATFORM_ACME_ID)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("a range change keeps the last answer on screen while the new range loads", async ({ page }) => {
+    await data.resourceUsage.interceptPlatformResourceUsage();
+    let answerNewRange = () => {};
+    const newRangeHeld = new Promise<void>((resolve) => {
+      answerNewRange = resolve;
+    });
+    await page.route("**/api/v1/platform/resource-usage?*range=7d*", async (route) => {
+      await newRangeHeld;
+      await route.fallback();
+    });
+    await usagePage.goto();
+    await expect(usagePage.organizationRows()).toHaveCount(3);
+
+    await usagePage.chooseRange("Last 7 days");
+
+    await expect(page.getByTestId("platform-usage-skeleton")).toHaveCount(0);
+    await expect(usagePage.organizationRows()).toHaveCount(3);
+    answerNewRange();
+  });
+
   test("opens already narrowed when the URL carries an organization", async () => {
     const requests = await data.resourceUsage.interceptPlatformResourceUsage();
 
