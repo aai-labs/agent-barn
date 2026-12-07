@@ -494,6 +494,85 @@ test.describe("Agent Detail Page", () => {
     expect(restoreRequests).toEqual([expect.stringContaining("/web-chat/threads/main/restore")]);
   });
 
+  test("attaches a file to a message and lists sent files, marking ones no longer available", async ({ page }) => {
+    const fileId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const artifact = {
+      id: fileId,
+      filename: "numbers.csv",
+      size: 17,
+      content_type: "text/csv",
+      checksum: "0".repeat(64),
+      state: "READY",
+      source: "user",
+      published_at: "2026-09-01T08:00:00Z",
+      workflow_id: null,
+      run_id: null,
+      step_id: null,
+      attempt_id: null,
+    };
+    const sent: unknown[] = [];
+    await page.route("**/api/v1/organizations/*/agents/*/artifacts**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const body = path.endsWith("/storage") ? { state: "READY", max_bytes: 1_000_000 } : artifact;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith("/messages") && route.request().method() === "POST") {
+        sent.push(route.request().postDataJSON());
+        await route.fulfill({
+          status: 202,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            direction: "INBOUND",
+            content: "What do these show?",
+            occurred_at: "2026-09-01T08:01:00Z",
+            delivery_status: "PENDING",
+            cancel_requested_at: null,
+            attachments: [{ id: fileId, filename: "numbers.csv", content_type: "text/csv", size: 17, available: true }],
+          }),
+        });
+        return;
+      }
+      if (path.endsWith("/messages")) {
+        const earlier = {
+          id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+          direction: "INBOUND",
+          content: "Last month's numbers",
+          occurred_at: "2026-08-01T08:00:00Z",
+          delivery_status: "SUCCEEDED",
+          cancel_requested_at: null,
+          attachments: [
+            { id: "99999999-9999-4999-8999-999999999999", filename: "july.csv", content_type: "text/csv", size: 9, available: false },
+          ],
+        };
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([earlier]) });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: path.endsWith("/stream") ? "text/event-stream" : "application/json",
+        body: path.endsWith("/stream") ? ": keep-alive\n\n" : "[]",
+      });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("july.csv")).toBeVisible();
+    await expect(page.getByText("Unavailable")).toBeVisible();
+
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Attach files" }).click();
+    await (await chooser).setFiles({ name: "numbers.csv", mimeType: "text/csv", buffer: Buffer.from("quarterly numbers") });
+    await expect(page.getByRole("button", { name: "Remove numbers.csv" })).toBeVisible();
+    await page.getByRole("textbox", { name: "Message input" }).fill("What do these show?");
+    await page.getByRole("button", { name: "Send message" }).click();
+
+    await expect.poll(() => sent).toEqual([{ text: "What do these show?", thread_id: "main", attachment_ids: [fileId] }]);
+    await expect(page.getByRole("button", { name: "Download numbers.csv" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove numbers.csv" })).toHaveCount(0);
+  });
+
   test("stops the active web chat generation", async ({ page }) => {
     let deliveryStatus = "PROCESSING";
     let stopRequests = 0;

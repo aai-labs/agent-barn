@@ -53,7 +53,7 @@ need `agent.update`, and every route acts only on the caller's own chats.
 | `DELETE threads/{thread_id}` | `agent.update` | Archives the chat: hidden from the list, messages kept. Restoring it or sending to it again brings it back. |
 | `POST threads/{thread_id}/restore` | `agent.update` | Brings an archived chat back to the list; `204` whether or not it was archived. |
 | `GET messages` | `activity.read` | One chat's messages in time order. Without a cursor, the newest `limit` (1–500, default 500). `before_id` returns the `limit` messages just before that message; `after_id` returns the messages after it. Giving both is `422`. |
-| `POST messages` | `agent.update` | Sends `text` (up to 20,000 characters) to `thread_id`; `202` with the stored message. Refused when the Organization's [Tier](tiers.md) leaves out Web Chat, unless `approval_id` answers a command approval the Agent asked for. |
+| `POST messages` | `agent.update` | Sends `text` (up to 20,000 characters) and up to 10 `attachment_ids` to `thread_id`; `202` with the stored message. Needs text or a file; `text` may be empty when files are attached. Refused when the Organization's [Tier](tiers.md) leaves out Web Chat, unless `approval_id` answers a command approval the Agent asked for; an approval answer carries no files. |
 | `POST threads/{thread_id}/stop` | `agent.update` | Cancels the chat's active turn and stops the runtime's work on it ([cancellation](../architecture/runtime-and-deployment.md)); `204` whether or not one was active. |
 | `GET stream` | `activity.read` | Server-sent events for one chat: without `from_id`, the newest 500 messages; with `from_id`, that message and every later one. Then each new or changed message as it is committed, with keep-alive comments while idle. |
 
@@ -68,11 +68,32 @@ reply. Both are `null` once the reply arrives or the turn ends
 ([live updates](../architecture/runtime-and-deployment.md)). An Agent acting for the
 Member it chats with is covered in [Chat grants](chat-grants.md).
 
+## Attached files
+
+A message's files are the Agent's own [files](agent-artifacts.md), uploaded first through
+`agents/{agent_id}/artifacts`. Sending checks each id is a `READY` file of this Agent
+(`404` when it is missing or another Agent's, `409` when it is not ready) and lists it once;
+the same file twice is `422`. The Delivery stores each file's id, name, type and size, and
+the Agent's prompt gets the message text followed by one line per file with that id and
+the `agentbarn-artifacts retrieve <id> <path>` command to fetch it. Images reach the
+Agent as files, not as vision input.
+
+Each message lists its `attachments` with `available`: whether the file is still `READY`
+for the Agent, read when the message is read. Files follow the normal
+[retention](agent-artifacts.md), so `available` turns false once a file expires or is
+deleted. A chat whose first message has only files is titled like one with no messages.
+
 ## Dashboard
 
 The Chat tab loads a chat's newest 100 messages and offers "Load earlier messages" while a
 full page came back; the chat list loads 100 chats at a time with "Show more"
 (`../../ui/src/features/agents/hooks/use-web-chat.ts`, `use-web-chat-threads.ts`).
+
+The composer's paperclip shows only while the Agent's file storage is ready. Each chosen
+file uploads at once and shows as a chip; removing a chip deletes the uploaded file, and a
+message takes at most 10. A sent file shows under its message as a chip that downloads it,
+or as "Unavailable" once it is no longer available
+(`../../ui/src/features/agents/components/web-chat-attachments.tsx`).
 
 While the open chat's turn has `live_text`, the tab shows it as the Agent's reply at the
 end of the chat; the stored reply replaces it. While it has `live_status` and no

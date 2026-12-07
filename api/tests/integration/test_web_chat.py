@@ -1,5 +1,6 @@
 """Integration tests for the built-in Web Chat channel."""
 
+import hashlib
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
@@ -9,6 +10,7 @@ from sqlmodel import Session, select
 from starlette.testclient import TestClient
 
 from api.domains.agents.models import AgentStatus
+from api.domains.artifacts.models import Artifact
 from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
 from api.domains.communications.models import (
     ApprovalRequest,
@@ -928,3 +930,111 @@ def test_a_viewer_cannot_restore_a_chat():
             headers=_auth(context),
         )
         assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN))
+
+
+def _file(context, *, state: str = "READY", agent_id: UUID | None = None) -> Artifact:
+    content = b"quarterly numbers"
+    row = Artifact(
+        organization_id=context.agent.organization_id,
+        agent_id=agent_id or context.agent.id,
+        filename="numbers.csv",
+        content_type="text/csv",
+        size=len(content),
+        checksum=hashlib.sha256(content).hexdigest(),
+        state=state,
+        bucket=f"bucket-{context.agent.id}",
+        object_key=f"objects/{uuid7()}",
+        published_at=datetime.now(UTC) if state == "READY" else None,
+        expires_at=datetime.now(UTC) + timedelta(days=30),
+        source="user",
+    )
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine, expire_on_commit=False) as session:
+        session.add(row)
+        session.commit()
+    return row
+
+
+def _send_with_files(context, attachment_ids: list[str], **extra):
+    return context.client.post(
+        f"{_BASE}/{context.agent.id}/web-chat/messages",
+        headers=_auth(context),
+        json={"text": "What do these show?", "attachment_ids": attachment_ids, **extra},
+    )
+
+
+def test_a_message_can_be_only_files_but_not_empty():
+    with given(_GIVEN) as context:
+        file = _file(context)
+        only_files = _send_with_files(context, [str(file.id)], text="")
+        empty = _send_with_files(context, [], text="")
+        assert_that(
+            (only_files.status_code, only_files.json()["content"], empty.status_code),
+            equal_to((status.HTTP_202_ACCEPTED, "", status.HTTP_422_UNPROCESSABLE_CONTENT)),
+        )
+
+
+def test_attached_files_go_to_the_agent_with_the_message_and_show_until_they_expire():
+    with given([*_GIVEN[:-1], there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        file = _file(context)
+        with when("I send a message with a file"):
+            response = _send_with_files(context, [str(file.id)])
+            listed = _list(context)
+            claimed = context.injector.get(CommunicationDeliveryRepository).claim_next_inbound(
+                agent_id=context.agent.id
+            )
+        expected = {
+            "id": str(file.id),
+            "filename": "numbers.csv",
+            "content_type": "text/csv",
+            "size": file.size,
+            "available": True,
+        }
+        with then("the message carries the file, and so does the Delivery the Agent claims"):
+            assert_that(response.status_code, equal_to(status.HTTP_202_ACCEPTED))
+            assert_that(response.json()["attachments"], equal_to([expected]))
+            assert_that(listed[0]["attachments"], equal_to([expected]))
+            assert_that(listed[0]["content"], equal_to("What do these show?"))
+            assert_that(claimed, is_(not_(none())))
+            assert claimed is not None
+            assert_that(
+                [attachment.model_dump() for attachment in claimed.envelope.attachments],
+                equal_to(
+                    [{"id": str(file.id), "media_type": "text/csv", "filename": "numbers.csv", "size_bytes": file.size}]
+                ),
+            )
+
+        with when("the file expires and is purged"):
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                stored = session.get_one(Artifact, file.id)
+                stored.state = "DELETED"
+                session.add(stored)
+                session.commit()
+        with then("the message still names it, as no longer available"):
+            assert_that(_list(context)[0]["attachments"], equal_to([{**expected, "available": False}]))
+
+
+def test_only_the_agents_own_finished_files_can_be_attached():
+    with given(_GIVEN) as context:
+        uploading = _file(context, state="UPLOADING")
+        elsewhere = _file(context, agent_id=uuid7())
+        ready = _file(context)
+        responses = [
+            _send_with_files(context, [str(uploading.id)]),
+            _send_with_files(context, [str(elsewhere.id)]),
+            _send_with_files(context, [str(ready.id), str(ready.id)]),
+            _send_with_files(context, [str(uuid7()) for _ in range(11)]),
+            _send_with_files(context, [str(ready.id)], approval_id="run_1:1726051234.5"),
+        ]
+        assert_that(
+            [response.status_code for response in responses],
+            equal_to(
+                [
+                    status.HTTP_409_CONFLICT,
+                    status.HTTP_404_NOT_FOUND,
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                ]
+            ),
+        )
+        assert_that(_list(context), equal_to([]))

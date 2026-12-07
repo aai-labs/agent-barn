@@ -315,6 +315,14 @@ export const WebChatApprovalSchema = z.object({
   choiceLabels: z.record(z.string(), z.string()).default({}),
 });
 
+export const WebChatAttachmentSchema = z.object({
+  id: z.string().uuid(),
+  filename: z.string(),
+  contentType: z.string(),
+  size: z.number(),
+  available: z.boolean(),
+});
+
 export const WebChatMessageSchema = z.object({
   id: z.string().uuid(),
   direction: z.enum(["INBOUND", "OUTBOUND"]),
@@ -335,6 +343,7 @@ export const WebChatMessageSchema = z.object({
   errorMessage: z.string().nullable().optional(),
   liveText: z.string().nullish(),
   liveStatus: z.string().nullish(),
+  attachments: z.array(WebChatAttachmentSchema).default([]),
 });
 
 export const WebChatThreadSchema = z.object({
@@ -484,6 +493,7 @@ export type AgentOverrideVersion = z.infer<typeof AgentOverrideVersionSchema>;
 export type AgentConfiguration = z.infer<typeof AgentConfigurationSchema>;
 export type WebChatMessage = z.infer<typeof WebChatMessageSchema>;
 export type WebChatApproval = z.infer<typeof WebChatApprovalSchema>;
+export type WebChatAttachment = z.infer<typeof WebChatAttachmentSchema>;
 export type WebChatThread = z.infer<typeof WebChatThreadSchema>;
 export type ConversationMessage = z.infer<typeof ConversationMessageSchema>;
 export type ConversationChannel = z.infer<typeof ConversationChannelSchema>;

@@ -1,10 +1,18 @@
 from typing import Any
 
-from api.domains.communications.models import OutboundCommunicationEnvelope, PlatformCapability
+from api.domains.communications.models import (
+    NormalizedCommunicationEnvelope,
+    OutboundCommunicationEnvelope,
+    PlatformCapability,
+)
 from api.domains.communications.plugins.base import (
     GatewayDeliveryPlugin,
     PlatformCredentials,
     PlatformSettings,
+)
+
+ATTACHED_FILES_HEADER = (
+    "Attached files. Fetch one with `/usr/local/bin/agentbarn-artifacts retrieve <id> <path>` before you use it:"
 )
 
 
@@ -39,6 +47,16 @@ class WebPlatformPlugin(GatewayDeliveryPlugin):
     def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
         # Only Members of the Organization chat in Web Chat.
         return True
+
+    def runtime_prompt(self, envelope: NormalizedCommunicationEnvelope) -> str:
+        if not envelope.attachments:
+            return envelope.text
+        files = [
+            f"- {attachment.filename or 'file'} ({attachment.media_type}, {attachment.size_bytes or 0} bytes): "
+            f"id {attachment.id}"
+            for attachment in envelope.attachments
+        ]
+        return "\n".join([*([envelope.text, ""] if envelope.text else []), ATTACHED_FILES_HEADER, *files])
 
     def validate_external(self, settings: PlatformSettings, credentials: PlatformCredentials) -> str | None:
         return None

@@ -10,9 +10,11 @@ from pydantic import TypeAdapter
 
 from api.core.config import Config
 from api.domains.agents.authorization import AgentAuthorization
+from api.domains.artifacts.service import ArtifactService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.communications.gateway_service import CommunicationsGatewayService
 from api.domains.communications.models import (
+    CommunicationAttachment,
     CommunicationConnection,
     CommunicationDeliveryStatus,
     CommunicationSender,
@@ -33,6 +35,7 @@ from api.domains.web_chat.models import (
     MAIN_THREAD_ID,
     MESSAGE_PAGE_LIMIT,
     THREAD_PAGE_LIMIT,
+    WebChatAttachmentRead,
     WebChatMessageRead,
     WebChatThreadRead,
 )
@@ -59,6 +62,7 @@ class WebChatService:
     gateway: CommunicationsGatewayService
     signals: CommunicationSignalBus
     usage: UsageGuard
+    artifacts: ArtifactService
 
     def send_message(
         self,
@@ -67,8 +71,11 @@ class WebChatService:
         thread_id: str,
         context: CurrentUserContext,
         approval_id: str | None = None,
+        attachment_ids: list[UUID] | None = None,
     ) -> WebChatMessageRead:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
+        scope = self.authorization.authorization_scope(context, PermissionKey.AGENT_UPDATE)
+        files = [self.artifacts.ready(artifact_id, agent.id, scope) for artifact_id in attachment_ids or []]
         # Answering an approval the Agent already asked for stays possible without Web Chat.
         if approval_id is None:
             self.usage.check(
@@ -90,6 +97,12 @@ class WebChatService:
                 display_name=context.user.full_name or context.user.email,
             ),
             text=text,
+            attachments=[
+                CommunicationAttachment(
+                    id=str(file.id), media_type=file.content_type, filename=file.filename, size_bytes=file.size
+                )
+                for file in files
+            ],
             provider_metadata={APPROVAL_METADATA_KEY: approval_id} if approval_id else {},
         )
         accepted = self.gateway.accept_inbound(connection.id, envelope)
@@ -101,6 +114,12 @@ class WebChatService:
             delivery_status=accepted.status,
             approval=None,
             error_message=None,
+            attachments=[
+                WebChatAttachmentRead(
+                    id=file.id, filename=file.filename, content_type=file.content_type, size=file.size, available=True
+                )
+                for file in files
+            ],
         )
 
     def stop_generation(
@@ -459,6 +478,7 @@ class WebChatService:
             error_message=delivery_state.error_message if delivery_state is not None else None,
             live_text=delivery_state.live_text if delivery_state is not None else None,
             live_status=delivery_state.live_status if delivery_state is not None else None,
+            attachments=delivery_state.attachments if delivery_state is not None else [],
         )
 
     @staticmethod

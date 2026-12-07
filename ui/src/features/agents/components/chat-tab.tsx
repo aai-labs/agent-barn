@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   ChevronDown,
@@ -48,12 +48,13 @@ import {
   WorkflowChatCardRenderer,
 } from "@/features/workflows/components/workflow-chat-cards";
 
-import type { Agent, WebChatMessage } from "../schemas";
+import type { Agent, WebChatAttachment, WebChatMessage } from "../schemas";
 import { MAIN_THREAD_ID, useWebChat } from "../hooks/use-web-chat";
 import { useArchivedWebChatThreads, useWebChatThreads } from "../hooks/use-web-chat-threads";
 import { canAgent } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { APPROVAL_DATA_PART, WebChatApprovalRenderer } from "./web-chat-approval";
+import { useWebChatAttachmentAdapter, WebChatMessageAttachments } from "./web-chat-attachments";
 
 interface ChatTabProps {
   agent: Agent;
@@ -62,6 +63,8 @@ interface ChatTabProps {
 
 const WEB_CHAT_FAILURE_PREFIX = "⚠️ I couldn't process that message.";
 const WEB_CHAT_FAILURE_FALLBACK = "The failure is recorded in this Connection's diagnostics.";
+
+const WebChatAgentIdContext = createContext("");
 
 /** Each workflow or run page the Agent's message links to becomes a card under it. */
 function convertMessageIn(organizationId: string) {
@@ -85,9 +88,12 @@ function convertMessage(message: WebChatMessage, organizationId: string): Thread
         : []),
     ],
     createdAt: new Date(message.occurredAt),
-    ...(failureMessage
-      ? { metadata: { custom: { webChatErrorMessage: failureMessage } } }
-      : {}),
+    metadata: {
+      custom: {
+        ...(failureMessage ? { webChatErrorMessage: failureMessage } : {}),
+        ...(message.attachments.length ? { webChatAttachments: message.attachments } : {}),
+      },
+    },
   };
 }
 
@@ -114,27 +120,38 @@ function withLiveReply(messages: WebChatMessage[]): WebChatMessage[] {
       errorMessage: null,
       liveText: null,
       liveStatus: null,
+      attachments: [],
     },
   ];
 }
 
 const WebChatUserMessage = () => {
+  const agentId = useContext(WebChatAgentIdContext);
   const errorMessage = useAuiState((state) => {
     const value = state.message.metadata.custom?.webChatErrorMessage;
     return typeof value === "string" ? value : null;
   });
+  const attachments = useAuiState(
+    (state) => state.message.metadata.custom?.webChatAttachments as WebChatAttachment[] | undefined,
+  );
 
-  return <UserMessage afterParts={errorMessage ? (
-    <div
-      role="alert"
-      className="border-destructive/30 bg-destructive/10 text-destructive mt-2 rounded-lg border px-3 py-2 text-left text-xs leading-relaxed"
-    >
-      {WEB_CHAT_FAILURE_PREFIX} {errorMessage}
-    </div>
-  ) : null} />;
+  return <UserMessage afterParts={(
+    <>
+      {attachments?.length ? <WebChatMessageAttachments agentId={agentId} attachments={attachments} /> : null}
+      {errorMessage ? (
+        <div
+          role="alert"
+          className="border-destructive/30 bg-destructive/10 text-destructive mt-2 rounded-lg border px-3 py-2 text-left text-xs leading-relaxed"
+        >
+          {WEB_CHAT_FAILURE_PREFIX} {errorMessage}
+        </div>
+      ) : null}
+    </>
+  )} />;
 };
 
 interface ChatThreadProps {
+  agentId: string;
   agentName: string;
   organizationId: string;
   messages: WebChatMessage[];
@@ -145,7 +162,7 @@ interface ChatThreadProps {
   canAnswerApprovals: boolean;
   /** False when the organization's tier leaves out Web Chat; approvals can still be answered. */
   canSend: boolean;
-  sendMessage: (text: string, approvalId?: string) => Promise<void>;
+  sendMessage: (text: string, approvalId?: string, attachmentIds?: string[]) => Promise<void>;
   stopGeneration: () => Promise<void>;
   hasEarlierMessages: boolean;
   isLoadingEarlierMessages: boolean;
@@ -153,6 +170,7 @@ interface ChatThreadProps {
 }
 
 function ChatThread({
+  agentId,
   agentName,
   organizationId,
   messages,
@@ -173,6 +191,7 @@ function ChatThread({
     },
     [sendMessage],
   );
+  const attachmentAdapter = useWebChatAttachmentAdapter(agentId);
   const runtime = useExternalStoreRuntime<WebChatMessage>({
     messages,
     isDisabled: !isAgentWorking || !canSend,
@@ -180,41 +199,46 @@ function ChatThread({
     convertMessage: useMemo(() => convertMessageIn(organizationId), [organizationId]),
     onNew: async (message) => {
       const part = message.content.find((candidate) => candidate.type === "text");
-      if (!part || part.type !== "text") return;
-      await sendMessage(part.text);
+      const text = part?.type === "text" ? part.text : "";
+      const attachmentIds = (message.attachments ?? []).map((attachment) => attachment.id);
+      if (!text && attachmentIds.length === 0) return;
+      await sendMessage(text, undefined, attachmentIds);
     },
+    adapters: { attachments: canSend ? attachmentAdapter : undefined },
     onCancel: async () => {
       await stopGeneration();
     },
   });
 
   return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      <WebChatApprovalRenderer
-        canAnswer={canAnswerApprovals}
-        disabled={!isAgentWorking}
-        onAnswer={answerApproval}
-      />
-      <WorkflowChatCardRenderer organizationId={organizationId} />
-      <Thread
-        components={{ UserMessage: WebChatUserMessage }}
-        workingMessage={liveStatus ?? `${agentName} is working`}
-        beforeMessages={
-          hasEarlierMessages ? (
-            <div className="mb-6 flex justify-center">
-              <button
-                type="button"
-                className="af-btn af-btn-ghost af-btn-sm"
-                disabled={isLoadingEarlierMessages}
-                onClick={() => void loadEarlierMessages()}
-              >
-                {isLoadingEarlierMessages ? "Loading earlier messages…" : "Load earlier messages"}
-              </button>
-            </div>
-          ) : null
-        }
-      />
-    </AssistantRuntimeProvider>
+    <WebChatAgentIdContext.Provider value={agentId}>
+      <AssistantRuntimeProvider runtime={runtime}>
+        <WebChatApprovalRenderer
+          canAnswer={canAnswerApprovals}
+          disabled={!isAgentWorking}
+          onAnswer={answerApproval}
+        />
+        <WorkflowChatCardRenderer organizationId={organizationId} />
+        <Thread
+          components={{ UserMessage: WebChatUserMessage }}
+          workingMessage={liveStatus ?? `${agentName} is working`}
+          beforeMessages={
+            hasEarlierMessages ? (
+              <div className="mb-6 flex justify-center">
+                <button
+                  type="button"
+                  className="af-btn af-btn-ghost af-btn-sm"
+                  disabled={isLoadingEarlierMessages}
+                  onClick={() => void loadEarlierMessages()}
+                >
+                  {isLoadingEarlierMessages ? "Loading earlier messages…" : "Load earlier messages"}
+                </button>
+              </div>
+            ) : null
+          }
+        />
+      </AssistantRuntimeProvider>
+    </WebChatAgentIdContext.Provider>
   );
 }
 
@@ -691,6 +715,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
             {threadId !== null && (
               <ChatThread
                 key={threadId}
+                agentId={agent.id}
                 agentName={agent.name}
                 organizationId={agent.organizationId}
                 messages={shownMessages}

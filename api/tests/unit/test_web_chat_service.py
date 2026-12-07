@@ -37,6 +37,7 @@ def test_stream_updates_authorizes_before_returning_async_stream() -> None:
         gateway=Mock(),
         signals=cast(CommunicationSignalBus, signals),
         usage=Mock(),
+        artifacts=Mock(),
     )
 
     stream = service.stream_updates(agent_id, context, "thread-1")
@@ -71,6 +72,7 @@ def test_stream_updates_does_not_create_a_connection_for_a_read() -> None:
         gateway=Mock(),
         signals=cast(CommunicationSignalBus, signals),
         usage=Mock(),
+        artifacts=Mock(),
     )
 
     stream = service.stream_updates(agent_id, context, "thread-1")
@@ -143,6 +145,7 @@ def test_stream_updates_uses_incremental_reads_and_targeted_status_refreshes() -
         gateway=Mock(),
         signals=cast(CommunicationSignalBus, signals),
         usage=Mock(),
+        artifacts=Mock(),
     )
 
     with (
@@ -191,6 +194,7 @@ def _service(agent_id, connection_id, signals, authorization: Mock | None = None
         gateway=Mock(),
         signals=cast(CommunicationSignalBus, signals),
         usage=Mock(),
+        artifacts=Mock(),
     )
 
 

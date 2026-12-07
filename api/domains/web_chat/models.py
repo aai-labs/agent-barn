@@ -3,7 +3,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 from sqlmodel import Column
 from sqlmodel import Field as SqlField
 
@@ -14,6 +14,7 @@ from api.infrastructure.postgres.models import BaseModel
 MAIN_THREAD_ID = "main"
 MESSAGE_PAGE_LIMIT = 500
 THREAD_PAGE_LIMIT = 100
+ATTACHMENT_LIMIT = 10
 
 
 class WebChatThread(BaseModel, table=True):
@@ -51,6 +52,14 @@ class WebChatThread(BaseModel, table=True):
     )
 
 
+class WebChatAttachmentRead(PydanticBaseModel):
+    id: UUID
+    filename: str
+    content_type: str
+    size: int
+    available: bool
+
+
 class WebChatMessageRead(PydanticBaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -64,14 +73,26 @@ class WebChatMessageRead(PydanticBaseModel):
     error_message: str | None = None
     live_text: str | None = None
     live_status: str | None = None
+    attachments: list[WebChatAttachmentRead] = Field(default_factory=list)
 
 
 class WebChatMessageCreate(PydanticBaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(min_length=1, max_length=20_000)
+    text: str = Field(default="", max_length=20_000)
     thread_id: str = Field(default=MAIN_THREAD_ID, min_length=1, max_length=128)
     approval_id: str | None = Field(default=None, min_length=1, max_length=512)
+    attachment_ids: list[UUID] = Field(default_factory=list, max_length=ATTACHMENT_LIMIT)
+
+    @model_validator(mode="after")
+    def has_text_or_files_and_distinct_files(self) -> WebChatMessageCreate:
+        if not self.text and not self.attachment_ids:
+            raise ValueError("Write a message or attach a file")
+        if len(set(self.attachment_ids)) != len(self.attachment_ids):
+            raise ValueError("Attach each file once")
+        if self.attachment_ids and self.approval_id is not None:
+            raise ValueError("An approval answer cannot carry files")
+        return self
 
 
 class WebChatThreadRead(PydanticBaseModel):

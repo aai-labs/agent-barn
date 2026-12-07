@@ -39,6 +39,8 @@ function sameMessageState(a: WebChatMessage, b: WebChatMessage) {
     && a.errorMessage === b.errorMessage
     && a.liveText === b.liveText
     && a.liveStatus === b.liveStatus
+    && a.attachments.length === b.attachments.length
+    && a.attachments.every((file, i) => file.available === b.attachments[i]?.available)
   );
 }
 
@@ -108,10 +110,19 @@ export function useWebChat(
   );
 
   const sendMutation = useMutation({
-    mutationFn: async ({ text, approvalId }: { text: string; approvalId?: string }) => {
+    mutationFn: async ({
+      text,
+      approvalId,
+      attachmentIds,
+    }: { text: string; approvalId?: string; attachmentIds?: string[] }) => {
       const response = await api.post<WebChatMessage>(
         `${orgApiBase}/agents/${agentId}/web-chat/messages`,
-        approvalId ? { text, threadId, approvalId } : { text, threadId },
+        {
+          text,
+          threadId,
+          ...(approvalId ? { approvalId } : {}),
+          ...(attachmentIds?.length ? { attachmentIds } : {}),
+        },
         { schema: WebChatMessageSchema },
       );
       return response.data;
@@ -119,8 +130,8 @@ export function useWebChat(
   });
 
   const sendMessage = useCallback(
-    async (text: string, approvalId?: string) => {
-      const message = await sendMutation.mutateAsync({ text, approvalId });
+    async (text: string, approvalId?: string, attachmentIds?: string[]) => {
+      const message = await sendMutation.mutateAsync({ text, approvalId, attachmentIds });
       appendMessage(message);
     },
     [appendMessage, sendMutation],

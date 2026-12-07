@@ -6,9 +6,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Current state
 
-- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes; Hermes answers appear while they are written, and the working line says what Hermes is doing.
+- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files.
 - In transition: nothing.
-- Next: attachments; search; generated titles; feedback.
+- Next: generated titles; feedback; search.
 - Blockers: none.
 
 ## Changes
@@ -63,3 +63,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 - Changed: the plan also forwarded OpenClaw's answer text and narration. OpenClaw `2026.8.2` holds all assistant text until the run ends whenever a loaded plugin has a `before_agent_finalize` hook, and `agentbarn-tasks` has one, so that text would arrive only after the turn closed. OpenClaw turns therefore show tool lines and then the whole reply, and have no live text. The plugin sends its posts in order through a queue instead of the planned 250 ms text timer, since only tool starts are sent.
 - Verified live on local k3d (OpenClaw `2026.8.2`): OpenClaw names the run's session `agent:main:` followed by the adapter's key. Two commands run one after the other showed "Running exec: sleep 8 && date" and then "Running exec: sleep 8 && hostname", each for as long as it ran, and the stored reply replaced the line. Stop during a 40-second command ended the run as `aborted` and the Delivery as `CANCELLED`, with no reply. A debug run showed that OpenClaw's final reply leaves out the text written before a tool call, as Hermes' does.
 - Follow-up: the Agent's own Task tool shows as the bare name `agentbarn_task` while it runs; it has no friendly progress line on either runtime.
+
+### 2026-12-07 — Files in messages
+
+- Delivered: `POST .../web-chat/messages` takes up to 10 `attachment_ids`, each a `READY` file of the Agent, and each message lists its `attachments` with `available`. The Agent's prompt lists each file with its id and the `agentbarn-artifacts retrieve` command. The Chat tab's composer uploads files as they are chosen, and sent files show under their message as download chips, or "Unavailable" once expired or deleted.
+- Changed: the files travel in the inbound envelope's `attachments`, not `provider_metadata` as planned, since `provider_metadata` holds only scalar values. A message may now have empty text when it carries files.
+- Verified live on local k3d (Hermes `v2026.8.19`, OpenClaw `2026.8.2`): a CSV attached in the Chat tab uploaded on choosing it, and each Agent fetched it and answered with a value found only in the file. After the file was deleted from the Agent's Artifacts tab, its chip under the message showed "Unavailable".

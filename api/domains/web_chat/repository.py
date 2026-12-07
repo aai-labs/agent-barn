@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
@@ -8,9 +8,16 @@ from sqlalchemy import literal, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, col, select
 
-from api.domains.communications.models import ApprovalRequest, CommunicationDelivery, CommunicationDeliveryStatus
+from api.domains.artifacts.models import Artifact
+from api.domains.communications.models import (
+    ApprovalRequest,
+    CommunicationAttachment,
+    CommunicationDelivery,
+    CommunicationDeliveryStatus,
+    CommunicationDirection,
+)
 from api.domains.conversations.models import AgentChatMessage, ConversationType, MessageDirection
-from api.domains.web_chat.models import WebChatThread
+from api.domains.web_chat.models import WebChatAttachmentRead, WebChatThread
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
 
@@ -31,6 +38,56 @@ class WebChatDeliveryState:
     error_message: str | None = None
     live_text: str | None = None
     live_status: str | None = None
+    attachments: list[WebChatAttachmentRead] = field(default_factory=list)
+
+
+def _stored_attachments(raw: object) -> list[tuple[UUID, CommunicationAttachment]]:
+    if not isinstance(raw, list):
+        return []
+    stored = []
+    for item in raw:
+        try:
+            attachment = CommunicationAttachment.model_validate(item)
+            stored.append((UUID(attachment.id), attachment))
+        except ValueError:
+            continue
+    return stored
+
+
+def _attachment_reads(
+    session: Session, deliveries: list[CommunicationDelivery]
+) -> dict[UUID, list[WebChatAttachmentRead]]:
+    stored = {
+        delivery.id: (delivery.agent_id, _stored_attachments(delivery.envelope.get("attachments")))
+        for delivery in deliveries
+        if delivery.direction == CommunicationDirection.INBOUND
+    }
+    artifact_ids = {artifact_id for _, files in stored.values() for artifact_id, _ in files}
+    ready = (
+        set(
+            session.exec(
+                select(Artifact.agent_id, Artifact.id).where(
+                    col(Artifact.id).in_(artifact_ids), col(Artifact.state) == "READY"
+                )
+            ).all()
+        )
+        if artifact_ids
+        else set()
+    )
+    return {
+        delivery_id: [
+            WebChatAttachmentRead(
+                id=artifact_id,
+                filename=attachment.filename or "file",
+                content_type=attachment.media_type,
+                size=attachment.size_bytes or 0,
+                available=(agent_id, artifact_id) in ready,
+            )
+            for artifact_id, attachment in files
+        ]
+        for delivery_id, (agent_id, files) in stored.items()
+        if files
+    }
 
 
 def _approval(raw: object) -> ApprovalRequest | None:
@@ -136,9 +193,12 @@ class WebChatRepository:
         if not message_ids:
             return {}
         with Session(self.delegate.engine) as session:
-            rows = session.exec(
-                select(CommunicationDelivery).where(col(CommunicationDelivery.message_id).in_(message_ids))
-            ).all()
+            rows = list(
+                session.exec(
+                    select(CommunicationDelivery).where(col(CommunicationDelivery.message_id).in_(message_ids))
+                ).all()
+            )
+            attachments = _attachment_reads(session, rows)
             return {
                 row.message_id: WebChatDeliveryState(
                     status=row.status,
@@ -147,6 +207,7 @@ class WebChatRepository:
                     error_message=row.last_error_message,
                     live_text=row.live_text,
                     live_status=row.live_status,
+                    attachments=attachments.get(row.id, []),
                 )
                 for row in rows
             }
@@ -187,6 +248,7 @@ class WebChatRepository:
                 error_message=delivery.last_error_message,
                 live_text=delivery.live_text,
                 live_status=delivery.live_status,
+                attachments=_attachment_reads(session, [delivery]).get(delivery.id, []),
             )
 
     def list_threads(

@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils";
 import {
   ActionBarMorePrimitive,
   ActionBarPrimitive,
+  type Attachment,
+  AttachmentPrimitive,
   AuiIf,
   type AssistantState,
   ComposerPrimitive,
@@ -41,9 +43,12 @@ import {
   CheckIcon,
   CopyIcon,
   DownloadIcon,
+  LoaderCircleIcon,
   MicIcon,
   MoreHorizontalIcon,
+  PaperclipIcon,
   SquareIcon,
+  XIcon,
 } from "lucide-react";
 import {
   createContext,
@@ -276,6 +281,13 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
         data-slot="aui_composer-shell"
         className="border-border/60 focus-within:border-border dark:border-muted-foreground/15 dark:focus-within:border-muted-foreground/30 flex w-full cursor-text flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color]"
       >
+        <AuiIf condition={(s) => s.composer.attachments.length > 0}>
+          <div className="flex flex-wrap gap-1.5 px-1.5 pt-1">
+            <ComposerPrimitive.Attachments>
+              {({ attachment }) => <ComposerAttachmentChip attachment={attachment} />}
+            </ComposerPrimitive.Attachments>
+          </div>
+        </AuiIf>
         <ComposerPrimitive.Input
           placeholder="Send a message..."
           className="aui-composer-input caret-primary placeholder:text-muted-foreground/60 max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base leading-6 outline-none"
@@ -290,9 +302,59 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
   );
 };
 
+const ComposerAttachmentChip: FC<{ attachment: Attachment }> = ({ attachment }) => {
+  const { status } = attachment;
+  const failed = status.type === "incomplete";
+  return (
+    <AttachmentPrimitive.Root
+      className={cn(
+        "border-border/60 bg-background flex max-w-60 items-center gap-1.5 rounded-lg border py-1 pr-1 pl-2 text-xs",
+        failed && "border-destructive/40 text-destructive",
+      )}
+      title={failed ? status.message : attachment.name}
+    >
+      {status.type === "running" ? (
+        <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin" aria-label="Uploading" />
+      ) : (
+        <PaperclipIcon className="size-3.5 shrink-0" />
+      )}
+      <span className="truncate">
+        <AttachmentPrimitive.Name />
+      </span>
+      {failed && <span className="shrink-0">· Upload failed</span>}
+      <AttachmentPrimitive.Remove asChild>
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-foreground hover:bg-muted shrink-0 rounded p-0.5"
+          aria-label={`Remove ${attachment.name}`}
+        >
+          <XIcon className="size-3" />
+        </button>
+      </AttachmentPrimitive.Remove>
+    </AttachmentPrimitive.Root>
+  );
+};
+
 const ComposerAction: FC = () => {
   return (
-    <div className="aui-composer-action-wrapper relative flex items-center justify-end">
+    <div className="aui-composer-action-wrapper relative flex items-center justify-between">
+      <div className="flex items-center">
+        <AuiIf condition={(s) => s.thread.capabilities.attachments}>
+          <ComposerPrimitive.AddAttachment asChild multiple>
+            <TooltipIconButton
+              tooltip="Attach files"
+              side="bottom"
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground hover:text-foreground size-7 rounded-full"
+              aria-label="Attach files"
+            >
+              <PaperclipIcon className="size-4" />
+            </TooltipIconButton>
+          </ComposerPrimitive.AddAttachment>
+        </AuiIf>
+      </div>
       <div className="flex items-center gap-1.5">
         <AuiIf condition={(s) => s.thread.capabilities.dictation}>
           <AuiIf condition={(s) => s.composer.dictation == null}>

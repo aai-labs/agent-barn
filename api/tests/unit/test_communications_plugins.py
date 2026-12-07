@@ -11,6 +11,7 @@ import pytest
 from hamcrest import assert_that, empty, equal_to, is_
 
 from api.domains.communications.models import (
+    CommunicationAttachment,
     CommunicationPolicyDisposition,
     ConversationLocation,
     NormalizedCommunicationEnvelope,
@@ -738,3 +739,42 @@ def test_whatsapp_plugin_rejects_malformed_settings(settings: dict) -> None:
 
 def test_whatsapp_plugin_is_runtime_owned() -> None:
     assert_that(WhatsAppPlatformPlugin().descriptor.transport, equal_to("native"))
+
+
+def test_web_chat_tells_the_agent_how_to_fetch_each_attached_file() -> None:
+    envelope = NormalizedCommunicationEnvelope(
+        provider_message_id="m-1",
+        occurred_at=datetime.now(UTC),
+        location=ConversationLocation(id="user-1", type="DM", thread_id="main"),
+        text="What do these show?",
+        attachments=[
+            CommunicationAttachment(id="file-1", media_type="text/csv", filename="numbers.csv", size_bytes=17),
+            CommunicationAttachment(id="file-2", media_type="image/png", filename="chart.png", size_bytes=2048),
+        ],
+    )
+
+    assert_that(
+        WebPlatformPlugin().runtime_prompt(envelope).splitlines(),
+        equal_to(
+            [
+                "What do these show?",
+                "",
+                (
+                    "Attached files. Fetch one with `/usr/local/bin/agentbarn-artifacts retrieve <id> <path>` "
+                    "before you use it:"
+                ),
+                "- numbers.csv (text/csv, 17 bytes): id file-1",
+                "- chart.png (image/png, 2048 bytes): id file-2",
+            ]
+        ),
+    )
+    assert_that(
+        WebPlatformPlugin().runtime_prompt(envelope.model_copy(update={"attachments": []})),
+        equal_to("What do these show?"),
+    )
+    assert_that(
+        WebPlatformPlugin().runtime_prompt(envelope.model_copy(update={"text": ""})).splitlines()[0],
+        equal_to(
+            "Attached files. Fetch one with `/usr/local/bin/agentbarn-artifacts retrieve <id> <path>` before you use it:"
+        ),
+    )
