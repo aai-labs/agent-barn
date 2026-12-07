@@ -11,7 +11,7 @@ from sqlmodel import Session, col, select
 
 from api.domains.agent_settings.models import OrganizationAgentSettings
 from api.domains.agents.model_cutoff import SWEEP_ACTOR, AgentModelCutoffService
-from api.domains.agents.models import Agent, AgentStatus
+from api.domains.agents.models import Agent, AgentStatus, StorageMoveStep
 from api.domains.agents.repository import AgentRepository
 from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.events.models import OutboxMessage
@@ -290,11 +290,25 @@ def _updating(context, agent_id):
     return nullcontext()
 
 
+def _moving_storage(context, agent_id):
+    with _session(context) as session:
+        agent = session.get_one(Agent, agent_id)
+        agent.storage_move_step = StorageMoveStep.CAPTURING
+        agent.storage_move_heartbeat_at = datetime.now(UTC)
+        session.add(agent)
+        session.commit()
+    return nullcontext()
+
+
 def _restoring(context, agent_id):
     return patch.object(RestorePointService, "has_blocking_operation", side_effect=lambda pod_id: pod_id == agent_id)
 
 
-@pytest.mark.parametrize("busy", [_busy_lock, _updating, _restoring], ids=["lock", "managed_update", "restore"])
+@pytest.mark.parametrize(
+    "busy",
+    [_busy_lock, _updating, _moving_storage, _restoring],
+    ids=["lock", "managed_update", "storage_move", "restore"],
+)
 def test_a_busy_agent_is_left_running_and_the_others_stop(busy):
     with given(_GIVEN) as context:
         held = _running(context, "Busy Agent")
