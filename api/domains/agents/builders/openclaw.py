@@ -61,6 +61,14 @@ OPENCLAW_GATEWAY_PORT = 18789
 OPENCLAW_WORKSPACE_DIR = "/home/node/.openclaw/workspace"
 OPENCLAW_STATE_DIR = "/home/node/.openclaw"
 MAIN_AGENT_ID = "main"
+# OpenClaw injects each bootstrap file (AGENTS.md, SOUL.md, MEMORY.md...) into the
+# prompt up to a per-file limit and silently keeps only the head, the tail and a digest
+# of the middle of a longer one. Its 20,000 default is too tight: the sections Agent
+# Barn appends to AGENTS.md alone take ~17,000, so a modest Template already lost
+# rules from its middle. The total cap rises with it so a full AGENTS.md does not crowd
+# SOUL.md and MEMORY.md out of their share.
+OPENCLAW_BOOTSTRAP_MAX_CHARS = 40_000
+OPENCLAW_BOOTSTRAP_TOTAL_MAX_CHARS = 80_000
 MULTI_AGENT_RUNTIME_MODEL = "openclaw/main"
 BOT_KEY_DIR = "/tmp/agentbarn-keys"
 DEFAULT_ACCOUNT_ID = "default"
@@ -140,6 +148,8 @@ def _openclaw_config_core(
                     "primary": model,
                 },
                 "heartbeat": {"every": "0m", "target": "none"},
+                "bootstrapMaxChars": OPENCLAW_BOOTSTRAP_MAX_CHARS,
+                "bootstrapTotalMaxChars": OPENCLAW_BOOTSTRAP_TOTAL_MAX_CHARS,
             }
         },
         "channels": channels,
