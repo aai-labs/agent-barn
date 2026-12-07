@@ -243,7 +243,9 @@ test.describe("Platform resource usage (platform_admin)", () => {
     await usagePage.goto();
     await expect(usagePage.organizationRows()).toHaveCount(3);
 
+    const asked = page.waitForRequest(/resource-usage\?.*range=7d/);
     await usagePage.chooseRange("Last 7 days");
+    await asked;
 
     await expect(page.getByTestId("platform-usage-skeleton")).toHaveCount(0);
     await expect(usagePage.organizationRows()).toHaveCount(3);

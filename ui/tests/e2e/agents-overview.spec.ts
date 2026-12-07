@@ -4,8 +4,10 @@ import UserContext from "../fixtures/user-context.json";
 import { TEST_ORG_ID } from "../constants";
 import { AgentDetailPage } from "../pages/agent-detail-page.po";
 import { AgentsOverviewPage } from "../pages/agents-overview-page.po";
+import { WorkflowsPage } from "../pages/workflows-page.po";
 import { MOCK_AGENT_ID } from "../pages/data-support/agent-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
+import { WorkflowDataSupport } from "../pages/data-support/workflow-data-support.po";
 import {
   MOCK_SECOND_AGENT_ID,
   mockAgentOverview,
@@ -413,6 +415,30 @@ test.describe("Agents overview", () => {
       await expect(usage).toContainText("Peak memory, 7d");
       await expect(usage).toContainText("CPU throttled, 7d");
       await expect(overview.toggleFor("Maya")).toHaveAttribute("aria-expanded", "true");
+    });
+
+    test("switching organization loads afresh instead of showing the last one's agents", async ({ page }) => {
+      const otherId = "99999999-9999-4999-8999-999999999999";
+      await new WorkflowDataSupport(page).enableOrganizationSwitch(otherId);
+      let answerOther = () => {};
+      const otherHeld = new Promise<void>((resolve) => {
+        answerOther = resolve;
+      });
+      // Registered last, so it answers first: hold the other organization's overview.
+      await page.route(`**/api/v1/organizations/${otherId}/agent-overview*`, async (route) => {
+        await otherHeld;
+        await route.fulfill({ contentType: "application/json", body: JSON.stringify(mockAgentOverview([])) });
+      });
+      await overview.goto();
+      await expect(overview.rows()).toHaveCount(2);
+
+      await new WorkflowsPage(page).switchOrganization("Globex");
+
+      await expect(page).toHaveURL(new RegExp(`/dashboard/${otherId}/agents`));
+      await expect(page.getByTestId("agents-overview-skeleton")).toBeVisible();
+      await expect(overview.rows()).toHaveCount(0);
+      answerOther();
+      await expect(page.getByTestId("agents-overview-skeleton")).toHaveCount(0);
     });
 
     test("does not ask for resource usage of a stopped agent", async ({ page }) => {

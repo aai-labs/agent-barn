@@ -1,8 +1,9 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
+import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { api } from "@/shared/api";
 
 import { AgentOverviewSchema, type AgentOverview } from "../schemas";
@@ -17,13 +18,16 @@ import {
  * CPU and memory. Each figure the caller may not see comes back null, per Agent.
  *
  * A period change keeps the last answer on screen while the new period loads, so the
- * table stays mounted and its opened rows stay open. An Organization switch remounts the
- * page and drops this cache, so it never shows another Organization's Agents.
+ * table stays mounted and its opened rows stay open. Only an answer for the same
+ * Organization is kept: on a switch, the new page's first render can still see the old
+ * Organization's answer before the provider evicts it, so the key names the Organization
+ * and a different one starts from a skeleton.
  */
 export function useAgentsOverview(period: OverviewPeriod) {
   const orgApiBase = useOrganizationApiBase();
+  const organizationId = useOrganizationContext().selectedOrganization?.id ?? "";
   const query = useQuery({
-    queryKey: resourceUsageKey.overview(period),
+    queryKey: resourceUsageKey.overview(organizationId, period),
     queryFn: async () => {
       const response = await api.get<AgentOverview>(
         `${orgApiBase}/agent-overview?period=${period}`,
@@ -32,7 +36,10 @@ export function useAgentsOverview(period: OverviewPeriod) {
       return response.data;
     },
     refetchInterval: RESOURCE_USAGE_REFETCH_MS,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, previousQuery) => {
+      const filters = previousQuery?.queryKey[3] as { organizationId?: string } | undefined;
+      return filters?.organizationId === organizationId ? previous : undefined;
+    },
   });
 
   return {
