@@ -15,6 +15,12 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ## Changes
 
+### 2026-12-07 — Scheduled runs looked for the retired message client — PR pending
+
+- Fixed: a Hermes Scrum Master Agent's scheduled run, told by its template to message a stakeholder, reported that it could not find an `agentbarn-message` command to post with. Hermes gives Agents no send tool and disables its `messaging` toolset in cron runs, and the retired client was what the Agent remembered. The appended Scheduled runs policy now says that when a run has no tool for sending a message there is nothing to look for: the message is the final response, delivered to the job's destination, with no mention of the missing tool. Runs that do have a send tool, such as OpenClaw's message tool, keep using it.
+- Fixed: on Hermes, a cron run whose job has no `workdir` loads SOUL.md but skips `/workspace/AGENTS.md`, so none of the Scheduled runs policy, including the `NO_REPLY` rule, reached the runs it was written for. Hermes SOUL.md now carries that policy too. Bots already merge AGENTS.md into their SOUL.md, so they see it twice.
+- Limits: Agents pick this up on their next restart, when AGENTS.md and SOUL.md are rewritten. A stakeholder ping from a Hermes cron run goes to the job's destination, not to the person directly.
+
 ### 2026-11-30 — WhatsApp Link phone could save a link with empty credentials — PR pending
 
 - Fixed: on Hermes, the bridge's pairing mode exited on a fixed 2-second timer after the phone linked, and WhatsApp's first sync rewrites `creds.json` at about that time. Node truncates the file before writing it, so the exit could leave it empty. Link phone still reported the phone as linked, and after the restart the adapter started unlinked and waited on a QR code nobody saw, timing out every reconnect. `hermes-base` 0.2.14 patches the bridge to wait for its pending credential and signal key writes before exiting.
