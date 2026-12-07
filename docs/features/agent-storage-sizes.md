@@ -25,7 +25,7 @@ An **Agent Storage Size** is a named volume size from a catalog that Platform Ad
 
 ## Platform override
 
-A Platform Administrator can give one Agent any enabled storage size, whether or not its Organization may choose it: `PUT /api/v1/platform/agents/{agent_id}/agent-storage-size`. Setting one locks it (`agent_storage_size_set_by_platform`), so the Organization's own change is refused (`409`) until the override is cleared with null, which puts the Agent back on the default. Clearing always succeeds: an Agent whose volume grew past the default keeps that volume. Recorded as `agent.agent_storage_size.changed` with `by_platform`. The Platform Agents list carries each Agent's storage size, the lock and `provisioned_storage_bytes`.
+A Platform Administrator can give one Agent any enabled storage size, whether or not its Organization may choose it: `PUT /api/v1/platform/agents/{agent_id}/agent-storage-size`. Setting one locks it (`agent_storage_size_set_by_platform`), so the Organization's own change is refused (`409`) until the override is cleared with null, which puts the Agent back on the default. Clearing always succeeds: an Agent whose volume grew past the default keeps that volume. Clearing an Agent with no override changes nothing, so the size its Organization chose stays. Recorded as `agent.agent_storage_size.changed` with `by_platform`. The Platform Agents list carries each Agent's storage size, the lock and `provisioned_storage_bytes`.
 
 ## A volume only grows
 
@@ -50,9 +50,9 @@ On local-path the size is a label: the volume can fill the node's disk whatever 
 
 ## Invariants
 
-- **Exactly one default, always enabled.** A partial unique index allows one default and a check constraint refuses a disabled one. The default can be neither disabled nor deleted (`409`); making another size the default is how it changes, clearing the old default in the same transaction with every size row locked in id order. `is_default: false` is refused (`422`), and a size must be enabled before it becomes the default (`409`).
+- **Exactly one default, always enabled.** A partial unique index allows one default and a check constraint refuses a disabled one. The default can be neither disabled nor deleted (`409`), re-checked under the size's row lock so a delete can't race a default switch; making another size the default is how it changes, clearing the old default in the same transaction with every size row locked in id order. `is_default: false` is refused (`422`), and a size must be enabled before it becomes the default (`409`).
 - **Whole gibibytes.** A size is a positive whole number of GiB, at most 1024Gi, so a volume claim requests exactly it (`5Gi`). The database checks both.
-- **Names are unique, ignoring case and surrounding space** (`409`).
+- **Names are unique, ignoring case and surrounding space** (`409`), held by a unique index on `lower(name)` when two saves race.
 
 ## Events
 
