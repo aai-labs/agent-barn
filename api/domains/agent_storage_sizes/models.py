@@ -45,9 +45,11 @@ class AgentStorageSize(BaseModel, table=True):
         sa.CheckConstraint(f"storage_bytes % {GIB} = 0", name="ck_agent_storage_sizes_whole_gibibytes"),
         sa.CheckConstraint("enabled OR NOT is_default", name="ck_agent_storage_sizes_default_enabled"),
         sa.Index("uq_agent_storage_sizes_default", "is_default", unique=True, postgresql_where=sa.text("is_default")),
+        # Unique whatever the case, as the service checks; this holds when two saves race.
+        sa.Index("uq_agent_storage_sizes_name_lower", sa.text("lower(name)"), unique=True),
     )
 
-    name: str = SqlField(max_length=MAX_NAME_LENGTH, sa_column_kwargs={"unique": True})
+    name: str = SqlField(max_length=MAX_NAME_LENGTH)
     # Bytes, 64-bit: the bound above does not fit in 32.
     storage_bytes: int = SqlField(sa_column=Column(sa.BigInteger(), nullable=False))
     enabled: bool = SqlField(default=True)

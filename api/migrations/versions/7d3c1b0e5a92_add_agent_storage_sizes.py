@@ -34,7 +34,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("name", sa.String(length=64), nullable=False, unique=True),
+        sa.Column("name", sa.String(length=64), nullable=False),
         sa.Column("storage_bytes", sa.BigInteger(), nullable=False),
         sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("is_default", sa.Boolean(), nullable=False, server_default=sa.false()),
@@ -43,6 +43,8 @@ def upgrade() -> None:
         sa.CheckConstraint(f"storage_bytes % {_GIB} = 0", name="ck_agent_storage_sizes_whole_gibibytes"),
         sa.CheckConstraint("enabled OR NOT is_default", name="ck_agent_storage_sizes_default_enabled"),
     )
+    # Names are unique whatever their case, so two saves at once can't add "Large" and "large".
+    op.create_index("uq_agent_storage_sizes_name_lower", _TABLE, [sa.text("lower(name)")], unique=True)
     op.create_index(
         "uq_agent_storage_sizes_default",
         _TABLE,
@@ -62,4 +64,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("uq_agent_storage_sizes_default", table_name=_TABLE)
+    op.drop_index("uq_agent_storage_sizes_name_lower", table_name=_TABLE)
     op.drop_table(_TABLE)

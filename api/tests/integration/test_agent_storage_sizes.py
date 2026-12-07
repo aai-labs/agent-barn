@@ -158,6 +158,19 @@ def test_a_name_is_unique_whatever_its_case():
         assert_that(_events(context, PLATFORM_AGENT_STORAGE_SIZE_CREATED), has_length(0))
 
 
+def test_two_names_that_differ_only_in_case_cannot_both_be_saved():
+    with given([*_BASE_GIVEN, *_platform_admin("storage-admin-unique-race@example.com")]) as context:
+        _create(context)
+
+        with when("a second create in the same moment gets past the name check"):
+            with patch.object(AgentStorageSizeRepository, "name_taken", return_value=False):
+                response = _create(context, {**_LARGE, "name": "large"})
+
+        with then("the database refuses it"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+            assert_that([size["name"] for size in _sizes(context)], contains_inanyorder("Standard", "Large"))
+
+
 @pytest.mark.parametrize(
     "override",
     [
