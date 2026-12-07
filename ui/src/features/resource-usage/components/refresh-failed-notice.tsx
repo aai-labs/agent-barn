@@ -15,7 +15,7 @@ export function RefreshFailedNotice({
   onRetry: () => void;
   isRetrying: boolean;
 }) {
-  const time = new Date(updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = formatUpdatedAt(updatedAt);
 
   return (
     <div
@@ -39,4 +39,12 @@ export function RefreshFailedNotice({
       </button>
     </div>
   );
+}
+
+/** A time today; with the date when older, as polling stops while the tab is hidden. */
+function formatUpdatedAt(updatedAt: number) {
+  const at = new Date(updatedAt);
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (at.toDateString() === new Date().toDateString()) return time;
+  return `${at.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 }

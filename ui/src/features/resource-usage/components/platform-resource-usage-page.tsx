@@ -147,9 +147,14 @@ export function PlatformResourceUsagePage({ agentsOnly = false }: { agentsOnly?:
                   <ResourceUsageNotice
                     availability={usage.availability}
                     state={null}
-                    onRetry={() => {
-                      void refetch();
-                    }}
+                    // The refresh notice above already offers Retry while a refresh has failed.
+                    onRetry={
+                      error
+                        ? undefined
+                        : () => {
+                            void refetch();
+                          }
+                    }
                     isRetrying={isFetching}
                   />
                 </div>

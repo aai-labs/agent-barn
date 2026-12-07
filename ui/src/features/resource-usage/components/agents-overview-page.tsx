@@ -121,9 +121,14 @@ export function AgentsOverviewPage() {
                   <ResourceUsageNotice
                     availability={overview.resourceUsageAvailability}
                     state={null}
-                    onRetry={() => {
-                      void refetch();
-                    }}
+                    // The refresh notice above already offers Retry while a refresh has failed.
+                    onRetry={
+                      error
+                        ? undefined
+                        : () => {
+                            void refetch();
+                          }
+                    }
                   />
                 </div>
               )}

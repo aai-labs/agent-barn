@@ -252,6 +252,7 @@ test.describe("Platform resource usage (platform_admin)", () => {
     // Dimmed and marked busy until the new range's answer arrives.
     const content = page.getByTestId("platform-usage-content");
     await expect(content).toHaveAttribute("aria-busy", "true");
+    await expect(content).toHaveAttribute("data-stale", "true");
     answerNewRange();
     await expect(content).toHaveAttribute("aria-busy", "false");
   });
