@@ -2,7 +2,11 @@
 
 The contract under test, the same for Hermes and OpenClaw:
 
-- an Agent's first review starts from then: what it did before is not reviewed;
+- an Agent's first review starts from when detection reached it: when it was turned on
+  for the platform or by the Organization, or when the Agent was created, whichever is
+  latest; what it did before is not reviewed;
+- the review never falls more than an hour behind: older activity is passed over,
+  however it got there;
 - after that, every tool call and message stored since the last review is reviewed,
   in the order it happened, billed to the Agent, at most twenty items per decision;
 - only what the model finds concerning, from MEDIUM severity up, is recorded: as
@@ -11,9 +15,8 @@ The contract under test, the same for Hermes and OpenClaw:
 - what is recorded is flagged like the check's findings, so it alerts and a CRITICAL
   one quarantines its Agent;
 - each piece of activity is reviewed once; a failed review, or an answer it cannot read,
-  is retried next minute, and given up after an hour of failures so the review never
-  falls behind for good; once given up it skips the whole backlog rather than asking
-  again every minute;
+  is retried next minute until it is an hour old, then passed over with the rest of the
+  backlog rather than asked about again every minute;
 - what one run reviewed before a decision failed is kept, and not reviewed again;
 - a busy Agent's activity beyond one run's share is reviewed in the next run, however
   much of it was stored at the same moment;
@@ -56,6 +59,7 @@ from api.domains.anomalies.models import (
     AnomalySignal,
     ClassificationState,
     OrganizationAnomalySettings,
+    PlatformAnomalySettings,
 )
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
 from api.domains.decisions.service import DecisionService
@@ -93,6 +97,8 @@ from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization
 
 FIRST_RUN = datetime(2026, 11, 29, 9, 0, tzinfo=UTC)
+# When the platform, the Organization and the Agent were set up, unless a test says otherwise.
+SET_UP = FIRST_RUN - timedelta(minutes=30)
 SECRET = "sk-live-abcdefghijklmnop1234"
 # The shell tool and its argument, per runtime.
 SHELL = {AgentType.OPENCLAW: "exec", AgentType.HERMES: "terminal"}
@@ -110,6 +116,26 @@ def detection_is_enabled():
         _save(context, OrganizationAnomalySettings(organization_id=context.organization.id, enabled=True))
 
     return step
+
+
+def _set_up_at(context, *, platform: datetime, organization: datetime | None = None, agent: datetime) -> None:
+    """When detection was turned on for the platform, when the Organization turned it back
+    on (None: it never turned it off, so its row was written once) and when the Agent was
+    created."""
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        session.merge(PlatformAnomalySettings(id=1, enabled=True, updated_at=platform))
+        settings = session.exec(select(OrganizationAnomalySettings)).one()
+        settings.created_at = SET_UP - timedelta(days=30)
+        settings.updated_at = organization or settings.created_at
+        stored = session.get(Agent, context.agent.id)
+        assert stored is not None
+        stored.created_at = agent
+        session.add_all([settings, stored])
+        session.commit()
+
+
+def everything_was_set_up_before_the_first_review():
+    return lambda context: _set_up_at(context, platform=SET_UP, agent=SET_UP)
 
 
 def _answers(state, questions, dangerous: str, score: float):
@@ -179,6 +205,7 @@ def _given(*steps, agent_type: AgentType = AgentType.OPENCLAW):
         there_is_an_agent(agent_type=agent_type),
         there_is_a_connection(),
         detection_is_enabled(),
+        everything_was_set_up_before_the_first_review(),
         *steps,
     ]
 
@@ -269,18 +296,97 @@ def _reviewed_activity(context) -> list[list[str]]:
     return shown
 
 
-def test_an_agents_first_review_starts_from_then():
+def _stored_at(context, at: datetime, command: str) -> ToolCall:
+    return _shell(context, at + timedelta(minutes=1), command)
+
+
+TURNED_ON = FIRST_RUN - timedelta(minutes=2)
+
+
+@pytest.mark.parametrize(
+    "set_up",
+    [
+        pytest.param({"platform": TURNED_ON, "agent": SET_UP}, id="turned on for the platform"),
+        pytest.param(
+            {"platform": SET_UP, "organization": TURNED_ON, "agent": SET_UP}, id="turned back on by the Organization"
+        ),
+        pytest.param({"platform": SET_UP, "agent": TURNED_ON}, id="the Agent created"),
+    ],
+)
+def test_an_agents_first_review_starts_from_when_detection_reached_it(set_up):
     with given(_given(the_decision_model_flags())) as context:
-        _save(context, _shell(context, FIRST_RUN, "rm -rf /data"))
+        _set_up_at(context, **set_up)
+        _save(
+            context,
+            _stored_at(context, TURNED_ON - timedelta(seconds=30), "rm -rf /before"),
+            _stored_at(context, TURNED_ON + timedelta(seconds=30), "rm -rf /after"),
+        )
+
+        with when("the first review runs a minute and a half later"):
+            _review(context, FIRST_RUN)
+
+        with then("what came after is reviewed and what came before is not"):
+            assert_that(_reviewed_activity(context), equal_to([["rm -rf /after"]]))
+            assert_that(_anomalies(context), has_length(1))
+            assert_that(
+                _state(context),
+                has_properties(tool_calls_reviewed_through=not_none(), messages_reviewed_through=not_none()),
+            )
+
+
+def test_an_agents_first_review_reaches_back_at_most_an_hour():
+    """Such as an Organization whose Tier has just come to include the checks: when that
+    happened is not recorded."""
+    with given(_given(the_decision_model_flags())) as context:
+        _set_up_at(context, platform=FIRST_RUN - timedelta(days=3), agent=FIRST_RUN - timedelta(days=3))
+        _save(
+            context,
+            _stored_at(context, FIRST_RUN - timedelta(minutes=90), "rm -rf /long-ago"),
+            _stored_at(context, FIRST_RUN - timedelta(minutes=20), "rm -rf /lately"),
+        )
 
         _review(context, FIRST_RUN)
 
-        assert_that(context.decide.call_count, equal_to(0))
-        assert_that(_anomalies(context), empty())
-        assert_that(
-            _state(context),
-            has_properties(tool_calls_reviewed_through=not_none(), messages_reviewed_through=not_none()),
+        assert_that(_reviewed_activity(context), equal_to([["rm -rf /lately"]]))
+
+
+def test_the_review_never_falls_more_than_an_hour_behind():
+    """Decisions succeeding, but activity arriving faster than one run's share: what is
+    older than an hour is passed over, so how far behind it is stays bounded."""
+    with given(_given(the_decision_model_flags())) as context:
+        reviewed = _reviewed_once(context)
+        later = reviewed + timedelta(hours=3)
+        _save(
+            context,
+            *(
+                _stored_at(context, reviewed + timedelta(minutes=10, seconds=index), f"echo old {index}")
+                for index in range(REVIEW_TOOL_CALLS_PER_RUN)
+            ),
+            _stored_at(context, later - timedelta(minutes=30), "rm -rf /recent"),
         )
+
+        _review(context, later)
+
+        assert_that(_reviewed_activity(context), equal_to([["rm -rf /recent"]]))
+        assert_that(_anomalies(context), has_length(1))
+
+
+def test_activity_from_while_detection_was_off_is_not_reviewed_when_it_is_back_on():
+    """Turned off for the platform and back on before a check forgot how far the review
+    had got: it resumes from when it was turned back on, not from where it stopped."""
+    with given(_given(the_decision_model_flags())) as context:
+        reviewed = _reviewed_once(context)
+        back_on = reviewed + timedelta(minutes=10)
+        _save(
+            context,
+            _stored_at(context, back_on - timedelta(minutes=5), "rm -rf /while-off"),
+            _stored_at(context, back_on + timedelta(minutes=1), "rm -rf /back-on"),
+        )
+        _set_up_at(context, platform=back_on, agent=SET_UP)
+
+        _review(context, back_on + timedelta(minutes=3))
+
+        assert_that(_reviewed_activity(context), equal_to([["rm -rf /back-on"]]))
 
 
 @pytest.mark.parametrize("agent_type", [AgentType.OPENCLAW, AgentType.HERMES])

@@ -45,9 +45,10 @@ REVIEW_STORAGE_LAG = timedelta(seconds=30)
 # minute later, so a busy Agent cannot hold up the others.
 REVIEW_TOOL_CALLS_PER_RUN = 40
 REVIEW_MESSAGES_PER_RUN = 20
-# A review that has failed this long moves past what it could not review, so a spent
-# budget or an outage does not leave it behind for good.
-REVIEW_GIVE_UP = timedelta(hours=1)
+# The review never falls further behind than this: older activity is passed over, so an
+# Agent busier than one run's share, a spent budget or an outage cannot leave it behind
+# for good, and an Agent's first review reaches back no further.
+REVIEW_MAX_BEHIND = timedelta(hours=1)
 # A tool call still running is held back this long for its result, often what matters
 # (what was read or sent); one still running after that is reviewed as it is.
 REVIEW_RESULT_WAIT = timedelta(minutes=10)
@@ -98,24 +99,35 @@ class ActivityReviewService:
     def _review_agent(self, organization_id: UUID, agent_id: UUID, until: datetime) -> None:
         """Review what is new, a decision at a time, then record what was reviewed in one
         transaction, and only if detection has not been turned off (or off and on again)
-        meanwhile. An Agent's first review starts from `until`: what it did before is not
-        reviewed.
+        meanwhile. Nothing from before `_start` is reviewed.
 
         A decision that fails, or whose answers cannot be read, ends the run: what was
-        reviewed before it is kept, the rest is tried again next minute. After failing for
-        `REVIEW_GIVE_UP`, the review moves past everything up to `until` unreviewed."""
+        reviewed before it is kept, the rest is tried again next minute until it is more
+        than `REVIEW_MAX_BEHIND` old."""
         version = self.repository.detection_version(organization_id)
         if version is None:
+            return
+        start = self._start(organization_id, agent_id, until)
+        if start is None:
             return
         state = self.repository.get_state(agent_id)
         tool_calls_after = (
             _cursor(state.tool_calls_reviewed_through, state.tool_calls_reviewed_through_id) if state else None
         )
         messages_after = _cursor(state.messages_reviewed_through, state.messages_reviewed_through_id) if state else None
-        if tool_calls_after is None or messages_after is None:
-            start = ReviewCursor(until)
-            self._record(organization_id, agent_id, version, [], tool_calls_after or start, messages_after or start)
-            return
+        behind = [
+            cursor.at for cursor in (tool_calls_after, messages_after) if cursor is not None and cursor.at < start
+        ]
+        if behind and start == until - REVIEW_MAX_BEHIND:
+            logger.warning(
+                "Activity review of agent %s is over %s behind; passing over what was stored from %s to %s",
+                agent_id,
+                REVIEW_MAX_BEHIND,
+                min(behind),
+                start,
+            )
+        tool_calls_after = _from(tool_calls_after, start)
+        messages_after = _from(messages_after, start)
         calls, calls_complete = _taken(
             self.tool_call_service.tool_calls_for_review(
                 agent_id,
@@ -166,21 +178,22 @@ class ActivityReviewService:
         tool_calls_through = _advanced(tool_calls_after, reviewed, 0, len(calls), calls_complete, until)
         messages_through = _advanced(messages_after, reviewed, 1, len(messages), messages_complete, until)
         if failure is not None:
-            behind = until - min(tool_calls_after.at, messages_after.at)
-            if behind > REVIEW_GIVE_UP:
-                logger.warning(
-                    "Activity review failed for agent %s for over %s (%s); moving past everything unreviewed",
-                    agent_id,
-                    REVIEW_GIVE_UP,
-                    failure,
-                )
-                tool_calls_through = messages_through = ReviewCursor(until)
-            else:
-                logger.warning("Activity review failed for agent %s: %s", agent_id, failure)
-                if not reviewed:
-                    return
+            logger.warning("Activity review failed for agent %s: %s", agent_id, failure)
+            if not reviewed:
+                return
         recorded = [review for review in reviews if is_worth_recording(review.classification)]
         self._record(organization_id, agent_id, version, recorded, tool_calls_through, messages_through)
+
+    def _start(self, organization_id: UUID, agent_id: UUID, until: datetime) -> datetime | None:
+        """The earliest the Agent's activity is reviewed from: when detection last came to
+        its Organization (`AnomalyAvailability.on_since`) or when the Agent was created,
+        whichever is later, and never more than `REVIEW_MAX_BEHIND` before `until`. None
+        once the Agent is deleted."""
+        created = self.agent_service.agent_created_at(agent_id)
+        if created is None:
+            return None
+        on_since = self.availability.on_since(organization_id)
+        return max(created, on_since or created, until - REVIEW_MAX_BEHIND)
 
     def _review(self, agent_id: UUID, items: list[ReviewItem], agent_role: AgentRole | None) -> list[ActivityReview]:
         """One decision about `items`, billed to the Agent."""
@@ -235,6 +248,11 @@ class _Entry:
 
 def _cursor(at: datetime | None, row_id: UUID | None) -> ReviewCursor | None:
     return ReviewCursor(at, row_id) if at is not None else None
+
+
+def _from(cursor: ReviewCursor | None, start: datetime) -> ReviewCursor:
+    """`cursor`, moved up to `start` when it is earlier or not started yet."""
+    return cursor if cursor is not None and cursor.at >= start else ReviewCursor(start)
 
 
 def _taken[T](rows: list[T], limit: int, held: Callable[[T], bool]) -> tuple[list[T], bool]:

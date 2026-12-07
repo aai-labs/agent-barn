@@ -4355,6 +4355,12 @@ class AgentService:
         agent = self.repository.get_by_id(agent_id)
         return agent.name if agent is not None else None
 
+    def agent_created_at(self, agent_id: UUID) -> dt.datetime | None:
+        """When an Agent was created, or None once it is deleted. Background work only (the
+        activity review, which starts no earlier): no caller and no authorization scope."""
+        agent = self.repository.get_by_id(agent_id)
+        return agent.created_at if agent is not None else None
+
     def agent_role(self, agent_id: UUID) -> tuple[str, str | None] | None:
         """The name and description of the template an Agent is pinned to, or None
         without one. Background work only (the anomaly check's classification): no

@@ -523,6 +523,21 @@ class AnomalyRepository:
             session.commit()
         return version
 
+    def detection_turned_back_on_at(self, organization_id: UUID) -> datetime | None:
+        """When the Organization last turned detection back on; None while it is off, and
+        when it never turned it off, since it is on by default. Its row is written once with
+        one time for `created_at` and `updated_at` (`_locked_settings`), and after that only
+        turning detection off or on moves `updated_at`."""
+        with Session(self.delegate.engine) as session:
+            settings = session.exec(
+                select(OrganizationAnomalySettings).where(
+                    col(OrganizationAnomalySettings.organization_id) == organization_id
+                )
+            ).first()
+        if settings is None or not settings.enabled or settings.updated_at == settings.created_at:
+            return None
+        return settings.updated_at
+
     @contextmanager
     def checking(self, agent_id: UUID) -> Iterator[bool]:
         """Whether this is the only check of the Agent under way, held until the block

@@ -341,8 +341,21 @@ messages received and the messages sent of every Agent detection runs for
 - **What it reads.** Tool calls and messages stored since the Agent's review cursors
   (`agent_anomaly_state.tool_calls_reviewed_through`, `messages_reviewed_through`, by
   `created_at`, and `…_through_id` among rows stored at the same moment), up to 30
-  seconds before the run, since rows are stamped before they commit. An Agent's first
-  review only starts its cursors: what it did before is not reviewed. At most 40 tool
+  seconds before the run, since rows are stamped before they commit.
+- **Where it starts.** Nothing stored before detection came to the Agent is reviewed:
+  the latest of when it was turned on for the platform (`platform_anomaly_settings.updated_at`),
+  when the Organization turned it back on (its settings row's `updated_at`, which only
+  turning detection off or on moves once the row is written; an Organization that never
+  turned it off has been on all along) and when the Agent was created
+  (`AnomalyAvailability.on_since`, `AgentService.agent_created_at`). Activity stored
+  between then and the first run is reviewed by it, and a cursor left from before
+  detection was last off is moved up to then. When a Tier came to include the checks is
+  not recorded, so for that the review reaches back at most an hour.
+- **How far behind it may fall.** At most an hour: each run starts no earlier than an
+  hour before its window ends, so activity older than that is passed over unreviewed and
+  a warning names the stretch. That bounds the delay for an Agent busier than a run's
+  share, as well as through a spent budget or an outage.
+- **How much per run.** At most 40 tool
   calls and 20 messages per Agent per run; the rest waits for the next run, a minute
   later, however much of it was stored at one moment. A tool call still running is held
   back, with everything stored after it, until its result is in, since the result is often
@@ -383,10 +396,8 @@ messages received and the messages sent of every Agent detection runs for
   message received" or "sent") and show the excerpt; the email escapes it.
 - **Failures.** A failed decision (a spent budget, the provider down), or one whose
   answers cannot be read, ends the run: what the decisions before it reviewed is recorded
-  and the cursors move past it, and the next run tries the rest again. Once the oldest
-  unreviewed activity is more than an hour behind, a failing run moves both cursors to the
-  end of its window and logs a warning, so the review never falls behind for good nor
-  asks again every minute while it catches up; that activity goes unreviewed.
+  and the cursors move past it, and the next run tries the rest again, until it is more
+  than an hour old and passed over like any backlog.
 - **Not reviewed:** a message edited after it was stored (its `created_at` does not
   change).
 
