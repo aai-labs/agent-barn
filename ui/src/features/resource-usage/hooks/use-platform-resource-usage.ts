@@ -35,7 +35,11 @@ export function usePlatformResourceUsage(range: ResourceUsageRange, organization
   return {
     usage: query.data ?? null,
     isLoadingUsage: query.isPending,
+    // The previous range's answer, on screen while this one loads.
+    isShowingPrevious: query.isPlaceholderData,
     isFetching: query.isFetching,
+    // When the answer on screen arrived; a failed refresh keeps it, so this says how old it is.
+    updatedAt: query.dataUpdatedAt,
     error: query.error,
     refetch: query.refetch,
   };

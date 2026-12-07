@@ -45,6 +45,11 @@ export function useAgentsOverview(period: OverviewPeriod) {
   return {
     overview: query.data ?? null,
     isLoadingOverview: query.isPending,
+    // The previous period's answer, on screen while this one loads.
+    isShowingPrevious: query.isPlaceholderData,
+    isFetching: query.isFetching,
+    // When the answer on screen arrived; a failed refresh keeps it, so this says how old it is.
+    updatedAt: query.dataUpdatedAt,
     error: query.error,
     refetch: query.refetch,
   };
