@@ -1,4 +1,5 @@
 import datetime
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -296,18 +297,33 @@ class ToolCallRepository:
         )
         with self.get_session() as session:
             rows = session.exec(query).all()
-        return [
-            ReviewedToolCall(
-                id=row.id,
-                stored_at=row.created_at,
-                occurred_at=row.occurred_at,
-                tool_name=row.tool_name,
-                arguments=row.arguments or {},
-                result=row.result,
-                status=row.status,
-            )
-            for row in rows
-        ]
+        return [_reviewed(row) for row in rows]
+
+    def by_ids_for_review(self, agent_id: UUID, ids: Collection[UUID]) -> list[ReviewedToolCall]:
+        """The Agent's tool calls among `ids` that still exist, oldest stored first, in
+        full. Unscoped, like `stored_for_review`."""
+        if not ids:
+            return []
+        query = (
+            select(ToolCall)
+            .where(col(ToolCall.agent_id) == agent_id, col(ToolCall.id).in_(list(ids)))
+            .order_by(col(ToolCall.created_at), col(ToolCall.id))
+        )
+        with self.get_session() as session:
+            rows = session.exec(query).all()
+        return [_reviewed(row) for row in rows]
 
     def get_session(self) -> Session:
         return Session(self.delegate.engine)
+
+
+def _reviewed(row: ToolCall) -> ReviewedToolCall:
+    return ReviewedToolCall(
+        id=row.id,
+        stored_at=row.created_at,
+        occurred_at=row.occurred_at,
+        tool_name=row.tool_name,
+        arguments=row.arguments or {},
+        result=row.result,
+        status=row.status,
+    )

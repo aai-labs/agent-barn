@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -68,6 +69,11 @@ class ToolCallService:
         first and in full, for the scheduled activity review. Background work, like
         `hourly_tool_activity`."""
         return self.repository.stored_for_review(agent_id, after=after, after_id=after_id, until=until, limit=limit)
+
+    def tool_calls_by_ids_for_review(self, agent_id: UUID, ids: Collection[UUID]) -> list[ReviewedToolCall]:
+        """Those of an Agent's tool calls among `ids` that still exist, in full, for the
+        activity review to look at again once they have finished. Background work."""
+        return self.repository.by_ids_for_review(agent_id, ids)
 
     def platform_daily_active_agent_ids(
         self, window_start: datetime, window_end: datetime, **kwargs

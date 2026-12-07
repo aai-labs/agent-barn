@@ -357,9 +357,11 @@ messages received and the messages sent of every Agent detection runs for
   share, as well as through a spent budget or an outage.
 - **How much per run.** At most 40 tool
   calls and 20 messages per Agent per run; the rest waits for the next run, a minute
-  later, however much of it was stored at one moment. A tool call still running is held
-  back, with everything stored after it, until its result is in, since the result is often
-  what matters; one still running after 10 minutes is reviewed without it. A tool call
+  later, however much of it was stored at one moment. A tool call still running is set
+  aside until its result is in, since the result is often what matters: the cursor moves
+  past it, so what was stored after it is reviewed meanwhile, and its id waits in
+  `agent_anomaly_state.tool_calls_awaiting_result` until it has finished, when it is
+  reviewed with its result. One still running after 10 minutes is reviewed without it. A tool call
   that ran more than a day before it was stored is a backfill and is not read.
 - **What is sent.** One decision per 20 items, billed to the Agent's own key like
   classification. The items go in the order they happened, with the Agent's role (its

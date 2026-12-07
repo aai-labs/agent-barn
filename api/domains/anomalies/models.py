@@ -199,6 +199,9 @@ class AgentAnomalyState(BaseModel, table=True):
         default=None, sa_column=sa.Column(sa.DateTime(timezone=True), nullable=True)
     )
     messages_reviewed_through_id: UUID | None = SqlField(default=None, nullable=True)
+    # Tool calls the review read while they were still running, by id: the cursor moves
+    # past them, and each is reviewed once its result is in.
+    tool_calls_awaiting_result: list[str] | None = SqlField(default=None, sa_column=sa.Column(JSONB, nullable=True))
 
 
 @dataclass(frozen=True)

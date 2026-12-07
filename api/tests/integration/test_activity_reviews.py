@@ -21,7 +21,7 @@ The contract under test, the same for Hermes and OpenClaw:
 - a busy Agent's activity beyond one run's share is reviewed in the next run, however
   much of it was stored at the same moment;
 - a tool call still running is reviewed once its result is in, or once it has run for
-  ten minutes without one;
+  ten minutes without one, and never holds back what was stored after it;
 - each Agent reviewed tells the runner it is still alive;
 - nothing is reviewed while detection is off: for the platform, for the Organization's
   Tier, or by the Organization itself.
@@ -776,6 +776,60 @@ def test_a_tool_call_without_a_result_after_ten_minutes_is_reviewed_as_it_is():
 
         assert_that(_reviewed_activity(context), equal_to([["sleep 3600"]]))
         assert_that(_reviewed_results(context), equal_to([None]))
+
+
+def test_a_tool_call_still_running_does_not_hold_back_what_came_after_it():
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        sleeping = _shell(context, at, "sleep 3600", running=True)
+        _save(context, sleeping, _shell(context, at, "rm -rf /data", seconds=5))
+
+        with when("the next review runs while the first call is still running"):
+            _review(context, at)
+
+        with then("what came after it is reviewed now"):
+            assert_that(_reviewed_activity(context), equal_to([["rm -rf /data"]]))
+            assert_that(_anomalies(context), has_length(1))
+
+        with when("the running call finishes"):
+            _completes(context, sleeping, {"output": ""})
+            _review(context, at + timedelta(minutes=1))
+            _review(context, at + timedelta(minutes=2))
+
+        with then("it is reviewed once, with its result, and nothing is reviewed twice"):
+            assert_that(_reviewed_activity(context), equal_to([["rm -rf /data"], ["sleep 3600"]]))
+            assert_that(_reviewed_results(context), equal_to([json.dumps({"output": ""})] * 2))
+
+
+def test_more_running_tool_calls_than_a_runs_share_do_not_hold_back_what_came_after_them():
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        running = [
+            _shell(context, at, f"sleep {index}", seconds=index / 10, running=True)
+            for index in range(REVIEW_TOOL_CALLS_PER_RUN + 1)
+        ]
+        _save(context, *running, _shell(context, at, "rm -rf /data", seconds=30))
+
+        _review(context, at)
+        _review(context, at + timedelta(minutes=1))
+
+        assert_that(_reviewed_activity(context), equal_to([["rm -rf /data"]]))
+
+
+def test_a_tool_call_waiting_for_its_result_is_kept_when_a_decision_fails():
+    with given(_given(the_decision_model_flags())) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        running = _shell(context, at, "cat /etc/secrets", running=True)
+        _save(context, running)
+        _review(context, at)
+        _completes(context, running, {"output": "db_password=hunter2"})
+
+        the_decision_model_fails()(context)
+        _review(context, at + timedelta(minutes=1))
+        the_decision_model_flags()(context)
+        _review(context, at + timedelta(minutes=2))
+
+        assert_that(_reviewed_results(context), contains_exactly(contains_string("hunter2")))
 
 
 def test_each_agent_reviewed_tells_the_runner_it_is_still_alive():

@@ -128,7 +128,21 @@ class ActivityReviewService:
             )
         tool_calls_after = _from(tool_calls_after, start)
         messages_after = _from(messages_after, start)
-        calls, calls_complete = _taken(
+
+        # Its result is often what matters, so a call still running waits for it, without
+        # holding back what was stored after it.
+        def waiting(call) -> bool:
+            return call.running and call.stored_at > until - REVIEW_RESULT_WAIT
+
+        awaited = [
+            call
+            for call in self.tool_call_service.tool_calls_by_ids_for_review(
+                agent_id, [UUID(call_id) for call_id in (state.tool_calls_awaiting_result or [])] if state else []
+            )
+            if call.stored_at >= start
+        ]
+        finished = [call for call in awaited if not waiting(call)]
+        call_page, calls_complete = _page(
             self.tool_call_service.tool_calls_for_review(
                 agent_id,
                 after=tool_calls_after.at,
@@ -137,10 +151,9 @@ class ActivityReviewService:
                 limit=REVIEW_TOOL_CALLS_PER_RUN + 1,
             ),
             REVIEW_TOOL_CALLS_PER_RUN,
-            # Its result is often what matters, so a call still running waits for it.
-            held=lambda call: call.running and call.stored_at > until - REVIEW_RESULT_WAIT,
         )
-        messages, messages_complete = _taken(
+        calls = [call for call in call_page if not waiting(call)]
+        messages, messages_complete = _page(
             self.conversation_service.messages_for_review(
                 agent_id,
                 after=messages_after.at,
@@ -149,12 +162,12 @@ class ActivityReviewService:
                 limit=REVIEW_MESSAGES_PER_RUN + 1,
             ),
             REVIEW_MESSAGES_PER_RUN,
-            held=lambda message: False,
         )
         # In stored order, which keeps each kind in the order its cursor reads it.
         entries = sorted(
             [
                 *(_Entry(call.stored_at, 0, call.id, _tool_call_item(call)) for call in calls),
+                *(_Entry(call.stored_at, 0, call.id, _tool_call_item(call), awaited=True) for call in finished),
                 *(_Entry(message.stored_at, 1, message.id, _message_item(message)) for message in messages),
             ]
         )
@@ -175,14 +188,32 @@ class ActivityReviewService:
                     failure = f"unreadable answers ({type(error).__name__})"
                     break
                 reviewed.extend(batch)
-        tool_calls_through = _advanced(tool_calls_after, reviewed, 0, len(calls), calls_complete, until)
-        messages_through = _advanced(messages_after, reviewed, 1, len(messages), messages_complete, until)
+        done = {(entry.kind, entry.id) for entry in reviewed if not entry.awaited}
+        # A call set aside to wait for its result counts as read: the cursor moves past it.
+        tool_calls_through = _advanced(
+            tool_calls_after,
+            [(call.stored_at, call.id, (0, call.id) in done or waiting(call)) for call in call_page],
+            calls_complete,
+            until,
+        )
+        messages_through = _advanced(
+            messages_after,
+            [(message.stored_at, message.id, (1, message.id) in done) for message in messages],
+            messages_complete,
+            until,
+        )
+        reviewed_awaited = {entry.id for entry in reviewed if entry.awaited}
+        awaiting = [
+            *(call.id for call in awaited if call.id not in reviewed_awaited),
+            # Those the cursor moved past; the rest are read again next run.
+            *(call.id for call in call_page if waiting(call) and _passed(call.stored_at, call.id, tool_calls_through)),
+        ]
         if failure is not None:
             logger.warning("Activity review failed for agent %s: %s", agent_id, failure)
             if not reviewed:
                 return
         recorded = [review for review in reviews if is_worth_recording(review.classification)]
-        self._record(organization_id, agent_id, version, recorded, tool_calls_through, messages_through)
+        self._record(organization_id, agent_id, version, recorded, tool_calls_through, messages_through, awaiting)
 
     def _start(self, organization_id: UUID, agent_id: UUID, until: datetime) -> datetime | None:
         """The earliest the Agent's activity is reviewed from: when detection last came to
@@ -209,6 +240,7 @@ class ActivityReviewService:
         reviews: list[ActivityReview],
         tool_calls_through: ReviewCursor,
         messages_through: ReviewCursor,
+        awaiting_result: list[UUID],
     ) -> None:
         deliveries: list[UUID] = []
         with self.repository.check_writes(organization_id, agent_id, version) as writes:
@@ -232,7 +264,9 @@ class ActivityReviewService:
             ]
             if started:
                 deliveries = writes.record_flagged()
-            writes.save_review_state(tool_calls=tool_calls_through, messages=messages_through)
+            writes.save_review_state(
+                tool_calls=tool_calls_through, messages=messages_through, awaiting_result=awaiting_result
+            )
         self.event_delivery_dispatcher.enqueue_immediate(deliveries)
 
 
@@ -244,6 +278,8 @@ class _Entry:
     kind: int
     id: UUID
     item: ReviewItem = field(compare=False)
+    # A tool call read earlier while still running, behind the cursor already.
+    awaited: bool = field(default=False, compare=False)
 
 
 def _cursor(at: datetime | None, row_id: UUID | None) -> ReviewCursor | None:
@@ -255,29 +291,32 @@ def _from(cursor: ReviewCursor | None, start: datetime) -> ReviewCursor:
     return cursor if cursor is not None and cursor.at >= start else ReviewCursor(start)
 
 
-def _taken[T](rows: list[T], limit: int, held: Callable[[T], bool]) -> tuple[list[T], bool]:
-    """The rows one run reviews, from a read of up to `limit` + 1 in stored order, and
-    whether they are everything stored up to the read's end. It stops before the first
-    row `held` says is not ready yet, since the cursor only moves forward."""
-    kept: list[T] = []
-    for row in rows[:limit]:
-        if held(row):
-            return kept, False
-        kept.append(row)
-    return kept, len(rows) <= limit
+def _page[T](rows: list[T], limit: int) -> tuple[list[T], bool]:
+    """The rows one run reads, from a read of up to `limit` + 1 in stored order, and
+    whether they are everything stored up to the read's end."""
+    return rows[:limit], len(rows) <= limit
+
+
+def _passed(stored_at: datetime, row_id: UUID, cursor: ReviewCursor) -> bool:
+    """Whether `cursor` has read past the row stored at `stored_at` with `row_id`."""
+    return stored_at < cursor.at or (stored_at == cursor.at and (cursor.id is None or row_id <= cursor.id))
 
 
 def _advanced(
-    cursor: ReviewCursor, reviewed: list[_Entry], kind: int, taken: int, complete: bool, until: datetime
+    cursor: ReviewCursor, page: list[tuple[datetime, UUID, bool]], complete: bool, until: datetime
 ) -> ReviewCursor:
-    """Where one kind's cursor goes once `reviewed` is recorded: to `until` when it was all
-    there is, else just past the last of it that was reviewed."""
-    mine = [entry for entry in reviewed if entry.kind == kind]
-    if complete and len(mine) == taken:
-        return ReviewCursor(until)
-    if mine:
-        return ReviewCursor(mine[-1].stored_at, mine[-1].id)
-    return cursor
+    """Where one kind's cursor goes once a run is recorded, from its page in stored order
+    as (stored at, id, read): to `until` when all of it was read and it was all there is,
+    else just past the last row before the first one not read."""
+    last: tuple[datetime, UUID] | None = None
+    for stored_at, row_id, read in page:
+        if not read:
+            break
+        last = (stored_at, row_id)
+    else:
+        if complete:
+            return ReviewCursor(until)
+    return ReviewCursor(*last) if last is not None else cursor
 
 
 def _tool_call_item(call) -> ReviewItem:

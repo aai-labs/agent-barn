@@ -931,8 +931,12 @@ class CheckWrites:
         self.session.flush()
         return anomaly.id
 
-    def save_review_state(self, *, tool_calls: ReviewCursor, messages: ReviewCursor) -> None:
-        """How far the activity review has read; the check's cursors are left alone."""
+    def save_review_state(
+        self, *, tool_calls: ReviewCursor, messages: ReviewCursor, awaiting_result: Collection[UUID]
+    ) -> None:
+        """How far the activity review has read, and the tool calls it read while still
+        running; the check's cursors are left alone."""
+        awaiting = [str(call_id) for call_id in awaiting_result]
         now = datetime.now(UTC)
         statement = pg_insert(AgentAnomalyState).values(
             id=uuid4(),
@@ -944,10 +948,12 @@ class CheckWrites:
             tool_calls_reviewed_through_id=tool_calls.id,
             messages_reviewed_through=messages.at,
             messages_reviewed_through_id=messages.id,
+            tool_calls_awaiting_result=awaiting,
         )
         statement = statement.on_conflict_do_update(
             constraint="uq_agent_anomaly_state_agent_id",
             set_={
+                "tool_calls_awaiting_result": statement.excluded.tool_calls_awaiting_result,
                 "tool_calls_reviewed_through": statement.excluded.tool_calls_reviewed_through,
                 "tool_calls_reviewed_through_id": statement.excluded.tool_calls_reviewed_through_id,
                 "messages_reviewed_through": statement.excluded.messages_reviewed_through,

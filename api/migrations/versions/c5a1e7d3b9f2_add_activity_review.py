@@ -7,13 +7,15 @@ Create Date: 2026-11-29
 Every minute, the decision model reviews each opted-in Agent's new tool calls and
 messages. One it finds concerning is recorded as a RISKY_ACTIVITY Anomaly naming the
 tool call or message, with an excerpt whose secrets are masked. Each Agent's review
-reads by insertion time from its own cursors, apart from the check's.
+reads by insertion time from its own cursors, apart from the check's, and keeps the
+tool calls it read while still running until their results are in.
 """
 
 from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects.postgresql import JSONB
 
 revision: str = "c5a1e7d3b9f2"
 down_revision: str | Sequence[str] | None = "b3f1c7a2d940"
@@ -51,6 +53,7 @@ def upgrade() -> None:
     )
     op.add_column("agent_anomaly_state", sa.Column("tool_calls_reviewed_through_id", sa.Uuid(), nullable=True))
     op.add_column("agent_anomaly_state", sa.Column("messages_reviewed_through_id", sa.Uuid(), nullable=True))
+    op.add_column("agent_anomaly_state", sa.Column("tool_calls_awaiting_result", JSONB(), nullable=True))
     op.add_column("agent_anomaly", sa.Column("activity_kind", sa.String(length=32), nullable=True))
     op.add_column("agent_anomaly", sa.Column("activity_id", sa.Uuid(), nullable=True))
     op.add_column("agent_anomaly", sa.Column("activity_excerpt", sa.Text(), nullable=True))
@@ -81,6 +84,7 @@ def downgrade() -> None:
     op.create_check_constraint("check_agent_anomaly_signal", "agent_anomaly", _check_in("signal", _SIGNALS))
     for column in ("activity_excerpt", "activity_id", "activity_kind"):
         op.drop_column("agent_anomaly", column)
+    op.drop_column("agent_anomaly_state", "tool_calls_awaiting_result")
     op.drop_column("agent_anomaly_state", "messages_reviewed_through_id")
     op.drop_column("agent_anomaly_state", "tool_calls_reviewed_through_id")
     op.drop_column("agent_anomaly_state", "messages_reviewed_through")

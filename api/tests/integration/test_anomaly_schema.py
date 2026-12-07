@@ -77,6 +77,7 @@ AF499_STATE_COLUMNS = {
     "tool_calls_reviewed_through_id",
     "messages_reviewed_through",
     "messages_reviewed_through_id",
+    "tool_calls_awaiting_result",
 }
 AF453_PERMISSIONS = (PermissionKey.ANOMALY_READ, PermissionKey.ANOMALY_MANAGE)
 
