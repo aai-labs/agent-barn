@@ -75,4 +75,12 @@ follows `GET threads/stream` while the Chat tab is open; when more than one page
 is loaded, a changed list reloads the loaded pages instead.
 
 The Archived section at the bottom of the chat list loads archived chats 100 at a time
-when opened, each with a Restore button.
+when opened, each with a Restore button. Choosing an archived chat opens it read-only: a
+"Restore chat" bar replaces sending and answering approvals until it is restored.
+Archiving the open chat opens the next chat in the list, else a new one.
+
+Main chat (`main`) is listed even before its first message, and the tab opens on it when
+the URL names no chat, unless it is archived; then the tab opens on the most recent chat,
+else a new one. The tab knows a chat is archived only from the archived chats it has
+loaded (the newest 100 until "Show more archived"), so an older archived chat opened by
+its URL shows as open, and sending to it restores it.

@@ -323,6 +323,84 @@ test.describe("Agent Detail Page", () => {
     expect(restoreRequests).toEqual([expect.stringContaining("/web-chat/threads/thread-old/restore")]);
   });
 
+  test("archiving the open main chat moves to another chat and keeps it read-only until restored", async ({ page }) => {
+    const archived = new Set<string>();
+    const restoreRequests: string[] = [];
+    const chat = (threadId: string, title: string, index: number) => ({
+      thread_id: threadId,
+      title,
+      last_message_id: `00000000-0000-4000-8000-00000000000${index}`,
+      last_occurred_at: "2026-09-01T08:00:00Z",
+      last_content: `${title} last message`,
+    });
+    const chats = [chat("main", "Main chat", 1), chat("thread-trip", "Trip plans", 2)];
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      const method = route.request().method();
+      if (method === "DELETE" && url.pathname.endsWith("/threads/main")) {
+        archived.add("main");
+        await route.fulfill({ status: 204, body: "" });
+        return;
+      }
+      if (method === "POST" && url.pathname.endsWith("/threads/main/restore")) {
+        restoreRequests.push(url.pathname);
+        archived.delete("main");
+        await route.fulfill({ status: 204, body: "" });
+        return;
+      }
+      if (url.pathname.endsWith("/threads")) {
+        const wantArchived = url.searchParams.get("archived") === "true";
+        const body = chats.filter((c) => archived.has(c.thread_id) === wantArchived);
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        return;
+      }
+      if (url.pathname.endsWith("/messages")) {
+        const threadId = url.searchParams.get("thread_id") ?? "main";
+        const body = [{
+          id: threadId === "main" ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002",
+          direction: "OUTBOUND",
+          content: threadId === "main" ? "Hello from the main chat" : "Hello from the trip chat",
+          occurred_at: "2026-09-01T08:00:00Z",
+          delivery_status: "SUCCEEDED",
+          cancel_requested_at: null,
+          error_message: null,
+        }];
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": keep-alive\n\n" });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("Hello from the main chat")).toBeVisible();
+
+    const mainChatItem = page.locator("div.group").filter({ hasText: "Main chat" }).locator("visible=true");
+    await mainChatItem.getByRole("button", { name: "Thread options" }).click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+    await page.getByRole("button", { name: "Archive", exact: true }).click();
+
+    await expect(page.getByText("Hello from the trip chat")).toBeVisible();
+    await expect(page).toHaveURL(/thread=thread-trip/);
+    await expect(page.locator("div.group").filter({ hasText: "Main chat" }).locator("visible=true")).toHaveCount(0);
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("Hello from the trip chat")).toBeVisible();
+    await expect(page.getByText("Hello from the main chat")).toHaveCount(0);
+    await expect(page.getByLabel("Message input")).toBeEnabled();
+
+    await page.getByRole("button", { name: "Archived" }).locator("visible=true").click();
+    await page.getByRole("button", { name: /^Main chat/ }).locator("visible=true").click();
+
+    await expect(page.getByText("Hello from the main chat")).toBeVisible();
+    await expect(page.getByText("This chat is archived. Restore it to keep chatting.")).toBeVisible();
+    await expect(page.getByLabel("Message input")).toBeDisabled();
+
+    await page.getByRole("button", { name: "Restore chat" }).click();
+
+    await expect(page.getByText("This chat is archived. Restore it to keep chatting.")).toHaveCount(0);
+    expect(restoreRequests).toEqual([expect.stringContaining("/web-chat/threads/main/restore")]);
+  });
+
   test("stops the active web chat generation", async ({ page }) => {
     let deliveryStatus = "PROCESSING";
     let stopRequests = 0;

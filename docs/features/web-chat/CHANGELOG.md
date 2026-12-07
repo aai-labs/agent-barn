@@ -6,7 +6,7 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Current state
 
-- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed and can be restored; Stop halts the runtime's work on both runtimes.
+- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes.
 - In transition: nothing.
 - Next: live answer text and progress on Hermes; attachments; search; generated titles; feedback.
 - Blockers: none.
@@ -35,3 +35,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 - Delivered: a cancel stops the turn's runtime work. Hermes: the adapter calls `POST /v1/runs/{run_id}/stop`, right after `POST /v1/runs` returns when the cancel came first. OpenClaw: the adapter closes the turn's blocking `/v1/chat/completions` connection, which aborts the run. A turn cancelled before its runtime call starts skips the call, and a cancelled turn completes as `CANCELLED` instead of as a runtime failure. Running Agents pick this up on Update or restart.
 - Verified live on local k3d (Hermes `v2026.8.19`, OpenClaw `2026.8.2`), stopping a chat while the Agent ran `sleep 150 && echo finished > /tmp/stopcheck.txt`: Hermes interrupted the command in the same second (`exit_code` 130), the file was never written, and no reply followed. OpenClaw ended the run as `aborted` about 8 seconds later and made no further model calls, but the command it had already started kept running and wrote the file when it finished.
 - Follow-up: OpenClaw does not kill a command already running when its run is aborted.
+
+### 2026-12-07 — Archiving the open chat
+
+- Fixed: archiving Main chat left it open and still listed, so the next message restored it. Archived Main chat now leaves the list, and the tab opens on the most recent chat, else a new one. Archiving any open chat opens the next chat in the list, else a new one.
+- Delivered: choosing a chat in the Archived section opens it read-only, with a "Restore chat" bar instead of sending.
+- Unchanged: the API still restores an archived chat when a message is sent to it; only the Chat tab stops offering that.

@@ -303,7 +303,13 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
   );
 }
 
-function ArchivedThreadList({ agentId }: { agentId: string }) {
+interface ArchivedThreadListProps {
+  agentId: string;
+  openThreadId: string | null;
+  onSelect: (threadId: string) => void;
+}
+
+function ArchivedThreadList({ agentId, openThreadId, onSelect }: ArchivedThreadListProps) {
   const {
     archivedThreads,
     isLoading,
@@ -331,11 +337,20 @@ function ArchivedThreadList({ agentId }: { agentId: string }) {
   return (
     <>
       {archivedThreads.map((t) => (
-        <div key={t.threadId} className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 mb-0.5">
-          <div className="min-w-0 flex-1" style={{ color: "var(--ink-3)" }}>
+        <div
+          key={t.threadId}
+          className="flex items-center gap-1 rounded-lg px-1 py-0.5 mb-0.5"
+          style={{ background: t.threadId === openThreadId ? "var(--bg-soft)" : "transparent" }}
+        >
+          <button
+            type="button"
+            className="min-w-0 flex-1 rounded-lg px-1.5 py-1 text-left"
+            style={{ color: "var(--ink-3)" }}
+            onClick={() => onSelect(t.threadId)}
+          >
             <div className="text-[0.8125rem] font-medium truncate">{t.title}</div>
             {t.lastContent && <div className="text-[0.75rem] truncate">{t.lastContent}</div>}
-          </div>
+          </button>
           <button
             type="button"
             className="af-btn af-btn-ghost af-btn-sm flex-shrink-0"
@@ -361,19 +376,34 @@ function ArchivedThreadList({ agentId }: { agentId: string }) {
   );
 }
 
-function useChatThreadId() {
-  return useQueryState(
+/**
+ * The open chat lives in the URL, so the thread list and the chat beside it stay in
+ * step wherever each is mounted.
+ */
+function useOpenChatThread(agentId: string) {
+  const [threadParam, setThreadId] = useQueryState(
     "thread",
-    parseAsString.withDefault(MAIN_THREAD_ID).withOptions({ history: "replace" }),
+    parseAsString.withOptions({ history: "replace" }),
   );
+  const archived = useArchivedWebChatThreads(agentId, true);
+  const archivedIds = useMemo(
+    () => new Set(archived.archivedThreads.map((t) => t.threadId)),
+    [archived.archivedThreads],
+  );
+  const isMainArchived = archivedIds.has(MAIN_THREAD_ID);
+  const threadId = threadParam ?? (archived.isLoading || isMainArchived ? null : MAIN_THREAD_ID);
+  return {
+    threadId,
+    setThreadId,
+    archived,
+    archivedIds,
+    needsPick: threadParam === null && !archived.isLoading && isMainArchived,
+  };
 }
 
-/**
- * The Agent's Web Chat threads with a New chat button. The selected thread lives in
- * the URL, so this list and the chat beside it stay in step wherever each is mounted.
- */
+/** The Agent's Web Chat threads with a New chat button. */
 export function ChatThreadList({ agentId }: { agentId: string }) {
-  const [threadId, setThreadId] = useChatThreadId();
+  const { threadId, setThreadId, archived, archivedIds } = useOpenChatThread(agentId);
   const {
     threads,
     renameThread,
@@ -393,12 +423,16 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
   // definition more recent than anything with a message already in it. Main
   // chat still always appears (even with zero messages, for discoverability
   // of the default thread), but only pinned to the end if nothing else put
-  // it earlier.
+  // it earlier, and not once it is archived.
   const sidebarThreads = useMemo<SidebarThread[]>(() => {
     const known = new Map(threads.map((t) => [t.threadId, t]));
     const ids = [...threads.map((t) => t.threadId)];
-    if (!known.has(threadId)) ids.unshift(threadId);
-    if (!known.has(MAIN_THREAD_ID) && threadId !== MAIN_THREAD_ID) ids.push(MAIN_THREAD_ID);
+    if (threadId !== null && !known.has(threadId) && !archivedIds.has(threadId)) {
+      ids.unshift(threadId);
+    }
+    if (!ids.includes(MAIN_THREAD_ID) && !archived.isLoading && !archivedIds.has(MAIN_THREAD_ID)) {
+      ids.push(MAIN_THREAD_ID);
+    }
     return ids.map((id) => {
       const meta = known.get(id);
       return {
@@ -407,11 +441,12 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
         lastContent: meta?.lastContent ?? null,
       };
     });
-  }, [threads, threadId]);
+  }, [threads, threadId, archivedIds, archived.isLoading]);
 
   function handleArchive(archivedId: string) {
+    const nextId = sidebarThreads.find((t) => t.threadId !== archivedId)?.threadId;
     void deleteThread(archivedId).then(() => {
-      if (archivedId === threadId) void setThreadId(MAIN_THREAD_ID);
+      if (archivedId === threadId) void setThreadId(nextId ?? crypto.randomUUID());
     });
   }
 
@@ -462,14 +497,21 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
           {showArchived ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           Archived
         </button>
-        {showArchived && <ArchivedThreadList agentId={agentId} />}
+        {showArchived && (
+          <ArchivedThreadList
+            agentId={agentId}
+            openThreadId={threadId}
+            onSelect={(id) => void setThreadId(id)}
+          />
+        )}
       </div>
     </div>
   );
 }
 
 export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
-  const [threadId] = useChatThreadId();
+  const { threadId, setThreadId, archived, archivedIds, needsPick } = useOpenChatThread(agent.id);
+  const isArchived = threadId !== null && archivedIds.has(threadId);
 
   const {
     messages,
@@ -480,8 +522,14 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
     hasEarlierMessages,
     isLoadingEarlierMessages,
     loadEarlierMessages,
-  } = useWebChat(agent.id, threadId, true);
-  useWebChatThreads(agent.id, true, { live: true });
+  } = useWebChat(agent.id, threadId ?? "", threadId !== null);
+  const { threads, isLoading: isLoadingThreads } = useWebChatThreads(agent.id, true, { live: true });
+
+  useEffect(() => {
+    if (needsPick && !isLoadingThreads) {
+      void setThreadId(threads[0]?.threadId ?? crypto.randomUUID());
+    }
+  }, [needsPick, isLoadingThreads, threads, setThreadId]);
 
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -589,32 +637,54 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
               <TierLockedNote tierName={tier?.name} what="Web Chat" />
             </div>
           )}
+          {threadId !== null && isArchived && (
+            <div
+              className="flex items-center justify-between gap-3 px-4 py-2"
+              style={{ borderBottom: "1px solid var(--line)" }}
+            >
+              <span className="text-[0.8125rem]" style={{ color: "var(--ink-3)" }}>
+                This chat is archived. Restore it to keep chatting.
+              </span>
+              <button
+                type="button"
+                className="af-btn af-btn-sm flex-shrink-0"
+                disabled={archived.restoringThreadId === threadId}
+                onClick={() => void archived.restoreThread(threadId)}
+              >
+                Restore chat
+              </button>
+            </div>
+          )}
           <div className="flex-1 overflow-hidden">
-            <ChatThread
-              key={threadId}
-              agentName={agent.name}
-              organizationId={agent.organizationId}
-              messages={messages}
-              isAgentWorking={isAgentWorking}
-              isAwaitingReply={isAwaitingReply}
-              canAnswerApprovals={agent.allowedActions.includes("agent.update")}
-              canSend={canSend}
-              sendMessage={sendMessage}
-              stopGeneration={stopGeneration}
-              hasEarlierMessages={hasEarlierMessages}
-              isLoadingEarlierMessages={isLoadingEarlierMessages}
-              loadEarlierMessages={loadEarlierMessages}
-            />
+            {threadId !== null && (
+              <ChatThread
+                key={threadId}
+                agentName={agent.name}
+                organizationId={agent.organizationId}
+                messages={messages}
+                isAgentWorking={isAgentWorking}
+                isAwaitingReply={isAwaitingReply}
+                canAnswerApprovals={agent.allowedActions.includes("agent.update") && !isArchived}
+                canSend={canSend && !isArchived}
+                sendMessage={sendMessage}
+                stopGeneration={stopGeneration}
+                hasEarlierMessages={hasEarlierMessages}
+                isLoadingEarlierMessages={isLoadingEarlierMessages}
+                loadEarlierMessages={loadEarlierMessages}
+              />
+            )}
           </div>
         </div>
-        <ShareThreadDialog
-          agentId={agent.id}
-          agentName={agent.name}
-          source={{ kind: "WEB_CHAT_THREAD", threadId }}
-          seesAgentShares={canAgent(agent, "agent.conversation.share")}
-          open={isShareOpen}
-          onOpenChange={setIsShareOpen}
-        />
+        {threadId !== null && (
+          <ShareThreadDialog
+            agentId={agent.id}
+            agentName={agent.name}
+            source={{ kind: "WEB_CHAT_THREAD", threadId }}
+            seesAgentShares={canAgent(agent, "agent.conversation.share")}
+            open={isShareOpen}
+            onOpenChange={setIsShareOpen}
+          />
+        )}
       </div>
   );
 }
