@@ -70,7 +70,7 @@ AF465_REVIEW_COLUMNS = {
 }
 # AF-499: the decision model reviewing every tool call and message.
 AF499_REVIEW_REVISION = "c5a1e7d3b9f2"
-PRE_AF499_REVISION = "b3f1c7a2d940"
+PRE_AF499_REVISION = "5c2e8f1a7d34"
 AF499_ANOMALY_COLUMNS = {"activity_kind", "activity_id", "activity_excerpt"}
 AF499_STATE_COLUMNS = {
     "tool_calls_reviewed_through",

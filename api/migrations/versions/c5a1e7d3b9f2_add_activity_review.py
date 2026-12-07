@@ -1,7 +1,7 @@
 """Add the decision model's review of every tool call and message
 
 Revision ID: c5a1e7d3b9f2
-Revises: b3f1c7a2d940
+Revises: 5c2e8f1a7d34
 Create Date: 2026-11-29
 
 Every minute, the decision model reviews each opted-in Agent's new tool calls and
@@ -18,7 +18,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision: str = "c5a1e7d3b9f2"
-down_revision: str | Sequence[str] | None = "b3f1c7a2d940"
+down_revision: str | Sequence[str] | None = "5c2e8f1a7d34"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
