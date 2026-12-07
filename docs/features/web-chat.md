@@ -1,0 +1,67 @@
+# Web Chat
+
+## Read when
+
+Read before changing the Agent page Chat tab, the `/web-chat` routes in
+`../../api/domains/web_chat/`, or how a signed-in Member's chat reaches an Agent.
+
+## Role in the system
+
+Web Chat is the Platform built into the dashboard: a Member chats with an Agent from its
+Chat tab without connecting a messaging platform. It is a gateway-owned Platform
+(`web`, `../../api/domains/communications/plugins/web.py`): a sent message becomes a
+durable inbound Delivery that the Agent's runtime adapter claims, and the reply is stored
+as an `agent_chat_message` row the dashboard reads directly. Runtime delivery, claims and
+cancellation are described in
+[runtime and deployment](../architecture/runtime-and-deployment.md); delivery state history
+is in the [Communications change log](communications/CHANGELOG.md). Bots support Web Chat
+([Agent Bots](agent-bots.md)).
+
+## Conversations are per Member
+
+- Each Member has their own chats with an Agent. A chat is a thread: the `channel_id` of
+  every message is the Member's user id, and `thread_id` is `main` for the default chat or
+  an id the browser creates for a new chat (up to 128 characters).
+- The Chat tab shows only the caller's own chats, and the Conversations tab's channel list
+  leaves Web Chat out. The Conversations channel-messages route does not refuse the Web
+  Chat Connection, though: anyone with `activity.read` on the Agent who names that
+  Connection and a Member's user id reads that Member's chats. A Member can share a chat
+  as a [Shared Transcript](shared-transcripts.md).
+- `web_chat_thread` holds only what messages cannot: a chat's custom name and when it was
+  archived. A chat otherwise exists through its messages.
+- A chat's title is its custom name, else its first message from the Member (whitespace
+  collapsed, cut at 48 characters), else "Main chat" for `main`.
+
+## The Web Chat Connection
+
+One `web` Communication Connection per Agent carries every Member's chats. Sending a
+message or renaming a chat creates it when it is missing. Reading, streaming, stopping
+and archiving never create it: on an Agent nobody has chatted with they return an empty
+result or `204`.
+
+## Routes and permissions
+
+All routes are under `/organizations/{organization_id}/agents/{agent_id}/web-chat` and
+follow the [RBAC brief](rbac/IMPLEMENTATION-BRIEF.md): reads need `activity.read`, changes
+need `agent.update`, and every route acts only on the caller's own chats.
+
+| Route | Permission | Behaviour |
+|---|---|---|
+| `GET threads` | `activity.read` | The caller's chats with messages, most recent first, archived ones left out. `limit` 1–100 (default 100). `before_message_id` continues after the chat whose `last_message_id` it is. |
+| `PATCH threads/{thread_id}` | `agent.update` | Sets the chat's custom name. Works before the chat's first message. |
+| `DELETE threads/{thread_id}` | `agent.update` | Archives the chat: hidden from the list, messages kept. Sending to it again brings it back. |
+| `GET messages` | `activity.read` | One chat's messages in time order. Without a cursor, the newest `limit` (1–500, default 500). `before_id` returns the `limit` messages just before that message; `after_id` returns the messages after it. Giving both is `422`. |
+| `POST messages` | `agent.update` | Sends `text` (up to 20,000 characters) to `thread_id`; `202` with the stored message. Refused when the Organization's [Tier](tiers.md) leaves out Web Chat, unless `approval_id` answers a command approval the Agent asked for. |
+| `POST threads/{thread_id}/stop` | `agent.update` | Asks the runtime to cancel the chat's active turn; `204` whether or not one was active. |
+| `GET stream` | `activity.read` | Server-sent events for one chat: the newest 500 messages, then each new or changed message as it is committed, with keep-alive comments while idle. |
+
+Each message carries its Delivery's status, `cancel_requested_at`, a safe `error_message`
+when the turn failed, and the `approval` an approval prompt asks for
+([interactive approvals](interactive-approvals/CHANGELOG.md)). An Agent acting for the
+Member it chats with is covered in [Chat grants](chat-grants.md).
+
+## Dashboard
+
+The Chat tab loads a chat's newest 100 messages and offers "Load earlier messages" while a
+full page came back; the chat list loads 100 chats at a time with "Show more"
+(`../../ui/src/features/agents/hooks/use-web-chat.ts`, `use-web-chat-threads.ts`).

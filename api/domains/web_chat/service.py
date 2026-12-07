@@ -28,7 +28,13 @@ from api.domains.communications.repository import (
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.usage.guard import UsageAction, UsageGuard, UsageSubject
-from api.domains.web_chat.models import MAIN_THREAD_ID, WebChatMessageRead, WebChatThreadRead
+from api.domains.web_chat.models import (
+    MAIN_THREAD_ID,
+    MESSAGE_PAGE_LIMIT,
+    THREAD_PAGE_LIMIT,
+    WebChatMessageRead,
+    WebChatThreadRead,
+)
 from api.domains.web_chat.repository import WebChatDeliveryState, WebChatRepository
 from api.infrastructure.communication_signals import (
     CommunicationSignalBus,
@@ -103,7 +109,9 @@ class WebChatService:
     ) -> None:
         """Request cancellation, treating an already-inactive turn as a no-op."""
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
-        connection = self._get_or_create_connection(agent.id, agent.organization_id)
+        connection = self._get_existing_connection(agent.id)
+        if connection is None:
+            return
         location = self._location(context, thread_id)
         delivery_id = self.gateway.find_active_inbound_delivery(connection.id, location)
         if delivery_id is None:
@@ -116,6 +124,8 @@ class WebChatService:
         context: CurrentUserContext,
         thread_id: str,
         after_id: UUID | None = None,
+        before_id: UUID | None = None,
+        limit: int = MESSAGE_PAGE_LIMIT,
     ) -> list[WebChatMessageRead]:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.ACTIVITY_READ)
         connection = self._get_existing_connection(agent.id)
@@ -127,6 +137,8 @@ class WebChatService:
             channel_id=location.id,
             thread_id=location.thread_id or MAIN_THREAD_ID,
             after_id=after_id,
+            before_id=before_id,
+            limit=limit,
         )
 
     def _list_messages_for_connection(
@@ -136,23 +148,38 @@ class WebChatService:
         channel_id: str,
         thread_id: str,
         after_id: UUID | None,
+        before_id: UUID | None = None,
+        limit: int = MESSAGE_PAGE_LIMIT,
     ) -> list[WebChatMessageRead]:
         messages = self.web_chat_repository.list_thread_messages(
             connection_id=connection_id,
             channel_id=channel_id,
             thread_id=thread_id,
             after_id=after_id,
+            before_id=before_id,
+            limit=limit,
         )
         delivery_states = self.web_chat_repository.delivery_statuses_for_messages([message.id for message in messages])
         return [self._message_read(message, delivery_states.get(message.id)) for message in messages]
 
-    def list_threads(self, agent_id: UUID, context: CurrentUserContext) -> list[WebChatThreadRead]:
+    def list_threads(
+        self,
+        agent_id: UUID,
+        context: CurrentUserContext,
+        limit: int = THREAD_PAGE_LIMIT,
+        before_message_id: UUID | None = None,
+    ) -> list[WebChatThreadRead]:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.ACTIVITY_READ)
         connection = self._get_existing_connection(agent.id)
         if connection is None:
             return []
         channel_id = str(context.user.id)
-        summaries = self.web_chat_repository.list_threads(connection_id=connection.id, channel_id=channel_id)
+        summaries = self.web_chat_repository.list_threads(
+            connection_id=connection.id,
+            channel_id=channel_id,
+            limit=limit,
+            before_message_id=before_message_id,
+        )
         metadata = self.web_chat_repository.list_thread_metadata(connection_id=connection.id, channel_id=channel_id)
         threads = []
         for summary in summaries:
@@ -165,6 +192,7 @@ class WebChatService:
                         meta.display_name if meta else None,
                         summary.first_content,
                     ),
+                    last_message_id=summary.last_message_id,
                     last_occurred_at=summary.last_occurred_at,
                     last_content=summary.last_content,
                 )
@@ -202,7 +230,9 @@ class WebChatService:
 
     def delete_thread(self, agent_id: UUID, thread_id: str, context: CurrentUserContext) -> None:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
-        connection = self._get_or_create_connection(agent.id, agent.organization_id)
+        connection = self._get_existing_connection(agent.id)
+        if connection is None:
+            return
         self.web_chat_repository.soft_delete_thread(
             connection_id=connection.id,
             channel_id=str(context.user.id),

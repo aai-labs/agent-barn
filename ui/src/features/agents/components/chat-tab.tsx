@@ -109,6 +109,9 @@ interface ChatThreadProps {
   sendMessage: (text: string, approvalId?: string) => Promise<void>;
   stopGeneration: () => Promise<void>;
   onSent: () => void;
+  hasEarlierMessages: boolean;
+  isLoadingEarlierMessages: boolean;
+  loadEarlierMessages: () => Promise<void>;
 }
 
 function ChatThread({
@@ -122,6 +125,9 @@ function ChatThread({
   sendMessage,
   stopGeneration,
   onSent,
+  hasEarlierMessages,
+  isLoadingEarlierMessages,
+  loadEarlierMessages,
 }: ChatThreadProps) {
   const answerApproval = useCallback(
     async (choice: string, approvalId: string) => {
@@ -157,6 +163,20 @@ function ChatThread({
       <Thread
         components={{ UserMessage: WebChatUserMessage }}
         workingMessage={`${agentName} is working`}
+        beforeMessages={
+          hasEarlierMessages ? (
+            <div className="mb-6 flex justify-center">
+              <button
+                type="button"
+                className="af-btn af-btn-ghost af-btn-sm"
+                disabled={isLoadingEarlierMessages}
+                onClick={() => void loadEarlierMessages()}
+              >
+                {isLoadingEarlierMessages ? "Loading earlier messages…" : "Load earlier messages"}
+              </button>
+            </div>
+          ) : null
+        }
       />
     </AssistantRuntimeProvider>
   );
@@ -290,7 +310,14 @@ function useChatThreadId() {
  */
 export function ChatThreadList({ agentId }: { agentId: string }) {
   const [threadId, setThreadId] = useChatThreadId();
-  const { threads, renameThread, deleteThread } = useWebChatThreads(agentId, true);
+  const {
+    threads,
+    renameThread,
+    deleteThread,
+    hasMoreThreads,
+    isLoadingMoreThreads,
+    loadMoreThreads,
+  } = useWebChatThreads(agentId, true);
 
   function startNewChat() {
     void setThreadId(crypto.randomUUID());
@@ -350,6 +377,16 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
             onArchive={() => handleArchive(t.threadId)}
           />
         ))}
+        {hasMoreThreads && (
+          <button
+            type="button"
+            className="af-btn af-btn-ghost af-btn-sm mt-1 w-full"
+            disabled={isLoadingMoreThreads}
+            onClick={() => void loadMoreThreads()}
+          >
+            {isLoadingMoreThreads ? "Loading…" : "Show more"}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -358,11 +395,16 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
 export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
   const [threadId] = useChatThreadId();
 
-  const { messages, sendMessage, stopGeneration, isAwaitingReply, streamStatus } = useWebChat(
-    agent.id,
-    threadId,
-    true,
-  );
+  const {
+    messages,
+    sendMessage,
+    stopGeneration,
+    isAwaitingReply,
+    streamStatus,
+    hasEarlierMessages,
+    isLoadingEarlierMessages,
+    loadEarlierMessages,
+  } = useWebChat(agent.id, threadId, true);
   const { refetch: refetchThreads } = useWebChatThreads(agent.id, true);
   const handleSent = useCallback(() => void refetchThreads(), [refetchThreads]);
 
@@ -485,6 +527,9 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
               sendMessage={sendMessage}
               stopGeneration={stopGeneration}
               onSent={handleSent}
+              hasEarlierMessages={hasEarlierMessages}
+              isLoadingEarlierMessages={isLoadingEarlierMessages}
+              loadEarlierMessages={loadEarlierMessages}
             />
           </div>
         </div>

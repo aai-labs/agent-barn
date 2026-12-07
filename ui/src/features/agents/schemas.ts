@@ -338,6 +338,7 @@ export const WebChatMessageSchema = z.object({
 export const WebChatThreadSchema = z.object({
   threadId: z.string(),
   title: z.string(),
+  lastMessageId: z.string().uuid().nullish(),
   lastOccurredAt: z.string().nullable(),
   lastContent: z.string().nullable(),
 });

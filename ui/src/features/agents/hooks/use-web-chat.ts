@@ -1,7 +1,12 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import { camelizeKeys } from "humps";
 import { z } from "zod";
 
@@ -13,8 +18,35 @@ import { agentsKey } from "../utils";
 import { useSseStream } from "./use-sse-stream";
 
 export const MAIN_THREAD_ID = "main";
+export const WEB_CHAT_MESSAGE_PAGE_SIZE = 100;
 
 const MessagesListSchema = z.array(WebChatMessageSchema);
+
+type MessagePages = InfiniteData<WebChatMessage[], string | null>;
+
+function sameMessageState(a: WebChatMessage, b: WebChatMessage) {
+  return (
+    a.deliveryStatus === b.deliveryStatus
+    && a.cancelRequestedAt === b.cancelRequestedAt
+    && a.approval?.approvalId === b.approval?.approvalId
+    && a.errorMessage === b.errorMessage
+  );
+}
+
+function withMessage(current: MessagePages | undefined, message: WebChatMessage): MessagePages {
+  if (!current) return { pages: [[message]], pageParams: [null] };
+  for (const [pageIndex, page] of current.pages.entries()) {
+    const index = page.findIndex((item) => item.id === message.id);
+    if (index === -1) continue;
+    if (sameMessageState(page[index], message)) return current;
+    const pages = current.pages.map((candidate, i) =>
+      i === pageIndex ? candidate.map((item, j) => (j === index ? message : item)) : candidate,
+    );
+    return { ...current, pages };
+  }
+  const [newest = [], ...older] = current.pages;
+  return { ...current, pages: [[...newest, message], ...older] };
+}
 
 export function useWebChat(
   agentId: string,
@@ -31,35 +63,37 @@ export function useWebChat(
     [agentId, threadId],
   );
 
-  const historyQuery = useQuery({
+  const historyQuery = useInfiniteQuery({
     queryKey,
-    queryFn: async () => {
+    queryFn: async ({ pageParam }) => {
       const response = await api.get<WebChatMessage[]>(
         `${orgApiBase}/agents/${agentId}/web-chat/messages`,
-        { params: { thread_id: threadId }, schema: MessagesListSchema },
+        {
+          params: {
+            thread_id: threadId,
+            limit: WEB_CHAT_MESSAGE_PAGE_SIZE,
+            ...(pageParam ? { before_id: pageParam } : {}),
+          },
+          schema: MessagesListSchema,
+        },
       );
       return response.data;
     },
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) =>
+      page.length < WEB_CHAT_MESSAGE_PAGE_SIZE ? undefined : page[0]?.id,
     enabled: enabled && !!agentId && !!threadId,
     staleTime: Infinity,
   });
 
-  const messages = useMemo(() => historyQuery.data ?? [], [historyQuery.data]);
+  const messages = useMemo(
+    () => [...(historyQuery.data?.pages ?? [])].reverse().flat(),
+    [historyQuery.data],
+  );
 
   const appendMessage = useCallback(
     (message: WebChatMessage) => {
-      queryClient.setQueryData<WebChatMessage[]>(queryKey, (current) => {
-        const base = current ?? [];
-        const existingIndex = base.findIndex((item) => item.id === message.id);
-        if (existingIndex === -1) return [...base, message];
-        if (
-          base[existingIndex].deliveryStatus === message.deliveryStatus
-          && base[existingIndex].cancelRequestedAt === message.cancelRequestedAt
-          && base[existingIndex].approval?.approvalId === message.approval?.approvalId
-          && base[existingIndex].errorMessage === message.errorMessage
-        ) return base;
-        return base.map((item, index) => (index === existingIndex ? message : item));
-      });
+      queryClient.setQueryData<MessagePages>(queryKey, (current) => withMessage(current, message));
     },
     [queryClient, queryKey],
   );
@@ -97,6 +131,11 @@ export function useWebChat(
   const stopGeneration = useCallback(async () => {
     await stopMutation.mutateAsync();
   }, [stopMutation]);
+
+  const { fetchNextPage } = historyQuery;
+  const loadEarlierMessages = useCallback(async () => {
+    await fetchNextPage();
+  }, [fetchNextPage]);
 
   const streamReady = enabled && !!agentId && !!threadId && !historyQuery.isPending;
 
@@ -136,15 +175,21 @@ export function useWebChat(
       sendMessage,
       stopGeneration,
       isAwaitingReply,
+      hasEarlierMessages: historyQuery.hasNextPage,
+      isLoadingEarlierMessages: historyQuery.isFetchingNextPage,
+      loadEarlierMessages,
     }),
     [
       messages,
       historyQuery.isPending,
       historyQuery.error,
+      historyQuery.hasNextPage,
+      historyQuery.isFetchingNextPage,
       streamStatus,
       sendMessage,
       stopGeneration,
       isAwaitingReply,
+      loadEarlierMessages,
     ],
   );
 }

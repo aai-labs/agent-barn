@@ -12,6 +12,8 @@ from api.domains.conversations.models import MessageDirection
 from api.infrastructure.postgres.models import BaseModel
 
 MAIN_THREAD_ID = "main"
+MESSAGE_PAGE_LIMIT = 500
+THREAD_PAGE_LIMIT = 100
 
 
 class WebChatThread(BaseModel, table=True):
@@ -70,13 +72,10 @@ class WebChatMessageCreate(PydanticBaseModel):
     approval_id: str | None = Field(default=None, min_length=1, max_length=512)
 
 
-class WebChatMessageAccepted(PydanticBaseModel):
-    id: UUID
-
-
 class WebChatThreadRead(PydanticBaseModel):
     thread_id: str
     title: str
+    last_message_id: UUID | None = None
     last_occurred_at: datetime | None
     last_content: str | None
 

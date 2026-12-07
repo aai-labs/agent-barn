@@ -3,7 +3,7 @@
 The product API exposes more than Agent lifecycle calls. Use the [operation catalog](/api/v1/discovery) or [OpenAPI](/api/v1/openapi.json) for every method and request schema on this deployment.
 
 - Activity summaries and feeds are under `/organizations/{organization_id}/activity`.
-- Agent conversation history, tool calls, log snapshots, and the log stream are under `/organizations/{organization_id}/agents/{agent_id}/...`. Web Chat endpoints let an authorized user inspect and send messages to a visible Agent.
+- Agent conversation history, tool calls, log snapshots, and the log stream are under `/organizations/{organization_id}/agents/{agent_id}/...`. Web Chat endpoints let an authorized user inspect and send messages to a visible Agent. Web Chat messages and chats are read newest first in pages: pass `limit` with `before_id` for earlier messages, or with `before_message_id` (a chat's `last_message_id`) for older chats.
 - Organization Agent Settings are under `/organizations/{organization_id}/agent-settings`; they require Organization permissions.
 - Agent Webhooks are managed through the Agent-scoped product routes. Public webhook delivery uses its own ingress authentication, not a Personal API Key.
 - Communications Connection routes expose setup and operational controls. Runtime/provider callbacks and the separate Communications gateway retain their protocol-specific credentials.

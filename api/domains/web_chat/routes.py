@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from fastapi.responses import StreamingResponse
 from fastapi_injector import Injected
 
@@ -9,6 +9,8 @@ from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.routes import get_current_user
 from api.domains.web_chat.models import (
     MAIN_THREAD_ID,
+    MESSAGE_PAGE_LIMIT,
+    THREAD_PAGE_LIMIT,
     WebChatMessageCreate,
     WebChatMessageRead,
     WebChatThreadRead,
@@ -27,8 +29,10 @@ def list_web_chat_threads(
     agent_id: UUID,
     context: Annotated[CurrentUserContext, Depends(get_current_user())],
     service: Annotated[WebChatService, Injected(WebChatService)],
+    limit: Annotated[int, Query(ge=1, le=THREAD_PAGE_LIMIT)] = THREAD_PAGE_LIMIT,
+    before_message_id: Annotated[UUID | None, Query()] = None,
 ) -> list[WebChatThreadRead]:
-    return service.list_threads(agent_id, context)
+    return service.list_threads(agent_id, context, limit=limit, before_message_id=before_message_id)
 
 
 @web_chat_router.patch(
@@ -68,8 +72,15 @@ def list_web_chat_messages(
     service: Annotated[WebChatService, Injected(WebChatService)],
     thread_id: Annotated[str, Query(min_length=1, max_length=128)] = MAIN_THREAD_ID,
     after_id: Annotated[UUID | None, Query()] = None,
+    before_id: Annotated[UUID | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=MESSAGE_PAGE_LIMIT)] = MESSAGE_PAGE_LIMIT,
 ) -> list[WebChatMessageRead]:
-    return service.list_messages(agent_id, context, thread_id, after_id=after_id)
+    if after_id is not None and before_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Use after_id or before_id, not both.",
+        )
+    return service.list_messages(agent_id, context, thread_id, after_id=after_id, before_id=before_id, limit=limit)
 
 
 @web_chat_router.post(

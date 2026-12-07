@@ -171,6 +171,65 @@ test.describe("Agent Detail Page", () => {
     await expect(failureNotice).toContainText(errorMessage);
   });
 
+  test("loads earlier web chat messages and more chats on request", async ({ page }) => {
+    const webChatId = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    const message = (index: number, content: string) => ({
+      id: webChatId(index),
+      direction: "INBOUND",
+      content,
+      occurred_at: "2026-09-01T08:00:00Z",
+      delivery_status: "SUCCEEDED",
+      cancel_requested_at: null,
+      error_message: null,
+    });
+    const thread = (index: number, title: string) => ({
+      thread_id: `thread-${index}`,
+      title,
+      last_message_id: webChatId(1000 + index),
+      last_occurred_at: "2026-09-01T08:00:00Z",
+      last_content: title,
+    });
+    const earlierRequests: (string | null)[] = [];
+    const moreThreadRequests: (string | null)[] = [];
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/messages")) {
+        const beforeId = url.searchParams.get("before_id");
+        earlierRequests.push(beforeId);
+        const body = beforeId
+          ? [message(0, "The very first message")]
+          : Array.from({ length: 100 }, (_, i) => message(i + 1, `Recent message ${i + 1}`));
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        return;
+      }
+      if (url.pathname.endsWith("/threads")) {
+        const beforeMessageId = url.searchParams.get("before_message_id");
+        moreThreadRequests.push(beforeMessageId);
+        const body = beforeMessageId
+          ? [thread(0, "The oldest chat")]
+          : Array.from({ length: 100 }, (_, i) => thread(i + 1, `Recent chat ${i + 1}`));
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": keep-alive\n\n" });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("Recent message 100")).toBeVisible();
+    await expect(page.getByText("The very first message")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Load earlier messages" }).click();
+
+    await expect(page.getByText("The very first message")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Load earlier messages" })).toHaveCount(0);
+    expect(earlierRequests).toContain(webChatId(1));
+
+    await page.getByRole("button", { name: "Show more", exact: true }).click();
+
+    await expect(page.getByText("The oldest chat").first()).toBeVisible();
+    expect(moreThreadRequests).toContain(webChatId(1100));
+  });
+
   test("stops the active web chat generation", async ({ page }) => {
     let deliveryStatus = "PROCESSING";
     let stopRequests = 0;

@@ -4,7 +4,7 @@ from uuid import UUID, uuid7
 
 from injector import inject, singleton
 from pydantic import ValidationError
-from sqlalchemy import text
+from sqlalchemy import literal, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, col, select
 
@@ -17,6 +17,7 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 @dataclass(frozen=True)
 class ThreadSummary:
     thread_id: str
+    last_message_id: UUID
     last_occurred_at: datetime | None
     last_content: str | None
     first_content: str | None
@@ -97,6 +98,7 @@ class WebChatRepository:
         channel_id: str,
         thread_id: str,
         after_id: UUID | None = None,
+        before_id: UUID | None = None,
         limit: int = 500,
     ) -> list[AgentChatMessage]:
         with Session(self.delegate.engine) as session:
@@ -113,9 +115,11 @@ class WebChatRepository:
                 query = query.order_by(col(AgentChatMessage.id).asc()).limit(limit)
                 return list(session.exec(query))
 
-            # The initial page is a bounded history window. Read newest-first
-            # so PostgreSQL can stop after `limit` rows, then restore the
+            # A history page is a bounded window. Read newest-first so
+            # PostgreSQL can stop after `limit` rows, then restore the
             # chronological order expected by the UI.
+            if before_id is not None:
+                query = query.where(col(AgentChatMessage.id) < before_id)
             query = query.order_by(col(AgentChatMessage.id).desc()).limit(limit)
             return list(reversed(session.exec(query).all()))
 
@@ -181,12 +185,25 @@ class WebChatRepository:
         connection_id: UUID,
         channel_id: str,
         limit: int = 100,
+        before_message_id: UUID | None = None,
     ) -> list[ThreadSummary]:
         """Return this user's distinct conversation threads, most recent first.
 
         Threads soft-deleted via WebChatThread.deleted_at are excluded.
         """
         with Session(self.delegate.engine) as session:
+            cursor = None
+            if before_message_id is not None:
+                cursor = session.exec(
+                    select(AgentChatMessage).where(
+                        col(AgentChatMessage.id) == before_message_id,
+                        col(AgentChatMessage.connection_id) == connection_id,
+                        col(AgentChatMessage.channel_id) == channel_id,
+                    )
+                ).one_or_none()
+                if cursor is None:
+                    return []
+
             deleted_thread_ids = select(WebChatThread.thread_id).where(
                 col(WebChatThread.connection_id) == connection_id,
                 col(WebChatThread.channel_id) == channel_id,
@@ -213,11 +230,18 @@ class WebChatRepository:
                 )
                 .subquery()
             )
+            last_rows_query = select(AgentChatMessage).where(
+                col(AgentChatMessage.id).in_(select(latest_message_ids.c.id))
+            )
+            if cursor is not None:
+                last_rows_query = last_rows_query.where(
+                    tuple_(col(AgentChatMessage.occurred_at), col(AgentChatMessage.id))
+                    < tuple_(literal(cursor.occurred_at), literal(cursor.id))
+                )
             last_rows = session.exec(
-                select(AgentChatMessage)
-                .where(col(AgentChatMessage.id).in_(select(latest_message_ids.c.id)))
-                .order_by(col(AgentChatMessage.occurred_at).desc(), col(AgentChatMessage.id).desc())
-                .limit(limit)
+                last_rows_query.order_by(
+                    col(AgentChatMessage.occurred_at).desc(), col(AgentChatMessage.id).desc()
+                ).limit(limit)
             ).all()
 
             # Same DISTINCT ON trick, ascending, restricted to the selected
@@ -245,6 +269,7 @@ class WebChatRepository:
             summaries = [
                 ThreadSummary(
                     thread_id=row.thread_id or "",
+                    last_message_id=row.id,
                     last_occurred_at=row.occurred_at,
                     last_content=row.content,
                     first_content=first_content_by_thread.get(row.thread_id),

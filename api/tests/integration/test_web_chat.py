@@ -663,3 +663,88 @@ def test_sending_across_multiple_threads_reuses_one_web_connection():
         with then("exactly one Web Chat connection was auto-provisioned"):
             connections = [c for c in response.json() if c["platform_key"] == "web"]
             assert_that(connections, has_length(1))
+
+
+def _web_connection(context) -> CommunicationConnection | None:
+    delegate = context.injector.get(PostgresRepositoryDelegate)
+    with Session(delegate.engine) as session:
+        return session.exec(
+            select(CommunicationConnection).where(
+                CommunicationConnection.agent_id == context.agent.id,
+                CommunicationConnection.platform_key == "web",
+            )
+        ).one_or_none()
+
+
+def test_stop_and_archive_before_anyone_chats_create_no_web_connection():
+    with given(_GIVEN) as context:
+        client: TestClient = context.client
+        with when("I stop and archive the main chat of an Agent nobody has chatted with"):
+            stop_response = client.post(
+                f"{_BASE}/{context.agent.id}/web-chat/threads/{MAIN_THREAD_ID}/stop",
+                headers=_auth(context),
+            )
+            archive_response = client.delete(
+                f"{_BASE}/{context.agent.id}/web-chat/threads/{MAIN_THREAD_ID}",
+                headers=_auth(context),
+            )
+        with then("both succeed without setting up Web Chat"):
+            assert_that(stop_response.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that(archive_response.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that(_web_connection(context), none())
+
+
+def test_earlier_messages_page_backwards_from_a_cursor():
+    with given(_GIVEN) as context:
+        client: TestClient = context.client
+        with when("I send five messages on one thread"):
+            for index in range(5):
+                _send(context, f"message-{index}", thread_id="thread-a")
+        with when("I read the newest two, then the two before them"):
+            newest = client.get(
+                f"{_BASE}/{context.agent.id}/web-chat/messages",
+                headers=_auth(context),
+                params={"thread_id": "thread-a", "limit": 2},
+            ).json()
+            earlier = client.get(
+                f"{_BASE}/{context.agent.id}/web-chat/messages",
+                headers=_auth(context),
+                params={"thread_id": "thread-a", "limit": 2, "before_id": newest[0]["id"]},
+            ).json()
+        with then("each page holds its messages in chronological order"):
+            assert_that([m["content"] for m in newest], equal_to(["message-3", "message-4"]))
+            assert_that([m["content"] for m in earlier], equal_to(["message-1", "message-2"]))
+
+
+def test_reading_messages_before_and_after_a_cursor_at_once_is_rejected():
+    with given(_GIVEN) as context:
+        sent = _send(context, "hello", thread_id="thread-a")
+        response = context.client.get(
+            f"{_BASE}/{context.agent.id}/web-chat/messages",
+            headers=_auth(context),
+            params={"thread_id": "thread-a", "before_id": sent["id"], "after_id": sent["id"]},
+        )
+        assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY))
+
+
+def test_thread_list_pages_with_a_cursor():
+    with given(_GIVEN) as context:
+        client: TestClient = context.client
+        with when("I start three chats"):
+            _send(context, "first", thread_id="thread-a")
+            _send(context, "second", thread_id="thread-b")
+            _send(context, "third", thread_id="thread-c")
+        with when("I read two chats, then the chats after the last one shown"):
+            first_page = client.get(
+                f"{_BASE}/{context.agent.id}/web-chat/threads",
+                headers=_auth(context),
+                params={"limit": 2},
+            ).json()
+            second_page = client.get(
+                f"{_BASE}/{context.agent.id}/web-chat/threads",
+                headers=_auth(context),
+                params={"limit": 2, "before_message_id": first_page[-1]["last_message_id"]},
+            ).json()
+        with then("the pages continue in most-recent-first order"):
+            assert_that([t["thread_id"] for t in first_page], equal_to(["thread-c", "thread-b"]))
+            assert_that([t["thread_id"] for t in second_page], equal_to(["thread-a"]))

@@ -82,6 +82,7 @@ export type ThreadProps = {
   components?: ThreadComponents | undefined;
   autoFocus?: boolean | undefined;
   workingMessage?: string | undefined;
+  beforeMessages?: ReactNode;
 };
 
 const EMPTY_COMPONENTS: ThreadComponents = {};
@@ -129,21 +130,23 @@ export const Thread: FC<ThreadProps> = ({
   components = EMPTY_COMPONENTS,
   autoFocus = true,
   workingMessage = DEFAULT_WORKING_MESSAGE,
+  beforeMessages,
 }) => {
   const isEmpty = useAuiState(isNewChatView);
 
   return (
     <ThreadComponentsContext.Provider value={components}>
       <ThreadWorkingMessageContext.Provider value={workingMessage}>
-        <ThreadRoot isEmpty={isEmpty} autoFocus={autoFocus} />
+        <ThreadRoot isEmpty={isEmpty} autoFocus={autoFocus} beforeMessages={beforeMessages} />
       </ThreadWorkingMessageContext.Provider>
     </ThreadComponentsContext.Provider>
   );
 };
 
-const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
+const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean; beforeMessages?: ReactNode }> = ({
   isEmpty,
   autoFocus,
+  beforeMessages,
 }) => {
   const { Welcome = ThreadWelcome } = useContext(ThreadComponentsContext);
 
@@ -174,6 +177,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
           <AuiIf condition={isHistoryLoadingView}>
             <ThreadHistorySkeleton />
           </AuiIf>
+          {beforeMessages}
 
           <div
             data-slot="aui_message-group"
