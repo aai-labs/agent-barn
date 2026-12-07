@@ -14,6 +14,7 @@ from sqlmodel import Session, SQLModel, col, select
 from api.domains.anomalies.detection import Verdict
 from api.domains.anomalies.exceptions import AnomalyAlreadyReviewed, AnomalyNotFound
 from api.domains.anomalies.models import (
+    ActivityKind,
     AgentActivitySeen,
     AgentAnomaly,
     AgentAnomalyOverride,
@@ -25,6 +26,7 @@ from api.domains.anomalies.models import (
     PlatformAnomalySettings,
     PlatformAnomalySettingsRead,
     ResolutionOutcome,
+    ReviewCursor,
     ReviewStatus,
     SeenKind,
     SeverityLevel,
@@ -521,6 +523,21 @@ class AnomalyRepository:
             session.commit()
         return version
 
+    def detection_turned_back_on_at(self, organization_id: UUID) -> datetime | None:
+        """When the Organization last turned detection back on; None while it is off, and
+        when it never turned it off, since it is on by default. Its row is written once with
+        one time for `created_at` and `updated_at` (`_locked_settings`), and after that only
+        turning detection off or on moves `updated_at`."""
+        with Session(self.delegate.engine) as session:
+            settings = session.exec(
+                select(OrganizationAnomalySettings).where(
+                    col(OrganizationAnomalySettings.organization_id) == organization_id
+                )
+            ).first()
+        if settings is None or not settings.enabled or settings.updated_at == settings.created_at:
+            return None
+        return settings.updated_at
+
     @contextmanager
     def checking(self, agent_id: UUID) -> Iterator[bool]:
         """Whether this is the only check of the Agent under way, held until the block
@@ -871,6 +888,76 @@ class CheckWrites:
             set_={
                 "first_seen_at": sa.func.least(table.c.first_seen_at, statement.excluded.first_seen_at),
                 "last_seen_at": sa.func.greatest(table.c.last_seen_at, statement.excluded.last_seen_at),
+                "updated_at": now,
+            },
+        )
+        self.session.exec(statement)  # type: ignore[call-overload]
+
+    def record_risky_activity(
+        self,
+        *,
+        kind: ActivityKind,
+        activity_id: UUID,
+        at: datetime,
+        subject: str | None,
+        excerpt: str,
+        category: str,
+        severity: float,
+        details: dict[str, Any],
+    ) -> UUID:
+        """A tool call or message the review found concerning: a moment, like a first
+        use, recorded already classified, so its alert has nothing to wait for."""
+        now = datetime.now(UTC)
+        anomaly = AgentAnomaly(
+            organization_id=self.organization_id,
+            agent_id=self.agent_id,
+            signal=AnomalySignal.RISKY_ACTIVITY.value,
+            subject=subject,
+            observed_value=1,
+            started_at=at,
+            last_observed_at=at,
+            ended_at=at,
+            classification_state=ClassificationState.CLASSIFIED.value,
+            classification_category=category,
+            classification_severity=severity,
+            classification=details,
+            classification_attempted_at=now,
+            check_id=self.check_id,
+            activity_kind=kind.value,
+            activity_id=activity_id,
+            activity_excerpt=excerpt,
+        )
+        self.session.add(anomaly)
+        self.session.flush()
+        return anomaly.id
+
+    def save_review_state(
+        self, *, tool_calls: ReviewCursor, messages: ReviewCursor, awaiting_result: Collection[UUID]
+    ) -> None:
+        """How far the activity review has read, and the tool calls it read while still
+        running; the check's cursors are left alone."""
+        awaiting = [str(call_id) for call_id in awaiting_result]
+        now = datetime.now(UTC)
+        statement = pg_insert(AgentAnomalyState).values(
+            id=uuid4(),
+            created_at=now,
+            updated_at=now,
+            organization_id=self.organization_id,
+            agent_id=self.agent_id,
+            tool_calls_reviewed_through=tool_calls.at,
+            tool_calls_reviewed_through_id=tool_calls.id,
+            messages_reviewed_through=messages.at,
+            messages_reviewed_through_id=messages.id,
+            tool_calls_awaiting_result=awaiting,
+        )
+        statement = statement.on_conflict_do_update(
+            constraint="uq_agent_anomaly_state_agent_id",
+            set_={
+                "tool_calls_awaiting_result": statement.excluded.tool_calls_awaiting_result,
+                "tool_calls_reviewed_through": statement.excluded.tool_calls_reviewed_through,
+                "tool_calls_reviewed_through_id": statement.excluded.tool_calls_reviewed_through_id,
+                "messages_reviewed_through": statement.excluded.messages_reviewed_through,
+                "messages_reviewed_through_id": statement.excluded.messages_reviewed_through_id,
                 "updated_at": now,
             },
         )

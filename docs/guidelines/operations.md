@@ -670,6 +670,19 @@ that Agent. Only a run that cannot check at all (no database) fails the Job. Loc
 `anomaly-checks` service every 15 minutes; `make run-anomaly-checks` runs one pass from the
 host.
 
+## Activity review
+
+The `activity-review` Deployment (`activityReview` chart values) has the decision model
+review each opted-in Agent's new tool calls and messages every minute
+([Activity review](../features/anomaly-detection.md#activity-review)). One replica,
+`Recreate` on rollout, so two never review the same activity. It loops every 60 seconds
+and touches `/tmp/activity-review-heartbeat` after each pass; the liveness probe restarts
+it when that is more than `heartbeatMaxAgeSeconds` (600) old. It needs only the API's
+Secret (the database and LiteLLM), no cluster access. An Agent whose review fails is
+logged and retried next pass; after an hour of failures the review moves past that
+Agent's backlog with a warning. Locally, `./run.sh` runs it as Compose's
+`activity-review` service; `make run-activity-review` runs one pass from the host.
+
 ## Tier subscriptions and the Tier sweep
 
 Paid Tiers are kept by subscriptions ([Tiers](../features/tiers.md#subscriptions)). Stripe

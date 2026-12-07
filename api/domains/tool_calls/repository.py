@@ -1,4 +1,5 @@
 import datetime
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -7,7 +8,7 @@ import sqlalchemy as sa
 from injector import inject, singleton
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlmodel import Session, col, select
+from sqlmodel import Session, and_, col, or_, select
 
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import agent_scope_predicates
@@ -16,6 +17,7 @@ from api.domains.platform_admin.models import StatsGranularity
 from api.domains.rbac.policy import AuthorizationScope
 from api.domains.tool_calls.models import (
     HourlyToolActivity,
+    ReviewedToolCall,
     StoredToolCall,
     ToolCall,
     ToolCallFilter,
@@ -24,6 +26,9 @@ from api.domains.tool_calls.models import (
 )
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.infrastructure.shared.models import PaginatedItems, Pagination
+
+# How long before the review's cursor a tool call may have happened and still be read.
+REVIEW_LOOKBACK = datetime.timedelta(days=1)
 
 
 @inject
@@ -258,5 +263,67 @@ class ToolCallRepository:
             for stored, occurred, name, arguments in rows
         ]
 
+    def stored_for_review(
+        self,
+        agent_id: UUID,
+        *,
+        after: datetime.datetime,
+        after_id: UUID | None = None,
+        until: datetime.datetime,
+        limit: int,
+    ) -> list[ReviewedToolCall]:
+        """At most `limit` tool calls stored in (`after`, `until`], oldest stored first, in
+        full. With `after_id`, those stored at `after` with a greater id come first: rows
+        stored at one moment are paged by id. Only calls that happened within `REVIEW_LOOKBACK` of `after` are read, which
+        keeps the read on `ix_tool_call_agent_occurred`; a call stored a day after it ran
+        is a backfill, not something the Agent just did. Unscoped: only the scheduled
+        activity review calls this, and no router reaches it.
+        """
+        query = (
+            select(ToolCall)
+            .where(
+                col(ToolCall.agent_id) == agent_id,
+                col(ToolCall.occurred_at) >= after - REVIEW_LOOKBACK,
+                col(ToolCall.created_at) > after
+                if after_id is None
+                else or_(
+                    col(ToolCall.created_at) > after,
+                    and_(col(ToolCall.created_at) == after, col(ToolCall.id) > after_id),
+                ),
+                col(ToolCall.created_at) <= until,
+            )
+            .order_by(col(ToolCall.created_at), col(ToolCall.id))
+            .limit(limit)
+        )
+        with self.get_session() as session:
+            rows = session.exec(query).all()
+        return [_reviewed(row) for row in rows]
+
+    def by_ids_for_review(self, agent_id: UUID, ids: Collection[UUID]) -> list[ReviewedToolCall]:
+        """The Agent's tool calls among `ids` that still exist, oldest stored first, in
+        full. Unscoped, like `stored_for_review`."""
+        if not ids:
+            return []
+        query = (
+            select(ToolCall)
+            .where(col(ToolCall.agent_id) == agent_id, col(ToolCall.id).in_(list(ids)))
+            .order_by(col(ToolCall.created_at), col(ToolCall.id))
+        )
+        with self.get_session() as session:
+            rows = session.exec(query).all()
+        return [_reviewed(row) for row in rows]
+
     def get_session(self) -> Session:
         return Session(self.delegate.engine)
+
+
+def _reviewed(row: ToolCall) -> ReviewedToolCall:
+    return ReviewedToolCall(
+        id=row.id,
+        stored_at=row.created_at,
+        occurred_at=row.occurred_at,
+        tool_name=row.tool_name,
+        arguments=row.arguments or {},
+        result=row.result,
+        status=row.status,
+    )
