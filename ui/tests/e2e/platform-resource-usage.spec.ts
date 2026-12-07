@@ -249,7 +249,29 @@ test.describe("Platform resource usage (platform_admin)", () => {
 
     await expect(page.getByTestId("platform-usage-skeleton")).toHaveCount(0);
     await expect(usagePage.organizationRows()).toHaveCount(3);
+    // Dimmed and marked busy until the new range's answer arrives.
+    const content = page.getByTestId("platform-usage-content");
+    await expect(content).toHaveAttribute("aria-busy", "true");
     answerNewRange();
+    await expect(content).toHaveAttribute("aria-busy", "false");
+  });
+
+  test("a failed refresh keeps the page and says how old the figures are", async ({ page }) => {
+    await data.resourceUsage.interceptPlatformResourceUsage();
+    await usagePage.goto();
+    await expect(usagePage.organizationRows()).toHaveCount(3);
+
+    await data.resourceUsage.interceptPlatformResourceUsage({ status: 500 });
+    await page.getByRole("button", { name: "Refresh" }).click();
+
+    const notice = page.getByTestId("refresh-failed-notice");
+    await expect(notice).toContainText(/Couldn't refresh\. These figures are from \d{1,2}:\d{2}/);
+    await expect(page.getByText("We couldn't load resource usage")).toHaveCount(0);
+    await expect(usagePage.organizationRows()).toHaveCount(3);
+
+    await data.resourceUsage.interceptPlatformResourceUsage();
+    await notice.getByRole("button", { name: "Retry" }).click();
+    await expect(notice).toHaveCount(0);
   });
 
   test("opens already narrowed when the URL carries an organization", async () => {
@@ -885,6 +907,20 @@ test.describe("Platform opened agent rows (platform_admin)", () => {
     await expect(usagePage.agentToggle(PLATFORM_CY_ID)).toHaveAttribute("aria-expanded", "true");
     // Asked again for the new range, not reopened from scratch.
     expect(asked).toEqual([PLATFORM_CY_ID, PLATFORM_CY_ID]);
+  });
+
+  test("an open row stays open through a failed refresh", async ({ page }) => {
+    await data.resourceUsage.interceptPlatformAgentDetails();
+    await usagePage.gotoAgentResourceUsage();
+    await usagePage.agentToggle(PLATFORM_CY_ID).click();
+    await expect(usagePage.agentDetails()).toBeVisible();
+
+    await data.resourceUsage.interceptPlatformResourceUsage({ status: 500 });
+    await page.getByRole("button", { name: "Refresh" }).click();
+
+    await expect(page.getByTestId("refresh-failed-notice")).toBeVisible();
+    await expect(usagePage.agentToggle(PLATFORM_CY_ID)).toHaveAttribute("aria-expanded", "true");
+    await expect(usagePage.agentDetails()).toBeVisible();
   });
 
   test("has no Cost panel and no links, since an organization's agent pages are not an admin's to open", async () => {
