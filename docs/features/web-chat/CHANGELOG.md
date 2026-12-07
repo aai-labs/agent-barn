@@ -6,9 +6,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Current state
 
-- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles.
+- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles; a rail beside the chat jumps to the viewer's own messages.
 - In transition: nothing.
-- Next: search, with a new design to agree first.
+- Next: nothing.
 - Blockers: none.
 
 ## Changes
@@ -86,3 +86,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 - Fixed: the composer and message file chips are built from the shared Attachment primitives (`ui/src/components/ui/attachment.tsx`), as `docs/guidelines/webapp.md` requires, with the file-kind icons from Artifacts. The composer chip now lives in the Agents feature and reaches the vendored assistant-ui thread through a `ComposerAttachment` component slot, like its `UserMessage` override, instead of being written into the vendored file. Labels and behaviour are unchanged; a failed upload shows as an error chip that can still be removed.
 - Verified live on local k3d (Hermes `v2026.8.19`): a 70 KiB CSV attached in the Chat tab showed "Uploading…" and then its size, with a CSV icon and Remove; after sending, the chip under the message was labelled "Download q3-report.csv", and Colin answered with the file's line count. After the file was deleted from the Artifacts tab, the chip showed "Unavailable" in the dashed style with no download. The failed-upload chip was checked only in Playwright.
+
+### 2026-12-07 — Jump to your messages
+
+- Delivered: the open chat has a rail of ticks at its left edge, one per message the viewer sent among the loaded messages, shown from two messages up when the pane has room beside the message column. Hovering or focusing a tick previews the message (its file names when it has no text), choosing it scrolls that message to the top of the chat and keeps its tick current until the viewer scrolls; otherwise the tick for the message in view is current. It is a `nav` labelled "Your messages"; only the current tick is a tab stop, and the arrow keys, Home and End move between ticks. With reduced motion the jump is instant. UI only; no new dependency.
+- Changed: this replaces the planned search, by the user's decision, modelled on the in-chat navigator the user pointed to in ChatGPT. Messages off screen are laid out at an estimated height until shown, so a jump checks where it landed once scrolling stops and corrects it; a wheel, touch, pointer or key press in the chat cancels the correction.
+- Verified live on local k3d (Hermes), in Colin's Main chat with 13 sent messages: the rail showed 13 ticks with the newest current on opening; choosing "Hello" and a message in the middle put each 16px from the top with its tick current; focusing a tick showed its message in the tooltip, and the arrow keys, Home and Enter moved and jumped; at a 700px chat pane the rail was hidden. A first build marked the next short question current after a jump, which led to keeping the chosen tick current until the viewer scrolls. In headless Chromium, jumps of up to about 7,000px landed 16px from the top within 1.5 seconds.

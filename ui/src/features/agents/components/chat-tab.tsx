@@ -60,6 +60,7 @@ import {
   WebChatComposerAttachment,
   WebChatMessageAttachments,
 } from "./web-chat-attachments";
+import { type WebChatPrompt, WebChatPromptNavigator } from "./web-chat-prompt-navigator";
 
 interface ChatTabProps {
   agent: Agent;
@@ -68,6 +69,7 @@ interface ChatTabProps {
 
 const WEB_CHAT_FAILURE_PREFIX = "⚠️ I couldn't process that message.";
 const WEB_CHAT_FAILURE_FALLBACK = "The failure is recorded in this Connection's diagnostics.";
+const PROMPT_PREVIEW_LENGTH = 140;
 
 const WebChatAgentIdContext = createContext("");
 
@@ -128,6 +130,18 @@ function withLiveReply(messages: WebChatMessage[]): WebChatMessage[] {
       attachments: [],
     },
   ];
+}
+
+function promptPreview(message: WebChatMessage) {
+  const text = message.content.split(/\s+/).filter(Boolean).join(" ")
+    || message.attachments.map((file) => file.filename).join(", ");
+  return text.length > PROMPT_PREVIEW_LENGTH ? `${text.slice(0, PROMPT_PREVIEW_LENGTH).trimEnd()}…` : text;
+}
+
+function promptsIn(messages: WebChatMessage[]): WebChatPrompt[] {
+  return messages
+    .filter((message) => message.direction === "INBOUND")
+    .map((message) => ({ id: message.id, preview: promptPreview(message) }));
 }
 
 const WebChatUserMessage = () => {
@@ -197,6 +211,8 @@ function ChatThread({
     [sendMessage],
   );
   const attachmentAdapter = useWebChatAttachmentAdapter(agentId);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const prompts = useMemo(() => promptsIn(messages), [messages]);
   const runtime = useExternalStoreRuntime<WebChatMessage>({
     messages,
     isDisabled: !isAgentWorking || !canSend,
@@ -224,24 +240,27 @@ function ChatThread({
           onAnswer={answerApproval}
         />
         <WorkflowChatCardRenderer organizationId={organizationId} />
-        <Thread
-          components={{ UserMessage: WebChatUserMessage, ComposerAttachment: WebChatComposerAttachment }}
-          workingMessage={liveStatus ?? `${agentName} is working`}
-          beforeMessages={
-            hasEarlierMessages ? (
-              <div className="mb-6 flex justify-center">
-                <button
-                  type="button"
-                  className="af-btn af-btn-ghost af-btn-sm"
-                  disabled={isLoadingEarlierMessages}
-                  onClick={() => void loadEarlierMessages()}
-                >
-                  {isLoadingEarlierMessages ? "Loading earlier messages…" : "Load earlier messages"}
-                </button>
-              </div>
-            ) : null
-          }
-        />
+        <div ref={threadRef} className="@container relative h-full">
+          <Thread
+            components={{ UserMessage: WebChatUserMessage, ComposerAttachment: WebChatComposerAttachment }}
+            workingMessage={liveStatus ?? `${agentName} is working`}
+            beforeMessages={
+              hasEarlierMessages ? (
+                <div className="mb-6 flex justify-center">
+                  <button
+                    type="button"
+                    className="af-btn af-btn-ghost af-btn-sm"
+                    disabled={isLoadingEarlierMessages}
+                    onClick={() => void loadEarlierMessages()}
+                  >
+                    {isLoadingEarlierMessages ? "Loading earlier messages…" : "Load earlier messages"}
+                  </button>
+                </div>
+              ) : null
+            }
+          />
+          <WebChatPromptNavigator prompts={prompts} containerRef={threadRef} />
+        </div>
       </AssistantRuntimeProvider>
     </WebChatAgentIdContext.Provider>
   );

@@ -2,26 +2,24 @@
 
 import { useEffect, useState } from "react";
 
+import { usePrefersReducedMotion } from "./use-prefers-reduced-motion";
+
 const TYPING_STEP_MS = 35;
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 interface Typing {
   characters: string[];
   length: number;
 }
 
-function prefersReducedMotion() {
-  return typeof window === "undefined" || window.matchMedia(REDUCED_MOTION_QUERY).matches;
-}
-
 /** The text as shown: typed in a character at a time whenever it changes after the first render. */
 export function useTypedText(text: string): string {
+  const reducedMotion = usePrefersReducedMotion();
   const [current, setCurrent] = useState(text);
   const [typing, setTyping] = useState<Typing | null>(null);
 
   if (current !== text) {
     setCurrent(text);
-    setTyping(prefersReducedMotion() ? null : { characters: Array.from(text), length: 0 });
+    setTyping(reducedMotion ? null : { characters: Array.from(text), length: 0 });
   }
 
   useEffect(() => {

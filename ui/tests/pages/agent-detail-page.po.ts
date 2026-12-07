@@ -21,6 +21,24 @@ export class AgentDetailPage {
     await (await chooser).setFiles(files);
   }
 
+  /** The rail beside the open chat with one tick per message the viewer sent. */
+  promptNavigator(): Locator {
+    return this.page.getByRole("navigation", { name: "Your messages" });
+  }
+
+  promptTick(preview: string): Locator {
+    return this.promptNavigator().getByRole("button", { name: `Go to your message: ${preview}`, exact: true });
+  }
+
+  /** A message in the open chat, sent or received, by part of its text. */
+  chatMessage(text: string): Locator {
+    return this.page.locator("[data-message-id]").filter({ hasText: text });
+  }
+
+  async goToPrompt(preview: string) {
+    await this.promptTick(preview).click();
+  }
+
   async openFocusedActivity(agentId: string) {
     await this.page.goto(`/dashboard/${TEST_ORG_ID}/agents/${agentId}?tab=activity` +
       "&from=2026-09-10T00:00:00Z&to=2026-09-13T00:00:00Z" +

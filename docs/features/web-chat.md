@@ -124,6 +124,14 @@ generated title is stored, or it is renamed), the new title types in a character
 with reduced motion it switches at once
 (`../../ui/src/features/agents/hooks/use-typed-text.ts`).
 
+When the viewer has sent at least two of the open chat's loaded messages and the pane has
+room beside the message column, a rail at the chat's left edge has one tick per message
+they sent. Hovering or focusing a tick shows the start of that message, or its file names
+when it has no text; choosing it scrolls the message to the top of the chat and marks that tick current until
+the viewer scrolls; otherwise the tick for the message in view is current. The arrow keys, Home and End move between
+ticks. Only loaded messages get ticks; "Load earlier messages" adds the earlier ones
+(`../../ui/src/features/agents/components/web-chat-prompt-navigator.tsx`).
+
 The Archived section at the bottom of the chat list loads archived chats 100 at a time
 when opened, each with a Restore button. Choosing an archived chat opens it read-only: a
 "Restore chat" bar replaces sending and answering approvals until it is restored.
