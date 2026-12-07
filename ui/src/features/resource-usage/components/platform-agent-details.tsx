@@ -4,6 +4,7 @@ import { useInView } from "@/hooks/use-in-view";
 
 import { Muted, PANEL_GRID_STYLE, Panel, PanelSkeleton, StatusFacts, UsageFacts } from "./agent-detail-panels";
 import { usePlatformAgentDetails } from "../hooks/use-platform-agent-details";
+import type { ResourceUsageRange } from "../schemas";
 
 /**
  * What an opened Heaviest agents row shows: the same Status and Resource usage panels the
@@ -12,10 +13,10 @@ import { usePlatformAgentDetails } from "../hooks/use-platform-agent-details";
  * No Cost panel, and no links: a Platform Administrator has no Membership, so an
  * Organization's agent pages are not theirs to open. Mounted only while the row is open.
  */
-export function PlatformAgentDetails({ agentId }: { agentId: string }) {
+export function PlatformAgentDetails({ agentId, range }: { agentId: string; range: ResourceUsageRange }) {
   // An open row scrolled out of sight stops refreshing until it is back.
   const [ref, inView] = useInView<HTMLDivElement>();
-  const { details, isLoadingDetails, error } = usePlatformAgentDetails(agentId, { poll: inView });
+  const { details, isLoadingDetails, error } = usePlatformAgentDetails(agentId, range, { poll: inView });
   const failed = !!error || (!isLoadingDetails && !details);
 
   return (
