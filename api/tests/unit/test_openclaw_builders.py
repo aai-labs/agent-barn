@@ -32,6 +32,7 @@ from api.domains.agents.builders.openclaw import (
     LEGACY_WORKSPACE_MIGRATION_SH,
     LISTEN_IN_SYSTEM_PROMPT,
     OPENCLAW_GATEWAY_PORT,
+    OPENCLAW_LIVE_PORT,
     OPENCLAW_PLUGINS_SH,
     OPENCLAW_WORKSPACE_DIR,
 )
@@ -345,6 +346,44 @@ def test_config_map_and_startup_ship_the_listen_in_guard() -> None:
     ):
         assert key in config_map.data
         assert f'cp /app/config/{key} "$LISTEN_IN_DIR/{target}"' in START_SH
+
+
+def test_every_agent_ships_and_loads_the_live_updates_plugin_on_the_adapters_port() -> None:
+    config = build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000")
+    config_map = build_config_map(
+        _AGENT_ID,
+        _ORG_ID,
+        _NS,
+        "soul",
+        "identity",
+        "user",
+        "tools",
+        "agents",
+        "boot",
+        "bootstrap",
+        "heartbeat",
+        openclaw_config_overlay=config,
+    )
+    secret = build_secret_runtime(
+        _AGENT_ID,
+        _ORG_ID,
+        _NS,
+        runtime_api_key="runtime-key",
+        litellm_api_key="llm-key",
+        litellm_base_url="http://litellm:4000",
+    )
+
+    assert config["plugins"]["allow"].count("agentbarn-live") == 1
+    assert config["plugins"]["load"]["paths"].count("/home/node/.openclaw/local-plugins/agentbarn-live") == 1
+    assert config["plugins"]["entries"]["agentbarn-live"] == {"enabled": True}
+    for key, target in (
+        ("agentbarn-live-index.js", "index.js"),
+        ("agentbarn-live-package.json", "package.json"),
+        ("agentbarn-live-plugin.json", "openclaw.plugin.json"),
+    ):
+        assert key in config_map.data
+        assert f'cp /app/config/{key} "$LIVE_DIR/{target}"' in START_SH
+    assert secret.string_data["AGENTBARN_LIVE_PORT"] == str(OPENCLAW_LIVE_PORT)
 
 
 def test_listen_in_prompt_never_leaves_a_mention_unanswered() -> None:

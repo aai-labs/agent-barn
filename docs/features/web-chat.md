@@ -62,9 +62,10 @@ when the turn failed, and the `approval` an approval prompt asks for
 ([interactive approvals](interactive-approvals/CHANGELOG.md)). While a Hermes Agent
 works on a turn, the Member's message carries the answer it is writing as `live_text`,
 updated at most twice a second, and the step it is on as `live_status`: the text it wrote
-before its latest tool call, else that tool call's progress line. Both are `null` once the
-reply arrives or the turn ends ([live updates](../architecture/runtime-and-deployment.md)). OpenClaw Agents send only the
-whole reply. An Agent acting for the
+before its latest tool call, else that tool call's progress line. An OpenClaw Agent sends
+only `live_status`, the progress line of the latest tool it started, and then the whole
+reply. Both are `null` once the reply arrives or the turn ends
+([live updates](../architecture/runtime-and-deployment.md)). An Agent acting for the
 Member it chats with is covered in [Chat grants](chat-grants.md).
 
 ## Dashboard

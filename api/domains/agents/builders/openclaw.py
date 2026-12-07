@@ -48,6 +48,7 @@ _TELEMETRY_PUSH = _SCRIPTS / "plugins" / "telemetry-push"
 _OBSERVER = _SCRIPTS / "plugins" / "agentbarn-observer"
 _BOT_ENV = _SCRIPTS / "plugins" / "agentbarn-bot-env"
 _TASKS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-tasks"
+_LIVE_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-live"
 _WORKFLOWS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-workflows"
 _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
 
@@ -55,6 +56,7 @@ _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
 # the same value with no way to override it, so the runtime must not be moved
 # off it. The in-pod communications adapter is pointed here to match.
 OPENCLAW_GATEWAY_PORT = 18789
+OPENCLAW_LIVE_PORT = 8083
 
 # The agent workspace on the persistent volume; OpenClaw attaches local files from here.
 # The OpenClaw config, the legacy-migration script, and the file-delivery policy all use it.
@@ -100,6 +102,9 @@ OBSERVER_PLUGIN_JSON: str = (_OBSERVER / "openclaw.plugin.json").read_text()
 TASKS_PLUGIN_INDEX_JS: str = (_TASKS_PLUGIN / "index.js").read_text()
 TASKS_PLUGIN_PACKAGE_JSON: str = (_TASKS_PLUGIN / "package.json").read_text()
 TASKS_PLUGIN_JSON: str = (_TASKS_PLUGIN / "openclaw.plugin.json").read_text()
+LIVE_PLUGIN_INDEX_JS: str = (_LIVE_PLUGIN / "index.js").read_text()
+LIVE_PLUGIN_PACKAGE_JSON: str = (_LIVE_PLUGIN / "package.json").read_text()
+LIVE_PLUGIN_JSON: str = (_LIVE_PLUGIN / "openclaw.plugin.json").read_text()
 WORKFLOWS_PLUGIN_INDEX_JS: str = (_WORKFLOWS_PLUGIN / "index.js").read_text()
 WORKFLOWS_PLUGIN_PACKAGE_JSON: str = (_WORKFLOWS_PLUGIN / "package.json").read_text()
 WORKFLOWS_PLUGIN_JSON: str = (_WORKFLOWS_PLUGIN / "openclaw.plugin.json").read_text()
@@ -155,12 +160,20 @@ def _openclaw_config_core(
         # multi-user Agent would carry one person's private conversation into the next.
         "session": {"dmScope": "per-channel-peer"},
         "plugins": {
-            "allow": ["memory-core", "active-memory", "telemetry-push", "agentbarn-tasks", "agentbarn-workflows"],
+            "allow": [
+                "memory-core",
+                "active-memory",
+                "telemetry-push",
+                "agentbarn-tasks",
+                "agentbarn-workflows",
+                "agentbarn-live",
+            ],
             "load": {
                 "paths": [
                     "/home/node/.openclaw/local-plugins/telemetry-push",
                     "/home/node/.openclaw/local-plugins/agentbarn-tasks",
                     "/home/node/.openclaw/local-plugins/agentbarn-workflows",
+                    "/home/node/.openclaw/local-plugins/agentbarn-live",
                 ]
             },
             "slots": {"memory": "memory-core"},
@@ -191,6 +204,7 @@ def _openclaw_config_core(
                 },
                 # Only a tool, built per run with the session key; no hooks.
                 "agentbarn-workflows": {"enabled": True},
+                "agentbarn-live": {"enabled": True},
             },
         },
         "gateway": {
@@ -751,6 +765,9 @@ def build_config_map(
         data["agentbarn-tasks-index.js"] = TASKS_PLUGIN_INDEX_JS
         data["agentbarn-tasks-package.json"] = TASKS_PLUGIN_PACKAGE_JSON
         data["agentbarn-tasks-plugin.json"] = TASKS_PLUGIN_JSON
+        data["agentbarn-live-index.js"] = LIVE_PLUGIN_INDEX_JS
+        data["agentbarn-live-package.json"] = LIVE_PLUGIN_PACKAGE_JSON
+        data["agentbarn-live-plugin.json"] = LIVE_PLUGIN_JSON
         data["agentbarn-workflows-index.js"] = WORKFLOWS_PLUGIN_INDEX_JS
         data["agentbarn-workflows-package.json"] = WORKFLOWS_PLUGIN_PACKAGE_JSON
         data["agentbarn-workflows-plugin.json"] = WORKFLOWS_PLUGIN_JSON
@@ -812,6 +829,7 @@ def build_secret_runtime(
             "RUNTIME_API_URL": f"http://127.0.0.1:{OPENCLAW_GATEWAY_PORT}",
             "RUNTIME_MODEL": "openclaw/default",
             "RUNTIME_KIND": "openclaw",
+            "AGENTBARN_LIVE_PORT": str(OPENCLAW_LIVE_PORT),
             "AGENT_TRIGGER_RECEIPT_PATH": "/home/node/.openclaw/agent-trigger-receipts.sqlite3",
             "LITELLM_API_KEY": litellm_api_key,
             "LITELLM_BASE_URL": litellm_base_url,

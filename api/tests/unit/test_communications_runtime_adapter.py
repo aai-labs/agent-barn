@@ -5,6 +5,8 @@ import json
 import socket
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Self
@@ -1003,6 +1005,124 @@ def test_a_refused_live_update_stops_live_updates_but_not_the_reply(monkeypatch:
     ]
     assert [payload["text"] for _, url, payload in calls if url.endswith("/replies") and payload] == ["Hello"]
     assert [payload for _, url, payload in calls if url.endswith("/complete")] == [{"succeeded": True}]
+
+
+def _openclaw_turn_with_live_events(
+    monkeypatch: pytest.MonkeyPatch,
+    events_during_call: list[dict],
+    *,
+    live_updates: bool = True,
+    events_after_call: tuple[dict, ...] = (),
+) -> tuple[ModuleType, list[tuple[str, str, dict | None]]]:
+    adapter = _load_adapter(monkeypatch)
+    calls: list[tuple[str, str, dict | None]] = []
+    clock = iter(float(i) for i in range(1_000))
+
+    def fake_request(method: str, url: str, *, headers: dict[str, str], payload: dict | None = None, **_):
+        del headers
+        calls.append((method, url, payload))
+
+    def fake_turn(url: str, *, payload: dict, **_):
+        calls.append(("POST", url, payload))
+        for event in events_during_call:
+            adapter.apply_live_event(event)
+        return {"choices": [{"message": {"content": "It is sunny."}}]}
+
+    monkeypatch.setattr(adapter, "http_request", fake_request)
+    monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
+    monkeypatch.setattr(adapter.time, "monotonic", lambda: next(clock))
+
+    adapter.run_delivery({**_delivery(), "live_updates": live_updates})
+    for event in events_after_call:
+        adapter.apply_live_event(event)
+    return adapter, calls
+
+
+def _openclaw_live_updates(calls: list[tuple[str, str, dict | None]]) -> list[tuple[str | None, str | None]]:
+    return [
+        (payload["text"], payload["status"])
+        for method, url, payload in calls
+        if method == "PUT" and url.endswith("/deliveries/delivery-1/live") and payload is not None
+    ]
+
+
+_OPENCLAW_SESSION = "connection:connection-1:user-1:thread-1"
+
+
+def test_openclaw_tool_starts_show_live_for_the_turn_whatever_form_its_session_key_takes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, calls = _openclaw_turn_with_live_events(
+        monkeypatch,
+        [
+            {"session_key": f"agent:main:{_OPENCLAW_SESSION.upper()}", "tool": "exec", "detail": "ls -la"},
+            {"session_key": "connection:other:user-2:main", "tool": "exec", "detail": "whoami"},
+            {"session_key": _OPENCLAW_SESSION, "tool": "web_search"},
+            {"session_key": _OPENCLAW_SESSION, "detail": "no tool"},
+        ],
+        events_after_call=({"session_key": _OPENCLAW_SESSION, "tool": "exec", "detail": "date"},),
+    )
+
+    assert _openclaw_live_updates(calls) == [
+        (None, "Running exec: ls -la"),
+        (None, "web_search"),
+    ]
+    assert [url.rsplit("/", 1)[-1] for method, url, _ in calls if method != "PUT"] == [
+        "completions",
+        "replies",
+        "complete",
+    ]
+
+
+def test_openclaw_turn_takes_no_live_events_without_live_updates(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, calls = _openclaw_turn_with_live_events(
+        monkeypatch,
+        [{"session_key": _OPENCLAW_SESSION, "tool": "exec", "detail": "date"}],
+        live_updates=False,
+    )
+
+    assert _openclaw_live_updates(calls) == []
+
+
+def test_the_live_listener_hands_posted_events_to_the_open_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch)
+    calls: list[tuple[str, dict | None]] = []
+    monkeypatch.setattr(
+        adapter, "http_request", lambda method, url, *, headers, payload=None: calls.append((url, payload))
+    )
+    turn = adapter.LiveTurn("delivery-1")
+    adapter._open_live_turn(_OPENCLAW_SESSION, turn)
+    server = adapter.HTTPServer(("127.0.0.1", 0), adapter.LiveEventHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def post(path: str, body: dict) -> int:
+        request = urllib.request.Request(
+            f"{base}{path}", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status
+        except urllib.error.HTTPError as exc:
+            return exc.code
+
+    try:
+        statuses = [
+            post("/live", {"session_key": _OPENCLAW_SESSION, "tool": "exec", "detail": "date"}),
+            post("/live", {"session_key": "unknown", "tool": "exec", "detail": "ignored"}),
+            post("/other", {"session_key": _OPENCLAW_SESSION, "tool": "exec", "detail": "ignored"}),
+        ]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert statuses == [204, 204, 404]
+    assert calls == [
+        (
+            "http://communications.test/agents/agent-1/deliveries/delivery-1/live",
+            {"text": None, "status": "Running exec: date"},
+        )
+    ]
 
 
 def test_hermes_approval_request_relays_regardless_of_verbose_mode(monkeypatch: pytest.MonkeyPatch) -> None:
