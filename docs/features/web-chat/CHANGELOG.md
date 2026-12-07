@@ -6,9 +6,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Current state
 
-- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed and can be restored.
+- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed and can be restored; Stop halts the runtime's work on both runtimes.
 - In transition: nothing.
-- Next: Stop that halts the runtime; live answer text and progress on Hermes; attachments; search; generated titles; feedback.
+- Next: live answer text and progress on Hermes; attachments; search; generated titles; feedback.
 - Blockers: none.
 
 ## Changes
@@ -29,3 +29,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 - Delivered: `GET .../web-chat/threads?archived=true` lists the caller's archived chats, most recently archived first, including renamed chats with no messages, paged with `before_thread_id`. New `POST .../web-chat/threads/{thread_id}/restore` (`agent.update`, `204`). The chat list has an Archived section with Restore.
 - Changed: the archive confirmation points to the Archived section instead of saying a new message brings the chat back. Web Chat routes answer `422` through `HTTP_422_UNPROCESSABLE_CONTENT`, the constant Starlette no longer deprecates.
+
+### 2026-12-07 — Stop that stops the runtime
+
+- Delivered: a cancel stops the turn's runtime work. Hermes: the adapter calls `POST /v1/runs/{run_id}/stop`, right after `POST /v1/runs` returns when the cancel came first. OpenClaw: the adapter closes the turn's blocking `/v1/chat/completions` connection, which aborts the run. A turn cancelled before its runtime call starts skips the call, and a cancelled turn completes as `CANCELLED` instead of as a runtime failure. Running Agents pick this up on Update or restart.
+- Verified live on local k3d (Hermes `v2026.8.19`, OpenClaw `2026.8.2`), stopping a chat while the Agent ran `sleep 150 && echo finished > /tmp/stopcheck.txt`: Hermes interrupted the command in the same second (`exit_code` 130), the file was never written, and no reply followed. OpenClaw ended the run as `aborted` about 8 seconds later and made no further model calls, but the command it had already started kept running and wrote the file when it finished.
+- Follow-up: OpenClaw does not kill a command already running when its run is aborted.

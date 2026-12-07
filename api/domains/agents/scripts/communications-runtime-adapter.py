@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
+import http.client
 import json
 import os
 import re
+import socket
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from collections.abc import Callable
 
 COMMUNICATIONS_URL = os.environ["COMMUNICATIONS_URL"].rstrip("/")
 COMMUNICATIONS_API_KEY = os.environ["COMMUNICATIONS_API_KEY"]
@@ -59,6 +64,11 @@ _APPROVAL_CHOICES = frozenset({"once", "session", "always", "deny"})
 _APPROVAL_CHOICE_ALIASES = {"approve": "once", "approved": "once", "allow": "once"}
 _MANUAL_APPROVAL_CHOICES = ("once", "deny")
 _APPROVAL_METADATA_KEY = "approval_id"
+_CANCELLED_COMPLETION = {
+    "succeeded": False,
+    "error_code": "CANCELLED",
+    "error_message": "Cancelled by user",
+}
 
 
 class ActiveRun:
@@ -73,34 +83,49 @@ class ActiveRun:
         self.thread.join(timeout)
 
 
-class InFlightDelivery:
+class _TurnCancelled(Exception):
+    pass
+
+
+class InFlightTurn:
+    def __init__(self, cancel_requested: bool) -> None:
+        self.cancel_requested = cancel_requested
+        self.abort: Callable[[], None] | None = None
+
+
+class InFlightDeliveries:
+    """Turns this adapter is running, so a cancel can stop the runtime's work for one."""
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._delivery_id: str | None = None
-        self._session_key: str | None = None
-        self._cancel_requested = False
+        self._turns: dict[str, InFlightTurn] = {}
         self._pending_cancel_requests: dict[str, float] = {}
 
-    def begin(self, delivery_id: str, session_key: str) -> None:
+    def begin(self, delivery_id: str) -> None:
         with self._lock:
-            now = time.monotonic()
-            self._prune_pending_cancels(now)
-            self._delivery_id = delivery_id
-            self._session_key = session_key
-            self._cancel_requested = self._pending_cancel_requests.pop(delivery_id, None) is not None
+            self._prune_pending_cancels(time.monotonic())
+            cancel_requested = self._pending_cancel_requests.pop(delivery_id, None) is not None
+            self._turns[delivery_id] = InFlightTurn(cancel_requested)
+
+    def set_abort(self, delivery_id: str, abort: Callable[[], None]) -> bool:
+        """Record how to stop the turn's runtime work; True when a cancel already arrived."""
+        with self._lock:
+            turn = self._turns.get(delivery_id)
+            if turn is None:
+                return False
+            turn.abort = abort
+            return turn.cancel_requested
 
     def clear(self, delivery_id: str) -> None:
         with self._lock:
-            if self._delivery_id != delivery_id:
-                return
-            self._delivery_id = None
-            self._session_key = None
-            self._cancel_requested = False
+            self._turns.pop(delivery_id, None)
             self._pending_cancel_requests.pop(delivery_id, None)
 
-    def request_cancel(self, delivery_id: str) -> str | None:
+    def request_cancel(self, delivery_id: str) -> Callable[[], None] | None:
+        """Mark the turn cancelled and return its abort, if one is recorded yet."""
         with self._lock:
-            if self._delivery_id != delivery_id:
+            turn = self._turns.get(delivery_id)
+            if turn is None:
                 now = time.monotonic()
                 self._prune_pending_cancels(now)
                 self._pending_cancel_requests[delivery_id] = now
@@ -108,12 +133,13 @@ class InFlightDelivery:
                     oldest_delivery_id = min(self._pending_cancel_requests.items(), key=lambda item: item[1])[0]
                     del self._pending_cancel_requests[oldest_delivery_id]
                 return None
-            self._cancel_requested = True
-            return self._session_key
+            turn.cancel_requested = True
+            return turn.abort
 
     def is_cancel_requested(self, delivery_id: str) -> bool:
         with self._lock:
-            return self._delivery_id == delivery_id and self._cancel_requested
+            turn = self._turns.get(delivery_id)
+            return turn is not None and turn.cancel_requested
 
     def _prune_pending_cancels(self, now: float) -> None:
         cutoff = now - PENDING_CANCEL_TTL_SECONDS
@@ -122,7 +148,7 @@ class InFlightDelivery:
                 del self._pending_cancel_requests[delivery_id]
 
 
-IN_FLIGHT = InFlightDelivery()
+IN_FLIGHT = InFlightDeliveries()
 
 
 def http_request(
@@ -174,11 +200,54 @@ def session_key_for(delivery: dict) -> str:
 
 
 def request_local_cancel(delivery_id: str) -> None:
-    # Neither pinned runtime exposes a proven abort handle for the OpenAI-style
-    # chat-completions request. Marking the in-flight turn is still immediate:
-    # its eventual result is suppressed locally and rejected atomically by the
-    # durable source-delivery check in Communications.
-    IN_FLIGHT.request_cancel(delivery_id)
+    abort = IN_FLIGHT.request_cancel(delivery_id)
+    if abort is not None:
+        threading.Thread(target=_run_abort, args=(delivery_id, abort), daemon=True).start()
+
+
+def _run_abort(delivery_id: str, abort: Callable[[], None]) -> None:
+    try:
+        abort()
+    except Exception as exc:
+        print(f"[communications-adapter] stopping delivery {delivery_id} failed: {exc}", flush=True)
+
+
+def runtime_turn_request(
+    url: str,
+    *,
+    headers: dict[str, str],
+    payload: dict,
+    timeout: float,
+    on_connected: Callable[[http.client.HTTPConnection], None],
+) -> dict:
+    """A blocking runtime call whose connection is handed out first, so a cancel can close it."""
+    parts = urllib.parse.urlsplit(url)
+    connection_class = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+    connection = connection_class(parts.netloc, timeout=timeout)
+    try:
+        connection.connect()
+        on_connected(connection)
+        connection.request("POST", parts.path, body=json.dumps(payload).encode(), headers=headers)
+        response = connection.getresponse()
+        body = response.read()
+        if response.status >= 400:
+            raise RuntimeError(f"HTTP {response.status}: {body.decode(errors='replace')[:500]}")
+        return json.loads(body)
+    finally:
+        connection.close()
+
+
+def _disconnect(connection: http.client.HTTPConnection) -> None:
+    if connection.sock is not None:
+        connection.sock.shutdown(socket.SHUT_RDWR)
+
+
+def _stop_hermes_run(run_id: str, session_key: str, delivery_id: str) -> None:
+    http_request(
+        "POST",
+        f"{RUNTIME_API_URL}/v1/runs/{run_id}/stop",
+        headers=runtime_headers(session_key, f"{delivery_id}:stop"),
+    )
 
 
 def post_reply(delivery_id: str, text: str, *, suffix: str = "", approval: dict | None = None) -> None:
@@ -285,7 +354,9 @@ def _failure(delivery_id: str, error: Exception) -> dict:
 
 def complete_delivery(delivery_id: str, *, succeeded: bool, error: Exception | None = None) -> None:
     completion: dict = {"succeeded": succeeded}
-    if error is not None:
+    if not succeeded and IN_FLIGHT.is_cancel_requested(delivery_id):
+        completion = _CANCELLED_COMPLETION
+    elif error is not None:
         completion = {**_failure(delivery_id, error), "succeeded": succeeded}
     _TURN_STARTED.pop(delivery_id, None)
     http_request(
@@ -349,14 +420,22 @@ def run_delivery_chat_completions(delivery: dict) -> None:
     delivery_id = delivery["delivery_id"]
     envelope = delivery["envelope"]
     session_key = session_key_for(delivery)
-    IN_FLIGHT.begin(delivery_id, session_key)
+    IN_FLIGHT.begin(delivery_id)
     _mark_turn_started(delivery_id)
+
+    def on_connected(connection: http.client.HTTPConnection) -> None:
+        if IN_FLIGHT.set_abort(delivery_id, lambda: _disconnect(connection)):
+            _disconnect(connection)
+
+    completion: dict
     try:
-        result = http_request(
-            "POST",
+        if IN_FLIGHT.is_cancel_requested(delivery_id):
+            raise _TurnCancelled
+        result = runtime_turn_request(
             f"{RUNTIME_API_URL}/v1/chat/completions",
             headers=runtime_headers(session_key, delivery_id),
             timeout=_RUNTIME_TURN_TIMEOUT_SECONDS,
+            on_connected=on_connected,
             payload={
                 "model": RUNTIME_MODEL,
                 "stream": False,
@@ -365,11 +444,7 @@ def run_delivery_chat_completions(delivery: dict) -> None:
             },
         )
         if IN_FLIGHT.is_cancel_requested(delivery_id):
-            completion: dict = {
-                "succeeded": False,
-                "error_code": "CANCELLED",
-                "error_message": "Cancelled by user",
-            }
+            completion = _CANCELLED_COMPLETION
         elif _spend_limit_reached(delivery_id):
             completion = _failure(delivery_id, _SPEND_LIMIT_ERROR)
         else:
@@ -377,7 +452,7 @@ def run_delivery_chat_completions(delivery: dict) -> None:
             post_reply(delivery_id, reply)
             completion = {"succeeded": True}
     except Exception as exc:
-        completion = _failure(delivery_id, exc)
+        completion = _CANCELLED_COMPLETION if IN_FLIGHT.is_cancel_requested(delivery_id) else _failure(delivery_id, exc)
     _TURN_STARTED.pop(delivery_id, None)
     try:
         http_request(
@@ -520,6 +595,7 @@ def _run_and_drain(delivery: dict, session_key: str) -> None:
         daemon=True,
     )
     heartbeat.start()
+    IN_FLIGHT.begin(delivery_id)
     _mark_turn_started(delivery_id)
     run_id = None
     try:
@@ -531,6 +607,9 @@ def _run_and_drain(delivery: dict, session_key: str) -> None:
         )
         run_id = started["run_id"]
         _remember_run_session(run_id, session_key)
+        stop_run = functools.partial(_stop_hermes_run, run_id, session_key, delivery_id)
+        if IN_FLIGHT.set_abort(delivery_id, stop_run):
+            _run_abort(delivery_id, stop_run)
         _drain_run(
             started["run_id"],
             delivery_id,
@@ -550,6 +629,7 @@ def _run_and_drain(delivery: dict, session_key: str) -> None:
             print(f"[communications-adapter] delivery {delivery_id} already resolved: {report_exc}", flush=True)
     finally:
         heartbeat_stopped.set()
+        IN_FLIGHT.clear(delivery_id)
         _forget_run_session(run_id)
         with _ACTIVE_RUNS_LOCK:
             active = _ACTIVE_RUNS.get(session_key)

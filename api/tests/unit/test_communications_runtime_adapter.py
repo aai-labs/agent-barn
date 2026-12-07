@@ -2,6 +2,7 @@ import ast
 import importlib.util
 import io
 import json
+import socket
 import tempfile
 import threading
 from pathlib import Path
@@ -122,11 +123,13 @@ def test_run_delivery_posts_reply_then_completion(monkeypatch: pytest.MonkeyPatc
     def fake_request(_method: str, url: str, *, headers: dict[str, str], payload: dict | None = None, **_):
         del headers
         calls.append((url, payload))
-        if url.endswith("/v1/chat/completions"):
-            return {"choices": [{"message": {"content": "agent reply"}}]}
-        return None
+
+    def fake_turn(url: str, *, payload: dict, **_):
+        calls.append((url, payload))
+        return {"choices": [{"message": {"content": "agent reply"}}]}
 
     monkeypatch.setattr(adapter, "http_request", fake_request)
+    monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
 
     adapter.run_delivery(_delivery())
 
@@ -175,12 +178,14 @@ def test_cancel_during_runtime_work_suppresses_reply(monkeypatch: pytest.MonkeyP
     def fake_request(_method: str, url: str, *, headers: dict[str, str], payload: dict | None = None, **_):
         del headers
         calls.append((url, payload))
-        if url.endswith("/v1/chat/completions"):
-            adapter.request_local_cancel("delivery-1")
-            return {"choices": [{"message": {"content": "late reply"}}]}
-        return None
+
+    def fake_turn(url: str, *, payload: dict, **_):
+        calls.append((url, payload))
+        adapter.IN_FLIGHT.request_cancel("delivery-1")
+        return {"choices": [{"message": {"content": "late reply"}}]}
 
     monkeypatch.setattr(adapter, "http_request", fake_request)
+    monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
 
     adapter.run_delivery(_delivery())
 
@@ -194,10 +199,10 @@ def test_cancel_during_runtime_work_suppresses_reply(monkeypatch: pytest.MonkeyP
 
 def test_cancel_before_delivery_start_is_applied_when_delivery_begins(monkeypatch: pytest.MonkeyPatch) -> None:
     adapter = _load_adapter(monkeypatch)
-    in_flight = adapter.InFlightDelivery()
+    in_flight = adapter.InFlightDeliveries()
 
     assert in_flight.request_cancel("delivery-1") is None
-    in_flight.begin("delivery-1", "session-1")
+    in_flight.begin("delivery-1")
 
     assert in_flight.is_cancel_requested("delivery-1") is True
 
@@ -1033,3 +1038,135 @@ def test_a_run_id_that_is_not_a_plain_name_is_not_recorded(monkeypatch: pytest.M
     adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
     adapter._remember_run_session("../escape", "connection:x:y:z")
     assert list(Path(adapter._RUN_SESSIONS_DIR).iterdir()) == []
+
+
+class _SilentRuntime:
+    """A runtime that accepts one turn and never answers, recording when the adapter hangs up."""
+
+    def __init__(self) -> None:
+        self._server = socket.create_server(("127.0.0.1", 0))
+        self.url = f"http://127.0.0.1:{self._server.getsockname()[1]}"
+        self.turn_received = threading.Event()
+        self.hung_up = threading.Event()
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        connection, _ = self._server.accept()
+        with connection:
+            received = b""
+            while b"\r\n\r\n" not in received:
+                received += connection.recv(65536)
+            self.turn_received.set()
+            while connection.recv(65536):
+                pass
+            self.hung_up.set()
+
+
+def test_stopping_an_openclaw_turn_hangs_up_on_the_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch)
+    runtime = _SilentRuntime()
+    monkeypatch.setattr(adapter, "RUNTIME_API_URL", runtime.url)
+    completions: list[dict | None] = []
+    monkeypatch.setattr(
+        adapter,
+        "http_request",
+        lambda _method, url, *, headers, payload=None, **_: (
+            completions.append(payload) if url.endswith("/complete") else None
+        ),
+    )
+    turn = threading.Thread(target=adapter.run_delivery, args=(_delivery(),), daemon=True)
+    turn.start()
+    assert runtime.turn_received.wait(5)
+
+    adapter.request_local_cancel("delivery-1")
+
+    assert runtime.hung_up.wait(5)
+    turn.join(5)
+    assert completions == [{"succeeded": False, "error_code": "CANCELLED", "error_message": "Cancelled by user"}]
+
+
+def test_an_openclaw_turn_cancelled_before_it_starts_never_reaches_the_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch)
+    turn = Mock()
+    completions: list[dict | None] = []
+    monkeypatch.setattr(adapter, "runtime_turn_request", turn)
+    monkeypatch.setattr(
+        adapter,
+        "http_request",
+        lambda _method, url, *, headers, payload=None, **_: (
+            completions.append(payload) if url.endswith("/complete") else None
+        ),
+    )
+
+    adapter.request_local_cancel("delivery-1")
+    adapter.run_delivery(_delivery())
+
+    turn.assert_not_called()
+    assert completions == [{"succeeded": False, "error_code": "CANCELLED", "error_message": "Cancelled by user"}]
+
+
+def test_stopping_a_hermes_turn_stops_its_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    calls: list[tuple[str, dict | None]] = []
+
+    def fake_http_request(method, url, *, headers, payload=None):
+        calls.append((url, payload))
+        return {"run_id": "run-1"} if url.endswith("/v1/runs") else None
+
+    def events_after_a_stop(_req, timeout=900):
+        abort = adapter.IN_FLIGHT.request_cancel("delivery-1")
+        abort()
+        return _FakeSSEResponse(_sse_bytes([("run.cancelled", {})]))
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter.urllib.request, "urlopen", events_after_a_stop)
+
+    adapter._run_and_drain(_DELIVERY, adapter.session_key_for(_DELIVERY))
+
+    assert [url for url, _ in calls if "/v1/runs" in url] == [
+        "http://runtime.test/v1/runs",
+        "http://runtime.test/v1/runs/run-1/stop",
+    ]
+    assert [payload for url, payload in calls if url.endswith("/complete")] == [
+        {"succeeded": False, "error_code": "CANCELLED", "error_message": "Cancelled by user"}
+    ]
+
+
+def test_a_hermes_stop_that_arrives_before_the_run_starts_stops_it_once_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    calls: list[str] = []
+
+    def fake_http_request(method, url, *, headers, payload=None):
+        calls.append(url)
+        if url.endswith("/v1/runs"):
+            adapter.request_local_cancel("delivery-1")
+            return {"run_id": "run-1"}
+        return None
+
+    def fake_urlopen(req, timeout=900):
+        calls.append(req.full_url)
+        return _FakeSSEResponse(_sse_bytes([("run.cancelled", {})]))
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter.urllib.request, "urlopen", fake_urlopen)
+
+    adapter._run_and_drain(_DELIVERY, adapter.session_key_for(_DELIVERY))
+
+    assert calls[:3] == [
+        "http://runtime.test/v1/runs",
+        "http://runtime.test/v1/runs/run-1/stop",
+        "http://runtime.test/v1/runs/run-1/events",
+    ]
+
+
+def test_a_cancel_signal_runs_the_turns_abort_off_the_control_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch)
+    aborted = threading.Event()
+    adapter.IN_FLIGHT.begin("delivery-1")
+    adapter.IN_FLIGHT.set_abort("delivery-1", aborted.set)
+
+    adapter.request_local_cancel("delivery-1")
+
+    assert aborted.wait(5)

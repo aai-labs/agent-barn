@@ -54,7 +54,7 @@ need `agent.update`, and every route acts only on the caller's own chats.
 | `POST threads/{thread_id}/restore` | `agent.update` | Brings an archived chat back to the list; `204` whether or not it was archived. |
 | `GET messages` | `activity.read` | One chat's messages in time order. Without a cursor, the newest `limit` (1–500, default 500). `before_id` returns the `limit` messages just before that message; `after_id` returns the messages after it. Giving both is `422`. |
 | `POST messages` | `agent.update` | Sends `text` (up to 20,000 characters) to `thread_id`; `202` with the stored message. Refused when the Organization's [Tier](tiers.md) leaves out Web Chat, unless `approval_id` answers a command approval the Agent asked for. |
-| `POST threads/{thread_id}/stop` | `agent.update` | Asks the runtime to cancel the chat's active turn; `204` whether or not one was active. |
+| `POST threads/{thread_id}/stop` | `agent.update` | Cancels the chat's active turn and stops the runtime's work on it ([cancellation](../architecture/runtime-and-deployment.md)); `204` whether or not one was active. |
 | `GET stream` | `activity.read` | Server-sent events for one chat: without `from_id`, the newest 500 messages; with `from_id`, that message and every later one. Then each new or changed message as it is committed, with keep-alive comments while idle. |
 
 Each message carries its Delivery's status, `cancel_requested_at`, a safe `error_message`
