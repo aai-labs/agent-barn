@@ -1810,6 +1810,9 @@ class AgentRepository:
             set_by_platform = by_platform and agent_storage_size_id is not None
             if previous_id == agent_storage_size_id and persisted.agent_storage_size_set_by_platform == set_by_platform:
                 return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
+            if by_platform and agent_storage_size_id is None and not persisted.agent_storage_size_set_by_platform:
+                # No override to clear: the size is the Organization's choice, so it stays.
+                return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
             size = None
             if agent_storage_size_id is not None:
                 size = self._lock_choosable_storage_size(

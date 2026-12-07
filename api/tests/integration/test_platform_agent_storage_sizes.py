@@ -7,11 +7,14 @@ Platform Agents list shows it. And, as for every choice, a volume only grows.
 
 from uuid import UUID, uuid7
 
+import pytest
 from fastapi import status
 from hamcrest import assert_that, equal_to, has_entries, has_length
 
 from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize, OrganizationAgentStorageSize
 from api.domains.agents.models import Agent
+from api.domains.agents.repository import AgentRepository, AgentStorageSizeSetByPlatform
+from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.events.catalog import AGENT_AGENT_STORAGE_SIZE_CHANGED
 from api.domains.events.models import EventScope, OutboxMessage
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -233,6 +236,41 @@ def test_an_override_can_be_cleared_after_the_agent_grew_past_the_default():
                     provisioned_storage_bytes=20 * GIB,
                 ),
             )
+
+
+def test_clearing_an_agent_with_no_override_changes_nothing():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        large = _size(context, "Large")
+        agent = _stored_agent(context)
+        agent.agent_storage_size_id = large.id
+        _delegate(context).save(agent)
+        admin = _platform_admin(context)
+
+        with when("an administrator clears the override of an Agent whose Organization chose Large"):
+            response = _override(context, admin, None)
+
+        with then("the Agent stays on Large and nothing is recorded"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(_stored_agent(context).agent_storage_size_id, equal_to(large.id))
+            assert_that(_events(context), has_length(0))
+
+
+def test_an_override_set_after_the_organizations_check_still_locks_it_out():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        large, medium = _size(context, "Large"), _size(context, "Medium", 10)
+        agent = _stored_agent(context)
+        agent.agent_storage_size_id = large.id
+        agent.agent_storage_size_set_by_platform = True
+        _delegate(context).save(agent)
+        repository = context.injector.get(AgentRepository)
+        actor = ActorIdentity(type=ActorIdentityType.USER, id=context.user.id)
+
+        with then("writing the Organization's choice, as if its check came before the override, is refused"):
+            with pytest.raises(AgentStorageSizeSetByPlatform):
+                repository.set_agent_storage_size_with_event(
+                    context.agent, medium.id, actor=actor, actor_display="Owner"
+                )
+            assert_that(_stored_agent(context).agent_storage_size_id, equal_to(large.id))
 
 
 def test_the_platform_list_shows_each_agents_storage():
