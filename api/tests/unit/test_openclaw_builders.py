@@ -31,6 +31,8 @@ from api.domains.agents.builders.artifacts import (
 from api.domains.agents.builders.openclaw import (
     LEGACY_WORKSPACE_MIGRATION_SH,
     LISTEN_IN_SYSTEM_PROMPT,
+    OPENCLAW_BOOTSTRAP_MAX_CHARS,
+    OPENCLAW_BOOTSTRAP_TOTAL_MAX_CHARS,
     OPENCLAW_GATEWAY_PORT,
     OPENCLAW_LIVE_PORT,
     OPENCLAW_PLUGINS_SH,
@@ -65,6 +67,16 @@ def test_gateway_config_disables_ambient_model_backed_heartbeats() -> None:
     config = build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000")
 
     assert config["agents"]["defaults"]["heartbeat"] == {"every": "0m", "target": "none"}
+
+
+def test_gateway_config_raises_openclaws_bootstrap_limits() -> None:
+    """OpenClaw keeps only the head and tail of a bootstrap file over its 20,000-character
+    default, and the sections Agent Barn appends to AGENTS.md leave a Template too little
+    of that."""
+    config = build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000")
+
+    assert config["agents"]["defaults"]["bootstrapMaxChars"] == OPENCLAW_BOOTSTRAP_MAX_CHARS == 40_000
+    assert config["agents"]["defaults"]["bootstrapTotalMaxChars"] == OPENCLAW_BOOTSTRAP_TOTAL_MAX_CHARS == 80_000
 
 
 def test_gateway_config_isolates_each_persons_direct_messages() -> None:

@@ -645,8 +645,8 @@ _SECRET_LOG = "SECRET LOG LINE from the agent's own container"
 _SECRET_REASON = "SECRET free-text reason from the agent's healthz"
 
 
-def _details(context, agent_id: UUID):
-    return context.client.get(_DETAILS.format(agent_id=agent_id), headers=_auth(context.access_token))
+def _details(context, agent_id: UUID, query: str = ""):
+    return context.client.get(_DETAILS.format(agent_id=agent_id) + query, headers=_auth(context.access_token))
 
 
 def _cluster_says(
@@ -802,6 +802,26 @@ def test_an_opened_rows_health_restarts_and_usage_are_read_together():
             # Prometheus reads. At least 4 allows one late thread on a slow machine and still
             # rules out usage alone running in parallel (3), let alone everything in turn (1).
             assert_that(everything.peak, greater_than_or_equal_to(4))
+
+
+def test_an_opened_row_covers_the_range_the_page_asks_for():
+    with given(
+        [
+            *_BASE_GIVEN,
+            _two_organizations("owner-det-range-a@example.com", "owner-det-range-b@example.com"),
+            _reports(lambda c: {c.cy.id: _reading(1.0, 0.1)}),
+            _cluster_says(),
+            *_platform_admin("admin-details-range@example.com"),
+        ]
+    ) as context:
+        with when("the admin opens an agent with the page set to the last 14 days"):
+            response = _details(context, context.cy.id, "?range=14d")
+
+        with then("its usage covers 14 days, one point an hour"):
+            usage = response.json()["resource_usage"]
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(usage["range"], equal_to("14d"))
+            assert_that(usage["step_seconds"], equal_to(3600))
 
 
 def test_an_opened_row_carries_the_agents_request_beside_its_limit():

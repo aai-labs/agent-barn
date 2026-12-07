@@ -43,6 +43,7 @@ from api.domains.agents.builders.hermes import (
     bot_passthrough_names,
     with_passthrough_placeholders,
 )
+from api.domains.agents.runtime_policy import build_scheduled_runs_policy_md
 from api.domains.communications.models import ConversationLocation
 from api.domains.communications.plugins.agentbarn_telegram import AgentBarnTelegramRuntime
 from api.domains.file_sync.rules import rules_manifest
@@ -554,6 +555,29 @@ def test_config_map_contains_runtime_adapter_and_scoped_slack_access_plugin() ->
     # OpenClaw's plugin has no business in a Hermes ConfigMap.
     assert "openclaw-messaging.js" not in config_map.data
     assert not any("allowlist" in name or "deny-dms" in name for name in config_map.data)
+
+
+def test_soul_md_carries_the_scheduled_runs_policy() -> None:
+    """Pinned Hermes builds a cron run with `skip_context_files` unless the job has a
+    workdir, so it loads SOUL.md but not /workspace/AGENTS.md. The scheduled-runs
+    policy appended to AGENTS.md never reached those runs, and a Scrum Master's cron
+    run went looking for the retired `agentbarn-message` client to send a ping."""
+    config_map = build_hermes_config_map(
+        _AGENT_ID,
+        _ORG_ID,
+        _NS,
+        "soul",
+        "identity",
+        "user",
+        "tools",
+        "agents",
+        "boot",
+        "heartbeat",
+        build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000"),
+    )
+
+    assert config_map.data["SOUL.md"].startswith("soul")
+    assert build_scheduled_runs_policy_md() in config_map.data["SOUL.md"]
 
 
 def test_runtime_secret_contains_only_runtime_and_llm_credentials() -> None:

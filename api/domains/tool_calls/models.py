@@ -117,3 +117,21 @@ class StoredToolCall:
     occurred_at: datetime
     tool_name: str
     arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ReviewedToolCall:
+    """A tool call in full, as the activity review reads it."""
+
+    id: UUID
+    stored_at: datetime
+    occurred_at: datetime
+    tool_name: str
+    arguments: dict[str, Any]
+    result: Any | None
+    status: ToolCallStatus
+
+    @property
+    def running(self) -> bool:
+        """Still waiting for its result."""
+        return self.status == ToolCallStatus.PENDING

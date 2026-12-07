@@ -386,7 +386,7 @@ class PlatformResourceUsageService:
             logger.warning("Platform Agent requests are unavailable", exc_info=True)
             return {}
 
-    def get_agent_details(self, agent_id: UUID) -> PlatformAgentDetailsRead:
+    def get_agent_details(self, agent_id: UUID, usage_range: ResourceUsageRange) -> PlatformAgentDetailsRead:
         """Status and usage for one live Agent, for a Heaviest agents row that is opened.
 
         The same facts the Organization overview's panels show, from the same sources, but
@@ -401,7 +401,7 @@ class PlatformResourceUsageService:
         health = diagnostics = usage = None
         if has_container:
             restarts_read = _ROW_READS.submit(self.agent_service.runtime_restarts, agent)
-            usage_read = _ROW_READS.submit(self.resource_usage_service.usage_for, agent, ResourceUsageRange.ONE_DAY)
+            usage_read = _ROW_READS.submit(self.resource_usage_service.usage_for, agent, usage_range)
             health = self._health_or_none(agent)
             diagnostics = restarts_read.result()
             usage = usage_read.result()

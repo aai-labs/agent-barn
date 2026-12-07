@@ -24,6 +24,7 @@ from .hermes import (
 from .openclaw import (
     HEALTHZ_SERVER_JS,
     INIT_OPENCLAW_JS,
+    OPENCLAW_BOOTSTRAP_MAX_CHARS,
     OPENCLAW_WORKSPACE_DIR,
     START_SH,
     TELEMETRY_PUSH_INDEX_JS,
@@ -51,6 +52,7 @@ __all__ = [  # noqa: RUF022 - grouped by runtime (common/openclaw/hermes), not a
     # openclaw
     "INIT_OPENCLAW_JS",
     "HEALTHZ_SERVER_JS",
+    "OPENCLAW_BOOTSTRAP_MAX_CHARS",
     "OPENCLAW_WORKSPACE_DIR",
     "START_SH",
     "TELEMETRY_PUSH_INDEX_JS",

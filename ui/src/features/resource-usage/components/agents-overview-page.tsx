@@ -20,6 +20,7 @@ import { formatWindowLabel } from "@/features/costs/format";
 import { useAgentsOverview } from "../hooks/use-agents-overview";
 import { DEFAULT_OVERVIEW_PERIOD, OVERVIEW_PERIODS, type OverviewPeriod } from "../utils";
 import { AgentsOverviewTable } from "./agents-overview-table";
+import { RefreshFailedNotice } from "./refresh-failed-notice";
 import { ResourceUsageNotice } from "./resource-usage-notice";
 
 const PERIOD_VALUES: OverviewPeriod[] = OVERVIEW_PERIODS.map((period) => period.value);
@@ -40,7 +41,8 @@ export function AgentsOverviewPage() {
       .withDefault(DEFAULT_OVERVIEW_PERIOD)
       .withOptions({ scroll: false, history: "replace" }),
   );
-  const { overview, isLoadingOverview, error, refetch } = useAgentsOverview(period);
+  const { overview, isLoadingOverview, isShowingPrevious, isFetching, updatedAt, error, refetch } =
+    useAgentsOverview(period);
 
   return (
     <div data-testid="agents-overview-page">
@@ -82,7 +84,8 @@ export function AgentsOverviewPage() {
         </div>
       </div>
 
-      {error ? (
+      {/* A failed refresh keeps the table, and its opened rows, with a note above it. */}
+      {error && !overview ? (
         <AppErrorState
           error={error}
           title="We couldn't load your agents"
@@ -98,47 +101,68 @@ export function AgentsOverviewPage() {
       ) : (
         overview && (
           <>
-            {overview.resourceUsageAvailability !== "available" && (
-              <div className="mb-4">
-                <ResourceUsageNotice
-                  availability={overview.resourceUsageAvailability}
-                  state={null}
-                  onRetry={() => {
-                    void refetch();
-                  }}
-                />
-              </div>
+            {error && (
+              <RefreshFailedNotice
+                updatedAt={updatedAt}
+                onRetry={() => {
+                  void refetch();
+                }}
+                isRetrying={isFetching}
+              />
             )}
+            <div
+              className="transition-opacity data-[stale=true]:opacity-50"
+              data-stale={isShowingPrevious}
+              aria-busy={isShowingPrevious}
+              data-testid="agents-overview-content"
+            >
+              {overview.resourceUsageAvailability !== "available" && (
+                <div className="mb-4">
+                  <ResourceUsageNotice
+                    availability={overview.resourceUsageAvailability}
+                    state={null}
+                    // The refresh notice above already offers Retry while a refresh has failed.
+                    onRetry={
+                      error
+                        ? undefined
+                        : () => {
+                            void refetch();
+                          }
+                    }
+                  />
+                </div>
+              )}
 
-            {overview.items.length === 0 ? (
-              <div
-                className="flex flex-col items-center justify-center rounded-2xl px-5 py-12 text-center"
-                style={{ border: "1px dashed var(--line-strong)", color: "var(--ink-3)" }}
-                data-testid="agents-overview-empty"
-              >
-                <div className="mb-1 text-[0.9375rem] font-medium" style={{ color: "var(--ink)" }}>
-                  No agents yet
+              {overview.items.length === 0 ? (
+                <div
+                  className="flex flex-col items-center justify-center rounded-2xl px-5 py-12 text-center"
+                  style={{ border: "1px dashed var(--line-strong)", color: "var(--ink-3)" }}
+                  data-testid="agents-overview-empty"
+                >
+                  <div className="mb-1 text-[0.9375rem] font-medium" style={{ color: "var(--ink)" }}>
+                    No agents yet
+                  </div>
+                  <div className="text-[0.844rem]">
+                    Hire your first teammate from{" "}
+                    <Link href={`/dashboard/${orgId}`} className="underline underline-offset-2">
+                      Home
+                    </Link>
+                    .
+                  </div>
                 </div>
-                <div className="text-[0.844rem]">
-                  Hire your first teammate from{" "}
-                  <Link href={`/dashboard/${orgId}`} className="underline underline-offset-2">
-                    Home
-                  </Link>
-                  .
-                </div>
-              </div>
-            ) : (
-              <>
-                <AgentsOverviewTable items={overview.items} period={period} orgId={orgId} />
-                <p className="m-0 mt-3 text-[12.5px]" style={{ color: "var(--ink-4)" }}>
-                  Spend covers the{" "}
-                  {formatWindowLabel(overview.period, overview.fromDate, overview.toDate)}. CPU and
-                  memory are current readings, refreshed every minute.
-                  {overview.total > overview.items.length &&
-                    ` Showing ${overview.items.length} of ${overview.total} agents.`}
-                </p>
-              </>
-            )}
+              ) : (
+                <>
+                  <AgentsOverviewTable items={overview.items} period={period} orgId={orgId} />
+                  <p className="m-0 mt-3 text-[12.5px]" style={{ color: "var(--ink-4)" }}>
+                    Spend covers the{" "}
+                    {formatWindowLabel(overview.period, overview.fromDate, overview.toDate)}. CPU and
+                    memory are current readings, refreshed every minute.
+                    {overview.total > overview.items.length &&
+                      ` Showing ${overview.items.length} of ${overview.total} agents.`}
+                  </p>
+                </>
+              )}
+            </div>
           </>
         )
       )}
