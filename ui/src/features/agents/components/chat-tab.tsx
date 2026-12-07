@@ -108,7 +108,6 @@ interface ChatThreadProps {
   canSend: boolean;
   sendMessage: (text: string, approvalId?: string) => Promise<void>;
   stopGeneration: () => Promise<void>;
-  onSent: () => void;
   hasEarlierMessages: boolean;
   isLoadingEarlierMessages: boolean;
   loadEarlierMessages: () => Promise<void>;
@@ -124,7 +123,6 @@ function ChatThread({
   canSend,
   sendMessage,
   stopGeneration,
-  onSent,
   hasEarlierMessages,
   isLoadingEarlierMessages,
   loadEarlierMessages,
@@ -132,9 +130,8 @@ function ChatThread({
   const answerApproval = useCallback(
     async (choice: string, approvalId: string) => {
       await sendMessage(choice, approvalId);
-      onSent();
     },
-    [sendMessage, onSent],
+    [sendMessage],
   );
   const runtime = useExternalStoreRuntime<WebChatMessage>({
     messages,
@@ -145,7 +142,6 @@ function ChatThread({
       const part = message.content.find((candidate) => candidate.type === "text");
       if (!part || part.type !== "text") return;
       await sendMessage(part.text);
-      onSent();
     },
     onCancel: async () => {
       await stopGeneration();
@@ -405,8 +401,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
     isLoadingEarlierMessages,
     loadEarlierMessages,
   } = useWebChat(agent.id, threadId, true);
-  const { refetch: refetchThreads } = useWebChatThreads(agent.id, true);
-  const handleSent = useCallback(() => void refetchThreads(), [refetchThreads]);
+  useWebChatThreads(agent.id, true, { live: true });
 
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -526,7 +521,6 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
               canSend={canSend}
               sendMessage={sendMessage}
               stopGeneration={stopGeneration}
-              onSent={handleSent}
               hasEarlierMessages={hasEarlierMessages}
               isLoadingEarlierMessages={isLoadingEarlierMessages}
               loadEarlierMessages={loadEarlierMessages}

@@ -19,6 +19,11 @@ from api.domains.web_chat.models import (
 from api.domains.web_chat.service import WebChatService
 
 web_chat_router = APIRouter(prefix="/organizations/{organization_id}/agents", tags=["web-chat"])
+SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no",
+}
 
 
 @web_chat_router.get(
@@ -33,6 +38,19 @@ def list_web_chat_threads(
     before_message_id: Annotated[UUID | None, Query()] = None,
 ) -> list[WebChatThreadRead]:
     return service.list_threads(agent_id, context, limit=limit, before_message_id=before_message_id)
+
+
+@web_chat_router.get("/{agent_id}/web-chat/threads/stream")
+def stream_web_chat_threads(
+    agent_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[WebChatService, Injected(WebChatService)],
+) -> StreamingResponse:
+    return StreamingResponse(
+        service.stream_threads(agent_id, context),
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
+    )
 
 
 @web_chat_router.patch(
@@ -116,13 +134,10 @@ def stream_web_chat_messages(
     context: Annotated[CurrentUserContext, Depends(get_current_user())],
     service: Annotated[WebChatService, Injected(WebChatService)],
     thread_id: Annotated[str, Query(min_length=1, max_length=128)] = MAIN_THREAD_ID,
+    from_id: Annotated[UUID | None, Query()] = None,
 ) -> StreamingResponse:
     return StreamingResponse(
-        service.stream_updates(agent_id, context, thread_id),
+        service.stream_updates(agent_id, context, thread_id, from_id=from_id),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
+        headers=SSE_HEADERS,
     )

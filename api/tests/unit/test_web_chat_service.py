@@ -10,7 +10,7 @@ from api.domains.auth.models import CurrentUserContext
 from api.domains.communications.models import CommunicationDeliveryStatus
 from api.domains.conversations.models import MessageDirection
 from api.domains.rbac.catalog import PermissionKey
-from api.domains.web_chat.models import WebChatMessageRead
+from api.domains.web_chat.models import WebChatMessageRead, WebChatThreadRead
 from api.domains.web_chat.service import WebChatService
 from api.infrastructure.communication_signals import (
     CommunicationSignal,
@@ -176,3 +176,92 @@ def test_stream_updates_uses_incremental_reads_and_targeted_status_refreshes() -
         channel_id=str(user_id),
         thread_id="thread-1",
     )
+
+
+def _service(agent_id, connection_id, signals, authorization: Mock | None = None) -> WebChatService:
+    authorization = authorization or Mock()
+    authorization.require_action.return_value = SimpleNamespace(id=agent_id, organization_id=uuid4())
+    connections = Mock()
+    connections.get_active_by_platform_key.return_value = SimpleNamespace(id=connection_id)
+    return WebChatService(
+        config=cast(Config, SimpleNamespace(agent_token_encryption_key="key")),
+        authorization=authorization,
+        connections=connections,
+        web_chat_repository=Mock(),
+        gateway=Mock(),
+        signals=cast(CommunicationSignalBus, signals),
+        usage=Mock(),
+    )
+
+
+def _message(content: str) -> WebChatMessageRead:
+    return WebChatMessageRead(
+        id=uuid4(),
+        direction=MessageDirection.INBOUND,
+        content=content,
+        occurred_at=datetime.now(UTC),
+        delivery_status=CommunicationDeliveryStatus.SUCCEEDED,
+    )
+
+
+def test_a_resumed_stream_replays_every_page_from_its_cursor() -> None:
+    agent_id = uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+    signals = Mock()
+    signals.latest_cursor_async = AsyncMock(return_value="10-0")
+    signals.wait_async = AsyncMock(return_value=("10-0", []))
+    service = _service(agent_id, uuid4(), signals)
+    cursor_id = uuid4()
+    first, second, third = _message("first"), _message("second"), _message("third")
+
+    with (
+        patch("api.domains.web_chat.service.MESSAGE_PAGE_LIMIT", 2),
+        patch.object(service, "_list_messages_for_connection", side_effect=[[first, second], [third]]) as list_messages,
+    ):
+        stream = service.stream_updates(agent_id, context, "thread-1", from_id=cursor_id)
+
+        async def read_frames() -> list[str]:
+            return [await stream.__anext__() for _ in range(4)]
+
+        frames = asyncio.run(read_frames())
+
+    assert frames == [
+        f"data: {first.model_dump_json()}\n\n",
+        f"data: {second.model_dump_json()}\n\n",
+        f"data: {third.model_dump_json()}\n\n",
+        ": keep-alive\n\n",
+    ]
+    assert [(call.kwargs.get("from_id"), call.kwargs["after_id"]) for call in list_messages.call_args_list] == [
+        (cursor_id, None),
+        (None, second.id),
+    ]
+
+
+def test_the_thread_list_stream_sends_the_list_only_when_it_changes() -> None:
+    agent_id = uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+    wakeup = [CommunicationSignal(type=CommunicationSignalType.DELIVERY_AVAILABLE)]
+    signals = Mock()
+    signals.latest_cursor_async = AsyncMock(return_value="10-0")
+    signals.wait_async = AsyncMock(side_effect=[("11-0", wakeup), ("12-0", wakeup), ("12-0", [])])
+    authorization = Mock()
+    service = _service(agent_id, uuid4(), signals, authorization)
+    first = WebChatThreadRead(
+        thread_id="a", title="A", last_message_id=uuid4(), last_occurred_at=None, last_content=None
+    )
+    second = first.model_copy(update={"thread_id": "b", "title": "B"})
+
+    with patch.object(service, "_threads_for_connection", side_effect=[[first], [first], [second, first]]):
+        stream = service.stream_threads(agent_id, context)
+        authorization.require_action.assert_called_once_with(context, agent_id, PermissionKey.ACTIVITY_READ)
+
+        async def read_frames() -> list[str]:
+            return [await stream.__anext__() for _ in range(3)]
+
+        frames = asyncio.run(read_frames())
+
+    assert frames == [
+        f"data: [{first.model_dump_json()}]\n\n",
+        f"data: [{second.model_dump_json()},{first.model_dump_json()}]\n\n",
+        ": keep-alive\n\n",
+    ]

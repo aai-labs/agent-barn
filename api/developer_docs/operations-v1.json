@@ -621,6 +621,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/web-chat/threads/stream",
+    "stream_web_chat_threads_organizations__organization_id__agents__agent_id__web_chat_threads_stream_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/webhooks",
     "list_agent_webhooks_organizations__organization_id__agents__agent_id__webhooks_get"
   ],

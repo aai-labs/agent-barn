@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import {
   useInfiniteQuery,
   useMutation,
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
+import { camelizeKeys } from "humps";
 import { z } from "zod";
 
 import { api } from "@/shared/api";
@@ -14,6 +15,7 @@ import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organ
 
 import { WebChatThreadSchema, type WebChatThread } from "../schemas";
 import { agentsKey } from "../utils";
+import { useSseStream } from "./use-sse-stream";
 
 export const WEB_CHAT_THREAD_PAGE_SIZE = 100;
 
@@ -21,10 +23,11 @@ const ThreadsListSchema = z.array(WebChatThreadSchema);
 
 type ThreadPages = InfiniteData<WebChatThread[], string | null>;
 
-export function useWebChatThreads(agentId: string, enabled: boolean) {
+/** `live` keeps the list current over the chat-list stream; only one mounted caller should set it. */
+export function useWebChatThreads(agentId: string, enabled: boolean, { live = false } = {}) {
   const orgApiBase = useOrganizationApiBase();
   const queryClient = useQueryClient();
-  const queryKey = agentsKey.webChatThreads(agentId);
+  const queryKey = useMemo(() => agentsKey.webChatThreads(agentId), [agentId]);
 
   const query = useInfiniteQuery({
     queryKey,
@@ -48,6 +51,38 @@ export function useWebChatThreads(agentId: string, enabled: boolean) {
   });
 
   const threads = useMemo(() => query.data?.pages.flat() ?? [], [query.data]);
+
+  const onStreamLine = useCallback(
+    (line: string) => {
+      let streamed: WebChatThread[];
+      try {
+        streamed = ThreadsListSchema.parse(camelizeKeys(JSON.parse(line)));
+      } catch {
+        return;
+      }
+      const current = queryClient.getQueryData<ThreadPages>(queryKey);
+      if (current && current.pages.length > 1) {
+        void queryClient.invalidateQueries({ queryKey, exact: true });
+        return;
+      }
+      const streamedIds = new Set(streamed.map((t) => t.threadId));
+      const renamedEmpty = (current?.pages[0] ?? []).filter(
+        (t) => !t.lastMessageId && !streamedIds.has(t.threadId),
+      );
+      queryClient.setQueryData<ThreadPages>(queryKey, {
+        pages: [[...renamedEmpty, ...streamed]],
+        pageParams: [null],
+      });
+    },
+    [queryClient, queryKey],
+  );
+
+  const streamReady = live && enabled && !!agentId && !query.isPending;
+  useSseStream({
+    url: streamReady ? `${orgApiBase}/agents/${agentId}/web-chat/threads/stream` : null,
+    enabled: streamReady,
+    onLine: onStreamLine,
+  });
 
   const renameThread = useMutation({
     mutationFn: async ({ threadId, title }: { threadId: string; title: string }) => {

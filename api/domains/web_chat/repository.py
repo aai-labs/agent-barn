@@ -99,6 +99,7 @@ class WebChatRepository:
         thread_id: str,
         after_id: UUID | None = None,
         before_id: UUID | None = None,
+        from_id: UUID | None = None,
         limit: int = 500,
     ) -> list[AgentChatMessage]:
         with Session(self.delegate.engine) as session:
@@ -110,8 +111,11 @@ class WebChatRepository:
             # agent_chat_message.id is a UUIDv7, so it sorts chronologically —
             # safe to use directly as a "new since" cursor without a second
             # timestamp comparison.
-            if after_id is not None:
-                query = query.where(col(AgentChatMessage.id) > after_id)
+            if after_id is not None or from_id is not None:
+                if after_id is not None:
+                    query = query.where(col(AgentChatMessage.id) > after_id)
+                if from_id is not None:
+                    query = query.where(col(AgentChatMessage.id) >= from_id)
                 query = query.order_by(col(AgentChatMessage.id).asc()).limit(limit)
                 return list(session.exec(query))
 

@@ -24,6 +24,13 @@ const MessagesListSchema = z.array(WebChatMessageSchema);
 
 type MessagePages = InfiniteData<WebChatMessage[], string | null>;
 
+const UNSETTLED_STATUSES = new Set(["PENDING", "PROCESSING"]);
+
+function streamFromId(current: MessagePages | undefined) {
+  const messages = [...(current?.pages ?? [])].reverse().flat();
+  return messages.find((message) => UNSETTLED_STATUSES.has(message.deliveryStatus))?.id ?? messages.at(-1)?.id;
+}
+
 function sameMessageState(a: WebChatMessage, b: WebChatMessage) {
   return (
     a.deliveryStatus === b.deliveryStatus
@@ -151,12 +158,19 @@ export function useWebChat(
     [appendMessage],
   );
 
+  const streamUrl = streamReady
+    ? `${orgApiBase}/agents/${agentId}/web-chat/stream?thread_id=${encodeURIComponent(threadId)}`
+    : null;
+  const resolveStreamUrl = useCallback(() => {
+    const fromId = streamFromId(queryClient.getQueryData<MessagePages>(queryKey));
+    return fromId ? `${streamUrl}&from_id=${encodeURIComponent(fromId)}` : `${streamUrl}`;
+  }, [queryClient, queryKey, streamUrl]);
+
   const { status: streamStatus } = useSseStream({
-    url: streamReady
-      ? `${orgApiBase}/agents/${agentId}/web-chat/stream?thread_id=${encodeURIComponent(threadId)}`
-      : null,
+    url: streamUrl,
     enabled: streamReady,
     onLine: onStreamLine,
+    resolveUrl: resolveStreamUrl,
   });
 
   const latestMessage = messages.at(-1);

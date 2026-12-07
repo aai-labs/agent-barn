@@ -748,3 +748,19 @@ def test_thread_list_pages_with_a_cursor():
         with then("the pages continue in most-recent-first order"):
             assert_that([t["thread_id"] for t in first_page], equal_to(["thread-c", "thread-b"]))
             assert_that([t["thread_id"] for t in second_page], equal_to(["thread-a"]))
+
+
+def test_a_resumed_stream_replays_from_its_cursor_message():
+    with given(_GIVEN) as context:
+        sent = [_send(context, f"message-{index}", thread_id="thread-a") for index in range(3)]
+        connection = _web_connection(context)
+        assert connection is not None
+        with when("the stream replays from the second message"):
+            replayed = context.injector.get(WebChatRepository).list_thread_messages(
+                connection_id=connection.id,
+                channel_id=str(context.user.id),
+                thread_id="thread-a",
+                from_id=UUID(str(sent[1]["id"])),
+            )
+        with then("the cursor message and everything after it come back in order"):
+            assert_that([m.content for m in replayed], equal_to(["message-1", "message-2"]))

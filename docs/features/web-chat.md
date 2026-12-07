@@ -48,12 +48,13 @@ need `agent.update`, and every route acts only on the caller's own chats.
 | Route | Permission | Behaviour |
 |---|---|---|
 | `GET threads` | `activity.read` | The caller's chats with messages, most recent first, archived ones left out. `limit` 1–100 (default 100). `before_message_id` continues after the chat whose `last_message_id` it is. |
+| `GET threads/stream` | `activity.read` | Server-sent events: the caller's newest 100 chats as one JSON array on connect, then the whole array again whenever a wakeup for the Agent changes it, with keep-alive comments while idle. |
 | `PATCH threads/{thread_id}` | `agent.update` | Sets the chat's custom name. Works before the chat's first message. |
 | `DELETE threads/{thread_id}` | `agent.update` | Archives the chat: hidden from the list, messages kept. Sending to it again brings it back. |
 | `GET messages` | `activity.read` | One chat's messages in time order. Without a cursor, the newest `limit` (1–500, default 500). `before_id` returns the `limit` messages just before that message; `after_id` returns the messages after it. Giving both is `422`. |
 | `POST messages` | `agent.update` | Sends `text` (up to 20,000 characters) to `thread_id`; `202` with the stored message. Refused when the Organization's [Tier](tiers.md) leaves out Web Chat, unless `approval_id` answers a command approval the Agent asked for. |
 | `POST threads/{thread_id}/stop` | `agent.update` | Asks the runtime to cancel the chat's active turn; `204` whether or not one was active. |
-| `GET stream` | `activity.read` | Server-sent events for one chat: the newest 500 messages, then each new or changed message as it is committed, with keep-alive comments while idle. |
+| `GET stream` | `activity.read` | Server-sent events for one chat: without `from_id`, the newest 500 messages; with `from_id`, that message and every later one. Then each new or changed message as it is committed, with keep-alive comments while idle. |
 
 Each message carries its Delivery's status, `cancel_requested_at`, a safe `error_message`
 when the turn failed, and the `approval` an approval prompt asks for
@@ -65,3 +66,9 @@ Member it chats with is covered in [Chat grants](chat-grants.md).
 The Chat tab loads a chat's newest 100 messages and offers "Load earlier messages" while a
 full page came back; the chat list loads 100 chats at a time with "Show more"
 (`../../ui/src/features/agents/hooks/use-web-chat.ts`, `use-web-chat-threads.ts`).
+
+Each time the chat's stream connects or reconnects, the tab passes `from_id`: its earliest
+loaded message that is still `PENDING` or `PROCESSING`, else its newest loaded message, so
+the replay holds only messages it already shows or that came after them. The chat list
+follows `GET threads/stream` while the Chat tab is open; when more than one page of chats
+is loaded, a changed list reloads the loaded pages instead.

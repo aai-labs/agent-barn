@@ -230,6 +230,56 @@ test.describe("Agent Detail Page", () => {
     expect(moreThreadRequests).toContain(webChatId(1100));
   });
 
+  test("resumes the web chat stream from the first unsettled message and keeps the chat list live", async ({ page }) => {
+    const webChatId = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    const message = (index: number, direction: string, content: string, deliveryStatus: string) => ({
+      id: webChatId(index),
+      direction,
+      content,
+      occurred_at: "2026-09-01T08:00:00Z",
+      delivery_status: deliveryStatus,
+      cancel_requested_at: null,
+      error_message: null,
+    });
+    const thread = (index: number, title: string) => ({
+      thread_id: `thread-${index}`,
+      title,
+      last_message_id: webChatId(1000 + index),
+      last_occurred_at: "2026-09-01T08:00:00Z",
+      last_content: title,
+    });
+    const streamFromIds: (string | null)[] = [];
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/messages")) {
+        const body = [
+          message(1, "INBOUND", "Answered already", "SUCCEEDED"),
+          message(2, "INBOUND", "Still being worked on", "PENDING"),
+          message(3, "OUTBOUND", "A note from the agent", "SUCCEEDED"),
+        ];
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        return;
+      }
+      if (url.pathname.endsWith("/threads")) {
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([thread(1, "Existing chat")]) });
+        return;
+      }
+      if (url.pathname.endsWith("/threads/stream")) {
+        const frame = JSON.stringify([thread(2, "Started in another tab"), thread(1, "Existing chat")]);
+        await route.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${frame}\n\n` });
+        return;
+      }
+      streamFromIds.push(url.searchParams.get("from_id"));
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": keep-alive\n\n" });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("A note from the agent")).toBeVisible();
+
+    await expect(page.getByText("Started in another tab").first()).toBeVisible();
+    await expect.poll(() => streamFromIds[0]).toBe(webChatId(2));
+  });
+
   test("stops the active web chat generation", async ({ page }) => {
     let deliveryStatus = "PROCESSING";
     let stopRequests = 0;
