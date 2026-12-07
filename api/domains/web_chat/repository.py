@@ -17,7 +17,7 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 @dataclass(frozen=True)
 class ThreadSummary:
     thread_id: str
-    last_message_id: UUID
+    last_message_id: UUID | None
     last_occurred_at: datetime | None
     last_content: str | None
     first_content: str | None
@@ -248,27 +248,10 @@ class WebChatRepository:
                 ).limit(limit)
             ).all()
 
-            # Same DISTINCT ON trick, ascending, restricted to the selected
-            # threads and the user's own messages — the opening line, used as a
-            # fallback title.
             selected_thread_ids = [row.thread_id for row in last_rows if row.thread_id is not None]
-            first_rows = session.exec(
-                select(AgentChatMessage)
-                .distinct(col(AgentChatMessage.thread_id))
-                .where(
-                    col(AgentChatMessage.connection_id) == connection_id,
-                    col(AgentChatMessage.channel_id) == channel_id,
-                    col(AgentChatMessage.thread_id).is_not(None),
-                    col(AgentChatMessage.direction) == MessageDirection.INBOUND,
-                    col(AgentChatMessage.thread_id).in_(selected_thread_ids),
-                )
-                .order_by(
-                    col(AgentChatMessage.thread_id),
-                    col(AgentChatMessage.occurred_at).asc(),
-                    col(AgentChatMessage.id).asc(),
-                )
-            ).all()
-            first_content_by_thread = {row.thread_id: row.content for row in first_rows}
+            first_content_by_thread = self._first_inbound_content(
+                session, connection_id=connection_id, channel_id=channel_id, thread_ids=selected_thread_ids
+            )
 
             summaries = [
                 ThreadSummary(
@@ -281,6 +264,94 @@ class WebChatRepository:
                 for row in last_rows
             ]
             return summaries
+
+    def list_archived_threads(
+        self,
+        *,
+        connection_id: UUID,
+        channel_id: str,
+        limit: int = 100,
+        before_thread_id: str | None = None,
+    ) -> list[ThreadSummary]:
+        """Return this user's archived threads, most recently archived first, with or without messages."""
+        with Session(self.delegate.engine) as session:
+            query = select(WebChatThread).where(
+                col(WebChatThread.connection_id) == connection_id,
+                col(WebChatThread.channel_id) == channel_id,
+                col(WebChatThread.deleted_at).is_not(None),
+            )
+            if before_thread_id is not None:
+                cursor = session.exec(query.where(col(WebChatThread.thread_id) == before_thread_id)).one_or_none()
+                if cursor is None or cursor.deleted_at is None:
+                    return []
+                query = query.where(
+                    tuple_(col(WebChatThread.deleted_at), col(WebChatThread.id))
+                    < tuple_(literal(cursor.deleted_at), literal(cursor.id))
+                )
+            archived = session.exec(
+                query.order_by(col(WebChatThread.deleted_at).desc(), col(WebChatThread.id).desc()).limit(limit)
+            ).all()
+
+            thread_ids = [row.thread_id for row in archived]
+            last_rows = session.exec(
+                select(AgentChatMessage)
+                .distinct(col(AgentChatMessage.thread_id))
+                .where(
+                    col(AgentChatMessage.connection_id) == connection_id,
+                    col(AgentChatMessage.channel_id) == channel_id,
+                    col(AgentChatMessage.thread_id).in_(thread_ids),
+                )
+                .order_by(
+                    col(AgentChatMessage.thread_id),
+                    col(AgentChatMessage.occurred_at).desc(),
+                    col(AgentChatMessage.id).desc(),
+                )
+            ).all()
+            last_by_thread = {row.thread_id: row for row in last_rows}
+            first_content_by_thread = self._first_inbound_content(
+                session, connection_id=connection_id, channel_id=channel_id, thread_ids=thread_ids
+            )
+
+            summaries = []
+            for row in archived:
+                last = last_by_thread.get(row.thread_id)
+                summaries.append(
+                    ThreadSummary(
+                        thread_id=row.thread_id,
+                        last_message_id=last.id if last is not None else None,
+                        last_occurred_at=last.occurred_at if last is not None else None,
+                        last_content=last.content if last is not None else None,
+                        first_content=first_content_by_thread.get(row.thread_id),
+                    )
+                )
+            return summaries
+
+    @staticmethod
+    def _first_inbound_content(
+        session: Session,
+        *,
+        connection_id: UUID,
+        channel_id: str,
+        thread_ids: list[str],
+    ) -> dict[str | None, str]:
+        """The user's opening line in each thread, used as a fallback title."""
+        first_rows = session.exec(
+            select(AgentChatMessage)
+            .distinct(col(AgentChatMessage.thread_id))
+            .where(
+                col(AgentChatMessage.connection_id) == connection_id,
+                col(AgentChatMessage.channel_id) == channel_id,
+                col(AgentChatMessage.thread_id).is_not(None),
+                col(AgentChatMessage.direction) == MessageDirection.INBOUND,
+                col(AgentChatMessage.thread_id).in_(thread_ids),
+            )
+            .order_by(
+                col(AgentChatMessage.thread_id),
+                col(AgentChatMessage.occurred_at).asc(),
+                col(AgentChatMessage.id).asc(),
+            )
+        ).all()
+        return {row.thread_id: row.content for row in first_rows}
 
     def get_thread_metadata(
         self,

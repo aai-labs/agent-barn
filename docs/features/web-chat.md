@@ -47,10 +47,11 @@ need `agent.update`, and every route acts only on the caller's own chats.
 
 | Route | Permission | Behaviour |
 |---|---|---|
-| `GET threads` | `activity.read` | The caller's chats with messages, most recent first, archived ones left out. `limit` 1–100 (default 100). `before_message_id` continues after the chat whose `last_message_id` it is. |
+| `GET threads` | `activity.read` | The caller's chats with messages, most recent first, archived ones left out. `limit` 1–100 (default 100). `before_message_id` continues after the chat whose `last_message_id` it is. With `archived=true`, the caller's archived chats instead, most recently archived first and including ones with no messages; `before_thread_id` continues after that archived chat. Each cursor with the other list is `422`. |
 | `GET threads/stream` | `activity.read` | Server-sent events: the caller's newest 100 chats as one JSON array on connect, then the whole array again whenever a wakeup for the Agent changes it, with keep-alive comments while idle. |
 | `PATCH threads/{thread_id}` | `agent.update` | Sets the chat's custom name. Works before the chat's first message. |
-| `DELETE threads/{thread_id}` | `agent.update` | Archives the chat: hidden from the list, messages kept. Sending to it again brings it back. |
+| `DELETE threads/{thread_id}` | `agent.update` | Archives the chat: hidden from the list, messages kept. Restoring it or sending to it again brings it back. |
+| `POST threads/{thread_id}/restore` | `agent.update` | Brings an archived chat back to the list; `204` whether or not it was archived. |
 | `GET messages` | `activity.read` | One chat's messages in time order. Without a cursor, the newest `limit` (1–500, default 500). `before_id` returns the `limit` messages just before that message; `after_id` returns the messages after it. Giving both is `422`. |
 | `POST messages` | `agent.update` | Sends `text` (up to 20,000 characters) to `thread_id`; `202` with the stored message. Refused when the Organization's [Tier](tiers.md) leaves out Web Chat, unless `approval_id` answers a command approval the Agent asked for. |
 | `POST threads/{thread_id}/stop` | `agent.update` | Asks the runtime to cancel the chat's active turn; `204` whether or not one was active. |
@@ -72,3 +73,6 @@ loaded message that is still `PENDING` or `PROCESSING`, else its newest loaded m
 the replay holds only messages it already shows or that came after them. The chat list
 follows `GET threads/stream` while the Chat tab is open; when more than one page of chats
 is loaded, a changed list reloads the loaded pages instead.
+
+The Archived section at the bottom of the chat list loads archived chats 100 at a time
+when opened, each with a Restore button.

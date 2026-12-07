@@ -36,7 +36,7 @@ from api.domains.web_chat.models import (
     WebChatMessageRead,
     WebChatThreadRead,
 )
-from api.domains.web_chat.repository import WebChatDeliveryState, WebChatRepository
+from api.domains.web_chat.repository import ThreadSummary, WebChatDeliveryState, WebChatRepository
 from api.infrastructure.communication_signals import (
     CommunicationSignalBus,
     CommunicationSignalType,
@@ -172,11 +172,22 @@ class WebChatService:
         context: CurrentUserContext,
         limit: int = THREAD_PAGE_LIMIT,
         before_message_id: UUID | None = None,
+        archived: bool = False,
+        before_thread_id: str | None = None,
     ) -> list[WebChatThreadRead]:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.ACTIVITY_READ)
         connection = self._get_existing_connection(agent.id)
         if connection is None:
             return []
+        if archived:
+            channel_id = str(context.user.id)
+            summaries = self.web_chat_repository.list_archived_threads(
+                connection_id=connection.id,
+                channel_id=channel_id,
+                limit=limit,
+                before_thread_id=before_thread_id,
+            )
+            return self._thread_reads(connection_id=connection.id, channel_id=channel_id, summaries=summaries)
         return self._threads_for_connection(
             connection_id=connection.id,
             channel_id=str(context.user.id),
@@ -198,6 +209,15 @@ class WebChatService:
             limit=limit,
             before_message_id=before_message_id,
         )
+        return self._thread_reads(connection_id=connection_id, channel_id=channel_id, summaries=summaries)
+
+    def _thread_reads(
+        self,
+        *,
+        connection_id: UUID,
+        channel_id: str,
+        summaries: list[ThreadSummary],
+    ) -> list[WebChatThreadRead]:
         metadata = self.web_chat_repository.list_thread_metadata(connection_id=connection_id, channel_id=channel_id)
         threads = []
         for summary in summaries:
@@ -252,6 +272,17 @@ class WebChatService:
         if connection is None:
             return
         self.web_chat_repository.soft_delete_thread(
+            connection_id=connection.id,
+            channel_id=str(context.user.id),
+            thread_id=thread_id,
+        )
+
+    def restore_thread(self, agent_id: UUID, thread_id: str, context: CurrentUserContext) -> None:
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
+        connection = self._get_existing_connection(agent.id)
+        if connection is None:
+            return
+        self.web_chat_repository.restore_thread_if_deleted(
             connection_id=connection.id,
             channel_id=str(context.user.id),
             thread_id=thread_id,

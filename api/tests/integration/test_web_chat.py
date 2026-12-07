@@ -187,9 +187,9 @@ def test_thread_mutation_paths_reject_overlong_thread_ids():
         delete_response = context.client.delete(base, headers=headers)
         stop_response = context.client.post(f"{base}/stop", headers=headers)
 
-        assert_that(rename_response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY))
-        assert_that(delete_response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY))
-        assert_that(stop_response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY))
+        assert_that(rename_response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
+        assert_that(delete_response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
+        assert_that(stop_response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
 
 
 def test_stop_generation_cancels_the_active_thread_delivery_idempotently():
@@ -724,7 +724,7 @@ def test_reading_messages_before_and_after_a_cursor_at_once_is_rejected():
             headers=_auth(context),
             params={"thread_id": "thread-a", "before_id": sent["id"], "after_id": sent["id"]},
         )
-        assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_ENTITY))
+        assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
 
 
 def test_thread_list_pages_with_a_cursor():
@@ -764,3 +764,90 @@ def test_a_resumed_stream_replays_from_its_cursor_message():
             )
         with then("the cursor message and everything after it come back in order"):
             assert_that([m.content for m in replayed], equal_to(["message-1", "message-2"]))
+
+
+def _archive(context, thread_id: str) -> None:
+    response = context.client.delete(
+        f"{_BASE}/{context.agent.id}/web-chat/threads/{thread_id}",
+        headers=_auth(context),
+    )
+    assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+
+
+def _archived(context, **params) -> list[dict]:
+    response = context.client.get(
+        f"{_BASE}/{context.agent.id}/web-chat/threads",
+        headers=_auth(context),
+        params={"archived": True, **params},
+    )
+    assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+    return response.json()
+
+
+def test_archived_chats_are_listed_newest_archive_first_and_restored_on_request():
+    with given(_GIVEN) as context:
+        client: TestClient = context.client
+        _send(context, "keep me", thread_id="thread-a")
+        _send(context, "archive me", thread_id="thread-b")
+        client.patch(
+            f"{_BASE}/{context.agent.id}/web-chat/threads/thread-empty",
+            headers=_auth(context),
+            json={"display_name": "Named, never used"},
+        )
+        with when("I archive a chat with messages, then a renamed chat without any"):
+            _archive(context, "thread-b")
+            _archive(context, "thread-empty")
+        with then("both are listed as archived, most recently archived first"):
+            archived = _archived(context)
+            assert_that([t["thread_id"] for t in archived], equal_to(["thread-empty", "thread-b"]))
+            assert_that([t["title"] for t in archived], equal_to(["Named, never used", "archive me"]))
+            assert_that(archived[0]["last_message_id"], none())
+
+        with when("I restore the chat with messages"):
+            response = client.post(
+                f"{_BASE}/{context.agent.id}/web-chat/threads/thread-b/restore",
+                headers=_auth(context),
+            )
+        with then("it is back in the chat list and gone from the archive"):
+            assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            active = client.get(f"{_BASE}/{context.agent.id}/web-chat/threads", headers=_auth(context)).json()
+            assert_that([t["thread_id"] for t in active], contains_inanyorder("thread-a", "thread-b"))
+            assert_that([t["thread_id"] for t in _archived(context)], equal_to(["thread-empty"]))
+
+
+def test_archived_chats_page_with_a_thread_cursor():
+    with given(_GIVEN) as context:
+        for thread_id in ("thread-a", "thread-b", "thread-c"):
+            _send(context, thread_id, thread_id=thread_id)
+            _archive(context, thread_id)
+        with when("I read two archived chats, then the ones after the last shown"):
+            first_page = _archived(context, limit=2)
+            second_page = _archived(context, limit=2, before_thread_id=first_page[-1]["thread_id"])
+        with then("the pages continue in most-recently-archived order"):
+            assert_that([t["thread_id"] for t in first_page], equal_to(["thread-c", "thread-b"]))
+            assert_that([t["thread_id"] for t in second_page], equal_to(["thread-a"]))
+
+
+def test_chat_list_cursors_must_match_the_list_they_page():
+    with given(_GIVEN) as context:
+        sent = _send(context, "hello", thread_id="thread-a")
+        responses = [
+            context.client.get(f"{_BASE}/{context.agent.id}/web-chat/threads", headers=_auth(context), params=params)
+            for params in (
+                {"archived": True, "before_message_id": sent["id"]},
+                {"before_thread_id": "thread-a"},
+            )
+        ]
+        assert_that(
+            [response.status_code for response in responses],
+            equal_to([status.HTTP_422_UNPROCESSABLE_CONTENT, status.HTTP_422_UNPROCESSABLE_CONTENT]),
+        )
+
+
+def test_a_viewer_cannot_restore_a_chat():
+    with given([*_GIVEN, _switch_to_viewer()]) as context:
+        response = context.client.post(
+            f"{_BASE}/{context.agent.id}/web-chat/threads/thread-a/restore",
+            headers=_auth(context),
+        )
+        assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN))

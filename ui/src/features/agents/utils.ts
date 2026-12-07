@@ -51,6 +51,8 @@ export const agentsKey = {
     [..._agentsKeyBase.detail(agentId), "web-chat-messages", threadId] as const,
   webChatThreads: (agentId: string) =>
     [..._agentsKeyBase.detail(agentId), "web-chat-threads"] as const,
+  webChatArchivedThreads: (agentId: string) =>
+    [..._agentsKeyBase.detail(agentId), "web-chat-archived-threads"] as const,
   logs: (id: string) => [..._agentsKeyBase.detail(id), "logs"] as const,
   restorePoints: (id: string) => [..._agentsKeyBase.detail(id), "restore-points"] as const,
   slackChannels: (id: string) => [..._agentsKeyBase.detail(id), "slack-channels"] as const,

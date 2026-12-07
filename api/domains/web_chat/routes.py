@@ -36,8 +36,27 @@ def list_web_chat_threads(
     service: Annotated[WebChatService, Injected(WebChatService)],
     limit: Annotated[int, Query(ge=1, le=THREAD_PAGE_LIMIT)] = THREAD_PAGE_LIMIT,
     before_message_id: Annotated[UUID | None, Query()] = None,
+    archived: Annotated[bool, Query()] = False,
+    before_thread_id: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
 ) -> list[WebChatThreadRead]:
-    return service.list_threads(agent_id, context, limit=limit, before_message_id=before_message_id)
+    if before_message_id is not None and archived:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Page archived chats with before_thread_id.",
+        )
+    if before_thread_id is not None and not archived:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Page chats with before_message_id.",
+        )
+    return service.list_threads(
+        agent_id,
+        context,
+        limit=limit,
+        before_message_id=before_message_id,
+        archived=archived,
+        before_thread_id=before_thread_id,
+    )
 
 
 @web_chat_router.get("/{agent_id}/web-chat/threads/stream")
@@ -80,6 +99,19 @@ def delete_web_chat_thread(
     service.delete_thread(agent_id, thread_id, context)
 
 
+@web_chat_router.post(
+    "/{agent_id}/web-chat/threads/{thread_id}/restore",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def restore_web_chat_thread(
+    agent_id: UUID,
+    thread_id: Annotated[str, Path(min_length=1, max_length=128)],
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[WebChatService, Injected(WebChatService)],
+) -> None:
+    service.restore_thread(agent_id, thread_id, context)
+
+
 @web_chat_router.get(
     "/{agent_id}/web-chat/messages",
     response_model=list[WebChatMessageRead],
@@ -95,7 +127,7 @@ def list_web_chat_messages(
 ) -> list[WebChatMessageRead]:
     if after_id is not None and before_id is not None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Use after_id or before_id, not both.",
         )
     return service.list_messages(agent_id, context, thread_id, after_id=after_id, before_id=before_id, limit=limit)

@@ -1,7 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Maximize2, MoreHorizontal, Minimize2, Pencil, Plus, Share2 } from "lucide-react";
+import {
+  Archive,
+  ChevronDown,
+  ChevronRight,
+  Maximize2,
+  MoreHorizontal,
+  Minimize2,
+  Pencil,
+  Plus,
+  Share2,
+} from "lucide-react";
 import { useQueryState, parseAsString } from "nuqs";
 import {
   AssistantRuntimeProvider,
@@ -40,7 +50,7 @@ import {
 
 import type { Agent, WebChatMessage } from "../schemas";
 import { MAIN_THREAD_ID, useWebChat } from "../hooks/use-web-chat";
-import { useWebChatThreads } from "../hooks/use-web-chat-threads";
+import { useArchivedWebChatThreads, useWebChatThreads } from "../hooks/use-web-chat-threads";
 import { canAgent } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { APPROVAL_DATA_PART, WebChatApprovalRenderer } from "./web-chat-approval";
@@ -277,8 +287,8 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
           <AlertDialogHeader>
             <AlertDialogTitle>Archive &ldquo;{thread.title}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
-              It&rsquo;ll disappear from this list, but the conversation is kept — send a new
-              message on it later and it comes right back.
+              It&rsquo;ll move to Archived at the bottom of this list. The conversation is
+              kept, and you can restore it from there.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -290,6 +300,64 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+function ArchivedThreadList({ agentId }: { agentId: string }) {
+  const {
+    archivedThreads,
+    isLoading,
+    hasMoreArchived,
+    isLoadingMoreArchived,
+    loadMoreArchived,
+    restoreThread,
+    restoringThreadId,
+  } = useArchivedWebChatThreads(agentId, true);
+
+  if (isLoading) {
+    return (
+      <div className="px-2.5 py-2 text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
+        Loading…
+      </div>
+    );
+  }
+  if (archivedThreads.length === 0) {
+    return (
+      <div className="px-2.5 py-2 text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
+        No archived chats
+      </div>
+    );
+  }
+  return (
+    <>
+      {archivedThreads.map((t) => (
+        <div key={t.threadId} className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 mb-0.5">
+          <div className="min-w-0 flex-1" style={{ color: "var(--ink-3)" }}>
+            <div className="text-[0.8125rem] font-medium truncate">{t.title}</div>
+            {t.lastContent && <div className="text-[0.75rem] truncate">{t.lastContent}</div>}
+          </div>
+          <button
+            type="button"
+            className="af-btn af-btn-ghost af-btn-sm flex-shrink-0"
+            aria-label={`Restore ${t.title}`}
+            disabled={restoringThreadId === t.threadId}
+            onClick={() => void restoreThread(t.threadId)}
+          >
+            Restore
+          </button>
+        </div>
+      ))}
+      {hasMoreArchived && (
+        <button
+          type="button"
+          className="af-btn af-btn-ghost af-btn-sm mt-1 w-full"
+          disabled={isLoadingMoreArchived}
+          onClick={() => void loadMoreArchived()}
+        >
+          {isLoadingMoreArchived ? "Loading…" : "Show more archived"}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -314,6 +382,7 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
     isLoadingMoreThreads,
     loadMoreThreads,
   } = useWebChatThreads(agentId, true);
+  const [showArchived, setShowArchived] = useState(false);
 
   function startNewChat() {
     void setThreadId(crypto.randomUUID());
@@ -383,6 +452,17 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
             {isLoadingMoreThreads ? "Loading…" : "Show more"}
           </button>
         )}
+        <button
+          type="button"
+          className="mt-3 flex w-full items-center gap-1 px-2 pt-1 pb-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.06em]"
+          style={{ color: "var(--ink-3)" }}
+          aria-expanded={showArchived}
+          onClick={() => setShowArchived((open) => !open)}
+        >
+          {showArchived ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          Archived
+        </button>
+        {showArchived && <ArchivedThreadList agentId={agentId} />}
       </div>
     </div>
   );

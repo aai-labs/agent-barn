@@ -124,6 +124,7 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
           ? { ...current, pages: current.pages.map((page) => page.filter((t) => t.threadId !== threadId)) }
           : current,
       );
+      void queryClient.invalidateQueries({ queryKey: agentsKey.webChatArchivedThreads(agentId), exact: true });
     },
   });
 
@@ -137,5 +138,59 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
     renameThread: (threadId: string, title: string) =>
       renameThread.mutateAsync({ threadId, title }),
     deleteThread: (threadId: string) => deleteThread.mutateAsync(threadId),
+  };
+}
+
+export function useArchivedWebChatThreads(agentId: string, enabled: boolean) {
+  const orgApiBase = useOrganizationApiBase();
+  const queryClient = useQueryClient();
+  const queryKey = agentsKey.webChatArchivedThreads(agentId);
+
+  const query = useInfiniteQuery({
+    queryKey,
+    queryFn: async ({ pageParam }) => {
+      const response = await api.get<WebChatThread[]>(
+        `${orgApiBase}/agents/${agentId}/web-chat/threads`,
+        {
+          params: {
+            archived: true,
+            limit: WEB_CHAT_THREAD_PAGE_SIZE,
+            ...(pageParam ? { before_thread_id: pageParam } : {}),
+          },
+          schema: ThreadsListSchema,
+        },
+      );
+      return response.data;
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) =>
+      page.length < WEB_CHAT_THREAD_PAGE_SIZE ? undefined : page.at(-1)?.threadId,
+    enabled: enabled && !!agentId,
+  });
+
+  const archivedThreads = useMemo(() => query.data?.pages.flat() ?? [], [query.data]);
+
+  const restoreThread = useMutation({
+    mutationFn: async (threadId: string) => {
+      await api.post(
+        `${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}/restore`,
+      );
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey, exact: true }),
+        queryClient.invalidateQueries({ queryKey: agentsKey.webChatThreads(agentId), exact: true }),
+      ]);
+    },
+  });
+
+  return {
+    archivedThreads,
+    isLoading: query.isPending,
+    hasMoreArchived: query.hasNextPage,
+    isLoadingMoreArchived: query.isFetchingNextPage,
+    loadMoreArchived: () => query.fetchNextPage(),
+    restoreThread: (threadId: string) => restoreThread.mutateAsync(threadId),
+    restoringThreadId: restoreThread.isPending ? restoreThread.variables : undefined,
   };
 }

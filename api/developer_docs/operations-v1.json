@@ -1586,6 +1586,11 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/web-chat/threads/{thread_id}/restore",
+    "restore_web_chat_thread_organizations__organization_id__agents__agent_id__web_chat_threads__thread_id__restore_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/agents/{agent_id}/web-chat/threads/{thread_id}/stop",
     "stop_web_chat_generation_organizations__organization_id__agents__agent_id__web_chat_threads__thread_id__stop_post"
   ],

@@ -280,6 +280,49 @@ test.describe("Agent Detail Page", () => {
     await expect.poll(() => streamFromIds[0]).toBe(webChatId(2));
   });
 
+  test("lists archived web chats and restores one", async ({ page }) => {
+    let restored = false;
+    const restoreRequests: string[] = [];
+    const oldChat = {
+      thread_id: "thread-old",
+      title: "Quarterly report",
+      last_message_id: "00000000-0000-4000-8000-000000000001",
+      last_occurred_at: "2026-09-01T08:00:00Z",
+      last_content: "Here is the summary",
+    };
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/restore") && route.request().method() === "POST") {
+        restoreRequests.push(url.pathname);
+        restored = true;
+        await route.fulfill({ status: 204, body: "" });
+        return;
+      }
+      if (url.pathname.endsWith("/threads")) {
+        const archived = url.searchParams.get("archived") === "true";
+        const body = archived === restored ? [] : [oldChat];
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        return;
+      }
+      if (url.pathname.endsWith("/messages")) {
+        await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": keep-alive\n\n" });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("Quarterly report")).toHaveCount(0);
+
+    const archivedToggle = page.getByRole("button", { name: "Archived" }).locator("visible=true");
+    await archivedToggle.click();
+    await page.getByRole("button", { name: "Restore Quarterly report" }).locator("visible=true").click();
+
+    await expect(page.getByText("No archived chats").locator("visible=true")).toBeVisible();
+    await expect(page.getByText("Quarterly report").locator("visible=true")).toBeVisible();
+    expect(restoreRequests).toEqual([expect.stringContaining("/web-chat/threads/thread-old/restore")]);
+  });
+
   test("stops the active web chat generation", async ({ page }) => {
     let deliveryStatus = "PROCESSING";
     let stopRequests = 0;
