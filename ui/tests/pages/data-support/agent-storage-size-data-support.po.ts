@@ -51,14 +51,20 @@ export class AgentStorageSizeDataSupport {
     sizes = [mockStorageSize()],
     failWith,
     sizesEnforced = true,
-  }: { sizes?: StorageSize[]; failWith?: { status: number; detail: string }; sizesEnforced?: boolean } = {}) {
+    failToLoad = false,
+  }: {
+    sizes?: StorageSize[];
+    failWith?: { status: number; detail: string };
+    sizesEnforced?: boolean;
+    failToLoad?: boolean;
+  } = {}) {
     const catalog = sizes.map((size) => ({ ...size }));
     const writes: { method: string; id?: string; body?: Record<string, unknown> }[] = [];
     let created = 0;
 
     await this.page.route((url) => url.pathname.endsWith("/api/v1/platform/agent-storage-sizes"), async (route) => {
       const method = route.request().method();
-      if (method === "GET") return reply(route, 200, catalog);
+      if (method === "GET") return failToLoad ? reply(route, 500, { detail: "Internal Server Error" }) : reply(route, 200, catalog);
       const body = route.request().postDataJSON() as Record<string, unknown>;
       writes.push({ method, body });
       if (failWith) return reply(route, failWith.status, { detail: failWith.detail });

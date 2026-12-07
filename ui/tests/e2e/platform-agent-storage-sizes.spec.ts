@@ -110,7 +110,9 @@ test.describe("Platform Agent storage (platform_admin)", () => {
 
     await storagePage.openActions("Large");
     await storagePage.action("Make default").click();
-    await expect(storagePage.confirmDialog()).toContainText("3 agents that follow Standard get Large");
+    await expect(storagePage.confirmDialog()).toContainText(
+      "3 agents that follow Standard, in every organization, get Large",
+    );
     await storagePage.confirm("Make default").click();
 
     await expect(storagePage.row("Large")).toContainText("Default");
@@ -148,6 +150,31 @@ test.describe("Platform Agent storage (platform_admin)", () => {
 
     await expect(storagePage.row("Large")).toHaveCount(0);
     expect(writes).toEqual([{ method: "DELETE", id: LARGE_ID, body: undefined }]);
+  });
+
+  test("shows how many agents each size has, and offers to delete only one no agent is on", async () => {
+    await storage.intercept({
+      sizes: [
+        mockStorageSize({ agent_count: 1, following_agent_count: 3 }),
+        mockStorageSize({ id: MEDIUM_ID, name: "Medium", storage_bytes: 5 * GIB, is_default: false }),
+        mockStorageSize({ id: LARGE_ID, name: "Large", is_default: false, agent_count: 2 }),
+      ],
+    });
+    await storagePage.goto();
+
+    await expect(storagePage.row("Standard")).toContainText("4 agents");
+    await expect(storagePage.row("Medium")).toContainText("0 agents");
+    await expect(storagePage.row("Large")).toContainText("2 agents");
+
+    await storagePage.openActions("Large");
+    await expect(storagePage.action("Delete")).toHaveAttribute("data-disabled", "");
+    await expect(storagePage.actionNote()).toHaveText("Agents are on Large. Disable it instead.");
+    await storagePage.action("Edit").press("Escape");
+    await expect(storagePage.actionNote()).toHaveCount(0);
+
+    await storagePage.openActions("Medium");
+    await expect(storagePage.action("Delete")).not.toHaveAttribute("data-disabled", "");
+    await expect(storagePage.actionNote()).toHaveCount(0);
   });
 
   test("warns that sizes aren't limits where the storage doesn't hold agents to them", async ({ page }) => {
@@ -190,37 +217,52 @@ test.describe("Platform Agent storage (platform_admin)", () => {
       agent_storage_size_id: MEDIUM_ID,
       agent_storage_size: { id: MEDIUM_ID, name: "Medium", storage_bytes: 5 * GIB, is_default: false },
       agent_storage_size_set_by_platform: false,
-      provisioned_storage_bytes: 1 * GIB,
+      provisioned_storage_bytes: 5 * GIB,
     });
-    await new PlatformAgentDataSupport(page).intercept({ agents: [sally] });
+    const { stored } = await new PlatformAgentDataSupport(page).intercept({ agents: [sally] });
     const writes: unknown[] = [];
     await page.route(`**/api/v1/platform/agents/${sally.id}/agent-storage-size`, async (route) => {
       writes.push(route.request().postDataJSON());
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          ...sally,
-          agent_storage_size_id: LARGE_ID,
-          agent_storage_size: { id: LARGE_ID, name: "Large", storage_bytes: 20 * GIB, is_default: false },
-          agent_storage_size_set_by_platform: true,
-        }),
+      Object.assign(stored[0], {
+        agent_storage_size_id: LARGE_ID,
+        agent_storage_size: { id: LARGE_ID, name: "Large", storage_bytes: 20 * GIB, is_default: false },
+        agent_storage_size_set_by_platform: true,
       });
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(stored[0]) });
     });
     const agentsPage = new PlatformAgentsPage(page);
 
     await agentsPage.goto();
     await expect(agentsPage.row(sally.id)).toContainText("Medium · 5 GiB");
-    await expect(agentsPage.row(sally.id)).toContainText("Has 1 GiB");
 
     await agentsPage.openStorageOverride(sally.name);
     const dialog = page.getByTestId("override-agent-storage-dialog");
     await expect(dialog).toContainText(`${sally.organization_name} can't change storage set here`);
     await dialog.getByRole("combobox", { name: "Storage" }).click();
+    await expect(page.getByRole("option", { name: "Standard · 1 GiB (default) (smaller than it has)" })).toHaveAttribute(
+      "data-disabled",
+      "",
+    );
     await page.getByRole("option", { name: "Large · 20 GiB" }).click();
     await dialog.getByRole("button", { name: "Set storage" }).click();
 
     await expect(dialog).toBeHidden();
     expect(writes).toEqual([{ agent_storage_size_id: LARGE_ID }]);
+    await expect(agentsPage.row(sally.id)).toContainText("Large · 20 GiB");
+  });
+
+  test("the storage override says when the sizes can't be loaded, and retries", async ({ page }) => {
+    await storage.intercept({ failToLoad: true });
+    const sally = mockPlatformAgent();
+    await new PlatformAgentDataSupport(page).intercept({ agents: [sally] });
+    const agentsPage = new PlatformAgentsPage(page);
+
+    await agentsPage.goto();
+    await agentsPage.openStorageOverride(sally.name);
+
+    const dialog = page.getByTestId("override-agent-storage-dialog");
+    await expect(dialog).toContainText("Could not load storage sizes");
+    await expect(dialog.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Set storage" })).toBeDisabled();
   });
 });

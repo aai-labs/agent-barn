@@ -112,6 +112,6 @@ export class PlatformAgentDataSupport {
       return reply(route, 200, agent);
     });
 
-    return { listQueries, writes, restarts };
+    return { listQueries, writes, restarts, stored };
   }
 }

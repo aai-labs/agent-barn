@@ -82,6 +82,7 @@ export function AgentStorageSizesSettings() {
             <tr style={{ color: "var(--ink-4)" }} className="text-left text-[0.75rem]">
               <th className="px-4 py-2.5 font-medium">Name</th>
               <th className="px-4 py-2.5 font-medium">Storage</th>
+              <th className="px-4 py-2.5 font-medium">Agents</th>
               <th className="px-4 py-2.5 font-medium">Enabled</th>
               <th className="px-4 py-2.5" aria-label="Actions" />
             </tr>
@@ -106,6 +107,9 @@ export function AgentStorageSizesSettings() {
                 </td>
                 <td className="px-4 py-3" style={{ color: "var(--ink)" }}>
                   {formatStorage(size.storageBytes)}
+                </td>
+                <td className="px-4 py-3" style={{ color: "var(--ink-3)" }}>
+                  {agentCountLabel(agentsOn(size))}
                 </td>
                 <td className="px-4 py-3">
                   <button
@@ -142,9 +146,22 @@ export function AgentStorageSizesSettings() {
                         </DropdownMenuItem>
                       )}
                       {!size.isDefault && (
-                        <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(size)}>
+                        <DropdownMenuItem
+                          variant="destructive"
+                          disabled={size.agentCount > 0}
+                          onSelect={() => setDeleting(size)}
+                        >
                           Delete
                         </DropdownMenuItem>
+                      )}
+                      {!size.isDefault && size.agentCount > 0 && (
+                        <p
+                          className="m-0 max-w-56 px-1.5 pt-0.5 pb-1 text-[0.72rem]"
+                          style={{ color: "var(--ink-4)" }}
+                          data-testid="agent-storage-size-action-note"
+                        >
+                          Agents are on {size.name}. Disable it instead.
+                        </p>
                       )}
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -200,6 +217,11 @@ export function AgentStorageSizesSettings() {
   );
 }
 
+/** Agents on a size: those given it, and for the default, those that follow it too. */
+function agentsOn(size: AgentStorageSize): number {
+  return size.agentCount + (size.isDefault ? size.followingAgentCount : 0);
+}
+
 function confirmationText(size: AgentStorageSize, change: "default" | "disable", currentDefault?: AgentStorageSize): string {
   if (change === "disable") {
     return `${agentCountLabel(size.agentCount)} on ${size.name} keep it until someone changes their storage. Disabling only stops it being chosen again.`;
@@ -207,7 +229,7 @@ function confirmationText(size: AgentStorageSize, change: "default" | "disable",
   const following = currentDefault?.followingAgentCount ?? 0;
   const moves =
     following > 0
-      ? `${agentCountLabel(following)} that follow ${currentDefault?.name ?? "the default"} get ${size.name} the next time each starts, if they don't already have more. `
+      ? `${agentCountLabel(following)} that follow ${currentDefault?.name ?? "the default"}, in every organization, get ${size.name} the next time each starts, if they don't already have more. `
       : `New agents get ${size.name}. `;
   return `${moves}Agents given a size keep it, and organizations that can choose are allowed ${currentDefault?.name ?? "the old default"}, so none loses a size it could choose.`;
 }

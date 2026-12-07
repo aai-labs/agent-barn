@@ -46,7 +46,11 @@ export function useAgentStorageSizes(organizationId?: string) {
 /** Create, edit and delete storage sizes. Each refreshes the catalog; failures are shown by the caller. */
 export function useAgentStorageSizeActions() {
   const queryClient = useQueryClient();
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: agentStorageSizesKey.platform });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: agentStorageSizesKey.platform });
+    // What each Organization can choose comes from the catalog, so a disabled size stops being offered.
+    void queryClient.invalidateQueries({ queryKey: agentStorageSizesKey.organizations });
+  };
 
   const create = useMutation({
     mutationFn: async (data: AgentStorageSizeCreate) =>

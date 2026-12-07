@@ -16,6 +16,11 @@ export class AgentStorageSizesSettingsPage {
     return this.page.getByTestId(`agent-storage-size-row-${name}`);
   }
 
+  /** Why an action in the open menu is unavailable. */
+  actionNote(): Locator {
+    return this.page.getByTestId("agent-storage-size-action-note");
+  }
+
   enabledSwitch(name: string): Locator {
     return this.page.getByRole("switch", { name: `${name} enabled`, exact: true });
   }

@@ -139,6 +139,22 @@ test.describe("Organizations choosing Agent storage", () => {
     expect(writes).toEqual([{ agent_storage_size_id: LARGE.id }]);
   });
 
+  test("a member who can't manage sizes sees an agent's storage but can't change it", async ({ page }) => {
+    await openAgent(page, {
+      ...mockAgent,
+      agent_storage_size_id: MEDIUM.id,
+      agent_storage_size: option(MEDIUM),
+      allowed_actions: mockAgentAllowedActions.filter((action) => action !== "agent.size.manage"),
+    });
+    await new AgentStorageSizeDataSupport(page).interceptOrganizationStorageSizes({ allowed: [MEDIUM, LARGE] });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    const tile = page.getByTestId("agent-storage-tile");
+
+    await expect(tile).toContainText("Medium · 5 GiB");
+    await expect(tile.getByRole("combobox")).toHaveCount(0);
+  });
+
   test("an agent whose storage could not grow says how much it really has", async ({ page }) => {
     await openAgent(page, {
       ...mockAgent,

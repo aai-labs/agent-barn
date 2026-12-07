@@ -3,6 +3,8 @@ export const agentStorageSizesKey = {
   platform: ["platform", "agent-storage-sizes"] as const,
   /** The catalog with one Organization's Agent counts; under `platform`, so catalog writes refresh it. */
   platformForOrganization: (organizationId: string) => ["platform", "agent-storage-sizes", organizationId] as const,
+  /** What every Organization may choose: catalog writes refresh them all. */
+  organizations: ["organization-agent-storage-sizes"] as const,
   /** What one Organization may choose; keyed by it, so switching Organization never reuses another's. */
   organization: (organizationId: string) => ["organization-agent-storage-sizes", organizationId] as const,
   /** Whether the platform's storage holds Agents to their size: a deploy setting. */

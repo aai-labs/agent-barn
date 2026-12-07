@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { AppErrorState } from "@/components/app-error-state";
 import {
   Dialog,
   DialogContent,
@@ -42,7 +43,7 @@ export function OverrideAgentStorageDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { sizes, isLoadingSizes } = useAgentStorageSizes();
+  const { sizes, isLoadingSizes, sizesError, reloadSizes } = useAgentStorageSizes();
   const setStorage = useSetPlatformAgentStorageSize();
   const enabled = sizes.filter((size) => size.enabled);
   const current = agent.agentStorageSize;
@@ -77,6 +78,13 @@ export function OverrideAgentStorageDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {sizesError && (
+          <AppErrorState
+            error={sizesError}
+            title="Could not load storage sizes"
+            onRetry={() => void reloadSizes()}
+          />
+        )}
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
@@ -88,7 +96,11 @@ export function OverrideAgentStorageDialog({
             <label className="text-[0.8rem] font-medium" style={{ color: "var(--ink-2)" }} htmlFor="override-storage">
               Storage
             </label>
-            <Select value={selected} onValueChange={setSelected} disabled={isLoadingSizes || setStorage.isPending}>
+            <Select
+              value={selected}
+              onValueChange={setSelected}
+              disabled={isLoadingSizes || !!sizesError || setStorage.isPending}
+            >
               <SelectTrigger id="override-storage" aria-label="Storage" className="w-full">
                 <SelectValue placeholder={isLoadingSizes ? "Loading sizes…" : "Choose a size"} />
               </SelectTrigger>
@@ -135,7 +147,7 @@ export function OverrideAgentStorageDialog({
               <button
                 type="submit"
                 className="af-btn af-btn-primary"
-                disabled={setStorage.isPending || unchanged || !selected}
+                disabled={setStorage.isPending || unchanged || !selected || !!sizesError}
               >
                 {setStorage.isPending && <Loader2 size={14} className="animate-spin" />} Set storage
               </button>
