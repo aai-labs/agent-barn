@@ -858,7 +858,7 @@ def test_a_tool_call_running_through_several_reviews_is_kept_until_its_result_is
             assert_that(_reviewed_results(context)[-1], contains_string("hunter2"))
             state = _state(context)
             assert state is not None
-            assert_that(state.tool_calls_awaiting_result, empty())
+            assert_that(state.tool_calls_awaiting_result, equal_to([]))
 
 
 def test_a_tool_call_waiting_longer_than_the_review_reaches_back_is_passed_over():
@@ -879,7 +879,7 @@ def test_a_tool_call_waiting_longer_than_the_review_reaches_back_is_passed_over(
             assert_that(context.decide.call_count, equal_to(0))
             state = _state(context)
             assert state is not None
-            assert_that(state.tool_calls_awaiting_result, empty())
+            assert_that(state.tool_calls_awaiting_result, equal_to([]))
 
 
 def test_each_agent_reviewed_tells_the_runner_it_is_still_alive():
