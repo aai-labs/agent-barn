@@ -280,6 +280,60 @@ test.describe("Agent Detail Page", () => {
     await expect.poll(() => streamFromIds[0]).toBe(webChatId(2));
   });
 
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`types in a chat's new title unless motion is reduced (${reducedMotion})`, async ({ page }) => {
+      const generated = "Greeting the agent";
+      const thread = (title: string) => ({
+        thread_id: "thread-1",
+        title,
+        last_message_id: "00000000-0000-4000-8000-000000000001",
+        last_occurred_at: "2026-09-01T08:00:00Z",
+        last_content: "Hi! How can I help?",
+      });
+      let releaseStream = () => {};
+      const streamReleased = new Promise<void>((resolve) => (releaseStream = resolve));
+      await page.emulateMedia({ reducedMotion });
+      await page.addInitScript(() => {
+        const seen: string[] = [];
+        Object.assign(window, { typedTitles: seen });
+        new MutationObserver(() => {
+          document.querySelectorAll('span[aria-hidden="true"]:has(+ span.sr-only)').forEach((span) => seen.push(span.textContent ?? ""));
+        }).observe(document, { subtree: true, childList: true, characterData: true });
+      });
+      await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path.endsWith("/threads")) {
+          await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([thread("hello there")]) });
+          return;
+        }
+        if (path.endsWith("/threads/stream")) {
+          await streamReleased;
+          const frame = JSON.stringify([thread(generated)]);
+          await route.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${frame}\n\n` });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: path.endsWith("/stream") ? "text/event-stream" : "application/json",
+          body: path.endsWith("/stream") ? ": keep-alive\n\n" : "[]",
+        });
+      });
+
+      await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+      await expect(page.getByText("hello there", { exact: true }).first()).toBeVisible();
+      releaseStream();
+
+      await expect(page.getByText(generated, { exact: true }).first()).toBeVisible();
+      const typed = await page.evaluate(() => (window as unknown as { typedTitles: string[] }).typedTitles);
+      const partial = typed.filter((text) => text.length > 0 && text.length < generated.length && generated.startsWith(text));
+      if (reducedMotion === "reduce") {
+        expect(typed).toEqual([]);
+      } else {
+        expect(partial.length).toBeGreaterThan(1);
+      }
+    });
+  }
+
   test("lists archived web chats and restores one", async ({ page }) => {
     let restored = false;
     const restoreRequests: string[] = [];

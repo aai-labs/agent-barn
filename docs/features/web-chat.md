@@ -119,6 +119,11 @@ the replay holds only messages it already shows or that came after them. The cha
 follows `GET threads/stream` while the Chat tab is open; when more than one page of chats
 is loaded, a changed list reloads the loaded pages instead.
 
+When a chat's title changes while the chat list is shown (its first message arrives, its
+generated title is stored, or it is renamed), the new title types in a character at a time;
+with reduced motion it switches at once
+(`../../ui/src/features/agents/hooks/use-typed-text.ts`).
+
 The Archived section at the bottom of the chat list loads archived chats 100 at a time
 when opened, each with a Restore button. Choosing an archived chat opens it read-only: a
 "Restore chat" bar replaces sending and answering approvals until it is restored.

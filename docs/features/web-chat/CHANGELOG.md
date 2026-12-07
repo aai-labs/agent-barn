@@ -8,7 +8,7 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 - Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles.
 - In transition: nothing.
-- Next: feedback; search.
+- Next: search, with a new design to agree first.
 - Blockers: none.
 
 ## Changes
@@ -75,3 +75,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 - Delivered: `web_chat_thread.title_wanted`, `title_requested_at` and `generated_title` (migration `3d7a9e2c5b14`). Sending a chat's first message marks it; once the Agent has replied, reading the chat list requests a title once and queues `web_chat.generate_title` on the new `web_chat_titles` queue. The worker asks the Agent's model, billed to the Agent's key, for a title of at most six words from the first message and first reply, and wakes the chat list. A custom name wins; a failed call keeps the first-message title.
 - Changed: titles are generated only for chats started after this change, by the user's decision, so opening a Chat tab never bills a title for every existing chat. The plan's `title_requested_at` alone could not tell new chats from old ones, hence `title_wanted`.
 - Verified live on local k3d (Hermes `v2026.8.19`, OpenClaw `2026.8.2`, both on Z.ai GLM 5.2): a new chat on each Agent was titled within seconds of the reply ("Sourdough starter holiday care tips", "Explaining recursion to a ten year old"), and the open chat list showed the title without a reload. Of the 19 Web Chat chats in the database, only those two were marked and titled; the older ones kept their first-message titles.
+
+### 2026-12-07 — Titles type in
+
+- Delivered: a chat title that changes while the chat list is shown types in a character at a time instead of replacing the old text at once, including a generated title arriving after the reply. Titles shown when the list first loads do not animate, and with reduced motion the title switches at once. No new dependency.
+- Verified live on local k3d (Hermes): in a new chat the title typed in twice, first from "New chat" to the first message and then, after the reply, to the generated "Latte vs Flat White Difference", with no reload.
+- Dropped: thumbs up/down feedback on replies, by the user's decision; search is the last planned change.

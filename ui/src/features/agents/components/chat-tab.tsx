@@ -49,6 +49,7 @@ import {
 } from "@/features/workflows/components/workflow-chat-cards";
 
 import type { Agent, WebChatAttachment, WebChatMessage } from "../schemas";
+import { useTypedText } from "../hooks/use-typed-text";
 import { MAIN_THREAD_ID, useWebChat } from "../hooks/use-web-chat";
 import { useArchivedWebChatThreads, useWebChatThreads } from "../hooks/use-web-chat-threads";
 import { canAgent } from "../utils";
@@ -265,6 +266,7 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
   const [draft, setDraft] = useState(thread.title);
   const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const shownTitle = useTypedText(thread.title);
 
   function startEditing() {
     setDraft(thread.title);
@@ -309,7 +311,16 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
         className="w-full rounded-lg px-2.5 py-2 pr-8 text-left"
         style={{ color: active ? "var(--ink)" : "var(--ink-3)" }}
       >
-        <div className="text-[0.8125rem] font-medium truncate">{thread.title}</div>
+        <div className="text-[0.8125rem] font-medium truncate">
+          {shownTitle === thread.title ? (
+            thread.title
+          ) : (
+            <>
+              <span aria-hidden="true">{shownTitle}</span>
+              <span className="sr-only">{thread.title}</span>
+            </>
+          )}
+        </div>
         {thread.lastContent && (
           <div className="text-[0.75rem] truncate" style={{ color: "var(--ink-3)" }}>
             {thread.lastContent}
