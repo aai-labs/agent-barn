@@ -901,8 +901,11 @@ That editorial process does not change tag, image, or deployment rules.
   node's address (the pods' `hostIP`) on port 10250, and each kubelet's serving certificate
   must be signed by the cluster CA, as on k3s; the API's credentials are never sent to a
   kubelet it cannot verify. Where kubelets serve self-signed certificates, the source shows
-  "could not be read" and the page falls back as without the grant. A new grant can take
-  about 30 seconds to apply, since the kubelet caches a refusal for that long.
+  "could not be read" and the page falls back as without the grant. The kubelet caches its
+  decisions, by default a refusal for 30 seconds and an allowance for 5 minutes, so a new
+  grant can take 30 seconds to apply and a removed one keeps reading for up to 5 minutes.
+  `nodes/proxy` does not stand in for `nodes/stats` here: a 1.35 kubelet refused stats to an
+  account holding only `nodes/proxy`.
 
 ### Agent Restore Points
 

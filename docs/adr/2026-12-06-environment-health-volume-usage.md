@@ -20,7 +20,7 @@ Environment health showed each volume claim's requested size, which is what the 
 
 - Each volume is measured from the kubelet's `stats/summary`, read from each node's kubelet directly at its pods' `hostIP` on port 10250, for the nodes running the namespace's pods. That covers Agent and platform volumes alike. The read uses the API's own credentials and verifies the kubelet's certificate against the cluster CA.
 - Where the kubelet cannot be read, an Agent's volume falls back to the figures its own health server exports (`agent_volume_size_bytes`, `agent_volume_used_bytes`, `agent_volume_available_bytes`, from `statvfs` on the data directory). Hermes and OpenClaw both export them. Platform volumes are then not measured.
-- Whether the kubelet may be read is found out by reading it on every load: a 401 or 403 shows the source as `forbidden` and the fallback is used. A grant or its removal takes effect on a later load, once the kubelet's own cache of the decision expires (about 30 seconds for a refusal).
+- Whether the kubelet may be read is found out by reading it on every load: a 401 or 403 shows the source as `forbidden` and the fallback is used. A grant or its removal takes effect on a later load, once the kubelet's own cache of the decision expires: by default 30 seconds for a refusal and 5 minutes for an allowance, so a removed grant keeps reading for up to 5 minutes.
 - The kubelet read is granted only on request, by `k8s/kubelet-stats-reader.yaml` (a ClusterRole for `get` on `nodes/stats`) and a binding to the API's account, which `deploy.sh` makes when `KUBELET_STATS_SERVICE_ACCOUNT` is set.
 
 ## Consequences

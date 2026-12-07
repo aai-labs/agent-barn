@@ -127,12 +127,24 @@ def _kubelet(cert: Path, key: Path, *, status: int = 200) -> Iterator[tuple[int,
 
 
 def _client(ca_file: Path, *, tls_server_name: str | None = None) -> KubernetesClient:
-    """A client configured as a kubeconfig would configure it: API server host, cluster CA, a token."""
+    """A client configured as the kubernetes config loaders configure it.
+
+    API server host, cluster CA and a token, plus the hook the in-cluster and kubeconfig
+    loaders install: before each authenticated call it re-applies the loaded settings,
+    the API server's host among them, along with a freshly read token.
+    """
     configuration = client.Configuration()
-    configuration.host = "https://kubernetes.default.svc"
     configuration.ssl_ca_cert = str(ca_file)
-    configuration.api_key = {"authorization": _TOKEN}
     configuration.tls_server_name = tls_server_name
+
+    # Since kubernetes client v36 the loaders keep the token under `BearerToken`.
+    def reload(target: client.Configuration) -> None:
+        target.host = "https://kubernetes.default.svc"
+        target.api_key = {"BearerToken": _TOKEN}
+
+    reload(configuration)
+    configuration.api_key = {"BearerToken": "Bearer expired-token"}
+    configuration.refresh_api_key_hook = reload
     k8s = KubernetesClient(config=MagicMock())
     k8s._core_v1 = client.CoreV1Api(client.ApiClient(configuration))
     return k8s

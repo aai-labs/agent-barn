@@ -419,7 +419,16 @@ class KubernetesClient:
         server's TLS name, if the kubeconfig sets one, is not the kubelet's. No retries: a node
         that does not answer is reported on the next load, and holds a read thread meanwhile.
         """
-        configuration = copy.deepcopy(self._core_v1.api_client.configuration)
+        cluster_configuration = self._core_v1.api_client.configuration
+        # Refreshes the token on the client's own configuration, as any API call would. The
+        # loaders keep it under `BearerToken`; `authorization` is the key older clients used.
+        token = cluster_configuration.get_api_key_with_prefix("BearerToken", alias="authorization")
+        configuration = copy.deepcopy(cluster_configuration)
+        # The config loaders' refresh hook re-applies everything they loaded before each call,
+        # the API server's host included, which would send this request there instead.
+        configuration.refresh_api_key_hook = None
+        configuration.api_key = {"BearerToken": token} if token else {}
+        configuration.api_key_prefix = {}
         configuration.host = kubelet_url(address, port)
         configuration.tls_server_name = None
         configuration.verify_ssl = True
