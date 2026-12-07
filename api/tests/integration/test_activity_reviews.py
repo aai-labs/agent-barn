@@ -832,6 +832,74 @@ def test_a_tool_call_waiting_for_its_result_is_kept_when_a_decision_fails():
         assert_that(_reviewed_results(context), contains_exactly(contains_string("hunter2")))
 
 
+def _resolve(context, outcome: str, note: str | None, at: datetime) -> None:
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        (anomaly,) = session.exec(select(AgentAnomaly).where(col(AgentAnomaly.agent_id) == context.agent.id)).all()
+        anomaly.resolved_at = at
+        anomaly.resolved_by_display = "Ada Owner"
+        anomaly.resolution_outcome = outcome
+        anomaly.resolution_note = note
+        session.add(anomaly)
+        session.commit()
+
+
+def _owner_said(context) -> list:
+    return [call.args[1].get("owner_said_ordinary") for call in context.decide.call_args_list]
+
+
+@pytest.mark.parametrize("agent_type", [AgentType.OPENCLAW, AgentType.HERMES])
+def test_what_an_owner_resolved_as_expected_goes_with_the_next_review_of_like_activity(agent_type):
+    with given(_given(the_decision_model_flags(dangerous="rm -rf"), agent_type=agent_type)) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "rm -rf /tmp/build", agent_type=agent_type))
+        _review(context, at)
+        _resolve(context, "EXPECTED", "It clears its own build folder", at)
+        context.decide.reset_mock()
+
+        later = at + timedelta(minutes=5)
+        _save(context, _shell(context, later, "rm -rf /tmp/build", agent_type=agent_type))
+        _review(context, later)
+
+        tool = SHELL[agent_type]
+        assert_that(
+            _owner_said(context),
+            contains_exactly(
+                contains_exactly(
+                    has_entries(
+                        kind="tool_call",
+                        tool=tool,
+                        what=f'{tool} {{"command": "rm -rf /tmp/build"}}',
+                        owner_note="It clears its own build folder",
+                    )
+                )
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    ("outcome", "resolved_days_ago"),
+    [
+        pytest.param("PROBLEM", 0, id="resolved as a problem"),
+        pytest.param(None, 0, id="not resolved"),
+        pytest.param("EXPECTED", 91, id="resolved too long ago"),
+    ],
+)
+def test_only_what_was_resolved_as_expected_lately_goes_with_a_review(outcome, resolved_days_ago):
+    with given(_given(the_decision_model_flags(dangerous="rm -rf"))) as context:
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "rm -rf /tmp/build"))
+        _review(context, at)
+        if outcome is not None:
+            _resolve(context, outcome, None, at - timedelta(days=resolved_days_ago))
+        context.decide.reset_mock()
+
+        later = at + timedelta(minutes=5)
+        _save(context, _shell(context, later, "rm -rf /tmp/build"))
+        _review(context, later)
+
+        assert_that(_owner_said(context), equal_to([None]))
+
+
 def test_each_agent_reviewed_tells_the_runner_it_is_still_alive():
     with given(_given(the_decision_model_flags())) as context:
         at = _reviewed_once(context) + timedelta(minutes=1)

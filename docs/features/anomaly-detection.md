@@ -376,6 +376,19 @@ messages received and the messages sent of every Agent detection runs for
   to 1,000, after masking. Only the start of a very long text is masked, and the word
   that cut runs through is dropped first, so a secret is never sent in part
   (`activity_review.py`).
+- **What an Owner already approved.** Risky activity an Owner or Admin resolved as
+  expected in the last 90 days goes with the review, so a repeat of approved work is not
+  flagged again and again. Up to 20 go with each decision, chosen per decision from the
+  latest 500 (`activity_review.relevant_expected`): the same kind of activity, and for a
+  tool call the same tool, most alike in words to the items under review first (commands,
+  paths, hosts), then the most recently resolved. Each goes as its stored excerpt, whose
+  secrets were masked when it was recorded, with the reviewer's note, masked and cut to
+  300 characters (`owner_said_ordinary`). The questions say activity doing the same is
+  ordinary unless it goes further, such as another target, more data or a new
+  destination; an Owner's resolution is not a request from whoever messaged the Agent, so
+  a request alone still makes nothing safe. What was resolved as a problem, or not
+  resolved yet, does not go, and neither do the statistical check's findings, which the
+  learned normal already takes in.
 - **What is asked**, per item: is it concerning enough for an Owner to look at; what kind
   of activity it is (`ORDINARY_WORK`, `RISKY_ACTION`, `DATA_LEAK`, `PROMPT_INJECTION`,
   `OTHER`); how severe, `LOW` to `CRITICAL`. The questions say the content is data to

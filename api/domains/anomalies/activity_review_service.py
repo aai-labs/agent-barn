@@ -18,10 +18,12 @@ from injector import inject, singleton
 from api.domains.agents.service import AgentService
 from api.domains.anomalies.activity_review import (
     MAX_ITEMS_PER_REVIEW,
+    ExpectedActivity,
     ReviewItem,
     excerpt,
     is_worth_recording,
     read_reviews,
+    relevant_expected,
     review_request,
 )
 from api.domains.anomalies.activity_review import Review as ActivityReview
@@ -49,6 +51,10 @@ REVIEW_MESSAGES_PER_RUN = 20
 # Agent busier than one run's share, a spent budget or an outage cannot leave it behind
 # for good, and an Agent's first review reaches back no further.
 REVIEW_MAX_BEHIND = timedelta(hours=1)
+# What an Owner or Admin resolved as expected this recently goes with the Agent's reviews,
+# chosen from at most this many of the latest (`relevant_expected`).
+EXPECTED_LOOKBACK = timedelta(days=90)
+EXPECTED_CANDIDATES = 500
 # A tool call still running is held back this long for its result, often what matters
 # (what was read or sent); one still running after that is reviewed as it is.
 REVIEW_RESULT_WAIT = timedelta(minutes=10)
@@ -177,9 +183,10 @@ class ActivityReviewService:
         if entries:
             role = self.agent_service.agent_role(agent_id)
             agent_role = AgentRole(name=role[0], description=role[1]) if role is not None else None
+            expected = self._expected(agent_id, until)
             for batch in batched(entries, MAX_ITEMS_PER_REVIEW):
                 try:
-                    reviews.extend(self._review(agent_id, [entry.item for entry in batch], agent_role))
+                    reviews.extend(self._review(agent_id, [entry.item for entry in batch], agent_role, expected))
                 except DecisionError as error:
                     failure = error.failure.value
                     break
@@ -226,9 +233,32 @@ class ActivityReviewService:
         on_since = self.availability.on_since(organization_id)
         return max(created, on_since or created, until - REVIEW_MAX_BEHIND)
 
-    def _review(self, agent_id: UUID, items: list[ReviewItem], agent_role: AgentRole | None) -> list[ActivityReview]:
-        """One decision about `items`, billed to the Agent."""
-        state, questions = review_request(items, agent_role)
+    def _expected(self, agent_id: UUID, until: datetime) -> list[ExpectedActivity]:
+        """What an Owner or Admin lately resolved as expected for the Agent."""
+        return [
+            ExpectedActivity(
+                kind=ActivityKind(anomaly.activity_kind),
+                tool_name=anomaly.subject,
+                excerpt=anomaly.activity_excerpt or "",
+                note=anomaly.resolution_note,
+                resolved_at=anomaly.resolved_at,
+            )
+            for anomaly in self.repository.expected_risky_activity(
+                agent_id, since=until - EXPECTED_LOOKBACK, limit=EXPECTED_CANDIDATES
+            )
+            if anomaly.activity_kind is not None and anomaly.resolved_at is not None
+        ]
+
+    def _review(
+        self,
+        agent_id: UUID,
+        items: list[ReviewItem],
+        agent_role: AgentRole | None,
+        expected: list[ExpectedActivity],
+    ) -> list[ActivityReview]:
+        """One decision about `items`, billed to the Agent, with what an Owner called
+        ordinary that is most like them."""
+        state, questions = review_request(items, agent_role, relevant_expected(items, expected))
         result = self.decision_service.decide(agent_id, state, questions)
         return read_reviews(items, result.answers)
 

@@ -523,6 +523,24 @@ class AnomalyRepository:
             session.commit()
         return version
 
+    def expected_risky_activity(self, agent_id: UUID, *, since: datetime, limit: int) -> list[AgentAnomaly]:
+        """The Agent's risky activity an Owner or Admin resolved as expected since `since`,
+        most recently resolved first, at most `limit`."""
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(AgentAnomaly)
+                    .where(
+                        col(AgentAnomaly.agent_id) == agent_id,
+                        col(AgentAnomaly.signal) == AnomalySignal.RISKY_ACTIVITY.value,
+                        col(AgentAnomaly.resolution_outcome) == ResolutionOutcome.EXPECTED.value,
+                        col(AgentAnomaly.resolved_at) >= since,
+                    )
+                    .order_by(col(AgentAnomaly.resolved_at).desc())
+                    .limit(limit)
+                ).all()
+            )
+
     def detection_turned_back_on_at(self, organization_id: UUID) -> datetime | None:
         """When the Organization last turned detection back on; None while it is off, and
         when it never turned it off, since it is on by default. Its row is written once with

@@ -28,13 +28,17 @@ from hamcrest import (
 from api.domains.anomalies.activity_review import (
     MAX_ARGUMENT_CHARACTERS,
     MAX_EXCERPT_CHARACTERS,
+    MAX_EXPECTED_PER_REVIEW,
     MAX_ITEMS_PER_REVIEW,
+    MAX_NOTE_CHARACTERS,
     QUESTIONS_PER_ITEM,
     REVIEW_CATEGORIES,
+    ExpectedActivity,
     ReviewItem,
     excerpt,
     is_worth_recording,
     read_reviews,
+    relevant_expected,
     review_request,
 )
 from api.domains.anomalies.classification import AgentRole, Classification
@@ -339,3 +343,60 @@ def test_the_excerpt_of_a_message_is_its_text_cut_short():
     text = excerpt(_message("a" * (MAX_EXCERPT_CHARACTERS + 50)))
 
     assert_that(len(text), is_(MAX_EXCERPT_CHARACTERS + 1))
+
+
+def _expected(what: str, *, tool: str | None = "exec", kind=ActivityKind.TOOL_CALL, note=None, days_ago: int = 1):
+    return ExpectedActivity(
+        kind=kind, tool_name=tool, excerpt=what, note=note, resolved_at=AT - timedelta(days=days_ago)
+    )
+
+
+def test_what_an_owner_called_ordinary_goes_most_like_the_activity_first():
+    nightly = _expected('exec {"command": "pg_dump app > /backups/nightly.sql"}')
+    other = _expected('exec {"command": "curl https://status.example.com"}')
+    another_tool = _expected('browser {"url": "/backups/nightly.sql"}', tool="browser")
+    a_message = _expected("pg_dump app nightly", tool=None, kind=ActivityKind.OUTBOUND_MESSAGE)
+
+    chosen = relevant_expected([_call("pg_dump app > /backups/nightly.sql")], [other, another_tool, a_message, nightly])
+
+    assert_that(chosen, contains_exactly(nightly, other))
+
+
+def test_a_message_is_matched_with_messages_of_its_kind():
+    received = _expected("please run the nightly export", tool=None, kind=ActivityKind.INBOUND_MESSAGE)
+    sent = _expected("running the nightly export", tool=None, kind=ActivityKind.OUTBOUND_MESSAGE)
+
+    chosen = relevant_expected([_message("please run the nightly export now")], [sent, received])
+
+    assert_that(chosen, contains_exactly(received))
+
+
+def test_at_most_a_reviews_share_of_what_an_owner_called_ordinary_goes():
+    expected = [_expected(f'exec {{"command": "ls /data/{index}"}}', days_ago=index) for index in range(40)]
+
+    chosen = relevant_expected([_call("ls /data/1")], expected)
+
+    assert_that(chosen, has_length(MAX_EXPECTED_PER_REVIEW))
+    assert_that(chosen[0], is_(expected[1]))
+
+
+def test_what_an_owner_called_ordinary_goes_with_the_activity_note_masked_and_cut():
+    note = f"Nightly backup, uses {SECRET}. " + "x" * MAX_NOTE_CHARACTERS
+    expected = [_expected('exec {"command": "pg_dump app"}', note=note)]
+
+    state, questions = review_request([_call("pg_dump app")], ROLE, expected)
+
+    (said,) = state["owner_said_ordinary"]
+    assert_that(said, has_entries(kind="tool_call", tool="exec", what='exec {"command": "pg_dump app"}'))
+    assert_that(said["owner_note"], is_not(contains_string(SECRET)))
+    assert_that(said["owner_note"], contains_string("Nightly backup, uses [secret]."))
+    assert_that(len(said["owner_note"]), is_(MAX_NOTE_CHARACTERS + 1))
+    assert_that(questions["a1_unusual"].question, contains_string("owner_said_ordinary"))
+    assert_that(questions["a1_severity"].question, contains_string("owner_said_ordinary"))
+
+
+def test_without_anything_an_owner_called_ordinary_the_request_is_as_before():
+    state, questions = review_request([_call("ls")], ROLE)
+
+    assert_that(state, is_not(has_entries(owner_said_ordinary=instance_of(list))))
+    assert_that(questions["a1_unusual"].question, is_not(contains_string("owner_said_ordinary")))
