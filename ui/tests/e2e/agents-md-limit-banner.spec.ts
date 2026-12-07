@@ -13,7 +13,7 @@ import { AgentDetailPage } from "../pages/agent-detail-page.po";
 const overLimitAgent = {
   ...mockAgent,
   status: "RUNNING",
-  agents_md_over_limit: { characters: 34120, limit: 32000 },
+  agents_md_over_limit: { characters: 41250, limit: 40000 },
 };
 
 test.describe("Agent AGENTS.md limit banner", () => {
@@ -48,7 +48,7 @@ test.describe("Agent AGENTS.md limit banner", () => {
     await dataSupport.agents.interceptGetAgentRequest({ body: overLimitAgent });
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await expect(agentDetailPage.agentsMdLimitBanner()).toContainText(
-      "Maya's AGENTS.md is 34,120 characters, but its runtime reads only 32,000.",
+      "Maya's AGENTS.md is 41,250 characters, but its runtime reads only 40,000.",
     );
     await expect(agentDetailPage.agentsMdLimitTemplateLink()).toHaveAttribute(
       "href",

@@ -452,7 +452,7 @@ def test_the_bootstrap_limits_reach_a_saved_config_and_every_bot(tmp_path):
     merged = _init(tmp_path, saved, _overlay(_bots()))
 
     # Bots set no override of their own, so they inherit the gateway defaults.
-    assert merged["agents"]["defaults"]["bootstrapMaxChars"] == 32_000
+    assert merged["agents"]["defaults"]["bootstrapMaxChars"] == 40_000
     assert merged["agents"]["defaults"]["bootstrapTotalMaxChars"] == 80_000
     assert all("bootstrapMaxChars" not in entry for entry in merged["agents"]["entries"].values())
 

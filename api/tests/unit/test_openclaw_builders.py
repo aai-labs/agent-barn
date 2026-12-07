@@ -74,7 +74,7 @@ def test_gateway_config_raises_openclaws_bootstrap_limits() -> None:
     of that."""
     config = build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000")
 
-    assert config["agents"]["defaults"]["bootstrapMaxChars"] == OPENCLAW_BOOTSTRAP_MAX_CHARS == 32_000
+    assert config["agents"]["defaults"]["bootstrapMaxChars"] == OPENCLAW_BOOTSTRAP_MAX_CHARS == 40_000
     assert config["agents"]["defaults"]["bootstrapTotalMaxChars"] == OPENCLAW_BOOTSTRAP_TOTAL_MAX_CHARS == 80_000
 
 
