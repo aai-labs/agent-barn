@@ -1941,8 +1941,8 @@ class AgentRepository:
         """Set the storage size an Agent gets and stage `agent.agent_storage_size.changed`.
 
         `chosen_earlier` applies a size a storage move was asked for, once the Agent's files
-        are on it. Whether it could be chosen was settled then: one withdrawn or disabled
-        since is still applied, as it would be to an Agent already on it.
+        are on it. Whether it could be chosen was settled then: one withdrawn, disabled or
+        made smaller since is still applied, as it would be to an Agent already on it.
 
         As `set_agent_size_with_event`, with one rule of its own, checked under the row
         lock: a size smaller than the Agent's volume already is, the default it would
@@ -1993,7 +1993,14 @@ class AgentRepository:
             # the volume it has, since a volume never shrinks. Checking it would leave an Agent
             # that grew past the default locked for good.
             clears_override = by_platform and agent_storage_size_id is None
-            if provisioned is not None and resulting.storage_bytes < provisioned and not clears_override:
+            # A move's files are already on their volume: a size edited smaller since leaves the
+            # Agent with more than its size, as an edit does any Agent on it.
+            if (
+                provisioned is not None
+                and resulting.storage_bytes < provisioned
+                and not clears_override
+                and not chosen_earlier
+            ):
                 raise AgentStorageSizeTooSmall(persisted.id, provisioned)
             if size is not None and size.is_default and not by_platform:
                 # It became the default after the caller's check; the Agent follows it.

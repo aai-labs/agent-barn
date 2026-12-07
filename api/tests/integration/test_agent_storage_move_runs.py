@@ -315,6 +315,32 @@ def test_a_running_agent_moves_to_a_smaller_volume_and_runs_again():
             assert_that(_backups(context), has_length(0))
 
 
+@pytest.mark.parametrize("edited_gibibytes", [3, 6], ids=["smaller", "larger"])
+def test_a_size_edited_while_the_files_move_records_the_volume_the_agent_got(monkeypatch, edited_gibibytes):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        agents = context.injector.get(StorageMoveService).agents
+        replace_volume = agents.replace_volume
+
+        def replace_then_edit(agent_id, storage_bytes):
+            replace_volume(agent_id, storage_bytes)
+            small.storage_bytes = edited_gibibytes * GIB
+            _delegate(context).save(small)
+
+        monkeypatch.setattr(agents, "replace_volume", replace_then_edit)
+
+        with when("a Platform Administrator edits Small once the new volume exists"):
+            _move(context, small, restart=False)
+
+        with then("the move finishes on Small, recording the 5Gi volume it really has"):
+            assert_that(cluster.agent_volume_request, equal_to("5Gi"))
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.SUCCEEDED))
+            assert_that(agent.agent_storage_size_id, equal_to(small.id))
+            assert_that(agent.provisioned_storage_bytes, equal_to(5 * GIB))
+
+
 def test_a_stopped_agent_moves_and_stays_stopped():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
         small = _small(context)

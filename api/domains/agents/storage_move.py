@@ -190,8 +190,12 @@ class StorageMoveService:
         return False
 
     def _start(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> bool:
-        target = self.agent_storage_sizes.resolve(agent.storage_move_target_size_id)
-        self.repository.record_provisioned_storage(agent.id, target.storage_bytes)
+        # What the new volume asks for, rather than the size read again now: a Platform
+        # Administrator may have edited it, or changed the default, while the files moved.
+        volume_bytes = self.agents.volume_storage_bytes(agent.id)
+        if volume_bytes is None:
+            volume_bytes = self.agent_storage_sizes.resolve(agent.storage_move_target_size_id).storage_bytes
+        self.repository.record_provisioned_storage(agent.id, volume_bytes)
         self._record_size(agent, actor, actor_display)
         backup_id = agent.storage_move_restore_point_id
         if agent.storage_move_restart and not self.agents.start_for_storage_move(agent.id, actor):
