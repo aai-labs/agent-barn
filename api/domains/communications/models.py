@@ -601,6 +601,7 @@ class CommunicationDelivery(BaseModel, table=True):
         sa_column=Column(sa.Boolean(), nullable=False, server_default=sa.false()),
     )
     envelope: dict[str, Any] = SqlField(sa_column=Column(JSONB, nullable=False))
+    live_text: str | None = SqlField(default=None, sa_column=Column(sa.Text(), nullable=True))
 
 
 class CommunicationJournalEntry(BaseModel, table=True):
@@ -842,6 +843,13 @@ class RuntimeDeliveryRead(PydanticBaseModel):
     attempt_count: int
     envelope: NormalizedCommunicationEnvelope
     progress_updates: bool = True
+    live_updates: bool = False
+
+
+class RuntimeLiveTextUpdate(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=100_000)
 
 
 class RuntimeDeliveryResult(PydanticBaseModel):

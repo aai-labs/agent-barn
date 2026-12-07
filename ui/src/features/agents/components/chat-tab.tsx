@@ -91,6 +91,29 @@ function convertMessage(message: WebChatMessage, organizationId: string): Thread
   };
 }
 
+function withLiveReply(messages: WebChatMessage[]): WebChatMessage[] {
+  const writing = messages.findLast(
+    (message) =>
+      message.direction === "INBOUND"
+      && message.deliveryStatus === "PROCESSING"
+      && !message.cancelRequestedAt
+      && !!message.liveText,
+  );
+  if (!writing?.liveText) return messages;
+  return [
+    ...messages,
+    {
+      ...writing,
+      id: `${writing.id}:live`,
+      direction: "OUTBOUND",
+      content: writing.liveText,
+      approval: null,
+      errorMessage: null,
+      liveText: null,
+    },
+  ];
+}
+
 const WebChatUserMessage = () => {
   const errorMessage = useAuiState((state) => {
     const value = state.message.metadata.custom?.webChatErrorMessage;
@@ -523,6 +546,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
     isLoadingEarlierMessages,
     loadEarlierMessages,
   } = useWebChat(agent.id, threadId ?? "", threadId !== null);
+  const shownMessages = useMemo(() => withLiveReply(messages), [messages]);
   const { threads, isLoading: isLoadingThreads } = useWebChatThreads(agent.id, true, { live: true });
 
   useEffect(() => {
@@ -661,7 +685,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
                 key={threadId}
                 agentName={agent.name}
                 organizationId={agent.organizationId}
-                messages={messages}
+                messages={shownMessages}
                 isAgentWorking={isAgentWorking}
                 isAwaitingReply={isAwaitingReply}
                 canAnswerApprovals={agent.allowedActions.includes("agent.update") && !isArchived}

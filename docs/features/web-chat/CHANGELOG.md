@@ -6,9 +6,9 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Current state
 
-- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes.
+- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes; Hermes answers appear while they are written.
 - In transition: nothing.
-- Next: live answer text and progress on Hermes; attachments; search; generated titles; feedback.
+- Next: progress line on Hermes; attachments; search; generated titles; feedback.
 - Blockers: none.
 
 ## Changes
@@ -41,3 +41,10 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 - Fixed: archiving Main chat left it open and still listed, so the next message restored it. Archived Main chat now leaves the list, and the tab opens on the most recent chat, else a new one. Archiving any open chat opens the next chat in the list, else a new one.
 - Delivered: choosing a chat in the Archived section opens it read-only, with a "Restore chat" bar instead of sending.
 - Unchanged: the API still restores an archived chat when a message is sent to it; only the Chat tab stops offering that.
+
+### 2026-12-07 — Answers appear while Hermes writes them
+
+- Delivered: `communication_delivery.live_text` (migration `5f9b1bdba5cd`) holds the answer a runtime is still writing. New runtime route `PUT /communications/v1/agents/{agent_id}/deliveries/{delivery_id}/live` stores it only for the Agent's unexpired, uncancelled claim and publishes `message_changed`; a reply or completion clears it. Claims carry `live_updates`, set only by Web Chat. The Hermes adapter sends `message.delta` text at most twice a second and starts over after a tool call, subagent event or approval request. Web Chat messages carry `live_text`, and the Chat tab shows it as the Agent's reply until the stored reply replaces it. Running Hermes Agents pick this up on Update or restart.
+- Changed: the plan's `live_updated_at` column was left out, since nothing reads it. A reply now also publishes `message_changed` for the message it answers, so the live text and the reply change together.
+- Verified live on local k3d (Hermes `v2026.8.19`): a 900-word answer made 11 live-text writes, all `204`, before its reply and completion; the Chat tab showed the text growing mid-sentence with Stop available, and the stored reply then showed once, with no leftover live bubble.
+- Unchanged: OpenClaw sends only the whole reply; its streaming chat completions can fail a turn when the runtime replaces text it already streamed.

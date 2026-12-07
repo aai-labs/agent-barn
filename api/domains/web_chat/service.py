@@ -457,6 +457,7 @@ class WebChatService:
             cancel_requested_at=delivery_state.cancel_requested_at if delivery_state is not None else None,
             approval=delivery_state.approval if delivery_state is not None else None,
             error_message=delivery_state.error_message if delivery_state is not None else None,
+            live_text=delivery_state.live_text if delivery_state is not None else None,
         )
 
     @staticmethod

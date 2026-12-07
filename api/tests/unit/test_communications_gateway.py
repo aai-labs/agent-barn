@@ -28,6 +28,7 @@ from api.domains.communications.plugins.base import GatewayDeliveryPlugin, Inbou
 from api.domains.communications.plugins.registry import PlatformPluginRegistry
 from api.domains.communications.plugins.slack import SlackCredentials, SlackSettings
 from api.domains.communications.plugins.teams import TeamsPlatformPlugin
+from api.domains.communications.plugins.web import WebPlatformPlugin
 from api.domains.communications.teams_runtime_webhook import (
     RuntimeWebhookRelayResponse,
     RuntimeWebhookUnavailable,
@@ -89,6 +90,7 @@ def _delivery_plugin() -> Mock:
     plugin.settings_model = SlackSettings
     plugin.credentials_model = SlackCredentials
     plugin.supports_progress_updates = True
+    plugin.supports_live_updates = False
     plugin.runtime_prompt.side_effect = lambda envelope: envelope.text
     plugin.normalize_inbound.return_value = InboundAdmissionResult(
         CommunicationPolicyDisposition.ACCEPTED,
@@ -379,7 +381,7 @@ def test_cancel_persists_before_publishing_to_the_runtime_control_stream() -> No
     assert published_signal.delivery_id == delivery_id
 
 
-def test_runtime_reply_publishes_message_changed_for_the_new_outbound_delivery() -> None:
+def test_runtime_reply_publishes_message_changed_for_the_reply_and_the_message_it_answers() -> None:
     connection = cast(CommunicationConnection, _connection())
     plugin = _delivery_plugin()
     service, deliveries = _service(connection, plugin)
@@ -397,10 +399,11 @@ def test_runtime_reply_publishes_message_changed_for_the_new_outbound_delivery()
         source_delivery_id=source_delivery_id,
         reply=reply,
     )
-    published_agent_id, published_signal = cast(Mock, service.signals).publish.call_args.args
-    assert published_agent_id == agent.id
-    assert published_signal.type == CommunicationSignalType.MESSAGE_CHANGED
-    assert published_signal.delivery_id == outbound_delivery_id
+    published = [call.args for call in cast(Mock, service.signals).publish.call_args_list]
+    assert [(agent_id, signal.type, signal.delivery_id) for agent_id, signal in published] == [
+        (agent.id, CommunicationSignalType.MESSAGE_CHANGED, outbound_delivery_id),
+        (agent.id, CommunicationSignalType.MESSAGE_CHANGED, source_delivery_id),
+    ]
 
 
 def test_runtime_control_stream_replays_then_heartbeats_without_claim_polling() -> None:
@@ -452,6 +455,37 @@ def test_a_claimed_delivery_carries_whether_its_platform_accepts_progress_update
 
         assert claimed is not None
         assert claimed.progress_updates is accepts_progress
+
+
+def test_a_claimed_delivery_carries_whether_its_platform_shows_live_text() -> None:
+    for shows_live_text in (True, False):
+        connection = cast(CommunicationConnection, _connection())
+        plugin = _delivery_plugin()
+        plugin.supports_live_updates = shows_live_text
+        service, deliveries = _service(connection, plugin)
+        deliveries.claim_next_inbound.return_value = RuntimeDeliveryRead(
+            delivery_id=uuid4(),
+            message_id=uuid4(),
+            connection_id=connection.id,
+            attempt_count=1,
+            envelope=_envelope(),
+        )
+        deliveries.reclaim_expired_inbound.return_value = []
+        agent = cast(Agent, SimpleNamespace(id=uuid4(), status=AgentStatus.RUNNING))
+
+        with patch(
+            "api.domains.communications.gateway_service.decrypt_token",
+            return_value=json.dumps({"bot_token": "xoxb-token", "app_token": "xapp-token"}),
+        ):
+            claimed = service.claim_runtime_delivery(agent)
+
+        assert claimed is not None
+        assert claimed.live_updates is shows_live_text
+
+
+def test_only_web_chat_shows_live_text() -> None:
+    assert WebPlatformPlugin.supports_live_updates is True
+    assert GatewayDeliveryPlugin.supports_live_updates is False
 
 
 def test_a_claimed_delivery_carries_the_prompt_its_platform_builds_for_the_runtime() -> None:

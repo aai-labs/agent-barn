@@ -59,7 +59,11 @@ need `agent.update`, and every route acts only on the caller's own chats.
 
 Each message carries its Delivery's status, `cancel_requested_at`, a safe `error_message`
 when the turn failed, and the `approval` an approval prompt asks for
-([interactive approvals](interactive-approvals/CHANGELOG.md)). An Agent acting for the
+([interactive approvals](interactive-approvals/CHANGELOG.md)). While a Hermes Agent
+writes its answer, the Member's message carries that text as `live_text`, updated at
+most twice a second and `null` once the reply arrives or the turn ends
+([live text](../architecture/runtime-and-deployment.md)). OpenClaw Agents send only the
+whole reply. An Agent acting for the
 Member it chats with is covered in [Chat grants](chat-grants.md).
 
 ## Dashboard
@@ -67,6 +71,9 @@ Member it chats with is covered in [Chat grants](chat-grants.md).
 The Chat tab loads a chat's newest 100 messages and offers "Load earlier messages" while a
 full page came back; the chat list loads 100 chats at a time with "Show more"
 (`../../ui/src/features/agents/hooks/use-web-chat.ts`, `use-web-chat-threads.ts`).
+
+While the open chat's turn has `live_text`, the tab shows it as the Agent's reply at the
+end of the chat; the stored reply replaces it.
 
 Each time the chat's stream connects or reconnects, the tab passes `from_id`: its earliest
 loaded message that is still `PENDING` or `PROCESSING`, else its newest loaded message, so

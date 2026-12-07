@@ -32,6 +32,7 @@ class WebPlatformPlugin(GatewayDeliveryPlugin):
     display_name = "Web Chat"
     setup_hint = "Built into the Agent detail page. No setup required."
     capabilities = frozenset({PlatformCapability.THREADS})
+    supports_live_updates = True
     settings_model = WebSettings
     credentials_model = WebCredentials
 

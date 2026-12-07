@@ -333,6 +333,7 @@ export const WebChatMessageSchema = z.object({
   // Additive during a rolling API deployment; new responses include null when
   // no terminal error exists, while an older replica may omit the field.
   errorMessage: z.string().nullable().optional(),
+  liveText: z.string().nullish(),
 });
 
 export const WebChatThreadSchema = z.object({

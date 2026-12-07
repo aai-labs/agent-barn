@@ -264,6 +264,7 @@ class GatewayDeliveryPlugin(PlatformPlugin):
     """Web Chat/Email durable replies and runtime prompt/progress behavior."""
 
     supports_progress_updates: bool = True
+    supports_live_updates: bool = False
 
     def runtime_prompt(self, envelope: NormalizedCommunicationEnvelope) -> str:
         return envelope.text

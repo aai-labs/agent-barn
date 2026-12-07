@@ -62,6 +62,7 @@ class WebChatMessageRead(PydanticBaseModel):
     cancel_requested_at: datetime | None = None
     approval: ApprovalRequest | None = None
     error_message: str | None = None
+    live_text: str | None = None
 
 
 class WebChatMessageCreate(PydanticBaseModel):

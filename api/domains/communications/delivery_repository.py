@@ -438,6 +438,33 @@ class CommunicationDeliveryRepository:
             session.commit()
             return True
 
+    def set_live_text(self, delivery_id: UUID, *, agent_id: UUID, text: str) -> bool:
+        """Store the answer a live, uncancelled runtime claim is still writing."""
+        now = datetime.now(UTC)
+        with Session(self.delegate.engine) as session:
+            delivery = session.exec(
+                select(CommunicationDelivery)
+                .join(
+                    CommunicationConnection, col(CommunicationConnection.id) == col(CommunicationDelivery.connection_id)
+                )
+                .where(
+                    col(CommunicationConnection.platform_key).in_(GATEWAY_PLATFORM_KEYS),
+                    col(CommunicationDelivery.id) == delivery_id,
+                    col(CommunicationDelivery.agent_id) == agent_id,
+                    col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
+                    col(CommunicationDelivery.status) == CommunicationDeliveryStatus.PROCESSING,
+                    col(CommunicationDelivery.cancel_requested_at).is_(None),
+                    col(CommunicationDelivery.lease_expires_at) > now,
+                )
+                .with_for_update()
+            ).one_or_none()
+            if delivery is None:
+                return False
+            delivery.live_text = text
+            session.add(delivery)
+            session.commit()
+            return True
+
     def enqueue_runtime_reply(
         self,
         *,
@@ -512,6 +539,8 @@ class CommunicationDeliveryRepository:
                 envelope=outbound.model_dump(mode="json"),
             )
             session.add(delivery)
+            source.live_text = None
+            session.add(source)
             if self.operations is not None:
                 self.operations.stage_journal(
                     session=session,
@@ -933,6 +962,7 @@ class CommunicationDeliveryRepository:
         error_details: CommunicationErrorDetails | dict[str, Any] | None,
     ) -> None:
         delivery.lease_expires_at = None
+        delivery.live_text = None
         safe_details = CommunicationOperationalRepository.safe_error_details(error_details)
         delivery.last_error_code = CommunicationOperationalRepository.safe_error_code(
             error_code

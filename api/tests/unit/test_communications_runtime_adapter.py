@@ -841,6 +841,105 @@ def test_hermes_progress_relay_is_best_effort_and_rate_limited(monkeypatch: pyte
     assert [payload for url, payload in calls if url.endswith("/complete")] == [{"succeeded": True}]
 
 
+def _drain_with_live_text(
+    monkeypatch: pytest.MonkeyPatch,
+    events: list[tuple[str, dict]],
+    *,
+    live_updates: bool = True,
+    clock_step: float = 1.0,
+    refuse_live: bool = False,
+) -> list[tuple[str, str, dict | None]]:
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes", verbose_mode=False)
+    calls: list[tuple[str, str, dict | None]] = []
+    clock = iter(float(i) * clock_step for i in range(1_000))
+
+    def fake_http_request(method, url, *, headers, payload=None):
+        calls.append((method, url, payload))
+        if refuse_live and url.endswith("/live"):
+            raise RuntimeError("HTTP 404: Communication Delivery not found")
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(adapter.urllib.request, "urlopen", _fake_urlopen(events))
+
+    adapter._drain_run(
+        "run-1",
+        _DELIVERY["delivery_id"],
+        adapter.session_key_for(_DELIVERY),
+        live_updates=live_updates,
+    )
+    return calls
+
+
+def _live_texts(calls: list[tuple[str, str, dict | None]]) -> list[str]:
+    return [
+        payload["text"]
+        for method, url, payload in calls
+        if method == "PUT" and url.endswith("/deliveries/delivery-1/live") and payload is not None
+    ]
+
+
+def test_hermes_live_text_follows_the_answer_and_starts_over_after_a_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _drain_with_live_text(
+        monkeypatch,
+        [
+            ("message.delta", {"delta": "Let me "}),
+            ("message.delta", {"delta": "check."}),
+            ("tool.started", {"tool": "web_search", "preview": "weather"}),
+            ("message.delta", {"delta": "It is sunny."}),
+            ("run.completed", {"text": "It is sunny."}),
+        ],
+    )
+
+    assert _live_texts(calls) == ["Let me ", "Let me check.", "It is sunny."]
+    assert [payload["text"] for _, url, payload in calls if url.endswith("/replies") and payload] == ["It is sunny."]
+
+
+def test_hermes_live_text_is_sent_at_most_twice_a_second(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _drain_with_live_text(
+        monkeypatch,
+        [
+            ("message.delta", {"delta": "One "}),
+            ("message.delta", {"delta": "two "}),
+            ("message.delta", {"delta": "three"}),
+            ("tool.started", {"tool": "web_search", "preview": "numbers"}),
+            ("run.completed", {"text": "One two three"}),
+        ],
+        clock_step=0.1,
+    )
+
+    assert _live_texts(calls) == ["One ", "One two three"]
+
+
+def test_hermes_live_text_stays_off_for_a_platform_that_cannot_show_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _drain_with_live_text(
+        monkeypatch,
+        [("message.delta", {"delta": "Hello"}), ("run.completed", {"text": "Hello"})],
+        live_updates=False,
+    )
+
+    assert _live_texts(calls) == []
+    assert [payload for _, url, payload in calls if url.endswith("/complete")] == [{"succeeded": True}]
+
+
+def test_a_refused_live_update_stops_live_text_but_not_the_reply(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _drain_with_live_text(
+        monkeypatch,
+        [
+            ("message.delta", {"delta": "Hel"}),
+            ("message.delta", {"delta": "lo"}),
+            ("run.completed", {"text": "Hello"}),
+        ],
+        refuse_live=True,
+    )
+
+    assert [url for method, url, _ in calls if method == "PUT"] == [
+        "http://communications.test/agents/agent-1/deliveries/delivery-1/live"
+    ]
+    assert [payload["text"] for _, url, payload in calls if url.endswith("/replies") and payload] == ["Hello"]
+    assert [payload for _, url, payload in calls if url.endswith("/complete")] == [{"succeeded": True}]
+
+
 def test_hermes_approval_request_relays_regardless_of_verbose_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     adapter = _load_adapter(monkeypatch, runtime_kind="hermes", verbose_mode=False)
     calls: list[tuple[str, dict | None]] = []

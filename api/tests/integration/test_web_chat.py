@@ -278,6 +278,78 @@ def _list(context) -> list[dict]:
 _APPROVAL = ApprovalRequest(approval_id="run_1:1726051234.5", command="rm -rf build", choices=["once", "deny"])
 
 
+def test_live_text_shows_on_the_question_until_the_reply_replaces_it():
+    with given([*_GIVEN[:-1], there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        _send(context, "what's the weather")
+        deliveries = context.injector.get(CommunicationDeliveryRepository)
+        claimed = deliveries.claim_next_inbound(agent_id=context.agent.id)
+        assert claimed is not None
+
+        written = deliveries.set_live_text(claimed.delivery_id, agent_id=context.agent.id, text="It is sun")
+        while_writing = _list(context)
+        deliveries.enqueue_runtime_reply(
+            agent_id=context.agent.id,
+            source_delivery_id=claimed.delivery_id,
+            reply=RuntimeReplyCreate(idempotency_key=f"{claimed.delivery_id}:reply", text="It is sunny."),
+        )
+        after_reply = _list(context)
+
+        assert_that(written, is_(True))
+        assert_that([m["live_text"] for m in while_writing], equal_to(["It is sun"]))
+        assert_that(
+            [(m["content"], m["live_text"]) for m in after_reply],
+            equal_to(
+                [
+                    ("what's the weather", None),
+                    ("It is sunny.", None),
+                ]
+            ),
+        )
+
+
+def test_completing_a_turn_clears_its_live_text():
+    with given([*_GIVEN[:-1], there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        _send(context, "what's the weather")
+        deliveries = context.injector.get(CommunicationDeliveryRepository)
+        claimed = deliveries.claim_next_inbound(agent_id=context.agent.id)
+        assert claimed is not None
+        deliveries.set_live_text(claimed.delivery_id, agent_id=context.agent.id, text="It is sun")
+
+        deliveries.complete_runtime_delivery(claimed.delivery_id, agent_id=context.agent.id, succeeded=False)
+
+        assert_that([m["live_text"] for m in _list(context)], equal_to([None]))
+
+
+def test_live_text_is_refused_unless_the_agent_holds_an_uncancelled_claim():
+    with given([*_GIVEN[:-1], there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        sent = _send(context, "what's the weather", thread_id="thread-a")
+        deliveries = context.injector.get(CommunicationDeliveryRepository)
+        delegate = context.injector.get(PostgresRepositoryDelegate)
+        with Session(delegate.engine) as session:
+            delivery_id = session.exec(
+                select(CommunicationDelivery.id).where(CommunicationDelivery.message_id == UUID(str(sent["id"])))
+            ).one()
+
+        before_claim = deliveries.set_live_text(delivery_id, agent_id=context.agent.id, text="early")
+        deliveries.claim_next_inbound(agent_id=context.agent.id)
+        another_agent = deliveries.set_live_text(delivery_id, agent_id=uuid7(), text="not mine")
+        context.client.post(f"{_BASE}/{context.agent.id}/web-chat/threads/thread-a/stop", headers=_auth(context))
+        after_stop = deliveries.set_live_text(delivery_id, agent_id=context.agent.id, text="too late")
+
+        assert_that([before_claim, another_agent, after_stop], equal_to([False, False, False]))
+        assert_that(
+            [
+                m["live_text"]
+                for m in context.client.get(
+                    f"{_BASE}/{context.agent.id}/web-chat/messages",
+                    headers=_auth(context),
+                    params={"thread_id": "thread-a"},
+                ).json()
+            ],
+            equal_to([None]),
+        )
+
+
 def test_an_approval_prompt_carries_its_approval_to_the_browser():
     with given([*_GIVEN[:-1], there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         _send(context, "clean the build")

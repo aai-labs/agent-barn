@@ -11,6 +11,7 @@ from api.domains.communications.models import (
     AcceptedCommunicationRead,
     RuntimeDeliveryRead,
     RuntimeDeliveryResult,
+    RuntimeLiveTextUpdate,
     RuntimeReplyCreate,
 )
 from api.domains.communications.transport import NativeTransportUnsupported
@@ -123,6 +124,24 @@ def renew_runtime_delivery_lease(
     except RuntimeError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if not renewed:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Communication Delivery not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@runtime_communications_router.put(
+    "/{agent_id}/deliveries/{delivery_id}/live",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def set_runtime_live_text(
+    agent_id: UUID,
+    delivery_id: UUID,
+    update: RuntimeLiveTextUpdate,
+    service: Annotated[CommunicationsGatewayService, Injected(CommunicationsGatewayService)],
+    authorization: Annotated[str, Header()],
+    protocol_version: Annotated[str, Header(alias="X-AgentBarn-Communications-Version")],
+) -> Response:
+    agent = _authenticate(service, agent_id, authorization, protocol_version)
+    if not service.set_runtime_live_text(agent, delivery_id, update.text):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Communication Delivery not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

@@ -323,6 +323,56 @@ test.describe("Agent Detail Page", () => {
     expect(restoreRequests).toEqual([expect.stringContaining("/web-chat/threads/thread-old/restore")]);
   });
 
+  test("shows the answer while the agent writes it, then the reply in its place", async ({ page }) => {
+    let replied = false;
+    const question = (deliveryStatus: string, liveText: string | null) => ({
+      id: "00000000-0000-4000-8000-000000000001",
+      direction: "INBOUND",
+      content: "What's the weather?",
+      occurred_at: "2026-09-01T08:00:00Z",
+      delivery_status: deliveryStatus,
+      cancel_requested_at: null,
+      error_message: null,
+      live_text: liveText,
+    });
+    const reply = {
+      id: "00000000-0000-4000-8000-000000000002",
+      direction: "OUTBOUND",
+      content: "It is sunny all day.",
+      occurred_at: "2026-09-01T08:00:05Z",
+      delivery_status: "SUCCEEDED",
+      cancel_requested_at: null,
+      error_message: null,
+      live_text: null,
+    };
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/messages")) {
+        const body = [question("PROCESSING", "It is sunny")];
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        return;
+      }
+      if (url.pathname.endsWith("/threads")) {
+        await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+        return;
+      }
+      if (url.pathname.endsWith("/web-chat/stream") && replied) {
+        const frames = [question("SUCCEEDED", null), reply].map((m) => `data: ${JSON.stringify(m)}\n\n`).join("");
+        await route.fulfill({ status: 200, contentType: "text/event-stream", body: frames });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": keep-alive\n\n" });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("It is sunny", { exact: true })).toBeVisible();
+
+    replied = true;
+
+    await expect(page.getByText("It is sunny all day.")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("It is sunny", { exact: true })).toHaveCount(0);
+  });
+
   test("archiving the open main chat moves to another chat and keeps it read-only until restored", async ({ page }) => {
     const archived = new Set<string>();
     const restoreRequests: string[] = [];
