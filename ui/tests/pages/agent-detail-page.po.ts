@@ -21,6 +21,19 @@ export class AgentDetailPage {
     await (await chooser).setFiles(files);
   }
 
+  chatComposer(): Locator {
+    return this.page.getByPlaceholder("Send a message...");
+  }
+
+  /** The chat list a phone opens from the Chat tab's header. */
+  chatListSheet(): Locator {
+    return this.page.getByRole("dialog", { name: "Chats" });
+  }
+
+  async openChatListSheet() {
+    await this.page.getByRole("button", { name: "Chats", exact: true }).click();
+  }
+
   /** The rail beside the open chat with one tick per message the viewer sent. */
   promptNavigator(): Locator {
     return this.page.getByRole("navigation", { name: "Your messages" });

@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Maximize2,
+  MessagesSquare,
   MoreHorizontal,
   Minimize2,
   Pencil,
@@ -38,6 +39,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { ShareThreadDialog } from "@/features/shared-transcripts/components/share-thread-dialog";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
@@ -353,7 +355,7 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
-            className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
+            className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
             style={{ color: "var(--ink-3)" }}
             aria-label="Thread options"
             onClick={(e) => e.stopPropagation()}
@@ -489,8 +491,8 @@ function useOpenChatThread(agentId: string) {
   };
 }
 
-/** The Agent's Web Chat threads with a New chat button. */
-export function ChatThreadList({ agentId }: { agentId: string }) {
+/** The Agent's Web Chat threads with a New chat button; `onOpenThread` runs after a chat is opened or started. */
+export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onOpenThread?: () => void }) {
   const { threadId, setThreadId, archived, archivedIds } = useOpenChatThread(agentId);
   const {
     threads,
@@ -502,8 +504,13 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
   } = useWebChatThreads(agentId, true);
   const [showArchived, setShowArchived] = useState(false);
 
+  function openThread(id: string) {
+    void setThreadId(id);
+    onOpenThread?.();
+  }
+
   function startNewChat() {
-    void setThreadId(crypto.randomUUID());
+    openThread(crypto.randomUUID());
   }
 
   // `threads` is already most-recent-first. A brand-new thread (no messages
@@ -560,7 +567,7 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
             key={t.threadId}
             thread={t}
             active={t.threadId === threadId}
-            onSelect={() => void setThreadId(t.threadId)}
+            onSelect={() => openThread(t.threadId)}
             onRename={(title) => void renameThread(t.threadId, title)}
             onArchive={() => handleArchive(t.threadId)}
           />
@@ -589,7 +596,7 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
           <ArchivedThreadList
             agentId={agentId}
             openThreadId={threadId}
-            onSelect={(id) => void setThreadId(id)}
+            onSelect={openThread}
           />
         )}
       </div>
@@ -640,6 +647,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
   const { tier, allowsPlatform } = useTierEntitlements();
   const canSend = allowsPlatform("web");
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isThreadSheetOpen, setIsThreadSheetOpen] = useState(false);
   const canShare = agent.allowedActions.includes("agent.update") && messages.length > 0;
 
   return (
@@ -656,7 +664,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
         style={{ borderColor: "var(--line)", background: "var(--bg)" }}
       >
         <div
-          className="flex w-56 flex-shrink-0 flex-col lg:hidden"
+          className="hidden w-56 flex-shrink-0 flex-col sm:flex lg:hidden"
           style={{ borderRight: "1px solid var(--line)" }}
         >
           <ChatThreadList agentId={agent.id} />
@@ -664,21 +672,38 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
 
         <div className="flex flex-1 flex-col overflow-hidden">
           <div
-            className="flex items-center justify-between px-4 py-3 flex-shrink-0"
+            className="flex items-center justify-between gap-2 px-3 py-3 flex-shrink-0 sm:px-4"
             style={{ borderBottom: "1px solid var(--line)" }}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <AgentAvatar agent={agent} size="sm" />
+              <span className="sm:hidden">
+                <Sheet open={isThreadSheetOpen} onOpenChange={setIsThreadSheetOpen}>
+                  <SheetTrigger asChild>
+                    <button type="button" className="af-btn af-btn-ghost af-btn-icon" aria-label="Chats">
+                      <MessagesSquare size={16} />
+                    </button>
+                  </SheetTrigger>
+                  <SheetContent side="bottom" className="flex max-h-[85vh] flex-col gap-0 rounded-t-[20px] px-1 pb-4 pt-5">
+                    <SheetHeader className="px-3.5 pt-0 pb-1">
+                      <SheetTitle>Chats</SheetTitle>
+                    </SheetHeader>
+                    <ChatThreadList agentId={agent.id} onOpenThread={() => setIsThreadSheetOpen(false)} />
+                  </SheetContent>
+                </Sheet>
+              </span>
+              <span className="max-sm:hidden">
+                <AgentAvatar agent={agent} size="sm" />
+              </span>
               <div className="min-w-0">
-                <div className="flex items-center gap-2 leading-tight">
-                  <span className="text-[0.875rem] font-medium" style={{ color: "var(--ink)" }}>
+                <div className="flex items-center gap-2 leading-tight max-sm:flex-col max-sm:items-start max-sm:gap-1">
+                  <span className="max-w-full truncate text-[0.875rem] font-medium" style={{ color: "var(--ink)" }}>
                     Chat with {agent.name}
                   </span>
                   <Badge variant="warn" title="Web Chat is under active development and may change or break without notice.">
                     Experimental
                   </Badge>
                 </div>
-                <div className="text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
+                <div className="text-[0.75rem] max-sm:hidden" style={{ color: "var(--ink-3)" }}>
                   Try the agent here before connecting a messaging platform.
                 </div>
               </div>
@@ -693,11 +718,13 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
                   className="h-1.5 w-1.5 rounded-full"
                   style={{ background: isLive ? "var(--ok, #16a34a)" : "var(--ink-3)" }}
                 />
-                {isLive
-                  ? "Live updates"
-                  : streamStatus === "connecting"
-                    ? "Connecting…"
-                    : "Updates paused"}
+                <span className="max-sm:sr-only">
+                  {isLive
+                    ? "Live updates"
+                    : streamStatus === "connecting"
+                      ? "Connecting…"
+                      : "Updates paused"}
+                </span>
               </span>
               {canShare && (
                 <button
@@ -705,7 +732,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
                   className="af-btn af-btn-ghost af-btn-sm flex items-center gap-1.5"
                   onClick={() => setIsShareOpen(true)}
                 >
-                  <Share2 size={14} /> Share chat
+                  <Share2 size={14} /> <span className="max-sm:sr-only">Share chat</span>
                 </button>
               )}
               {/* Wrapped: .af-btn sets its own display, which would win over lg:hidden. */}
