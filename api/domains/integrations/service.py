@@ -9,7 +9,7 @@ from injector import inject, singleton
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import AgentRead, AgentStatus, IntegrationIsolationUpdate, SecretProvider, pod_agent_id
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.service import AgentService, _refuse_during_managed_update
+from api.domains.agents.service import AgentService, _refuse_during_managed_update, refuse_during_storage_move
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import resolve_actor_identity
 from api.domains.integrations.repository import IntegrationRepository
@@ -43,6 +43,7 @@ class IntegrationIsolationService:
             self.authorization.require_action_for_visible(context, current, PermissionKey.AGENT_UPDATE)
             pod = self.agents.pod_of(current)
             _refuse_during_managed_update(pod)
+            refuse_during_storage_move(pod)
             if self.agents.restore_points.has_blocking_operation(pod.id):
                 raise HTTPException(409, "An Agent restore operation is in progress")
             if self.agent_repository.get_secret(agent_id, provider) is None and (

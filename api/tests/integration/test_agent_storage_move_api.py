@@ -421,6 +421,30 @@ def _platform_restart(context):
     )
 
 
+def _apply_isolation(context):
+    return context.client.put(
+        f"{_agent_url(context)}/integrations/github/isolation",
+        json={"isolated": True, "restart": True},
+        headers=_auth(context.access_token),
+    )
+
+
+def _apply_custom_api(context):
+    return context.client.post(
+        f"{_agent_url(context)}/custom-api-connections/apply",
+        json={"restart": True},
+        headers=_auth(context.access_token),
+    )
+
+
+def _set_mcp_servers(context):
+    return context.client.put(
+        f"{_agent_url(context)}/mcp-servers",
+        json={"attached_server_ids": [], "restart": True},
+        headers=_auth(context.access_token),
+    )
+
+
 _HELD_OFF = {
     "start": (_start, AgentStatus.STOPPED),
     "stop": (_stop, AgentStatus.RUNNING),
@@ -430,6 +454,10 @@ _HELD_OFF = {
     "delete-restore-point": (_delete_restore_point, AgentStatus.STOPPED),
     "managed-update": (_managed_update, AgentStatus.RUNNING),
     "platform-restart": (_platform_restart, AgentStatus.STOPPED),
+    # Each of these can start the Agent, which during a move would start it on an empty volume.
+    "apply-isolation": (_apply_isolation, AgentStatus.STOPPED),
+    "apply-custom-api": (_apply_custom_api, AgentStatus.STOPPED),
+    "set-mcp-servers": (_set_mcp_servers, AgentStatus.STOPPED),
 }
 
 
