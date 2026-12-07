@@ -13,7 +13,7 @@ from api.scripts import rebuild_running_agents as script
 
 
 def _agent(name: str) -> SimpleNamespace:
-    return SimpleNamespace(id=uuid4(), name=name, status=AgentStatus.RUNNING)
+    return SimpleNamespace(id=uuid4(), name=name, status=AgentStatus.RUNNING, storage_move_step=None)
 
 
 def _service(running: list[SimpleNamespace]) -> tuple[AgentService, list]:
