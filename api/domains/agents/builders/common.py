@@ -128,7 +128,14 @@ def build_pvc(
     namespace: str,
     storage_class: str | None = None,
     runtime: str = "",
+    *,
+    storage: str,
 ) -> client.V1PersistentVolumeClaim:
+    """The Agent's volume, asking for `storage` (a quantity such as "20Gi").
+
+    Kubernetes only reads the request when it creates the claim; enlarging an existing one
+    is a separate patch, `KubernetesClient.resize_pvc`.
+    """
     return client.V1PersistentVolumeClaim(
         metadata=client.V1ObjectMeta(
             name=_resource_name(agent_id),
@@ -140,7 +147,7 @@ def build_pvc(
             # None omits the field so the cluster default StorageClass applies.
             storage_class_name=storage_class or None,
             resources=client.V1ResourceRequirements(
-                requests={"storage": "1Gi"},
+                requests={"storage": storage},
             ),
         ),
     )

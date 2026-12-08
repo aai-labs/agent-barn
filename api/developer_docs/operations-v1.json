@@ -146,6 +146,11 @@
   ],
   [
     "DELETE",
+    "/platform/agent-storage-sizes/{size_id}",
+    "delete_agent_storage_size_platform_agent_storage_sizes__size_id__delete"
+  ],
+  [
+    "DELETE",
     "/platform/settings/llm-providers/{slug}",
     "delete_connection_platform_settings_llm_providers__slug__delete"
   ],
@@ -288,6 +293,11 @@
     "GET",
     "/organizations/{organization_id}/agent-sizes",
     "get_organization_agent_sizes_organizations__organization_id__agent_sizes_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agent-storage-sizes",
+    "get_organization_agent_storage_sizes_organizations__organization_id__agent_storage_sizes_get"
   ],
   [
     "GET",
@@ -936,6 +946,16 @@
   ],
   [
     "GET",
+    "/platform/agent-storage-sizes",
+    "list_agent_storage_sizes_platform_agent_storage_sizes_get"
+  ],
+  [
+    "GET",
+    "/platform/agent-storage-sizes/enforcement",
+    "get_agent_storage_enforcement_platform_agent_storage_sizes_enforcement_get"
+  ],
+  [
+    "GET",
     "/platform/agents",
     "list_platform_agents_platform_agents_get"
   ],
@@ -1283,6 +1303,11 @@
     "PATCH",
     "/platform/agent-sizes/{size_id}",
     "update_agent_size_platform_agent_sizes__size_id__patch"
+  ],
+  [
+    "PATCH",
+    "/platform/agent-storage-sizes/{size_id}",
+    "update_agent_storage_size_platform_agent_storage_sizes__size_id__patch"
   ],
   [
     "PATCH",
@@ -1841,6 +1866,11 @@
   ],
   [
     "POST",
+    "/platform/agent-storage-sizes",
+    "create_agent_storage_size_platform_agent_storage_sizes_post"
+  ],
+  [
+    "POST",
     "/platform/agents/{agent_id}/restart",
     "restart_platform_agent_platform_agents__agent_id__restart_post"
   ],
@@ -1926,6 +1956,11 @@
   ],
   [
     "PUT",
+    "/organizations/{organization_id}/agents/{agent_id}/agent-storage-size",
+    "set_agent_storage_size_organizations__organization_id__agents__agent_id__agent_storage_size_put"
+  ],
+  [
+    "PUT",
     "/organizations/{organization_id}/agents/{agent_id}/anomaly-override",
     "set_anomaly_override_organizations__organization_id__agents__agent_id__anomaly_override_put"
   ],
@@ -1991,6 +2026,11 @@
   ],
   [
     "PUT",
+    "/platform/agents/{agent_id}/agent-storage-size",
+    "set_platform_agent_storage_size_platform_agents__agent_id__agent_storage_size_put"
+  ],
+  [
+    "PUT",
     "/platform/organizations/{organization_id}/agent-limit",
     "set_organization_agent_limit_platform_organizations__organization_id__agent_limit_put"
   ],
@@ -1998,6 +2038,11 @@
     "PUT",
     "/platform/organizations/{organization_id}/agent-sizes",
     "set_organization_agent_sizes_platform_organizations__organization_id__agent_sizes_put"
+  ],
+  [
+    "PUT",
+    "/platform/organizations/{organization_id}/agent-storage-sizes",
+    "set_organization_agent_storage_sizes_platform_organizations__organization_id__agent_storage_sizes_put"
   ],
   [
     "PUT",

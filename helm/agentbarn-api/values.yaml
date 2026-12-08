@@ -144,6 +144,10 @@ agentImagePullSecret: "registry-pull-secret"
 
 # StorageClass for agent pod PVCs. Empty falls through to the cluster default.
 storageClass: ""
+# Whether that storage holds a volume to the size it asks for. local-path does not;
+# Ceph RBD and cloud disks do. False makes the product warn that Agents can store
+# more than their storage size.
+storageEnforcesSize: false
 
 # Agent Restore Points. The capture/restore Job runs the API's own image, wired
 # from registryPrefix/image above so it can never be a different build than the

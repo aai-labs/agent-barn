@@ -72,7 +72,7 @@ export function OverrideAgentSizeDialog({
         <DialogHeader>
           <DialogTitle>CPU &amp; memory for {agent.name}</DialogTitle>
           <DialogDescription>
-            {agent.organizationName} can&apos;t change a size set here until you clear it. The Agent keeps
+            {agent.organizationName}{" "}can&apos;t change a size set here until you clear it. The Agent keeps
             running; the size applies the next time it starts.
           </DialogDescription>
         </DialogHeader>

@@ -15,7 +15,13 @@ from api.domains.agent_sizes.models import (
     OrganizationAgentSizesRead,
     check_requests_within_limits,
 )
-from api.domains.agent_sizes.repository import Actor, AgentSizeInUse, AgentSizeRepository, AgentSizesNotAllowable
+from api.domains.agent_sizes.repository import (
+    Actor,
+    AgentSizeInUse,
+    AgentSizeIsDefault,
+    AgentSizeRepository,
+    AgentSizesNotAllowable,
+)
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import EventDeliveryDispatcher, resolve_actor_identity
 from api.domains.organizations.models import PlatformOrganizationRead
@@ -31,6 +37,9 @@ def to_read(size: AgentSize, agent_counts: Mapping[UUID | None, int]) -> AgentSi
             "following_agent_count": agent_counts.get(None, 0) if size.is_default else 0,
         }
     )
+
+
+_DEFAULT_NOT_DELETABLE = "The default size can't be deleted. Make another size the default first."
 
 
 def _conflict(detail: str) -> HTTPException:
@@ -113,9 +122,11 @@ class AgentSizeService:
         if size is None:
             raise _not_found()
         if size.is_default:
-            raise _conflict("The default size can't be deleted. Make another size the default first.")
+            raise _conflict(_DEFAULT_NOT_DELETABLE)
         try:
             result = self.repository.delete_with_event(size_id, actor=_actor(context))
+        except AgentSizeIsDefault:
+            raise _conflict(_DEFAULT_NOT_DELETABLE) from None
         except AgentSizeInUse:
             raise _conflict("Agents are on this size. Disable it instead, so it can't be chosen again.") from None
         if result is None:
