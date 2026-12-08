@@ -325,7 +325,6 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     agent.running_resources = None
     agent.running_agents_md_chars = None
     agent.running_config_digest = ""
-    agent.started_at = None
     if failure is None:
         agent.status = AgentStatus.STOPPED
         return
@@ -3051,7 +3050,6 @@ class AgentService:
         self.integrations.set_state(agent.id, "provisioned", assembled.runtime.generation)
 
         agent.status = AgentStatus.RUNNING
-        agent.started_at = dt.datetime.now(dt.UTC)
         agent.last_error = None
         agent.last_error_code = None
         agent.last_error_detail = None
@@ -3922,8 +3920,8 @@ class AgentService:
         authorization scope; the sweep has chosen the Agent from its Organization's policy.
 
         `still_idle` is asked once the Agent is locked, with the row read under the lock, so a
-        start, a restart or a message that landed since the sweep chose it keeps it running, and
-        one suspended or quarantined since is left to `stop_running_held`.
+        message or model call that landed since the sweep chose it keeps it running, and one
+        suspended or quarantined since is left to `stop_running_held`.
         `idle_days` is the window it went unused for, recorded on its `agent.stopped` event.
         True when it was stopped, False when it was left running, None when another lifecycle
         operation holds it (the next sweep tries again)."""

@@ -2,11 +2,11 @@
 
 The contract under test:
 
-- a running Agent with no Conversation Message and no model call since it started is
-  stopped once its Organization's idle window has passed, and the stop is audited as
-  `agent.stopped` by the `idle-autostop` system actor;
-- a message either way, or a model call, inside the window keeps it running, and so does
-  a start inside the window;
+- a running Agent whose last activity (a Conversation Message either way or a model call,
+  as its card's "Last active" shows) is older than its Organization's idle window is stopped,
+  and the stop is audited as `agent.stopped` by the `idle-autostop` system actor;
+- an Agent with no activity at all counts from when it was created;
+- a start is not use: an Agent last active before its window is stopped even if just started;
 - the policy is the Organization's own choice where it made one, else the platform's
   (saved by a Platform Administrator, else `AGENT_IDLE_AUTOSTOP_ENABLED` /
   `AGENT_IDLE_AUTOSTOP_DAYS`);
@@ -72,10 +72,10 @@ def _running(extra_env: dict[str, str] | None = None):
 
 
 def _started(context) -> datetime:
+    """Start the Agent, which nobody has used yet; returns when it was created, which its idle
+    window counts from."""
     assert_that(_start(context).status_code, equal_to(status.HTTP_200_OK))
-    started_at = _stored(context).started_at
-    assert started_at is not None, "a start records when it started"
-    return started_at
+    return _stored(context).created_at
 
 
 def _stored(context) -> Agent:
@@ -97,16 +97,15 @@ def _put(context, **settings):
 
 def test_a_running_agent_nobody_used_for_its_window_is_stopped_and_audited():
     with given(_running()) as context:
-        started_at = _started(context)
+        created_at = _started(context)
 
-        with when("the sweep runs a week after it started"):
-            summary = _sweep(context, started_at + WEEK)
+        with when("the sweep runs a week after it was created"):
+            summary = _sweep(context, created_at + WEEK)
 
         with then("it is stopped, with nothing left recorded as running"):
             assert_that(summary.stopped, equal_to(1))
             agent = _stored(context)
             assert_that(agent.status, equal_to(AgentStatus.STOPPED))
-            assert_that(agent.started_at, none())
 
         with then("the stop is audited as the idle autostop's"):
             (event,) = events_named(context, STOPPED)
@@ -116,9 +115,9 @@ def test_a_running_agent_nobody_used_for_its_window_is_stopped_and_audited():
 
 def test_an_agent_inside_its_window_keeps_running():
     with given(_running()) as context:
-        started_at = _started(context)
+        created_at = _started(context)
 
-        summary = _sweep(context, started_at + WEEK - timedelta(minutes=1))
+        summary = _sweep(context, created_at + WEEK - timedelta(minutes=1))
 
         assert_that(summary.stopped, equal_to(0))
         assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
@@ -126,8 +125,8 @@ def test_an_agent_inside_its_window_keeps_running():
 
 def test_a_message_inside_the_window_keeps_it_running():
     with given(_running()) as context:
-        started_at = _started(context)
-        later = started_at + timedelta(days=30)
+        created_at = _started(context)
+        later = created_at + timedelta(days=30)
         there_is_a_recorded_message(occurred_at=later - timedelta(hours=1))(context)
 
         _sweep(context, later)
@@ -137,8 +136,8 @@ def test_a_message_inside_the_window_keeps_it_running():
 
 def test_an_outbound_message_counts_as_use_too():
     with given(_running()) as context:
-        started_at = _started(context)
-        later = started_at + timedelta(days=30)
+        created_at = _started(context)
+        later = created_at + timedelta(days=30)
         there_is_a_recorded_message(occurred_at=later - timedelta(hours=1), direction=MessageDirection.OUTBOUND)(
             context
         )
@@ -151,8 +150,8 @@ def test_an_outbound_message_counts_as_use_too():
 def test_a_model_call_inside_the_window_keeps_it_running():
     """An Agent working only on schedules or webhooks writes no message but does call its model."""
     with given(_running()) as context:
-        started_at = _started(context)
-        later = started_at + timedelta(days=30)
+        created_at = _started(context)
+        later = created_at + timedelta(days=30)
         there_are_cost_records(occurred_at=later - timedelta(hours=1))(context)
 
         _sweep(context, later)
@@ -162,8 +161,8 @@ def test_a_model_call_inside_the_window_keeps_it_running():
 
 def test_a_message_older_than_the_window_does_not_keep_it_running():
     with given(_running()) as context:
-        started_at = _started(context)
-        later = started_at + timedelta(days=30)
+        created_at = _started(context)
+        later = created_at + timedelta(days=30)
         there_is_a_recorded_message(occurred_at=later - WEEK - timedelta(hours=1))(context)
 
         _sweep(context, later)
@@ -175,9 +174,9 @@ def test_an_organization_that_turned_autostop_off_keeps_its_agents_running():
     with given(_running()) as context:
         the_platform_idle_autostop(enabled=False, max_idle_days=7)(context)
         assert_that(_put(context, idle_autostop_enabled=False).status_code, equal_to(status.HTTP_200_OK))
-        started_at = _started(context)
+        created_at = _started(context)
 
-        summary = _sweep(context, started_at + timedelta(days=365))
+        summary = _sweep(context, created_at + timedelta(days=365))
 
         assert_that(summary.checked, equal_to(0))
         assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
@@ -186,18 +185,18 @@ def test_an_organization_that_turned_autostop_off_keeps_its_agents_running():
 def test_an_organizations_own_window_replaces_the_platforms():
     with given(_running()) as context:
         assert_that(_put(context, idle_autostop_days=1).status_code, equal_to(status.HTTP_200_OK))
-        started_at = _started(context)
+        created_at = _started(context)
 
-        _sweep(context, started_at + timedelta(hours=25))
+        _sweep(context, created_at + timedelta(hours=25))
 
         assert_that(_stored(context).status, equal_to(AgentStatus.STOPPED))
 
 
 def test_the_platform_switch_applies_where_the_organization_has_not_chosen():
     with given(_running(PLATFORM_OFF)) as context:
-        started_at = _started(context)
+        created_at = _started(context)
 
-        _sweep(context, started_at + timedelta(days=365))
+        _sweep(context, created_at + timedelta(days=365))
 
         assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
 
@@ -205,16 +204,16 @@ def test_the_platform_switch_applies_where_the_organization_has_not_chosen():
 def test_an_organization_can_turn_autostop_on_where_the_platform_has_it_off():
     with given(_running({"AGENT_IDLE_AUTOSTOP_ENABLED": "false", "AGENT_IDLE_AUTOSTOP_DAYS": "2"})) as context:
         assert_that(_put(context, idle_autostop_enabled=True).status_code, equal_to(status.HTTP_200_OK))
-        started_at = _started(context)
+        created_at = _started(context)
 
-        _sweep(context, started_at + timedelta(hours=49))
+        _sweep(context, created_at + timedelta(hours=49))
 
         assert_that(_stored(context).status, equal_to(AgentStatus.STOPPED))
 
 
 def test_an_agent_held_by_another_lifecycle_operation_is_left_for_the_next_sweep(monkeypatch):
     with given(_running()) as context:
-        started_at = _started(context)
+        created_at = _started(context)
 
         @contextmanager
         def busy(agent_id):
@@ -222,43 +221,43 @@ def test_an_agent_held_by_another_lifecycle_operation_is_left_for_the_next_sweep
 
         monkeypatch.setattr(context.injector.get(AgentRepository), "lifecycle_lock", busy)
 
-        summary = _sweep(context, started_at + timedelta(days=30))
+        summary = _sweep(context, created_at + timedelta(days=30))
 
         assert_that(summary.busy, equal_to(1))
         assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
 
 
-def test_a_running_agent_whose_start_is_not_recorded_is_left_alone():
-    """Agents that started before `started_at` existed are given one by the migration; one
-    still without it is never stopped on a guess."""
+def test_a_start_is_not_use():
+    """Last active alone decides: an Agent started just now, last used past its window, is
+    stopped by the next sweep, whoever started it."""
     with given(_running()) as context:
-        _started(context)
         agent = _stored(context)
-        agent.started_at = None
+        agent.created_at = datetime.now(UTC) - timedelta(days=30)
         context.injector.get(PostgresRepositoryDelegate).save(agent)
+        there_are_cost_records(occurred_at=datetime.now(UTC) - timedelta(days=10))(context)
+        _started(context)
 
-        _sweep(context, datetime.now(UTC) + timedelta(days=365))
+        summary = _sweep(context, datetime.now(UTC))
 
-        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+        assert_that(summary.stopped, equal_to(1))
+        assert_that(_stored(context).status, equal_to(AgentStatus.STOPPED))
 
 
-def _a_running_bot(context, started_at: datetime) -> Agent:
-    """A Bot of `context.agent`, running in its pod since `started_at`; `context.agent` stays the parent."""
+def _a_running_bot(context) -> Agent:
+    """A running Bot of `context.agent`; `context.agent` stays the parent."""
     parent = context.agent
     there_is_an_agent(name="Bot", status=AgentStatus.RUNNING, parent_agent_id=parent.id, bot_slot=1)(context)
     bot = context.agent
     context.agent = parent
-    bot.started_at = started_at
-    context.injector.get(PostgresRepositoryDelegate).save(bot)
     return bot
 
 
 def test_a_bots_use_keeps_its_parent_running():
     """A parent's Bots run in its pod and stop with it, so their use is the parent's."""
     with given(_running()) as context:
-        started_at = _started(context)
-        bot = _a_running_bot(context, started_at)
-        later = started_at + timedelta(days=30)
+        created_at = _started(context)
+        bot = _a_running_bot(context)
+        later = created_at + timedelta(days=30)
         there_are_cost_records(occurred_at=later - timedelta(hours=1), agent_id=bot.id)(context)
 
         _sweep(context, later)
@@ -268,7 +267,7 @@ def test_a_bots_use_keeps_its_parent_running():
 
 def test_a_bot_is_never_swept_itself():
     with given(_running()) as context:
-        bot = _a_running_bot(context, datetime.now(UTC) - timedelta(days=60))
+        bot = _a_running_bot(context)
 
         summary = _sweep(context, datetime.now(UTC) + timedelta(days=365))
 
@@ -279,12 +278,12 @@ def test_a_bot_is_never_swept_itself():
 
 def test_an_agent_with_a_managed_update_in_flight_is_left_running():
     with given(_running()) as context:
-        started_at = _started(context)
+        created_at = _started(context)
         agent = _stored(context)
         agent.managed_update_heartbeat_at = datetime.now(UTC)
         context.injector.get(PostgresRepositoryDelegate).save(agent)
 
-        summary = _sweep(context, started_at + timedelta(days=30))
+        summary = _sweep(context, created_at + timedelta(days=30))
 
         assert_that(summary.stopped, equal_to(0))
         assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
@@ -293,12 +292,12 @@ def test_an_agent_with_a_managed_update_in_flight_is_left_running():
 def test_a_held_agent_is_left_to_the_held_sweep():
     """Suspended or quarantined Agents are stopped by `stop_running_held`, audited as held, not idle."""
     with given(_running()) as context:
-        started_at = _started(context)
+        created_at = _started(context)
         agent = _stored(context)
         agent.suspended_at = datetime.now(UTC)
         context.injector.get(PostgresRepositoryDelegate).save(agent)
 
-        summary = _sweep(context, started_at + timedelta(days=30))
+        summary = _sweep(context, created_at + timedelta(days=30))
 
         assert_that(summary.checked, equal_to(0))
         assert_that(events_named(context, STOPPED), has_length(0))
@@ -330,9 +329,9 @@ def test_a_stopped_agent_is_not_touched():
 def test_a_saved_platform_setting_replaces_the_config():
     with given(_running()) as context:
         the_platform_idle_autostop(enabled=True, max_idle_days=2)(context)
-        started_at = _started(context)
+        created_at = _started(context)
 
-        _sweep(context, started_at + timedelta(hours=49))
+        _sweep(context, created_at + timedelta(hours=49))
 
         assert_that(_stored(context).status, equal_to(AgentStatus.STOPPED))
 
@@ -343,8 +342,8 @@ def test_a_longer_organization_window_is_held_to_the_platforms_once_it_is_lowere
             the_platform_idle_autostop(enabled=True, max_idle_days=30)(context)
             assert_that(_put(context, idle_autostop_days=30).status_code, equal_to(status.HTTP_200_OK))
             the_platform_idle_autostop(enabled=True, max_idle_days=2)(context)
-            started_at = _started(context)
-            summary = _sweep(context, started_at + timedelta(hours=49))
+            created_at = _started(context)
+            summary = _sweep(context, created_at + timedelta(hours=49))
 
         with then("its Agents are stopped after 2, and its choice is kept for if the platform raises it"):
             assert_that(summary.stopped, equal_to(1))
@@ -359,9 +358,9 @@ def test_an_organization_that_turned_it_off_is_stopped_once_the_platform_turns_i
         the_platform_idle_autostop(enabled=False, max_idle_days=7)(context)
         assert_that(_put(context, idle_autostop_enabled=False).status_code, equal_to(status.HTTP_200_OK))
         the_platform_idle_autostop(enabled=True, max_idle_days=7)(context)
-        started_at = _started(context)
+        created_at = _started(context)
 
-        _sweep(context, started_at + WEEK)
+        _sweep(context, created_at + WEEK)
 
         assert_that(_stored(context).status, equal_to(AgentStatus.STOPPED))
 
@@ -504,23 +503,23 @@ def _forecast(context):
     )
 
 
-def test_a_running_agent_nobody_used_stops_a_window_after_its_start():
+def test_a_running_agent_nobody_used_stops_a_window_after_it_was_created():
     with given(_running()) as context:
-        started_at = _started(context)
+        created_at = _started(context)
 
         response = _forecast(context)
 
         assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
         body = response.json()
         assert_that(body, has_entries(enabled=True, idle_days=7))
-        assert_that(datetime.fromisoformat(body["last_used_at"]), equal_to(started_at))
-        assert_that(datetime.fromisoformat(body["stops_after"]), equal_to(started_at + WEEK))
+        assert_that(datetime.fromisoformat(body["last_used_at"]), equal_to(created_at))
+        assert_that(datetime.fromisoformat(body["stops_after"]), equal_to(created_at + WEEK))
 
 
 def test_use_moves_the_stop_as_the_sweep_would():
     with given(_running()) as context:
-        started_at = _started(context)
-        used_at = started_at + timedelta(days=3)
+        created_at = _started(context)
+        used_at = created_at + timedelta(days=3)
         there_are_cost_records(occurred_at=used_at)(context)
 
         body = _forecast(context).json()
@@ -562,7 +561,7 @@ def test_a_held_agent_has_no_stop_ahead():
 
 def test_a_bot_has_no_stop_ahead_of_its_own():
     with given(_running()) as context:
-        context.agent = _a_running_bot(context, datetime.now(UTC))
+        context.agent = _a_running_bot(context)
 
         assert_that(_forecast(context).json(), has_entries(enabled=True, stops_after=none()))
 
