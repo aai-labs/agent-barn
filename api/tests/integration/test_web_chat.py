@@ -1004,7 +1004,9 @@ def test_stop_and_archive_before_anyone_chats_create_no_web_connection():
 
 
 def _thread(context, thread_id: str) -> dict:
-    response = context.client.get(f"{_BASE}/{context.agent.id}/web-chat/threads/{thread_id}/details", headers=_auth(context))
+    response = context.client.get(
+        f"{_BASE}/{context.agent.id}/web-chat/threads/{thread_id}/details", headers=_auth(context)
+    )
     assert_that(response.status_code, equal_to(status.HTTP_200_OK))
     return response.json()
 
