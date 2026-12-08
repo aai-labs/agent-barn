@@ -146,7 +146,7 @@ test.describe("App navigation", () => {
       await expect(navigation.panelLink("Unusual activity")).toBeVisible();
       await expect(navigation.panelLink("Idle Agents")).toBeVisible();
       await expect(navigation.panelLink("Shared chats")).toBeVisible();
-      await expect(navigation.panelSections()).toHaveCount(12);
+      await expect(navigation.panelSections()).toHaveCount(13);
       await expect(navigation.panelSections().nth(0)).toHaveText("Agent Memory");
 
       await navigation.gotoPlatform("/agents");
