@@ -67,6 +67,14 @@ def completions(calls):
     return [payload for url, payload in calls if url.endswith("/complete")]
 
 
+def stub_openclaw_turn(monkeypatch, adapter, fake_http_request):
+    def fake_turn(url, *, headers, payload, timeout, on_connected):
+        return fake_http_request("POST", url, headers=headers, payload=payload, timeout=timeout)
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
+
+
 @SPENT_CODES
 def test_an_openclaw_turn_stopped_by_the_limit_is_reported_as_such(monkeypatch, marker, code):
     adapter = _load_adapter(monkeypatch, runtime_kind="openclaw")
@@ -80,7 +88,7 @@ def test_an_openclaw_turn_stopped_by_the_limit_is_reported_as_such(monkeypatch, 
             write_marker(marker, at=time.time(), code=code)
             raise RuntimeError("HTTP 402: returned a billing error")
 
-    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    stub_openclaw_turn(monkeypatch, adapter, fake_http_request)
     adapter.run_delivery_chat_completions(_DELIVERY)
 
     assert_that(completions(calls), contains_exactly(has_entries(succeeded=False, error_code=code)))
@@ -104,7 +112,7 @@ def test_an_openclaw_turn_answered_with_the_notice_is_still_a_spend_limit_failur
             return {"choices": [{"message": {"content": SPEND_LIMIT_NOTICE}}]}
         return None
 
-    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    stub_openclaw_turn(monkeypatch, adapter, fake_http_request)
     adapter.run_delivery_chat_completions(_DELIVERY)
 
     assert_that(replies(calls), equal_to([]))
@@ -143,7 +151,7 @@ def test_an_ordinary_successful_turn_still_posts_its_reply(monkeypatch, marker):
             return {"choices": [{"message": {"content": "hello"}}]}
         return None
 
-    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    stub_openclaw_turn(monkeypatch, adapter, fake_http_request)
     adapter.run_delivery_chat_completions(_DELIVERY)
 
     assert_that([reply.get("text") for reply in replies(calls)], equal_to(["hello"]))
@@ -160,7 +168,7 @@ def test_a_refusal_from_an_earlier_turn_is_not_blamed_for_this_one(monkeypatch, 
         if url.endswith("/v1/chat/completions"):
             raise RuntimeError("HTTP 500: internal error")
 
-    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    stub_openclaw_turn(monkeypatch, adapter, fake_http_request)
     adapter.run_delivery_chat_completions(_DELIVERY)
 
     assert_that(completions(calls), contains_exactly(has_entries(succeeded=False, error_code="RuntimeError")))
@@ -275,7 +283,7 @@ def test_a_malformed_record_is_ignored_rather_than_breaking_the_turn(monkeypatch
             marker.write_text(content)
             raise RuntimeError("HTTP 500: internal error")
 
-    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    stub_openclaw_turn(monkeypatch, adapter, fake_http_request)
     adapter.run_delivery_chat_completions(_DELIVERY)
 
     assert_that(completions(calls), contains_exactly(has_entries(succeeded=False, error_code="RuntimeError")))

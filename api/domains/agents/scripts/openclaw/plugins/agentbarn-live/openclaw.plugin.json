@@ -1,0 +1,13 @@
+{
+  "id": "agentbarn-live",
+  "name": "Agent Barn live updates",
+  "description": "Forward each tool a run starts to the communications adapter",
+  "activation": { "onStartup": true },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "agentPorts": { "type": "object", "additionalProperties": { "type": "integer" } }
+    }
+  }
+}

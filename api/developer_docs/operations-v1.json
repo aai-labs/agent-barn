@@ -636,6 +636,16 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/web-chat/threads/stream",
+    "stream_web_chat_threads_organizations__organization_id__agents__agent_id__web_chat_threads_stream_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/web-chat/threads/{thread_id}/details",
+    "get_web_chat_thread_organizations__organization_id__agents__agent_id__web_chat_threads__thread_id__details_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/webhooks",
     "list_agent_webhooks_organizations__organization_id__agents__agent_id__webhooks_get"
   ],
@@ -1613,6 +1623,11 @@
     "POST",
     "/organizations/{organization_id}/agents/{agent_id}/web-chat/messages",
     "send_web_chat_message_organizations__organization_id__agents__agent_id__web_chat_messages_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/web-chat/threads/{thread_id}/restore",
+    "restore_web_chat_thread_organizations__organization_id__agents__agent_id__web_chat_threads__thread_id__restore_post"
   ],
   [
     "POST",

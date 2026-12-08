@@ -23,6 +23,7 @@ from api.domains.communications.models import (
     NormalizedCommunicationEnvelope,
     OutboundCommunicationEnvelope,
     RuntimeDeliveryRead,
+    RuntimeLeaseRenewal,
     RuntimeReplyCreate,
 )
 from api.domains.communications.operations import CommunicationOperationalRepository
@@ -406,7 +407,7 @@ class CommunicationDeliveryRepository:
         agent_id: UUID,
         lease_seconds: int = 120,
         awaiting_input: bool = False,
-    ) -> bool:
+    ) -> RuntimeLeaseRenewal | None:
         """Extend a live runtime claim without allowing an expired claim to revive.
 
         The runtime reports whether this claim's run is parked awaiting a human
@@ -431,9 +432,37 @@ class CommunicationDeliveryRepository:
                 .with_for_update()
             ).one_or_none()
             if delivery is None:
-                return False
+                return None
             delivery.lease_expires_at = now + timedelta(seconds=lease_seconds)
             delivery.awaiting_input = awaiting_input
+            session.add(delivery)
+            session.commit()
+            return RuntimeLeaseRenewal(cancel_requested=delivery.cancel_requested_at is not None)
+
+    def set_live(self, delivery_id: UUID, *, agent_id: UUID, text: str | None, status: str | None) -> bool:
+        """Store what a live, uncancelled runtime claim is writing and doing."""
+        now = datetime.now(UTC)
+        with Session(self.delegate.engine) as session:
+            delivery = session.exec(
+                select(CommunicationDelivery)
+                .join(
+                    CommunicationConnection, col(CommunicationConnection.id) == col(CommunicationDelivery.connection_id)
+                )
+                .where(
+                    col(CommunicationConnection.platform_key).in_(GATEWAY_PLATFORM_KEYS),
+                    col(CommunicationDelivery.id) == delivery_id,
+                    col(CommunicationDelivery.agent_id) == agent_id,
+                    col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
+                    col(CommunicationDelivery.status) == CommunicationDeliveryStatus.PROCESSING,
+                    col(CommunicationDelivery.cancel_requested_at).is_(None),
+                    col(CommunicationDelivery.lease_expires_at) > now,
+                )
+                .with_for_update()
+            ).one_or_none()
+            if delivery is None:
+                return False
+            delivery.live_text = text
+            delivery.live_status = status
             session.add(delivery)
             session.commit()
             return True
@@ -512,6 +541,9 @@ class CommunicationDeliveryRepository:
                 envelope=outbound.model_dump(mode="json"),
             )
             session.add(delivery)
+            source.live_text = None
+            source.live_status = None
+            session.add(source)
             if self.operations is not None:
                 self.operations.stage_journal(
                     session=session,
@@ -933,6 +965,8 @@ class CommunicationDeliveryRepository:
         error_details: CommunicationErrorDetails | dict[str, Any] | None,
     ) -> None:
         delivery.lease_expires_at = None
+        delivery.live_text = None
+        delivery.live_status = None
         safe_details = CommunicationOperationalRepository.safe_error_details(error_details)
         delivery.last_error_code = CommunicationOperationalRepository.safe_error_code(
             error_code

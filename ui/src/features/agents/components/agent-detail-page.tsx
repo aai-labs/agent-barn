@@ -189,6 +189,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
                 health={health}
                 homeHref={homeHref}
                 onOpenChat={() => selectTab("chat")}
+                hideMessagingSetup={resolvedTab === "chat"}
               />
             </div>
 

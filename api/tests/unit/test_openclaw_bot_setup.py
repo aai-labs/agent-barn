@@ -10,6 +10,7 @@ import pytest
 
 from api.domains.agents.builders import build_openclaw_gateway_config, native_discord_channel, native_telegram_channel
 from api.domains.agents.builders.openclaw import START_SH, OpenClawBot, multi_agent_gateway_config
+from api.domains.agents.models import BOT_LIVE_BASE_PORT
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "domains/agents/scripts/openclaw"
 SETUP = SCRIPTS / "bot-setup.py"
@@ -363,6 +364,7 @@ def test_a_helper_runs_as_its_bot_through_the_parents_gateway(pod):
     assert env["RUNTIME_API_KEY"] == env["OPENCLAW_GATEWAY_TOKEN"] == PARENT_TOKEN
     assert env["RUNTIME_MODEL"] == f"openclaw/{BOT_B}"
     assert env["RUNTIME_SESSION_PREFIX"] == f"agent:{BOT_B}:"
+    assert env["AGENTBARN_LIVE_PORT"] == str(BOT_LIVE_BASE_PORT + 2)
     assert env["AGENT_TRIGGER_PORT"] == "8102"
     assert env["AGENT_TRIGGER_RECEIPT_PATH"] == str(pod.state / "bots" / BOT_B / "agent-trigger-receipts.sqlite3")
     assert env["ARTIFACT_UPLOAD_ROOTS"] == str(pod.state / f"workspace-{BOT_B}")

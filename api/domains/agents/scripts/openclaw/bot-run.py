@@ -9,6 +9,7 @@ ACTIVE = Path(os.environ.get("BOT_ACTIVE_FILE", "/tmp/agentbarn-active-bots.json
 INHERITED_NAMES = ("PATH", "HOME", "LANG", "TZ")
 INHERITED_PREFIXES = ("LC_", "PYTHON", "SSL_")
 TRIGGER_BASE_PORT = 8100
+LIVE_BASE_PORT = 8110
 
 
 def main():
@@ -40,6 +41,7 @@ def main():
     env["RUNTIME_MODEL"] = f"openclaw/{bot_id}"
     env["RUNTIME_SESSION_PREFIX"] = f"agent:{bot_id}:"
     env["AGENT_TRIGGER_PORT"] = str(TRIGGER_BASE_PORT + slot)
+    env["AGENTBARN_LIVE_PORT"] = str(LIVE_BASE_PORT + slot)
     env["AGENT_TRIGGER_RECEIPT_PATH"] = str(STATE / "bots" / bot_id / "agent-trigger-receipts.sqlite3")
     env["ARTIFACT_UPLOAD_ROOTS"] = str(STATE / f"workspace-{bot_id}")
     os.execve(sys.executable, [sys.executable, script], env)

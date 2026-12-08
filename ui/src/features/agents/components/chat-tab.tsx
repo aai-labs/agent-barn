@@ -1,7 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Maximize2, MoreHorizontal, Minimize2, Pencil, Plus, Share2 } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Archive,
+  ChevronDown,
+  ChevronRight,
+  Maximize2,
+  MessagesSquare,
+  MoreHorizontal,
+  Minimize2,
+  Pencil,
+  Plus,
+  Share2,
+} from "lucide-react";
 import { useQueryState, parseAsString } from "nuqs";
 import {
   AssistantRuntimeProvider,
@@ -11,7 +22,6 @@ import {
 } from "@assistant-ui/react";
 
 import { Thread, UserMessage } from "@/components/assistant-ui/elements/thread.aui";
-import { Badge } from "@/components/badge";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,6 +38,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { ShareThreadDialog } from "@/features/shared-transcripts/components/share-thread-dialog";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
@@ -38,12 +49,19 @@ import {
   WorkflowChatCardRenderer,
 } from "@/features/workflows/components/workflow-chat-cards";
 
-import type { Agent, WebChatMessage } from "../schemas";
+import type { Agent, WebChatAttachment, WebChatMessage } from "../schemas";
+import { useTypedText } from "../hooks/use-typed-text";
 import { MAIN_THREAD_ID, useWebChat } from "../hooks/use-web-chat";
-import { useWebChatThreads } from "../hooks/use-web-chat-threads";
+import { useArchivedWebChatThreads, useWebChatThread, useWebChatThreads } from "../hooks/use-web-chat-threads";
 import { canAgent } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { APPROVAL_DATA_PART, WebChatApprovalRenderer } from "./web-chat-approval";
+import {
+  useWebChatAttachments,
+  WebChatComposerAttachment,
+  WebChatMessageAttachments,
+} from "./web-chat-attachments";
+import { type WebChatPrompt, WebChatPromptNavigator } from "./web-chat-prompt-navigator";
 
 interface ChatTabProps {
   agent: Agent;
@@ -52,6 +70,9 @@ interface ChatTabProps {
 
 const WEB_CHAT_FAILURE_PREFIX = "⚠️ I couldn't process that message.";
 const WEB_CHAT_FAILURE_FALLBACK = "The failure is recorded in this Connection's diagnostics.";
+const PROMPT_PREVIEW_LENGTH = 140;
+
+const WebChatAgentIdContext = createContext("");
 
 /** Each workflow or run page the Agent's message links to becomes a card under it. */
 function convertMessageIn(organizationId: string) {
@@ -75,61 +96,124 @@ function convertMessage(message: WebChatMessage, organizationId: string): Thread
         : []),
     ],
     createdAt: new Date(message.occurredAt),
-    ...(failureMessage
-      ? { metadata: { custom: { webChatErrorMessage: failureMessage } } }
-      : {}),
+    metadata: {
+      custom: {
+        ...(failureMessage ? { webChatErrorMessage: failureMessage } : {}),
+        ...(message.attachments.length ? { webChatAttachments: message.attachments } : {}),
+      },
+    },
   };
 }
 
+function liveTurn(messages: WebChatMessage[]): WebChatMessage | undefined {
+  return messages.findLast(
+    (message) =>
+      message.direction === "INBOUND"
+      && message.deliveryStatus === "PROCESSING"
+      && !message.cancelRequestedAt,
+  );
+}
+
+function withLiveReply(messages: WebChatMessage[]): WebChatMessage[] {
+  const writing = liveTurn(messages);
+  if (!writing?.liveText) return messages;
+  return [
+    ...messages,
+    {
+      ...writing,
+      id: `${writing.id}:live`,
+      direction: "OUTBOUND",
+      content: writing.liveText,
+      approval: null,
+      errorMessage: null,
+      liveText: null,
+      liveStatus: null,
+      attachments: [],
+    },
+  ];
+}
+
+function promptPreview(message: WebChatMessage) {
+  const text = message.content.split(/\s+/).filter(Boolean).join(" ")
+    || message.attachments.map((file) => file.filename).join(", ");
+  return text.length > PROMPT_PREVIEW_LENGTH ? `${text.slice(0, PROMPT_PREVIEW_LENGTH).trimEnd()}…` : text;
+}
+
+function promptsIn(messages: WebChatMessage[]): WebChatPrompt[] {
+  return messages
+    .filter((message) => message.direction === "INBOUND")
+    .map((message) => ({ id: message.id, preview: promptPreview(message) }));
+}
+
 const WebChatUserMessage = () => {
+  const agentId = useContext(WebChatAgentIdContext);
   const errorMessage = useAuiState((state) => {
     const value = state.message.metadata.custom?.webChatErrorMessage;
     return typeof value === "string" ? value : null;
   });
+  const attachments = useAuiState(
+    (state) => state.message.metadata.custom?.webChatAttachments as WebChatAttachment[] | undefined,
+  );
 
-  return <UserMessage afterParts={errorMessage ? (
-    <div
-      role="alert"
-      className="border-destructive/30 bg-destructive/10 text-destructive mt-2 rounded-lg border px-3 py-2 text-left text-xs leading-relaxed"
-    >
-      {WEB_CHAT_FAILURE_PREFIX} {errorMessage}
-    </div>
-  ) : null} />;
+  return <UserMessage afterParts={(
+    <>
+      {attachments?.length ? <WebChatMessageAttachments agentId={agentId} attachments={attachments} /> : null}
+      {errorMessage ? (
+        <div
+          role="alert"
+          className="border-destructive/30 bg-destructive/10 text-destructive mt-2 rounded-lg border px-3 py-2 text-left text-xs leading-relaxed"
+        >
+          {WEB_CHAT_FAILURE_PREFIX} {errorMessage}
+        </div>
+      ) : null}
+    </>
+  )} />;
 };
 
 interface ChatThreadProps {
+  agentId: string;
   agentName: string;
   organizationId: string;
   messages: WebChatMessage[];
+  /** What the Agent is doing for the open turn, shown in place of "is working". */
+  liveStatus: string | null;
   isAgentWorking: boolean;
   isAwaitingReply: boolean;
   canAnswerApprovals: boolean;
   /** False when the organization's tier leaves out Web Chat; approvals can still be answered. */
   canSend: boolean;
-  sendMessage: (text: string, approvalId?: string) => Promise<void>;
+  sendMessage: (text: string, approvalId?: string, attachmentIds?: string[]) => Promise<void>;
   stopGeneration: () => Promise<void>;
-  onSent: () => void;
+  hasEarlierMessages: boolean;
+  isLoadingEarlierMessages: boolean;
+  loadEarlierMessages: () => Promise<void>;
 }
 
 function ChatThread({
+  agentId,
   agentName,
   organizationId,
   messages,
+  liveStatus,
   isAgentWorking,
   isAwaitingReply,
   canAnswerApprovals,
   canSend,
   sendMessage,
   stopGeneration,
-  onSent,
+  hasEarlierMessages,
+  isLoadingEarlierMessages,
+  loadEarlierMessages,
 }: ChatThreadProps) {
   const answerApproval = useCallback(
     async (choice: string, approvalId: string) => {
       await sendMessage(choice, approvalId);
-      onSent();
     },
-    [sendMessage, onSent],
+    [sendMessage],
   );
+  const attachments = useWebChatAttachments(agentId);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const prompts = useMemo(() => promptsIn(messages), [messages]);
   const runtime = useExternalStoreRuntime<WebChatMessage>({
     messages,
     isDisabled: !isAgentWorking || !canSend,
@@ -137,28 +221,49 @@ function ChatThread({
     convertMessage: useMemo(() => convertMessageIn(organizationId), [organizationId]),
     onNew: async (message) => {
       const part = message.content.find((candidate) => candidate.type === "text");
-      if (!part || part.type !== "text") return;
-      await sendMessage(part.text);
-      onSent();
+      const text = part?.type === "text" ? part.text : "";
+      const attachmentIds = await attachments.takeArtifactIds(message.attachments ?? []);
+      if (!text && attachmentIds.length === 0) return;
+      await sendMessage(text, undefined, attachmentIds);
     },
+    adapters: { attachments: canSend ? attachments.adapter : undefined },
     onCancel: async () => {
       await stopGeneration();
     },
   });
 
   return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      <WebChatApprovalRenderer
-        canAnswer={canAnswerApprovals}
-        disabled={!isAgentWorking}
-        onAnswer={answerApproval}
-      />
-      <WorkflowChatCardRenderer organizationId={organizationId} />
-      <Thread
-        components={{ UserMessage: WebChatUserMessage }}
-        workingMessage={`${agentName} is working`}
-      />
-    </AssistantRuntimeProvider>
+    <WebChatAgentIdContext.Provider value={agentId}>
+      <AssistantRuntimeProvider runtime={runtime}>
+        <WebChatApprovalRenderer
+          canAnswer={canAnswerApprovals}
+          disabled={!isAgentWorking}
+          onAnswer={answerApproval}
+        />
+        <WorkflowChatCardRenderer organizationId={organizationId} />
+        <div ref={threadRef} className="@container relative h-full">
+          <Thread
+            components={{ UserMessage: WebChatUserMessage, ComposerAttachment: WebChatComposerAttachment }}
+            workingMessage={liveStatus ?? `${agentName} is working`}
+            beforeMessages={
+              hasEarlierMessages ? (
+                <div className="mb-6 flex justify-center">
+                  <button
+                    type="button"
+                    className="af-btn af-btn-ghost af-btn-sm"
+                    disabled={isLoadingEarlierMessages}
+                    onClick={() => void loadEarlierMessages()}
+                  >
+                    {isLoadingEarlierMessages ? "Loading earlier messages…" : "Load earlier messages"}
+                  </button>
+                </div>
+              ) : null
+            }
+          />
+          <WebChatPromptNavigator prompts={prompts} containerRef={threadRef} />
+        </div>
+      </AssistantRuntimeProvider>
+    </WebChatAgentIdContext.Provider>
   );
 }
 
@@ -185,6 +290,7 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
   const [draft, setDraft] = useState(thread.title);
   const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const shownTitle = useTypedText(thread.title);
 
   function startEditing() {
     setDraft(thread.title);
@@ -229,7 +335,16 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
         className="w-full rounded-lg px-2.5 py-2 pr-8 text-left"
         style={{ color: active ? "var(--ink)" : "var(--ink-3)" }}
       >
-        <div className="text-[0.8125rem] font-medium truncate">{thread.title}</div>
+        <div className="text-[0.8125rem] font-medium truncate">
+          {shownTitle === thread.title ? (
+            thread.title
+          ) : (
+            <>
+              <span aria-hidden="true">{shownTitle}</span>
+              <span className="sr-only">{thread.title}</span>
+            </>
+          )}
+        </div>
         {thread.lastContent && (
           <div className="text-[0.75rem] truncate" style={{ color: "var(--ink-3)" }}>
             {thread.lastContent}
@@ -239,7 +354,7 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
-            className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
+            className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
             style={{ color: "var(--ink-3)" }}
             aria-label="Thread options"
             onClick={(e) => e.stopPropagation()}
@@ -261,8 +376,8 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
           <AlertDialogHeader>
             <AlertDialogTitle>Archive &ldquo;{thread.title}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
-              It&rsquo;ll disappear from this list, but the conversation is kept — send a new
-              message on it later and it comes right back.
+              It&rsquo;ll move to Archived at the bottom of this list. The conversation is
+              kept, and you can restore it from there.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -277,23 +392,124 @@ function ThreadListItem({ thread, active, onSelect, onRename, onArchive }: Threa
   );
 }
 
-function useChatThreadId() {
-  return useQueryState(
-    "thread",
-    parseAsString.withDefault(MAIN_THREAD_ID).withOptions({ history: "replace" }),
+interface ArchivedThreadListProps {
+  agentId: string;
+  openThreadId: string | null;
+  onSelect: (threadId: string) => void;
+}
+
+function ArchivedThreadList({ agentId, openThreadId, onSelect }: ArchivedThreadListProps) {
+  const {
+    archivedThreads,
+    isLoading,
+    hasMoreArchived,
+    isLoadingMoreArchived,
+    loadMoreArchived,
+    restoreThread,
+    restoringThreadId,
+  } = useArchivedWebChatThreads(agentId, true);
+
+  if (isLoading) {
+    return (
+      <div className="px-2.5 py-2 text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
+        Loading…
+      </div>
+    );
+  }
+  if (archivedThreads.length === 0) {
+    return (
+      <div className="px-2.5 py-2 text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
+        No archived chats
+      </div>
+    );
+  }
+  return (
+    <>
+      {archivedThreads.map((t) => (
+        <div
+          key={t.threadId}
+          className="flex items-center gap-1 rounded-lg px-1 py-0.5 mb-0.5"
+          style={{ background: t.threadId === openThreadId ? "var(--bg-soft)" : "transparent" }}
+        >
+          <button
+            type="button"
+            className="min-w-0 flex-1 rounded-lg px-1.5 py-1 text-left"
+            style={{ color: "var(--ink-3)" }}
+            onClick={() => onSelect(t.threadId)}
+          >
+            <div className="text-[0.8125rem] font-medium truncate">{t.title}</div>
+            {t.lastContent && <div className="text-[0.75rem] truncate">{t.lastContent}</div>}
+          </button>
+          <button
+            type="button"
+            className="af-btn af-btn-ghost af-btn-sm flex-shrink-0"
+            aria-label={`Restore ${t.title}`}
+            disabled={restoringThreadId === t.threadId}
+            onClick={() => void restoreThread(t.threadId)}
+          >
+            Restore
+          </button>
+        </div>
+      ))}
+      {hasMoreArchived && (
+        <button
+          type="button"
+          className="af-btn af-btn-ghost af-btn-sm mt-1 w-full"
+          disabled={isLoadingMoreArchived}
+          onClick={() => void loadMoreArchived()}
+        >
+          {isLoadingMoreArchived ? "Loading…" : "Show more archived"}
+        </button>
+      )}
+    </>
   );
 }
 
 /**
- * The Agent's Web Chat threads with a New chat button. The selected thread lives in
- * the URL, so this list and the chat beside it stay in step wherever each is mounted.
+ * The open chat lives in the URL, so the thread list and the chat beside it stay in
+ * step wherever each is mounted.
  */
-export function ChatThreadList({ agentId }: { agentId: string }) {
-  const [threadId, setThreadId] = useChatThreadId();
-  const { threads, renameThread, deleteThread } = useWebChatThreads(agentId, true);
+function useOpenChatThread(agentId: string) {
+  const [threadParam, setThreadId] = useQueryState(
+    "thread",
+    parseAsString.withOptions({ history: "replace" }),
+  );
+  const archived = useArchivedWebChatThreads(agentId, true);
+  const main = useWebChatThread(agentId, MAIN_THREAD_ID);
+  const open = useWebChatThread(agentId, threadParam ?? MAIN_THREAD_ID);
+  const threadId = threadParam ?? (main.isLoading || main.isArchived ? null : MAIN_THREAD_ID);
+  return {
+    threadId,
+    setThreadId,
+    archived,
+    isArchived: threadId !== null && open.isArchived,
+    isOpenKnown: threadId !== null && open.isKnown,
+    isMainKnown: !main.isLoading,
+    isMainArchived: main.isArchived,
+    needsPick: threadParam === null && !main.isLoading && main.isArchived,
+  };
+}
+
+/** The Agent's Web Chat threads with a New chat button; `onOpenThread` runs after a chat is opened or started. */
+export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onOpenThread?: () => void }) {
+  const { threadId, setThreadId, isArchived, isMainKnown, isMainArchived } = useOpenChatThread(agentId);
+  const {
+    threads,
+    renameThread,
+    deleteThread,
+    hasMoreThreads,
+    isLoadingMoreThreads,
+    loadMoreThreads,
+  } = useWebChatThreads(agentId, true);
+  const [showArchived, setShowArchived] = useState(false);
+
+  function openThread(id: string) {
+    void setThreadId(id);
+    onOpenThread?.();
+  }
 
   function startNewChat() {
-    void setThreadId(crypto.randomUUID());
+    openThread(crypto.randomUUID());
   }
 
   // `threads` is already most-recent-first. A brand-new thread (no messages
@@ -301,12 +517,16 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
   // definition more recent than anything with a message already in it. Main
   // chat still always appears (even with zero messages, for discoverability
   // of the default thread), but only pinned to the end if nothing else put
-  // it earlier.
+  // it earlier, and not once it is archived.
   const sidebarThreads = useMemo<SidebarThread[]>(() => {
     const known = new Map(threads.map((t) => [t.threadId, t]));
     const ids = [...threads.map((t) => t.threadId)];
-    if (!known.has(threadId)) ids.unshift(threadId);
-    if (!known.has(MAIN_THREAD_ID) && threadId !== MAIN_THREAD_ID) ids.push(MAIN_THREAD_ID);
+    if (threadId !== null && !known.has(threadId) && !isArchived) {
+      ids.unshift(threadId);
+    }
+    if (!ids.includes(MAIN_THREAD_ID) && isMainKnown && !isMainArchived) {
+      ids.push(MAIN_THREAD_ID);
+    }
     return ids.map((id) => {
       const meta = known.get(id);
       return {
@@ -315,11 +535,12 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
         lastContent: meta?.lastContent ?? null,
       };
     });
-  }, [threads, threadId]);
+  }, [threads, threadId, isArchived, isMainKnown, isMainArchived]);
 
   function handleArchive(archivedId: string) {
+    const nextId = sidebarThreads.find((t) => t.threadId !== archivedId)?.threadId;
     void deleteThread(archivedId).then(() => {
-      if (archivedId === threadId) void setThreadId(MAIN_THREAD_ID);
+      if (archivedId === threadId) void setThreadId(nextId ?? crypto.randomUUID());
     });
   }
 
@@ -345,26 +566,65 @@ export function ChatThreadList({ agentId }: { agentId: string }) {
             key={t.threadId}
             thread={t}
             active={t.threadId === threadId}
-            onSelect={() => void setThreadId(t.threadId)}
+            onSelect={() => openThread(t.threadId)}
             onRename={(title) => void renameThread(t.threadId, title)}
             onArchive={() => handleArchive(t.threadId)}
           />
         ))}
+        {hasMoreThreads && (
+          <button
+            type="button"
+            className="af-btn af-btn-ghost af-btn-sm mt-1 w-full"
+            disabled={isLoadingMoreThreads}
+            onClick={() => void loadMoreThreads()}
+          >
+            {isLoadingMoreThreads ? "Loading…" : "Show more"}
+          </button>
+        )}
+        <button
+          type="button"
+          className="mt-3 flex w-full items-center gap-1 px-2 pt-1 pb-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.06em]"
+          style={{ color: "var(--ink-3)" }}
+          aria-expanded={showArchived}
+          onClick={() => setShowArchived((open) => !open)}
+        >
+          {showArchived ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          Archived
+        </button>
+        {showArchived && (
+          <ArchivedThreadList
+            agentId={agentId}
+            openThreadId={threadId}
+            onSelect={openThread}
+          />
+        )}
       </div>
     </div>
   );
 }
 
 export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
-  const [threadId] = useChatThreadId();
+  const { threadId, setThreadId, archived, isArchived, isOpenKnown, needsPick } = useOpenChatThread(agent.id);
 
-  const { messages, sendMessage, stopGeneration, isAwaitingReply, streamStatus } = useWebChat(
-    agent.id,
-    threadId,
-    true,
-  );
-  const { refetch: refetchThreads } = useWebChatThreads(agent.id, true);
-  const handleSent = useCallback(() => void refetchThreads(), [refetchThreads]);
+  const {
+    messages,
+    sendMessage,
+    stopGeneration,
+    isAwaitingReply,
+    streamStatus,
+    hasEarlierMessages,
+    isLoadingEarlierMessages,
+    loadEarlierMessages,
+  } = useWebChat(agent.id, threadId ?? "", threadId !== null);
+  const shownMessages = useMemo(() => withLiveReply(messages), [messages]);
+  const liveStatus = useMemo(() => liveTurn(messages)?.liveStatus ?? null, [messages]);
+  const { threads, isLoading: isLoadingThreads } = useWebChatThreads(agent.id, true, { live: true });
+
+  useEffect(() => {
+    if (needsPick && !isLoadingThreads) {
+      void setThreadId(threads[0]?.threadId ?? crypto.randomUUID());
+    }
+  }, [needsPick, isLoadingThreads, threads, setThreadId]);
 
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -385,6 +645,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
   const { tier, allowsPlatform } = useTierEntitlements();
   const canSend = allowsPlatform("web");
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isThreadSheetOpen, setIsThreadSheetOpen] = useState(false);
   const canShare = agent.allowedActions.includes("agent.update") && messages.length > 0;
 
   return (
@@ -401,7 +662,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
         style={{ borderColor: "var(--line)", background: "var(--bg)" }}
       >
         <div
-          className="flex w-56 flex-shrink-0 flex-col lg:hidden"
+          className="hidden w-56 flex-shrink-0 flex-col sm:flex lg:hidden"
           style={{ borderRight: "1px solid var(--line)" }}
         >
           <ChatThreadList agentId={agent.id} />
@@ -409,21 +670,35 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
 
         <div className="flex flex-1 flex-col overflow-hidden">
           <div
-            className="flex items-center justify-between px-4 py-3 flex-shrink-0"
+            className="flex items-center justify-between gap-2 px-3 py-3 flex-shrink-0 sm:px-4"
             style={{ borderBottom: "1px solid var(--line)" }}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <AgentAvatar agent={agent} size="sm" />
+              <span className="sm:hidden">
+                <Sheet open={isThreadSheetOpen} onOpenChange={setIsThreadSheetOpen}>
+                  <SheetTrigger asChild>
+                    <button type="button" className="af-btn af-btn-ghost af-btn-icon" aria-label="Chats">
+                      <MessagesSquare size={16} />
+                    </button>
+                  </SheetTrigger>
+                  <SheetContent side="bottom" className="flex max-h-[85vh] flex-col gap-0 rounded-t-[20px] px-1 pb-4 pt-5">
+                    <SheetHeader className="px-3.5 pt-0 pb-1">
+                      <SheetTitle>Chats</SheetTitle>
+                    </SheetHeader>
+                    <ChatThreadList agentId={agent.id} onOpenThread={() => setIsThreadSheetOpen(false)} />
+                  </SheetContent>
+                </Sheet>
+              </span>
+              <span className="max-sm:hidden">
+                <AgentAvatar agent={agent} size="sm" />
+              </span>
               <div className="min-w-0">
-                <div className="flex items-center gap-2 leading-tight">
-                  <span className="text-[0.875rem] font-medium" style={{ color: "var(--ink)" }}>
+                <div className="flex items-center gap-2 leading-tight max-sm:flex-col max-sm:items-start max-sm:gap-1">
+                  <span className="max-w-full truncate text-[0.875rem] font-medium" style={{ color: "var(--ink)" }}>
                     Chat with {agent.name}
                   </span>
-                  <Badge variant="warn" title="Web Chat is under active development and may change or break without notice.">
-                    Experimental
-                  </Badge>
                 </div>
-                <div className="text-[0.75rem]" style={{ color: "var(--ink-3)" }}>
+                <div className="text-[0.75rem] max-sm:hidden" style={{ color: "var(--ink-3)" }}>
                   Try the agent here before connecting a messaging platform.
                 </div>
               </div>
@@ -438,11 +713,13 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
                   className="h-1.5 w-1.5 rounded-full"
                   style={{ background: isLive ? "var(--ok, #16a34a)" : "var(--ink-3)" }}
                 />
-                {isLive
-                  ? "Live updates"
-                  : streamStatus === "connecting"
-                    ? "Connecting…"
-                    : "Updates paused"}
+                <span className="max-sm:sr-only">
+                  {isLive
+                    ? "Live updates"
+                    : streamStatus === "connecting"
+                      ? "Connecting…"
+                      : "Updates paused"}
+                </span>
               </span>
               {canShare && (
                 <button
@@ -450,7 +727,7 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
                   className="af-btn af-btn-ghost af-btn-sm flex items-center gap-1.5"
                   onClick={() => setIsShareOpen(true)}
                 >
-                  <Share2 size={14} /> Share chat
+                  <Share2 size={14} /> <span className="max-sm:sr-only">Share chat</span>
                 </button>
               )}
               {/* Wrapped: .af-btn sets its own display, which would win over lg:hidden. */}
@@ -472,30 +749,56 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
               <TierLockedNote tierName={tier?.name} what="Web Chat" />
             </div>
           )}
+          {threadId !== null && isArchived && (
+            <div
+              className="flex items-center justify-between gap-3 px-4 py-2"
+              style={{ borderBottom: "1px solid var(--line)" }}
+            >
+              <span className="text-[0.8125rem]" style={{ color: "var(--ink-3)" }}>
+                This chat is archived. Restore it to keep chatting.
+              </span>
+              <button
+                type="button"
+                className="af-btn af-btn-sm flex-shrink-0"
+                disabled={archived.restoringThreadId === threadId}
+                onClick={() => void archived.restoreThread(threadId)}
+              >
+                Restore chat
+              </button>
+            </div>
+          )}
           <div className="flex-1 overflow-hidden">
-            <ChatThread
-              key={threadId}
-              agentName={agent.name}
-              organizationId={agent.organizationId}
-              messages={messages}
-              isAgentWorking={isAgentWorking}
-              isAwaitingReply={isAwaitingReply}
-              canAnswerApprovals={agent.allowedActions.includes("agent.update")}
-              canSend={canSend}
-              sendMessage={sendMessage}
-              stopGeneration={stopGeneration}
-              onSent={handleSent}
-            />
+            {threadId !== null && (
+              <ChatThread
+                key={threadId}
+                agentId={agent.id}
+                agentName={agent.name}
+                organizationId={agent.organizationId}
+                messages={shownMessages}
+                liveStatus={liveStatus}
+                isAgentWorking={isAgentWorking}
+                isAwaitingReply={isAwaitingReply}
+                canAnswerApprovals={agent.allowedActions.includes("agent.update") && isOpenKnown && !isArchived}
+                canSend={canSend && isOpenKnown && !isArchived}
+                sendMessage={sendMessage}
+                stopGeneration={stopGeneration}
+                hasEarlierMessages={hasEarlierMessages}
+                isLoadingEarlierMessages={isLoadingEarlierMessages}
+                loadEarlierMessages={loadEarlierMessages}
+              />
+            )}
           </div>
         </div>
-        <ShareThreadDialog
-          agentId={agent.id}
-          agentName={agent.name}
-          source={{ kind: "WEB_CHAT_THREAD", threadId }}
-          seesAgentShares={canAgent(agent, "agent.conversation.share")}
-          open={isShareOpen}
-          onOpenChange={setIsShareOpen}
-        />
+        {threadId !== null && (
+          <ShareThreadDialog
+            agentId={agent.id}
+            agentName={agent.name}
+            source={{ kind: "WEB_CHAT_THREAD", threadId }}
+            seesAgentShares={canAgent(agent, "agent.conversation.share")}
+            open={isShareOpen}
+            onOpenChange={setIsShareOpen}
+          />
+        )}
       </div>
   );
 }
