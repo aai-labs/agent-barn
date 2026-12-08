@@ -1,14 +1,13 @@
 "use client";
 
-import { formatDistanceToNowStrict } from "date-fns";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 
 import type { AgentHealth, AgentSummary } from "../schemas";
-import { canAgent, currentModelOf, formatModelName, isQuiet, isRecent } from "../utils";
+import { canAgent, currentModelOf, formatModelName } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { AgentMetaBadges } from "./agent-meta-badges";
-import { presenceOf } from "./agent-presence";
+import { lastActiveOf, presenceOf } from "./agent-presence";
 
 // One template for the header and every row, so the columns line up; below `md` a row stacks.
 const COLUMNS = "md:grid md:grid-cols-[minmax(0,2.2fr)_8.5rem_minmax(0,1.4fr)_minmax(0,1fr)_8rem_1rem] md:items-center md:gap-4";
@@ -27,11 +26,7 @@ function TeamRow({ agent, bots, health, href }: { agent: AgentSummary; bots: Age
   const creatorName = agent.creator?.fullName?.trim() || agent.creator?.email;
   const model = currentModelOf(agent);
   const idle = agent.status === "STOPPED";
-  const lastActivity = agent.lastActivityAt ? new Date(agent.lastActivityAt) : null;
-  const canReadActivity = hasActivityPermission && agent.lastActivityAt !== undefined;
-  let recencyColor = "var(--ink-3)";
-  if (canReadActivity && (!lastActivity || isQuiet(agent.lastActivityAt))) recencyColor = "var(--warn)";
-  else if (isRecent(agent.lastActivityAt)) recencyColor = "var(--ink)";
+  const lastActive = lastActiveOf(agent);
   const botsNeedingAttention = bots.filter((bot) => bot.status === "ERROR").length;
 
   return (
@@ -72,9 +67,9 @@ function TeamRow({ agent, bots, health, href }: { agent: AgentSummary; bots: Age
         </div>
         <AgentMetaBadges agent={agent} className="flex-wrap" />
         {/* A stopped Agent's last activity says nothing new; its status pill is the news. */}
-        <div id={`${agent.id}-row-activity`} className={`text-[0.8rem] whitespace-nowrap ${idle ? "hidden md:block" : ""}`} style={{ color: idle ? "var(--ink-4)" : recencyColor }}>
+        <div id={`${agent.id}-row-activity`} className={`text-[0.8rem] whitespace-nowrap ${idle ? "hidden md:block" : ""}`} style={{ color: idle ? "var(--ink-4)" : lastActive.color }}>
           <span className="md:sr-only">Last active </span>
-          {idle ? <span aria-hidden="true">—</span> : !canReadActivity ? "Not available" : lastActivity ? formatDistanceToNowStrict(lastActivity, { addSuffix: true }) : "No activity yet"}
+          {idle ? <span aria-hidden="true">—</span> : lastActive.label}
         </div>
         <ArrowUpRight size={14} aria-hidden="true" className="hidden shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 md:block" style={{ color: "var(--ink-3)" }} />
       </Link>
