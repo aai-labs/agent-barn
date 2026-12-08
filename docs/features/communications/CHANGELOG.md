@@ -15,6 +15,11 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ## Changes
 
+### 2026-12-08 — Lease renewal reports a cancelled turn — PR pending
+
+- Changed: `POST /communications/v1/agents/{agent_id}/deliveries/{delivery_id}/renew` answers `200` with `{"cancel_requested": bool}` instead of `204`, so a runtime that missed a cancellation signal finds it on its next renewal. Adapters already running ignore the body. See [Web Chat change log](../web-chat/CHANGELOG.md).
+- Changed: the runtime adapter renews its claim on OpenClaw turns too, and renews every in-flight claim as soon as its control stream reconnects.
+
 ### 2026-12-07 — Scheduled runs looked for the retired message client — PR pending
 
 - Fixed: a Hermes Scrum Master Agent's scheduled run, told by its template to message a stakeholder, reported that it could not find an `agentbarn-message` command to post with. Hermes gives Agents no send tool and disables its `messaging` toolset in cron runs, and the retired client was what the Agent remembered. The appended Scheduled runs policy now says that when a run has no tool for sending a message there is nothing to look for: the message is the final response, delivered to the job's destination, with no mention of the missing tool. Runs that do have a send tool, such as OpenClaw's message tool, keep using it.

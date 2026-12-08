@@ -20,6 +20,12 @@ from api.domains.playbooks.constants import (
     PLAYBOOK_EXTRACTION_QUEUE_NAME,
     PLAYBOOK_EXTRACTION_TIME_LIMIT_MS,
 )
+from api.domains.web_chat import worker as web_chat_worker
+from api.domains.web_chat.transport import (
+    WEB_CHAT_TITLE_ACTOR_NAME,
+    WEB_CHAT_TITLE_QUEUE_NAME,
+    WEB_CHAT_TITLE_TIME_LIMIT_MS,
+)
 from api.infrastructure.dramatiq import build_redis_broker
 
 _config = get_config()
@@ -53,3 +59,13 @@ def event_delivery_retry_exhausted(message: dict[str, Any], metadata: dict[str, 
 )
 def playbook_extraction_actor(extraction_id: str) -> None:
     playbooks_worker.process_playbook_extraction(UUID(extraction_id))
+
+
+@dramatiq.actor(
+    actor_name=WEB_CHAT_TITLE_ACTOR_NAME,
+    queue_name=WEB_CHAT_TITLE_QUEUE_NAME,
+    max_retries=0,
+    time_limit=WEB_CHAT_TITLE_TIME_LIMIT_MS,
+)
+def web_chat_title_actor(thread_row_id: str, waited_seconds: int = 0) -> None:
+    web_chat_worker.generate_title(UUID(thread_row_id), waited_seconds)

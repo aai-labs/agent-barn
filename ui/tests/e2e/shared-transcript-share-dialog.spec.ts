@@ -44,6 +44,14 @@ async function interceptSharing(
   const sent: { create?: Record<string, unknown>; rename?: Record<string, unknown> } = {};
 
   await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+
+    if (new URL(route.request().url()).pathname.endsWith("/details")) {
+
+      await route.fallback();
+
+      return;
+
+    }
     const path = new URL(route.request().url()).pathname;
     const messages = previewMessages.map((message) => ({
       id: message.id,

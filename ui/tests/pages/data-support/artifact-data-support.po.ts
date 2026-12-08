@@ -10,6 +10,8 @@ export class ArtifactDataSupport {
   requestedPages: number[] = [];
   deleteRequests = 0;
   deleteFailure: {status: number; detail: string} | undefined;
+  uploadFailure: {status: number; detail: string} | undefined;
+  uploads = 0;
   links = 0;
   lists = 0;
   downloadUrl: string | undefined;
@@ -40,6 +42,16 @@ export class ArtifactDataSupport {
         }
         this.links++;
         await route.fulfill({json: {artifact: this.files[0], url: this.downloadUrl ?? `http://127.0.0.1:3003/test-artifact-download?signature=${this.links}`, expires_at: "2026-10-21T10:15:00Z"}}); return;
+      }
+      if (route.request().method() === "POST") {
+        await route.fulfill({status: 201, json: {...this.files[0], state: "PENDING"}}); return;
+      }
+      if (route.request().method() === "PUT" && url.pathname.endsWith("/content")) {
+        this.uploads++;
+        if (this.uploadFailure) {
+          await route.fulfill({status: this.uploadFailure.status, json: {detail: this.uploadFailure.detail}}); return;
+        }
+        await route.fulfill({json: this.files[0]}); return;
       }
       if (route.request().method() === "DELETE") {
         this.deleteRequests++;

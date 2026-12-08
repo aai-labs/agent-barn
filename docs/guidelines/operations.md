@@ -20,6 +20,10 @@ Revision `921deb774e01` joins staging's file-sync and workflow re-run histories
 (`63c0e8364607` and `c7d4e2a91b58`) into one head. It has no schema or data
 operations, and preserves both parent histories on upgrade and downgrade.
 
+Revision `8675909cee82` joins the Web Chat refresh history (`3d7a9e2c5b14`) with
+staging's activity review history (`c5a1e7d3b9f2`) into one head. It has no schema or
+data operations, and preserves both parent histories on upgrade and downgrade.
+
 Migration `b91a73e42c60` removes the unused global `aai-zoho-mail` built-in Skill
 left behind by Zoho provider retirement. It runs automatically on upgrade and
 does nothing on installations without that lineage (including new installs).

@@ -27,6 +27,7 @@ from api.domains.agents.builders.openclaw import (
     multi_agent_gateway_config,
     multi_agent_runtime_env,
 )
+from api.domains.agents.models import BOT_LIVE_BASE_PORT
 
 PARENT_ID = UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 ORG_ID = UUID("11111111-2222-3333-4444-555555555555")
@@ -210,6 +211,15 @@ def test_channel_plugins_and_the_observer_cover_every_bots_platform():
         assert plugins["entries"][key] == {"enabled": True}
     assert plugins["entries"]["agentbarn-observer"]["enabled"] is True
     assert plugins["load"]["paths"].count(f"{STATE}/local-plugins/agentbarn-observer") == 1
+
+
+def test_each_bots_tool_status_goes_to_its_own_adapter_port():
+    entry = multi_agent_gateway_config(_parent(), _bots())["plugins"]["entries"]["agentbarn-live"]
+
+    assert entry == {
+        "enabled": True,
+        "config": {"agentPorts": {str(BOT_A): BOT_LIVE_BASE_PORT + 1, str(BOT_B): BOT_LIVE_BASE_PORT + 2}},
+    }
 
 
 def test_bot_sessions_stay_out_of_the_parents_memory_bank():

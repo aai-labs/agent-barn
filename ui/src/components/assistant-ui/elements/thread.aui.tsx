@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import {
   ActionBarMorePrimitive,
   ActionBarPrimitive,
+  type Attachment,
   AuiIf,
   type AssistantState,
   ComposerPrimitive,
@@ -43,6 +44,7 @@ import {
   DownloadIcon,
   MicIcon,
   MoreHorizontalIcon,
+  PaperclipIcon,
   SquareIcon,
 } from "lucide-react";
 import {
@@ -70,6 +72,7 @@ export type UserMessageProps = {
 export type ThreadComponents = {
   AssistantMessage?: ComponentType | undefined;
   UserMessage?: ComponentType<UserMessageProps> | undefined;
+  ComposerAttachment?: ComponentType<{ attachment: Attachment }> | undefined;
   Welcome?: ComponentType | undefined;
   ToolFallback?: ToolCallMessagePartComponent | undefined;
   ToolGroup?:
@@ -82,6 +85,7 @@ export type ThreadProps = {
   components?: ThreadComponents | undefined;
   autoFocus?: boolean | undefined;
   workingMessage?: string | undefined;
+  beforeMessages?: ReactNode;
 };
 
 const EMPTY_COMPONENTS: ThreadComponents = {};
@@ -129,21 +133,23 @@ export const Thread: FC<ThreadProps> = ({
   components = EMPTY_COMPONENTS,
   autoFocus = true,
   workingMessage = DEFAULT_WORKING_MESSAGE,
+  beforeMessages,
 }) => {
   const isEmpty = useAuiState(isNewChatView);
 
   return (
     <ThreadComponentsContext.Provider value={components}>
       <ThreadWorkingMessageContext.Provider value={workingMessage}>
-        <ThreadRoot isEmpty={isEmpty} autoFocus={autoFocus} />
+        <ThreadRoot isEmpty={isEmpty} autoFocus={autoFocus} beforeMessages={beforeMessages} />
       </ThreadWorkingMessageContext.Provider>
     </ThreadComponentsContext.Provider>
   );
 };
 
-const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
+const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean; beforeMessages?: ReactNode }> = ({
   isEmpty,
   autoFocus,
+  beforeMessages,
 }) => {
   const { Welcome = ThreadWelcome } = useContext(ThreadComponentsContext);
 
@@ -174,6 +180,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
           <AuiIf condition={isHistoryLoadingView}>
             <ThreadHistorySkeleton />
           </AuiIf>
+          {beforeMessages}
 
           <div
             data-slot="aui_message-group"
@@ -266,12 +273,22 @@ const ThreadSuggestionItem: FC = () => {
 };
 
 const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
+  const { ComposerAttachment } = useContext(ThreadComponentsContext);
   return (
     <ComposerPrimitive.Root className="aui-composer-root relative flex w-full flex-col">
       <div
         data-slot="aui_composer-shell"
         className="border-border/60 focus-within:border-border dark:border-muted-foreground/15 dark:focus-within:border-muted-foreground/30 flex w-full cursor-text flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color]"
       >
+        {ComposerAttachment && (
+          <AuiIf condition={(s) => s.composer.attachments.length > 0}>
+            <div className="flex flex-wrap gap-1.5 px-1.5 pt-1">
+              <ComposerPrimitive.Attachments>
+                {({ attachment }) => <ComposerAttachment attachment={attachment} />}
+              </ComposerPrimitive.Attachments>
+            </div>
+          </AuiIf>
+        )}
         <ComposerPrimitive.Input
           placeholder="Send a message..."
           className="aui-composer-input caret-primary placeholder:text-muted-foreground/60 max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base leading-6 outline-none"
@@ -288,7 +305,24 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
 
 const ComposerAction: FC = () => {
   return (
-    <div className="aui-composer-action-wrapper relative flex items-center justify-end">
+    <div className="aui-composer-action-wrapper relative flex items-center justify-between">
+      <div className="flex items-center">
+        <AuiIf condition={(s) => s.thread.capabilities.attachments}>
+          <ComposerPrimitive.AddAttachment asChild multiple>
+            <TooltipIconButton
+              tooltip="Attach files"
+              side="bottom"
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground hover:text-foreground size-7 rounded-full"
+              aria-label="Attach files"
+            >
+              <PaperclipIcon className="size-4" />
+            </TooltipIconButton>
+          </ComposerPrimitive.AddAttachment>
+        </AuiIf>
+      </div>
       <div className="flex items-center gap-1.5">
         <AuiIf condition={(s) => s.thread.capabilities.dictation}>
           <AuiIf condition={(s) => s.composer.dictation == null}>

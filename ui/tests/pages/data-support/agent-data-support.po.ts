@@ -585,6 +585,10 @@ export class AgentDataSupport {
   /** The main Web Chat thread reads as these messages; sending and the stream do nothing. */
   async interceptWebChatHistory(messages: Record<string, unknown>[]) {
     await this.page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route, request) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(request.url()).pathname;
       const history = path.endsWith("/messages") && request.method() === "GET";
       await route.fulfill({
@@ -603,6 +607,10 @@ export class AgentDataSupport {
     prompt?: typeof mockWebChatApprovalPrompt;
   }) {
     await this.page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route, request) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(request.url()).pathname;
       if (path.endsWith("/messages") && request.method() === "POST") {
         await answer(route, request);
