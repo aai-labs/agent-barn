@@ -6,7 +6,7 @@ import pytest
 from hamcrest import assert_that, equal_to, is_, none
 
 from api.domains.agent_settings.models import IdleAutostopPolicy
-from api.domains.agents.idle_autostop import is_idle, last_used_at, stops_after
+from api.domains.agents.idle_autostop import IdleAutostopSummary, is_idle, last_used_at, stops_after
 
 NOW = datetime(2026, 12, 8, 12, tzinfo=UTC)
 WEEK = IdleAutostopPolicy(enabled=True, idle_days=7)
@@ -54,3 +54,12 @@ def test_an_agent_stops_its_window_after_its_last_use():
 def test_there_is_no_stop_ahead_when_the_policy_is_off_or_the_start_unknown():
     assert_that(stops_after(_ago(10), IdleAutostopPolicy(enabled=False, idle_days=7)), none())
     assert_that(stops_after(None, WEEK), none())
+
+
+@pytest.mark.parametrize(
+    ("stopped", "failures", "failed"),
+    [(0, 0, False), (2, 1, False), (0, 3, True)],
+)
+def test_a_run_fails_only_when_nothing_could_be_stopped_and_something_failed(stopped, failures, failed):
+    summary = IdleAutostopSummary(checked=5, stopped=stopped, busy=0, failures=failures)
+    assert_that(summary.failed, is_(failed))

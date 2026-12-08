@@ -26,9 +26,10 @@ from hamcrest import assert_that, equal_to, has_entries, has_length, is_, none
 from sqlmodel import Session
 
 from api.domains.agent_settings.models import PlatformIdleAutostopSettings
-from api.domains.agents.idle_autostop import IdleAutostopService, IdleAutostopSummary
+from api.domains.agents.idle_autostop import IDLE_AUTOSTOP_ACTOR, IdleAutostopService, IdleAutostopSummary
 from api.domains.agents.models import Agent, AgentStatus
 from api.domains.agents.repository import AgentRepository
+from api.domains.agents.service import AgentService
 from api.domains.conversations.models import MessageDirection
 from api.domains.events.catalog import ORGANIZATION_AGENT_SETTINGS_CHANGED
 from api.domains.users.organization_users.models import OrganizationRole
@@ -238,6 +239,83 @@ def test_a_running_agent_whose_start_is_not_recorded_is_left_alone():
 
         _sweep(context, datetime.now(UTC) + timedelta(days=365))
 
+        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+
+
+def _a_running_bot(context, started_at: datetime) -> Agent:
+    """A Bot of `context.agent`, running in its pod since `started_at`; `context.agent` stays the parent."""
+    parent = context.agent
+    there_is_an_agent(name="Bot", status=AgentStatus.RUNNING, parent_agent_id=parent.id, bot_slot=1)(context)
+    bot = context.agent
+    context.agent = parent
+    bot.started_at = started_at
+    context.injector.get(PostgresRepositoryDelegate).save(bot)
+    return bot
+
+
+def test_a_bots_use_keeps_its_parent_running():
+    """A parent's Bots run in its pod and stop with it, so their use is the parent's."""
+    with given(_running()) as context:
+        started_at = _started(context)
+        bot = _a_running_bot(context, started_at)
+        later = started_at + timedelta(days=30)
+        there_are_cost_records(occurred_at=later - timedelta(hours=1), agent_id=bot.id)(context)
+
+        _sweep(context, later)
+
+        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+
+
+def test_a_bot_is_never_swept_itself():
+    with given(_running()) as context:
+        bot = _a_running_bot(context, datetime.now(UTC) - timedelta(days=60))
+
+        summary = _sweep(context, datetime.now(UTC) + timedelta(days=365))
+
+        assert_that(summary.checked, equal_to(0))
+        assert_that(context.injector.get(AgentRepository).get_by_id(bot.id).status, equal_to(AgentStatus.RUNNING))
+        assert_that(events_named(context, STOPPED), has_length(0))
+
+
+def test_an_agent_with_a_managed_update_in_flight_is_left_running():
+    with given(_running()) as context:
+        started_at = _started(context)
+        agent = _stored(context)
+        agent.managed_update_heartbeat_at = datetime.now(UTC)
+        context.injector.get(PostgresRepositoryDelegate).save(agent)
+
+        summary = _sweep(context, started_at + timedelta(days=30))
+
+        assert_that(summary.stopped, equal_to(0))
+        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+
+
+def test_a_held_agent_is_left_to_the_held_sweep():
+    """Suspended or quarantined Agents are stopped by `stop_running_held`, audited as held, not idle."""
+    with given(_running()) as context:
+        started_at = _started(context)
+        agent = _stored(context)
+        agent.suspended_at = datetime.now(UTC)
+        context.injector.get(PostgresRepositoryDelegate).save(agent)
+
+        summary = _sweep(context, started_at + timedelta(days=30))
+
+        assert_that(summary.checked, equal_to(0))
+        assert_that(events_named(context, STOPPED), has_length(0))
+
+
+def test_an_agent_held_after_the_sweep_chose_it_is_not_stopped_as_idle():
+    with given(_running()) as context:
+        _started(context)
+        agents = context.injector.get(AgentService)
+        held_meanwhile = context.injector.get(AgentRepository).get_by_id(context.agent.id)
+        assert held_meanwhile is not None
+        held_meanwhile.suspended_at = datetime.now(UTC)
+        context.injector.get(PostgresRepositoryDelegate).save(held_meanwhile)
+
+        stopped = agents.stop_if_idle(context.agent.id, IDLE_AUTOSTOP_ACTOR, 7, lambda agent: True)
+
+        assert_that(stopped, is_(False))
         assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
 
 
@@ -470,6 +548,23 @@ def test_where_autostop_is_off_there_is_no_stop_ahead():
         body = _forecast(context).json()
 
         assert_that(body, has_entries(enabled=False, stops_after=none()))
+
+
+def test_a_held_agent_has_no_stop_ahead():
+    with given(_running()) as context:
+        _started(context)
+        agent = _stored(context)
+        agent.quarantined_at = datetime.now(UTC)
+        context.injector.get(PostgresRepositoryDelegate).save(agent)
+
+        assert_that(_forecast(context).json(), has_entries(enabled=True, stops_after=none()))
+
+
+def test_a_bot_has_no_stop_ahead_of_its_own():
+    with given(_running()) as context:
+        context.agent = _a_running_bot(context, datetime.now(UTC))
+
+        assert_that(_forecast(context).json(), has_entries(enabled=True, stops_after=none()))
 
 
 def test_it_needs_activity_read_on_the_agent():

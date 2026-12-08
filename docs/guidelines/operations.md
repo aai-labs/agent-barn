@@ -713,6 +713,11 @@ these no longer apply:
 | `AGENT_IDLE_AUTOSTOP_ENABLED` | Whether idle Agents are stopped. Empty or unset is `true`. |
 | `AGENT_IDLE_AUTOSTOP_DAYS` | Days unused before an Agent is stopped, 1 to 90. Empty or unset is `7`. |
 
+A run fails (exits non-zero) only when it stopped nothing and at least one Agent or Organization
+failed, which points at the run itself: cluster access or the database. A failing `agent-autostop`
+CronJob means idle Agents are not being stopped anywhere; its logs name each failure. Single
+failures are logged and retried by the next day's run without failing the Job.
+
 Locally `./run.sh` does not start it, so a development Agent is not stopped under you;
 `docker compose --profile k3d up agent-autostop` runs it once a day and
 `make run-agent-autostop` runs one pass from the host.

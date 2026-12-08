@@ -59,7 +59,8 @@ function AgentIdleAutostopSection({
   const setByOrganization = required
     ? storedDays != null && storedDays <= maxDays
     : storedEnabled != null || storedDays != null;
-  const resultingDays = parsedDays ?? settings?.effectiveIdleAutostopDays ?? 7;
+  // An empty field follows the platform, so that is the window a save leaves in effect.
+  const resultingDays = parsedDays ?? settings?.platformIdleAutostopDays ?? 7;
 
   function reset() {
     setEnabledDraft(null);

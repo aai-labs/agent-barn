@@ -3730,7 +3730,8 @@ class AgentService:
         authorization scope; the sweep has chosen the Agent from its Organization's policy.
 
         `still_idle` is asked once the Agent is locked, with the row read under the lock, so a
-        start, a restart or a message that landed since the sweep chose it keeps it running.
+        start, a restart or a message that landed since the sweep chose it keeps it running, and
+        one suspended or quarantined since is left to `stop_running_held`.
         `idle_days` is the window it went unused for, recorded on its `agent.stopped` event.
         True when it was stopped, False when it was left running, None when another lifecycle
         operation holds it (the next sweep tries again)."""
@@ -3743,6 +3744,7 @@ class AgentService:
                 or current.deleted_at is not None
                 or current.parent_agent_id is not None
                 or current.status != AgentStatus.RUNNING
+                or current.held
                 or managed_update_in_flight(current)
                 or not still_idle(current)
             ):

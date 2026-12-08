@@ -89,4 +89,19 @@ test.describe("Settings · Idle Agents", () => {
     await idle.confirm();
     await expect(idle.card.getByText("Stopped after 3 days unused")).toBeVisible();
   });
+
+  test("clearing the organization's window confirms the platform's, which it then follows", async () => {
+    await dataSupport.organizations.interceptAgentSettings({
+      settings: { idle_autostop_days: 3, effective_idle_autostop_days: 3 },
+    });
+    await idle.open();
+    await idle.edit();
+    await idle.days.fill("");
+    await idle.save();
+
+    await expect(idle.dialog.getByText(/for 7 days is stopped/)).toBeVisible();
+    await idle.confirm();
+    await expect(idle.card.getByText("Stopped after 7 days unused")).toBeVisible();
+    await expect(idle.card.getByText("The platform", { exact: true })).toBeVisible();
+  });
 });

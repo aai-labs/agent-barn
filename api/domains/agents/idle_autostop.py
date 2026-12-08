@@ -87,6 +87,13 @@ class IdleAutostopSummary:
     busy: int
     failures: int
 
+    @property
+    def failed(self) -> bool:
+        """Nothing could be stopped and something failed: most likely the run itself is broken
+        (cluster access, the database), not one Agent. Failing the Job says so, where a
+        partial failure, retried by the next run, does not."""
+        return self.failures > 0 and self.stopped == 0
+
 
 @inject
 @singleton
@@ -195,8 +202,12 @@ def main() -> None:
                 summary.busy,
                 summary.failures,
             )
-            # A failed or busy Agent is retried by the next run; failing the Job would only
-            # make Kubernetes restart it and check every other Agent again.
+            # A failed or busy Agent is retried by the next run; failing the Job for one would
+            # only make Kubernetes restart it and check every other Agent again. A run where
+            # nothing could be stopped fails, so a broken sweep shows as a failing CronJob
+            # instead of autostop going quietly off.
+            if summary.failed and not args.watch:
+                raise SystemExit(1)
         except Exception:
             if not args.watch:
                 raise
