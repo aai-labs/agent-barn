@@ -13,7 +13,6 @@ import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { TierHoldsNotice } from "@/features/tiers/components/tier-holds-notice";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
-import { useAgents } from "@/features/agents/hooks/use-agents";
 import { useAllAgents } from "@/features/agents/hooks/use-all-agents";
 import { useAgentsHealth, useListedAgentsHealth } from "@/features/agents/hooks/use-agents-health";
 import { AgentCard } from "@/features/agents/components/agent-card";
@@ -22,8 +21,9 @@ import { HireDialog, type HireChoice } from "@/features/agents/components/hire-d
 import { HireTeammateCard } from "@/features/agents/components/hire-teammate-card";
 import { TeamList } from "@/features/agents/components/team-list";
 import { TeamViewToggle } from "@/features/agents/components/team-view-toggle";
-import { filterTeam, readsHealth, TEAM_STATUS_OPTIONS, TEAM_STATUSES, TEAM_VIEWS, teamFilterOptions, type TeamStatusFilter } from "@/features/agents/components/team-filters";
+import { filterTeam, readsHealth, TEAM_STATUS_OPTIONS, TEAM_STATUSES, teamFilterOptions, type TeamStatusFilter } from "@/features/agents/components/team-filters";
 import type { AgentSummary } from "@/features/agents/schemas";
+import { useTeamViewStore } from "@/features/agents/stores/team-view-store";
 import { isQuiet } from "@/features/agents/utils";
 import { TaskFilterSelect } from "@/features/tasks/components/task-filter-select";
 
@@ -74,28 +74,29 @@ export default function DashboardPage() {
   const [hireOpen, setHireOpen] = useState(false);
   const [hireChoice, setHireChoice] = useState<HireChoice | undefined>();
   const [search, setSearch] = useState("");
-  // In the URL, as the Task pages keep theirs, so a reload or a shared link keeps the view.
-  const [teamView, setTeamView] = useQueryStates(
+  const view = useTeamViewStore((state) => state.view);
+  const setView = useTeamViewStore((state) => state.setView);
+  // In the URL, as the Task pages keep theirs, so a reload or a shared link keeps them.
+  const [filters, setFilters] = useQueryStates(
     {
-      view: parseAsStringEnum(TEAM_VIEWS).withDefault("grid"),
       status: parseAsStringEnum<TeamStatusFilter>(TEAM_STATUSES),
       model: parseAsString,
       channel: parseAsString,
     },
     { history: "replace", scroll: false },
   );
-  const { view } = teamView;
-  // The list's filters only; the grid shows every teammate the search leaves.
-  const filters = view === "list" ? teamView : { status: null, model: null, channel: null };
   const filtering = !!(filters.status || filters.model || filters.channel);
+  const clearFilters = () => void setFilters({ status: null, model: null, channel: null });
   const { user } = useCurrentUser();
   const { selectedOrganization } = useOrganizationContext();
   const { tier, hasFeature } = useTierEntitlements();
   const premadeOnly = !hasFeature("custom_agents");
   // The none tier allows no agents: the organization subscribes before it hires.
   const needsTier = tier?.activation === "none";
-  const { agents, total, isLoading, error, refetch } = useAgents();
-  const { agents: agentsWithBots } = useAllAgents({ includeBots: true });
+  // The whole team, not its first page: summaries are cheap, and search and filters then
+  // cover every teammate. Bots come in the same read and show on their parent's card.
+  const { agents: agentsWithBots, isLoading, error, refetch } = useAllAgents({ includeBots: true });
+  const agents = useMemo(() => agentsWithBots.filter((agent) => !agent.parentAgentId), [agentsWithBots]);
   // One request for the whole team's health; each card reads its own answer from the cache.
   useAgentsHealth(agents.filter(readsHealth).map((agent) => agent.id), TEAM_HEALTH_REFETCH_MS);
   const health = useListedAgentsHealth(agents.map((agent) => ({ id: agent.id, enabled: readsHealth(agent) })));
@@ -128,7 +129,7 @@ export default function DashboardPage() {
             {greet}, {firstName}
           </h1>
           <div className="text-[0.906rem]" style={{ color: "var(--ink-3)" }}>
-            {isLoading ? "Loading…" : !error && total === 0 ? "Make room for the work you want to do." : `${running} working now · ${idle} idle`}
+            {isLoading ? "Loading…" : !error && agents.length === 0 ? "Make room for the work you want to do." : `${running} working now · ${idle} idle`}
             {!isLoading && quiet > 0 && <span style={{ color: "var(--warn)" }}> · {quiet} quiet for 2+ weeks</span>}
           </div>
         </div>
@@ -141,13 +142,7 @@ export default function DashboardPage() {
           <h2 className="text-lg font-semibold tracking-tight m-0" style={{ color: "var(--ink)" }}>Your team</h2>
           <div className="flex flex-wrap items-center gap-2.5">
             {!isLoading && !error && agents.length > 0 && (
-              <TeamViewToggle
-                value={view}
-                onChange={(next) => {
-                  // The grid has no filters, so ones left over must not narrow the list later.
-                  void setTeamView(next === "grid" ? { view: null, status: null, model: null, channel: null } : { view: next });
-                }}
-              />
+              <TeamViewToggle value={view} onChange={setView} />
             )}
             {!isLoading && !error && agents.length > 0 && (
               <Input className="w-48" type="search" aria-label="Search displayed teammates" placeholder="Search teammates…" value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -168,16 +163,11 @@ export default function DashboardPage() {
             )}
           </div>
         </div>
-        {total > agents.length && !isLoading && !error && (
-          <p className="mb-4 text-xs" style={{ color: "var(--ink-3)" }}>
-            Showing {agents.length} of {total} teammates. {view === "list" ? "Search and filters apply" : "Search applies"} to the teammates shown.
-          </p>
-        )}
-        {view === "list" && !isLoading && !error && agents.length > 0 && (
+        {!isLoading && !error && agents.length > 0 && (
           <div className="mb-4 flex flex-wrap items-end gap-3">
-            <TaskFilterSelect label="Status" allLabel="All statuses" value={filters.status} options={TEAM_STATUS_OPTIONS} onChange={(next) => void setTeamView({ status: next as TeamStatusFilter | null })} />
-            <TaskFilterSelect label="Model" allLabel="All models" value={filters.model} options={filterOptions.models} onChange={(next) => void setTeamView({ model: next })} />
-            <TaskFilterSelect label="Channel" allLabel="All channels" value={filters.channel} options={filterOptions.channels} onChange={(next) => void setTeamView({ channel: next })} />
+            <TaskFilterSelect label="Status" allLabel="All statuses" value={filters.status} options={TEAM_STATUS_OPTIONS} onChange={(next) => void setFilters({ status: next as TeamStatusFilter | null })} />
+            <TaskFilterSelect label="Model" allLabel="All models" value={filters.model} options={filterOptions.models} onChange={(next) => void setFilters({ model: next })} />
+            <TaskFilterSelect label="Channel" allLabel="All channels" value={filters.channel} options={filterOptions.channels} onChange={(next) => void setFilters({ channel: next })} />
           </div>
         )}
 
@@ -187,7 +177,7 @@ export default function DashboardPage() {
           displayedAgents.length > 0 ? (
             <TeamList agents={displayedAgents} health={health} botsByParent={botsByParent} hrefOf={hrefOf} />
           ) : (
-            <NoMatches filtering={filtering} onClearFilters={() => void setTeamView({ status: null, model: null, channel: null })} />
+            <NoMatches filtering={filtering} onClearFilters={clearFilters} />
           )
         ) : (
           <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 18rem), 1fr))" }}>
@@ -198,7 +188,7 @@ export default function DashboardPage() {
                 ))}
             {!isLoading && agents.length === 0 && needsTier && <EmptyTeam subscribeHref={`/dashboard/${orgId}/billing`} />}
             {!isLoading && agents.length === 0 && !needsTier && <EmptyTeam onReady={selectedOrganization?.isTrial || premadeOnly ? () => { setHireChoice("ready"); setHireOpen(true); } : undefined} onCustom={premadeOnly ? undefined : () => { setHireChoice("custom"); setHireOpen(true); }} />}
-            {!isLoading && agents.length > 0 && displayedAgents.length === 0 && <NoMatches />}
+            {!isLoading && agents.length > 0 && displayedAgents.length === 0 && <NoMatches filtering={filtering} onClearFilters={clearFilters} />}
             {!isLoading && agents.length > 0 && <HireTeammateCard onHire={() => { setHireChoice(undefined); setHireOpen(true); }} />}
           </div>
         )}

@@ -3,7 +3,6 @@ import { canAgent, channelLabel, currentModelOf, formatModelName, isQuiet } from
 import { presenceOf, type PresenceLabel } from "./agent-presence";
 
 export type TeamView = "grid" | "list";
-export const TEAM_VIEWS: TeamView[] = ["grid", "list"];
 
 export type TeamStatusFilter = "working" | "initializing" | "running" | "disconnected" | "attention" | "idle" | "quiet";
 

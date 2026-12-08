@@ -183,17 +183,17 @@ Team cards are whole-card links with keyboard navigation and no separate Open
 button. A single “Hire a teammate” card follows the displayed teammates in the
 dashboard grid and opens the hiring dialog with a click or keyboard activation.
 It remains available when the team is empty or search has no matches. Teammate
-cards truncate long names to one line (the full name shows on hover), and their last-active footers stay at the bottom. Cards do not show a pending model; the Agent detail page does (see [Agent settings](agent-settings.md)). The
-dashboard search filters the currently loaded page, and identifies that limit
-when more Agents exist than are loaded.
+cards truncate long names to one line (the full name shows on hover), and their last-active footers stay at the bottom. Cards do not show a pending model; the Agent detail page does (see [Agent settings](agent-settings.md)).
 
-The team shows as cards (the default) or as a list (`?view=list`), one row per
-teammate with the card's status, model, runtime and channels, and last activity
-in columns; the list has no hire card, since the header's Hire agent button
-stays. Only the list offers filters, on the status a card shows (plus quiet for
-two weeks, as the header counts it), the model and a connected channel. They
-narrow the loaded page together with the search, live in the URL (`status`,
-`model`, `channel`), and are cleared on switching back to the grid.
+The Team page reads every page of the team's summaries (with Bots, which show on
+their parent's card), so its counts, search and filters cover the whole team,
+not a first page. The team shows as cards (the default) or as a list, one row
+per teammate with the card's status, model, runtime and channels, and last
+activity in columns; the list has no hire card, since the header's Hire agent
+button stays. The browser remembers the view (local storage). Filters on the
+status a card shows (plus quiet for two weeks, as the header counts it), the
+model and a connected channel apply in either view together with the search,
+and live in the URL (`status`, `model`, `channel`).
 
 List reads batch shared credential labels for the visible page within the
 Organization; resolving each card must not issue a credential lookup per Agent.

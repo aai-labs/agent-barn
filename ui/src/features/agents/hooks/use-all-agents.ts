@@ -17,7 +17,8 @@ const PAGE_SIZE = 100;
 export function useAllAgents({ includeBots = false }: { includeBots?: boolean } = {}) {
   const orgApiBase = useOrganizationApiBase();
   const query = useQuery({
-    queryKey: [...agentsKey.all, "every-page", "summaries", orgApiBase, includeBots],
+    // In the list family, so every mutation that refreshes the Agent lists refreshes this too.
+    queryKey: [...agentsKey.lists(), "every-page", "summaries", orgApiBase, includeBots],
     queryFn: async () => {
       const agents: AgentSummary[] = [];
       for (let page = 1; ; page++) {
