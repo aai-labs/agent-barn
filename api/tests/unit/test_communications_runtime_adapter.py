@@ -1660,6 +1660,38 @@ def test_renewals_that_hang_do_not_keep_a_turn_running_past_its_lease(monkeypatc
     assert stopped_after[0] < 0.3 + 0.2
 
 
+def test_a_renewal_slower_than_its_timeout_does_not_keep_a_turn_past_its_lease(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch)
+    hung_up = threading.Event()
+    stopped_after: list[float] = []
+    monkeypatch.setattr(adapter, "_LEASE_HEARTBEAT_SECONDS", 0.2)
+    monkeypatch.setattr(adapter, "_LEASE_SECONDS", 0.3)
+    started = time.monotonic()
+
+    def disconnect(_connection) -> None:
+        stopped_after.append(time.monotonic() - started)
+        hung_up.set()
+
+    monkeypatch.setattr(adapter, "_disconnect", disconnect)
+
+    def fake_http_request(method, url, *, headers, payload=None, **_):
+        if "/renew" in url:
+            time.sleep(1.0)
+            raise TimeoutError("still reading a slow response")
+
+    def fake_turn(url, *, payload, on_connected, **_):
+        on_connected(object())
+        assert hung_up.wait(5)
+        raise ConnectionResetError("closed by the adapter")
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
+
+    adapter.run_delivery(_delivery())
+
+    assert stopped_after[0] < 0.3 + 0.15
+
+
 def test_reconnecting_the_control_stream_renews_in_flight_claims_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
     adapter = _load_adapter(monkeypatch)
     adapter.IN_FLIGHT.begin("delivery-1")

@@ -170,7 +170,7 @@ export function useWebChatThread(agentId: string, threadId: string) {
       return response.data;
     },
     enabled: !!agentId && !!threadId,
-    staleTime: Infinity,
+    refetchOnMount: "always",
   });
   return {
     isArchived: query.data?.archived ?? false,

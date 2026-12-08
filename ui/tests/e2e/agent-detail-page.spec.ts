@@ -685,6 +685,57 @@ test.describe("Agent Detail Page", () => {
     });
   }
 
+  test("a chat archived elsewhere while Chat was closed is read again when it is reopened", async ({ page }) => {
+    const chatA = {
+      thread_id: "thread-a",
+      title: "Chat A",
+      last_message_id: "00000000-0000-4000-8000-000000000001",
+      last_occurred_at: "2026-09-01T08:00:00Z",
+      last_content: "Hello",
+    };
+    let detailReads = 0;
+    let releaseRead = () => {};
+    const rereadHeld = new Promise<void>((resolve) => (releaseRead = resolve));
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/threads/thread-a/details")) {
+        detailReads += 1;
+        if (detailReads > 1) await rereadHeld;
+        await route.fulfill({ json: { ...chatA, archived: detailReads > 1 } });
+        return;
+      }
+      if (url.pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
+      if (url.pathname.endsWith("/threads/stream")) {
+        await route.fulfill({ status: 503, body: "" });
+        return;
+      }
+      if (url.pathname.endsWith("/threads")) {
+        await route.fulfill({ json: url.searchParams.get("archived") === "true" ? [] : [chatA] });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: url.pathname.endsWith("stream") ? "text/event-stream" : "application/json",
+        body: url.pathname.endsWith("stream") ? ": keep-alive\n\n" : "[]",
+      });
+    });
+
+    await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}?tab=chat&thread=thread-a`);
+    await expect(page.getByLabel("Message input")).toBeEnabled();
+    await agentDetailPage.openSection("Overview");
+    await expect(page.getByTestId("agent-about-overview")).toBeVisible();
+    await agentDetailPage.openSection("Chat");
+    await page.getByRole("button", { name: /Chat A/ }).locator("visible=true").first().click();
+
+    await expect.poll(() => detailReads).toBeGreaterThan(1);
+    await expect(page.getByLabel("Message input")).toBeDisabled();
+    releaseRead();
+    await expect(page.getByRole("button", { name: "Restore chat" })).toBeVisible();
+  });
+
   test("lists archived web chats and restores one", async ({ page }) => {
     let restored = false;
     const restoreRequests: string[] = [];

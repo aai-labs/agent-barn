@@ -456,27 +456,19 @@ def _publish_awaiting_input(delivery_id: str, session_key: str) -> None:
 def _heartbeat_delivery_lease(delivery_id: str, stopped: threading.Event, session_key: str) -> None:
     renew_now = IN_FLIGHT.renew_signal(delivery_id) or threading.Event()
     while True:
-        if stopped.is_set():
-            return
         remaining = IN_FLIGHT.lease_remaining(delivery_id)
-        if remaining is not None and remaining <= 0:
-            print(f"[communications-adapter] the claim on delivery {delivery_id} ran out", flush=True)
-            request_local_cancel(delivery_id)
-            renew_now.wait(_LEASE_HEARTBEAT_SECONDS)
-            renew_now.clear()
-            continue
-        renew_now.wait(min(_LEASE_HEARTBEAT_SECONDS, remaining) if remaining is not None else _LEASE_HEARTBEAT_SECONDS)
+        live = remaining is not None and remaining > 0
+        renew_now.wait(min(_LEASE_HEARTBEAT_SECONDS, remaining) if live else _LEASE_HEARTBEAT_SECONDS)
         renew_now.clear()
         if stopped.is_set():
             return
         remaining = IN_FLIGHT.lease_remaining(delivery_id)
-        if remaining is not None and remaining <= 0:
-            continue
+        live = remaining is not None and remaining > 0
         try:
             renewal = renew_delivery_lease(
                 delivery_id,
                 awaiting_input=_is_awaiting_input(session_key),
-                timeout=min(_REQUEST_TIMEOUT_SECONDS, remaining) if remaining is not None else _REQUEST_TIMEOUT_SECONDS,
+                timeout=min(_REQUEST_TIMEOUT_SECONDS, remaining) if live else _REQUEST_TIMEOUT_SECONDS,
             )
         except Exception as exc:
             print(f"[communications-adapter] lease renewal failed: {exc}", flush=True)
@@ -487,6 +479,20 @@ def _heartbeat_delivery_lease(delivery_id: str, stopped: threading.Event, sessio
             request_local_cancel(delivery_id)
 
 
+def _watch_delivery_lease(delivery_id: str, stopped: threading.Event) -> None:
+    """Stop the turn once its claim has run out, however long a renewal is taking."""
+    while not stopped.is_set():
+        remaining = IN_FLIGHT.lease_remaining(delivery_id)
+        if remaining is None:
+            return
+        if remaining > 0:
+            stopped.wait(remaining)
+            continue
+        print(f"[communications-adapter] the claim on delivery {delivery_id} ran out", flush=True)
+        request_local_cancel(delivery_id)
+        stopped.wait(_LEASE_HEARTBEAT_SECONDS)
+
+
 def _start_heartbeat(delivery_id: str, session_key: str) -> threading.Event:
     stopped = threading.Event()
     threading.Thread(
@@ -494,6 +500,7 @@ def _start_heartbeat(delivery_id: str, session_key: str) -> threading.Event:
         args=(delivery_id, stopped, session_key),
         daemon=True,
     ).start()
+    threading.Thread(target=_watch_delivery_lease, args=(delivery_id, stopped), daemon=True).start()
     return stopped
 
 

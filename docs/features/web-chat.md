@@ -169,4 +169,5 @@ else a new one. The tab reads whether Main and the open chat are archived from
 was archived. Sending and answering approvals wait until that read says the chat is not
 archived; while it is loading or has failed, the chat is read-only. A chat-list update that
 lists the open chat confirms it is not archived; one that leaves it out reads it again, and
-the chat is read-only until that read succeeds.
+the chat is read-only until that read succeeds. Opening a chat, including coming back to Chat,
+always reads it again, with the same rule.

@@ -13,6 +13,11 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Changes
 
+### 2026-12-08 — Review fixes: reopening a chat, lease watchdog
+
+- Fixed: reopening a chat while the chat-list stream was down reused its cached archive state, so a chat archived elsewhere could be sent to. Opening a chat now always reads it again and stays read-only until that read succeeds.
+- Fixed: a slow renewal response could keep a lost claim's turn running past the lease; a watchdog now stops it when the lease runs out, independently of the renewal.
+
 ### 2026-12-08 — Review fixes: failed archive refresh, Stop at lease expiry, Restore title errors
 
 - Fixed: a chat archived in another tab stayed writable while its archive state was read again, and after that read failed; it is now read-only until the read succeeds. A chat-list update that lists the open chat confirms it in place, so replies do not disable the composer.
