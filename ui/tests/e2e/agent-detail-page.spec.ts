@@ -281,6 +281,113 @@ test.describe("Agent Detail Page", () => {
     await expect.poll(() => streamFromIds[0]).toBe(webChatId(2));
   });
 
+  test("a message the stream adds while earlier messages load stays in the chat", async ({ page }) => {
+    const webChatId = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    const message = (index: number, content: string) => ({
+      id: webChatId(index),
+      direction: "INBOUND",
+      content,
+      occurred_at: "2026-09-01T08:00:00Z",
+      delivery_status: "SUCCEEDED",
+      cancel_requested_at: null,
+      error_message: null,
+    });
+    let releaseStream = () => {};
+    const streamHeld = new Promise<void>((resolve) => (releaseStream = resolve));
+    let releaseEarlier = () => {};
+    const earlierHeld = new Promise<void>((resolve) => (releaseEarlier = resolve));
+    let streams = 0;
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/messages")) {
+        const earlier = url.searchParams.get("before_id");
+        if (earlier) await earlierHeld;
+        const body = earlier
+          ? [message(100, "The very first message")]
+          : Array.from({ length: 100 }, (_, i) => message(101 + i, `Recent message ${i + 1}`));
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        return;
+      }
+      if (url.pathname.endsWith("/web-chat/stream") && ++streams === 1) {
+        await streamHeld;
+        const frame = JSON.stringify(message(201, "Arrived while loading"));
+        await route.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${frame}\n\n` });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: url.pathname.endsWith("stream") ? "text/event-stream" : "application/json",
+        body: url.pathname.endsWith("stream") ? ": keep-alive\n\n" : "[]",
+      });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("Recent message 100")).toBeVisible();
+    await page.getByRole("button", { name: "Load earlier messages" }).click();
+    await expect(page.getByRole("button", { name: "Loading earlier messages…" })).toBeVisible();
+    releaseStream();
+    await expect(page.getByText("Arrived while loading")).toBeVisible();
+    releaseEarlier();
+
+    await expect(page.getByText("The very first message")).toBeVisible();
+    await expect(page.getByText("Arrived while loading")).toBeVisible();
+  });
+
+  test("the chat stream resumes from what it has seen, not from a message this tab just sent", async ({ page }) => {
+    const webChatId = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    const message = (index: number, direction: string, content: string, deliveryStatus: string) => ({
+      id: webChatId(index),
+      direction,
+      content,
+      occurred_at: "2026-09-01T08:00:00Z",
+      delivery_status: deliveryStatus,
+      cancel_requested_at: null,
+      error_message: null,
+    });
+    let releaseStream = () => {};
+    const streamHeld = new Promise<void>((resolve) => (releaseStream = resolve));
+    const streamFromIds: (string | null)[] = [];
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/messages") && route.request().method() === "POST") {
+        await route.fulfill({ status: 202, json: message(5, "INBOUND", "Sent from this tab", "PENDING") });
+        return;
+      }
+      if (url.pathname.endsWith("/messages")) {
+        const body = [
+          message(1, "INBOUND", "Hello", "SUCCEEDED"),
+          message(2, "OUTBOUND", "Hi, how can I help?", "SUCCEEDED"),
+        ];
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        return;
+      }
+      if (url.pathname.endsWith("/web-chat/stream")) {
+        streamFromIds.push(url.searchParams.get("from_id"));
+        if (streamFromIds.length === 1) await streamHeld;
+        const body = streamFromIds.length === 2
+          ? `data: ${JSON.stringify(message(4, "INBOUND", "Sent from another tab", "SUCCEEDED"))}\n\n`
+          : ": keep-alive\n\n";
+        await route.fulfill({ status: 200, contentType: "text/event-stream", body });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: url.pathname.endsWith("stream") ? "text/event-stream" : "application/json",
+        body: url.pathname.endsWith("stream") ? ": keep-alive\n\n" : "[]",
+      });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("Hi, how can I help?")).toBeVisible();
+    await page.getByRole("textbox", { name: "Message input" }).fill("Sent from this tab");
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(page.getByText("Sent from this tab")).toBeVisible();
+    releaseStream();
+
+    await expect.poll(() => streamFromIds.slice(0, 2)).toEqual([webChatId(2), webChatId(2)]);
+    await expect(page.getByText("Sent from another tab")).toBeVisible();
+  });
+
   for (const reducedMotion of ["no-preference", "reduce"] as const) {
     test(`types in a chat's new title unless motion is reduced (${reducedMotion})`, async ({ page }) => {
       const generated = "Greeting the agent";

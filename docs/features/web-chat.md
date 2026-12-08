@@ -119,9 +119,14 @@ While the open chat's turn has `live_text`, the tab shows it as the Agent's repl
 end of the chat; the stored reply replaces it. While it has `live_status` and no
 `live_text`, the working line shows that status instead of "is working".
 
-Each time the chat's stream connects or reconnects, the tab passes `from_id`: its earliest
-loaded message that is still `PENDING` or `PROCESSING`, else its newest loaded message, so
-the replay holds only messages it already shows or that came after them. The chat list
+Each time the chat's stream connects or reconnects, the tab passes `from_id`: the newest
+message it has had from the history or the stream, or its earliest loaded message still
+`PENDING` or `PROCESSING` when that one is older, so the replay holds only messages it
+already shows or that came after them. A message the tab has only from its own send does
+not count, because messages sent from elsewhere while the stream was down can be older;
+with no other message loaded, the tab passes no `from_id`. "Load earlier messages" adds the
+older page to what the tab shows at that moment, so messages the stream delivered while it
+loaded stay. The chat list
 follows `GET threads/stream` while the Chat tab is open; when more than one page of chats
 is loaded, a changed list reloads the loaded pages instead.
 

@@ -8,10 +8,15 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 - Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes, though on OpenClaw a command already started still finishes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles; a rail beside the chat jumps to the viewer's own messages; on a phone the chat list opens in a sheet.
 - In transition: fixes from the PR review.
-- Next: live updates kept while older messages load, and the open chat's archive state read from the API.
+- Next: the open chat's archive state read from the API.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-08 — Live updates kept while older messages load, and stream resume
+
+- Fixed: "Load earlier messages" stored pages built from the chat as it was when the request started, so a message or status change the stream delivered while the older page loaded disappeared until the next reload. The older page is now added to the chat as it is when the page arrives.
+- Fixed: after this tab sent a message, a stream reconnect resumed from that message, so messages sent from another tab while the stream was down, which are older, were never shown. The tab now resumes from the newest message it has had from the history or the stream, or its earliest unsettled message when that is older, and ignores messages it has only from its own send.
 
 ### 2026-12-08 — Attachments removed or retried during Send
 
