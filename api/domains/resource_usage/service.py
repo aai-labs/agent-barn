@@ -278,19 +278,23 @@ class AgentOverviewService:
             return ResourceUsageAvailability.NOT_CONFIGURED, {}
         if not agent_ids:
             return ResourceUsageAvailability.AVAILABLE, {}
+        # The page needs both reads, but neither depends on the other's result.
+        now = datetime.now(UTC)
+        requests_read = _PROMETHEUS_READS.submit(agent_requests, self.usage_repository, agent_ids, now)
         try:
             fields = self.usage_repository.current_fields(
                 organization_id,
                 agent_ids,
-                at=datetime.now(UTC),
+                at=now,
                 window_seconds=_OVERVIEW_LIMIT_WINDOW_SECONDS,
                 throttle_window_seconds=_OVERVIEW_THROTTLE_WINDOW_SECONDS,
             )
         except PrometheusError:
             # Spend and status still render; only the usage columns go blank.
+            requests_read.cancel()
             logger.warning("Resource usage is unavailable for the agents overview", exc_info=True)
             return ResourceUsageAvailability.UNAVAILABLE, {}
-        requests = agent_requests(self.usage_repository, agent_ids, datetime.now(UTC))
+        requests = requests_read.result()
         return ResourceUsageAvailability.AVAILABLE, {
             agent_id: build_snapshot({**fields.get(agent_id, {}), **requests.get(agent_id, {})})
             for agent_id in agent_ids
