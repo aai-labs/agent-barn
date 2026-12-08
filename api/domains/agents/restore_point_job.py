@@ -26,6 +26,11 @@ ENV_DEST = "RESTORE_POINT_DEST"
 ENV_TARGET = "RESTORE_POINT_TARGET"
 ENV_BACKUP = "RESTORE_POINT_BACKUP"
 ENV_ARCHIVE = "RESTORE_POINT_ARCHIVE"
+# Set to OWNER_RECORDED, the restored files take the owner and permissions the captured volume
+# had, whatever the volume holds now. A storage move's restore sets it: its volume is new, or one
+# an earlier attempt half wrote before it could set them.
+ENV_OWNER = "RESTORE_POINT_OWNER"
+OWNER_RECORDED = "recorded"
 
 SIZE_SETTING_NAME = "RESTORE_POINT_SIZE"
 
@@ -358,56 +363,41 @@ def _apply_ownership(target: Path, uid: int, gid: int) -> None:
             os.lchown(Path(dir_path) / name, uid, gid)
 
 
-def _recorded_owner(archive_dir: Path) -> tuple[int, int] | None:
-    """The owner of the volume the archive was captured from, when its capture recorded one."""
+def _recorded_volume(archive_dir: Path) -> tuple[tuple[int, int] | None, int | None]:
+    """The owner and permissions of the volume the archive was captured from, each when its
+    capture recorded them."""
     try:
         manifest = json.loads((archive_dir / MANIFEST_NAME).read_text())
     except OSError, ValueError:
-        return None
-    uid, gid = manifest.get("owner_uid"), manifest.get("owner_gid")
-    return (uid, gid) if isinstance(uid, int) and isinstance(gid, int) else None
+        return None, None
+    uid, gid, mode = manifest.get("owner_uid"), manifest.get("owner_gid"), manifest.get("owner_mode")
+    owner = (uid, gid) if isinstance(uid, int) and isinstance(gid, int) else None
+    return owner, mode if isinstance(mode, int) else None
 
 
-def _recorded_mode(archive_dir: Path) -> int | None:
-    """The permissions of the volume the archive was captured from, when its capture recorded them."""
-    try:
-        manifest = json.loads((archive_dir / MANIFEST_NAME).read_text())
-    except OSError, ValueError:
-        return None
-    mode = manifest.get("owner_mode")
-    return mode if isinstance(mode, int) else None
+def apply_archive(target: Path, archive_dir: Path, *, recorded_owner: bool = False) -> None:
+    """Replace the volume's contents with the archive's.
 
-
-def _owner_for(target: Path, archive_dir: Path) -> tuple[int, int]:
-    """Who the extracted files belong to: the volume's own owner, unless the volume is new.
-
-    The extraction filter drops each file's owner, so they are all given one. A volume in use
-    is owned by its Agent already. A new one, as moving an Agent to another size creates, is
-    owned by whoever created it, so the files go to the owner of the volume they were captured
-    from instead. Not every runtime takes its files back at start.
+    The extraction filter drops each file's owner, so they are all given one. A volume in use is
+    owned by its Agent already and keeps its owner and permissions. A new one, as moving an Agent
+    to another size creates, is owned by whoever created it, so the files and the volume take
+    those of the volume they were captured from, as they do with `recorded_owner` whatever the
+    volume holds. Not every runtime takes its files back at start.
     """
-    target_stat = target.stat()
-    if _is_new_volume(target):
-        recorded = _recorded_owner(archive_dir)
-        if recorded is not None:
-            return recorded
-    return target_stat.st_uid, target_stat.st_gid
-
-
-def apply_archive(target: Path, archive_dir: Path) -> None:
     archive_path = archive_dir / ARCHIVE_NAME
     validate_archive(archive_path, target)
 
-    uid, gid = _owner_for(target, archive_dir)
-    # Read before the wipe empties a volume in use, which keeps its own permissions.
-    new_volume = _is_new_volume(target)
+    # Read before the wipe empties a volume in use.
+    use_recorded = recorded_owner or _is_new_volume(target)
+    target_stat = target.stat()
+    owner, mode = _recorded_volume(archive_dir) if use_recorded else (None, None)
+    uid, gid = owner or (target_stat.st_uid, target_stat.st_gid)
     _wipe_contents(target)
 
     with tarfile.open(archive_path, "r:gz") as tar:
         tar.extractall(target, filter="data")
 
     _apply_ownership(target, uid, gid)
-    mode = _recorded_mode(archive_dir) if new_volume else None
     if mode is not None:
         os.chmod(target, mode)
 
@@ -468,7 +458,7 @@ def main() -> None:
             raise SystemExit(EXIT_BACKUP_FAILED) from exc
 
     try:
-        apply_archive(target, archive_dir)
+        apply_archive(target, archive_dir, recorded_owner=os.environ.get(ENV_OWNER) == OWNER_RECORDED)
     except Exception as exc:
         emit_failure(f"restore failed: {exc}")
         raise SystemExit(EXIT_RESTORE_FAILED) from exc

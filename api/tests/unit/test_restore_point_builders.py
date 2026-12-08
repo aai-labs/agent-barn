@@ -1,8 +1,9 @@
 from typing import Any
 from uuid import UUID
 
-from hamcrest import assert_that, empty, equal_to, has_entries, is_not, none
+from hamcrest import assert_that, empty, equal_to, has_entries, has_key, is_not, none
 
+from api.domains.agents import restore_point_job
 from api.domains.agents.builders.restore_point import (
     ARCHIVE_MOUNT_PATH,
     BACKUP_MOUNT_PATH,
@@ -189,6 +190,28 @@ def test_restore_job_passes_all_three_paths_to_the_entrypoint():
             }
         ),
     )
+
+
+def test_a_restore_job_gives_the_files_the_recorded_owner_only_when_asked():
+    assert_that(_env(_restore_job()), is_not(has_key("RESTORE_POINT_OWNER")))
+    assert_that(
+        _env(_restore_job(backup_pvc=None, recorded_owner=True)), has_entries({"RESTORE_POINT_OWNER": "recorded"})
+    )
+
+
+def test_the_entrypoint_passes_the_owner_choice_on(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(restore_point_job, "assert_archive_fits", lambda target, archive_dir: None)
+    monkeypatch.setattr(restore_point_job, "apply_archive", lambda target, archive_dir, **kwargs: calls.append(kwargs))
+    _apply_job_env(
+        monkeypatch,
+        _restore_job(backup_pvc=None, recorded_owner=True),
+        {TARGET_MOUNT_PATH: tmp_path, ARCHIVE_MOUNT_PATH: tmp_path},
+    )
+
+    main()
+
+    assert_that(calls, equal_to([{"recorded_owner": True}]))
 
 
 def test_jobs_carry_the_reclamation_labels():

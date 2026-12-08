@@ -8,11 +8,13 @@ from api.domains.agents.restore_point_job import (
     ENV_BACKUP,
     ENV_DEST,
     ENV_MODE,
+    ENV_OWNER,
     ENV_RUNTIME,
     ENV_SOURCE,
     ENV_TARGET,
     MODE_CAPTURE,
     MODE_RESTORE,
+    OWNER_RECORDED,
 )
 
 COMPONENT_LABEL = "restore-point"
@@ -230,6 +232,7 @@ def build_restore_job(
     archive_pvc: str,
     timeout_seconds: int,
     image_pull_secret: str | None = None,
+    recorded_owner: bool = False,
 ) -> client.V1Job:
     env = {
         ENV_MODE: MODE_RESTORE,
@@ -244,6 +247,8 @@ def build_restore_job(
     if backup_pvc is not None:
         env[ENV_BACKUP] = BACKUP_MOUNT_PATH
         volumes.insert(1, ("backup", backup_pvc, BACKUP_MOUNT_PATH, False))
+    if recorded_owner:
+        env[ENV_OWNER] = OWNER_RECORDED
     return _build_job(
         job_name=job_name,
         restore_point_id=restore_point_id,

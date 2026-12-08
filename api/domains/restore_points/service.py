@@ -735,7 +735,7 @@ class RestorePointService:
             )
             if result is None:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_READY_DETAIL)
-            self._provision_restore(current, target, None, job_name)
+            self._provision_restore(current, target, None, job_name, recorded_owner=True)
         self._dispatch(result.delivery_ids)
 
     def discard_storage_move_backup(self, agent_id: UUID, restore_point_id: UUID) -> None:
@@ -1283,6 +1283,8 @@ class RestorePointService:
         target: AgentRestorePoint,
         backup: AgentRestorePoint | None,
         job_name: str,
+        *,
+        recorded_owner: bool = False,
     ) -> None:
         namespace = self.config.k8s_namespace
         try:
@@ -1313,6 +1315,7 @@ class RestorePointService:
                     archive_pvc=target.pvc_name,
                     timeout_seconds=self.config.restore_point_restore_timeout_seconds,
                     image_pull_secret=self.config.agent_image_pull_secret or None,
+                    recorded_owner=recorded_owner,
                 ),
             )
         except Exception as exc:

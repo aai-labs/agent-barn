@@ -480,6 +480,20 @@ def test_a_restore_from_a_capture_that_recorded_no_owner_keeps_the_volumes_own(t
     assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({owner}))
 
 
+def test_a_move_restoring_onto_a_half_written_volume_gives_the_files_the_captured_volumes_owner(tmp_path, monkeypatch):
+    archive_dir = _archive_owned_by(tmp_path, (1000, 1000))
+    target = tmp_path / "half-written"
+    target.mkdir()
+    # An earlier attempt died mid-extraction, before it set the files' owner.
+    _write(target, "workspace/notes.md", "partly")
+    chowns = _chowns(monkeypatch)
+
+    apply_archive(target, archive_dir, recorded_owner=True)
+
+    assert_that((target / "workspace/notes.md").read_text(), equal_to("captured work"))
+    assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({(1000, 1000)}))
+
+
 def test_capture_records_the_volumes_permissions(tmp_path):
     source, dest = tmp_path / "src", tmp_path / "dst"
     source.mkdir()
@@ -543,6 +557,18 @@ def test_a_restore_onto_a_volume_in_use_keeps_its_own_permissions(tmp_path):
     apply_archive(target, archive_dir)
 
     assert_that(_mode(target), equal_to(0o750))
+
+
+def test_a_move_restoring_onto_a_half_written_volume_gives_it_the_captured_volumes_permissions(tmp_path):
+    archive_dir = _archive_with_mode(tmp_path, 0o700)
+    target = tmp_path / "half-written"
+    target.mkdir()
+    target.chmod(0o777)
+    _write(target, "workspace/notes.md", "partly")
+
+    apply_archive(target, archive_dir, recorded_owner=True)
+
+    assert_that(_mode(target), equal_to(0o700))
 
 
 def test_a_restore_from_a_capture_that_recorded_no_permissions_leaves_the_new_volumes(tmp_path):

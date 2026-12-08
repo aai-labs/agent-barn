@@ -144,6 +144,7 @@ class _Cluster:
         self._capture_ok = capture_ok
         self.capture_running = False
         self.captures_started = 0
+        self.restore_envs: list[dict[str, str]] = []
         self._manifest = json.dumps({"bytes": 4096, "file_count": 3, "content_bytes": content_bytes})
         self.claims[self.volume] = self._claim(self.volume, _OLD_CLAIM)
 
@@ -196,6 +197,9 @@ class _Cluster:
     def _create_job(self, namespace, manifest):
         if manifest.metadata.name.startswith("rp-cap-"):
             self.captures_started += 1
+        if manifest.metadata.name.startswith("rp-res-"):
+            container = manifest.spec.template.spec.containers[0]
+            self.restore_envs.append({env.name: env.value for env in container.env or []})
         self.jobs[manifest.metadata.name] = manifest
         return manifest
 
@@ -316,6 +320,9 @@ def test_a_running_agent_moves_to_a_smaller_volume_and_runs_again():
             assert_that(agent.storage_move_step, none())
             assert_that(agent.storage_move_restore_point_id, none())
             assert_that(_backups(context), has_length(0))
+            # Restored as the volume they came from, even onto one an earlier attempt half wrote.
+            [restore_env] = cluster.restore_envs
+            assert_that(restore_env.get("RESTORE_POINT_OWNER"), equal_to("recorded"))
 
 
 @pytest.mark.parametrize("edited_gibibytes", [3, 6], ids=["smaller", "larger"])
