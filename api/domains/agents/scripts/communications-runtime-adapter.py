@@ -15,7 +15,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 COMMUNICATIONS_URL = os.environ["COMMUNICATIONS_URL"].rstrip("/")
 COMMUNICATIONS_API_KEY = os.environ["COMMUNICATIONS_API_KEY"]
@@ -46,8 +45,7 @@ _PENDING_APPROVALS: dict[str, dict] = {}
 _ACTIVE_RUNS_LOCK = threading.Lock()
 _ACTIVE_RUNS: dict[str, ActiveRun] = {}
 
-_LIVE_TURNS_LOCK = threading.Lock()
-_LIVE_TURNS: dict[str, LiveTurn] = {}
+_LIVE_EVENTS = None
 
 # Communications control-plane calls (claim, reply, complete, renew) and the
 # runtime's own run/approval endpoints all answer immediately, so a peer that
@@ -66,7 +64,6 @@ _LIVE_TEXT_MIN_SECONDS = 0.5
 _LIVE_TEXT_MAX_CHARS = 100_000
 _LIVE_STATUS_MAX_CHARS = 200
 _LIVE_PORT = int(os.environ.get("AGENTBARN_LIVE_PORT", "8083"))
-_LIVE_EVENT_MAX_BYTES = 200_000
 
 _APPROVAL_COMMAND_MAX_CHARS = 2_500
 _APPROVAL_CHOICES = frozenset({"once", "session", "always", "deny"})
@@ -512,77 +509,16 @@ class LiveTurn:
         self.sent_at = time.monotonic()
 
 
-def _live_turn_for(session_key: str) -> LiveTurn | None:
-    key = session_key.lower()
-    parts = key.split(":", 2)
-    scoped = parts[2] if len(parts) == 3 and parts[0] == "agent" else None
-    with _LIVE_TURNS_LOCK:
-        for own, turn in _LIVE_TURNS.items():
-            if own.lower() in (key, scoped):
-                return turn
-    return None
+def live_events():
+    """The OpenClaw listener's turn registry, loaded only by OpenClaw adapters."""
+    global _LIVE_EVENTS
+    if _LIVE_EVENTS is None:
+        from communications_live_events import LiveEvents
 
-
-def _open_live_turn(session_key: str, turn: LiveTurn) -> None:
-    with _LIVE_TURNS_LOCK:
-        _LIVE_TURNS[session_key] = turn
-
-
-def _close_live_turn(session_key: str, turn: LiveTurn) -> None:
-    with _LIVE_TURNS_LOCK:
-        if _LIVE_TURNS.get(session_key) is turn:
-            del _LIVE_TURNS[session_key]
-    with turn.lock:
-        turn.closed = True
-
-
-def apply_live_event(event: dict) -> None:
-    turn = _live_turn_for(str(event.get("session_key") or ""))
-    if turn is None:
-        return
-    with turn.lock:
-        if turn.closed:
-            return
-        tool, detail = event.get("tool"), event.get("detail")
-        if isinstance(tool, str) and tool:
-            turn.step(
-                _progress_line("tool.started", {"tool": tool, "preview": detail if isinstance(detail, str) else ""})
-            )
-
-
-class LiveEventHandler(BaseHTTPRequestHandler):
-    def do_POST(self) -> None:
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > _LIVE_EVENT_MAX_BYTES:
-            self.send_response(413)
-            self.send_header("Connection", "close")
-            self.end_headers()
-            return
-        body = self.rfile.read(length)
-        if self.path != "/live":
-            self.send_response(404)
-            self.end_headers()
-            return
-        try:
-            event = json.loads(body)
-            if isinstance(event, dict):
-                apply_live_event(event)
-        except Exception as exc:
-            print(f"[communications-adapter] live event ignored: {exc}", flush=True)
-        self.send_response(204)
-        self.end_headers()
-
-    def log_message(self, format: str, *args) -> None:
-        pass
-
-
-def start_live_listener() -> None:
-    try:
-        server = HTTPServer(("127.0.0.1", _LIVE_PORT), LiveEventHandler)
-    except OSError as exc:
-        print(f"[communications-adapter] live listener not started: {exc}", flush=True)
-        return
-    threading.Thread(target=server.serve_forever, name="communications-live", daemon=True).start()
+        _LIVE_EVENTS = LiveEvents(
+            lambda tool, detail: _progress_line("tool.started", {"tool": tool, "preview": detail})
+        )
+    return _LIVE_EVENTS
 
 
 def run_delivery_chat_completions(delivery: dict) -> None:
@@ -604,7 +540,7 @@ def run_delivery_chat_completions(delivery: dict) -> None:
             raise _TurnCancelled
         live = LiveTurn(delivery_id) if delivery.get("live_updates", False) else None
         if live is not None:
-            _open_live_turn(session_key, live)
+            live_events().open(session_key, live)
         try:
             result = runtime_turn_request(
                 f"{RUNTIME_API_URL}/v1/chat/completions",
@@ -620,7 +556,7 @@ def run_delivery_chat_completions(delivery: dict) -> None:
             )
         finally:
             if live is not None:
-                _close_live_turn(session_key, live)
+                live_events().close(session_key, live)
         if IN_FLIGHT.is_cancel_requested(delivery_id):
             completion = _CANCELLED_COMPLETION
         elif _spend_limit_reached(delivery_id):
@@ -1042,7 +978,7 @@ def consume_control_stream(worker: DeliveryWorker) -> None:
 
 def main() -> None:
     if RUNTIME_KIND != "hermes":
-        start_live_listener()
+        live_events().serve(_LIVE_PORT)
     worker = DeliveryWorker()
     worker.start()
     reconnect_delay = 1

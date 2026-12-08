@@ -36,15 +36,21 @@ def _free_port() -> int:
         return probe.getsockname()[1]
 
 
-def _drive(events: list[dict], *, port: int) -> subprocess.CompletedProcess:
+def _write_json(value: Any) -> str:
+    fd, path = tempfile.mkstemp(suffix=".json")
+    with os.fdopen(fd, "w") as f:
+        json.dump(value, f)
+    return path
+
+
+def _drive(events: list[dict], *, port: int, config: dict | None = None) -> subprocess.CompletedProcess:
     node = shutil.which("node")
     assert node is not None, "node is required to exercise the OpenClaw plugin"
-    fd, events_path = tempfile.mkstemp(suffix=".json")
-    with os.fdopen(fd, "w") as f:
-        json.dump(events, f)
+    events_path = _write_json(events)
+    config_args = [_write_json(config)] if config is not None else []
     try:
         return subprocess.run(
-            [node, str(_DRIVER), str(_PLUGIN / "index.js"), events_path],
+            [node, str(_DRIVER), str(_PLUGIN / "index.js"), events_path, *config_args],
             env={**os.environ, "AGENTBARN_LIVE_PORT": str(port)},
             check=False,
             capture_output=True,
@@ -52,16 +58,21 @@ def _drive(events: list[dict], *, port: int) -> subprocess.CompletedProcess:
             timeout=20,
         )
     finally:
-        os.unlink(events_path)
+        for path in [events_path, *config_args]:
+            os.unlink(path)
+
+
+def _collector() -> _Collector:
+    server = _Collector(("127.0.0.1", _free_port()), _Handler)
+    server.posts = []
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
 
 
 def _run(events: list[dict]) -> list[tuple[str, dict]]:
-    port = _free_port()
-    server = _Collector(("127.0.0.1", port), _Handler)
-    server.posts = []
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = _collector()
     try:
-        finished = _drive(events, port=port)
+        finished = _drive(events, port=server.server_address[1])
     finally:
         server.shutdown()
         server.server_close()
@@ -118,6 +129,33 @@ def test_a_run_without_a_known_session_posts_nothing_until_an_event_names_one() 
             ]
         ),
     )
+
+
+def test_each_agents_tools_go_to_its_own_adapter() -> None:
+    bot = "0198a6f2-5c3e-7d41-9b2a-3f6e8c1d4a57"
+    parent, bot_adapter = _collector(), _collector()
+    try:
+        finished = _drive(
+            [
+                {**_event("run-1", "lifecycle", phase="start"), "sessionKey": "agent:main:connection:c1:u1:main"},
+                {
+                    **_event("run-2", "lifecycle", phase="start"),
+                    "sessionKey": f"agent:{bot.upper()}:connection:c2:u1:main",
+                },
+                _event("run-1", "item", kind="tool", phase="start", name="exec", meta="date"),
+                _event("run-2", "item", kind="tool", phase="start", name="exec", meta="hostname"),
+            ],
+            port=parent.server_address[1],
+            config={"agentPorts": {bot: bot_adapter.server_address[1]}},
+        )
+    finally:
+        for server in (parent, bot_adapter):
+            server.shutdown()
+            server.server_close()
+
+    assert finished.returncode == 0, finished.stderr
+    assert_that([body["detail"] for _, body in parent.posts], equal_to(["date"]))
+    assert_that([body["detail"] for _, body in bot_adapter.posts], equal_to(["hostname"]))
 
 
 def test_an_unreachable_adapter_does_not_break_the_plugin() -> None:

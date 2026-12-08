@@ -7,6 +7,7 @@ from uuid import UUID
 
 from kubernetes import client
 
+from api.domains.agents.models import BOT_LIVE_BASE_PORT
 from api.domains.agents.restore_point_job import RUNTIME_OPENCLAW
 from api.domains.communications.models import ConversationLocation
 from api.domains.communications.plugins.agentbarn_telegram import (
@@ -120,6 +121,7 @@ LISTEN_IN_INDEX_JS: str = (_LISTEN_IN / "index.js").read_text()
 LISTEN_IN_PACKAGE_JSON: str = (_LISTEN_IN / "package.json").read_text()
 LISTEN_IN_PLUGIN_JSON: str = (_LISTEN_IN / "openclaw.plugin.json").read_text()
 COMMUNICATIONS_RUNTIME_ADAPTER_PY: str = (_COMMON_SCRIPTS / "communications-runtime-adapter.py").read_text()
+COMMUNICATIONS_LIVE_EVENTS_PY: str = (_COMMON_SCRIPTS / "communications_live_events.py").read_text()
 RETIRE_MESSAGING_PY: str = (_COMMON_SCRIPTS / "retire-messaging.py").read_text()
 AGENT_TRIGGER_SERVER_PY: str = (_COMMON_SCRIPTS / "agent-trigger-server.py").read_text()
 FILE_SYNC_PY: str = (_COMMON_SCRIPTS / "file-sync.py").read_text()
@@ -456,6 +458,10 @@ def multi_agent_gateway_config(parent: dict, bots: Sequence[OpenClawBot], parent
         "enabled": True,
         "config": {"parentNames": sorted(parent_env_names), "platforms": platforms},
     }
+    plugins["entries"]["agentbarn-live"] = {
+        "enabled": True,
+        "config": {"agentPorts": {str(bot.id): BOT_LIVE_BASE_PORT + bot.slot for bot in bots}},
+    }
     plugins["entries"]["active-memory"]["config"]["agents"] = [MAIN_AGENT_ID, *(str(bot.id) for bot in bots)]
     hindsight = plugins["entries"]["hindsight-openclaw"]
     if hindsight["enabled"]:
@@ -785,6 +791,7 @@ def build_config_map(
         data["agentbarn-listen-in-package.json"] = LISTEN_IN_PACKAGE_JSON
         data["agentbarn-listen-in-plugin.json"] = LISTEN_IN_PLUGIN_JSON
         data["communications-runtime-adapter.py"] = COMMUNICATIONS_RUNTIME_ADAPTER_PY
+        data["communications_live_events.py"] = COMMUNICATIONS_LIVE_EVENTS_PY
         data["agent-trigger-server.py"] = AGENT_TRIGGER_SERVER_PY
         data["retire-messaging.py"] = RETIRE_MESSAGING_PY
         data["file-sync.py"] = FILE_SYNC_PY

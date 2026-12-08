@@ -8,10 +8,16 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 - Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes, though on OpenClaw a command already started still finishes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles; a rail beside the chat jumps to the viewer's own messages; on a phone the chat list opens in a sheet.
 - In transition: fixes from the PR review.
-- Next: OpenClaw tool status for each Bot, title requests only from sending and replies, attachment retries, live updates kept while older messages load, and the open chat's archive state read from the API.
+- Next: title requests only from sending and replies, attachment retries, live updates kept while older messages load, and the open chat's archive state read from the API.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-08 — OpenClaw tool status for each Bot
+
+- Fixed: on an OpenClaw Agent with Bots, every adapter tried to listen for tool status on port `8083`, only the first to start could, and the `agentbarn-live` plugin posted every agent's tools there, so the other agents' Web Chat turns showed no tool status. Each Bot's adapter now listens on `8110 + slot`, and the plugin posts a tool to the adapter of the agent its session key names, from the ports the builder writes into its config.
+- Changed: the adapter's OpenClaw listener and routing moved into `communications_live_events.py`, shipped beside the adapter on OpenClaw pods, so the adapter is under 1,000 lines. Running Agents pick this up on Update or restart.
+- Verified live on local k3d (OpenClaw `2026.8.2`) with a Bot in slot 1: the pod listened on `8083` and `8111`, the gateway config mapped the Bot's id to `8111`, and Web Chat turns sent to the Parent Agent and the Bot at the same time, each running `sleep 40 && echo <name>-marker`, both showed `Running exec: …` while running; only the Bot's chat showed its `process` poll. Both ended `SUCCEEDED` with their own marker.
 
 ### 2026-12-08 — Stop holds when its signal is missed
 

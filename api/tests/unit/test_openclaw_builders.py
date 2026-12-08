@@ -396,6 +396,10 @@ def test_every_agent_ships_and_loads_the_live_updates_plugin_on_the_adapters_por
         assert key in config_map.data
         assert f'cp /app/config/{key} "$LIVE_DIR/{target}"' in START_SH
     assert secret.string_data["AGENTBARN_LIVE_PORT"] == str(OPENCLAW_LIVE_PORT)
+    assert (
+        config_map.data["communications_live_events.py"]
+        == (Path(__file__).parents[2] / "domains/agents/scripts/communications_live_events.py").read_text()
+    )
 
 
 def test_listen_in_prompt_never_leaves_a_mention_unanswered() -> None:

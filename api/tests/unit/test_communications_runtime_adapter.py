@@ -41,6 +41,7 @@ def _load_adapter(
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("AGENTBARN_RUN_SESSIONS_DIR", tempfile.mkdtemp(prefix="agentbarn-run-sessions-"))
+    monkeypatch.syspath_prepend(str(_ADAPTER_PATH.parent))
     spec = importlib.util.spec_from_file_location("communications_runtime_adapter_test", _ADAPTER_PATH)
     if spec is None or spec.loader is None:
         raise RuntimeError("Could not load Communications runtime adapter")
@@ -1025,7 +1026,7 @@ def _openclaw_turn_with_live_events(
     def fake_turn(url: str, *, payload: dict, **_):
         calls.append(("POST", url, payload))
         for event in events_during_call:
-            adapter.apply_live_event(event)
+            adapter.live_events().apply(event)
         return {"choices": [{"message": {"content": "It is sunny."}}]}
 
     monkeypatch.setattr(adapter, "http_request", fake_request)
@@ -1034,7 +1035,7 @@ def _openclaw_turn_with_live_events(
 
     adapter.run_delivery({**_delivery(), "live_updates": live_updates})
     for event in events_after_call:
-        adapter.apply_live_event(event)
+        adapter.live_events().apply(event)
     return adapter, calls
 
 
@@ -1091,9 +1092,9 @@ def test_the_live_listener_hands_posted_events_to_the_open_turn(monkeypatch: pyt
         adapter, "http_request", lambda method, url, *, headers, payload=None: calls.append((url, payload))
     )
     turn = adapter.LiveTurn("delivery-1")
-    adapter._open_live_turn(_OPENCLAW_SESSION, turn)
-    server = adapter.HTTPServer(("127.0.0.1", 0), adapter.LiveEventHandler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    adapter.live_events().open(_OPENCLAW_SESSION, turn)
+    server = adapter.live_events().serve(0)
+    assert server is not None
     base = f"http://127.0.0.1:{server.server_address[1]}"
 
     def post(path: str, body: dict) -> int:
@@ -1123,6 +1124,48 @@ def test_the_live_listener_hands_posted_events_to_the_open_turn(monkeypatch: pyt
             {"text": None, "status": "Running exec: date"},
         )
     ]
+
+
+def test_a_parent_agent_and_a_bot_listen_on_their_own_ports_for_their_own_turns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: dict[str, list[dict | None]] = {"parent": [], "bot": []}
+    adapters = {}
+    for name, payloads in sent.items():
+        adapter = _load_adapter(monkeypatch)
+        monkeypatch.setattr(
+            adapter,
+            "http_request",
+            lambda method, url, *, headers, payload=None, payloads=payloads: payloads.append(payload),
+        )
+        adapters[name] = adapter
+    sessions = {"parent": "agent:main:connection:c1:u1:main", "bot": "agent:bot-1:connection:c2:u1:main"}
+    servers = {}
+    for name, adapter in adapters.items():
+        adapter.live_events().open(sessions[name].split(":", 2)[2], adapter.LiveTurn(f"delivery-{name}"))
+        servers[name] = adapter.live_events().serve(0)
+        assert servers[name] is not None
+
+    try:
+        for name, server in servers.items():
+            for session in sessions.values():
+                request = urllib.request.Request(
+                    f"http://127.0.0.1:{server.server_address[1]}/live",
+                    data=json.dumps({"session_key": session, "tool": "exec", "detail": name}).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(request, timeout=5):
+                    pass
+    finally:
+        for server in servers.values():
+            server.shutdown()
+            server.server_close()
+
+    assert servers["parent"].server_address != servers["bot"].server_address
+    assert sent == {
+        "parent": [{"text": None, "status": "Running exec: parent"}],
+        "bot": [{"text": None, "status": "Running exec: bot"}],
+    }
 
 
 def test_hermes_approval_request_relays_regardless_of_verbose_mode(monkeypatch: pytest.MonkeyPatch) -> None:
