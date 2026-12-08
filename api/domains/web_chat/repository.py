@@ -404,6 +404,29 @@ class WebChatRepository:
                 )
             return summaries
 
+    def thread_summary(self, *, connection_id: UUID, channel_id: str, thread_id: str) -> ThreadSummary:
+        with Session(self.delegate.engine) as session:
+            last = session.exec(
+                select(AgentChatMessage)
+                .where(
+                    col(AgentChatMessage.connection_id) == connection_id,
+                    col(AgentChatMessage.channel_id) == channel_id,
+                    col(AgentChatMessage.thread_id) == thread_id,
+                )
+                .order_by(col(AgentChatMessage.occurred_at).desc(), col(AgentChatMessage.id).desc())
+                .limit(1)
+            ).first()
+            first_content = self._first_inbound_content(
+                session, connection_id=connection_id, channel_id=channel_id, thread_ids=[thread_id]
+            )
+            return ThreadSummary(
+                thread_id=thread_id,
+                last_message_id=last.id if last is not None else None,
+                last_occurred_at=last.occurred_at if last is not None else None,
+                last_content=last.content if last is not None else None,
+                first_content=first_content.get(thread_id),
+            )
+
     @staticmethod
     def _first_inbound_content(
         session: Session,

@@ -51,6 +51,8 @@ export const agentsKey = {
     [..._agentsKeyBase.detail(agentId), "web-chat-messages", threadId] as const,
   webChatThreads: (agentId: string) =>
     [..._agentsKeyBase.detail(agentId), "web-chat-threads"] as const,
+  webChatThread: (agentId: string, threadId?: string) =>
+    [..._agentsKeyBase.detail(agentId), "web-chat-thread", ...(threadId === undefined ? [] : [threadId])] as const,
   webChatArchivedThreads: (agentId: string) =>
     [..._agentsKeyBase.detail(agentId), "web-chat-archived-threads"] as const,
   logs: (id: string) => [..._agentsKeyBase.detail(id), "logs"] as const,

@@ -603,6 +603,12 @@ test.describe("Agent Detail Page", () => {
         await route.fulfill({ status: 204, body: "" });
         return;
       }
+      const one = url.pathname.match(/\/threads\/([^/]+)$/)?.[1];
+      if (method === "GET" && one && one !== "stream") {
+        const found = chats.find((c) => c.thread_id === one) ?? chat(one, "New chat", 9);
+        await route.fulfill({ json: { ...found, archived: archived.has(one) } });
+        return;
+      }
       if (url.pathname.endsWith("/threads")) {
         const wantArchived = url.searchParams.get("archived") === "true";
         const body = chats.filter((c) => archived.has(c.thread_id) === wantArchived);
@@ -654,6 +660,59 @@ test.describe("Agent Detail Page", () => {
 
     await expect(page.getByText("This chat is archived. Restore it to keep chatting.")).toHaveCount(0);
     expect(restoreRequests).toEqual([expect.stringContaining("/web-chat/threads/main/restore")]);
+  });
+
+  test("a chat archived past the first page of archived chats opens read-only, and an archived Main is skipped", async ({
+    page,
+  }) => {
+    const chat = (threadId: string, title: string, index: number, isArchived = false) => ({
+      thread_id: threadId,
+      title,
+      last_message_id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      last_occurred_at: "2026-09-01T08:00:00Z",
+      last_content: `${title} last message`,
+      archived: isArchived,
+    });
+    const newerArchived = Array.from({ length: 100 }, (_, i) => chat(`archived-${i}`, `Archived ${i}`, 100 + i, true));
+    const archivedIds = new Set(["main", "thread-old"]);
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      const one = url.pathname.match(/\/threads\/([^/]+)$/)?.[1];
+      if (one && one !== "stream") {
+        await route.fulfill({ json: chat(one, one === "main" ? "Main chat" : "An old chat", 1, archivedIds.has(one)) });
+        return;
+      }
+      if (url.pathname.endsWith("/threads")) {
+        const body = url.searchParams.get("archived") === "true" ? newerArchived : [chat("thread-trip", "Trip plans", 2)];
+        await route.fulfill({ json: body });
+        return;
+      }
+      if (url.pathname.endsWith("/messages")) {
+        const threadId = url.searchParams.get("thread_id");
+        await route.fulfill({
+          json: [{
+            id: threadId === "thread-old" ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002",
+            direction: "OUTBOUND",
+            content: threadId === "thread-old" ? "Hello from the old chat" : "Hello from the trip chat",
+            occurred_at: "2026-09-01T08:00:00Z",
+            delivery_status: "SUCCEEDED",
+            cancel_requested_at: null,
+            error_message: null,
+          }],
+        });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": keep-alive\n\n" });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("Hello from the trip chat")).toBeVisible();
+    await expect(page).toHaveURL(/thread=thread-trip/);
+
+    await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}?tab=chat&thread=thread-old`);
+    await expect(page.getByText("Hello from the old chat")).toBeVisible();
+    await expect(page.getByText("This chat is archived. Restore it to keep chatting.")).toBeVisible();
+    await expect(page.getByLabel("Message input")).toBeDisabled();
   });
 
   test("attaches a file to a message and lists sent files, marking ones no longer available", async ({ page }) => {

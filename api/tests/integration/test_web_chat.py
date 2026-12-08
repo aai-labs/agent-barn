@@ -1003,6 +1003,58 @@ def test_stop_and_archive_before_anyone_chats_create_no_web_connection():
             assert_that(_web_connection(context), none())
 
 
+def _thread(context, thread_id: str) -> dict:
+    response = context.client.get(f"{_BASE}/{context.agent.id}/web-chat/threads/{thread_id}", headers=_auth(context))
+    assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+    return response.json()
+
+
+def test_reading_one_chat_says_whether_it_is_archived():
+    with given(_GIVEN) as context:
+        with when("I chat on two chats and archive one"):
+            _send(context, "keep this one", thread_id="thread-a")
+            _send(context, "archive this one", thread_id="thread-b")
+            context.client.delete(f"{_BASE}/{context.agent.id}/web-chat/threads/thread-b", headers=_auth(context))
+        with when("I read each of them, an unknown chat and Main chat"):
+            kept = _thread(context, "thread-a")
+            archived = _thread(context, "thread-b")
+            unknown = _thread(context, "thread-unknown")
+            main = _thread(context, MAIN_THREAD_ID)
+        with then("each says whether it is archived, with its title"):
+            assert_that(kept["archived"], is_(False))
+            assert_that(kept["title"], equal_to("keep this one"))
+            assert_that(kept["last_content"], equal_to("keep this one"))
+            assert_that(archived["archived"], is_(True))
+            assert_that(archived["title"], equal_to("archive this one"))
+            assert_that(unknown["archived"], is_(False))
+            assert_that(unknown["last_message_id"], none())
+            assert_that(main, has_key("title"))
+            assert_that(main["title"], equal_to("Main chat"))
+            assert_that(main["archived"], is_(False))
+
+
+def test_reading_one_chat_reads_only_the_callers_own_and_sets_up_nothing():
+    with given([*_GIVEN, _switch_to_viewer()]) as context:
+        with when("a Member who may only read the Agent reads a chat before anyone has chatted"):
+            before_chatting = _thread(context, "thread-a")
+            connection = _web_connection(context)
+        with then("it reads as an empty, unarchived chat and sets up no Web Chat"):
+            assert_that(before_chatting["archived"], is_(False))
+            assert_that(before_chatting["last_message_id"], none())
+            assert_that(connection, none())
+
+    with given(_GIVEN) as context:
+        _send(context, "my own words", thread_id="thread-a")
+        context.client.delete(f"{_BASE}/{context.agent.id}/web-chat/threads/thread-a", headers=_auth(context))
+        with when("another Member reads the chat id the first one archived"):
+            _switch_to_viewer()(context)
+            other = _thread(context, "thread-a")
+        with then("they read their own, empty and unarchived chat"):
+            assert_that(other["archived"], is_(False))
+            assert_that(other["last_message_id"], none())
+            assert_that(other["title"], equal_to("Chat thread-a"))
+
+
 def test_earlier_messages_page_backwards_from_a_cursor():
     with given(_GIVEN) as context:
         client: TestClient = context.client

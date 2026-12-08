@@ -4,6 +4,7 @@ import { useCallback, useMemo } from "react";
 import {
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
@@ -125,6 +126,7 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
           : current,
       );
       void queryClient.invalidateQueries({ queryKey: agentsKey.webChatArchivedThreads(agentId), exact: true });
+      void queryClient.invalidateQueries({ queryKey: agentsKey.webChatThread(agentId) });
     },
   });
 
@@ -139,6 +141,23 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
       renameThread.mutateAsync({ threadId, title }),
     deleteThread: (threadId: string) => deleteThread.mutateAsync(threadId),
   };
+}
+
+/** One of the caller's chats, read whether or not it is archived. */
+export function useWebChatThread(agentId: string, threadId: string) {
+  const orgApiBase = useOrganizationApiBase();
+  const query = useQuery({
+    queryKey: agentsKey.webChatThread(agentId, threadId),
+    queryFn: async () => {
+      const response = await api.get<WebChatThread>(
+        `${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}`,
+        { schema: WebChatThreadSchema },
+      );
+      return response.data;
+    },
+    enabled: !!agentId && !!threadId,
+  });
+  return { isArchived: query.data?.archived ?? false, isLoading: query.isPending };
 }
 
 export function useArchivedWebChatThreads(agentId: string, enabled: boolean) {
@@ -180,6 +199,7 @@ export function useArchivedWebChatThreads(agentId: string, enabled: boolean) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey, exact: true }),
         queryClient.invalidateQueries({ queryKey: agentsKey.webChatThreads(agentId), exact: true }),
+        queryClient.invalidateQueries({ queryKey: agentsKey.webChatThread(agentId) }),
       ]);
     },
   });

@@ -110,6 +110,7 @@ class WebChatThreadRead(PydanticBaseModel):
     last_message_id: UUID | None = None
     last_occurred_at: datetime | None
     last_content: str | None
+    archived: bool = False
 
 
 class WebChatThreadRename(PydanticBaseModel):

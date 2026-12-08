@@ -53,7 +53,7 @@ import {
 import type { Agent, WebChatAttachment, WebChatMessage } from "../schemas";
 import { useTypedText } from "../hooks/use-typed-text";
 import { MAIN_THREAD_ID, useWebChat } from "../hooks/use-web-chat";
-import { useArchivedWebChatThreads, useWebChatThreads } from "../hooks/use-web-chat-threads";
+import { useArchivedWebChatThreads, useWebChatThread, useWebChatThreads } from "../hooks/use-web-chat-threads";
 import { canAgent } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { APPROVAL_DATA_PART, WebChatApprovalRenderer } from "./web-chat-approval";
@@ -476,24 +476,23 @@ function useOpenChatThread(agentId: string) {
     parseAsString.withOptions({ history: "replace" }),
   );
   const archived = useArchivedWebChatThreads(agentId, true);
-  const archivedIds = useMemo(
-    () => new Set(archived.archivedThreads.map((t) => t.threadId)),
-    [archived.archivedThreads],
-  );
-  const isMainArchived = archivedIds.has(MAIN_THREAD_ID);
-  const threadId = threadParam ?? (archived.isLoading || isMainArchived ? null : MAIN_THREAD_ID);
+  const main = useWebChatThread(agentId, MAIN_THREAD_ID);
+  const open = useWebChatThread(agentId, threadParam ?? MAIN_THREAD_ID);
+  const threadId = threadParam ?? (main.isLoading || main.isArchived ? null : MAIN_THREAD_ID);
   return {
     threadId,
     setThreadId,
     archived,
-    archivedIds,
-    needsPick: threadParam === null && !archived.isLoading && isMainArchived,
+    isArchived: threadId !== null && open.isArchived,
+    isMainKnown: !main.isLoading,
+    isMainArchived: main.isArchived,
+    needsPick: threadParam === null && !main.isLoading && main.isArchived,
   };
 }
 
 /** The Agent's Web Chat threads with a New chat button; `onOpenThread` runs after a chat is opened or started. */
 export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onOpenThread?: () => void }) {
-  const { threadId, setThreadId, archived, archivedIds } = useOpenChatThread(agentId);
+  const { threadId, setThreadId, isArchived, isMainKnown, isMainArchived } = useOpenChatThread(agentId);
   const {
     threads,
     renameThread,
@@ -522,10 +521,10 @@ export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onO
   const sidebarThreads = useMemo<SidebarThread[]>(() => {
     const known = new Map(threads.map((t) => [t.threadId, t]));
     const ids = [...threads.map((t) => t.threadId)];
-    if (threadId !== null && !known.has(threadId) && !archivedIds.has(threadId)) {
+    if (threadId !== null && !known.has(threadId) && !isArchived) {
       ids.unshift(threadId);
     }
-    if (!ids.includes(MAIN_THREAD_ID) && !archived.isLoading && !archivedIds.has(MAIN_THREAD_ID)) {
+    if (!ids.includes(MAIN_THREAD_ID) && isMainKnown && !isMainArchived) {
       ids.push(MAIN_THREAD_ID);
     }
     return ids.map((id) => {
@@ -536,7 +535,7 @@ export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onO
         lastContent: meta?.lastContent ?? null,
       };
     });
-  }, [threads, threadId, archivedIds, archived.isLoading]);
+  }, [threads, threadId, isArchived, isMainKnown, isMainArchived]);
 
   function handleArchive(archivedId: string) {
     const nextId = sidebarThreads.find((t) => t.threadId !== archivedId)?.threadId;
@@ -605,8 +604,7 @@ export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onO
 }
 
 export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
-  const { threadId, setThreadId, archived, archivedIds, needsPick } = useOpenChatThread(agent.id);
-  const isArchived = threadId !== null && archivedIds.has(threadId);
+  const { threadId, setThreadId, archived, isArchived, needsPick } = useOpenChatThread(agent.id);
 
   const {
     messages,

@@ -360,6 +360,7 @@ export const WebChatThreadSchema = z.object({
   lastMessageId: z.string().uuid().nullish(),
   lastOccurredAt: z.string().nullable(),
   lastContent: z.string().nullable(),
+  archived: z.boolean().default(false),
 });
 
 export const ConversationsCursorSchema = z.object({

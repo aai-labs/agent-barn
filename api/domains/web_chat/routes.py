@@ -72,6 +72,19 @@ def stream_web_chat_threads(
     )
 
 
+@web_chat_router.get(
+    "/{agent_id}/web-chat/threads/{thread_id}",
+    response_model=WebChatThreadRead,
+)
+def get_web_chat_thread(
+    agent_id: UUID,
+    thread_id: Annotated[str, Path(min_length=1, max_length=128)],
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[WebChatService, Injected(WebChatService)],
+) -> WebChatThreadRead:
+    return service.get_thread(agent_id, thread_id, context)
+
+
 @web_chat_router.patch(
     "/{agent_id}/web-chat/threads/{thread_id}",
     response_model=WebChatThreadRead,

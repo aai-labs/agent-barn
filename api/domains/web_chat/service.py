@@ -221,7 +221,9 @@ class WebChatService:
                 limit=limit,
                 before_thread_id=before_thread_id,
             )
-            return self._thread_reads(connection_id=connection.id, channel_id=channel_id, summaries=summaries)
+            return self._thread_reads(
+                connection_id=connection.id, channel_id=channel_id, summaries=summaries, archived=True
+            )
         return self._threads_for_connection(
             connection_id=connection.id,
             channel_id=str(context.user.id),
@@ -251,6 +253,7 @@ class WebChatService:
         connection_id: UUID,
         channel_id: str,
         summaries: list[ThreadSummary],
+        archived: bool = False,
     ) -> list[WebChatThreadRead]:
         metadata = self.web_chat_repository.list_thread_metadata(connection_id=connection_id, channel_id=channel_id)
         threads = []
@@ -267,9 +270,38 @@ class WebChatService:
                     last_message_id=summary.last_message_id,
                     last_occurred_at=summary.last_occurred_at,
                     last_content=summary.last_content,
+                    archived=archived,
                 )
             )
         return threads
+
+    def get_thread(self, agent_id: UUID, thread_id: str, context: CurrentUserContext) -> WebChatThreadRead:
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.ACTIVITY_READ)
+        connection = self._get_existing_connection(agent.id)
+        if connection is None:
+            return WebChatThreadRead(
+                thread_id=thread_id,
+                title=self._title_for(thread_id, None, None),
+                last_occurred_at=None,
+                last_content=None,
+            )
+        channel_id = str(context.user.id)
+        summary = self.web_chat_repository.thread_summary(
+            connection_id=connection.id, channel_id=channel_id, thread_id=thread_id
+        )
+        meta = self.web_chat_repository.get_thread_metadata(
+            connection_id=connection.id, channel_id=channel_id, thread_id=thread_id
+        )
+        return WebChatThreadRead(
+            thread_id=thread_id,
+            title=self._title_for(
+                thread_id, (meta.display_name or meta.generated_title) if meta else None, summary.first_content
+            ),
+            last_message_id=summary.last_message_id,
+            last_occurred_at=summary.last_occurred_at,
+            last_content=summary.last_content,
+            archived=meta is not None and meta.deleted_at is not None,
+        )
 
     def rename_thread(
         self,
