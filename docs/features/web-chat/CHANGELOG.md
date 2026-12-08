@@ -13,6 +13,11 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Changes
 
+### 2026-12-08 — Chat header and messaging setup card
+
+- Changed: the Chat tab's header no longer labels Web Chat "Experimental".
+- Changed: the "Messaging setup" card, shown above every Agent section while the Agent has no Connection besides Web Chat, is left out on the Chat tab; the other sections still show it.
+
 ### 2026-12-08 — The open chat's archive state read from the API
 
 - Delivered: `GET .../web-chat/threads/{thread_id}` (`activity.read`) reads one of the caller's chats, archived or not, without creating the Web Chat Connection, and every chat row now carries `archived`. `operations-v1.json` gains the route.

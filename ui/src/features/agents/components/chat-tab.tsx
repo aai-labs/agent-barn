@@ -22,7 +22,6 @@ import {
 } from "@assistant-ui/react";
 
 import { Thread, UserMessage } from "@/components/assistant-ui/elements/thread.aui";
-import { Badge } from "@/components/badge";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -697,9 +696,6 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
                   <span className="max-w-full truncate text-[0.875rem] font-medium" style={{ color: "var(--ink)" }}>
                     Chat with {agent.name}
                   </span>
-                  <Badge variant="warn" title="Web Chat is under active development and may change or break without notice.">
-                    Experimental
-                  </Badge>
                 </div>
                 <div className="text-[0.75rem] max-sm:hidden" style={{ color: "var(--ink-3)" }}>
                   Try the agent here before connecting a messaging platform.

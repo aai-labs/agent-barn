@@ -1077,6 +1077,14 @@ test.describe("Agent Detail Page", () => {
       "href",
       /configuration\?section=channels&connect=true/,
     );
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("Chat with Maya", { exact: true })).toBeVisible();
+    await expect(page.getByText("Messaging setup", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Experimental", { exact: true })).toHaveCount(0);
+
+    await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}?tab=conversations`);
+    await expect(page.getByText("Messaging setup", { exact: true })).toBeVisible();
   });
 
   test("shows error state when agent fails to load", async ({ page }) => {

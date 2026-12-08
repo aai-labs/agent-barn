@@ -18,18 +18,20 @@ import { PendingModelBanner } from "./pending-model-note";
  * an update on offer and how the last one ended, why it is failing, instructions too long
  * for its runtime to read whole, and the messaging setup it still needs. Every section
  * shows them, Chat and Conversations included, since Chat is where a model change that
- * has not been applied gets noticed.
+ * has not been applied gets noticed; only the messaging setup card is left out on Chat.
  */
 export function AgentNotices({
   agent,
   health,
   homeHref,
   onOpenChat,
+  hideMessagingSetup = false,
 }: {
   agent: Agent;
   health: AgentHealth | null | undefined;
   homeHref: string;
   onOpenChat: () => void;
+  hideMessagingSetup?: boolean;
 }) {
   const canManageLifecycle = canAgent(agent, "agent.lifecycle.manage");
   const canManageConnections = canAgent(agent, "agent.update");
@@ -83,7 +85,7 @@ export function AgentNotices({
         />
       )}
 
-      {needsMessagingSetup && (
+      {needsMessagingSetup && !hideMessagingSetup && (
         <MessagingSetupCard agent={agent} homeHref={homeHref} canManageConnections={canManageConnections} />
       )}
     </>

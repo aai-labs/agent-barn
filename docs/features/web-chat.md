@@ -116,6 +116,9 @@ the failed one and sending again sends the rest. A sent file shows under its mes
 or as "Unavailable" once it is no longer available
 (`../../ui/src/features/agents/components/web-chat-attachments.tsx`).
 
+The Chat tab does not show the Agent page's "Messaging setup" card, which every other
+section shows while the Agent has no Connection besides Web Chat.
+
 While the open chat's turn has `live_text`, the tab shows it as the Agent's reply at the
 end of the chat; the stored reply replaces it. While it has `live_status` and no
 `live_text`, the working line shows that status instead of "is working".
