@@ -240,6 +240,9 @@ class AgentLifecyclePayload(BaseModel):
     previous_status: str
     new_status: str
     runtime: str
+    # Set only on a stop made by idle autostop: the Organization's idle window, in days, that
+    # the Agent went unused for. Optional in version 1, so events recorded before it stay valid.
+    idle_days: int | None = None
 
 
 class AgentTemplateOverrideDraftSavedPayload(BaseModel):

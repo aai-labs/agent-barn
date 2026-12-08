@@ -92,6 +92,7 @@ class IdleAutostopService:
                     outcome = self.agents.stop_if_idle(
                         agent_id,
                         IDLE_AUTOSTOP_ACTOR,
+                        policy.idle_days,
                         lambda agent, policy=policy: self._still_idle(agent, policy, now or datetime.now(UTC)),
                     )
                 except Exception:

@@ -85,7 +85,7 @@ def test_a_running_agent_nobody_used_for_its_window_is_stopped_and_audited():
         with then("the stop is audited as the idle autostop's"):
             (event,) = events_named(context, STOPPED)
             assert_that(event.actor, has_entries(type="SYSTEM", id="idle-autostop"))
-            assert_that(event.payload, has_entries(agent_id=str(context.agent.id), new_status="STOPPED"))
+            assert_that(event.payload, has_entries(agent_id=str(context.agent.id), new_status="STOPPED", idle_days=7))
 
 
 def test_an_agent_inside_its_window_keeps_running():

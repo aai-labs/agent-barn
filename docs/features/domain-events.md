@@ -60,7 +60,7 @@ AF-219 ships the first concrete events as RBAC audit inputs and usage examples:
 - `agent.general_access.changed` — emitted when an Agent's General Access role changes.
 - `agent.created` — emitted after an Agent is successfully created.
 - `agent.started` — emitted after an Agent transitions to `RUNNING`.
-- `agent.stopped` — emitted after an Agent transitions to `STOPPED`.
+- `agent.stopped` — emitted after an Agent transitions to `STOPPED`. A stop made by [idle autostop](agents.md#idle-autostop) also carries `idle_days`, the window the Agent went unused for; it is an optional field added in version 1, so events recorded before it stay valid.
 - `platform.user_privilege.granted` — emitted atomically when Platform Privilege is granted.
 - `platform.user_privilege.revoked` — emitted atomically when Platform Privilege is revoked.
 - `platform.agent_size.created` / `platform.agent_size.deleted` — emitted atomically when a Platform Administrator adds a size to the Agent Size catalog or removes one, carrying the size's name as `subject_display` and all of its values (CPU and memory requests and limits, `enabled`, `is_default`). The subject is the `SYSTEM` size row.

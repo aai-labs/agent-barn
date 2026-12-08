@@ -3723,12 +3723,15 @@ class AgentService:
             except Exception:
                 logger.exception("Could not stop held agent %s", agent_id)
 
-    def stop_if_idle(self, agent_id: UUID, actor: ActorIdentity, still_idle: Callable[[Agent], bool]) -> bool | None:
+    def stop_if_idle(
+        self, agent_id: UUID, actor: ActorIdentity, idle_days: int, still_idle: Callable[[Agent], bool]
+    ) -> bool | None:
         """Stop a running Agent for idle autostop. Background work: no caller and no
         authorization scope; the sweep has chosen the Agent from its Organization's policy.
 
         `still_idle` is asked once the Agent is locked, with the row read under the lock, so a
         start, a restart or a message that landed since the sweep chose it keeps it running.
+        `idle_days` is the window it went unused for, recorded on its `agent.stopped` event.
         True when it was stopped, False when it was left running, None when another lifecycle
         operation holds it (the next sweep tries again)."""
         with self.repository.lifecycle_lock(agent_id) as acquired:
@@ -3744,7 +3747,7 @@ class AgentService:
                 or not still_idle(current)
             ):
                 return False
-            self._stop_agent_unchecked(current, actor)
+            self._stop_agent_unchecked(current, actor, idle_days=idle_days)
             return True
 
     def stop_suspended(self, agent_id: UUID, actor: ActorIdentity) -> None:
@@ -3846,9 +3849,11 @@ class AgentService:
         actor: ActorIdentity,
         failure: NormalizedAgentProvisioningError | None = None,
         failed_ids: Collection[UUID] = (),
+        idle_days: int | None = None,
     ) -> Agent:
         """Stop a known Agent after its caller has established authority. The Agent and each of its
-        Bots named in `failed_ids` end in ERROR with `failure`; the others stop."""
+        Bots named in `failed_ids` end in ERROR with `failure`; the others stop. `idle_days` marks
+        a stop made by idle autostop, recorded on its `agent.stopped` event."""
 
         if agent.status != AgentStatus.RUNNING:
             raise HTTPException(
@@ -3880,6 +3885,7 @@ class AgentService:
             actor=actor,
             previous_status=previous_status,
             new_status=agent.status.value,
+            idle_days=idle_days,
         )
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return result.agent

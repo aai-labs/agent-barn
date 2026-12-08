@@ -1372,9 +1372,10 @@ class AgentRepository:
         new_status: str,
         correlation_id: UUID | None = None,
         in_transaction: Callable[[Session], None] | None = None,
+        idle_days: int | None = None,
     ) -> AgentLifecycleEventResult:
         """`in_transaction` runs after the Agent row is locked, before the fields are copied; an
-        exception from it rolls the write back."""
+        exception from it rolls the write back. `idle_days` marks a stop made by idle autostop."""
         return self._record_agent_event(
             agent,
             event_name=event_name,
@@ -1383,6 +1384,7 @@ class AgentRepository:
             previous_status=previous_status,
             new_status=new_status,
             in_transaction=in_transaction,
+            idle_days=idle_days,
         )
 
     def _record_agent_event(
@@ -1395,6 +1397,7 @@ class AgentRepository:
         previous_status: str | None,
         new_status: str | None,
         in_transaction: Callable[[Session], None] | None = None,
+        idle_days: int | None = None,
     ) -> AgentLifecycleEventResult:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             persisted = session.exec(
@@ -1437,6 +1440,8 @@ class AgentRepository:
             else:
                 payload["previous_status"] = previous_status
                 payload["new_status"] = new_status
+            if idle_days is not None:
+                payload["idle_days"] = idle_days
             event = EVENT_REGISTRY.build_event(
                 event_name=event_name,
                 schema_version=1,
