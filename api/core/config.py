@@ -105,9 +105,9 @@ class Config(BaseSettings):
     organization_default_llm_budget_usd: float = Field(ge=0, allow_inf_nan=False)
     agent_default_llm_budget_usd: float = Field(ge=0, allow_inf_nan=False)
     # Idle autostop: the daily `agent-autostop` CronJob stops a running Agent nobody has used
-    # for this many days (docs/features/agents.md#idle-autostop). An Organization may turn it
-    # off or choose its own window in Agent Settings; these apply where it has not. The
-    # bounds match the Organization setting's (1 to 90 days).
+    # for this many days (docs/features/agents.md#idle-autostop). The platform policy until a
+    # Platform Administrator saves one in Platform settings; while it is on, its days are the
+    # most any Organization gets. The bounds match the settings' (1 to 90 days).
     agent_idle_autostop_enabled: bool = True
     agent_idle_autostop_days: int = Field(default=DEFAULT_AGENT_IDLE_AUTOSTOP_DAYS, ge=1, le=90)
     # Buying credit with Stripe. A Platform Administrator turns payments on in the billing

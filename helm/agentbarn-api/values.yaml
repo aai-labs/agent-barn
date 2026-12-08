@@ -249,9 +249,9 @@ agentIdleAutostop:
   # Once a day, at 03:02 UTC, when the fewest people are using Agents. An Agent can
   # therefore run up to a day past its window before it is stopped.
   schedule: "2 3 * * *"
-  # The platform policy, for Organizations that have not chosen their own in Agent
-  # Settings: whether running Agents nobody uses are stopped, and after how many days
-  # (1 to 90). Whole days, because the sweep runs once a day.
+  # The platform policy until a Platform Administrator saves one: whether running Agents
+  # nobody uses are stopped, and after how many days at most (1 to 90). Whole days,
+  # because the sweep runs once a day.
   defaultEnabled: true
   defaultIdleDays: 7
 

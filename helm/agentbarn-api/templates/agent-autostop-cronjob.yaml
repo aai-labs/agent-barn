@@ -9,8 +9,9 @@ metadata:
     app.kubernetes.io/component: agent-autostop
 spec:
   # Stops running Agents nobody has used for their Organization's idle window
-  # (docs/features/agents.md#idle-autostop). The window and the switch are the
-  # Organization's Agent Settings, else AGENT_IDLE_AUTOSTOP_* in the API Secret.
+  # (docs/features/agents.md#idle-autostop). The policy is the platform's, set by Platform
+  # Administrators (else AGENT_IDLE_AUTOSTOP_* in the API Secret), and each Organization's
+  # within it.
   schedule: {{ .Values.agentIdleAutostop.schedule | quote }}
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
