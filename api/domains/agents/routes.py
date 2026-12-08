@@ -8,6 +8,7 @@ from fastapi_injector import Injected
 from api.domains.agent_sizes.models import AgentSizeChoice
 from api.domains.agent_storage_sizes.models import AgentStorageSizeChoice
 from api.domains.agents.access_service import AgentAccessService
+from api.domains.agents.idle_autostop import AgentIdleAutostopRead, IdleAutostopService
 from api.domains.agents.llm_budget import AgentLlmBudgetService
 from api.domains.agents.log_stream import log_stream_events
 from api.domains.agents.models import (
@@ -446,6 +447,16 @@ def get_agent_healthz(
     service: Annotated[AgentService, Injected(AgentService)],
 ):
     return service.get_agent_health(agent_id, context)
+
+
+@agents_router.get("/{agent_id}/idle-autostop", response_model=AgentIdleAutostopRead)
+def get_agent_idle_autostop(
+    agent_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[IdleAutostopService, Injected(IdleAutostopService)],
+):
+    """When the Agent would be stopped for being idle if nobody uses it from now on."""
+    return service.forecast(agent_id, context)
 
 
 @agents_router.post("/{agent_id}/integrations/{provider}/validate")

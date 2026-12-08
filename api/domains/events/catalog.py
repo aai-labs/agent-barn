@@ -60,6 +60,7 @@ PLATFORM_PLAYBOOK_MODEL_CHANGED = "platform.playbook_model.changed"
 PLATFORM_DEFAULT_MODEL_CHANGED = "platform.default_model.changed"
 PLATFORM_DECISION_MODEL_CHANGED = "platform.decision_model.changed"
 PLATFORM_ANOMALY_DETECTION_CHANGED = "platform.anomaly_detection.changed"
+PLATFORM_IDLE_AUTOSTOP_CHANGED = "platform.idle_autostop.changed"
 PLATFORM_LLM_PROVIDER_CREATED = "platform.llm_provider.created"
 PLATFORM_LLM_PROVIDER_CHANGED = "platform.llm_provider.changed"
 PLATFORM_LLM_PROVIDER_DELETED = "platform.llm_provider.deleted"
@@ -245,6 +246,9 @@ class AgentLifecyclePayload(BaseModel):
     previous_status: str
     new_status: str
     runtime: str
+    # Set only on a stop made by idle autostop: the Organization's idle window, in days, that
+    # the Agent went unused for. Optional in version 1, so events recorded before it stay valid.
+    idle_days: int | None = None
 
 
 class AgentTemplateOverrideDraftSavedPayload(BaseModel):
@@ -801,6 +805,19 @@ class PlatformAnomalyDetectionChangedPayload(BaseModel):
     subject_display: str
 
 
+class PlatformIdleAutostopChangedPayload(BaseModel):
+    """Idle autostop for the platform turned on or off, or its longest window changed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    previous_enabled: bool
+    max_idle_days: int
+    previous_max_idle_days: int
+    actor_display: str
+    subject_display: str
+
+
 class OrganizationAnomalyDetectionChangedPayload(BaseModel):
     """Anomaly detection turned on or off for an Organization."""
 
@@ -903,9 +920,10 @@ class OrganizationAgentSettingsChangedPayload(BaseModel):
 
     organization_id: UUID
     setting: str
-    # A model slug, or an amount for the default Agent spend limit.
-    previous: str | float | None
-    current: str | float | None
+    # A model slug, an amount for the default Agent spend limit, or an idle autostop
+    # switch or window in days. bool and int come first so neither is read as a float.
+    previous: bool | int | str | float | None
+    current: bool | int | str | float | None
     inheriting_agent_count: int
     # Set when the change followed from another one (a lower Organization limit
     # pulling the default Agent limit down) rather than being asked for directly.
@@ -1728,6 +1746,15 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_name=PLATFORM_ANOMALY_DETECTION_CHANGED,
             schema_version=1,
             payload_model=PlatformAnomalyDetectionChangedPayload,
+            handler_names=(SECURITY_AUDIT_HANDLER,),
+            event_scope=EventScope.PLATFORM,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=PLATFORM_IDLE_AUTOSTOP_CHANGED,
+            schema_version=1,
+            payload_model=PlatformIdleAutostopChangedPayload,
             handler_names=(SECURITY_AUDIT_HANDLER,),
             event_scope=EventScope.PLATFORM,
         )

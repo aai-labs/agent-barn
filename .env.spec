@@ -154,6 +154,11 @@ ORGANIZATION_DEFAULT_LLM_BUDGET_USD=
 # Required. Model spend limit (USD) an Agent is held to until its Organization sets a
 # default or the Agent its own. Must not exceed ORGANIZATION_DEFAULT_LLM_BUDGET_USD.
 AGENT_DEFAULT_LLM_BUDGET_USD=
+# The platform's idle autostop until a Platform Administrator saves one: whether a running
+# Agent nobody has used is stopped, and after how many days at most (1-90). Empty is true
+# and 7.
+AGENT_IDLE_AUTOSTOP_ENABLED=
+AGENT_IDLE_AUTOSTOP_DAYS=
 # Administrator sets its own on the Organization's page, until a Platform
 # Administrator saves a default on the platform settings page. Empty is 10.
 ORGANIZATION_DEFAULT_AGENT_LIMIT=

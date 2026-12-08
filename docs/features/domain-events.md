@@ -60,7 +60,7 @@ AF-219 ships the first concrete events as RBAC audit inputs and usage examples:
 - `agent.general_access.changed` — emitted when an Agent's General Access role changes.
 - `agent.created` — emitted after an Agent is successfully created.
 - `agent.started` — emitted after an Agent transitions to `RUNNING`.
-- `agent.stopped` — emitted after an Agent transitions to `STOPPED`.
+- `agent.stopped` — emitted after an Agent transitions to `STOPPED`. A stop made by [idle autostop](agents.md#idle-autostop) also carries `idle_days`, the window the Agent went unused for; it is an optional field added in version 1, so events recorded before it stay valid.
 - `platform.user_privilege.granted` — emitted atomically when Platform Privilege is granted.
 - `platform.user_privilege.revoked` — emitted atomically when Platform Privilege is revoked.
 - `platform.agent_size.created` / `platform.agent_size.deleted` — emitted atomically when a Platform Administrator adds a size to the Agent Size catalog or removes one, carrying the size's name as `subject_display` and all of its values (CPU and memory requests and limits, `enabled`, `is_default`). The subject is the `SYSTEM` size row.
@@ -80,6 +80,7 @@ AF-381 (prepaid credit) adds, all projected by `security_audit.projection`:
 - `organization.agent_limit.changed` — emitted atomically when a Platform Administrator sets or clears an Organization's own Agent limit, with the previous and current limit (`null` follows the default).
 - `platform.billing_settings.changed` — emitted atomically when a Platform Administrator changes a billing setting (`payments_enabled`, `min_purchase_usd`, `max_purchase_usd`, `purchase_fee_percent`), one event per setting that moved, same payload shape as `platform.trial_settings.changed`.
 - `platform.anomaly_detection.changed` — emitted atomically when a Platform Administrator turns [anomaly detection](anomaly-detection.md#when-detection-runs) on or off for the platform, carrying `enabled` and `previous_enabled`. The subject is the `SYSTEM` setting (`platform-anomaly-detection`). Not emitted when a save leaves it as it was. Goes to Security Audit.
+- `platform.idle_autostop.changed` — emitted atomically when a Platform Administrator saves [idle autostop](agents.md#idle-autostop) for the platform with a change, carrying `enabled`, `max_idle_days` and their `previous_` values (the first save compares with the configured ones). The subject is the `SYSTEM` setting (`platform-idle-autostop`). Goes to Security Audit.
 - `platform.organization_settings.changed` — the same, for the platform's Organization settings (`default_agent_limit`).
 - `platform.credit_purchase.unapplied` — emitted when a paid credit purchase arrives for an Organization that no longer runs on Credit, so nothing was granted; carries the payment reference, the credit, the amount paid and the reason (for example, the amount paid doesn't match the checkout we created), and names the Organization in `subject_display` (a Platform event carries no Organization id). Also emitted for a paid session that doesn't match a checkout we created.
 

@@ -33,6 +33,12 @@ export function agentSettings(overrides: Record<string, unknown> = {}) {
     budget_inheriting_agent_count: 4,
     budget_override_agent_count: 0,
     can_manage_llm_budget: true,
+    idle_autostop_enabled: null,
+    idle_autostop_days: null,
+    effective_idle_autostop_enabled: true,
+    effective_idle_autostop_days: 7,
+    platform_idle_autostop_enabled: true,
+    platform_idle_autostop_days: 7,
     updated_at: null,
     ...overrides,
   };
@@ -452,6 +458,17 @@ export class OrganizationDataSupport {
             effective_default_agent_llm_budget_usd: amount ?? 25,
           };
         }
+        if ("idle_autostop_enabled" in body) current = { ...current, idle_autostop_enabled: body.idle_autostop_enabled };
+        if ("idle_autostop_days" in body) current = { ...current, idle_autostop_days: body.idle_autostop_days };
+        // While the platform has it on, it is on, for at most the platform's days.
+        const platformOn = current.platform_idle_autostop_enabled as boolean;
+        const platformDays = current.platform_idle_autostop_days as number;
+        const days = (current.idle_autostop_days as number | null) ?? platformDays;
+        current = {
+          ...current,
+          effective_idle_autostop_enabled: platformOn || current.idle_autostop_enabled === true,
+          effective_idle_autostop_days: platformOn ? Math.min(days, platformDays) : days,
+        };
       }
       await route.fulfill({
         status: 200,
@@ -459,6 +476,24 @@ export class OrganizationDataSupport {
         body: JSON.stringify(current),
       });
     });
+  }
+
+  /** Idle autostop for the platform: reads return the current value, writes store theirs. */
+  async interceptPlatformIdleAutostop({
+    enabled = true,
+    maxIdleDays = 7,
+  }: { enabled?: boolean; maxIdleDays?: number } = {}) {
+    const requests: Record<string, unknown>[] = [];
+    let current = { enabled, max_idle_days: maxIdleDays, updated_at: null as string | null };
+    await this.page.route("**/api/v1/platform/settings/idle-autostop", async (route) => {
+      if (route.request().method() === "PUT") {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        requests.push(body);
+        current = { ...current, ...body, updated_at: "2026-12-08T09:00:00Z" } as typeof current;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(current) });
+    });
+    return { requests };
   }
 
   async interceptDeleteOrganization({

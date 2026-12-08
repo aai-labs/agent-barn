@@ -19,6 +19,7 @@ import { SkillSourceBadge } from "@/features/skills/components/skill-source-badg
 import { skillDetailHref } from "@/features/skills/scope";
 import { SKILL_PROVIDER_LABELS } from "@/features/skills/utils";
 
+import { useAgentIdleAutostop } from "../hooks/use-agent-idle-autostop";
 import { useAgentTemplate } from "../hooks/use-agent-template";
 import type { Agent, AgentAssignedSkill, AgentSecretRead, CommandApprovalMode } from "../schemas";
 import { canAgent, currentModelOf, formatModelName, turnLimitLabel } from "../utils";
@@ -99,6 +100,7 @@ function OverviewSection({
   const { template } = useAgentTemplate(agent.id, agent.templateVersion);
   const isHermes = agent.agentType === "hermes";
   const hiredAgo = formatAgo(agent.createdAt);
+  const idleStop = useAgentIdleAutostop(agent);
 
   const configurationLink = (
     <Link href={configurationHref("profile")} className="af-btn af-btn-sm">
@@ -145,6 +147,14 @@ function OverviewSection({
           </span>
         )}
       </Fact>
+      {idleStop?.stopsAfter && (
+        <Fact label="Stops if unused">
+          {formatDay(idleStop.stopsAfter)}
+          <span className="text-[0.78rem]" style={{ color: "var(--ink-4)" }}>
+            unless it gets a message or makes a model call
+          </span>
+        </Fact>
+      )}
     </dl>
   );
 

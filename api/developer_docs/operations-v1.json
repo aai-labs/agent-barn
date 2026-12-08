@@ -466,6 +466,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/idle-autostop",
+    "get_agent_idle_autostop_organizations__organization_id__agents__agent_id__idle_autostop_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/integrations/sharepoint",
     "sharepoint_current_organizations__organization_id__agents__agent_id__integrations_sharepoint_get"
   ],
@@ -1088,6 +1093,11 @@
     "GET",
     "/platform/settings/default-model/models",
     "list_default_models_platform_settings_default_model_models_get"
+  ],
+  [
+    "GET",
+    "/platform/settings/idle-autostop",
+    "read_idle_autostop_platform_settings_idle_autostop_get"
   ],
   [
     "GET",
@@ -2083,6 +2093,11 @@
     "PUT",
     "/platform/settings/default-model",
     "update_default_model_platform_settings_default_model_put"
+  ],
+  [
+    "PUT",
+    "/platform/settings/idle-autostop",
+    "update_idle_autostop_platform_settings_idle_autostop_put"
   ],
   [
     "PUT",

@@ -325,6 +325,7 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     agent.running_resources = None
     agent.running_agents_md_chars = None
     agent.running_config_digest = ""
+    agent.started_at = None
     if failure is None:
         agent.status = AgentStatus.STOPPED
         return
@@ -3050,6 +3051,7 @@ class AgentService:
         self.integrations.set_state(agent.id, "provisioned", assembled.runtime.generation)
 
         agent.status = AgentStatus.RUNNING
+        agent.started_at = dt.datetime.now(dt.UTC)
         agent.last_error = None
         agent.last_error_code = None
         agent.last_error_detail = None
@@ -3913,6 +3915,35 @@ class AgentService:
             except Exception:
                 logger.exception("Could not stop held agent %s", agent_id)
 
+    def stop_if_idle(
+        self, agent_id: UUID, actor: ActorIdentity, idle_days: int, still_idle: Callable[[Agent], bool]
+    ) -> bool | None:
+        """Stop a running Agent for idle autostop. Background work: no caller and no
+        authorization scope; the sweep has chosen the Agent from its Organization's policy.
+
+        `still_idle` is asked once the Agent is locked, with the row read under the lock, so a
+        start, a restart or a message that landed since the sweep chose it keeps it running, and
+        one suspended or quarantined since is left to `stop_running_held`.
+        `idle_days` is the window it went unused for, recorded on its `agent.stopped` event.
+        True when it was stopped, False when it was left running, None when another lifecycle
+        operation holds it (the next sweep tries again)."""
+        with self.repository.lifecycle_lock(agent_id) as acquired:
+            if not acquired:
+                return None
+            current = self.repository.get_by_id(agent_id)
+            if (
+                current is None
+                or current.deleted_at is not None
+                or current.parent_agent_id is not None
+                or current.status != AgentStatus.RUNNING
+                or current.held
+                or managed_update_in_flight(current)
+                or not still_idle(current)
+            ):
+                return False
+            self._stop_agent_unchecked(current, actor, idle_days=idle_days)
+            return True
+
     def stop_suspended(self, agent_id: UUID, actor: ActorIdentity) -> None:
         """Stop an Agent its suspension has just been recorded on, if it runs. The suspension
         already refuses any later start, and a start already under way stops it once it
@@ -4012,9 +4043,11 @@ class AgentService:
         actor: ActorIdentity,
         failure: NormalizedAgentProvisioningError | None = None,
         failed_ids: Collection[UUID] = (),
+        idle_days: int | None = None,
     ) -> Agent:
         """Stop a known Agent after its caller has established authority. The Agent and each of its
-        Bots named in `failed_ids` end in ERROR with `failure`; the others stop."""
+        Bots named in `failed_ids` end in ERROR with `failure`; the others stop. `idle_days` marks
+        a stop made by idle autostop, recorded on its `agent.stopped` event."""
 
         if agent.status != AgentStatus.RUNNING:
             raise HTTPException(
@@ -4046,6 +4079,7 @@ class AgentService:
             actor=actor,
             previous_status=previous_status,
             new_status=agent.status.value,
+            idle_days=idle_days,
         )
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return result.agent

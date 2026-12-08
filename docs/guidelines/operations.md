@@ -711,6 +711,34 @@ connection of its own for as long as it calls Stripe or stops Agents, so a trans
 proxy is fine; the transaction turns `idle_in_transaction_session_timeout` off for itself, and
 a database-wide setting doesn't end it.
 
+## Idle autostop
+
+The `agent-autostop` CronJob (`agentIdleAutostop` chart values, daily at 03:02 UTC) stops
+running Agents nobody has used for their Organization's idle window
+([Agents](../features/agents.md#idle-autostop)). Like the Tier sweep it needs the API's
+Secret and the cluster access to stop Agents. `agentIdleAutostop.enabled: false` removes
+the CronJob, which turns autostop off everywhere whatever Organizations chose.
+
+The platform policy is set by Platform Administrators in Platform settings → Idle Agents.
+While it is on, its days are the most any Organization gets. Until one saves it, it is two
+optional settings in the shared API Secret, from the chart values
+`agentIdleAutostop.defaultEnabled` and `agentIdleAutostop.defaultIdleDays`; once saved,
+these no longer apply:
+
+| Setting | Meaning |
+| --- | --- |
+| `AGENT_IDLE_AUTOSTOP_ENABLED` | Whether idle Agents are stopped. Empty or unset is `true`. |
+| `AGENT_IDLE_AUTOSTOP_DAYS` | Days unused before an Agent is stopped, 1 to 90. Empty or unset is `7`. |
+
+A run fails (exits non-zero) only when it stopped nothing and at least one Agent or Organization
+failed, which points at the run itself: cluster access or the database. A failing `agent-autostop`
+CronJob means idle Agents are not being stopped anywhere; its logs name each failure. Single
+failures are logged and retried by the next day's run without failing the Job.
+
+Locally `./run.sh` does not start it, so a development Agent is not stopped under you;
+`docker compose --profile k3d up agent-autostop` runs it once a day and
+`make run-agent-autostop` runs one pass from the host.
+
 ## Staging environment
 
 Staging is a fully separate stack in its own namespace (`agent-farm-staging`),

@@ -766,3 +766,15 @@ export const AgentRuntimeDiagnosticsSchema = z.object({
   previousLogsAvailable: z.boolean(),
 });
 export type AgentRuntimeDiagnostics = z.infer<typeof AgentRuntimeDiagnosticsSchema>;
+
+/** When idle autostop would stop an Agent nobody uses from now on. */
+export const AgentIdleAutostopSchema = z.object({
+  enabled: z.boolean(),
+  idleDays: z.number(),
+  lastUsedAt: z.string().datetime({ offset: true }).nullable(),
+  // Null when it won't be stopped for being idle. The daily check stops it at its first run
+  // from then.
+  stopsAfter: z.string().datetime({ offset: true }).nullable(),
+});
+
+export type AgentIdleAutostop = z.infer<typeof AgentIdleAutostopSchema>;

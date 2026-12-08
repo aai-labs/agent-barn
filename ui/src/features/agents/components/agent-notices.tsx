@@ -8,6 +8,7 @@ import { useCommunicationConnections } from "@/features/communication-connection
 import type { Agent, AgentHealth } from "../schemas";
 import { canAgent } from "../utils";
 import { AgentErrorBanner, AgentHealthErrorBanner } from "./agent-error-banner";
+import { AgentIdleStopBanner } from "./agent-idle-stop-banner";
 import { AgentsMdLimitBanner } from "./agents-md-limit-banner";
 import { AgentTelegramSetup } from "./agent-telegram-setup";
 import { AgentUpdateBanner, AgentUpdateOutcomeNote } from "./agent-update-banner";
@@ -16,9 +17,10 @@ import { PendingModelBanner } from "./pending-model-note";
 /**
  * What the Agent page has to tell you before its section: a model change not yet applied,
  * an update on offer and how the last one ended, why it is failing, instructions too long
- * for its runtime to read whole, and the messaging setup it still needs. Every section
- * shows them, Chat and Conversations included, since Chat is where a model change that
- * has not been applied gets noticed; only the messaging setup card is left out on Chat.
+ * for its runtime to read whole, that it is about to be stopped for being idle, and the
+ * messaging setup it still needs. Every section shows them, Chat and Conversations
+ * included, since Chat is where a model change that has not been applied gets noticed;
+ * only the messaging setup card is left out on Chat.
  */
 export function AgentNotices({
   agent,
@@ -75,6 +77,8 @@ export function AgentNotices({
         templateHref={`${homeHref}/agents/${agent.id}/configuration?section=template`}
         canEdit={canAgent(agent, "agent.update")}
       />
+
+      <AgentIdleStopBanner agent={agent} />
 
       {canManageConnections && telegramConnection && (
         <AgentTelegramSetup

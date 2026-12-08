@@ -9,6 +9,7 @@ import {
   HardDrive,
   KeyRound,
   Layers,
+  PowerOff,
   Scale,
   Share2,
   ShieldAlert,
@@ -19,6 +20,7 @@ import { parseAsStringEnum, useQueryState } from "nuqs";
 import { SettingsPageLayout } from "@/components/settings/settings-page-layout";
 import { PlatformMemorySettings } from "@/features/agent-memory/components/platform-memory-settings";
 import { PlatformDefaultModelSettings } from "@/features/agent-settings/components/platform-default-model-settings";
+import { PlatformIdleAutostopSettings } from "@/features/agent-settings/components/platform-idle-autostop-settings";
 import { PlatformAnomalySettings } from "@/features/anomalies/components/platform-anomaly-settings";
 import { AgentSizesSettings } from "@/features/agent-sizes/components/agent-sizes-settings";
 import { AgentStorageSizesSettings } from "@/features/agent-storage-sizes/components/agent-storage-sizes-settings";
@@ -56,6 +58,11 @@ export const PLATFORM_SETTINGS_SECTIONS = {
     label: "Organizations",
     Icon: Building2,
     description: "What every organization gets unless you set something else for it.",
+  },
+  "idle-agents": {
+    label: "Idle Agents",
+    Icon: PowerOff,
+    description: "Whether running Agents nobody is using are stopped, and the longest any organization may keep them.",
   },
   playbooks: {
     label: "Playbooks",
@@ -125,6 +132,7 @@ export function PlatformSettings() {
             </div>
           </>
         )}
+        {active === "idle-agents" && <PlatformIdleAutostopSettings />}
         {active === "playbooks" && <PlatformPlaybookSettings />}
         {active === "decisions" && <PlatformDecisionSettings />}
         {active === "unusual-activity" && <PlatformAnomalySettings />}

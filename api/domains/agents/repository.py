@@ -426,6 +426,26 @@ class AgentRepository:
             ).all()
             return [(agent_id, organization_id) for agent_id, organization_id in rows]
 
+    def list_running_for_idle_autostop(self) -> dict[UUID, list[UUID]]:
+        """Organization -> its live, running, top-level Agents that are not held, for the idle
+        autostop sweep. Bots are left out: stopping their parent stops them."""
+        with Session(self.delegate.engine) as session:
+            rows = session.exec(
+                select(Agent.organization_id, Agent.id)
+                .where(
+                    col(Agent.deleted_at).is_(None),
+                    col(Agent.parent_agent_id).is_(None),
+                    col(Agent.status) == AgentStatus.RUNNING,
+                    col(Agent.suspended_at).is_(None),
+                    col(Agent.quarantined_at).is_(None),
+                )
+                .order_by(col(Agent.organization_id), col(Agent.id))
+            ).all()
+        by_organization: dict[UUID, list[UUID]] = {}
+        for organization_id, agent_id in rows:
+            by_organization.setdefault(organization_id, []).append(agent_id)
+        return by_organization
+
     def list_running_models(self) -> list[tuple[UUID, UUID | None, UUID, str, str]]:
         """(Agent, parent Agent, Organization, model, running model) for every live running Agent and
         Bot."""
@@ -1392,9 +1412,10 @@ class AgentRepository:
         new_status: str,
         correlation_id: UUID | None = None,
         in_transaction: Callable[[Session], None] | None = None,
+        idle_days: int | None = None,
     ) -> AgentLifecycleEventResult:
         """`in_transaction` runs after the Agent row is locked, before the fields are copied; an
-        exception from it rolls the write back."""
+        exception from it rolls the write back. `idle_days` marks a stop made by idle autostop."""
         return self._record_agent_event(
             agent,
             event_name=event_name,
@@ -1403,6 +1424,7 @@ class AgentRepository:
             previous_status=previous_status,
             new_status=new_status,
             in_transaction=in_transaction,
+            idle_days=idle_days,
         )
 
     def _record_agent_event(
@@ -1415,6 +1437,7 @@ class AgentRepository:
         previous_status: str | None,
         new_status: str | None,
         in_transaction: Callable[[Session], None] | None = None,
+        idle_days: int | None = None,
     ) -> AgentLifecycleEventResult:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             persisted = session.exec(
@@ -1444,6 +1467,7 @@ class AgentRepository:
             persisted.provisioned_storage_bytes = agent.provisioned_storage_bytes
             persisted.running_agents_md_chars = agent.running_agents_md_chars
             persisted.running_config_digest = agent.running_config_digest
+            persisted.started_at = agent.started_at
             persisted.communication_key_encrypted = agent.communication_key_encrypted
             session.add(persisted)
             session.flush()
@@ -1458,6 +1482,8 @@ class AgentRepository:
             else:
                 payload["previous_status"] = previous_status
                 payload["new_status"] = new_status
+            if idle_days is not None:
+                payload["idle_days"] = idle_days
             event = EVENT_REGISTRY.build_event(
                 event_name=event_name,
                 schema_version=1,
