@@ -304,6 +304,21 @@ def test_the_thread_list_stream_resends_an_unchanged_list_after_a_chat_list_chan
     ]
 
 
+def test_a_failed_title_request_does_not_fail_a_restore_or_its_wakeup() -> None:
+    agent_id, connection_id = uuid4(), uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+    signals = Mock()
+    service = _service(agent_id, connection_id, signals)
+    cast(Mock, service.titles).request.side_effect = RuntimeError("database unavailable")
+
+    service.restore_thread(agent_id, "a", context)
+
+    cast(Mock, service.web_chat_repository).restore_thread_if_deleted.assert_called_once()
+    assert signals.publish.call_args_list == [
+        call(agent_id, CommunicationSignal(type=CommunicationSignalType.THREADS_CHANGED))
+    ]
+
+
 def test_renaming_archiving_and_restoring_a_chat_wake_the_chat_lists() -> None:
     agent_id, connection_id = uuid4(), uuid4()
     context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))

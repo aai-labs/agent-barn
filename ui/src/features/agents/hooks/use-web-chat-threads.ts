@@ -61,14 +61,22 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
       } catch {
         return;
       }
+      const streamedIds = new Set(streamed.map((t) => t.threadId));
       void queryClient.invalidateQueries({ queryKey: agentsKey.webChatArchivedThreads(agentId), exact: true });
-      void queryClient.invalidateQueries({ queryKey: agentsKey.webChatThread(agentId) });
+      for (const [threadKey, thread] of queryClient.getQueriesData<WebChatThread>({
+        queryKey: agentsKey.webChatThread(agentId),
+      })) {
+        if (thread && streamedIds.has(thread.threadId)) {
+          queryClient.setQueryData<WebChatThread>(threadKey, { ...thread, archived: false });
+        } else {
+          void queryClient.invalidateQueries({ queryKey: threadKey, exact: true });
+        }
+      }
       const current = queryClient.getQueryData<ThreadPages>(queryKey);
       if (current && current.pages.length > 1) {
         void queryClient.invalidateQueries({ queryKey, exact: true });
         return;
       }
-      const streamedIds = new Set(streamed.map((t) => t.threadId));
       const renamedEmpty = (current?.pages[0] ?? []).filter(
         (t) => !t.lastMessageId && !streamedIds.has(t.threadId),
       );
@@ -145,7 +153,11 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
   };
 }
 
-/** One of the caller's chats, read whether or not it is archived. */
+/**
+ * One of the caller's chats, read whether or not it is archived. `isKnown` holds only while
+ * the last read succeeded and no newer read is running, so a chat that may have been archived
+ * elsewhere is not treated as active until it is read again.
+ */
 export function useWebChatThread(agentId: string, threadId: string) {
   const orgApiBase = useOrganizationApiBase();
   const query = useQuery({
@@ -158,8 +170,13 @@ export function useWebChatThread(agentId: string, threadId: string) {
       return response.data;
     },
     enabled: !!agentId && !!threadId,
+    staleTime: Infinity,
   });
-  return { isArchived: query.data?.archived ?? false, isKnown: query.data !== undefined, isLoading: query.isPending };
+  return {
+    isArchived: query.data?.archived ?? false,
+    isKnown: query.status === "success" && query.fetchStatus === "idle",
+    isLoading: query.isPending,
+  };
 }
 
 export function useArchivedWebChatThreads(agentId: string, enabled: boolean) {

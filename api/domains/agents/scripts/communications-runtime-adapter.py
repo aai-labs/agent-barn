@@ -100,6 +100,7 @@ class InFlightTurn:
         self.abort: Callable[[], None] | None = None
         self.aborting = False
         self.aborted = False
+        self.lease_deadline = time.monotonic() + _LEASE_SECONDS
         self.renew_now = threading.Event()
 
 
@@ -142,6 +143,18 @@ class InFlightDeliveries:
             self._pending_cancel_requests.pop(delivery_id, None)
         if turn is not None:
             turn.renew_now.set()
+
+    def lease_renewed(self, delivery_id: str, requested_at: float) -> None:
+        """The claim was extended by a renewal sent at `requested_at`, so the server's lease lasts at least that long."""
+        with self._lock:
+            turn = self._turns.get(delivery_id)
+            if turn is not None:
+                turn.lease_deadline = max(turn.lease_deadline, requested_at + _LEASE_SECONDS)
+
+    def lease_remaining(self, delivery_id: str) -> float | None:
+        with self._lock:
+            turn = self._turns.get(delivery_id)
+            return turn.lease_deadline - time.monotonic() if turn is not None else None
 
     def renew_signal(self, delivery_id: str) -> threading.Event | None:
         with self._lock:
@@ -405,13 +418,19 @@ def complete_delivery(delivery_id: str, *, succeeded: bool, error: Exception | N
     )
 
 
-def renew_delivery_lease(delivery_id: str, *, awaiting_input: bool = False) -> dict | None:
-    return http_request(
+def renew_delivery_lease(
+    delivery_id: str, *, awaiting_input: bool = False, timeout: float = _REQUEST_TIMEOUT_SECONDS
+) -> dict | None:
+    requested_at = time.monotonic()
+    renewal = http_request(
         "POST",
         f"{COMMUNICATIONS_URL}/agents/{AGENT_ID}/deliveries/{delivery_id}/renew"
         f"?awaiting_input={'true' if awaiting_input else 'false'}",
         headers=communications_headers(),
+        timeout=timeout,
     )
+    IN_FLIGHT.lease_renewed(delivery_id, requested_at)
+    return renewal
 
 
 def _is_awaiting_input(session_key: str) -> bool:
@@ -436,21 +455,34 @@ def _publish_awaiting_input(delivery_id: str, session_key: str) -> None:
 
 def _heartbeat_delivery_lease(delivery_id: str, stopped: threading.Event, session_key: str) -> None:
     renew_now = IN_FLIGHT.renew_signal(delivery_id) or threading.Event()
-    renewed_at = time.monotonic()
     while True:
-        renew_now.wait(_LEASE_HEARTBEAT_SECONDS)
+        if stopped.is_set():
+            return
+        remaining = IN_FLIGHT.lease_remaining(delivery_id)
+        if remaining is not None and remaining <= 0:
+            print(f"[communications-adapter] the claim on delivery {delivery_id} ran out", flush=True)
+            request_local_cancel(delivery_id)
+            renew_now.wait(_LEASE_HEARTBEAT_SECONDS)
+            renew_now.clear()
+            continue
+        renew_now.wait(min(_LEASE_HEARTBEAT_SECONDS, remaining) if remaining is not None else _LEASE_HEARTBEAT_SECONDS)
         renew_now.clear()
         if stopped.is_set():
             return
+        remaining = IN_FLIGHT.lease_remaining(delivery_id)
+        if remaining is not None and remaining <= 0:
+            continue
         try:
-            renewal = renew_delivery_lease(delivery_id, awaiting_input=_is_awaiting_input(session_key))
+            renewal = renew_delivery_lease(
+                delivery_id,
+                awaiting_input=_is_awaiting_input(session_key),
+                timeout=min(_REQUEST_TIMEOUT_SECONDS, remaining) if remaining is not None else _REQUEST_TIMEOUT_SECONDS,
+            )
         except Exception as exc:
             print(f"[communications-adapter] lease renewal failed: {exc}", flush=True)
-            lease_lost = str(exc).startswith("HTTP 404") or time.monotonic() - renewed_at >= _LEASE_SECONDS
-            if lease_lost and not stopped.is_set():
+            if str(exc).startswith("HTTP 404") and not stopped.is_set():
                 request_local_cancel(delivery_id)
             continue
-        renewed_at = time.monotonic()
         if isinstance(renewal, dict) and renewal.get("cancel_requested"):
             request_local_cancel(delivery_id)
 

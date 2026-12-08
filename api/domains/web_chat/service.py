@@ -118,12 +118,9 @@ class WebChatService:
             provider_metadata={APPROVAL_METADATA_KEY: approval_id} if approval_id else {},
         )
         accepted = self.gateway.accept_inbound(connection.id, envelope)
-        try:
-            self.titles.request(
-                connection_id=connection.id, channel_id=location.id, thread_id=location.thread_id or MAIN_THREAD_ID
-            )
-        except Exception:
-            logger.exception("Could not request a title for Web Chat message %s", accepted.message_id)
+        self._request_title(
+            connection_id=connection.id, channel_id=location.id, thread_id=location.thread_id or MAIN_THREAD_ID
+        )
         return WebChatMessageRead(
             id=accepted.message_id,
             direction=MessageDirection.INBOUND,
@@ -359,8 +356,15 @@ class WebChatService:
             channel_id=channel_id,
             thread_id=thread_id,
         )
-        self.titles.request(connection_id=connection.id, channel_id=channel_id, thread_id=thread_id)
+        self._request_title(connection_id=connection.id, channel_id=channel_id, thread_id=thread_id)
         self._wake_thread_lists(agent.id)
+
+    def _request_title(self, *, connection_id: UUID, channel_id: str, thread_id: str) -> None:
+        """Ask for a generated title without failing the change that already committed."""
+        try:
+            self.titles.request(connection_id=connection_id, channel_id=channel_id, thread_id=thread_id)
+        except Exception:
+            logger.exception("Could not request a title for Web Chat thread %s", thread_id)
 
     def _wake_thread_lists(self, agent_id: UUID) -> None:
         try:

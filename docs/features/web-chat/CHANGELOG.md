@@ -13,6 +13,12 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Changes
 
+### 2026-12-08 — Review fixes: failed archive refresh, Stop at lease expiry, Restore title errors
+
+- Fixed: a chat archived in another tab stayed writable while its archive state was read again, and after that read failed; it is now read-only until the read succeeds. A chat-list update that lists the open chat confirms it in place, so replies do not disable the composer.
+- Fixed: two renewal timeouts could delay a lost claim's stop well past the 120-second lease; the renewal wait and timeout are now cut to the lease's time left.
+- Fixed: a failed title request after Restore committed made Restore report an error and skip the chat-list wakeup; it is now best effort, as on Send.
+
 ### 2026-12-08 — Review fixes: Stop recovery, resume cursor, archive changes in other tabs
 
 - Fixed: when stopping a turn's runtime work failed, the adapter never tried again; it now retries at each renewal that still reports the cancel, and stops a turn whose claim is lost (a renewal answers that it is gone, or none succeeded for the 120-second lease).

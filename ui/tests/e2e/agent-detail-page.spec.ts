@@ -625,6 +625,66 @@ test.describe("Agent Detail Page", () => {
     await expect(page.getByText("Archived elsewhere").locator("visible=true").first()).toBeVisible();
   });
 
+  for (const listed of [false, true]) {
+    test(`a chat-list update ${listed ? "that lists the open chat keeps it writable" : "without the open chat makes it read-only until it is read again"}`, async ({ page }) => {
+      const chatA = {
+        thread_id: "thread-a",
+        title: "Chat A",
+        last_message_id: "00000000-0000-4000-8000-000000000001",
+        last_occurred_at: "2026-09-01T08:00:00Z",
+        last_content: "Hello",
+      };
+      let detailReads = 0;
+      let releaseStream = () => {};
+      const streamHeld = new Promise<void>((resolve) => (releaseStream = resolve));
+      await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname.endsWith("/threads/thread-a/details")) {
+          detailReads += 1;
+          if (detailReads > 1) {
+            await route.fulfill({ status: 500, json: { detail: "unavailable" } });
+            return;
+          }
+          await route.fulfill({ json: { ...chatA, archived: false } });
+          return;
+        }
+        if (url.pathname.endsWith("/details")) {
+          await route.fallback();
+          return;
+        }
+        if (url.pathname.endsWith("/threads/stream")) {
+          await streamHeld;
+          const frame = listed ? [chatA] : [];
+          await route.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${JSON.stringify(frame)}\n\n` });
+          return;
+        }
+        if (url.pathname.endsWith("/threads")) {
+          await route.fulfill({ json: url.searchParams.get("archived") === "true" ? [] : [chatA] });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: url.pathname.endsWith("stream") ? "text/event-stream" : "application/json",
+          body: url.pathname.endsWith("stream") ? ": keep-alive\n\n" : "[]",
+        });
+      });
+
+      await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}?tab=chat&thread=thread-a`);
+      await expect(page.getByLabel("Message input")).toBeEnabled();
+
+      releaseStream();
+
+      if (listed) {
+        await page.waitForTimeout(1000);
+        expect(detailReads).toBe(1);
+        await expect(page.getByLabel("Message input")).toBeEnabled();
+      } else {
+        await expect.poll(() => detailReads).toBeGreaterThan(1);
+        await expect(page.getByLabel("Message input")).toBeDisabled();
+      }
+    });
+  }
+
   test("lists archived web chats and restores one", async ({ page }) => {
     let restored = false;
     const restoreRequests: string[] = [];

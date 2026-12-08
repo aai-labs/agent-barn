@@ -873,6 +873,20 @@ def test_a_failed_title_request_does_not_fail_the_send():
             assert_that(_count_deliveries(context), equal_to(1))
 
 
+def test_a_failed_title_request_does_not_fail_a_restore():
+    steps, _titles = _titled_chat_given()
+    with given(steps) as context:
+        _send(context, "hello there", thread_id="thread-a")
+        context.client.delete(f"{_BASE}/{context.agent.id}/web-chat/threads/thread-a", headers=_auth(context))
+        with patch.object(WebChatTitleService, "request", side_effect=RuntimeError("database unavailable")):
+            response = context.client.post(
+                f"{_BASE}/{context.agent.id}/web-chat/threads/thread-a/restore", headers=_auth(context)
+            )
+        with then("the restore succeeds and the chat is listed again"):
+            assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that(_thread_titles(context), equal_to({"thread-a": "hello there"}))
+
+
 def test_a_chat_named_stream_reads_through_its_details():
     with given(_GIVEN) as context:
         _send(context, "hello there", thread_id="stream")

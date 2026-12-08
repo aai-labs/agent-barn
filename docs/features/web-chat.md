@@ -36,7 +36,8 @@ is in the [Communications change log](communications/CHANGELOG.md). Bots support
 
 A chat whose first message is sent through Web Chat is marked for a generated title; chats
 that already had messages when titles were introduced keep their first-message title.
-Only sending a message or restoring a chat (both `agent.update`) asks for a title; reading
+Only sending a message or restoring a chat (both `agent.update`) asks for a title, and a
+failed request never fails the send or restore; reading
 the chat list never does. When a marked chat has no custom name, no title and no request
 yet, the API records the request and queues a job for the worker 10 seconds later
 (`../../api/domains/web_chat/titles.py`). Once the chat has a reply from the Agent, the
@@ -166,4 +167,6 @@ the URL names no chat, unless it is archived; then the tab opens on the most rec
 else a new one. The tab reads whether Main and the open chat are archived from
 `GET threads/{thread_id}/details`, so a chat opened by its URL is read-only however long ago it
 was archived. Sending and answering approvals wait until that read says the chat is not
-archived; while it is loading or has failed, the chat is read-only.
+archived; while it is loading or has failed, the chat is read-only. A chat-list update that
+lists the open chat confirms it is not archived; one that leaves it out reads it again, and
+the chat is read-only until that read succeeds.
