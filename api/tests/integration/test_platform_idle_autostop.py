@@ -13,7 +13,7 @@ What it does to Organizations is under test in test_agent_idle_autostop.
 
 from fastapi import status
 from hamcrest import assert_that, equal_to, has_entries, has_length, none, not_none
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from api.domains.events.catalog import PLATFORM_IDLE_AUTOSTOP_CHANGED
 from api.domains.events.models import EventScope, OutboxMessage
@@ -37,7 +37,7 @@ def _events(context) -> list[OutboxMessage]:
             session.exec(
                 select(OutboxMessage)
                 .where(OutboxMessage.event_name == PLATFORM_IDLE_AUTOSTOP_CHANGED)
-                .order_by(OutboxMessage.occurred_at)
+                .order_by(col(OutboxMessage.occurred_at))
             )
         )
 
