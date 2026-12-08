@@ -61,6 +61,8 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
       } catch {
         return;
       }
+      void queryClient.invalidateQueries({ queryKey: agentsKey.webChatArchivedThreads(agentId), exact: true });
+      void queryClient.invalidateQueries({ queryKey: agentsKey.webChatThread(agentId) });
       const current = queryClient.getQueryData<ThreadPages>(queryKey);
       if (current && current.pages.length > 1) {
         void queryClient.invalidateQueries({ queryKey, exact: true });
@@ -75,7 +77,7 @@ export function useWebChatThreads(agentId: string, enabled: boolean, { live = fa
         pageParams: [null],
       });
     },
-    [queryClient, queryKey],
+    [agentId, queryClient, queryKey],
   );
 
   const streamReady = live && enabled && !!agentId && !query.isPending;
@@ -157,7 +159,7 @@ export function useWebChatThread(agentId: string, threadId: string) {
     },
     enabled: !!agentId && !!threadId,
   });
-  return { isArchived: query.data?.archived ?? false, isLoading: query.isPending };
+  return { isArchived: query.data?.archived ?? false, isKnown: query.data !== undefined, isLoading: query.isPending };
 }
 
 export function useArchivedWebChatThreads(agentId: string, enabled: boolean) {

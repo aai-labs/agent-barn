@@ -85,6 +85,10 @@ test.describe("Agent Detail Page", () => {
       body: { status: "initializing" },
     });
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(route.request().url()).pathname;
       const body = path.endsWith("/threads") || path.endsWith("/messages") ? [] : ": keep-alive\n\n";
       await route.fulfill({
@@ -101,6 +105,10 @@ test.describe("Agent Detail Page", () => {
 
   test("restores the Agent working indicator from message history", async ({ page }) => {
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith("/messages")) {
         await route.fulfill({
@@ -138,6 +146,10 @@ test.describe("Agent Detail Page", () => {
     const errorMessage =
       "The provider reports exhausted credits or billing; add credits to the provider account, then retry (HTTP 402)";
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith("/messages")) {
         await route.fulfill({
@@ -193,6 +205,10 @@ test.describe("Agent Detail Page", () => {
     const earlierRequests: (string | null)[] = [];
     const moreThreadRequests: (string | null)[] = [];
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/messages")) {
         const beforeId = url.searchParams.get("before_id");
@@ -251,6 +267,10 @@ test.describe("Agent Detail Page", () => {
     });
     const streamFromIds: (string | null)[] = [];
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/messages")) {
         const body = [
@@ -302,6 +322,10 @@ test.describe("Agent Detail Page", () => {
     const earlierHeld = new Promise<void>((resolve) => (releaseEarlier = resolve));
     let streams = 0;
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/messages")) {
         const earlier = url.searchParams.get("before_id");
@@ -352,6 +376,10 @@ test.describe("Agent Detail Page", () => {
     const streamHeld = new Promise<void>((resolve) => (releaseStream = resolve));
     const streamFromIds: (string | null)[] = [];
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/messages") && route.request().method() === "POST") {
         await route.fulfill({ status: 202, json: message(5, "INBOUND", "Sent from this tab", "PENDING") });
@@ -392,6 +420,76 @@ test.describe("Agent Detail Page", () => {
     await expect(page.getByText("Sent from another tab")).toBeVisible();
   });
 
+  test("after leaving Chat and coming back, the stream still resumes from what it has seen, in time order", async ({ page }) => {
+    const webChatId = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    const message = (index: number, direction: string, content: string, deliveryStatus: string) => ({
+      id: webChatId(index),
+      direction,
+      content,
+      occurred_at: "2026-09-01T08:00:00Z",
+      delivery_status: deliveryStatus,
+      cancel_requested_at: null,
+      error_message: null,
+    });
+    const streamFromIds: (string | null)[] = [];
+    let replay = false;
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/messages") && route.request().method() === "POST") {
+        await route.fulfill({ status: 202, json: message(5, "INBOUND", "Sent from this tab", "PENDING") });
+        return;
+      }
+      if (url.pathname.endsWith("/messages")) {
+        const body = [
+          message(1, "INBOUND", "Hello", "SUCCEEDED"),
+          message(2, "OUTBOUND", "Hi, how can I help?", "SUCCEEDED"),
+        ];
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        return;
+      }
+      if (url.pathname.endsWith("/web-chat/stream")) {
+        streamFromIds.push(url.searchParams.get("from_id"));
+        const body = replay
+          ? `data: ${JSON.stringify(message(4, "INBOUND", "Sent from another tab", "SUCCEEDED"))}\n\n`
+          : ": keep-alive\n\n";
+        await route.fulfill({ status: 200, contentType: "text/event-stream", body });
+        return;
+      }
+      const one = url.pathname.match(/\/threads\/([^/]+)\/details$/)?.[1];
+      if (one) {
+        await route.fulfill({
+          json: { thread_id: one, title: "Main chat", last_message_id: null, last_occurred_at: null, last_content: null, archived: false },
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: url.pathname.endsWith("stream") ? "text/event-stream" : "application/json",
+        body: url.pathname.endsWith("stream") ? ": keep-alive\n\n" : "[]",
+      });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await expect(page.getByText("Hi, how can I help?")).toBeVisible();
+    await page.getByRole("textbox", { name: "Message input" }).fill("Sent from this tab");
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(page.getByText("Sent from this tab")).toBeVisible();
+
+    await agentDetailPage.openSection("Overview");
+    await expect(page.getByTestId("agent-about-overview")).toBeVisible();
+    replay = true;
+    const connectionsBefore = streamFromIds.length;
+    await agentDetailPage.openSection("Chat");
+
+    await expect.poll(() => streamFromIds.length).toBeGreaterThan(connectionsBefore);
+    expect(streamFromIds[connectionsBefore]).toBe(webChatId(2));
+    await expect(page.getByText("Sent from another tab")).toBeVisible();
+    const fromOtherTab = await page.getByText("Sent from another tab").boundingBox();
+    const fromThisTab = await page.getByText("Sent from this tab").boundingBox();
+    expect(fromOtherTab!.y).toBeLessThan(fromThisTab!.y);
+    await expect(page.getByRole("button", { name: "Stop generating" })).toBeVisible();
+  });
+
   for (const reducedMotion of ["no-preference", "reduce"] as const) {
     test(`types in a chat's new title unless motion is reduced (${reducedMotion})`, async ({ page }) => {
       const generated = "Greeting the agent";
@@ -414,6 +512,10 @@ test.describe("Agent Detail Page", () => {
         }).observe(document, { subtree: true, childList: true, characterData: true });
       });
       await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+        if (new URL(route.request().url()).pathname.endsWith("/details")) {
+          await route.fallback();
+          return;
+        }
         const path = new URL(route.request().url()).pathname;
         if (path.endsWith("/threads")) {
           await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([thread(listedTitle)]) });
@@ -449,6 +551,80 @@ test.describe("Agent Detail Page", () => {
     });
   }
 
+  test("a chat opened by its link stays read-only until it is known not to be archived", async ({ page }) => {
+    let releaseDetails = () => {};
+    const detailsHeld = new Promise<void>((resolve) => (releaseDetails = resolve));
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      const one = url.pathname.match(/\/threads\/([^/]+)\/details$/)?.[1];
+      if (one) {
+        if (one === "thread-linked") await detailsHeld;
+        await route.fulfill({
+          json: { thread_id: one, title: "Linked chat", last_message_id: null, last_occurred_at: null, last_content: null, archived: false },
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: url.pathname.endsWith("stream") ? "text/event-stream" : "application/json",
+        body: url.pathname.endsWith("stream") ? ": keep-alive\n\n" : "[]",
+      });
+    });
+
+    await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}?tab=chat&thread=thread-linked`);
+    await expect(page.getByLabel("Message input")).toBeVisible();
+    await expect(page.getByLabel("Message input")).toBeDisabled();
+
+    releaseDetails();
+
+    await expect(page.getByLabel("Message input")).toBeEnabled();
+  });
+
+  test("a chat archived in another tab shows up under Archived without reloading", async ({ page }) => {
+    const elsewhere = {
+      thread_id: "thread-elsewhere",
+      title: "Archived elsewhere",
+      last_message_id: "00000000-0000-4000-8000-000000000001",
+      last_occurred_at: "2026-09-01T08:00:00Z",
+      last_content: "Archived elsewhere",
+      archived: true,
+    };
+    let archivedElsewhere = false;
+    let releaseStream = () => {};
+    const streamHeld = new Promise<void>((resolve) => (releaseStream = resolve));
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
+      if (url.pathname.endsWith("/threads")) {
+        const body = url.searchParams.get("archived") === "true" && archivedElsewhere ? [elsewhere] : [];
+        await route.fulfill({ json: body });
+        return;
+      }
+      if (url.pathname.endsWith("/threads/stream")) {
+        await streamHeld;
+        await route.fulfill({ status: 200, contentType: "text/event-stream", body: "data: []\n\n" });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: url.pathname.endsWith("stream") ? "text/event-stream" : "application/json",
+        body: url.pathname.endsWith("stream") ? ": keep-alive\n\n" : "[]",
+      });
+    });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await page.getByRole("button", { name: "Archived" }).locator("visible=true").click();
+    await expect(page.getByText("No archived chats").locator("visible=true")).toBeVisible();
+
+    archivedElsewhere = true;
+    releaseStream();
+
+    await expect(page.getByText("Archived elsewhere").locator("visible=true").first()).toBeVisible();
+  });
+
   test("lists archived web chats and restores one", async ({ page }) => {
     let restored = false;
     const restoreRequests: string[] = [];
@@ -460,6 +636,10 @@ test.describe("Agent Detail Page", () => {
       last_content: "Here is the summary",
     };
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/restore") && route.request().method() === "POST") {
         restoreRequests.push(url.pathname);
@@ -515,6 +695,10 @@ test.describe("Agent Detail Page", () => {
       live_text: null,
     };
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/messages")) {
         const body = [question("PROCESSING", "It is sunny")];
@@ -556,6 +740,10 @@ test.describe("Agent Detail Page", () => {
       live_status: liveStatus,
     });
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/messages")) {
         const body = [question(null, "Let me check my role scope first.")];
@@ -745,6 +933,10 @@ test.describe("Agent Detail Page", () => {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     });
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith("/messages") && route.request().method() === "POST") {
         sent.push(route.request().postDataJSON());
@@ -864,6 +1056,10 @@ test.describe("Agent Detail Page", () => {
       await route.fulfill({ json: artifact(filename, id) });
     });
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route, request) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(request.url()).pathname;
       if (path.endsWith("/messages") && request.method() === "POST") {
         sent.push(request.postDataJSON());
@@ -939,6 +1135,10 @@ test.describe("Agent Detail Page", () => {
     let deliveryStatus = "PROCESSING";
     let stopRequests = 0;
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith("/stop") && route.request().method() === "POST") {
         stopRequests += 1;

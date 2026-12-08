@@ -120,6 +120,6 @@ class WebChatTitleService:
         if title is None or not self.repository.set_generated_title(thread_row_id, title):
             return
         try:
-            self.signals.publish(agent.id, CommunicationSignal(type=CommunicationSignalType.MESSAGE_CHANGED))
+            self.signals.publish(agent.id, CommunicationSignal(type=CommunicationSignalType.THREADS_CHANGED))
         except RedisError:
             logger.warning("Could not signal Web Chat about the title of thread %s", thread_row_id)

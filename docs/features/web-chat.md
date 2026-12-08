@@ -66,7 +66,7 @@ need `agent.update`, and every route acts only on the caller's own chats.
 | Route | Permission | Behaviour |
 |---|---|---|
 | `GET threads` | `activity.read` | The caller's chats with messages, most recent first, archived ones left out. `limit` 1–100 (default 100). `before_message_id` continues after the chat whose `last_message_id` it is. With `archived=true`, the caller's archived chats instead, most recently archived first and including ones with no messages; `before_thread_id` continues after that archived chat. Each cursor with the other list is `422`. Each chat carries `archived`. |
-| `GET threads/stream` | `activity.read` | Server-sent events: the caller's newest 100 chats as one JSON array on connect, then the whole array again whenever a wakeup for the Agent changes it, with keep-alive comments while idle. Messages, generated titles, renames, archiving and restoring each send a wakeup. |
+| `GET threads/stream` | `activity.read` | Server-sent events: the caller's newest 100 chats as one JSON array on connect, then the whole array again whenever a wakeup for the Agent changes it, with keep-alive comments while idle. Messages, generated titles, renames, archiving and restoring each send a wakeup; generated titles, renames, archiving and restoring send the array even when the newest 100 chats are unchanged. |
 | `GET threads/{thread_id}/details` | `activity.read` | One of the caller's chats, archived or not, shaped like a `GET threads` row. A chat id the caller has never used reads as an empty, unarchived chat with its default title, and the route never creates the Web Chat Connection. |
 | `PATCH threads/{thread_id}` | `agent.update` | Sets the chat's custom name. Works before the chat's first message. |
 | `DELETE threads/{thread_id}` | `agent.update` | Archives the chat: hidden from the list, messages kept. Restoring it or sending to it again brings it back. |
@@ -128,11 +128,14 @@ message it has had from the history or the stream, or its earliest loaded messag
 `PENDING` or `PROCESSING` when that one is older, so the replay holds only messages it
 already shows or that came after them. A message the tab has only from its own send does
 not count, because messages sent from elsewhere while the stream was down can be older;
-with no other message loaded, the tab passes no `from_id`. "Load earlier messages" adds the
+with no other message loaded, the tab passes no `from_id`. The tab keeps this with the chat's
+loaded messages, so it holds after leaving Chat and coming back, and a message the stream
+brings that is older than ones already shown is placed in time order. "Load earlier messages" adds the
 older page to what the tab shows at that moment, so messages the stream delivered while it
 loaded stay. The chat list
 follows `GET threads/stream` while the Chat tab is open; when more than one page of chats
-is loaded, a changed list reloads the loaded pages instead.
+is loaded, a changed list reloads the loaded pages instead. Each array it receives also
+reloads the archived chats and whether the open chat is archived.
 
 When a chat's title changes while the chat list is shown (its first message arrives, its
 generated title is stored, or it is renamed), the new title types in a character at a time;
@@ -162,4 +165,5 @@ Main chat (`main`) is listed even before its first message, and the tab opens on
 the URL names no chat, unless it is archived; then the tab opens on the most recent chat,
 else a new one. The tab reads whether Main and the open chat are archived from
 `GET threads/{thread_id}/details`, so a chat opened by its URL is read-only however long ago it
-was archived.
+was archived. Sending and answering approvals wait until that read says the chat is not
+archived; while it is loading or has failed, the chat is read-only.

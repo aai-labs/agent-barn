@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -22,14 +22,17 @@ export const WEB_CHAT_MESSAGE_PAGE_SIZE = 100;
 
 const MessagesListSchema = z.array(WebChatMessageSchema);
 
-type MessagePages = InfiniteData<WebChatMessage[], string | null>;
+/** `sentOnly`: known only from this browser's own send, not yet from the history or the stream. */
+type CachedMessage = WebChatMessage & { sentOnly?: true };
+
+type MessagePages = InfiniteData<CachedMessage[], string | null>;
 
 const UNSETTLED_STATUSES = new Set(["PENDING", "PROCESSING"]);
 
-function streamFromId(current: MessagePages | undefined, postedOnly: ReadonlySet<string>) {
+function streamFromId(current: MessagePages | undefined) {
   const messages = [...(current?.pages ?? [])].reverse().flat();
   const seen = messages
-    .filter((message) => !postedOnly.has(message.id))
+    .filter((message) => !message.sentOnly)
     .reduce<string | undefined>((newest, message) => (newest && newest > message.id ? newest : message.id), undefined);
   if (!seen) return undefined;
   const unsettled = messages.find((message) => UNSETTLED_STATUSES.has(message.deliveryStatus))?.id;
@@ -58,19 +61,22 @@ function sameMessageState(a: WebChatMessage, b: WebChatMessage) {
   );
 }
 
-function withMessage(current: MessagePages | undefined, message: WebChatMessage): MessagePages {
+function withMessage(current: MessagePages | undefined, message: CachedMessage): MessagePages {
   if (!current) return { pages: [[message]], pageParams: [null] };
   for (const [pageIndex, page] of current.pages.entries()) {
     const index = page.findIndex((item) => item.id === message.id);
     if (index === -1) continue;
-    if (sameMessageState(page[index], message)) return current;
+    const kept = page[index];
+    if (message.sentOnly || (sameMessageState(kept, message) && !kept.sentOnly)) return current;
     const pages = current.pages.map((candidate, i) =>
       i === pageIndex ? candidate.map((item, j) => (j === index ? message : item)) : candidate,
     );
     return { ...current, pages };
   }
   const [newest = [], ...older] = current.pages;
-  return { ...current, pages: [[...newest, message], ...older] };
+  const at = newest.findIndex((item) => item.id > message.id);
+  const placed = at === -1 ? [...newest, message] : [...newest.slice(0, at), message, ...newest.slice(at)];
+  return { ...current, pages: [placed, ...older] };
 }
 
 export function useWebChat(
@@ -88,8 +94,6 @@ export function useWebChat(
     [agentId, threadId],
   );
 
-  const postedOnly = useRef(new Set<string>());
-
   const fetchPage = useCallback(
     async (beforeId: string | null) => {
       const response = await api.get<WebChatMessage[]>(
@@ -103,7 +107,6 @@ export function useWebChat(
           schema: MessagesListSchema,
         },
       );
-      for (const message of response.data) postedOnly.current.delete(message.id);
       return response.data;
     },
     [orgApiBase, agentId, threadId],
@@ -125,7 +128,7 @@ export function useWebChat(
   );
 
   const appendMessage = useCallback(
-    (message: WebChatMessage) => {
+    (message: CachedMessage) => {
       queryClient.setQueryData<MessagePages>(queryKey, (current) => withMessage(current, message));
     },
     [queryClient, queryKey],
@@ -154,13 +157,9 @@ export function useWebChat(
   const sendMessage = useCallback(
     async (text: string, approvalId?: string, attachmentIds?: string[]) => {
       const message = await sendMutation.mutateAsync({ text, approvalId, attachmentIds });
-      const known = queryClient.getQueryData<MessagePages>(queryKey)?.pages.some((page) =>
-        page.some((item) => item.id === message.id),
-      );
-      if (!known) postedOnly.current.add(message.id);
-      appendMessage(message);
+      appendMessage({ ...message, sentOnly: true });
     },
-    [appendMessage, queryClient, queryKey, sendMutation],
+    [appendMessage, sendMutation],
   );
 
   const stopMutation = useMutation({
@@ -196,9 +195,7 @@ export function useWebChat(
   const onStreamLine = useCallback(
     (line: string) => {
       try {
-        const parsed = WebChatMessageSchema.parse(camelizeKeys(JSON.parse(line)));
-        postedOnly.current.delete(parsed.id);
-        appendMessage(parsed);
+        appendMessage(WebChatMessageSchema.parse(camelizeKeys(JSON.parse(line))));
       } catch {
         // Ignore malformed frames rather than dropping the stream.
       }
@@ -210,7 +207,7 @@ export function useWebChat(
     ? `${orgApiBase}/agents/${agentId}/web-chat/stream?thread_id=${encodeURIComponent(threadId)}`
     : null;
   const resolveStreamUrl = useCallback(() => {
-    const fromId = streamFromId(queryClient.getQueryData<MessagePages>(queryKey), postedOnly.current);
+    const fromId = streamFromId(queryClient.getQueryData<MessagePages>(queryKey));
     return fromId ? `${streamUrl}&from_id=${encodeURIComponent(fromId)}` : `${streamUrl}`;
   }, [queryClient, queryKey, streamUrl]);
 

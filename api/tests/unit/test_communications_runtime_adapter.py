@@ -5,6 +5,7 @@ import json
 import socket
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -1556,6 +1557,74 @@ def test_a_cancel_whose_signal_was_missed_is_found_when_the_claim_is_renewed(
     adapter.run_delivery(_delivery())
 
     assert completions == [{"succeeded": False, "error_code": "CANCELLED", "error_message": "Cancelled by user"}]
+
+
+def test_a_failed_abort_is_tried_again_until_it_stops_the_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch)
+    attempts: list[int] = []
+    hung_up = threading.Event()
+    completions: list[dict | None] = []
+    monkeypatch.setattr(adapter, "_LEASE_HEARTBEAT_SECONDS", 0.01)
+
+    def flaky_disconnect(_connection) -> None:
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise OSError("the runtime did not answer")
+        hung_up.set()
+
+    monkeypatch.setattr(adapter, "_disconnect", flaky_disconnect)
+
+    def fake_http_request(method, url, *, headers, payload=None, **_):
+        if "/renew" in url:
+            return {"cancel_requested": True}
+        if url.endswith("/complete"):
+            completions.append(payload)
+        return None
+
+    def fake_turn(url, *, payload, on_connected, **_):
+        on_connected(object())
+        assert hung_up.wait(5)
+        time.sleep(0.1)
+        raise ConnectionResetError("closed by the adapter")
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
+
+    adapter.run_delivery(_delivery())
+
+    assert len(attempts) == 2
+    assert completions == [{"succeeded": False, "error_code": "CANCELLED", "error_message": "Cancelled by user"}]
+
+
+@pytest.mark.parametrize(
+    ("renewal_error", "lease_seconds"),
+    [("HTTP 404: Communication Delivery not found", 120), ("HTTP 503: unavailable", 0.05)],
+    ids=["claim-gone", "lease-ran-out"],
+)
+def test_a_turn_whose_claim_is_lost_is_stopped(
+    monkeypatch: pytest.MonkeyPatch, renewal_error: str, lease_seconds: float
+) -> None:
+    adapter = _load_adapter(monkeypatch)
+    hung_up = threading.Event()
+    monkeypatch.setattr(adapter, "_LEASE_HEARTBEAT_SECONDS", 0.01)
+    monkeypatch.setattr(adapter, "_LEASE_SECONDS", lease_seconds)
+    monkeypatch.setattr(adapter, "_disconnect", lambda _connection: hung_up.set())
+
+    def fake_http_request(method, url, *, headers, payload=None, **_):
+        if "/renew" in url:
+            raise RuntimeError(renewal_error)
+
+    def fake_turn(url, *, payload, on_connected, **_):
+        on_connected(object())
+        assert hung_up.wait(5)
+        raise ConnectionResetError("closed by the adapter")
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
+
+    adapter.run_delivery(_delivery())
+
+    assert hung_up.is_set()
 
 
 def test_reconnecting_the_control_stream_renews_in_flight_claims_at_once(monkeypatch: pytest.MonkeyPatch) -> None:

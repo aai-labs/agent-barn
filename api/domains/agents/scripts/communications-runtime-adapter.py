@@ -59,6 +59,7 @@ _REQUEST_TIMEOUT_SECONDS = 30
 _RUNTIME_TURN_TIMEOUT_SECONDS = 900
 
 _LEASE_HEARTBEAT_SECONDS = 60
+_LEASE_SECONDS = 120
 _PROGRESS_RELAY_MIN_SECONDS = 3
 _LIVE_TEXT_MIN_SECONDS = 0.5
 _LIVE_TEXT_MAX_CHARS = 100_000
@@ -97,6 +98,8 @@ class InFlightTurn:
     def __init__(self, cancel_requested: bool) -> None:
         self.cancel_requested = cancel_requested
         self.abort: Callable[[], None] | None = None
+        self.aborting = False
+        self.aborted = False
         self.renew_now = threading.Event()
 
 
@@ -115,13 +118,23 @@ class InFlightDeliveries:
             self._turns[delivery_id] = InFlightTurn(cancel_requested)
 
     def set_abort(self, delivery_id: str, abort: Callable[[], None]) -> bool:
-        """Record how to stop the turn's runtime work; True when a cancel already arrived."""
+        """Record how to stop the turn's runtime work; True when a cancel already arrived and it should run now."""
         with self._lock:
             turn = self._turns.get(delivery_id)
             if turn is None:
                 return False
             turn.abort = abort
-            return turn.cancel_requested
+            if not turn.cancel_requested or turn.aborting:
+                return False
+            turn.aborting = True
+            return True
+
+    def abort_finished(self, delivery_id: str, *, succeeded: bool) -> None:
+        with self._lock:
+            turn = self._turns.get(delivery_id)
+            if turn is not None:
+                turn.aborting = False
+                turn.aborted = turn.aborted or succeeded
 
     def clear(self, delivery_id: str) -> None:
         with self._lock:
@@ -153,6 +166,9 @@ class InFlightDeliveries:
                     del self._pending_cancel_requests[oldest_delivery_id]
                 return None
             turn.cancel_requested = True
+            if turn.abort is None or turn.aborting or turn.aborted:
+                return None
+            turn.aborting = True
             return turn.abort
 
     def is_cancel_requested(self, delivery_id: str) -> bool:
@@ -229,6 +245,9 @@ def _run_abort(delivery_id: str, abort: Callable[[], None]) -> None:
         abort()
     except Exception as exc:
         print(f"[communications-adapter] stopping delivery {delivery_id} failed: {exc}", flush=True)
+        IN_FLIGHT.abort_finished(delivery_id, succeeded=False)
+        return
+    IN_FLIGHT.abort_finished(delivery_id, succeeded=True)
 
 
 def runtime_turn_request(
@@ -417,6 +436,7 @@ def _publish_awaiting_input(delivery_id: str, session_key: str) -> None:
 
 def _heartbeat_delivery_lease(delivery_id: str, stopped: threading.Event, session_key: str) -> None:
     renew_now = IN_FLIGHT.renew_signal(delivery_id) or threading.Event()
+    renewed_at = time.monotonic()
     while True:
         renew_now.wait(_LEASE_HEARTBEAT_SECONDS)
         renew_now.clear()
@@ -425,15 +445,13 @@ def _heartbeat_delivery_lease(delivery_id: str, stopped: threading.Event, sessio
         try:
             renewal = renew_delivery_lease(delivery_id, awaiting_input=_is_awaiting_input(session_key))
         except Exception as exc:
-            # A transient renewal failure must not interrupt a healthy run;
-            # the next heartbeat can still extend its original lease.
             print(f"[communications-adapter] lease renewal failed: {exc}", flush=True)
+            lease_lost = str(exc).startswith("HTTP 404") or time.monotonic() - renewed_at >= _LEASE_SECONDS
+            if lease_lost and not stopped.is_set():
+                request_local_cancel(delivery_id)
             continue
-        if (
-            isinstance(renewal, dict)
-            and renewal.get("cancel_requested")
-            and not IN_FLIGHT.is_cancel_requested(delivery_id)
-        ):
+        renewed_at = time.monotonic()
+        if isinstance(renewal, dict) and renewal.get("cancel_requested"):
             request_local_cancel(delivery_id)
 
 
@@ -531,8 +549,9 @@ def run_delivery_chat_completions(delivery: dict) -> None:
     _mark_turn_started(delivery_id)
 
     def on_connected(connection: http.client.HTTPConnection) -> None:
-        if IN_FLIGHT.set_abort(delivery_id, lambda: _disconnect(connection)):
-            _disconnect(connection)
+        disconnect = functools.partial(_disconnect, connection)
+        if IN_FLIGHT.set_abort(delivery_id, disconnect):
+            _run_abort(delivery_id, disconnect)
 
     completion: dict
     try:

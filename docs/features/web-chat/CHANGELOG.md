@@ -13,6 +13,14 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Changes
 
+### 2026-12-08 — Review fixes: Stop recovery, resume cursor, archive changes in other tabs
+
+- Fixed: when stopping a turn's runtime work failed, the adapter never tried again; it now retries at each renewal that still reports the cancel, and stops a turn whose claim is lost (a renewal answers that it is gone, or none succeeded for the 120-second lease).
+- Fixed: leaving Chat and coming back forgot which messages the tab knew only from its own send, so the stream could resume past messages sent from elsewhere; a replayed older message was also placed after a newer pending one and hid Stop. The tab now keeps this with the loaded messages and places messages in time order.
+- Fixed: a rename, archive or restore that left the newest 100 chats unchanged sent other tabs nothing, and they reloaded only the active list. These now always send the list (new `threads_changed` wakeup), and each list reloads the archived chats and the open chat's archive state.
+- Fixed: a chat opened by its URL could be sent to before its archive state was known; sending now waits for it.
+- Fixed: a title request that failed after a message was accepted failed the send, so a retry delivered it twice; the send now succeeds. Reading one chat moved to `GET threads/{thread_id}/details`, so a chat named `stream` no longer reads as the chat list stream. A Restore that lands while the title job reads the chat as archived no longer loses the job.
+
 ### 2026-12-08 — Chat header and messaging setup card
 
 - Changed: the Chat tab's header no longer labels Web Chat "Experimental".

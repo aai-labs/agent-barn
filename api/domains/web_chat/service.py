@@ -364,7 +364,7 @@ class WebChatService:
 
     def _wake_thread_lists(self, agent_id: UUID) -> None:
         try:
-            self.signals.publish(agent_id, CommunicationSignal(type=CommunicationSignalType.MESSAGE_CHANGED))
+            self.signals.publish(agent_id, CommunicationSignal(type=CommunicationSignalType.THREADS_CHANGED))
         except RedisError:
             logger.warning("Could not signal Web Chat about a chat list change on Agent %s", agent_id)
 
@@ -482,14 +482,16 @@ class WebChatService:
         cursor = await self.signals.latest_cursor_async(agent_id)
         sent: str | None = None
         refresh = True
+        threads_changed = False
         while True:
             if refresh:
                 payload = await asyncio.to_thread(self._thread_list_payload, agent_id, channel_id)
-                if payload != sent:
+                if payload != sent or threads_changed:
                     sent = payload
                     yield f"data: {payload}\n\n"
             cursor, notifications = await self.signals.wait_async(agent_id, cursor)
             refresh = bool(notifications)
+            threads_changed = any(signal.type == CommunicationSignalType.THREADS_CHANGED for signal in notifications)
             if not notifications:
                 yield ": keep-alive\n\n"
 

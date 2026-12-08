@@ -277,6 +277,33 @@ def test_the_thread_list_stream_sends_the_list_only_when_it_changes() -> None:
     ]
 
 
+def test_the_thread_list_stream_resends_an_unchanged_list_after_a_chat_list_change() -> None:
+    agent_id = uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+    changed = [CommunicationSignal(type=CommunicationSignalType.THREADS_CHANGED)]
+    signals = Mock()
+    signals.latest_cursor_async = AsyncMock(return_value="10-0")
+    signals.wait_async = AsyncMock(side_effect=[("11-0", changed), ("12-0", [])])
+    service = _service(agent_id, uuid4(), signals, Mock())
+    only = WebChatThreadRead(
+        thread_id="a", title="A", last_message_id=uuid4(), last_occurred_at=None, last_content=None
+    )
+
+    with patch.object(service, "_threads_for_connection", side_effect=[[only], [only]]):
+        stream = service.stream_threads(agent_id, context)
+
+        async def read_frames() -> list[str]:
+            return [await stream.__anext__() for _ in range(3)]
+
+        frames = asyncio.run(read_frames())
+
+    assert frames == [
+        f"data: [{only.model_dump_json()}]\n\n",
+        f"data: [{only.model_dump_json()}]\n\n",
+        ": keep-alive\n\n",
+    ]
+
+
 def test_renaming_archiving_and_restoring_a_chat_wake_the_chat_lists() -> None:
     agent_id, connection_id = uuid4(), uuid4()
     context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
@@ -293,7 +320,7 @@ def test_renaming_archiving_and_restoring_a_chat_wake_the_chat_lists() -> None:
 
     assert (
         signals.publish.call_args_list
-        == [call(agent_id, CommunicationSignal(type=CommunicationSignalType.MESSAGE_CHANGED))] * 3
+        == [call(agent_id, CommunicationSignal(type=CommunicationSignalType.THREADS_CHANGED))] * 3
     )
     cast(Mock, service.titles).request.assert_called_once_with(
         connection_id=connection_id, channel_id=str(context.user.id), thread_id="a"

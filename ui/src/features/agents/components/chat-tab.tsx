@@ -483,6 +483,7 @@ function useOpenChatThread(agentId: string) {
     setThreadId,
     archived,
     isArchived: threadId !== null && open.isArchived,
+    isOpenKnown: threadId !== null && open.isKnown,
     isMainKnown: !main.isLoading,
     isMainArchived: main.isArchived,
     needsPick: threadParam === null && !main.isLoading && main.isArchived,
@@ -603,7 +604,7 @@ export function ChatThreadList({ agentId, onOpenThread }: { agentId: string; onO
 }
 
 export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
-  const { threadId, setThreadId, archived, isArchived, needsPick } = useOpenChatThread(agent.id);
+  const { threadId, setThreadId, archived, isArchived, isOpenKnown, needsPick } = useOpenChatThread(agent.id);
 
   const {
     messages,
@@ -777,8 +778,8 @@ export function ChatTab({ agent, isAgentWorking }: ChatTabProps) {
                 liveStatus={liveStatus}
                 isAgentWorking={isAgentWorking}
                 isAwaitingReply={isAwaitingReply}
-                canAnswerApprovals={agent.allowedActions.includes("agent.update") && !isArchived}
-                canSend={canSend && !isArchived}
+                canAnswerApprovals={agent.allowedActions.includes("agent.update") && isOpenKnown && !isArchived}
+                canSend={canSend && isOpenKnown && !isArchived}
                 sendMessage={sendMessage}
                 stopGeneration={stopGeneration}
                 hasEarlierMessages={hasEarlierMessages}

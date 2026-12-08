@@ -2,6 +2,7 @@
 
 import hashlib
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 from uuid import UUID, uuid7
 
 from fastapi import status
@@ -835,6 +836,60 @@ def test_a_chat_archived_while_its_title_is_queued_is_titled_once_restored():
             assert_that(restored_jobs, equal_to(1))
             assert_that(titles.completions.calls, has_length(1))
             assert_that(_thread_titles(context), equal_to({"thread-a": "Restored title"}))
+
+
+def test_a_chat_restored_while_its_title_job_reads_it_as_archived_is_still_titled():
+    steps, titles = _titled_chat_given()
+    with given(steps) as context:
+        titles.completions.reply = "Restored title"
+        _send(context, "hello there", thread_id="thread-a")
+        _agent_replies(context, "Hi!")
+        context.client.delete(f"{_BASE}/{context.agent.id}/web-chat/threads/thread-a", headers=_auth(context))
+        service = context.injector.get(WebChatTitleService)
+        read_title_source = service.repository.title_source
+
+        def restored_after_the_read(thread_row_id):
+            source = read_title_source(thread_row_id)
+            context.client.post(f"{_BASE}/{context.agent.id}/web-chat/threads/thread-a/restore", headers=_auth(context))
+            return source
+
+        with when("the chat is restored after the job read it as archived"):
+            with patch.object(service.repository, "title_source", side_effect=restored_after_the_read):
+                titles.queue.run(service)
+            requeued = len(titles.queue.enqueued)
+            _generate_titles(context, titles)
+        with then("the job is queued again and the chat gets its title"):
+            assert_that(requeued, equal_to(1))
+            assert_that(_thread_titles(context), equal_to({"thread-a": "Restored title"}))
+
+
+def test_a_failed_title_request_does_not_fail_the_send():
+    steps, _titles = _titled_chat_given()
+    with given(steps) as context:
+        with patch.object(WebChatTitleService, "request", side_effect=RuntimeError("database unavailable")):
+            sent = _send(context, "hello there", thread_id="thread-a")
+        with then("the message is accepted once"):
+            assert_that(sent["content"], equal_to("hello there"))
+            assert_that(_count_deliveries(context), equal_to(1))
+
+
+def test_a_chat_named_stream_reads_through_its_details():
+    with given(_GIVEN) as context:
+        _send(context, "hello there", thread_id="stream")
+        response = context.client.get(
+            f"{_BASE}/{context.agent.id}/web-chat/threads/stream/details", headers=_auth(context)
+        )
+        with then("it reads as that chat, not the chat list stream"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(response.json()["thread_id"], equal_to("stream"))
+            assert_that(response.json()["title"], equal_to("hello there"))
+
+
+def _count_deliveries(context) -> int:
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        return len(
+            session.exec(select(CommunicationDelivery).where(CommunicationDelivery.agent_id == context.agent.id)).all()
+        )
 
 
 def test_chats_started_before_titles_existed_are_not_titled():
