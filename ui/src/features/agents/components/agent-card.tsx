@@ -1,15 +1,14 @@
 "use client";
 
-import { formatDistanceToNowStrict } from "date-fns";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 
 import type { AgentSummary } from "../schemas";
-import { canAgent, currentModelOf, formatModelName, isQuiet, isRecent } from "../utils";
+import { canAgent, currentModelOf, formatModelName } from "../utils";
 import { useListedAgentHealth } from "../hooks/use-agents-health";
 import { AgentAvatar } from "./agent-avatar";
 import { AgentMetaBadges } from "./agent-meta-badges";
-import { presenceOf } from "./agent-presence";
+import { lastActiveOf, presenceOf } from "./agent-presence";
 
 interface AgentCardProps {
   agent: AgentSummary;
@@ -40,15 +39,10 @@ export function AgentCard({ agent, bots, href }: AgentCardProps) {
   const presence = presenceOf(agent.status, health, hasActivityPermission);
   const creatorName = agent.creator?.fullName?.trim() || agent.creator?.email;
   const createdAt = new Date(agent.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-  // Any message or model call, so an Agent working only on schedules or webhooks is not read as dormant.
-  const lastActivity = agent.lastActivityAt ? new Date(agent.lastActivityAt) : null;
-  const canReadActivity = hasActivityPermission && agent.lastActivityAt !== undefined;
+  const lastActive = lastActiveOf(agent);
+  const lastActivity = lastActive.at;
   const model = currentModelOf(agent);
   const idle = agent.status === "STOPPED";
-
-  let recencyColor = "var(--ink-3)";
-  if (canReadActivity && (!lastActivity || isQuiet(agent.lastActivityAt))) recencyColor = "var(--warn)";
-  else if (isRecent(agent.lastActivityAt)) recencyColor = "var(--ink)";
 
   return (
     <Link
@@ -125,10 +119,10 @@ export function AgentCard({ agent, bots, href }: AgentCardProps) {
           <div id={`${agent.id}-message`} className="min-w-0">
             <div className="text-[0.68rem]" style={{ color: "var(--ink-4)" }}>Last active</div>
             <div className="flex min-w-0 items-baseline whitespace-nowrap">
-              <span className="shrink-0 text-[0.95rem] font-semibold tracking-tight" style={{ color: recencyColor }}>
-                {!canReadActivity ? "Not available" : lastActivity ? formatDistanceToNowStrict(lastActivity, { addSuffix: true }) : "No activity yet"}
+              <span className="shrink-0 text-[0.95rem] font-semibold tracking-tight" style={{ color: lastActive.color }}>
+                {lastActive.label}
               </span>
-              {canReadActivity && lastActivity && (
+              {lastActive.readable && lastActivity && (
                 <time
                   dateTime={agent.lastActivityAt!}
                   title={lastActivity.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" })}
