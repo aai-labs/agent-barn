@@ -243,6 +243,31 @@ test.describe("Dashboard Page", () => {
     await expect(dashboardPage.hireCard()).toBeVisible();
   });
 
+  test("a reload in list view waits in the list's shape, not the grid's", async ({ page }) => {
+    const hydrationErrors: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error" && /hydrat/i.test(message.text())) hydrationErrors.push(message.text());
+    });
+    await dataSupportPage.agents.interceptGetAgentsRequest({ body: agentListForFilters });
+    await dashboardPage.goto();
+    await dashboardPage.switchView("List");
+    await expect(dashboardPage.teammateList().getByRole("listitem")).toHaveCount(3);
+
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/v1/organizations/*/agents/summaries?*", async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.reload();
+    await expect(dashboardPage.listSkeleton()).toBeVisible();
+    await expect(dashboardPage.hireCard()).toHaveCount(0);
+    release();
+    await expect(dashboardPage.teammateList().getByRole("listitem")).toHaveCount(3);
+    await expect(dashboardPage.listSkeleton()).toHaveCount(0);
+    expect(hydrationErrors).toEqual([]);
+  });
+
   test("filters by status, model and channel together with the search, in either view", async ({ page }) => {
     await dataSupportPage.agents.interceptGetAgentsRequest({ body: agentListForFilters });
     await dashboardPage.goto();
