@@ -6,9 +6,17 @@ from injector import inject, singleton
 
 from api.domains.agent_sizes.lookup import AgentSizeCatalog, AgentSizeLookupService, to_option
 from api.domains.agent_sizes.models import size_is_pending
+from api.domains.agent_storage_sizes.lookup import AgentStorageSizeCatalog, AgentStorageSizeLookupService
+from api.domains.agent_storage_sizes.lookup import to_option as to_storage_option
+from api.domains.agent_storage_sizes.models import format_gibibytes
 from api.domains.agents.exceptions import refuse_on_bot
 from api.domains.agents.models import PlatformAgentRead, PlatformAgentRow
-from api.domains.agents.repository import AgentRepository, AgentSizeUnavailable
+from api.domains.agents.repository import (
+    AgentRepository,
+    AgentSizeUnavailable,
+    AgentStorageSizeTooSmall,
+    AgentStorageSizeUnavailable,
+)
 from api.domains.agents.service import AgentService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import EventDeliveryDispatcher, resolve_actor_identity
@@ -23,6 +31,13 @@ def _size_unavailable() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
         detail="Only an enabled size in the catalog can be set.",
+    )
+
+
+def _storage_size_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Only an enabled storage size in the catalog can be set.",
     )
 
 
@@ -41,6 +56,7 @@ class PlatformAgentService:
 
     repository: AgentRepository
     agent_sizes: AgentSizeLookupService
+    agent_storage_sizes: AgentStorageSizeLookupService
     event_delivery_dispatcher: EventDeliveryDispatcher
     agents: AgentService
 
@@ -58,11 +74,12 @@ class PlatformAgentService:
             pagination=Pagination(page=page, size=page_size),
         )
         catalog = self.agent_sizes.catalog()
+        storage_catalog = self.agent_storage_sizes.catalog()
         return PaginatedItems(
             page=page,
             page_size=page_size,
             total=total,
-            items=[_to_read(row, catalog) for row in rows],
+            items=[_to_read(row, catalog, storage_catalog) for row in rows],
         )
 
     def set_agent_size(
@@ -85,7 +102,7 @@ class PlatformAgentService:
         unchanged = row.agent_size_id == agent_size_id and row.agent_size_set_by_platform == (agent_size_id is not None)
         if unchanged:
             # Before the size rules, so re-sending a size since disabled is the no-op it is.
-            return _to_read(row, self.agent_sizes.catalog())
+            return self._read(row)
         if agent_size_id is not None:
             size = self.agent_sizes.catalog().sizes.get(agent_size_id)
             if size is None or not size.enabled:
@@ -114,7 +131,66 @@ class PlatformAgentService:
         updated = self.repository.get_platform_agent(agent_id)
         if updated is None:
             raise _not_found(agent_id)
-        return _to_read(updated, self.agent_sizes.catalog())
+        return self._read(updated)
+
+    def set_agent_storage_size(
+        self, agent_id: UUID, agent_storage_size_id: UUID | None, context: CurrentUserContext
+    ) -> PlatformAgentRead:
+        """Give one Agent a storage size, or None to clear the override.
+
+        As `set_agent_size`: any enabled size, locking it for the Organization; clearing puts
+        the Agent back on the default and unlocks it. A size smaller than the Agent's volume
+        already is is refused, since a volume only grows.
+        """
+        row = self.repository.get_platform_agent(agent_id)
+        if row is None:
+            raise _not_found(agent_id)
+        agent = self.repository.get_by_id(agent_id)
+        if agent is None:
+            raise _not_found(agent_id)
+        refuse_on_bot(agent)
+        set_by_platform = agent_storage_size_id is not None
+        if (
+            row.agent_storage_size_id == agent_storage_size_id
+            and row.agent_storage_size_set_by_platform == set_by_platform
+        ):
+            return self._read(row)
+        if agent_storage_size_id is not None:
+            size = self.agent_storage_sizes.catalog().sizes.get(agent_storage_size_id)
+            if size is None or not size.enabled:
+                raise _storage_size_unavailable()
+
+        with self.repository.lifecycle_lock(agent.id) as acquired:
+            if not acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Agent {agent.id} has a lifecycle operation already in progress",
+                )
+            try:
+                result = self.repository.set_agent_storage_size_with_event(
+                    agent,
+                    agent_storage_size_id,
+                    actor=resolve_actor_identity(context, agent.organization_id),
+                    actor_display=context.user.full_name or context.user.email,
+                    by_platform=True,
+                )
+            except AgentStorageSizeUnavailable:
+                raise _storage_size_unavailable() from None
+            except AgentStorageSizeTooSmall as error:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "This agent's storage can only grow. "
+                        f"It has {format_gibibytes(error.provisioned_storage_bytes)}."
+                    ),
+                ) from None
+        if result is None:
+            raise _not_found(agent_id)
+        self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
+        updated = self.repository.get_platform_agent(agent_id)
+        if updated is None:
+            raise _not_found(agent_id)
+        return self._read(updated)
 
     def restart_agent(self, agent_id: UUID, context: CurrentUserContext) -> PlatformAgentRead:
         """Restart any Agent, or start one that is not running; see AgentService."""
@@ -122,10 +198,15 @@ class PlatformAgentService:
         row = self.repository.get_platform_agent(agent_id)
         if row is None:
             raise _not_found(agent_id)
-        return _to_read(row, self.agent_sizes.catalog())
+        return self._read(row)
+
+    def _read(self, row: PlatformAgentRow) -> PlatformAgentRead:
+        return _to_read(row, self.agent_sizes.catalog(), self.agent_storage_sizes.catalog())
 
 
-def _to_read(row: PlatformAgentRow, catalog: AgentSizeCatalog) -> PlatformAgentRead:
+def _to_read(
+    row: PlatformAgentRow, catalog: AgentSizeCatalog, storage_catalog: AgentStorageSizeCatalog
+) -> PlatformAgentRead:
     size = catalog.resolve(row.agent_size_id)
     return PlatformAgentRead(
         id=row.id,
@@ -139,4 +220,8 @@ def _to_read(row: PlatformAgentRow, catalog: AgentSizeCatalog) -> PlatformAgentR
         agent_size=to_option(size),
         agent_size_set_by_platform=row.agent_size_set_by_platform,
         pending_size=size_is_pending(row.running_resources, size),
+        agent_storage_size_id=row.agent_storage_size_id,
+        agent_storage_size=to_storage_option(storage_catalog.resolve(row.agent_storage_size_id)),
+        agent_storage_size_set_by_platform=row.agent_storage_size_set_by_platform,
+        provisioned_storage_bytes=row.provisioned_storage_bytes,
     )
