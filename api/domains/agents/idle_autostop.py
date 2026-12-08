@@ -38,29 +38,27 @@ WATCH_INTERVAL_SECONDS = 86_400
 
 
 def last_used_at(
-    started_at: datetime | None,
+    created_at: datetime,
     message_times: Iterable[datetime | None],
     call_times: Iterable[datetime | None],
-) -> datetime | None:
-    """The latest sign the Agent was in use: its start, a Conversation Message either way, or a
-    successful model call. None when its start is not known."""
-    if started_at is None:
-        return None
-    return max([started_at, *(t for t in message_times if t is not None), *(t for t in call_times if t is not None)])
+) -> datetime:
+    """The Agent's last activity, as its card shows it: its latest Conversation Message either
+    way or successful model call. An Agent with neither counts from when it was created.
+    Starts are not use: a restart, by a person or the platform, does not keep an Agent running."""
+    return max([created_at, *(t for t in message_times if t is not None), *(t for t in call_times if t is not None)])
 
 
-def is_idle(last_used: datetime | None, policy: IdleAutostopPolicy, now: datetime) -> bool:
-    """Whether idle autostop stops an Agent last used at `last_used`. Never when the policy is
-    off, or when its start is not known: a stop nobody can explain is worse than a pod kept."""
-    if not policy.enabled or last_used is None:
+def is_idle(last_used: datetime, policy: IdleAutostopPolicy, now: datetime) -> bool:
+    """Whether idle autostop stops an Agent last used at `last_used`. Never when the policy is off."""
+    if not policy.enabled:
         return False
     return now - last_used >= timedelta(days=policy.idle_days)
 
 
-def stops_after(last_used: datetime | None, policy: IdleAutostopPolicy) -> datetime | None:
+def stops_after(last_used: datetime, policy: IdleAutostopPolicy) -> datetime | None:
     """When an Agent last used at `last_used` becomes idle; the first sweep at or after it stops
     the Agent. None when it never will."""
-    if not policy.enabled or last_used is None:
+    if not policy.enabled:
         return None
     return last_used + timedelta(days=policy.idle_days)
 
@@ -71,12 +69,12 @@ class AgentIdleAutostopRead(BaseModel):
     #: Whether idle autostop is on for the Agent's Organization.
     enabled: bool
     idle_days: int
-    #: The latest of its start, a message either way and a model call, its Bots' included.
-    #: None while it does not apply.
+    #: Its last activity (a message either way or a model call, its Bots' included), else
+    #: when it was created. None while it does not apply.
     last_used_at: datetime | None = None
     #: When it becomes idle; the daily sweep stops it at its first run from then. None when
     #: it will not be stopped for being idle: autostop is off, the Agent is not running, is
-    #: held, is a Bot (its parent's use decides), or its start is not known.
+    #: held, or is a Bot (its parent's use decides).
     stops_after: datetime | None = None
 
 
@@ -168,12 +166,12 @@ class IdleAutostopService:
         """Read under the Agent's lifecycle lock."""
         return is_idle(self._last_used(agent), policy, now)
 
-    def _last_used(self, agent: Agent) -> datetime | None:
+    def _last_used(self, agent: Agent) -> datetime:
         """A parent's Bots run in its pod and stop with it, so their use counts as the parent's."""
         ids = [agent.id, *(bot.id for bot in self.agent_repository.find_live_bots(agent.id))]
         scope = AuthorizationScope(organization_id=agent.organization_id)
         return last_used_at(
-            agent.started_at,
+            agent.created_at,
             self._times(self.conversation_repository.latest_message_times_for_agents(ids, scope), ids),
             self._times(self.activity_repository.latest_call_times_for_agents(ids, scope), ids),
         )

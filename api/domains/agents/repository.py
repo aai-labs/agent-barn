@@ -1467,7 +1467,6 @@ class AgentRepository:
             persisted.provisioned_storage_bytes = agent.provisioned_storage_bytes
             persisted.running_agents_md_chars = agent.running_agents_md_chars
             persisted.running_config_digest = agent.running_config_digest
-            persisted.started_at = agent.started_at
             persisted.communication_key_encrypted = agent.communication_key_encrypted
             session.add(persisted)
             session.flush()
