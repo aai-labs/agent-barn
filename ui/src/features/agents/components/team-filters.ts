@@ -1,8 +1,16 @@
+import { LayoutGrid, List } from "lucide-react";
+
+import type { ViewOption } from "@/components/view-toggle";
+
 import type { AgentHealth, AgentSummary } from "../schemas";
 import { canAgent, channelLabel, currentModelOf, formatModelName, isQuiet } from "../utils";
 import { presenceOf, type PresenceLabel } from "./agent-presence";
 
 export type TeamView = "grid" | "list";
+export const TEAM_VIEW_OPTIONS: ViewOption<TeamView>[] = [
+  { view: "grid", label: "Grid", icon: LayoutGrid },
+  { view: "list", label: "List", icon: List },
+];
 
 export type TeamStatusFilter = "working" | "initializing" | "running" | "disconnected" | "attention" | "idle" | "quiet";
 

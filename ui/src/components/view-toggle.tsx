@@ -1,19 +1,22 @@
 "use client";
 
-import { LayoutGrid, List } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
-import type { TeamView } from "./team-filters";
+export type ViewOption<View extends string> = { view: View; label: string; icon: LucideIcon };
 
-const VIEWS: { view: TeamView; label: string; icon: typeof List }[] = [
-  { view: "grid", label: "Grid", icon: LayoutGrid },
-  { view: "list", label: "List", icon: List },
-];
-
-/** Switches the Team page between its cards and its list; mirrors the Task pages' toggle. */
-export function TeamViewToggle({ value, onChange }: { value: TeamView; onChange: (view: TeamView) => void }) {
+/** Switches a page between ways of showing the same things, such as a board and a list. */
+export function ViewToggle<View extends string>({
+  views,
+  value,
+  onChange,
+}: {
+  views: ViewOption<View>[];
+  value: View;
+  onChange: (view: View) => void;
+}) {
   return (
     <div role="group" aria-label="View" className="inline-flex rounded-lg border p-0.5" style={{ borderColor: "var(--line)" }}>
-      {VIEWS.map(({ view, label, icon: Icon }) => (
+      {views.map(({ view, label, icon: Icon }) => (
         <button
           key={view}
           type="button"
