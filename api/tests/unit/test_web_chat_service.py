@@ -2,8 +2,10 @@ import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 from uuid import uuid4
+
+from redis.exceptions import RedisError
 
 from api.core.config import Config
 from api.domains.auth.models import CurrentUserContext
@@ -273,3 +275,26 @@ def test_the_thread_list_stream_sends_the_list_only_when_it_changes() -> None:
         f"data: [{second.model_dump_json()},{first.model_dump_json()}]\n\n",
         ": keep-alive\n\n",
     ]
+
+
+def test_renaming_archiving_and_restoring_a_chat_wake_the_chat_lists() -> None:
+    agent_id, connection_id = uuid4(), uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+    signals = Mock()
+    signals.publish.side_effect = [None, None, RedisError("down")]
+    service = _service(agent_id, connection_id, signals)
+    repository = cast(Mock, service.web_chat_repository)
+    repository.list_threads.return_value = []
+    repository.list_thread_metadata.return_value = {}
+
+    service.rename_thread(agent_id, "a", "Renamed", context)
+    service.delete_thread(agent_id, "a", context)
+    service.restore_thread(agent_id, "a", context)
+
+    assert (
+        signals.publish.call_args_list
+        == [call(agent_id, CommunicationSignal(type=CommunicationSignalType.MESSAGE_CHANGED))] * 3
+    )
+    cast(Mock, service.titles).request.assert_called_once_with(
+        connection_id=connection_id, channel_id=str(context.user.id), thread_id="a"
+    )

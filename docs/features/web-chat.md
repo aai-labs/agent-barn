@@ -36,15 +36,19 @@ is in the [Communications change log](communications/CHANGELOG.md). Bots support
 
 A chat whose first message is sent through Web Chat is marked for a generated title; chats
 that already had messages when titles were introduced keep their first-message title.
-When the Member's chat list is read (`GET threads` or `GET threads/stream`) and a marked
-chat has a reply from the Agent, no custom name and no title yet, the API records the
-request once and queues it for the worker
-(`../../api/domains/web_chat/titles.py`). The worker asks the Agent's model, on the
-Agent's own model key so the call is billed to the Agent, for a title of at most six
-words from the chat's first message and first reply, keeps its first line (at most 80
-characters), stores it and wakes the chat list stream. A failed call is not retried: the
-chat keeps its first-message title. A custom name always wins, including one set before
-the title arrives.
+Only sending a message or restoring a chat (both `agent.update`) asks for a title; reading
+the chat list never does. When a marked chat has no custom name, no title and no request
+yet, the API records the request and queues a job for the worker 10 seconds later
+(`../../api/domains/web_chat/titles.py`). Once the chat has a reply from the Agent, the
+worker asks the Agent's model, on the Agent's own model key so the call is billed to the
+Agent, for a title of at most six words from the chat's first message and first reply,
+keeps its first line (at most 80 characters), stores it and wakes the chat list stream.
+While there is no reply and a turn in the chat is still pending or running, the job
+checks again after 10, 20, 40 and 80 seconds, then every 2 minutes, for up to 15 minutes
+in all. When the turn ends without a reply, the wait runs out, or
+the chat is archived, the job drops the request, so the next send, or restoring the
+chat, asks again. A failed model call is not retried: the chat keeps its first-message
+title. A custom name always wins, including one set before the title arrives.
 
 ## The Web Chat Connection
 
@@ -62,7 +66,7 @@ need `agent.update`, and every route acts only on the caller's own chats.
 | Route | Permission | Behaviour |
 |---|---|---|
 | `GET threads` | `activity.read` | The caller's chats with messages, most recent first, archived ones left out. `limit` 1–100 (default 100). `before_message_id` continues after the chat whose `last_message_id` it is. With `archived=true`, the caller's archived chats instead, most recently archived first and including ones with no messages; `before_thread_id` continues after that archived chat. Each cursor with the other list is `422`. |
-| `GET threads/stream` | `activity.read` | Server-sent events: the caller's newest 100 chats as one JSON array on connect, then the whole array again whenever a wakeup for the Agent changes it, with keep-alive comments while idle. |
+| `GET threads/stream` | `activity.read` | Server-sent events: the caller's newest 100 chats as one JSON array on connect, then the whole array again whenever a wakeup for the Agent changes it, with keep-alive comments while idle. Messages, generated titles, renames, archiving and restoring each send a wakeup. |
 | `PATCH threads/{thread_id}` | `agent.update` | Sets the chat's custom name. Works before the chat's first message. |
 | `DELETE threads/{thread_id}` | `agent.update` | Archives the chat: hidden from the list, messages kept. Restoring it or sending to it again brings it back. |
 | `POST threads/{thread_id}/restore` | `agent.update` | Brings an archived chat back to the list; `204` whether or not it was archived. |

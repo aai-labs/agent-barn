@@ -8,10 +8,18 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 - Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes, though on OpenClaw a command already started still finishes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles; a rail beside the chat jumps to the viewer's own messages; on a phone the chat list opens in a sheet.
 - In transition: fixes from the PR review.
-- Next: title requests only from sending and replies, attachment retries, live updates kept while older messages load, and the open chat's archive state read from the API.
+- Next: attachment retries, live updates kept while older messages load, and the open chat's archive state read from the API.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-08 — Chat list wakeups and title requests from sending
+
+- Fixed: renaming, archiving or restoring a chat sent no wakeup, so another tab's chat list kept the old state until something else changed it. Each now wakes the chat list stream.
+- Fixed: reading the chat list (`GET threads` or `GET threads/stream`, both `activity.read`) asked the Agent's model for titles, a billed call a read-only Member could cause. Only sending a message or restoring a chat (`agent.update`) asks now. The send queues a job 10 seconds later that waits for the Agent's first reply while a turn is still pending or running, for up to 15 minutes, instead of the list asking once a reply existed.
+- Fixed: a chat archived while its title was queued kept a request nothing would take again, so after a restore it never got a title. The job now drops the request when it finds the chat archived, or when the turn ends without a reply, and restoring or the next send asks again.
+- Changed: a chat that wanted a title when this shipped and has a reply but no request is titled on its next send or restore, not when the list is read.
+- Verified live on local k3d (OpenClaw `2026.8.2`): a new chat whose first turn ran `sleep 30` was requested at send, replied about 54 seconds later, and was titled 85 seconds after the send, at the job's 80-second check.
 
 ### 2026-12-08 — OpenClaw tool status for each Bot
 

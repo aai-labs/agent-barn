@@ -67,5 +67,5 @@ def playbook_extraction_actor(extraction_id: str) -> None:
     max_retries=0,
     time_limit=WEB_CHAT_TITLE_TIME_LIMIT_MS,
 )
-def web_chat_title_actor(thread_row_id: str) -> None:
-    web_chat_worker.generate_title(UUID(thread_row_id))
+def web_chat_title_actor(thread_row_id: str, waited_seconds: int = 0) -> None:
+    web_chat_worker.generate_title(UUID(thread_row_id), waited_seconds)

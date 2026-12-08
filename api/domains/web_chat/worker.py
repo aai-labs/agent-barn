@@ -20,5 +20,5 @@ def _get_injector() -> Injector:
     return _injector
 
 
-def generate_title(thread_row_id: UUID) -> None:
-    _get_injector().get(WebChatTitleService).generate(thread_row_id)
+def generate_title(thread_row_id: UUID, waited_seconds: int) -> None:
+    _get_injector().get(WebChatTitleService).generate(thread_row_id, waited_seconds)

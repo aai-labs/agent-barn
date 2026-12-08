@@ -35,7 +35,9 @@ class ThreadSummary:
 class TitleSource:
     agent_id: UUID
     question: str
-    reply: str
+    reply: str | None
+    archived: bool
+    turn_active: bool
 
 
 @dataclass(frozen=True)
@@ -569,40 +571,25 @@ class WebChatRepository:
             )
             session.commit()
 
-    def claim_title_requests(self, *, connection_id: UUID, channel_id: str, thread_ids: list[str]) -> list[UUID]:
-        replied = (
-            select(AgentChatMessage.id)
-            .where(
-                col(AgentChatMessage.connection_id) == connection_id,
-                col(AgentChatMessage.channel_id) == channel_id,
-                col(AgentChatMessage.thread_id) == col(WebChatThread.thread_id),
-                col(AgentChatMessage.direction) == MessageDirection.OUTBOUND,
-            )
-            .exists()
-        )
+    def claim_title_request(self, *, connection_id: UUID, channel_id: str, thread_id: str) -> UUID | None:
         with Session(self.delegate.engine) as session:
-            claimed = (
-                session.exec(
-                    update(WebChatThread)
-                    .where(
-                        col(WebChatThread.connection_id) == connection_id,
-                        col(WebChatThread.channel_id) == channel_id,
-                        col(WebChatThread.thread_id).in_(thread_ids),
-                        col(WebChatThread.title_wanted).is_(True),
-                        col(WebChatThread.title_requested_at).is_(None),
-                        col(WebChatThread.generated_title).is_(None),
-                        col(WebChatThread.display_name).is_(None),
-                        col(WebChatThread.deleted_at).is_(None),
-                        replied,
-                    )
-                    .values(title_requested_at=datetime.now(UTC))
-                    .returning(col(WebChatThread.id))
+            claimed = session.exec(
+                update(WebChatThread)
+                .where(
+                    col(WebChatThread.connection_id) == connection_id,
+                    col(WebChatThread.channel_id) == channel_id,
+                    col(WebChatThread.thread_id) == thread_id,
+                    col(WebChatThread.title_wanted).is_(True),
+                    col(WebChatThread.title_requested_at).is_(None),
+                    col(WebChatThread.generated_title).is_(None),
+                    col(WebChatThread.display_name).is_(None),
+                    col(WebChatThread.deleted_at).is_(None),
                 )
-                .scalars()
-                .all()
-            )
+                .values(title_requested_at=datetime.now(UTC))
+                .returning(col(WebChatThread.id))
+            ).scalar_one_or_none()
             session.commit()
-            return list(claimed)
+            return claimed
 
     def release_title_request(self, thread_row_id: UUID) -> None:
         with Session(self.delegate.engine) as session:
@@ -623,7 +610,7 @@ class WebChatRepository:
             if found is None:
                 return None
             thread, agent_id = found
-            if thread.display_name is not None or thread.generated_title is not None or thread.deleted_at is not None:
+            if thread.display_name is not None or thread.generated_title is not None:
                 return None
 
             def first(direction: MessageDirection) -> str | None:
@@ -640,10 +627,29 @@ class WebChatRepository:
                 ).first()
 
             question = first(MessageDirection.INBOUND)
-            reply = first(MessageDirection.OUTBOUND)
-            if question is None or reply is None:
+            if question is None:
                 return None
-            return TitleSource(agent_id=agent_id, question=question, reply=reply)
+            turn_active = session.exec(
+                select(CommunicationDelivery.id)
+                .join(AgentChatMessage, col(AgentChatMessage.id) == col(CommunicationDelivery.message_id))
+                .where(
+                    col(AgentChatMessage.connection_id) == thread.connection_id,
+                    col(AgentChatMessage.channel_id) == thread.channel_id,
+                    col(AgentChatMessage.thread_id) == thread.thread_id,
+                    col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
+                    col(CommunicationDelivery.status).in_(
+                        [CommunicationDeliveryStatus.PENDING, CommunicationDeliveryStatus.PROCESSING]
+                    ),
+                )
+                .limit(1)
+            ).first()
+            return TitleSource(
+                agent_id=agent_id,
+                question=question,
+                reply=first(MessageDirection.OUTBOUND),
+                archived=thread.deleted_at is not None,
+                turn_active=turn_active is not None,
+            )
 
     def set_generated_title(self, thread_row_id: UUID, title: str) -> bool:
         with Session(self.delegate.engine) as session:
