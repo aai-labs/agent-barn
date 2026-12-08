@@ -1445,6 +1445,97 @@ def test_a_hermes_stop_that_arrives_before_the_run_starts_stops_it_once_started(
     ]
 
 
+def test_a_hermes_turn_cancelled_before_it_starts_never_reaches_the_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    calls: list[tuple[str, dict | None]] = []
+
+    def fake_http_request(method, url, *, headers, payload=None):
+        calls.append((url, payload))
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+
+    adapter.request_local_cancel("delivery-1")
+    adapter._run_and_drain(_DELIVERY, adapter.session_key_for(_DELIVERY))
+
+    assert not any("/v1/runs" in url for url, _ in calls)
+    assert [payload for url, payload in calls if url.endswith("/complete")] == [
+        {"succeeded": False, "error_code": "CANCELLED", "error_message": "Cancelled by user"}
+    ]
+
+
+def test_an_openclaw_turn_renews_its_claim_while_the_runtime_works(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch)
+    renewed = threading.Event()
+    monkeypatch.setattr(adapter, "_LEASE_HEARTBEAT_SECONDS", 0.01)
+
+    def fake_http_request(method, url, *, headers, payload=None, **_):
+        if "/renew" in url:
+            renewed.set()
+            return {"cancel_requested": False}
+        return None
+
+    def fake_turn(url, *, payload, **_):
+        assert renewed.wait(5)
+        return {"choices": [{"message": {"content": "agent reply"}}]}
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
+
+    adapter.run_delivery(_delivery())
+
+    assert renewed.is_set()
+
+
+def test_a_cancel_whose_signal_was_missed_is_found_when_the_claim_is_renewed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    adapter = _load_adapter(monkeypatch)
+    hung_up = threading.Event()
+    completions: list[dict | None] = []
+    monkeypatch.setattr(adapter, "_LEASE_HEARTBEAT_SECONDS", 0.01)
+    monkeypatch.setattr(adapter, "_disconnect", lambda _connection: hung_up.set())
+
+    def fake_http_request(method, url, *, headers, payload=None, **_):
+        if "/renew" in url:
+            return {"cancel_requested": True}
+        if url.endswith("/complete"):
+            completions.append(payload)
+        return None
+
+    def fake_turn(url, *, payload, on_connected, **_):
+        on_connected(object())
+        assert hung_up.wait(5)
+        raise ConnectionResetError("closed by the adapter")
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
+
+    adapter.run_delivery(_delivery())
+
+    assert completions == [{"succeeded": False, "error_code": "CANCELLED", "error_message": "Cancelled by user"}]
+
+
+def test_reconnecting_the_control_stream_renews_in_flight_claims_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch)
+    adapter.IN_FLIGHT.begin("delivery-1")
+    renew_now = adapter.IN_FLIGHT.renew_signal("delivery-1")
+
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return io.BytesIO(b"")
+
+        def __exit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(adapter.urllib.request, "urlopen", lambda *_args, **_kwargs: Response())
+
+    adapter.consume_control_stream(Mock())
+
+    assert renew_now is not None and renew_now.is_set()
+
+
 def test_a_cancel_signal_runs_the_turns_abort_off_the_control_stream(monkeypatch: pytest.MonkeyPatch) -> None:
     adapter = _load_adapter(monkeypatch)
     aborted = threading.Event()

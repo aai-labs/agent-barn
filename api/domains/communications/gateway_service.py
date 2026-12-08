@@ -24,6 +24,7 @@ from api.domains.communications.models import (
     NormalizedCommunicationEnvelope,
     RuntimeDeliveryRead,
     RuntimeDeliveryResult,
+    RuntimeLeaseRenewal,
     RuntimeReplyCreate,
 )
 from api.domains.communications.operations import CommunicationOperationalRepository
@@ -216,7 +217,7 @@ class CommunicationsGatewayService:
         delivery_id: UUID,
         *,
         awaiting_input: bool = False,
-    ) -> bool:
+    ) -> RuntimeLeaseRenewal | None:
         if agent.status != AgentStatus.RUNNING:
             raise RuntimeError("Agent is not running")
         return self.delivery_repository.renew_runtime_delivery_lease(

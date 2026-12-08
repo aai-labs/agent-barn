@@ -6,12 +6,20 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Current state
 
-- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles; a rail beside the chat jumps to the viewer's own messages; on a phone the chat list opens in a sheet.
-- In transition: nothing.
-- Next: nothing.
+- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes, though on OpenClaw a command already started still finishes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles; a rail beside the chat jumps to the viewer's own messages; on a phone the chat list opens in a sheet.
+- In transition: fixes from the PR review.
+- Next: OpenClaw tool status for each Bot, title requests only from sending and replies, attachment retries, live updates kept while older messages load, and the open chat's archive state read from the API.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-08 — Stop holds when its signal is missed
+
+- Fixed: a Hermes turn stopped before its run started still started the run, and stopped it only once Hermes returned the run id. The adapter now checks before `POST /v1/runs` and completes the turn as `CANCELLED` without calling Hermes.
+- Fixed: a Stop whose signal was lost, because the runtime's control stream was down or Redis failed to publish it, left the runtime working. The lease renewal now answers `{"cancel_requested": bool}`, and the adapter renews every in-flight claim as soon as the control stream reconnects, else at the next 60-second renewal, and stops the turn when it was cancelled.
+- Fixed: OpenClaw turns never renewed their 120-second claim, so a turn running longer stopped showing tool status. The adapter now renews it every 60 seconds while the turn runs, as it does for Hermes.
+- Changed: the Web Chat and runtime documents now say that on OpenClaw, Stop aborts the run and its model calls, but a command the run already started keeps running until it ends, as the earlier live check found.
+- Verified live on local k3d (Hermes `v2026.8.19`, OpenClaw `2026.8.2`), stopping a turn running `sleep 90 && echo finished > <file>` while Redis was scaled to zero, so the API logged the cancel signal's publish as failed. Hermes ended the turn as `CANCELLED` at its next renewal, 50 seconds after Stop, and never wrote the file. With the communications pod also restarted, the reconnect caught it 36 seconds after Stop, before the next renewal was due, and again the file was never written. OpenClaw ended the turn at its first renewal, 48 seconds after Stop. An OpenClaw turn running `sleep 130 && date` still posted a tool status 148 seconds in, past its 120-second claim, and then its reply.
 
 ### 2026-12-07 — Older history and Connection fix
 

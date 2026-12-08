@@ -100,6 +100,7 @@ class InFlightTurn:
     def __init__(self, cancel_requested: bool) -> None:
         self.cancel_requested = cancel_requested
         self.abort: Callable[[], None] | None = None
+        self.renew_now = threading.Event()
 
 
 class InFlightDeliveries:
@@ -127,8 +128,20 @@ class InFlightDeliveries:
 
     def clear(self, delivery_id: str) -> None:
         with self._lock:
-            self._turns.pop(delivery_id, None)
+            turn = self._turns.pop(delivery_id, None)
             self._pending_cancel_requests.pop(delivery_id, None)
+        if turn is not None:
+            turn.renew_now.set()
+
+    def renew_signal(self, delivery_id: str) -> threading.Event | None:
+        with self._lock:
+            turn = self._turns.get(delivery_id)
+            return turn.renew_now if turn is not None else None
+
+    def renew_all_now(self) -> None:
+        with self._lock:
+            for turn in self._turns.values():
+                turn.renew_now.set()
 
     def request_cancel(self, delivery_id: str) -> Callable[[], None] | None:
         """Mark the turn cancelled and return its abort, if one is recorded yet."""
@@ -376,8 +389,8 @@ def complete_delivery(delivery_id: str, *, succeeded: bool, error: Exception | N
     )
 
 
-def renew_delivery_lease(delivery_id: str, *, awaiting_input: bool = False) -> None:
-    http_request(
+def renew_delivery_lease(delivery_id: str, *, awaiting_input: bool = False) -> dict | None:
+    return http_request(
         "POST",
         f"{COMMUNICATIONS_URL}/agents/{AGENT_ID}/deliveries/{delivery_id}/renew"
         f"?awaiting_input={'true' if awaiting_input else 'false'}",
@@ -406,13 +419,35 @@ def _publish_awaiting_input(delivery_id: str, session_key: str) -> None:
 
 
 def _heartbeat_delivery_lease(delivery_id: str, stopped: threading.Event, session_key: str) -> None:
-    while not stopped.wait(_LEASE_HEARTBEAT_SECONDS):
+    renew_now = IN_FLIGHT.renew_signal(delivery_id) or threading.Event()
+    while True:
+        renew_now.wait(_LEASE_HEARTBEAT_SECONDS)
+        renew_now.clear()
+        if stopped.is_set():
+            return
         try:
-            renew_delivery_lease(delivery_id, awaiting_input=_is_awaiting_input(session_key))
+            renewal = renew_delivery_lease(delivery_id, awaiting_input=_is_awaiting_input(session_key))
         except Exception as exc:
-            # A transient renewal failure must not interrupt a healthy Hermes
-            # run; the next heartbeat can still extend its original lease.
+            # A transient renewal failure must not interrupt a healthy run;
+            # the next heartbeat can still extend its original lease.
             print(f"[communications-adapter] lease renewal failed: {exc}", flush=True)
+            continue
+        if (
+            isinstance(renewal, dict)
+            and renewal.get("cancel_requested")
+            and not IN_FLIGHT.is_cancel_requested(delivery_id)
+        ):
+            request_local_cancel(delivery_id)
+
+
+def _start_heartbeat(delivery_id: str, session_key: str) -> threading.Event:
+    stopped = threading.Event()
+    threading.Thread(
+        target=_heartbeat_delivery_lease,
+        args=(delivery_id, stopped, session_key),
+        daemon=True,
+    ).start()
+    return stopped
 
 
 def post_reply_best_effort(delivery_id: str, text: str, *, suffix: str = "", approval: dict | None = None) -> None:
@@ -556,6 +591,7 @@ def run_delivery_chat_completions(delivery: dict) -> None:
     envelope = delivery["envelope"]
     session_key = session_key_for(delivery)
     IN_FLIGHT.begin(delivery_id)
+    heartbeat_stopped = _start_heartbeat(delivery_id, session_key)
     _mark_turn_started(delivery_id)
 
     def on_connected(connection: http.client.HTTPConnection) -> None:
@@ -604,6 +640,7 @@ def run_delivery_chat_completions(delivery: dict) -> None:
             payload=completion,
         )
     finally:
+        heartbeat_stopped.set()
         IN_FLIGHT.clear(delivery_id)
 
 
@@ -730,17 +767,13 @@ def run_delivery_hermes(delivery: dict) -> None:
 def _run_and_drain(delivery: dict, session_key: str) -> None:
     delivery_id = delivery["delivery_id"]
     text = delivery["envelope"].get("text", "")
-    heartbeat_stopped = threading.Event()
-    heartbeat = threading.Thread(
-        target=_heartbeat_delivery_lease,
-        args=(delivery_id, heartbeat_stopped, session_key),
-        daemon=True,
-    )
-    heartbeat.start()
     IN_FLIGHT.begin(delivery_id)
+    heartbeat_stopped = _start_heartbeat(delivery_id, session_key)
     _mark_turn_started(delivery_id)
     run_id = None
     try:
+        if IN_FLIGHT.is_cancel_requested(delivery_id):
+            raise _TurnCancelled
         started = http_request(
             "POST",
             f"{RUNTIME_API_URL}/v1/runs",
@@ -992,6 +1025,7 @@ def consume_control_stream(worker: DeliveryWorker) -> None:
         },
     )
     with urllib.request.urlopen(req, timeout=60) as response:
+        IN_FLIGHT.renew_all_now()
         for raw_line in response:
             line = raw_line.decode(errors="replace").strip()
             if not line.startswith("data: "):

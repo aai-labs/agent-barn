@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from hamcrest import assert_that, empty, is_
+from hamcrest import assert_that, empty, equal_to
 
 from api.core.config import Config
 from api.domains.agents.models import Agent, AgentStatus, AgentType
@@ -22,6 +22,7 @@ from api.domains.communications.models import (
     NormalizedCommunicationEnvelope,
     RuntimeDeliveryRead,
     RuntimeDeliveryResult,
+    RuntimeLeaseRenewal,
     RuntimeReplyCreate,
 )
 from api.domains.communications.plugins.base import GatewayDeliveryPlugin, InboundAdmissionResult, PlatformPlugin
@@ -267,11 +268,11 @@ def test_gateway_renews_only_the_authenticated_agents_live_delivery() -> None:
     connection = cast(CommunicationConnection, _connection())
     service, deliveries = _service(connection, _delivery_plugin())
     agent = cast(Agent, SimpleNamespace(id=uuid4(), status=AgentStatus.RUNNING))
-    deliveries.renew_runtime_delivery_lease.return_value = True
+    deliveries.renew_runtime_delivery_lease.return_value = RuntimeLeaseRenewal(cancel_requested=True)
 
     renewed = service.renew_runtime_delivery_lease(agent, uuid4())
 
-    assert_that(renewed, is_(True))
+    assert_that(renewed, equal_to(RuntimeLeaseRenewal(cancel_requested=True)))
     deliveries.renew_runtime_delivery_lease.assert_called_once()
     assert deliveries.renew_runtime_delivery_lease.call_args.kwargs["agent_id"] == agent.id
 

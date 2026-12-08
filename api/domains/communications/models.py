@@ -854,6 +854,10 @@ class RuntimeLiveUpdate(PydanticBaseModel):
     status: str | None = Field(default=None, min_length=1, max_length=500)
 
 
+class RuntimeLeaseRenewal(PydanticBaseModel):
+    cancel_requested: bool
+
+
 class RuntimeDeliveryResult(PydanticBaseModel):
     succeeded: bool
     error_code: str | None = Field(default=None, max_length=100)
