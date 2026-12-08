@@ -73,7 +73,7 @@ def stream_web_chat_threads(
 
 
 @web_chat_router.get(
-    "/{agent_id}/web-chat/threads/{thread_id}",
+    "/{agent_id}/web-chat/threads/{thread_id}/details",
     response_model=WebChatThreadRead,
 )
 def get_web_chat_thread(

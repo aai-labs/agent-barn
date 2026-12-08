@@ -88,7 +88,8 @@ class WebChatTitleService:
         if source is None:
             return
         if source.archived:
-            self.repository.release_title_request(thread_row_id)
+            if not self.repository.release_title_request(thread_row_id, only_if_archived=True):
+                self._enqueue(thread_row_id, delay_seconds=TITLE_FIRST_WAIT_SECONDS, waited_seconds=0)
             return
         if source.reply is None:
             step = min(max(waited_seconds, TITLE_FIRST_WAIT_SECONDS), TITLE_MAX_WAIT_STEP_SECONDS)

@@ -614,14 +614,16 @@ class WebChatRepository:
             session.commit()
             return claimed
 
-    def release_title_request(self, thread_row_id: UUID) -> None:
+    def release_title_request(self, thread_row_id: UUID, *, only_if_archived: bool = False) -> bool:
         with Session(self.delegate.engine) as session:
-            session.exec(
-                update(WebChatThread)
-                .where(col(WebChatThread.id) == thread_row_id, col(WebChatThread.generated_title).is_(None))
-                .values(title_requested_at=None)
+            statement = update(WebChatThread).where(
+                col(WebChatThread.id) == thread_row_id, col(WebChatThread.generated_title).is_(None)
             )
+            if only_if_archived:
+                statement = statement.where(col(WebChatThread.deleted_at).is_not(None))
+            released = session.exec(statement.values(title_requested_at=None)).rowcount > 0
             session.commit()
+            return released
 
     def title_source(self, thread_row_id: UUID) -> TitleSource | None:
         with Session(self.delegate.engine) as session:

@@ -610,8 +610,8 @@ test.describe("Agent Detail Page", () => {
         await route.fulfill({ status: 204, body: "" });
         return;
       }
-      const one = url.pathname.match(/\/threads\/([^/]+)$/)?.[1];
-      if (method === "GET" && one && one !== "stream") {
+      const one = url.pathname.match(/\/threads\/([^/]+)\/details$/)?.[1];
+      if (method === "GET" && one) {
         const found = chats.find((c) => c.thread_id === one) ?? chat(one, "New chat", 9);
         await route.fulfill({ json: { ...found, archived: archived.has(one) } });
         return;
@@ -684,8 +684,8 @@ test.describe("Agent Detail Page", () => {
     const archivedIds = new Set(["main", "thread-old"]);
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
       const url = new URL(route.request().url());
-      const one = url.pathname.match(/\/threads\/([^/]+)$/)?.[1];
-      if (one && one !== "stream") {
+      const one = url.pathname.match(/\/threads\/([^/]+)\/details$/)?.[1];
+      if (one) {
         await route.fulfill({ json: chat(one, one === "main" ? "Main chat" : "An old chat", 1, archivedIds.has(one)) });
         return;
       }

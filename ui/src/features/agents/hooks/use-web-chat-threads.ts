@@ -150,7 +150,7 @@ export function useWebChatThread(agentId: string, threadId: string) {
     queryKey: agentsKey.webChatThread(agentId, threadId),
     queryFn: async () => {
       const response = await api.get<WebChatThread>(
-        `${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}`,
+        `${orgApiBase}/agents/${agentId}/web-chat/threads/${encodeURIComponent(threadId)}/details`,
         { schema: WebChatThreadSchema },
       );
       return response.data;

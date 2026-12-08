@@ -118,9 +118,12 @@ class WebChatService:
             provider_metadata={APPROVAL_METADATA_KEY: approval_id} if approval_id else {},
         )
         accepted = self.gateway.accept_inbound(connection.id, envelope)
-        self.titles.request(
-            connection_id=connection.id, channel_id=location.id, thread_id=location.thread_id or MAIN_THREAD_ID
-        )
+        try:
+            self.titles.request(
+                connection_id=connection.id, channel_id=location.id, thread_id=location.thread_id or MAIN_THREAD_ID
+            )
+        except Exception:
+            logger.exception("Could not request a title for Web Chat message %s", accepted.message_id)
         return WebChatMessageRead(
             id=accepted.message_id,
             direction=MessageDirection.INBOUND,

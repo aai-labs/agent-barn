@@ -20,7 +20,7 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ### 2026-12-08 — The open chat's archive state read from the API
 
-- Delivered: `GET .../web-chat/threads/{thread_id}` (`activity.read`) reads one of the caller's chats, archived or not, without creating the Web Chat Connection, and every chat row now carries `archived`. `operations-v1.json` gains the route.
+- Delivered: `GET .../web-chat/threads/{thread_id}/details` (`activity.read`) reads one of the caller's chats, archived or not, without creating the Web Chat Connection, and every chat row now carries `archived`. `operations-v1.json` gains the route.
 - Fixed: the Chat tab knew a chat was archived only from the first 100 archived chats it had loaded, so an older archived chat opened by its URL could be sent to, and an archived Main beyond them still opened by default. The tab now reads Main and the open chat from the new route.
 
 ### 2026-12-08 — Live updates kept while older messages load, and stream resume
