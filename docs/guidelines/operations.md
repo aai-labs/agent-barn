@@ -694,6 +694,27 @@ connection of its own for as long as it calls Stripe or stops Agents, so a trans
 proxy is fine; the transaction turns `idle_in_transaction_session_timeout` off for itself, and
 a database-wide setting doesn't end it.
 
+## Idle autostop
+
+The `agent-autostop` CronJob (`agentIdleAutostop` chart values, daily at 03:02 UTC) stops
+running Agents nobody has used for their Organization's idle window
+([Agents](../features/agents.md#idle-autostop)). Like the Tier sweep it needs the API's
+Secret and the cluster access to stop Agents. `agentIdleAutostop.enabled: false` removes
+the CronJob, which turns autostop off everywhere whatever Organizations chose.
+
+The platform policy, for Organizations that have not chosen their own in Agent Settings,
+is two optional settings in the shared API Secret, from the chart values
+`agentIdleAutostop.defaultEnabled` and `agentIdleAutostop.defaultIdleDays`:
+
+| Setting | Meaning |
+| --- | --- |
+| `AGENT_IDLE_AUTOSTOP_ENABLED` | Whether idle Agents are stopped. Empty or unset is `true`. |
+| `AGENT_IDLE_AUTOSTOP_DAYS` | Days unused before an Agent is stopped, 1 to 90. Empty or unset is `7`. |
+
+Locally `./run.sh` does not start it, so a development Agent is not stopped under you;
+`docker compose --profile k3d up agent-autostop` runs it once a day and
+`make run-agent-autostop` runs one pass from the host.
+
 ## Staging environment
 
 Staging is a fully separate stack in its own namespace (`agent-farm-staging`),

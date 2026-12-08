@@ -33,6 +33,10 @@ export function agentSettings(overrides: Record<string, unknown> = {}) {
     budget_inheriting_agent_count: 4,
     budget_override_agent_count: 0,
     can_manage_llm_budget: true,
+    idle_autostop_enabled: null,
+    idle_autostop_days: null,
+    effective_idle_autostop_enabled: true,
+    effective_idle_autostop_days: 7,
     updated_at: null,
     ...overrides,
   };
@@ -451,6 +455,14 @@ export class OrganizationDataSupport {
             default_agent_llm_budget_usd: amount,
             effective_default_agent_llm_budget_usd: amount ?? 25,
           };
+        }
+        if ("idle_autostop_enabled" in body) {
+          const enabled = body.idle_autostop_enabled;
+          current = { ...current, idle_autostop_enabled: enabled, effective_idle_autostop_enabled: enabled ?? true };
+        }
+        if ("idle_autostop_days" in body) {
+          const days = body.idle_autostop_days;
+          current = { ...current, idle_autostop_days: days, effective_idle_autostop_days: days ?? 7 };
         }
       }
       await route.fulfill({

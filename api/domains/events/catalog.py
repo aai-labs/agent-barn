@@ -858,9 +858,10 @@ class OrganizationAgentSettingsChangedPayload(BaseModel):
 
     organization_id: UUID
     setting: str
-    # A model slug, or an amount for the default Agent spend limit.
-    previous: str | float | None
-    current: str | float | None
+    # A model slug, an amount for the default Agent spend limit, or an idle autostop
+    # switch or window in days. bool and int come first so neither is read as a float.
+    previous: bool | int | str | float | None
+    current: bool | int | str | float | None
     inheriting_agent_count: int
     # Set when the change followed from another one (a lower Organization limit
     # pulling the default Agent limit down) rather than being asked for directly.

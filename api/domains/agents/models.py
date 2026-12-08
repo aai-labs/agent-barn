@@ -798,6 +798,15 @@ class Agent(BaseModel, table=True):
     )
     # The flagged activity that caused it (an Anomaly's id).
     quarantined_by_anomaly_id: UUID | None = SqlField(default=None, nullable=True)
+    # When its current pod was started, written by every start. Read only while the Agent is
+    # RUNNING: idle autostop counts from it, so an Agent just started gets a full idle window
+    # before it can be stopped as unused. NULL for a running Agent means the start is not
+    # known, and autostop leaves it alone.
+    started_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
     # Memory turned off without being deleted; turning it on again resumes it.
     memory_suspended_at: datetime | None = SqlField(
         default=None,

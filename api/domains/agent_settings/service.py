@@ -9,6 +9,8 @@ from sqlmodel import Session
 
 from api.domains.agent_settings.lookup import AgentSettingsLookupService
 from api.domains.agent_settings.models import (
+    IDLE_AUTOSTOP_DAYS_SETTING,
+    IDLE_AUTOSTOP_ENABLED_SETTING,
     AgentSettingsRead,
     AgentSettingsUpdate,
     DefaultModelSource,
@@ -81,7 +83,32 @@ class AgentSettingsService:
             self._update_default_model(organization_id, updated["default_model"] or None, context)
         if "default_agent_llm_budget_usd" in updated:
             self._update_default_agent_llm_budget(organization_id, updated["default_agent_llm_budget_usd"], context)
+        for setting in (IDLE_AUTOSTOP_ENABLED_SETTING, IDLE_AUTOSTOP_DAYS_SETTING):
+            if setting in updated:
+                self._update_idle_autostop(organization_id, setting, updated[setting], context)
         return self._read(organization_id, context)
+
+    def _update_idle_autostop(
+        self, organization_id: UUID, setting: str, candidate: bool | int | None, context: CurrentUserContext
+    ) -> None:
+        """One idle autostop choice; None follows the platform. Read by the next sweep, so it
+        never stops or starts an Agent itself."""
+        settings = self.repository.get_for_org(organization_id)
+        previous = getattr(settings, setting) if settings else None
+        if candidate == previous:
+            return
+        inheriting, override = self.agent_repository.count_by_model_source(organization_id)
+        result = self.repository.set_idle_autostop_with_event(
+            organization_id,
+            setting,
+            candidate,
+            previous=previous,
+            agent_count=inheriting + override,
+            actor=resolve_actor_identity(context, organization_id),
+            actor_display=context.user.full_name or context.user.email,
+            subject_display=self.organization_lookup.get_name(organization_id),
+        )
+        self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
 
     def _update_default_model(self, organization_id: UUID, candidate: str | None, context: CurrentUserContext) -> None:
         previous = self.lookup.get_default_model(organization_id)
@@ -235,6 +262,7 @@ class AgentSettingsService:
         budget_inheriting, budget_override = self.agent_budgets.count_by_source(organization_id)
         organization = self.organization_lookup.get_llm_limit(organization_id)
         default_limit = self.lookup.resolve_default_agent_llm_budget(organization_id)
+        autostop = self.lookup.resolve_idle_autostop(organization_id)
         return AgentSettingsRead(
             default_model=own_default,
             effective_default_model=self.lookup.resolve_default_model(organization_id),
@@ -252,6 +280,10 @@ class AgentSettingsService:
                 context, organization_id, PermissionKey.LLM_BUDGET_MANAGE
             )
             is not None,
+            idle_autostop_enabled=settings.idle_autostop_enabled if settings else None,
+            idle_autostop_days=settings.idle_autostop_days if settings else None,
+            effective_idle_autostop_enabled=autostop.enabled,
+            effective_idle_autostop_days=autostop.idle_days,
             updated_at=settings.updated_at if settings else None,
         )
 

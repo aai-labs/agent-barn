@@ -1,0 +1,62 @@
+{{- if .Values.agentIdleAutostop.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-agent-autostop
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentbarn-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: agent-autostop
+spec:
+  # Stops running Agents nobody has used for their Organization's idle window
+  # (docs/features/agents.md#idle-autostop). The window and the switch are the
+  # Organization's Agent Settings, else AGENT_IDLE_AUTOSTOP_* in the API Secret.
+  schedule: {{ .Values.agentIdleAutostop.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            {{- include "agentbarn-api.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: agent-autostop
+        spec:
+          restartPolicy: OnFailure
+          # Stopping an Agent deletes its Deployment, ConfigMap and Secret, so like the
+          # Tier sweep this job talks to the Kubernetes API.
+          serviceAccountName: {{ .Release.Name }}
+          imagePullSecrets:
+            {{- toYaml .Values.imagePullSecrets | nindent 12 }}
+          containers:
+            - name: agent-autostop
+              image: "{{ .Values.registryPrefix }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              # Not `python -m`, for the reason the cost sync job gives.
+              command:
+                - python
+                - -c
+                - "from api.domains.agents.idle_autostop import main; main()"
+              envFrom:
+                - secretRef:
+                    name: {{ .Values.secretName }}
+              env:
+                - name: K8S_NAMESPACE
+                  value: {{ .Release.Namespace }}
+                - name: K8S_KUBECONFIG_PATH
+                  value: /etc/kubeconfig/kubeconfig
+                # Not in the Secret — the Deployment sets it from values too.
+                - name: LITELLM_BASE_URL
+                  value: "{{ .Values.litellmBaseUrl }}"
+              volumeMounts:
+                - name: kubeconfig
+                  mountPath: /etc/kubeconfig
+                  readOnly: true
+              resources:
+                {{- toYaml .Values.jobs.resources | nindent 16 }}
+          volumes:
+            - name: kubeconfig
+              secret:
+                secretName: {{ .Values.kubeconfigSecretName | default (printf "%s-kubeconfig" .Release.Name) }}
+{{- end }}

@@ -207,6 +207,7 @@ Integration readiness reconciliation preserves retryable image/configuration dia
 create Agent ───────────────────────→ STOPPED
 STOPPED or ERROR ───────── start ───→ RUNNING or ERROR
 RUNNING ────────────────── stop ────→ STOPPED
+RUNNING ──── unused for its window ─→ STOPPED   (idle autostop)
 RUNNING ──── model taken away ──────→ ERROR
 any non-deleted state ──── delete ──→ soft-deleted
 ```
@@ -262,6 +263,18 @@ An Agent on a [Tier Hold](tiers.md#tier-holds) is refused before any of this, on
 ### Stop and delete
 
 Stop snapshots logs before removing active runtime resources and marking the Agent stopped, clearing the recorded running model and runtime configuration digest. A successful transition to `STOPPED` emits `agent.stopped`; its email handler notifies the Agent Creator and users with Agent Owner access, de-duplicated by email. Delete removes runtime resources, retires all owned Communication Connections (cancelling pending deliveries and releasing provider credential identities), soft-deletes the Agent, and preserves the record for history and cost attribution. It also revokes memory credentials and grants and schedules [Agent Memory cleanup](agent-memory.md#deletion-cleanup). The same transaction deletes the Agent's [Tasks](agent-tasks.md#deletion) with their Notes and Files. When the Organization syncs files, the Sync Engine's next pass deletes the Agent's [folder at the provider](sync-provider/README.md#agent-folders), and the retire dialog says so. Individual Communication Connection retirement remains an independent Communications workflow. Workflows are not deleted with an Agent, and its workflow runs stay readable; see [Agent workflows](agent-workflows.md#ownership-and-authority).
+
+### Idle autostop
+
+The `agent-autostop` CronJob (daily, 03:02 UTC) stops a running Agent nobody has used for its Organization's idle window, so an unused Agent stops holding its pod and quota. Because it runs once a day, an Agent may run up to a day past its window before it is stopped. Its volume, Connections, schedules and everything else it has are kept; it is an ordinary stop.
+
+- **Use** is the latest of the Agent's current start (`agent.started_at`, written by every start), its latest Conversation Message in either direction on any Connection, Web Chat included, and its latest successful non-memory model call. This is `last_activity_at` plus the start, so an Agent that works only on schedules, heartbeats or Agent Webhooks counts as used whenever it calls its model. A Parent Agent's Bots run in its pod and stop with it, so their use counts as the parent's. Model calls arrive through cost sync, so the call side can lag by a sync interval; the window is days, so that lag never decides.
+- **Policy** is per Organization, in [Agent Settings](agent-settings.md#idle-autostop): `idle_autostop_enabled` and `idle_autostop_days` (1 to 90), each NULL to follow the platform's `AGENT_IDLE_AUTOSTOP_ENABLED` (default `true`) and `AGENT_IDLE_AUTOSTOP_DAYS` (default `7`), read at every sweep.
+- **What it skips**: Bots (their parent decides), held (suspended or quarantined) Agents, which `stop_running_held` already stops, Agents with a managed update in flight, and a running Agent whose `started_at` is NULL. The migration that added the column gave every Agent then running `started_at = now()`, so none could be stopped by the first sweep after the deploy.
+- **The decision is made under the Agent's lifecycle lock**, on the row and activity read there, so a start, restart or message that lands after the sweep picked the Agent keeps it running. An Agent another lifecycle operation holds is left for the next sweep.
+- The stop is `agent.stopped` by the `SYSTEM` actor `idle-autostop`, with the same lifecycle email as any stop. Nothing starts the Agent again by itself: a message sent to a stopped Agent goes unanswered until someone starts it.
+
+The Platform environment health page's [idle Agents](environment-health.md) is a separate, report-only rule (14 days, a person's message only) for cleanup candidates; it stops nothing.
 
 ### Managed update
 
@@ -325,6 +338,7 @@ Share-management endpoints expose locked Agent Access Roles and one canonical Ag
 | UI contracts and hooks                      | `../../ui/src/features/agents/schemas.ts`, `../../ui/src/features/agents/hooks/`                                                                                                                             |
 | UI components                               | `../../ui/src/features/agents/components/`                                                                                                                                                                   |
 | Model inheritance and Organization defaults | `../../api/domains/agent_settings/`, [`agent-settings.md`](agent-settings.md)                                                                                                                                |
+| Idle autostop sweep and decision            | `../../api/domains/agents/idle_autostop.py`, `../../api/tests/integration/test_agent_idle_autostop.py`                                                                                                       |
 | Integration coverage                        | `../../api/tests/integration/test_agents.py`, `../../api/tests/integration/test_agent_rbac.py`, `../../api/tests/integration/test_agent_general_access.py`, `../../api/tests/integration/test_agent_logs.py` |
 
 ## Related decisions

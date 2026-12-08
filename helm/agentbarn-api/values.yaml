@@ -240,6 +240,17 @@ anomalyChecks:
   # are as fresh as they get. Only Organizations that turned detection on are read.
   schedule: "11-59/15 * * * *"
 
+agentIdleAutostop:
+  enabled: true
+  # Once a day, at 03:02 UTC, when the fewest people are using Agents. An Agent can
+  # therefore run up to a day past its window before it is stopped.
+  schedule: "2 3 * * *"
+  # The platform policy, for Organizations that have not chosen their own in Agent
+  # Settings: whether running Agents nobody uses are stopped, and after how many days
+  # (1 to 90). Whole days, because the sweep runs once a day.
+  defaultEnabled: true
+  defaultIdleDays: 7
+
 tierSweep:
   enabled: true
   # Every five minutes, on minutes ending in 4 and 9 so no minute starts more than three

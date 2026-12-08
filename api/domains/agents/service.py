@@ -306,6 +306,7 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     agent.running_model = ""
     agent.running_resources = None
     agent.running_config_digest = ""
+    agent.started_at = None
     if failure is None:
         agent.status = AgentStatus.STOPPED
         return
@@ -2870,6 +2871,7 @@ class AgentService:
         self.integrations.set_state(agent.id, "provisioned", assembled.runtime.generation)
 
         agent.status = AgentStatus.RUNNING
+        agent.started_at = dt.datetime.now(dt.UTC)
         agent.last_error = None
         agent.last_error_code = None
         agent.last_error_detail = None
@@ -3720,6 +3722,30 @@ class AgentService:
                     logger.info("Held agent %s is busy; the next sweep stops it", agent_id)
             except Exception:
                 logger.exception("Could not stop held agent %s", agent_id)
+
+    def stop_if_idle(self, agent_id: UUID, actor: ActorIdentity, still_idle: Callable[[Agent], bool]) -> bool | None:
+        """Stop a running Agent for idle autostop. Background work: no caller and no
+        authorization scope; the sweep has chosen the Agent from its Organization's policy.
+
+        `still_idle` is asked once the Agent is locked, with the row read under the lock, so a
+        start, a restart or a message that landed since the sweep chose it keeps it running.
+        True when it was stopped, False when it was left running, None when another lifecycle
+        operation holds it (the next sweep tries again)."""
+        with self.repository.lifecycle_lock(agent_id) as acquired:
+            if not acquired:
+                return None
+            current = self.repository.get_by_id(agent_id)
+            if (
+                current is None
+                or current.deleted_at is not None
+                or current.parent_agent_id is not None
+                or current.status != AgentStatus.RUNNING
+                or managed_update_in_flight(current)
+                or not still_idle(current)
+            ):
+                return False
+            self._stop_agent_unchecked(current, actor)
+            return True
 
     def stop_suspended(self, agent_id: UUID, actor: ActorIdentity) -> None:
         """Stop an Agent its suspension has just been recorded on, if it runs. The suspension

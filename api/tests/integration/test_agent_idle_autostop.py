@@ -1,0 +1,299 @@
+"""Idle autostop: running Agents nobody uses are stopped, under rules an Organization sets.
+
+The contract under test:
+
+- a running Agent with no Conversation Message and no model call since it started is
+  stopped once its Organization's idle window has passed, and the stop is audited as
+  `agent.stopped` by the `idle-autostop` system actor;
+- a message either way, or a model call, inside the window keeps it running, and so does
+  a start inside the window;
+- the policy is the Organization's own choice where it made one, else the platform's
+  (`AGENT_IDLE_AUTOSTOP_ENABLED`, `AGENT_IDLE_AUTOSTOP_DAYS`);
+- an Agent another lifecycle operation holds is left for the next sweep;
+- Owners and Admins read and change the policy through Agent Settings, audited like the
+  other settings.
+"""
+
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+
+from fastapi import status
+from hamcrest import assert_that, equal_to, has_entries, has_length, is_, none
+
+from api.domains.agents.idle_autostop import IdleAutostopService, IdleAutostopSummary
+from api.domains.agents.models import Agent, AgentStatus
+from api.domains.agents.repository import AgentRepository
+from api.domains.conversations.models import MessageDirection
+from api.domains.events.catalog import ORGANIZATION_AGENT_SETTINGS_CHANGED
+from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
+from api.tests.core.givenpy import given, then, when
+from api.tests.core.modules import set_env_variable
+from api.tests.integration.test_agent_settings import _SETTINGS, _auth, _given, _start
+from api.tests.integration.test_spend_limits import events_named
+from api.tests.steps.agent import there_is_an_agent
+from api.tests.steps.conversation import there_is_a_recorded_message
+from api.tests.steps.cost import cost_records_are_clean, there_are_cost_records
+
+STOPPED = "agent.stopped"
+WEEK = timedelta(days=7)
+
+
+def _running(extra_env: dict[str, str] | None = None):
+    steps = [*_given(allowed_models=["openrouter/*"]), there_is_an_agent(model=""), cost_records_are_clean()]
+    if extra_env:
+        steps.insert(0, set_env_variable(extra_env))
+    return steps
+
+
+def _started(context) -> datetime:
+    assert_that(_start(context).status_code, equal_to(status.HTTP_200_OK))
+    started_at = _stored(context).started_at
+    assert started_at is not None, "a start records when it started"
+    return started_at
+
+
+def _stored(context) -> Agent:
+    agent = context.injector.get(AgentRepository).get_by_id(context.agent.id)
+    assert agent is not None
+    return agent
+
+
+def _sweep(context, at: datetime) -> IdleAutostopSummary:
+    return context.injector.get(IdleAutostopService).run(now=at)
+
+
+def _put(context, **settings):
+    return context.client.put(_SETTINGS, json=settings, headers=_auth(context))
+
+
+# --- the sweep -------------------------------------------------------------------------
+
+
+def test_a_running_agent_nobody_used_for_its_window_is_stopped_and_audited():
+    with given(_running()) as context:
+        started_at = _started(context)
+
+        with when("the sweep runs a week after it started"):
+            summary = _sweep(context, started_at + WEEK)
+
+        with then("it is stopped, with nothing left recorded as running"):
+            assert_that(summary.stopped, equal_to(1))
+            agent = _stored(context)
+            assert_that(agent.status, equal_to(AgentStatus.STOPPED))
+            assert_that(agent.started_at, none())
+
+        with then("the stop is audited as the idle autostop's"):
+            (event,) = events_named(context, STOPPED)
+            assert_that(event.actor, has_entries(type="SYSTEM", id="idle-autostop"))
+            assert_that(event.payload, has_entries(agent_id=str(context.agent.id), new_status="STOPPED"))
+
+
+def test_an_agent_inside_its_window_keeps_running():
+    with given(_running()) as context:
+        started_at = _started(context)
+
+        summary = _sweep(context, started_at + WEEK - timedelta(minutes=1))
+
+        assert_that(summary.stopped, equal_to(0))
+        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+
+
+def test_a_message_inside_the_window_keeps_it_running():
+    with given(_running()) as context:
+        started_at = _started(context)
+        later = started_at + timedelta(days=30)
+        there_is_a_recorded_message(occurred_at=later - timedelta(hours=1))(context)
+
+        _sweep(context, later)
+
+        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+
+
+def test_an_outbound_message_counts_as_use_too():
+    with given(_running()) as context:
+        started_at = _started(context)
+        later = started_at + timedelta(days=30)
+        there_is_a_recorded_message(occurred_at=later - timedelta(hours=1), direction=MessageDirection.OUTBOUND)(
+            context
+        )
+
+        _sweep(context, later)
+
+        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+
+
+def test_a_model_call_inside_the_window_keeps_it_running():
+    """An Agent working only on schedules or webhooks writes no message but does call its model."""
+    with given(_running()) as context:
+        started_at = _started(context)
+        later = started_at + timedelta(days=30)
+        there_are_cost_records(occurred_at=later - timedelta(hours=1))(context)
+
+        _sweep(context, later)
+
+        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+
+
+def test_a_message_older_than_the_window_does_not_keep_it_running():
+    with given(_running()) as context:
+        started_at = _started(context)
+        later = started_at + timedelta(days=30)
+        there_is_a_recorded_message(occurred_at=later - WEEK - timedelta(hours=1))(context)
+
+        _sweep(context, later)
+
+        assert_that(_stored(context).status, equal_to(AgentStatus.STOPPED))
+
+
+def test_an_organization_that_turned_autostop_off_keeps_its_agents_running():
+    with given(_running()) as context:
+        assert_that(_put(context, idle_autostop_enabled=False).status_code, equal_to(status.HTTP_200_OK))
+        started_at = _started(context)
+
+        summary = _sweep(context, started_at + timedelta(days=365))
+
+        assert_that(summary.checked, equal_to(0))
+        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+
+
+def test_an_organizations_own_window_replaces_the_platforms():
+    with given(_running()) as context:
+        assert_that(_put(context, idle_autostop_days=1).status_code, equal_to(status.HTTP_200_OK))
+        started_at = _started(context)
+
+        _sweep(context, started_at + timedelta(hours=25))
+
+        assert_that(_stored(context).status, equal_to(AgentStatus.STOPPED))
+
+
+def test_the_platform_switch_applies_where_the_organization_has_not_chosen():
+    with given(_running({"AGENT_IDLE_AUTOSTOP_ENABLED": "false"})) as context:
+        started_at = _started(context)
+
+        _sweep(context, started_at + timedelta(days=365))
+
+        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+
+
+def test_an_organization_can_turn_autostop_on_where_the_platform_has_it_off():
+    with given(_running({"AGENT_IDLE_AUTOSTOP_ENABLED": "false", "AGENT_IDLE_AUTOSTOP_DAYS": "2"})) as context:
+        assert_that(_put(context, idle_autostop_enabled=True).status_code, equal_to(status.HTTP_200_OK))
+        started_at = _started(context)
+
+        _sweep(context, started_at + timedelta(hours=49))
+
+        assert_that(_stored(context).status, equal_to(AgentStatus.STOPPED))
+
+
+def test_an_agent_held_by_another_lifecycle_operation_is_left_for_the_next_sweep(monkeypatch):
+    with given(_running()) as context:
+        started_at = _started(context)
+
+        @contextmanager
+        def busy(agent_id):
+            yield False
+
+        monkeypatch.setattr(context.injector.get(AgentRepository), "lifecycle_lock", busy)
+
+        summary = _sweep(context, started_at + timedelta(days=30))
+
+        assert_that(summary.busy, equal_to(1))
+        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+
+
+def test_a_running_agent_whose_start_is_not_recorded_is_left_alone():
+    """Agents that started before `started_at` existed are given one by the migration; one
+    still without it is never stopped on a guess."""
+    with given(_running()) as context:
+        _started(context)
+        agent = _stored(context)
+        agent.started_at = None
+        context.injector.get(PostgresRepositoryDelegate).save(agent)
+
+        _sweep(context, datetime.now(UTC) + timedelta(days=365))
+
+        assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+
+
+def test_a_stopped_agent_is_not_touched():
+    with given(_running()) as context:
+        summary = _sweep(context, datetime.now(UTC) + timedelta(days=365))
+
+        assert_that(summary.checked, equal_to(0))
+        assert_that(events_named(context, STOPPED), has_length(0))
+
+
+# --- the settings ----------------------------------------------------------------------
+
+
+def test_a_new_organization_follows_the_platform_policy():
+    with given(_running({"AGENT_IDLE_AUTOSTOP_DAYS": "3"})) as context:
+        body = context.client.get(_SETTINGS, headers=_auth(context)).json()
+
+        assert_that(
+            body,
+            has_entries(
+                idle_autostop_enabled=None,
+                idle_autostop_days=None,
+                effective_idle_autostop_enabled=True,
+                effective_idle_autostop_days=3,
+            ),
+        )
+
+
+def test_an_owner_sets_and_clears_the_organizations_policy():
+    with given(_running()) as context:
+        with when("the owner turns autostop off and picks one day"):
+            response = _put(context, idle_autostop_enabled=False, idle_autostop_days=1)
+
+        with then("both are the Organization's own and in effect"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+            assert_that(
+                response.json(),
+                has_entries(
+                    idle_autostop_enabled=False,
+                    idle_autostop_days=1,
+                    effective_idle_autostop_enabled=False,
+                    effective_idle_autostop_days=1,
+                ),
+            )
+
+        with when("the owner clears both"):
+            response = _put(context, idle_autostop_enabled=None, idle_autostop_days=None)
+
+        with then("the Organization follows the platform again"):
+            assert_that(
+                response.json(),
+                has_entries(
+                    idle_autostop_enabled=None,
+                    idle_autostop_days=None,
+                    effective_idle_autostop_enabled=True,
+                    effective_idle_autostop_days=7,
+                ),
+            )
+
+
+def test_each_policy_change_is_audited_once_with_its_values():
+    with given(_running()) as context:
+        _put(context, idle_autostop_enabled=False, idle_autostop_days=1)
+        _put(context, idle_autostop_enabled=False, idle_autostop_days=1)
+
+        events = events_named(context, ORGANIZATION_AGENT_SETTINGS_CHANGED)
+        changes = {event.payload["setting"]: event.payload for event in events}
+
+        assert_that(events, has_length(2))
+        assert_that(changes["idle_autostop_enabled"], has_entries(previous=None, current=False))
+        assert_that(changes["idle_autostop_days"], has_entries(previous=None, current=1))
+        assert_that(changes["idle_autostop_enabled"]["inheriting_agent_count"], equal_to(1))
+
+
+def test_a_window_outside_its_bounds_is_refused():
+    with given(_running()) as context:
+        for days in (0, 91):
+            response = _put(context, idle_autostop_days=days)
+
+            assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT), response.text)
+        assert_that(
+            context.client.get(_SETTINGS, headers=_auth(context)).json()["idle_autostop_days"],
+            is_(none()),
+        )

@@ -5,6 +5,7 @@ from injector import inject, singleton
 from sqlmodel import Session
 
 from api.core.config import Config
+from api.domains.agent_settings.models import IdleAutostopPolicy
 from api.domains.agent_settings.platform_repository import PlatformAgentSettingsRepository
 from api.domains.agent_settings.repository import AgentSettingsRepository
 
@@ -62,3 +63,14 @@ class AgentSettingsLookupService:
         the Organization has not chosen, like the default model does."""
         own = self.get_default_agent_llm_budget(organization_id)
         return own if own is not None else self.config.agent_default_llm_budget_usd
+
+    def resolve_idle_autostop(self, organization_id: UUID) -> IdleAutostopPolicy:
+        """The idle autostop policy the sweep applies to the Organization's Agents: each of its
+        own choices, else AGENT_IDLE_AUTOSTOP_ENABLED / AGENT_IDLE_AUTOSTOP_DAYS."""
+        settings = self.repository.get_for_org(organization_id)
+        enabled = settings.idle_autostop_enabled if settings else None
+        hours = settings.idle_autostop_days if settings else None
+        return IdleAutostopPolicy(
+            enabled=self.config.agent_idle_autostop_enabled if enabled is None else enabled,
+            idle_days=self.config.agent_idle_autostop_days if hours is None else hours,
+        )

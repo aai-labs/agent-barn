@@ -16,6 +16,12 @@ export const AgentSettingsSchema = z.object({
   budgetInheritingAgentCount: z.number(),
   budgetOverrideAgentCount: z.number(),
   canManageLlmBudget: z.boolean(),
+  // Idle autostop: the organization's own choices (null follows the platform), and
+  // what the sweep applies right now.
+  idleAutostopEnabled: z.boolean().nullable(),
+  idleAutostopDays: z.number().nullable(),
+  effectiveIdleAutostopEnabled: z.boolean(),
+  effectiveIdleAutostopDays: z.number(),
   updatedAt: z.string().nullable(),
 });
 
@@ -26,6 +32,8 @@ export type AgentSettings = z.infer<typeof AgentSettingsSchema>;
 export const AgentSettingsUpdateSchema = z.object({
   defaultModel: z.string().nullable().optional(),
   defaultAgentLlmBudgetUsd: z.number().nullable().optional(),
+  idleAutostopEnabled: z.boolean().nullable().optional(),
+  idleAutostopDays: z.number().nullable().optional(),
 });
 
 export type AgentSettingsUpdate = z.infer<typeof AgentSettingsUpdateSchema>;

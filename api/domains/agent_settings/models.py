@@ -10,6 +10,11 @@ from sqlmodel import SQLModel
 
 from api.infrastructure.postgres.models import BaseModel
 
+# Idle autostop window bounds, in whole days because the sweep runs once a day: a window
+# shorter than a day could not be kept. 90 days is past any idle period worth paying a pod for.
+IDLE_AUTOSTOP_MIN_DAYS = 1
+IDLE_AUTOSTOP_MAX_DAYS = 90
+
 
 class OrganizationAgentSettings(BaseModel, table=True):
     """Organization-scoped defaults applied to the Agents in that Organization.
@@ -30,6 +35,11 @@ class OrganizationAgentSettings(BaseModel, table=True):
             "default_agent_llm_budget_usd IS NULL OR default_agent_llm_budget_usd >= 0",
             name="check_default_agent_llm_budget_non_negative",
         ),
+        sa.CheckConstraint(
+            f"idle_autostop_days IS NULL OR idle_autostop_days BETWEEN {IDLE_AUTOSTOP_MIN_DAYS} "
+            f"AND {IDLE_AUTOSTOP_MAX_DAYS}",
+            name="check_idle_autostop_days_range",
+        ),
     )
 
     organization_id: UUID = SqlField(foreign_key="organization.id", nullable=False, ondelete="CASCADE")
@@ -40,6 +50,11 @@ class OrganizationAgentSettings(BaseModel, table=True):
     # AGENT_DEFAULT_LLM_BUDGET_USD. Tracked live, not snapshotted: changing it moves
     # every inheriting Agent's limit.
     default_agent_llm_budget_usd: float | None = SqlField(default=None, nullable=True)
+    # Idle autostop. NULL follows AGENT_IDLE_AUTOSTOP_ENABLED / AGENT_IDLE_AUTOSTOP_DAYS,
+    # read at every sweep, so a deploy that changes them moves every Organization that
+    # has not chosen.
+    idle_autostop_enabled: bool | None = SqlField(default=None, nullable=True)
+    idle_autostop_days: int | None = SqlField(default=None, nullable=True)
 
 
 class PlatformAgentSettings(SQLModel, table=True):
@@ -60,6 +75,8 @@ DefaultModelSource = Literal["organization", "platform"]
 
 DEFAULT_MODEL_SETTING = "default_model"
 DEFAULT_AGENT_LLM_BUDGET_SETTING = "default_agent_llm_budget_usd"
+IDLE_AUTOSTOP_ENABLED_SETTING = "idle_autostop_enabled"
+IDLE_AUTOSTOP_DAYS_SETTING = "idle_autostop_days"
 
 
 class AgentSettingsRead(PydanticBaseModel):
@@ -82,6 +99,12 @@ class AgentSettingsRead(PydanticBaseModel):
     budget_override_agent_count: int
     # Whether the caller may change the default Agent spend limit.
     can_manage_llm_budget: bool = False
+    # Idle autostop: the Organization's own choices (None follows the platform), and what
+    # the sweep applies right now.
+    idle_autostop_enabled: bool | None = None
+    idle_autostop_days: int | None = None
+    effective_idle_autostop_enabled: bool
+    effective_idle_autostop_days: int
     updated_at: datetime | None
 
 
@@ -94,3 +117,15 @@ class AgentSettingsUpdate(PydanticBaseModel):
     default_model: str | None = None
     # Same semantics: an explicit null follows the platform default, omitted leaves it.
     default_agent_llm_budget_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    # Idle autostop, same semantics: an explicit null follows the platform, omitted leaves it.
+    idle_autostop_enabled: bool | None = None
+    idle_autostop_days: int | None = Field(default=None, ge=IDLE_AUTOSTOP_MIN_DAYS, le=IDLE_AUTOSTOP_MAX_DAYS)
+
+
+class IdleAutostopPolicy(PydanticBaseModel):
+    """What the idle autostop sweep applies to one Organization's Agents."""
+
+    model_config = ConfigDict(frozen=True)
+
+    enabled: bool
+    idle_days: int

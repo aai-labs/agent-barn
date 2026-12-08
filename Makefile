@@ -9,7 +9,7 @@ RUNTIME ?= hermes
 	reconcile-workflows \
 	setup run stop stop-clean test-api-runtime test-integration-isolation \
 	restart-ui \
-	dev-api dev-ingest dev-communications dev-gateway dev-memory dev-ui dev-worker dev-sync-engine dev-monitoring reconcile reconcile-restore-points snapshot-restore-points reconcile-llm-budgets run-llm-budget-alerts run-tier-sweep run-anomaly-checks stripe-setup-tiers report-message-counts backfill-business-actions forward-teams forward-triggers forward-telegram forward-prometheus seed-event-deliveries seed-costs seed-agent-overrides seed-anomaly-history migrate merge-heads rollback makemigrations test-api test-ui lint-ui check-ui coverage check-api check-migrations check-monitoring check-memory fix-api test check fix \
+	dev-api dev-ingest dev-communications dev-gateway dev-memory dev-ui dev-worker dev-sync-engine dev-monitoring reconcile reconcile-restore-points snapshot-restore-points reconcile-llm-budgets run-llm-budget-alerts run-tier-sweep run-agent-autostop run-anomaly-checks stripe-setup-tiers report-message-counts backfill-business-actions forward-teams forward-triggers forward-telegram forward-prometheus seed-event-deliveries seed-costs seed-agent-overrides seed-anomaly-history migrate merge-heads rollback makemigrations test-api test-ui lint-ui check-ui coverage check-api check-migrations check-monitoring check-memory fix-api test check fix \
 	db-up db-down db-logs db-restart redis-up redis-down redis-logs purge-agent-memory
 
 # One-command local dev: validates .env, brings up k3d + LiteLLM, loads agent
@@ -185,6 +185,11 @@ run-llm-budget-alerts:
 # up. ./run.sh runs it every five minutes as tier-sweep.
 run-tier-sweep:
 	cd api && uv run python -c "from api.domains.subscriptions.sweep import main; main()"
+
+# One idle autostop pass: stops running Agents nobody has used for their Organization's
+# idle window. Not run by ./run.sh; the compose service agent-autostop repeats it.
+run-agent-autostop:
+	cd api && uv run python -c "from api.domains.agents.idle_autostop import main; main()"
 
 # One anomaly check of every Agent in Organizations that turned detection on. ./run.sh
 # runs it every 15 minutes as anomaly-checks.
