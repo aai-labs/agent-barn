@@ -19,6 +19,8 @@ from api.domains.agent_tasks.cleanup import stage_agent_task_cleanup
 from api.domains.agents.exceptions import AgentLimitReached
 from api.domains.agents.models import (
     MANAGED_UPDATE_STALE_SECONDS,
+    STORAGE_MOVE_ABANDONED_SECONDS,
+    STORAGE_MOVE_MAX_AUTOMATIC_RESUMES,
     STORAGE_MOVE_STALE_SECONDS,
     Agent,
     AgentAccess,
@@ -1442,30 +1444,61 @@ class AgentRepository:
                     storage_move_outcome=None,
                     storage_move_restore_point_id=None,
                     storage_move_failure_reason=None,
+                    storage_move_auto_resumes=0,
                 )
             )
             session.commit()
             return result.rowcount == 1
 
-    def resume_storage_move(self, agent_id: UUID) -> bool:
-        """Take over an interrupted move where it stopped. A running move is not taken over."""
+    def resume_storage_move(self, agent_id: UUID, *, automatic: bool = False) -> bool:
+        """Take over an interrupted move where it stopped. A running move is not taken over.
+
+        Someone finishing it by hand takes it once its heartbeat is stale, and starts the resume
+        sweep's count again. The sweep (`automatic`) takes it only once abandoned, and only while
+        it has tries left, counting this one.
+        """
         now = datetime.now(UTC)
-        stale_before = now - timedelta(seconds=STORAGE_MOVE_STALE_SECONDS)
-        with Session(self.delegate.engine) as session:
-            result = session.exec(
-                sa.update(Agent)
-                .where(
-                    col(Agent.id) == agent_id,
-                    col(Agent.storage_move_step).is_not(None),
-                    or_(
-                        col(Agent.storage_move_heartbeat_at).is_(None),
-                        col(Agent.storage_move_heartbeat_at) < stale_before,
-                    ),
-                )
-                .values(storage_move_heartbeat_at=now)
+        conditions = [col(Agent.id) == agent_id, col(Agent.storage_move_step).is_not(None)]
+        if automatic:
+            stale_before = now - timedelta(seconds=STORAGE_MOVE_ABANDONED_SECONDS)
+            conditions.append(col(Agent.storage_move_auto_resumes) < STORAGE_MOVE_MAX_AUTOMATIC_RESUMES)
+            values: dict[str, Any] = {
+                "storage_move_heartbeat_at": now,
+                "storage_move_auto_resumes": Agent.storage_move_auto_resumes + 1,
+            }
+        else:
+            stale_before = now - timedelta(seconds=STORAGE_MOVE_STALE_SECONDS)
+            values = {"storage_move_heartbeat_at": now, "storage_move_auto_resumes": 0}
+        conditions.append(
+            or_(
+                col(Agent.storage_move_heartbeat_at).is_(None),
+                col(Agent.storage_move_heartbeat_at) < stale_before,
             )
+        )
+        with Session(self.delegate.engine) as session:
+            result = session.exec(sa.update(Agent).where(*conditions).values(**values))
             session.commit()
             return result.rowcount == 1
+
+    def find_abandoned_storage_moves(self) -> list[tuple[UUID, UUID]]:
+        """(Agent, Organization) of each move the resume sweep may take over: unfinished, its
+        task gone or long silent, with tries left. Oldest heartbeat first, released ones first."""
+        abandoned_before = datetime.now(UTC) - timedelta(seconds=STORAGE_MOVE_ABANDONED_SECONDS)
+        with Session(self.delegate.engine) as session:
+            rows = session.exec(
+                select(Agent.id, Agent.organization_id)
+                .where(
+                    col(Agent.storage_move_step).is_not(None),
+                    col(Agent.deleted_at).is_(None),
+                    col(Agent.storage_move_auto_resumes) < STORAGE_MOVE_MAX_AUTOMATIC_RESUMES,
+                    or_(
+                        col(Agent.storage_move_heartbeat_at).is_(None),
+                        col(Agent.storage_move_heartbeat_at) < abandoned_before,
+                    ),
+                )
+                .order_by(col(Agent.storage_move_heartbeat_at).asc().nulls_first())
+            ).all()
+            return [(agent_id, organization_id) for agent_id, organization_id in rows]
 
     def beat_storage_move(self, agent_id: UUID) -> None:
         """Refresh a running move's heartbeat. Never starts one: that is a claim."""

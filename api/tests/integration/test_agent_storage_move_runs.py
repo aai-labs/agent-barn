@@ -14,6 +14,7 @@ restore Jobs end. What is checked is what the move does with the Agent, its volu
 """
 
 import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from hamcrest import assert_that, contains_string, equal_to, has_length, none, not_none
@@ -38,6 +39,7 @@ from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize
 from api.domains.agents import service as agent_service
 from api.domains.agents.builders.restore_point import COMPONENT_LABEL, COMPONENT_LABEL_KEY
 from api.domains.agents.models import (
+    STORAGE_MOVE_MAX_AUTOMATIC_RESUMES,
     Agent,
     AgentRestorePoint,
     AgentStatus,
@@ -51,6 +53,7 @@ from api.domains.agents.models import (
 from api.domains.agents.repository import AgentRepository
 from api.domains.agents.restore_point_job import EXIT_RESTORE_FAILED, EXIT_RESTORE_TOO_LARGE
 from api.domains.agents.storage_move import StorageMoveService
+from api.domains.agents.storage_move_resume import StorageMoveResumeRunner
 from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.restore_points.repository import RestorePointRepository
 from api.infrastructure.kubernetes import KubernetesClient
@@ -785,3 +788,109 @@ def test_a_move_interrupted_while_recovering_resumes_the_recovery():
             assert_that(agent.status, equal_to(AgentStatus.RUNNING))
             assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.MOVE_FAILED))
             assert_that(agent.agent_storage_size_id, none())
+
+
+# --- the sweep that finishes moves nobody is running ---------------------------------------
+
+
+def _left_behind(context, *, beat_minutes_ago: int | None, auto_resumes: int = 0) -> None:
+    """The move stopped at CAPTURING, as when the API restarts mid-move."""
+    agent = _stored_agent(context)
+    agent.storage_move_step = StorageMoveStep.CAPTURING
+    agent.storage_move_target_size_id = _small(context).id
+    agent.storage_move_restart = True
+    agent.status = AgentStatus.STOPPED
+    agent.storage_move_heartbeat_at = (
+        None if beat_minutes_ago is None else datetime.now(UTC) - timedelta(minutes=beat_minutes_ago)
+    )
+    agent.storage_move_auto_resumes = auto_resumes
+    _delegate(context).save(agent)
+
+
+@pytest.mark.parametrize("beat_minutes_ago", [None, 20], ids=["its-task-let-go", "its-process-died"])
+def test_the_sweep_finishes_a_move_nobody_is_running(beat_minutes_ago):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        _left_behind(context, beat_minutes_ago=beat_minutes_ago)
+
+        with when("the sweep runs"):
+            result = context.injector.get(StorageMoveResumeRunner).run_once()
+
+        with then("it finishes the move, starts the Agent again, and counts the attempt"):
+            assert_that((result.resumed, result.finished), equal_to((1, 1)))
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.SUCCEEDED))
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+            assert_that(cluster.agent_claims_created, equal_to(["5Gi"]))
+            assert_that(agent.storage_move_auto_resumes, equal_to(1))
+
+
+@pytest.mark.parametrize("beat_minutes_ago", [0, 5], ids=["beating", "quiet-for-a-few-minutes"])
+def test_the_sweep_leaves_a_move_that_may_still_be_running(beat_minutes_ago):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        _left_behind(context, beat_minutes_ago=beat_minutes_ago)
+
+        with when("the sweep runs while the move's own task may be between beats"):
+            result = context.injector.get(StorageMoveResumeRunner).run_once()
+
+        with then("it takes nothing over"):
+            assert_that(result.resumed, equal_to(0))
+            assert_that(cluster.captures_started, equal_to(0))
+            assert_that(_stored_agent(context).storage_move_step, equal_to(StorageMoveStep.CAPTURING))
+
+
+def test_the_sweep_gives_up_after_three_attempts_and_finishing_by_hand_starts_the_count_again():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        _left_behind(context, beat_minutes_ago=None, auto_resumes=STORAGE_MOVE_MAX_AUTOMATIC_RESUMES)
+
+        with when("the sweep runs on a move it has already tried three times"):
+            result = context.injector.get(StorageMoveResumeRunner).run_once()
+
+        with then("it leaves the move for someone to finish"):
+            assert_that(result.resumed, equal_to(0))
+            assert_that(cluster.captures_started, equal_to(0))
+
+        with when("an Owner finishes it"):
+            _resume(context)
+
+        with then("it finishes, and the count starts again"):
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.SUCCEEDED))
+            assert_that(agent.storage_move_auto_resumes, equal_to(0))
+
+
+def test_a_move_the_sweep_cannot_finish_stays_interrupted_and_counts_the_attempt():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        cluster.capture_running = True
+        context.injector.get(Config).restore_point_capture_timeout_seconds = 0
+        _left_behind(context, beat_minutes_ago=None, auto_resumes=1)
+
+        with when("the sweep resumes a move whose backup is still being taken"):
+            result = context.injector.get(StorageMoveResumeRunner).run_once()
+
+        with then("the move stays interrupted, with the attempt counted"):
+            assert_that((result.resumed, result.finished), equal_to((1, 0)))
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_step, equal_to(StorageMoveStep.CAPTURING))
+            assert_that(agent.storage_move_heartbeat_at, none())
+            assert_that(agent.storage_move_auto_resumes, equal_to(2))
+
+
+@pytest.mark.parametrize(
+    ("beat_minutes_ago", "auto_resumes"),
+    [(5, 0), (None, STORAGE_MOVE_MAX_AUTOMATIC_RESUMES)],
+    ids=["quiet-for-a-few-minutes", "out-of-tries"],
+)
+def test_the_sweep_cannot_take_a_move_it_found_once_it_no_longer_qualifies(beat_minutes_ago, auto_resumes):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        _left_behind(context, beat_minutes_ago=beat_minutes_ago, auto_resumes=auto_resumes)
+
+        with when("a sweep run that listed the move earlier claims it"):
+            taken = context.injector.get(AgentRepository).resume_storage_move(_stored_agent(context).id, automatic=True)
+
+        with then("the claim fails and the count is unchanged"):
+            assert_that(taken, equal_to(False))
+            assert_that(_stored_agent(context).storage_move_auto_resumes, equal_to(auto_resumes))

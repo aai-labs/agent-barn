@@ -824,6 +824,12 @@ class Agent(BaseModel, table=True):
         default=False,
         sa_column=Column(sa.Boolean, nullable=False, server_default=sa.false()),
     )
+    # How many times the resume sweep has taken this move over. It stops at
+    # STORAGE_MOVE_MAX_AUTOMATIC_RESUMES; a new move, or finishing one by hand, starts again at 0.
+    storage_move_auto_resumes: int = SqlField(
+        default=0,
+        sa_column=Column(sa.Integer, nullable=False, server_default="0"),
+    )
     # How the last move ended, the backup it took, and why it failed. Cleared when the
     # next move starts.
     storage_move_outcome: StorageMoveOutcome | None = SqlField(
@@ -973,6 +979,13 @@ MANAGED_UPDATE_STALE_SECONDS = 120
 
 # The same for a storage move, which beats while it waits on its Jobs.
 STORAGE_MOVE_STALE_SECONDS = 120
+
+# The resume sweep takes over only a move whose task let go of it, or whose heartbeat is older
+# than this: far longer than the longest step a running move takes between beats (a stop, a start,
+# a volume replaced), so it never runs one beside its own task. It tries a move this many times,
+# then leaves it for someone to finish.
+STORAGE_MOVE_ABANDONED_SECONDS = 900
+STORAGE_MOVE_MAX_AUTOMATIC_RESUMES = 3
 
 
 def pod_agent_id(agent: Agent) -> UUID:
