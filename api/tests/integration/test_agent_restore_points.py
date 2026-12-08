@@ -54,7 +54,6 @@ from api.domains.agents.models import (
 from api.domains.agents.repository import AgentRepository
 from api.domains.agents.restore_point_job import EXIT_BACKUP_FAILED, EXIT_RESTORE_FAILED, EXIT_RESTORE_TOO_LARGE
 from api.domains.agents.service import AgentService
-from api.domains.agents.storage_capacity import usable_bytes
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events.catalog import (
     AGENT_RESTORE_POINT_CREATED,
@@ -2219,7 +2218,9 @@ def test_a_restore_point_larger_than_the_agents_storage_is_refused_before_anythi
 @pytest.mark.parametrize(
     ("has", "content"),
     [
-        pytest.param(1 * _GIB, usable_bytes(1 * _GIB), id="files-exactly-fill-what-the-storage-holds"),
+        # The file system's share is left to the restore Job, which measures the real volume:
+        # storage formatted without a root reserve, or grown since, holds more than an estimate.
+        pytest.param(1 * _GIB, 1 * _GIB, id="files-exactly-the-storage-size"),
         pytest.param(1 * _GIB, None, id="restore-point-never-measured"),
         pytest.param(None, 2 * _GIB, id="storage-never-read"),
     ],
@@ -2240,9 +2241,10 @@ def test_each_restore_point_says_whether_it_fits_the_agents_storage():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
         _agent_has(context, 1 * _GIB)
         too_large = _measured(context, 2 * _GIB)
-        # A 1 GiB volume holds less than 1 GiB once its file system takes its share.
-        nominal = _measured(context, 1 * _GIB)
-        fits = _measured(context, usable_bytes(1 * _GIB))
+        just_over = _measured(context, 1 * _GIB + 1)
+        # Judged against the size the storage asks for; what its file system keeps for itself is
+        # left to the restore Job, which reads the real volume.
+        fits = _measured(context, 1 * _GIB)
         unmeasured = _measured(context, None)
 
         with when("I list the Agent's restore points and read one"):
@@ -2252,7 +2254,7 @@ def test_each_restore_point_says_whether_it_fits_the_agents_storage():
         with then("each says whether it fits, or that it cannot be told"):
             by_id = {item["id"]: item["fits_storage"] for item in items}
             assert_that(by_id[str(too_large.id)], equal_to(False))
-            assert_that(by_id[str(nominal.id)], equal_to(False))
+            assert_that(by_id[str(just_over.id)], equal_to(False))
             assert_that(by_id[str(fits.id)], equal_to(True))
             assert_that(by_id[str(unmeasured.id)], none())
             assert_that(one["fits_storage"], equal_to(False))

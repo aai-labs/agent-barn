@@ -49,7 +49,6 @@ from api.domains.agents.restore_point_job import (
     EXIT_RESTORE_TOO_LARGE,
 )
 from api.domains.agents.selection import SelectionValidator
-from api.domains.agents.storage_capacity import usable_bytes
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.events.catalog import (
@@ -137,11 +136,13 @@ class RestorePointTooLarge(HTTPException):
 
 
 def fits_storage(content_bytes: int | None, provisioned_storage_bytes: int | None) -> bool | None:
-    """Whether a restore point's files fit what the Agent's storage holds once its file system
-    takes its share; None when either is unknown."""
+    """Whether a restore point's files fit the size the Agent's storage asks for; None when either
+    is unknown. What the file system keeps for itself is left to the restore Job, which reads the
+    real volume: storage formatted without a root reserve, or grown since, holds more than an
+    estimate from the size would allow."""
     if content_bytes is None or provisioned_storage_bytes is None:
         return None
-    return content_bytes <= usable_bytes(provisioned_storage_bytes)
+    return content_bytes <= provisioned_storage_bytes
 
 
 def _display(context: CurrentUserContext) -> str:
