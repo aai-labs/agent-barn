@@ -148,13 +148,10 @@ export class AuthInterceptor {
 
   private async performTokenRefresh(): Promise<AuthTokens> {
     try {
-      const currentTokens = this.config.getTokens();
-
-      const response = currentTokens?.refreshToken
-        ? await this.refreshAxios.post(this.config.refreshUrl, {
-            refresh_token: currentTokens.refreshToken,
-          })
-        : await this.refreshAxios.post(this.config.refreshUrl);
+      // Refresh with the cookie only. Each refresh rotates the token and the cookie, shared
+      // by every tab, always holds the newest one. A token this tab kept in memory is
+      // revoked as soon as another tab refreshes, and sending it would end the session.
+      const response = await this.refreshAxios.post(this.config.refreshUrl);
 
       const data = camelizeKeys(response.data);
       const newTokens: AuthTokens = {
