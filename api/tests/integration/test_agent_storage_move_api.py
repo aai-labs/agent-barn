@@ -451,6 +451,37 @@ def _set_mcp_servers(context):
     )
 
 
+def _update_and_restart(context):
+    return context.client.patch(
+        _agent_url(context), json={"removed_secret_providers": [], "restart": True}, headers=_auth(context.access_token)
+    )
+
+
+def _hire_bot(context):
+    return context.client.post(
+        f"{_agent_url(context)}/bots",
+        json={"name": "Sales", "template_key": "test-template"},
+        headers=_auth(context.access_token),
+    )
+
+
+def _edit_custom_api(context):
+    # Refused before the connection is looked up, so any id shows it.
+    return context.client.patch(
+        f"{_agent_url(context)}/custom-api-connections/{uuid.uuid4()}",
+        json={"name": "Inventory"},
+        headers=_auth(context.access_token),
+    )
+
+
+def _platform_override(context):
+    return context.client.put(
+        f"{_PLATFORM_AGENTS}/{context.agent.id}/agent-storage-size",
+        json={"agent_storage_size_id": None},
+        headers=_auth(_platform_admin(context)),
+    )
+
+
 _HELD_OFF = {
     "start": (_start, AgentStatus.STOPPED),
     "stop": (_stop, AgentStatus.RUNNING),
@@ -464,6 +495,11 @@ _HELD_OFF = {
     "apply-isolation": (_apply_isolation, AgentStatus.STOPPED),
     "apply-custom-api": (_apply_custom_api, AgentStatus.STOPPED),
     "set-mcp-servers": (_set_mcp_servers, AgentStatus.STOPPED),
+    "update-and-restart": (_update_and_restart, AgentStatus.RUNNING),
+    # A Bot runs in its parent's pod, on the volume being moved.
+    "hire-bot": (_hire_bot, AgentStatus.STOPPED),
+    "edit-custom-api": (_edit_custom_api, AgentStatus.STOPPED),
+    "platform-override": (_platform_override, AgentStatus.STOPPED),
 }
 
 
