@@ -456,6 +456,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/idle-autostop",
+    "get_agent_idle_autostop_organizations__organization_id__agents__agent_id__idle_autostop_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/integrations/sharepoint",
     "sharepoint_current_organizations__organization_id__agents__agent_id__integrations_sharepoint_get"
   ],

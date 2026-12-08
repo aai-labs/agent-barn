@@ -14,7 +14,8 @@ The contract under test:
   cannot turn it off or choose a longer one, and a longer choice made before is held to it;
 - an Agent another lifecycle operation holds is left for the next sweep;
 - Owners and Admins read and change the policy through Agent Settings, audited like the
-  other settings.
+  other settings;
+- anyone who may read an Agent's activity can read when it would be stopped if nobody uses it.
 """
 
 from contextlib import contextmanager
@@ -30,12 +31,15 @@ from api.domains.agents.models import Agent, AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.conversations.models import MessageDirection
 from api.domains.events.catalog import ORGANIZATION_AGENT_SETTINGS_CHANGED
+from api.domains.users.organization_users.models import OrganizationRole
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import set_env_variable
 from api.tests.integration.test_agent_settings import _SETTINGS, _auth, _given, _start
+from api.tests.integration.test_file_sync_status import _custom_access_without_activity
 from api.tests.integration.test_spend_limits import events_named
 from api.tests.steps.agent import there_is_an_agent
+from api.tests.steps.agent_memory import signed_in_as
 from api.tests.steps.conversation import there_is_a_recorded_message
 from api.tests.steps.cost import cost_records_are_clean, there_are_cost_records
 
@@ -410,3 +414,68 @@ def test_while_the_platform_has_it_off_any_window_may_be_chosen():
                 platform_idle_autostop_days=10,
             ),
         )
+
+
+# --- the forecast ----------------------------------------------------------------------
+
+
+def _forecast(context):
+    return context.client.get(
+        f"/api/v1/organizations/{context.organization.id}/agents/{context.agent.id}/idle-autostop",
+        headers=_auth(context),
+    )
+
+
+def test_a_running_agent_nobody_used_stops_a_window_after_its_start():
+    with given(_running()) as context:
+        started_at = _started(context)
+
+        response = _forecast(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        body = response.json()
+        assert_that(body, has_entries(enabled=True, idle_days=7))
+        assert_that(datetime.fromisoformat(body["last_used_at"]), equal_to(started_at))
+        assert_that(datetime.fromisoformat(body["stops_after"]), equal_to(started_at + WEEK))
+
+
+def test_use_moves_the_stop_as_the_sweep_would():
+    with given(_running()) as context:
+        started_at = _started(context)
+        used_at = started_at + timedelta(days=3)
+        there_are_cost_records(occurred_at=used_at)(context)
+
+        body = _forecast(context).json()
+
+        assert_that(datetime.fromisoformat(body["stops_after"]), equal_to(used_at + WEEK))
+        with when("the sweep runs a minute before that"):
+            _sweep(context, used_at + WEEK - timedelta(minutes=1))
+        with then("it keeps running, and stops at it"):
+            assert_that(_stored(context).status, equal_to(AgentStatus.RUNNING))
+            _sweep(context, used_at + WEEK)
+            assert_that(_stored(context).status, equal_to(AgentStatus.STOPPED))
+
+
+def test_a_stopped_agent_has_no_stop_ahead():
+    with given(_running()) as context:
+        body = _forecast(context).json()
+
+        assert_that(body, has_entries(enabled=True, last_used_at=none(), stops_after=none()))
+
+
+def test_where_autostop_is_off_there_is_no_stop_ahead():
+    with given(_running(PLATFORM_OFF)) as context:
+        _started(context)
+
+        body = _forecast(context).json()
+
+        assert_that(body, has_entries(enabled=False, stops_after=none()))
+
+
+def test_it_needs_activity_read_on_the_agent():
+    with given(_running()) as context:
+        _started(context)
+        signed_in_as(OrganizationRole.MEMBER)(context)
+        _custom_access_without_activity(context)
+
+        assert_that(_forecast(context).status_code, equal_to(status.HTTP_403_FORBIDDEN))

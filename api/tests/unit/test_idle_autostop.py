@@ -6,7 +6,7 @@ import pytest
 from hamcrest import assert_that, equal_to, is_, none
 
 from api.domains.agent_settings.models import IdleAutostopPolicy
-from api.domains.agents.idle_autostop import is_idle, last_used_at
+from api.domains.agents.idle_autostop import is_idle, last_used_at, stops_after
 
 NOW = datetime(2026, 12, 8, 12, tzinfo=UTC)
 WEEK = IdleAutostopPolicy(enabled=True, idle_days=7)
@@ -45,3 +45,12 @@ def test_the_organizations_window_decides():
     day = IdleAutostopPolicy(enabled=True, idle_days=1)
     assert_that(is_idle(_ago(25), day, NOW), is_(True))
     assert_that(is_idle(_ago(25), WEEK, NOW), is_(False))
+
+
+def test_an_agent_stops_its_window_after_its_last_use():
+    assert_that(stops_after(_ago(10), WEEK), equal_to(_ago(10) + timedelta(days=7)))
+
+
+def test_there_is_no_stop_ahead_when_the_policy_is_off_or_the_start_unknown():
+    assert_that(stops_after(_ago(10), IdleAutostopPolicy(enabled=False, idle_days=7)), none())
+    assert_that(stops_after(None, WEEK), none())

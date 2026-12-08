@@ -924,6 +924,33 @@ export class AgentDataSupport {
     });
   }
 
+  /** When idle autostop would stop the Agent; `stopsAfter` null means it won't. */
+  async interceptGetAgentIdleAutostopRequest({
+    agentId = MOCK_AGENT_ID,
+    stopsAfter,
+    idleDays = 7,
+  }: {
+    agentId?: string;
+    stopsAfter: string | null;
+    idleDays?: number;
+  }) {
+    const requests = { count: 0 };
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/idle-autostop`, async (route) => {
+      requests.count += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          enabled: true,
+          idle_days: idleDays,
+          last_used_at: stopsAfter ? new Date(Date.parse(stopsAfter) - idleDays * 86_400_000).toISOString() : null,
+          stops_after: stopsAfter,
+        }),
+      });
+    });
+    return requests;
+  }
+
   async interceptGetAgentHealthRequest({
     agentId = MOCK_AGENT_ID,
     status = 200,

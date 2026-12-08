@@ -277,6 +277,8 @@ The `agent-autostop` CronJob (daily, 03:02 UTC) stops a running Agent nobody has
 - **The decision is made under the Agent's lifecycle lock**, on the row and activity read there, so a start, restart or message that lands after the sweep picked the Agent keeps it running. An Agent another lifecycle operation holds is left for the next sweep.
 - The stop is `agent.stopped` by the `SYSTEM` actor `idle-autostop`, carrying `idle_days`. Its lifecycle email says so: the subject is "Agent <name> stopped after N days unused", the body says nobody had used it for that long, that everything it has is kept, and that it won't answer messages or run its schedules until someone starts it, with an **Open agent** link to its page. Nothing starts the Agent again by itself.
 
+- **Ahead of the stop**, `GET /organizations/{organization_id}/agents/{agent_id}/idle-autostop` says when the sweep would stop the Agent if nobody uses it from now on: `enabled` and `idle_days` from the policy, and `last_used_at` and `stops_after` (last use plus the window), read the way the sweep reads them, Bots included. Both are null when it won't be stopped for being idle: autostop is off, the Agent is not running, is held, or is a Bot. It needs `activity.read` on the Agent, since it says when the Agent was last used. The Agent page's Overview shows the date as **Stops if unused**, and every section of the page warns once it is less than two days away, or past and waiting for the next daily check.
+
 The Platform environment health page's [idle Agents](environment-health.md) is a separate, report-only rule (14 days, a person's message only) for cleanup candidates; it stops nothing.
 
 ### Managed update
