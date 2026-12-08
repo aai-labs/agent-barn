@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { AppErrorState } from "@/components/app-error-state";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ViewToggle } from "@/components/view-toggle";
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { TierHoldsNotice } from "@/features/tiers/components/tier-holds-notice";
@@ -20,8 +21,7 @@ import { EmptyTeam } from "@/features/agents/components/empty-team";
 import { HireDialog, type HireChoice } from "@/features/agents/components/hire-dialog";
 import { HireTeammateCard } from "@/features/agents/components/hire-teammate-card";
 import { TeamList } from "@/features/agents/components/team-list";
-import { TeamViewToggle } from "@/features/agents/components/team-view-toggle";
-import { filterTeam, readsHealth, TEAM_STATUS_OPTIONS, TEAM_STATUSES, teamFilterOptions, type TeamStatusFilter } from "@/features/agents/components/team-filters";
+import { filterTeam, readsHealth, TEAM_STATUS_OPTIONS, TEAM_STATUSES, TEAM_VIEW_OPTIONS, teamFilterOptions, type TeamStatusFilter } from "@/features/agents/components/team-filters";
 import type { AgentSummary } from "@/features/agents/schemas";
 import { useTeamViewStore } from "@/features/agents/stores/team-view-store";
 import { isQuiet } from "@/features/agents/utils";
@@ -142,7 +142,7 @@ export default function DashboardPage() {
           <h2 className="text-lg font-semibold tracking-tight m-0" style={{ color: "var(--ink)" }}>Your team</h2>
           <div className="flex flex-wrap items-center gap-2.5">
             {!isLoading && !error && agents.length > 0 && (
-              <TeamViewToggle value={view} onChange={setView} />
+              <ViewToggle views={TEAM_VIEW_OPTIONS} value={view} onChange={setView} />
             )}
             {!isLoading && !error && agents.length > 0 && (
               <Input className="w-48" type="search" aria-label="Search displayed teammates" placeholder="Search teammates…" value={search} onChange={(event) => setSearch(event.target.value)} />
