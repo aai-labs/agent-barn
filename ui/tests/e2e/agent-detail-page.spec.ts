@@ -270,8 +270,12 @@ test.describe("Agent Detail Page", () => {
         await route.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${frame}\n\n` });
         return;
       }
-      streamFromIds.push(url.searchParams.get("from_id"));
-      await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": keep-alive\n\n" });
+      if (url.pathname.endsWith("/web-chat/stream")) {
+        streamFromIds.push(url.searchParams.get("from_id"));
+        await route.fulfill({ status: 200, contentType: "text/event-stream", body: ": keep-alive\n\n" });
+        return;
+      }
+      await route.fulfill({ json: { ...thread(1, "Existing chat"), thread_id: "main", archived: false } });
     });
 
     await agentDetailPage.gotoChat(MOCK_AGENT_ID);
