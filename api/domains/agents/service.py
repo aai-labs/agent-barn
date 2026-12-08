@@ -194,6 +194,7 @@ from api.domains.agents.selection import (
     require_pool,
 )
 from api.domains.agents.sharepoint_service import SITES_STILL_GRANTED
+from api.domains.agents.storage_capacity import move_limit_bytes
 from api.domains.artifacts.buckets import ArtifactBucketRepository
 from api.domains.artifacts.credentials import runtime_token as artifact_runtime_token
 from api.domains.auth.models import CurrentUserContext
@@ -240,7 +241,7 @@ from api.domains.organizations.settings_service import OrganizationSettingsServi
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import AuthorizationScope
 from api.domains.restore_points.constants import RESTORE_POINT_POD_TERMINATION_POLL_SECONDS
-from api.domains.restore_points.models import AgentRestorePointCreate, AgentRestorePointRestore
+from api.domains.restore_points.models import AgentRestorePointCreate, AgentRestorePointRestore, ContentMeasurement
 from api.domains.restore_points.service import (
     MANAGED_UPDATE_IN_FLIGHT_DETAIL,
     STILL_SHUTTING_DOWN_DETAIL,
@@ -1610,7 +1611,9 @@ class AgentService:
         if too_small is not None:
             if not move_data or schedule_move is None:
                 raise StorageMoveRequired(
-                    too_small.provisioned_storage_bytes, self.last_storage_content_bytes(agent.id)
+                    too_small.provisioned_storage_bytes,
+                    self.last_storage_content_measurement(agent.id),
+                    move_limit_bytes(too_small.requested_storage_bytes),
                 )
             self.request_storage_move(
                 agent.id,
@@ -1626,9 +1629,9 @@ class AgentService:
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return self._get_agent_read(result.agent, context)
 
-    def last_storage_content_bytes(self, agent_id: UUID) -> int | None:
-        """What the Agent's files took when last measured by a capture, or None if never."""
-        return self.restore_points.last_content_bytes(agent_id)
+    def last_storage_content_measurement(self, agent_id: UUID) -> ContentMeasurement | None:
+        """What the Agent's files took when last measured by a capture, and when; None if never."""
+        return self.restore_points.last_content_measurement(agent_id)
 
     def request_storage_move(
         self,

@@ -34,8 +34,16 @@ export function formatFileSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MiB`;
 }
 
-/** What a smaller size needs confirmed: what the Agent has now and what its files last took. */
-export type StorageMoveRequired = { provisionedStorageBytes: number; contentBytes: number | null };
+/**
+ * What a smaller size needs confirmed: what the Agent has now, what its files last took and when,
+ * and the most they may take for the move to go ahead, as the API reckons what the size holds.
+ */
+export type StorageMoveRequired = {
+  provisionedStorageBytes: number;
+  contentBytes: number | null;
+  contentMeasuredAt: string | null;
+  fitLimitBytes: number | null;
+};
 
 /**
  * The API's answer to a size smaller than the Agent has, when its files were not asked to move:
@@ -47,5 +55,7 @@ export function storageMoveRequired(error: unknown): StorageMoveRequired | null 
   return {
     provisionedStorageBytes: Number(detail?.provisioned_storage_bytes ?? 0),
     contentBytes: typeof detail?.content_bytes === "number" ? detail.content_bytes : null,
+    contentMeasuredAt: typeof detail?.content_measured_at === "string" ? detail.content_measured_at : null,
+    fitLimitBytes: typeof detail?.fit_limit_bytes === "number" ? detail.fit_limit_bytes : null,
   };
 }

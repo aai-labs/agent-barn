@@ -114,9 +114,10 @@ class AgentStorageSizeTooSmall(Exception):
     """The storage size is smaller than the Agent's volume already is. A volume claim never
     shrinks, so the Agent's files have to move to a new volume first."""
 
-    def __init__(self, agent_id: UUID, provisioned_storage_bytes: int) -> None:
+    def __init__(self, agent_id: UUID, provisioned_storage_bytes: int, requested_storage_bytes: int) -> None:
         super().__init__(f"Agent {agent_id} already has {provisioned_storage_bytes} bytes of storage")
         self.provisioned_storage_bytes = provisioned_storage_bytes
+        self.requested_storage_bytes = requested_storage_bytes
 
 
 @dataclass(frozen=True)
@@ -2011,7 +2012,7 @@ class AgentRepository:
                 and not clears_override
                 and not chosen_earlier
             ):
-                raise AgentStorageSizeTooSmall(persisted.id, provisioned)
+                raise AgentStorageSizeTooSmall(persisted.id, provisioned, resulting.storage_bytes)
             if size is not None and size.is_default and not by_platform:
                 # It became the default after the caller's check; the Agent follows it.
                 agent_storage_size_id, size = None, None

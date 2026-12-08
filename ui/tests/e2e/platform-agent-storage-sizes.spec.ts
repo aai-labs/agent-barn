@@ -289,6 +289,8 @@ test.describe("Platform Agent storage (platform_admin)", () => {
               message: "A smaller size moves this agent's files to new storage.",
               provisioned_storage_bytes: 20 * GIB,
               content_bytes: 2 * GIB,
+              content_measured_at: new Date().toISOString(),
+              fit_limit_bytes: Math.floor(4.1 * GIB),
             },
           }),
         });
@@ -323,7 +325,9 @@ test.describe("Platform Agent storage (platform_admin)", () => {
 
     const confirm = page.getByRole("dialog", { name: "Move Sally to Medium?" });
     await expect(confirm).toContainText("Medium (5 GiB) is less than the 20 GiB Sally has");
-    await expect(confirm.getByTestId("storage-move-content")).toHaveText("Its files took 2 GiB when last measured.");
+    await expect(confirm.getByTestId("storage-move-content")).toHaveText(
+      "Its files took 2 GiB when last measured, just now.",
+    );
     await confirm.getByRole("button", { name: "Move files" }).click();
 
     await expect(confirm).toBeHidden();

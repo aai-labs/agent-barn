@@ -19,6 +19,7 @@ from api.domains.restore_points.models import (
     MANUAL_GROUP_ORIGINS,
     NON_TERMINAL_STATUSES,
     AgentRestorePointRead,
+    ContentMeasurement,
     OverdueScheduledBackup,
     ScheduledBackupFailures,
 )
@@ -142,11 +143,12 @@ class RestorePointRepository:
             )
             return list(session.exec(query).all())
 
-    def latest_content_bytes(self, agent_id: UUID) -> int | None:
-        """`content_bytes` of the Agent's most recently captured ready restore point that has it."""
+    def latest_content_measurement(self, agent_id: UUID) -> ContentMeasurement | None:
+        """`content_bytes` of the Agent's most recently captured ready restore point that has it,
+        and when it was captured."""
         with Session(self.delegate.engine) as session:
             query = (
-                select(AgentRestorePoint.content_bytes)
+                select(AgentRestorePoint.content_bytes, AgentRestorePoint.captured_at)
                 .where(
                     col(AgentRestorePoint.agent_id) == agent_id,
                     col(AgentRestorePoint.status) == RestorePointStatus.READY,
@@ -155,7 +157,10 @@ class RestorePointRepository:
                 .order_by(col(AgentRestorePoint.captured_at).desc().nulls_last())
                 .limit(1)
             )
-            return session.exec(query).first()
+            row = session.exec(query).first()
+            if row is None or row[0] is None:
+                return None
+            return ContentMeasurement(content_bytes=row[0], measured_at=row[1])
 
     def find_in_flight_scheduled(self) -> list[AgentRestorePoint]:
         with Session(self.delegate.engine) as session:

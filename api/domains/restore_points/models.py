@@ -18,6 +18,16 @@ from api.infrastructure.shared.models import PaginatedItems
 CONFIG_MANIFEST_VERSION = 2
 
 TERMINAL_STATUSES = (RestorePointStatus.READY, RestorePointStatus.FAILED)
+
+
+@dataclass(frozen=True)
+class ContentMeasurement:
+    """What an Agent's files took when a capture last measured them, and when."""
+
+    content_bytes: int
+    measured_at: datetime | None
+
+
 NON_TERMINAL_STATUSES = (
     RestorePointStatus.PENDING,
     RestorePointStatus.CAPTURING,

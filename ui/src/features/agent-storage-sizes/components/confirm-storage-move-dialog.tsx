@@ -3,21 +3,17 @@
 import { HardDrive } from "lucide-react";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
+import { formatRelativeTime } from "@/shared/date";
 
 import type { AgentStorageSizeOption } from "../schemas";
 import { formatFileSize, formatStorage, type StorageMoveRequired } from "../utils";
 
 /**
- * How full a smaller size may be once the files are on it; the API's own margin, so the warning
- * here says what the move will find.
- */
-const FIT_RATIO = 0.9;
-
-/**
  * Confirm giving an Agent less storage than it has, which moves its files and stops it while they
  * move. Shown when the API refused the size with STORAGE_MOVE_REQUIRED; confirming sends it again
- * with the files moving. Says what the files took at their last measurement, and warns when that
- * leaves too little room, in which case the move ends with nothing changed.
+ * with the files moving. Says what the files took at their last measurement and how long ago, and
+ * warns when that is more than the API's limit for the size, in which case the move ends with
+ * nothing changed.
  */
 export function ConfirmStorageMoveDialog({
   agentName,
@@ -39,7 +35,9 @@ export function ConfirmStorageMoveDialog({
   onCancel: () => void;
 }) {
   const content = required.contentBytes;
-  const tight = content !== null && content > size.storageBytes * FIT_RATIO;
+  const limit = required.fitLimitBytes;
+  const tight = content !== null && limit !== null && content > limit;
+  const measured = required.contentMeasuredAt ? `, ${formatRelativeTime(required.contentMeasuredAt)}` : "";
 
   return (
     <ConfirmationDialog
@@ -64,7 +62,7 @@ export function ConfirmStorageMoveDialog({
         <p className="m-0" data-testid="storage-move-content">
           {content === null
             ? "How much space its files take is measured before anything changes."
-            : `Its files took ${formatFileSize(content)} when last measured.`}
+            : `Its files took ${formatFileSize(content)} when last measured${measured}.`}
         </p>
         {tight && (
           <p className="m-0" data-testid="storage-move-tight" style={{ color: "var(--warn)" }}>

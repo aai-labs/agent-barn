@@ -17,7 +17,7 @@ from uuid import UUID, uuid7
 
 import pytest
 from fastapi import status
-from hamcrest import assert_that, equal_to, has_entries, has_length, none
+from hamcrest import assert_that, equal_to, has_entries, has_length, none, not_none
 
 from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize, OrganizationAgentStorageSize
 from api.domains.agents.models import (
@@ -30,6 +30,7 @@ from api.domains.agents.models import (
     StorageMoveOutcome,
     StorageMoveStep,
 )
+from api.domains.agents.storage_capacity import move_limit_bytes
 from api.domains.agents.storage_move import StorageMoveService
 from api.domains.restore_points.repository import RestorePointRepository
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -189,6 +190,8 @@ def test_a_smaller_size_says_the_data_must_move_and_what_the_files_last_took():
                     code="STORAGE_MOVE_REQUIRED",
                     provisioned_storage_bytes=20 * GIB,
                     content_bytes=2 * GIB,
+                    content_measured_at=not_none(),
+                    fit_limit_bytes=move_limit_bytes(5 * GIB),
                 ),
             )
             assert_that(_stored_agent(context).agent_storage_size_id, none())
@@ -204,7 +207,10 @@ def test_without_a_measurement_the_files_are_unknown():
         response = _set_size(context, small, move_data=False)
 
         assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
-        assert_that(response.json()["detail"], has_entries(code="STORAGE_MOVE_REQUIRED", content_bytes=None))
+        assert_that(
+            response.json()["detail"],
+            has_entries(code="STORAGE_MOVE_REQUIRED", content_bytes=None, content_measured_at=None),
+        )
 
 
 @pytest.mark.parametrize(

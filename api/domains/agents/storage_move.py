@@ -36,14 +36,11 @@ from api.domains.agents.models import (
 )
 from api.domains.agents.repository import AgentRepository, AgentStorageSizeSetByPlatform
 from api.domains.agents.service import AgentService
+from api.domains.agents.storage_capacity import move_limit_bytes
 from api.domains.events import ActorIdentity, EventDeliveryDispatcher
 from api.domains.restore_points.service import RestorePointService
 
 logger = logging.getLogger(__name__)
-
-# A move goes ahead only while the files take at most this share of the new size, so the Agent
-# has room to keep working once it runs again.
-FIT_RATIO = 0.9
 
 BACKUP_FAILED_DETAIL = "The backup of the Agent's files could not be taken."
 UNMEASURED_DETAIL = "The backup did not say how much space the Agent's files need."
@@ -133,7 +130,7 @@ class StorageMoveService:
         target = self.agent_storage_sizes.resolve(agent.storage_move_target_size_id)
         if backup.content_bytes is None:
             return self._end_unchanged(agent, actor, StorageMoveOutcome.BACKUP_FAILED, UNMEASURED_DETAIL, backup.id)
-        if backup.content_bytes > target.storage_bytes * FIT_RATIO:
+        if backup.content_bytes > move_limit_bytes(target.storage_bytes):
             reason = (
                 f"The Agent's files take {_gibibytes(backup.content_bytes)}, too much for "
                 f"{target.name} ({_gibibytes(target.storage_bytes)}) to leave room to keep working."

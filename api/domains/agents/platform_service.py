@@ -17,6 +17,7 @@ from api.domains.agents.repository import (
     AgentStorageSizeUnavailable,
 )
 from api.domains.agents.service import AgentService, ScheduleStorageMove
+from api.domains.agents.storage_capacity import move_limit_bytes
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import EventDeliveryDispatcher, resolve_actor_identity
 from api.infrastructure.shared.models import PaginatedItems, Pagination
@@ -190,7 +191,9 @@ class PlatformAgentService:
         if too_small is not None:
             if not move_data or schedule_move is None:
                 raise StorageMoveRequired(
-                    too_small.provisioned_storage_bytes, self.agents.last_storage_content_bytes(agent.id)
+                    too_small.provisioned_storage_bytes,
+                    self.agents.last_storage_content_measurement(agent.id),
+                    move_limit_bytes(too_small.requested_storage_bytes),
                 )
             self.agents.request_storage_move(
                 agent.id,

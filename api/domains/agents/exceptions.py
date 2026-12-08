@@ -2,6 +2,7 @@ from fastapi import status
 from fastapi.exceptions import HTTPException
 
 from api.domains.agents.models import Agent, storage_move_in_flight, storage_move_unfinished
+from api.domains.restore_points.models import ContentMeasurement
 from api.domains.usage.models import SuspensionReason
 
 
@@ -43,9 +44,15 @@ def refuse_during_storage_move(agent: Agent) -> None:
 class StorageMoveRequired(HTTPException):
     """A storage size smaller than the Agent's volume needs its files moved, stopping it while they
     move, which is only done when asked for. Carries what a confirmation shows: what the volume
-    holds now and what the files last took, or None if never measured."""
+    asks for now, what the files last took and when (None if never measured), and the most they
+    may take for the move to go ahead."""
 
-    def __init__(self, provisioned_storage_bytes: int, content_bytes: int | None) -> None:
+    def __init__(
+        self,
+        provisioned_storage_bytes: int,
+        measurement: ContentMeasurement | None,
+        fit_limit_bytes: int,
+    ) -> None:
         super().__init__(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -54,7 +61,11 @@ class StorageMoveRequired(HTTPException):
                     "A smaller size moves this agent's files to new storage. The agent is stopped while they move."
                 ),
                 "provisioned_storage_bytes": provisioned_storage_bytes,
-                "content_bytes": content_bytes,
+                "content_bytes": measurement.content_bytes if measurement else None,
+                "content_measured_at": (
+                    measurement.measured_at.isoformat() if measurement and measurement.measured_at else None
+                ),
+                "fit_limit_bytes": fit_limit_bytes,
             },
         )
 

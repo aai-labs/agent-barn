@@ -133,7 +133,8 @@ export class AgentStorageSizeDataSupport {
   /**
    * Choosing an Agent's storage size, answered as the API does: a size it has room for changes at
    * once; a smaller one than `provisioned_storage_bytes` is refused with STORAGE_MOVE_REQUIRED
-   * (carrying `contentBytes`) unless `move_data` confirms it, which starts a move (202).
+   * (carrying `contentBytes`, measured two days ago, and the API's limit for the size, about 82%
+   * of it) unless `move_data` confirms it, which starts a move (202).
    */
   async interceptSetAgentStorageSize(
     agent: Record<string, unknown>,
@@ -155,6 +156,9 @@ export class AgentStorageSizeDataSupport {
               message: "A smaller size moves this agent's files to new storage. The agent is stopped while they move.",
               provisioned_storage_bytes: has,
               content_bytes: contentBytes,
+              content_measured_at:
+                contentBytes === null ? null : new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+              fit_limit_bytes: Math.floor(size.storage_bytes * 0.82),
             },
           });
           return;

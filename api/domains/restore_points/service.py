@@ -49,6 +49,7 @@ from api.domains.agents.restore_point_job import (
     EXIT_RESTORE_TOO_LARGE,
 )
 from api.domains.agents.selection import SelectionValidator
+from api.domains.agents.storage_capacity import usable_bytes
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.events.catalog import (
@@ -76,6 +77,7 @@ from api.domains.restore_points.models import (
     AgentRestorePointList,
     AgentRestorePointRead,
     AgentRestorePointRestore,
+    ContentMeasurement,
     RestorePointConfigManifest,
     RestorePointSkill,
     ScheduledBackupHealth,
@@ -135,10 +137,11 @@ class RestorePointTooLarge(HTTPException):
 
 
 def fits_storage(content_bytes: int | None, provisioned_storage_bytes: int | None) -> bool | None:
-    """Whether a restore point's files fit the Agent's storage; None when either is unknown."""
+    """Whether a restore point's files fit what the Agent's storage holds once its file system
+    takes its share; None when either is unknown."""
     if content_bytes is None or provisioned_storage_bytes is None:
         return None
-    return content_bytes <= provisioned_storage_bytes
+    return content_bytes <= usable_bytes(provisioned_storage_bytes)
 
 
 def _display(context: CurrentUserContext) -> str:
@@ -659,9 +662,9 @@ class RestorePointService:
     # The move asks for these from a background task. Who may move the Agent was settled when
     # the move was asked for, so they take the actor recorded then and check no permission.
 
-    def last_content_bytes(self, agent_id: UUID) -> int | None:
-        """What the Agent's files took at its latest measured capture, or None if never measured."""
-        return self.repository.latest_content_bytes(agent_id)
+    def last_content_measurement(self, agent_id: UUID) -> ContentMeasurement | None:
+        """What the Agent's files took at its latest measured capture, and when; None if never."""
+        return self.repository.latest_content_measurement(agent_id)
 
     def capture_for_storage_move(
         self,

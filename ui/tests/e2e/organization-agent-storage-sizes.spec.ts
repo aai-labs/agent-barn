@@ -191,7 +191,9 @@ test.describe("Organizations choosing Agent storage", () => {
     const confirm = page.getByRole("dialog", { name: "Move Maya to Medium?" });
     await expect(confirm).toContainText("Medium (5 GiB) is less than the 20 GiB Maya has");
     await expect(confirm).toContainText("Maya is stopped while they move and starts again once they have.");
-    await expect(confirm.getByTestId("storage-move-content")).toHaveText("Its files took 300 MiB when last measured.");
+    await expect(confirm.getByTestId("storage-move-content")).toHaveText(
+      "Its files took 300 MiB when last measured, 2 days ago.",
+    );
     await expect(confirm.getByTestId("storage-move-tight")).toHaveCount(0);
     // Asking for a smaller size is how the confirmation starts, not an error.
     await expect(confirm.getByRole("alert")).toHaveCount(0);
@@ -235,14 +237,17 @@ test.describe("Organizations choosing Agent storage", () => {
     await openAgent(page, agent);
     const storage = new AgentStorageSizeDataSupport(page);
     await storage.interceptOrganizationStorageSizes({ allowed: [MEDIUM, LARGE] });
-    await storage.interceptSetAgentStorageSize(agent, [STANDARD, MEDIUM, LARGE], { contentBytes: 4.8 * GIB });
+    // Under 90% of Medium's 5 GiB, but over the most the API lets a move to it hold.
+    await storage.interceptSetAgentStorageSize(agent, [STANDARD, MEDIUM, LARGE], { contentBytes: 4.3 * GIB });
 
     await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
     await page.getByTestId("agent-storage-tile").getByRole("combobox", { name: "Storage" }).click();
     await page.getByRole("option", { name: "Medium · 5 GiB" }).click();
 
     const confirm = page.getByRole("dialog", { name: "Move Maya to Medium?" });
-    await expect(confirm.getByTestId("storage-move-content")).toHaveText("Its files took 4.8 GiB when last measured.");
+    await expect(confirm.getByTestId("storage-move-content")).toHaveText(
+      "Its files took 4.3 GiB when last measured, 2 days ago.",
+    );
     await expect(confirm.getByTestId("storage-move-tight")).toContainText("too little room to keep working");
   });
 

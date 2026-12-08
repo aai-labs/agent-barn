@@ -380,12 +380,18 @@ def test_a_move_whose_agent_does_not_come_back_up_keeps_its_backup():
 # --- a move that stops before the old volume goes ---------------------------------------
 
 
-def test_files_that_would_not_fit_leave_the_agent_where_it_was():
+@pytest.mark.parametrize(
+    "content_gibibytes",
+    # 4.3 GiB is under 90% of Small's nominal 5 GiB, but over 90% of what a 5 GiB volume holds.
+    [4.6, 4.3],
+    ids=["over-90-percent-of-the-size", "over-90-percent-of-what-it-holds"],
+)
+def test_files_that_would_not_fit_leave_the_agent_where_it_was(content_gibibytes):
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         small = _small(context)
-        cluster = _Cluster(context, content_bytes=int(4.6 * GIB))
+        cluster = _Cluster(context, content_bytes=int(content_gibibytes * GIB))
 
-        with when("the Agent's files take more than 90% of Small"):
+        with when("the Agent's files take more than 90% of what Small holds"):
             _move(context, small, restart=True)
 
         with then("the volume is never touched, the Agent runs again, and it says why"):
