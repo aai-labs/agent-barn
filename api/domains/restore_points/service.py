@@ -508,11 +508,12 @@ class RestorePointService:
         """A restore its Job refused because the files would not fit: nothing changed, so the
         restore point can be used again once the Agent has more storage, and says why.
 
-        A storage move reads a ready backup as a restore that succeeded, so while one is
-        unfinished the row fails instead, and the move recovers from it.
+        A storage move, and a managed update's rollback, read a ready backup as a restore that
+        succeeded, so while either is under way the row fails instead: the move recovers from
+        it, and the rollback fails rather than start the Agent on files never restored.
         """
         agent = self.agent_repository.get_by_id(row.agent_id)
-        if agent is not None and storage_move_unfinished(agent):
+        if agent is not None and (storage_move_unfinished(agent) or managed_update_in_flight(agent)):
             self._fail(row, reason)
         else:
             self.repository.mark_restore_retryable(row.id, reason[:_MAX_FAILURE_REASON])

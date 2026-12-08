@@ -16,7 +16,7 @@ from api.domains.agents.models import (
     RestorePointStatus,
 )
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.restore_point_job import EXIT_RESTORE_FAILED
+from api.domains.agents.restore_point_job import EXIT_RESTORE_FAILED, EXIT_RESTORE_TOO_LARGE
 from api.domains.agents.service import AgentService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events.catalog import AGENT_MANAGED_UPDATE_BACKUP_SKIPPED
@@ -643,6 +643,23 @@ def test_a_rollback_whose_restore_fails_does_not_restart_the_agent():
             assert_that(body["status"], equal_to(AgentStatus.ERROR.value))
             assert_that(_k8s(context).create_deployment.call_count, equal_to(1))  # only the failed update start
             assert_that(_stored_agent(context).pinned_runtime_image, equal_to(_OLD_IMAGE))
+            backup = _restore_points(context)[0]
+            assert_that(backup["status"], equal_to(RestorePointStatus.READY.value))
+            assert_that(body["last_managed_update"]["outcome"], equal_to(ManagedUpdateOutcome.ROLLBACK_FAILED.value))
+
+
+def test_a_rollback_whose_files_the_volume_cannot_hold_does_not_restart_the_agent():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        _capture_succeeds_then_restore_fails(context, exit_code=EXIT_RESTORE_TOO_LARGE, logs="")
+        _k8s(context).get_pod_image.return_value = _OLD_IMAGE
+
+        with when("the rollback's restore is refused as too large for the volume"):
+            _run(context)
+
+        with then("the rollback fails rather than starting the old image on files never restored"):
+            body = _read_agent(context)
+            assert_that(body["status"], equal_to(AgentStatus.ERROR.value))
+            assert_that(_k8s(context).create_deployment.call_count, equal_to(1))  # only the failed update start
             backup = _restore_points(context)[0]
             assert_that(backup["status"], equal_to(RestorePointStatus.READY.value))
             assert_that(body["last_managed_update"]["outcome"], equal_to(ManagedUpdateOutcome.ROLLBACK_FAILED.value))
