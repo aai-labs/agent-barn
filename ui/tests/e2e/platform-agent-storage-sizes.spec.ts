@@ -239,9 +239,9 @@ test.describe("Platform Agent storage (platform_admin)", () => {
     const dialog = page.getByTestId("override-agent-storage-dialog");
     await expect(dialog).toContainText(`${sally.organization_name} can't change storage set here`);
     await dialog.getByRole("combobox", { name: "Storage" }).click();
-    await expect(page.getByRole("option", { name: "Standard · 1 GiB (default) (smaller than it has)" })).toHaveAttribute(
+    // A smaller size is offered too: choosing it moves the agent's files (see below).
+    await expect(page.getByRole("option", { name: "Standard · 1 GiB (default)" })).not.toHaveAttribute(
       "data-disabled",
-      "",
     );
     await page.getByRole("option", { name: "Large · 20 GiB" }).click();
     await dialog.getByRole("button", { name: "Set storage" }).click();
