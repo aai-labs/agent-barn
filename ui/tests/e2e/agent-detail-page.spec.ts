@@ -643,6 +643,125 @@ test.describe("Agent Detail Page", () => {
     await expect(page.getByText("notes.txt")).toHaveCount(0);
   });
 
+  async function interceptChatUploads(page: Page, { hold, fail }: { hold?: string; fail?: string }) {
+    const ids = new Map<string, string>();
+    const deleted: string[] = [];
+    const sent: unknown[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const artifact = (filename: string, id: string) => ({
+      id,
+      filename,
+      size: 5,
+      content_type: "text/plain",
+      checksum: "0".repeat(64),
+      state: "READY",
+      source: "user",
+      published_at: "2026-09-01T08:00:00Z",
+      workflow_id: null,
+      run_id: null,
+      step_id: null,
+      attempt_id: null,
+    });
+    await page.route("**/api/v1/organizations/*/agents/*/artifacts**", async (route, request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/storage")) {
+        await route.fulfill({ json: { state: "READY", max_bytes: 1_000_000 } });
+        return;
+      }
+      if (request.method() === "POST") {
+        const filename = (request.postDataJSON() as { filename: string }).filename;
+        const id = `0000000${ids.size + 1}-0000-4000-8000-000000000000`;
+        ids.set(filename, id);
+        await route.fulfill({ status: 201, json: { ...artifact(filename, id), state: "PENDING" } });
+        return;
+      }
+      const id = path.split("/").at(path.endsWith("/content") ? -2 : -1)!;
+      const filename = [...ids].find(([, candidate]) => candidate === id)?.[0] ?? "";
+      if (request.method() === "DELETE") {
+        deleted.push(filename);
+        await route.fulfill({ status: 204 });
+        return;
+      }
+      if (filename === hold) await held;
+      if (filename === fail) {
+        await route.fulfill({ status: 500, json: { detail: "Storage unavailable" } });
+        return;
+      }
+      await route.fulfill({ json: artifact(filename, id) });
+    });
+    await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route, request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/messages") && request.method() === "POST") {
+        sent.push(request.postDataJSON());
+        await route.fulfill({
+          status: 202,
+          json: {
+            id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            direction: "INBOUND",
+            content: "Files",
+            occurred_at: "2026-09-01T08:01:00Z",
+            delivery_status: "PENDING",
+            cancel_requested_at: null,
+            attachments: [],
+          },
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: path.endsWith("/stream") ? "text/event-stream" : "application/json",
+        body: path.endsWith("/stream") ? ": keep-alive\n\n" : "[]",
+      });
+    });
+    return { ids, deleted, sent, release };
+  }
+
+  test("a file removed while its upload holds up Send is left out of the message", async ({ page }) => {
+    const uploads = await interceptChatUploads(page, { hold: "slow.txt" });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await agentDetailPage.attachChatFiles([
+      { name: "fast.txt", mimeType: "text/plain", buffer: Buffer.from("fast") },
+      { name: "slow.txt", mimeType: "text/plain", buffer: Buffer.from("slow") },
+    ]);
+    await expect(page.getByText("Uploading…")).toHaveCount(1);
+    await page.getByRole("textbox", { name: "Message input" }).fill("Files");
+    await page.getByRole("button", { name: "Send message" }).click();
+    await page.getByRole("button", { name: "Remove slow.txt" }).click();
+    uploads.release();
+
+    await expect
+      .poll(() => uploads.sent)
+      .toEqual([{ text: "Files", thread_id: "main", attachment_ids: [uploads.ids.get("fast.txt")] }]);
+    await expect.poll(() => uploads.deleted).toEqual(["slow.txt"]);
+  });
+
+  test("when an upload fails during Send, removing it and sending again still sends the file that uploaded", async ({
+    page,
+  }) => {
+    const uploads = await interceptChatUploads(page, { hold: "broken.txt", fail: "broken.txt" });
+
+    await agentDetailPage.gotoChat(MOCK_AGENT_ID);
+    await agentDetailPage.attachChatFiles([
+      { name: "good.txt", mimeType: "text/plain", buffer: Buffer.from("good") },
+      { name: "broken.txt", mimeType: "text/plain", buffer: Buffer.from("bad") },
+    ]);
+    await expect(page.getByText("Uploading…")).toHaveCount(1);
+    await page.getByRole("textbox", { name: "Message input" }).fill("Files");
+    await page.getByRole("button", { name: "Send message" }).click();
+    uploads.release();
+    await expect(page.getByText("Upload failed")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove good.txt" })).toBeVisible();
+    await page.getByRole("button", { name: "Remove broken.txt" }).click();
+    await page.getByRole("button", { name: "Send message" }).click();
+
+    await expect
+      .poll(() => uploads.sent)
+      .toEqual([{ text: "Files", thread_id: "main", attachment_ids: [uploads.ids.get("good.txt")] }]);
+    expect(uploads.deleted).toEqual([]);
+  });
+
   test("stops the active web chat generation", async ({ page }) => {
     let deliveryStatus = "PROCESSING";
     let stopRequests = 0;

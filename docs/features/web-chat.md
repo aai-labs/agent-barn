@@ -109,7 +109,9 @@ full page came back; the chat list loads 100 chats at a time with "Show more"
 
 The composer's paperclip shows only while the Agent's file storage is ready. Each chosen
 file uploads at once and shows as a chip; removing a chip deletes the uploaded file, and a
-message takes at most 10. A sent file shows under its message as a chip that downloads it,
+message takes at most 10. Send waits for uploads still running: a chip removed meanwhile is
+left out of the message, and when one of them fails, the others stay attached, so removing
+the failed one and sending again sends the rest. A sent file shows under its message as a chip that downloads it,
 or as "Unavailable" once it is no longer available
 (`../../ui/src/features/agents/components/web-chat-attachments.tsx`).
 

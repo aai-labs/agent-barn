@@ -58,7 +58,7 @@ import { canAgent } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { APPROVAL_DATA_PART, WebChatApprovalRenderer } from "./web-chat-approval";
 import {
-  useWebChatAttachmentAdapter,
+  useWebChatAttachments,
   WebChatComposerAttachment,
   WebChatMessageAttachments,
 } from "./web-chat-attachments";
@@ -212,7 +212,7 @@ function ChatThread({
     },
     [sendMessage],
   );
-  const attachmentAdapter = useWebChatAttachmentAdapter(agentId);
+  const attachments = useWebChatAttachments(agentId);
   const threadRef = useRef<HTMLDivElement>(null);
   const prompts = useMemo(() => promptsIn(messages), [messages]);
   const runtime = useExternalStoreRuntime<WebChatMessage>({
@@ -223,11 +223,11 @@ function ChatThread({
     onNew: async (message) => {
       const part = message.content.find((candidate) => candidate.type === "text");
       const text = part?.type === "text" ? part.text : "";
-      const attachmentIds = (message.attachments ?? []).map((attachment) => attachment.id);
+      const attachmentIds = await attachments.takeArtifactIds(message.attachments ?? []);
       if (!text && attachmentIds.length === 0) return;
       await sendMessage(text, undefined, attachmentIds);
     },
-    adapters: { attachments: canSend ? attachmentAdapter : undefined },
+    adapters: { attachments: canSend ? attachments.adapter : undefined },
     onCancel: async () => {
       await stopGeneration();
     },

@@ -8,10 +8,15 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 - Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes, though on OpenClaw a command already started still finishes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles; a rail beside the chat jumps to the viewer's own messages; on a phone the chat list opens in a sheet.
 - In transition: fixes from the PR review.
-- Next: attachment retries, live updates kept while older messages load, and the open chat's archive state read from the API.
+- Next: live updates kept while older messages load, and the open chat's archive state read from the API.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-08 — Attachments removed or retried during Send
+
+- Fixed: a file removed while Send waited for its upload was still sent, because the composer's attachment took the uploaded file's id and the chat library leaves out removed files by the composer's id. The attachment now keeps the composer's id, and the Chat tab looks up the uploaded file's id when it sends the message.
+- Fixed: when one upload failed while Send waited for it, the files that had uploaded could not be sent again: each lost its upload record as soon as it finished, so the retry failed with "did not upload". The records now stay until the message is sent, or the file is removed.
 
 ### 2026-12-08 — Chat list wakeups and title requests from sending
 

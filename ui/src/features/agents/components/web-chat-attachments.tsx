@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { type Attachment as ComposerAttachment, type AttachmentAdapter, AttachmentPrimitive } from "@assistant-ui/react";
 import { File as FileIcon, XIcon } from "lucide-react";
 
@@ -26,16 +26,34 @@ import type { WebChatAttachment } from "../schemas";
 
 export const WEB_CHAT_ATTACHMENT_LIMIT = 10;
 
-/** Uploads each file to the Agent's storage as it is added; undefined while that storage is not ready. */
-export function useWebChatAttachmentAdapter(agentId: string): AttachmentAdapter | undefined {
+export interface WebChatAttachments {
+  /** Uploads each file to the Agent's storage as it is added; undefined while that storage is not ready. */
+  adapter: AttachmentAdapter | undefined;
+  /** The uploaded file ids for a message's attachments, which the composer no longer holds once it sends them. */
+  takeArtifactIds: (attachments: readonly { id: string }[]) => Promise<string[]>;
+}
+
+export function useWebChatAttachments(agentId: string): WebChatAttachments {
   const { storage } = useArtifactStorage(agentId);
   const { mutateAsync: upload } = useArtifactUpload(agentId);
   const base = `${useOrganizationApiBase()}/agents/${agentId}/artifacts`;
   const ready = storage.data?.state === "READY";
+  const [uploads] = useState(() => new Map<string, Promise<Artifact>>());
 
-  return useMemo(() => {
+  const takeArtifactIds = useCallback(
+    async (attachments: readonly { id: string }[]) => {
+      const artifacts = await Promise.all(attachments.map((attachment) => uploads.get(attachment.id)));
+      for (const attachment of attachments) uploads.delete(attachment.id);
+      return artifacts.map((artifact) => {
+        if (!artifact) throw new Error("A file was sent before it uploaded");
+        return artifact.id;
+      });
+    },
+    [uploads],
+  );
+
+  const adapter = useMemo(() => {
     if (!ready) return undefined;
-    const uploads = new Map<string, Promise<Artifact>>();
     return {
       accept: "*",
       async *add({ file }) {
@@ -58,8 +76,7 @@ export function useWebChatAttachmentAdapter(agentId: string): AttachmentAdapter 
       async send(attachment) {
         const artifact = await uploads.get(attachment.id);
         if (!artifact) throw new Error(`${attachment.name} did not upload`);
-        uploads.delete(attachment.id);
-        return { ...attachment, id: artifact.id, status: { type: "complete" }, content: [] };
+        return { ...attachment, status: { type: "complete" }, content: [] };
       },
       async remove(attachment) {
         const uploading = uploads.get(attachment.id);
@@ -68,7 +85,9 @@ export function useWebChatAttachmentAdapter(agentId: string): AttachmentAdapter 
         if (artifact) await api.delete(`${base}/${artifact.id}`).catch(() => undefined);
       },
     } satisfies AttachmentAdapter;
-  }, [ready, upload, base]);
+  }, [ready, upload, base, uploads]);
+
+  return { adapter, takeArtifactIds };
 }
 
 function FileKindIcon({ filename, contentType }: { filename: string; contentType: string }) {
