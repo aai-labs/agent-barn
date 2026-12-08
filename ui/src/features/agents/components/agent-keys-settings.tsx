@@ -19,7 +19,7 @@ import { useSharePointAccess } from "../hooks/use-sharepoint-sign-in";
 import type { Agent, AgentSecretRead } from "../schemas";
 import { agentsKey } from "../utils";
 import { coerceBooleanFields, expandGithubContent, getIntegrationProvider, hasIncompleteIntegration, isSignInOnlyProvider, type IntegrationDraft } from "../integrations";
-import { podIdOf } from "../utils";
+import { podIdOf, volumeHeld } from "../utils";
 
 function setupDrafts(agent: Agent): IntegrationDraft[] {
   return (agent.secrets ?? []).map((secret) => ({ provider: secret.provider, content: {}, existing: true,
@@ -172,7 +172,7 @@ export function AgentKeysSettings({ agent, canEdit, editing, onEdit }: {
       errorsShownInline
       canEdit={canEdit && !customApi.isLoadingConnections && !customApi.connectionsError} editing={editing} onEdit={beginEditing} onApply={applyChanges}
       onCancel={() => { setCustomDrafts([]); setDrafts(setupDrafts(agent)); setSaveError(null); setCredentialError(null); setRestartRequired(false); onEdit(); }} onApplied={onEdit}
-      applyDisabled={customApi.isLoadingConnections || Boolean(customApi.connectionsError) || agent.updateInProgress || !hasChanges || hasIncompleteIntegration(drafts) || pending || (restart && !canRestart)} restartOnApply={restart}>
+      applyDisabled={customApi.isLoadingConnections || Boolean(customApi.connectionsError) || volumeHeld(agent) || !hasChanges || hasIncompleteIntegration(drafts) || pending || (restart && !canRestart)} restartOnApply={restart}>
       {!editing || !canEdit ? (
         <div className="flex flex-col gap-3">
           {secrets.length > 0 ? secrets.map((secret) => (

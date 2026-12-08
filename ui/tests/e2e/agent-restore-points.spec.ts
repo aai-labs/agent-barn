@@ -77,6 +77,32 @@ test.describe("Agent restore points", () => {
     await expect(row).toContainText("42 files");
   });
 
+  test("while its files move, restore points can't be captured or restored, and say why", async ({ page }) => {
+    const dataSupport = new DataSupport(page);
+    const configurationPage = new AgentConfigurationPage(page);
+
+    await baseIntercepts(dataSupport, {
+      ...stoppedAgent,
+      storage_move: {
+        in_progress: false,
+        interrupted: true,
+        step: "RESTORING",
+        outcome: null,
+        target_storage_size: { id: "55555555-5555-4555-8555-000000000009", name: "Medium", storage_bytes: 5 * 1024 ** 3, is_default: false },
+        restore_point_id: "55555555-5555-4555-8555-000000000001",
+        failure_reason: null,
+      },
+    });
+    await dataSupport.agents.interceptGetRestorePointsRequest();
+
+    await openRestorePoints(configurationPage);
+
+    await expect(configurationPage.captureRestorePointButton()).toBeDisabled();
+    await expect(configurationPage.restoreButton()).toBeDisabled();
+    await page.getByTestId("restore-action").hover();
+    await expect(page.getByRole("tooltip")).toContainText("Moving its files to new storage was interrupted");
+  });
+
   test("restores only after the Agent's name is typed", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);

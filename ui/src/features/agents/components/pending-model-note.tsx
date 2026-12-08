@@ -6,7 +6,7 @@ import { toastError } from "@/shared/toast";
 
 import { useRestartAgent } from "../hooks/use-restart-agent";
 import type { Agent } from "../schemas";
-import { currentModelOf, formatModelName, podIdOf } from "../utils";
+import { currentModelOf, formatModelName, podIdOf, volumeHeld } from "../utils";
 
 /**
  * Says what a restart would switch this Agent onto.
@@ -32,7 +32,7 @@ export function PendingModelBanner({ agent, canRestart }: { agent: Agent; canRes
   if (!agent.pendingModel) return null;
 
   const restart = () => void restartAgent.restart(podIdOf(agent)).catch(toastError);
-  const busy = restartAgent.isPending || agent.updateInProgress;
+  const busy = restartAgent.isPending || volumeHeld(agent);
 
   return (
     <div

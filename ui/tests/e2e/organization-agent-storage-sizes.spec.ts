@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { TEST_ORG_ID } from "../constants";
 import { AgentConfigurationPage } from "../pages/agent-configuration-page.po";
+import { AgentDetailPage } from "../pages/agent-detail-page.po";
 import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "../pages/data-support/agent-data-support.po";
 import { AgentStorageSizeDataSupport, mockStorageSize } from "../pages/data-support/agent-storage-size-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
@@ -272,6 +273,19 @@ test.describe("Organizations choosing Agent storage", () => {
 
     expect(finishes).toEqual(["POST"]);
     await expect(notice).toContainText("Maya's files are moving to Medium.");
+  });
+
+  test("while its files move, nothing on the agent's page can start it", async ({ page }) => {
+    await openAgent(page, {
+      ...movableAgent(),
+      status: "STOPPED",
+      storage_move: { ...interruptedMove(), in_progress: true, interrupted: false },
+    });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+
+    await expect(page.getByTestId("agent-storage-move-notice")).toBeVisible();
+    await expect(new AgentDetailPage(page).lifecycleMenu().getByRole("button", { name: "Start" })).toBeDisabled();
   });
 
   test("someone who can't change storage is told who can finish an interrupted move", async ({ page }) => {
