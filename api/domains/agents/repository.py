@@ -14,6 +14,7 @@ from sqlmodel import Session, col, select
 
 from api.domains.agent_memory.repository import stage_agent_memory_cleanup
 from api.domains.agent_sizes.models import AgentSize, OrganizationAgentSize
+from api.domains.agent_storage_sizes.models import AgentStorageSize, OrganizationAgentStorageSize
 from api.domains.agent_tasks.cleanup import stage_agent_task_cleanup
 from api.domains.agents.exceptions import AgentLimitReached
 from api.domains.agents.models import (
@@ -49,6 +50,7 @@ from api.domains.events.catalog import (
     AGENT_ACCESS_GRANTED,
     AGENT_ACCESS_REVOKED,
     AGENT_AGENT_SIZE_CHANGED,
+    AGENT_AGENT_STORAGE_SIZE_CHANGED,
     AGENT_CREATED,
     AGENT_DELETED,
     AGENT_GENERAL_ACCESS_CHANGED,
@@ -95,6 +97,22 @@ class AgentSizeUnavailable(Exception):
 
 class AgentSizeSetByPlatform(Exception):
     """The Organization tried to change a size a Platform Administrator set."""
+
+
+class AgentStorageSizeUnavailable(Exception):
+    """The storage size being chosen was deleted, disabled or withdrawn after it was checked."""
+
+
+class AgentStorageSizeSetByPlatform(Exception):
+    """The Organization tried to change a storage size a Platform Administrator set."""
+
+
+class AgentStorageSizeTooSmall(Exception):
+    """The storage size is smaller than the Agent's volume already is, and a volume only grows."""
+
+    def __init__(self, agent_id: UUID, provisioned_storage_bytes: int) -> None:
+        super().__init__(f"Agent {agent_id} already has {provisioned_storage_bytes} bytes of storage")
+        self.provisioned_storage_bytes = provisioned_storage_bytes
 
 
 @dataclass(frozen=True)
@@ -1108,6 +1126,8 @@ class AgentRepository:
 
         A size chosen on hire is re-checked under its locks, as a later choice is, and
         recorded as `agent.agent_size.changed` from the default. Raises AgentSizeUnavailable.
+        A storage size likewise, as `agent.agent_storage_size.changed`; raises
+        AgentStorageSizeUnavailable.
 
         `in_transaction` runs in that transaction after the Agent-limit check, so whatever it
         reads or locks holds until the commit; if it raises, nothing is created.
@@ -1136,6 +1156,13 @@ class AgentRepository:
                 size = self._lock_choosable_size(session, agent.organization_id, agent.agent_size_id, any_enabled=False)
                 if size.is_default:
                     agent.agent_size_id, size = None, None
+            storage_size = None
+            if agent.agent_storage_size_id is not None:
+                storage_size = self._lock_choosable_storage_size(
+                    session, agent.organization_id, agent.agent_storage_size_id, any_enabled=False
+                )
+                if storage_size.is_default:
+                    agent.agent_storage_size_id, storage_size = None, None
             if artifact_bucket is not None:
                 if artifact_bucket.agent_id != agent.id or artifact_bucket.organization_id != agent.organization_id:
                     raise ValueError("Agent storage request owner mismatch")
@@ -1179,6 +1206,19 @@ class AgentRepository:
                         session,
                         agent,
                         size,
+                        None,
+                        by_platform=False,
+                        actor=actor,
+                        actor_display=actor_display,
+                        correlation_id=event.correlation_id,
+                    )
+                )
+            if storage_size is not None:
+                event_ids.append(
+                    self._stage_agent_storage_size_changed(
+                        session,
+                        agent,
+                        storage_size,
                         None,
                         by_platform=False,
                         actor=actor,
@@ -1424,6 +1464,8 @@ class AgentRepository:
             persisted.memory_key_hash = agent.memory_key_hash
             persisted.running_model = agent.running_model
             persisted.running_resources = agent.running_resources
+            persisted.provisioned_storage_bytes = agent.provisioned_storage_bytes
+            persisted.running_agents_md_chars = agent.running_agents_md_chars
             persisted.running_config_digest = agent.running_config_digest
             persisted.started_at = agent.started_at
             persisted.communication_key_encrypted = agent.communication_key_encrypted
@@ -1751,6 +1793,152 @@ class AgentRepository:
                 "agent_size_name": size.name if size is not None else None,
                 "previous_agent_size_id": previous.id if previous is not None else None,
                 "previous_agent_size_name": previous.name if previous is not None else None,
+                "by_platform": by_platform,
+                "actor_display": actor_display,
+                "subject_display": agent.name,
+            },
+        )
+        self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+        return event.event_id
+
+    def set_agent_storage_size_with_event(
+        self,
+        agent: Agent,
+        agent_storage_size_id: UUID | None,
+        *,
+        actor: ActorIdentity,
+        actor_display: str,
+        by_platform: bool = False,
+    ) -> AgentLifecycleEventResult | None:
+        """Set the storage size an Agent gets and stage `agent.agent_storage_size.changed`.
+
+        As `set_agent_size_with_event`, with one rule of its own, checked under the row
+        lock: a size smaller than the Agent's volume already is, the default it would
+        follow included, is refused, since a volume only grows, except when the platform
+        clears its override, which only lifts the lock. Raises
+        AgentStorageSizeUnavailable, AgentStorageSizeSetByPlatform and AgentStorageSizeTooSmall.
+        """
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            persisted = session.exec(
+                select(Agent)
+                .where(
+                    col(Agent.id) == agent.id,
+                    col(Agent.organization_id) == agent.organization_id,
+                    col(Agent.deleted_at).is_(None),
+                )
+                .with_for_update()
+            ).first()
+            if persisted is None:
+                return None
+            if persisted.agent_storage_size_set_by_platform and not by_platform:
+                raise AgentStorageSizeSetByPlatform(persisted.id)
+            previous_id = persisted.agent_storage_size_id
+            set_by_platform = by_platform and agent_storage_size_id is not None
+            if previous_id == agent_storage_size_id and persisted.agent_storage_size_set_by_platform == set_by_platform:
+                return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
+            if by_platform and agent_storage_size_id is None and not persisted.agent_storage_size_set_by_platform:
+                # No override to clear: the size is the Organization's choice, so it stays.
+                return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
+            size = None
+            if agent_storage_size_id is not None:
+                size = self._lock_choosable_storage_size(
+                    session, persisted.organization_id, agent_storage_size_id, any_enabled=by_platform
+                )
+            # The size the Agent would get: the one named, else the default it follows.
+            resulting = (
+                size
+                or session.exec(
+                    select(AgentStorageSize).where(col(AgentStorageSize.is_default)).with_for_update(read=True)
+                ).one()
+            )
+            provisioned = persisted.provisioned_storage_bytes
+            # Clearing an override only lifts the lock: the Agent follows the default but keeps
+            # the volume it has, since a volume never shrinks. Checking it would leave an Agent
+            # that grew past the default locked for good.
+            clears_override = by_platform and agent_storage_size_id is None
+            if provisioned is not None and resulting.storage_bytes < provisioned and not clears_override:
+                raise AgentStorageSizeTooSmall(persisted.id, provisioned)
+            if size is not None and size.is_default and not by_platform:
+                # It became the default after the caller's check; the Agent follows it.
+                agent_storage_size_id, size = None, None
+                if previous_id is None:
+                    return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
+            previous = session.get(AgentStorageSize, previous_id) if previous_id is not None else None
+            persisted.agent_storage_size_id = agent_storage_size_id
+            persisted.agent_storage_size_set_by_platform = set_by_platform
+            persisted.updated_at = datetime.now(UTC)
+            session.add(persisted)
+            session.flush()
+            event_id = self._stage_agent_storage_size_changed(
+                session,
+                persisted,
+                size,
+                previous,
+                by_platform=by_platform,
+                actor=actor,
+                actor_display=actor_display,
+                correlation_id=uuid4(),
+            )
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event_id)))
+            session.commit()
+            return AgentLifecycleEventResult(agent=persisted, delivery_ids=delivery_ids)
+
+    @staticmethod
+    def _lock_choosable_storage_size(
+        session: Session, organization_id: UUID, agent_storage_size_id: UUID, *, any_enabled: bool
+    ) -> AgentStorageSize:
+        """Share-lock a storage size and check, under that lock, that it can still be chosen.
+
+        As `_lock_choosable_size`. Raises AgentStorageSizeUnavailable.
+        """
+        size = session.get(AgentStorageSize, agent_storage_size_id, with_for_update={"read": True})
+        if size is None or not size.enabled:
+            raise AgentStorageSizeUnavailable(agent_storage_size_id)
+        if any_enabled or size.is_default:
+            return size
+        allowed = session.exec(
+            select(OrganizationAgentStorageSize.agent_storage_size_id)
+            .where(
+                col(OrganizationAgentStorageSize.organization_id) == organization_id,
+                col(OrganizationAgentStorageSize.agent_storage_size_id) == agent_storage_size_id,
+            )
+            .with_for_update(read=True)
+        ).first()
+        if allowed is None:
+            raise AgentStorageSizeUnavailable(agent_storage_size_id)
+        return size
+
+    def _stage_agent_storage_size_changed(
+        self,
+        session: Session,
+        agent: Agent,
+        size: AgentStorageSize | None,
+        previous: AgentStorageSize | None,
+        *,
+        by_platform: bool,
+        actor: ActorIdentity,
+        actor_display: str | None,
+        correlation_id: UUID,
+    ) -> UUID:
+        event = EVENT_REGISTRY.build_event(
+            event_name=AGENT_AGENT_STORAGE_SIZE_CHANGED,
+            schema_version=1,
+            occurred_at=datetime.now(UTC),
+            organization_id=agent.organization_id,
+            actor=actor,
+            subject=SubjectIdentity(
+                type=SubjectIdentityType.AGENT,
+                id=agent.id,
+                organization_id=agent.organization_id,
+            ),
+            correlation_id=correlation_id,
+            payload={
+                "organization_id": agent.organization_id,
+                "agent_id": agent.id,
+                "agent_storage_size_id": size.id if size is not None else None,
+                "agent_storage_size_name": size.name if size is not None else None,
+                "previous_agent_storage_size_id": previous.id if previous is not None else None,
+                "previous_agent_storage_size_name": previous.name if previous is not None else None,
                 "by_platform": by_platform,
                 "actor_display": actor_display,
                 "subject_display": agent.name,
@@ -2219,6 +2407,9 @@ class AgentRepository:
                 col(Agent.agent_size_id),
                 col(Agent.agent_size_set_by_platform),
                 col(Agent.running_resources),
+                col(Agent.agent_storage_size_id),
+                col(Agent.agent_storage_size_set_by_platform),
+                col(Agent.provisioned_storage_bytes),
             )
             .join(Organization, col(Organization.id) == col(Agent.organization_id))
             .where(col(Agent.deleted_at).is_(None))

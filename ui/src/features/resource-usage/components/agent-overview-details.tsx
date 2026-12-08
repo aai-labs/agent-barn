@@ -12,7 +12,7 @@ import { useInView } from "@/hooks/use-in-view";
 
 import { useAgentResourceUsage } from "../hooks/use-agent-resource-usage";
 import type { AgentOverviewItem } from "../schemas";
-import type { OverviewPeriod } from "../utils";
+import { usageRangeForPeriod, type OverviewPeriod } from "../utils";
 import { Fact, Muted, PANEL_GRID_STYLE, Panel, PanelSkeleton, StatusFacts, UsageFacts } from "./agent-detail-panels";
 
 interface AgentOverviewDetailsProps {
@@ -56,7 +56,7 @@ export function AgentOverviewDetails({ item, health, period, agentHref }: AgentO
         linkLabel="See resource usage"
         testId="agent-overview-usage"
       >
-        <UsagePanel item={item} poll={inView} />
+        <UsagePanel item={item} period={period} poll={inView} />
       </Panel>
     </div>
   );
@@ -107,12 +107,17 @@ function CostPanel({ item, period }: { item: AgentOverviewItem; period: Overview
   );
 }
 
-function UsagePanel({ item, poll }: { item: AgentOverviewItem; poll: boolean }) {
+function UsagePanel({ item, period, poll }: { item: AgentOverviewItem; period: OverviewPeriod; poll: boolean }) {
   const canRead = canAgent(item, "activity.read");
   const stopped = item.status === "STOPPED";
   // Only asked for what can be answered: a stopped Agent has no container, and a reader
   // without activity.read would be refused.
-  const { usage, isLoadingUsage, error } = useAgentResourceUsage(item.id, "24h", canRead && !stopped, { poll });
+  const { usage, isLoadingUsage, error } = useAgentResourceUsage(
+    item.id,
+    usageRangeForPeriod(period),
+    canRead && !stopped,
+    { poll },
+  );
 
   return <UsageFacts canRead={canRead} stopped={stopped} isLoading={isLoadingUsage} failed={!!error} usage={usage} />;
 }

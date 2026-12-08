@@ -26,7 +26,17 @@ export class PlatformAgentsPage {
   }
 
   async openOverride(agentName: string) {
-    await this.page.getByRole("button", { name: `Override size of ${agentName}`, exact: true }).click();
+    await this.openOverrideMenu(agentName);
+    await this.page.getByRole("menuitem", { name: "CPU & memory" }).click();
+  }
+
+  async openStorageOverride(agentName: string) {
+    await this.openOverrideMenu(agentName);
+    await this.page.getByRole("menuitem", { name: "Storage" }).click();
+  }
+
+  private async openOverrideMenu(agentName: string) {
+    await this.page.getByRole("button", { name: `Override ${agentName}`, exact: true }).click();
   }
 
   dialog(): Locator {

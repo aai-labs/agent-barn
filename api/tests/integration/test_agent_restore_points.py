@@ -34,6 +34,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col
 
+from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.builders.restore_point import (
     COMPONENT_LABEL,
@@ -182,6 +183,60 @@ def test_create_restore_point_provisions_a_volume_and_a_job():
             k8s = context.injector.get(KubernetesClient)
             assert_that(k8s.create_pvc.called, equal_to(True))
             assert_that(k8s.create_job.called, equal_to(True))
+
+
+def _backup_volume_request(context) -> str:
+    claim = context.injector.get(KubernetesClient).create_pvc.call_args.args[1]
+    return claim.spec.resources.requests["storage"]
+
+
+def _with_storage(context, *, size_gibibytes: int | None = None, has_gibibytes: int | None = None) -> None:
+    delegate = context.injector.get(PostgresRepositoryDelegate)
+    agent = delegate.find_by_id(Agent, context.agent.id)
+    if size_gibibytes is not None:
+        size = AgentStorageSize(name=f"{size_gibibytes} GiB", storage_bytes=size_gibibytes * GIB)
+        delegate.save(size)
+        agent.agent_storage_size_id = size.id
+    if has_gibibytes is not None:
+        agent.provisioned_storage_bytes = has_gibibytes * GIB
+    delegate.save(agent)
+
+
+@pytest.mark.parametrize(
+    ("size_gibibytes", "has_gibibytes", "expected"),
+    [
+        (None, None, "1792Mi"),
+        (20, None, "23040Mi"),
+        (20, 1, "23040Mi"),
+        (None, 50, "56832Mi"),
+    ],
+    ids=["default", "its-size", "its-size-over-what-it-has", "what-it-has-over-its-size"],
+)
+def test_a_backup_volume_holds_the_agents_storage_and_a_margin(size_gibibytes, has_gibibytes, expected):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        _with_storage(context, size_gibibytes=size_gibibytes, has_gibibytes=has_gibibytes)
+
+        with when("I capture a restore point"):
+            context.client.post(_url(context), json={}, headers=_auth(context))
+
+        with then("its volume holds the Agent's storage, a tenth more and 512Mi, rounded up to 256Mi"):
+            assert_that(_backup_volume_request(context), equal_to(expected))
+
+
+def test_a_backup_volume_is_never_below_the_restore_point_size():
+    with given(
+        [
+            *_GIVEN[:1],
+            set_env_variable({"RESTORE_POINT_SIZE": "5Gi"}),
+            *_GIVEN[1:],
+            there_is_an_agent(status=AgentStatus.STOPPED),
+        ]
+    ) as context:
+        with when("I capture a restore point of an Agent on the 1 GiB default"):
+            context.client.post(_url(context), json={}, headers=_auth(context))
+
+        with then("its volume gets the configured restore point size"):
+            assert_that(_backup_volume_request(context), equal_to("5Gi"))
 
 
 def test_create_restore_point_on_a_running_agent_returns_409():

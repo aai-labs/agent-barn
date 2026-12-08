@@ -6,6 +6,7 @@ import {
   Building2,
   CreditCard,
   Gauge,
+  HardDrive,
   KeyRound,
   Layers,
   PowerOff,
@@ -22,6 +23,7 @@ import { PlatformDefaultModelSettings } from "@/features/agent-settings/componen
 import { PlatformIdleAutostopSettings } from "@/features/agent-settings/components/platform-idle-autostop-settings";
 import { PlatformAnomalySettings } from "@/features/anomalies/components/platform-anomaly-settings";
 import { AgentSizesSettings } from "@/features/agent-sizes/components/agent-sizes-settings";
+import { AgentStorageSizesSettings } from "@/features/agent-storage-sizes/components/agent-storage-sizes-settings";
 import { PlatformBillingSettings } from "@/features/billing/components/platform-billing-settings";
 import { PlatformDecisionSettings } from "@/features/decisions/components/platform-decision-settings";
 import { PlatformLlmProviderSettings } from "@/features/llm-providers/components/platform-llm-provider-settings";
@@ -46,6 +48,11 @@ export const PLATFORM_SETTINGS_SECTIONS = {
     label: "Agent sizes",
     Icon: Gauge,
     description: "The CPU and memory Agents run with. Every Agent runs on the default size.",
+  },
+  "agent-storage": {
+    label: "Agent storage",
+    Icon: HardDrive,
+    description: "How much Agents can store. Every Agent gets the default size unless it was given another.",
   },
   organizations: {
     label: "Organizations",
@@ -116,6 +123,7 @@ export function PlatformSettings() {
         {active === "agent-memory" && <PlatformMemorySettings />}
         {active === "llm-providers" && <PlatformLlmProviderSettings />}
         {active === "agent-sizes" && <AgentSizesSettings />}
+        {active === "agent-storage" && <AgentStorageSizesSettings />}
         {active === "organizations" && (
           <>
             <PlatformOrganizationSettings />

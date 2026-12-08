@@ -1,7 +1,7 @@
 """Add Agent idle autostop
 
 Revision ID: c7d2e4f8a1b6
-Revises: b3f1c7a2d940
+Revises: 9b4e2f6a1c83
 Create Date: 2026-12-08
 
 `agent.started_at`, when the Agent's current pod was started, and the Organization's own
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c7d2e4f8a1b6"
-down_revision: str | Sequence[str] | None = "b3f1c7a2d940"
+down_revision: str | Sequence[str] | None = "9b4e2f6a1c83"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

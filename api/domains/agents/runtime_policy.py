@@ -73,6 +73,10 @@ def build_role_scope_policy_md() -> str:
 # runtime-neutral rule for an empty scheduled run remains. `NO_REPLY` is the only marker both
 # runtimes suppress: OpenClaw posts `[SILENT]` verbatim and Hermes posts `HEARTBEAT_OK`
 # verbatim, so the rule overrides whatever marker a template names.
+# Hermes gives agents no send tool at all, and its cron runs disable the `messaging` toolset
+# too, so a template step like "send the team lead a message" has no tool to run in a Hermes
+# cron run. Agents that remembered the retired client went looking for it and delivered
+# "couldn't find agentbarn-message" instead of the message; the final response is the send.
 _SCHEDULED_RUNS_POLICY_MD = """
 ## Scheduled runs
 
@@ -82,6 +86,11 @@ nothing else; that suppresses delivery. Use `NO_REPLY` even where other
 instructions name `[SILENT]` or `HEARTBEAT_OK` for a scheduled run, because those
 are posted to the channel verbatim. Any other text is delivered, so never return
 a status line, an acknowledgement, or a "nothing to report" sentence in its place.
+
+Instructions may tell a scheduled run to send, post, ping or message someone. If
+this run gives you no tool for sending a message, there is no command or script to
+look for: write that message as your final response, and it is delivered to the
+job's destination. Do not mention the missing tool in it.
 
 Keep native scheduled delivery on the recorded origin or an explicitly configured
 native home target. At startup, select that home platform explicitly: the startup

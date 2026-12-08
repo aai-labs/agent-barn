@@ -39,6 +39,7 @@ from api.domains.anomalies.detection import (
 from api.domains.anomalies.exceptions import AnomalyDetectionUnavailable, QuarantineNotReleasable
 from api.domains.anomalies.models import (
     NEW_SIGNAL_BY_KIND,
+    ActivityKind,
     AgentAnomaly,
     AgentAnomalyOverride,
     AgentAnomalyOverrideRead,
@@ -47,6 +48,7 @@ from api.domains.anomalies.models import (
     AgentNormalBehaviourRead,
     AnomalyAcknowledge,
     AnomalyAcknowledgementRead,
+    AnomalyActivityRead,
     AnomalyClassificationRead,
     AnomalyDetectionSettingsRead,
     AnomalyDetectionSettingsUpdate,
@@ -146,6 +148,15 @@ def anomaly_read(anomaly: AgentAnomaly) -> AgentAnomalyRead:
                 outcome=ResolutionOutcome(anomaly.resolution_outcome),
             )
             if anomaly.resolved_at is not None and anomaly.resolution_outcome is not None
+            else None
+        ),
+        activity=(
+            AnomalyActivityRead(
+                kind=ActivityKind(anomaly.activity_kind), id=anomaly.activity_id, excerpt=anomaly.activity_excerpt
+            )
+            if anomaly.activity_kind is not None
+            and anomaly.activity_id is not None
+            and anomaly.activity_excerpt is not None
             else None
         ),
     )
@@ -279,12 +290,7 @@ class AnomalyCheckService:
 
     def run_checks(self, now: datetime | None = None) -> CheckSummary:
         until, cost_until = self.windows(now or datetime.now(UTC))
-        turned_off = self.repository.turned_off_organization_ids()
-        organizations = [
-            organization_id
-            for organization_id in self.availability.available_organization_ids()
-            if organization_id not in turned_off
-        ]
+        organizations = self.availability.detected_organization_ids()
         self.repository.stop_except(organizations)
         agents = failures = 0
         for organization_id in organizations:

@@ -37,6 +37,7 @@ _ASSEMBLY_METHODS = {
     "_sync_started_key_models",
     "_require_pool_to_start",
     "_require_pool",
+    "_ensure_volume",
 }
 
 

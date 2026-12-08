@@ -23,6 +23,18 @@ export const OVERVIEW_PERIODS = [
 export type OverviewPeriod = (typeof OVERVIEW_PERIODS)[number]["value"];
 export const DEFAULT_OVERVIEW_PERIOD: OverviewPeriod = "THIRTY_DAYS";
 
+/** Prometheus keeps 15 days, so the longer periods stop at 14 and the panel's labels say so. */
+const USAGE_RANGE_FOR_PERIOD: Record<OverviewPeriod, ResourceUsageRange> = {
+  SEVEN_DAYS: "7d",
+  THIRTY_DAYS: "14d",
+  NINETY_DAYS: "14d",
+};
+
+/** The usage range an overview period is read over. */
+export function usageRangeForPeriod(period: OverviewPeriod): ResourceUsageRange {
+  return USAGE_RANGE_FOR_PERIOD[period];
+}
+
 /** Both figures move slowly; a minute matches how often Prometheus is worth asking. */
 export const RESOURCE_USAGE_REFETCH_MS = 60_000;
 
@@ -81,14 +93,18 @@ export const resourceUsageKey = {
   /** Under the Agent's own key, so anything that refreshes the Agent refreshes this. */
   agent: (agentId: string, range: ResourceUsageRange) =>
     [...agentsKey.detail(agentId), "resource-usage", range] as const,
-  /** Under the Agent lists, so starting, stopping or deleting one refreshes the overview. */
-  overview: (period: string) =>
-    agentsKey.list({ scope: { view: "overview" }, filters: { period } }),
+  /**
+   * Under the Agent lists, so starting, stopping or deleting one refreshes the overview.
+   * Names the Organization, so one Organization's answer is never another's.
+   */
+  overview: (organizationId: string, period: string) =>
+    agentsKey.list({ scope: { view: "overview" }, filters: { organizationId, period } }),
   /** Not under the Agent keys: it is Platform data, and no Organization's cache is its. */
   platform: (range: ResourceUsageRange, organizationId: string | null) =>
     ["platform", "resource-usage", range, organizationId] as const,
   /** Every Platform usage query, whatever its range or filter. */
   platformAll: ["platform", "resource-usage"] as const,
   /** One opened Heaviest agents row. */
-  platformAgent: (agentId: string) => ["platform", "resource-usage", "agent", agentId] as const,
+  platformAgent: (agentId: string, range: ResourceUsageRange) =>
+    ["platform", "resource-usage", "agent", agentId, range] as const,
 };

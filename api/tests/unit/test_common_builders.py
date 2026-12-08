@@ -11,18 +11,23 @@ _NS = "agent-farm"
 
 
 def test_build_pvc_sets_storage_class_when_provided():
-    pvc = build_pvc(_AGENT_ID, _ORG_ID, _NS, "rook-ceph-block-main")
+    pvc = build_pvc(_AGENT_ID, _ORG_ID, _NS, "rook-ceph-block-main", storage="1Gi")
     assert_that(pvc.spec.storage_class_name, equal_to("rook-ceph-block-main"))
 
 
 def test_build_pvc_omits_storage_class_when_none():
-    pvc = build_pvc(_AGENT_ID, _ORG_ID, _NS)
+    pvc = build_pvc(_AGENT_ID, _ORG_ID, _NS, storage="1Gi")
     assert_that(pvc.spec.storage_class_name, none())
 
 
 def test_build_pvc_treats_empty_string_as_cluster_default():
-    pvc = build_pvc(_AGENT_ID, _ORG_ID, _NS, "")
+    pvc = build_pvc(_AGENT_ID, _ORG_ID, _NS, "", storage="1Gi")
     assert_that(pvc.spec.storage_class_name, none())
+
+
+def test_build_pvc_requests_the_storage_it_is_given():
+    pvc = build_pvc(_AGENT_ID, _ORG_ID, _NS, storage="20Gi")
+    assert_that(pvc.spec.resources.requests, equal_to({"storage": "20Gi"}))
 
 
 def test_labels_include_stable_agent_component_label():
@@ -37,7 +42,7 @@ def test_labels_include_stable_agent_component_label():
             }
         ),
     )
-    pvc = build_pvc(_AGENT_ID, _ORG_ID, _NS)
+    pvc = build_pvc(_AGENT_ID, _ORG_ID, _NS, storage="1Gi")
     assert_that(pvc.metadata.labels, has_entries({"agentbarn.io/component": "agent"}))
 
 
@@ -119,7 +124,7 @@ def test_labels_carry_the_runtime_so_metrics_can_split_hermes_from_openclaw():
     service = build_service(_AGENT_ID, _ORG_ID, _NS, runtime="openclaw")
     assert_that(service.metadata.labels, has_entries({"agentbarn.io/runtime": "openclaw"}))
 
-    pvc = build_pvc(_AGENT_ID, _ORG_ID, _NS, runtime="hermes")
+    pvc = build_pvc(_AGENT_ID, _ORG_ID, _NS, runtime="hermes", storage="1Gi")
     assert_that(pvc.metadata.labels, has_entries({"agentbarn.io/runtime": "hermes"}))
 
 

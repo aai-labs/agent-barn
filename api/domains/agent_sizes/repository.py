@@ -27,6 +27,10 @@ class AgentSizeInUse(Exception):
     """An Agent row still references the size, so it can only be disabled."""
 
 
+class AgentSizeIsDefault(Exception):
+    """The size is the default, which the catalog must always have."""
+
+
 class AgentSizesNotAllowable(Exception):
     """Sizes that cannot be added to an Organization's allowed set: unknown or disabled."""
 
@@ -243,7 +247,8 @@ class AgentSizeRepository:
             return AgentSizeWriteResult(size=size, delivery_ids=delivery_ids)
 
     def delete_with_event(self, size_id: UUID, *, actor: Actor) -> AgentSizeWriteResult | None:
-        """Delete a size nothing references. Raises AgentSizeInUse otherwise.
+        """Delete a size nothing references that is not the default. Raises AgentSizeInUse or
+        AgentSizeIsDefault otherwise.
 
         Choosing a size for an Agent holds a share lock on the size row, so once this holds
         its update lock no Agent can start referencing it before the delete commits.
@@ -252,6 +257,10 @@ class AgentSizeRepository:
             size = session.get(AgentSize, size_id, with_for_update=True)
             if size is None:
                 return None
+            # Re-checked under the lock: the size may have become the default since the caller
+            # read it, and Agents following the default don't reference it.
+            if size.is_default:
+                raise AgentSizeIsDefault(size_id)
             if self.is_referenced(size_id, session=session):
                 raise AgentSizeInUse(size_id)
             event_id = self._stage(session, PLATFORM_AGENT_SIZE_DELETED, size, actor, self._values(size), uuid4())

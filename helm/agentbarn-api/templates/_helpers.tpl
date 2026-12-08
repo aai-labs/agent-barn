@@ -19,6 +19,8 @@ always rendered, since 0 (schedule off) is a value an `if` would drop.
 - name: STORAGE_CLASS
   value: "{{ .Values.storageClass }}"
 {{- end }}
+- name: STORAGE_ENFORCES_SIZE
+  value: "{{ .Values.storageEnforcesSize }}"
 - name: AGENT_IMAGE_PULL_SECRET
   value: "{{ .Values.agentImagePullSecret }}"
 - name: API_IMAGE

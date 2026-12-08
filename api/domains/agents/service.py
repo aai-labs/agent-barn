@@ -15,15 +15,24 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from injector import inject, singleton
 from kubernetes import client
+from kubernetes.client.exceptions import ApiException
+from kubernetes.utils import parse_quantity
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
+from urllib3.exceptions import HTTPError
 
 from api.core.config import Config
 from api.domains.activity.repository import ActivityRepository
 from api.domains.agent_settings.lookup import AgentSettingsLookupService
 from api.domains.agent_sizes.lookup import AgentSizeCatalog, AgentSizeLookupService, to_option
 from api.domains.agent_sizes.models import AgentSize, size_is_pending, size_resources
+from api.domains.agent_storage_sizes.lookup import (
+    AgentStorageSizeCatalog,
+    AgentStorageSizeLookupService,
+)
+from api.domains.agent_storage_sizes.lookup import to_option as to_storage_option
+from api.domains.agent_storage_sizes.models import format_gibibytes, storage_quantity
 from api.domains.agents.aai_cli_artifacts import (
     build_local_tools_policy_md,
     build_tool_context_md,
@@ -33,6 +42,7 @@ from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.builders import (
     HERMES_DEFAULT_MAX_TURNS,
     HERMES_WORKSPACE_DIR,
+    OPENCLAW_BOOTSTRAP_MAX_CHARS,
     OPENCLAW_WORKSPACE_DIR,
     agentbarn_telegram_channel,
     agentbarn_telegram_channel_env,
@@ -107,6 +117,7 @@ from api.domains.agents.models import (
     AgentSecretCreate,
     AgentSecretRead,
     AgentSkill,
+    AgentsMdOverLimitRead,
     AgentStatus,
     AgentSummaryRead,
     AgentTemplateOverrideDraft,
@@ -152,7 +163,14 @@ from api.domains.agents.provisioning_errors import (
     normalize_agent_provisioning_error,
     persisted_provisioning_error,
 )
-from api.domains.agents.repository import AgentRepository, AgentSizeSetByPlatform, AgentSizeUnavailable
+from api.domains.agents.repository import (
+    AgentRepository,
+    AgentSizeSetByPlatform,
+    AgentSizeUnavailable,
+    AgentStorageSizeSetByPlatform,
+    AgentStorageSizeTooSmall,
+    AgentStorageSizeUnavailable,
+)
 from api.domains.agents.runtime_digest import agent_runtime_config_digest
 from api.domains.agents.runtime_policy import (
     build_chat_commands_policy_md,
@@ -305,6 +323,7 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     """Mark a stopped Agent STOPPED, or ERROR with `failure`, with nothing running."""
     agent.running_model = ""
     agent.running_resources = None
+    agent.running_agents_md_chars = None
     agent.running_config_digest = ""
     agent.started_at = None
     if failure is None:
@@ -363,6 +382,18 @@ def _provisioning_error_read(agent: Agent) -> AgentProvisioningErrorRead | None:
     return _provisioning_error_dto(normalized) if normalized is not None else None
 
 
+def _agents_md_over_limit(agent: Agent) -> AgentsMdOverLimitRead | None:
+    chars = agent.running_agents_md_chars
+    if (
+        agent.status != AgentStatus.RUNNING
+        or agent.agent_type != AgentType.OPENCLAW
+        or chars is None
+        or chars <= OPENCLAW_BOOTSTRAP_MAX_CHARS
+    ):
+        return None
+    return AgentsMdOverLimitRead(characters=chars, limit=OPENCLAW_BOOTSTRAP_MAX_CHARS)
+
+
 def _manual_mixing_refused() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
@@ -394,6 +425,41 @@ def _size_set_by_platform() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail="A platform administrator set this agent's size, so it can't be changed here.",
+    )
+
+
+def _requested_storage_bytes(claim: object) -> int | None:
+    """What a volume claim asks for, in bytes, or None when it says nothing readable."""
+    spec = getattr(claim, "spec", None)
+    resources = getattr(spec, "resources", None)
+    requests = getattr(resources, "requests", None)
+    quantity = requests.get("storage") if isinstance(requests, dict) else None
+    if not isinstance(quantity, str):
+        return None
+    try:
+        return int(parse_quantity(quantity))
+    except ValueError:
+        return None
+
+
+def _storage_size_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="That storage size isn't available to your organization.",
+    )
+
+
+def _storage_size_set_by_platform() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="A platform administrator set this agent's storage, so it can't be changed here.",
+    )
+
+
+def _storage_too_small(provisioned_storage_bytes: int) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=f"This agent's storage can only grow. It has {format_gibibytes(provisioned_storage_bytes)}.",
     )
 
 
@@ -505,6 +571,7 @@ class AgentService:
     plugins: PlatformPluginRegistry
     agentbarn_telegram_secrets: AgentBarnTelegramService
     agent_sizes: AgentSizeLookupService
+    agent_storage_sizes: AgentStorageSizeLookupService
     artifact_buckets: ArtifactBucketRepository
     usage: UsageGuard
     llm_provider_access: LlmProviderAccessLookup
@@ -589,6 +656,17 @@ class AgentService:
         size = next((size for size in self.agent_sizes.choosable(org_id) if size.id == agent_size_id), None)
         if size is None:
             raise _size_unavailable()
+        return None if size.is_default else size.id
+
+    def _storage_size_to_store(self, agent_storage_size_id: UUID | None, org_id: UUID) -> UUID | None:
+        """The `agent_storage_size_id` to store, by the rules of `_size_to_store`."""
+        if agent_storage_size_id is None:
+            return None
+        size = next(
+            (size for size in self.agent_storage_sizes.choosable(org_id) if size.id == agent_storage_size_id), None
+        )
+        if size is None:
+            raise _storage_size_unavailable()
         return None if size.is_default else size.id
 
     @staticmethod
@@ -762,6 +840,7 @@ class AgentService:
         last_call_at: dt.datetime | None = None,
         shared_credential_names: Mapping[UUID, str] | None = None,
         size_catalog: AgentSizeCatalog | None = None,
+        storage_size_catalog: AgentStorageSizeCatalog | None = None,
     ) -> AgentRead:
         shared_ids = [s.shared_credential_id for s in (secrets or []) if s.shared_credential_id is not None]
         credential_names = shared_credential_names if shared_credential_names is not None else {}
@@ -815,6 +894,11 @@ class AgentService:
             if size_catalog is not None
             else self.agent_sizes.resolve(agent.agent_size_id)
         )
+        storage_size = (
+            storage_size_catalog.resolve(agent.agent_storage_size_id)
+            if storage_size_catalog is not None
+            else self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
+        )
         return AgentRead(
             id=agent.id,
             name=agent.name,
@@ -832,6 +916,10 @@ class AgentService:
             agent_size=to_option(size),
             pending_size=agent.parent_agent_id is None and size_is_pending(agent.running_resources, size),
             agent_size_set_by_platform=agent.agent_size_set_by_platform,
+            agent_storage_size_id=agent.agent_storage_size_id,
+            agent_storage_size=to_storage_option(storage_size),
+            agent_storage_size_set_by_platform=agent.agent_storage_size_set_by_platform,
+            provisioned_storage_bytes=agent.provisioned_storage_bytes,
             # The recorded digest names the image the pod actually started on, so an
             # Agent pinned behind the platform pin (rolled back) reports an update too.
             update_available=(
@@ -850,6 +938,7 @@ class AgentService:
                 if agent.managed_update_outcome is not None
                 else None
             ),
+            agents_md_over_limit=_agents_md_over_limit(agent),
             # OpenClaw ignores approval_mode; report the effective AUTO default
             # instead of a stored value from before this became enforced, so
             # reads stay truthful even for agents persisted prior to this check.
@@ -1153,6 +1242,10 @@ class AgentService:
         if data.agent_size_id is not None:
             self._require_size_manage(context, org_id)
             agent_size_id = self._size_to_store(data.agent_size_id, org_id)
+        agent_storage_size_id = None
+        if data.agent_storage_size_id is not None:
+            self._require_size_manage(context, org_id)
+            agent_storage_size_id = self._storage_size_to_store(data.agent_storage_size_id, org_id)
 
         # Pin to the requested version, or the lineage's latest if unspecified.
         if data.template_version is not None:
@@ -1192,6 +1285,7 @@ class AgentService:
             max_turns=data.max_turns,
             file_sync_enabled=data.file_sync_enabled,
             agent_size_id=agent_size_id,
+            agent_storage_size_id=agent_storage_size_id,
             parent_agent_id=parent_agent_id,
             bot_slot=bot_slot,
         )
@@ -1349,6 +1443,8 @@ class AgentService:
             except AgentSizeUnavailable:
                 # Disabled or withdrawn since the check above.
                 raise _size_unavailable() from None
+            except AgentStorageSizeUnavailable:
+                raise _storage_size_unavailable() from None
             created_delivery_ids = created.delivery_ids
         except Exception as exc:
             if allocated_litellm_key is not None:
@@ -1420,6 +1516,51 @@ class AgentService:
                 raise _size_set_by_platform() from None
         if result is None:
             # Deleted between the visibility check and the write.
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found")
+        self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
+        return self._get_agent_read(result.agent, context)
+
+    def set_agent_storage_size(
+        self, agent_id: UUID, agent_storage_size_id: UUID | None, context: CurrentUserContext
+    ) -> AgentRead:
+        """Choose the storage size an Agent gets; None follows the platform default.
+
+        Under the same permission and rules as the Agent's size, and never restarts it. A
+        size smaller than the Agent's volume already is is refused: a volume only grows.
+        """
+        agent = self.authorization.require_action(
+            context,
+            agent_id,
+            PermissionKey.AGENT_SIZE_MANAGE,
+            detail="You don't have permission to change this agent's storage.",
+        )
+        refuse_on_bot(agent)
+        self._require_size_manage(context, agent.organization_id)
+        if agent.agent_storage_size_set_by_platform:
+            raise _storage_size_set_by_platform()
+        if agent_storage_size_id == agent.agent_storage_size_id:
+            return self._get_agent_read(agent, context)
+        to_store = self._storage_size_to_store(agent_storage_size_id, agent.organization_id)
+        with self.repository.lifecycle_lock(agent.id) as acquired:
+            if not acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Agent {agent.id} has a lifecycle operation already in progress",
+                )
+            try:
+                result = self.repository.set_agent_storage_size_with_event(
+                    agent,
+                    to_store,
+                    actor=resolve_actor_identity(context, agent.organization_id),
+                    actor_display=context.user.full_name or context.user.email,
+                )
+            except AgentStorageSizeUnavailable:
+                raise _storage_size_unavailable() from None
+            except AgentStorageSizeSetByPlatform:
+                raise _storage_size_set_by_platform() from None
+            except AgentStorageSizeTooSmall as error:
+                raise _storage_too_small(error.provisioned_storage_bytes) from None
+        if result is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found")
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return self._get_agent_read(result.agent, context)
@@ -2113,6 +2254,7 @@ class AgentService:
         # Organization, so resolving per row would be one query per row.
         effective_default_model = self.agent_settings_lookup.resolve_default_model(read_scope.organization_id)
         size_catalog = self.agent_sizes.catalog()
+        storage_size_catalog = self.agent_storage_sizes.catalog()
 
         return [
             self._build_agent_read(
@@ -2138,6 +2280,7 @@ class AgentService:
                 last_call_at=call_times.get(agent.id),
                 shared_credential_names=shared_credential_names,
                 size_catalog=size_catalog,
+                storage_size_catalog=storage_size_catalog,
             )
             for agent in agents
         ]
@@ -2847,10 +2990,7 @@ class AgentService:
             except Exception as exc:
                 logger.exception("Failed to create runtime resources for bot %s", bot.id)
                 self._record_provisioning_failure(bot, exc)
-        self.k8s.create_pvc(
-            ns,
-            build_pvc(agent.id, agent.organization_id, ns, self.config.storage_class or None),
-        )
+        self._ensure_volume(agent, ns)
         self.k8s.create_service(ns, assembled.service)
         self.k8s.create_deployment(ns, assembled.deployment)
         self._record_started(agent, assembled)
@@ -2859,6 +2999,46 @@ class AgentService:
             self.repository.save(bot)
             self._sync_started_key_models(bot)
         return assembled.previous_status
+
+    def _ensure_volume(self, agent: Agent, ns: str) -> None:
+        """Create the Agent's volume at its storage size, or enlarge the one it has.
+
+        A volume only grows: one already larger is left as it is. Storage that cannot grow
+        (local-path) refuses the enlargement, and the Agent starts on the volume it has,
+        since its data is there. `provisioned_storage_bytes` records what the volume asks
+        for afterwards, which is what the growth rule reads; it is left alone when the
+        claim's size cannot be read.
+        """
+        size = self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
+        claim = self.k8s.create_pvc(
+            ns,
+            build_pvc(
+                agent.id,
+                agent.organization_id,
+                ns,
+                self.config.storage_class or None,
+                storage=storage_quantity(size),
+            ),
+        )
+        provisioned = _requested_storage_bytes(claim)
+        if provisioned is None:
+            logger.warning("Could not read the storage requested by the volume of agent %s", agent.id)
+            return
+        if provisioned < size.storage_bytes:
+            try:
+                self.k8s.resize_pvc(f"agent-{agent.id}", ns, storage_quantity(size))
+                provisioned = size.storage_bytes
+            except (ApiException, HTTPError) as exc:
+                # Refused (ApiException) or not answered in time (urllib3): either way the
+                # Agent starts on the volume it has rather than failing its start.
+                logger.warning(
+                    "The storage of agent %s could not grow from %s to %s bytes (%s); it keeps its volume",
+                    agent.id,
+                    provisioned,
+                    size.storage_bytes,
+                    getattr(exc, "status", None) or type(exc).__name__,
+                )
+        agent.provisioned_storage_bytes = provisioned
 
     def _sync_started_key_models(self, agent: Agent) -> None:
         try:
@@ -2881,6 +3061,7 @@ class AgentService:
         agent.running_model = assembled.effective_model
         # Likewise the resources, so a size changed while it runs reads as pending.
         agent.running_resources = size_resources(assembled.size)
+        agent.running_agents_md_chars = len(assembled.config_map.data["AGENTS.md"])
         if agent.agent_type == AgentType.HERMES:
             agent.running_config_digest = agent_runtime_config_digest(
                 self.config.openclaw_image,
@@ -3514,6 +3695,17 @@ class AgentService:
             )
 
         config_map.data["AGENTS.md"] += custom_artifacts.policy_md + mcp_runtime.policy_md(mcp_servers)
+        agents_md_chars = len(config_map.data["AGENTS.md"])
+        if not preflight and agent.agent_type == AgentType.OPENCLAW and agents_md_chars > OPENCLAW_BOOTSTRAP_MAX_CHARS:
+            # OpenClaw truncates the file's middle without an error, so the Agent would
+            # quietly lose rules from its Template.
+            logger.warning(
+                "Agent %s AGENTS.md is %d characters, over OpenClaw's %d-character bootstrap limit; "
+                "OpenClaw truncates its middle",
+                agent.id,
+                agents_md_chars,
+                OPENCLAW_BOOTSTRAP_MAX_CHARS,
+            )
 
         return _AssembledAgent(
             previous_status=previous_status,
@@ -4388,6 +4580,12 @@ class AgentService:
         unusual activity alert): no caller and no authorization scope."""
         agent = self.repository.get_by_id(agent_id)
         return agent.name if agent is not None else None
+
+    def agent_created_at(self, agent_id: UUID) -> dt.datetime | None:
+        """When an Agent was created, or None once it is deleted. Background work only (the
+        activity review, which starts no earlier): no caller and no authorization scope."""
+        agent = self.repository.get_by_id(agent_id)
+        return agent.created_at if agent is not None else None
 
     def agent_role(self, agent_id: UUID) -> tuple[str, str | None] | None:
         """The name and description of the template an Agent is pinned to, or None

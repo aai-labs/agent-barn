@@ -1,4 +1,5 @@
 import enum
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -119,3 +120,14 @@ class ConversationThreadsPage(PydanticBaseModel):
     threads: list[ConversationThreadRead]
     has_more: bool
     next_cursor: ConversationsCursor | None
+
+
+@dataclass(frozen=True)
+class ReviewedMessage:
+    """A message to or from an Agent, as the activity review reads it."""
+
+    id: UUID
+    stored_at: datetime
+    occurred_at: datetime
+    direction: MessageDirection
+    content: str
