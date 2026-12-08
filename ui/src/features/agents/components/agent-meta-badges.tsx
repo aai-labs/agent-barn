@@ -5,6 +5,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { Agent } from "../schemas";
+import { channelLabel } from "../utils";
 
 type Variant = "icon" | "full";
 
@@ -76,7 +77,7 @@ export function AgentMetaBadges({
       {agent.configuredPlatformKeys.map((platformKey) => {
         const icon = platformIcon(platformKey, { size: 13 });
         if (!icon) return null;
-        const label = platformKey.charAt(0).toUpperCase() + platformKey.slice(1);
+        const label = channelLabel(platformKey);
         return (
           <Tooltip key={platformKey}>
             <TooltipTrigger asChild>

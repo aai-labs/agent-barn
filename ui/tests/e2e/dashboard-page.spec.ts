@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { DataSupport } from "../pages/data-support/data-support.po";
 import { DashboardPage } from "../pages/dashboard-page.po";
-import { agentListWithMetadata, agentListWithoutMetadata, agentListWithPollingStates } from "../fixtures/agent-list";
+import { agentListForFilters, agentListWithMetadata, agentListWithoutMetadata, agentListWithPollingStates } from "../fixtures/agent-list";
 import { MOCK_AGENT_ID, mockAgent } from "../pages/data-support/agent-data-support.po";
 import { TEST_ORG_ID } from "../constants";
 import userContext from "../fixtures/user-context.json";
@@ -214,6 +214,89 @@ test.describe("Dashboard Page", () => {
     await dashboardPage.searchTeammates("");
     await expect(dashboardPage.agentCard("Maya")).toBeVisible();
   });
+
+  test("starts in the grid, switches to a list that a reload keeps, and back", async ({ page }) => {
+    await dataSupportPage.agents.interceptGetAgentsRequest({ body: agentListForFilters });
+    await dashboardPage.goto();
+    await expect(dashboardPage.viewButton("Grid")).toHaveAttribute("aria-pressed", "true");
+    await expect(dashboardPage.hireCard()).toBeVisible();
+    await expect(dashboardPage.filter("Status")).toHaveCount(0);
+
+    await dashboardPage.switchView("List");
+    await expect(page).toHaveURL(/[?&]view=list/);
+    const list = dashboardPage.teammateList();
+    await expect(list.getByRole("listitem")).toHaveCount(3);
+    await expect(dashboardPage.hireCard()).toHaveCount(0);
+    const maya = dashboardPage.agentCard("Maya");
+    await expect(maya.getByText("Working", { exact: true })).toBeVisible();
+    await expect(maya.getByText("gpt-5-mini")).toBeVisible();
+    await expect(dashboardPage.agentCard("Ada").getByText("Idle", { exact: true })).toBeVisible();
+    await expect(dashboardPage.agentCard("Read-only metadata").getByText("Not available")).toBeVisible();
+
+    await page.reload();
+    await expect(dashboardPage.viewButton("List")).toHaveAttribute("aria-pressed", "true");
+    await expect(dashboardPage.teammateList().getByRole("listitem")).toHaveCount(3);
+
+    await dashboardPage.chooseFilter("Status", "Idle");
+    await expect(page).toHaveURL(/[?&]status=idle/);
+    await dashboardPage.switchView("Grid");
+    // The grid has no filters, so one left in the URL would narrow the list later.
+    await expect(page).not.toHaveURL(/view=|status=/);
+    await expect(dashboardPage.agentCard("Maya")).toBeVisible();
+    await expect(dashboardPage.hireCard()).toBeVisible();
+  });
+
+  test("list filters by status, model and channel, together with the search", async ({ page }) => {
+    await dataSupportPage.agents.interceptGetAgentsRequest({ body: agentListForFilters });
+    await dashboardPage.goto();
+    await dashboardPage.switchView("List");
+    const rows = dashboardPage.teammateList().getByRole("listitem");
+    await expect(rows).toHaveCount(3);
+
+    await dashboardPage.chooseFilter("Status", "Working");
+    await expect(rows).toHaveCount(1);
+    await expect(dashboardPage.agentCard("Maya")).toBeVisible();
+    await dashboardPage.chooseFilter("Status", "Quiet for 2+ weeks");
+    await expect(rows).toHaveCount(1);
+    await expect(dashboardPage.agentCard("Maya")).toBeVisible();
+    await dashboardPage.chooseFilter("Status", "Running");
+    await expect(rows).toHaveCount(1);
+    await expect(dashboardPage.agentCard("Read-only metadata")).toBeVisible();
+    await dashboardPage.chooseFilter("Status", "All statuses");
+    await expect(rows).toHaveCount(3);
+
+    await dashboardPage.chooseFilter("Model", "anthropic/claude-sonnet");
+    await expect(rows).toHaveCount(1);
+    await expect(dashboardPage.agentCard("Ada")).toBeVisible();
+    await dashboardPage.chooseFilter("Model", "All models");
+
+    await dashboardPage.chooseFilter("Channel", "Slack");
+    await expect(rows).toHaveCount(2);
+    await expect(dashboardPage.agentCard("Ada")).toHaveCount(0);
+    await dashboardPage.searchTeammates("read");
+    await expect(rows).toHaveCount(1);
+    await expect(dashboardPage.agentCard("Read-only metadata")).toBeVisible();
+
+    await dashboardPage.searchTeammates("");
+    await dashboardPage.chooseFilter("Status", "Idle");
+    await expect(page.getByText("No teammates match", { exact: true })).toBeVisible();
+    await expect(page.getByText("Try another name, or clear your search or filters.", { exact: true })).toBeVisible();
+    await dashboardPage.clearFilters();
+    await expect(rows).toHaveCount(3);
+    await expect(page).not.toHaveURL(/status=|model=|channel=/);
+  });
+
+  for (const width of [360, 1280]) {
+    test(`list view fits a ${width}px window`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      await dataSupportPage.agents.interceptGetAgentsRequest({ body: agentListForFilters });
+      await dashboardPage.goto();
+      await dashboardPage.switchView("List");
+      await expect(dashboardPage.teammateList().getByRole("listitem")).toHaveCount(3);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath("team-list.png"), fullPage: true });
+    });
+  }
 
   test("explains the loaded-page search limit when more teammates exist", async ({ page }) => {
     await dataSupportPage.agents.interceptGetAgentsRequest({
