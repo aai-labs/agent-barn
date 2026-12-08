@@ -5,9 +5,17 @@ from injector import inject, singleton
 from sqlmodel import Session
 
 from api.core.config import Config
-from api.domains.agent_settings.models import PlatformDefaultModelRead
+from api.domains.agent_settings.lookup import AgentSettingsLookupService
+from api.domains.agent_settings.models import (
+    PlatformDefaultModelRead,
+    PlatformIdleAutostopRead,
+    PlatformIdleAutostopUpdate,
+)
 from api.domains.agent_settings.platform_models import PlatformDefaultModelUpdate
-from api.domains.agent_settings.platform_repository import PlatformAgentSettingsRepository
+from api.domains.agent_settings.platform_repository import (
+    PlatformAgentSettingsRepository,
+    PlatformIdleAutostopRepository,
+)
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import EventDeliveryDispatcher
 from api.domains.llm_providers.access import ModelNotStored, UnknownConnection, connection_slug
@@ -79,3 +87,32 @@ class PlatformDefaultModelService:
             gateway_prefix=_GATEWAY_PREFIX,
             sort_catalogue=True,
         )
+
+
+@inject
+@singleton
+@dataclass
+class PlatformIdleAutostopService:
+    """Idle autostop for every Organization. A change is applied by the next sweep; nothing is
+    stopped here, and an Organization's own choices are kept and held beneath it when read."""
+
+    repository: PlatformIdleAutostopRepository
+    lookup: AgentSettingsLookupService
+    authority: PlatformAdminService
+    dispatcher: EventDeliveryDispatcher
+
+    def read(self, context: CurrentUserContext) -> PlatformIdleAutostopRead:
+        self.authority.require_platform_admin(context.user)
+        return self.lookup.platform_idle_autostop()
+
+    def update(self, data: PlatformIdleAutostopUpdate, context: CurrentUserContext) -> PlatformIdleAutostopRead:
+        self.authority.require_platform_admin(context.user)
+        result, ids = self.repository.save(
+            data.enabled,
+            data.max_idle_days,
+            self.lookup.configured_idle_autostop(),
+            context.user.id,
+            context.user.full_name or context.user.email,
+        )
+        self.dispatcher.enqueue_immediate(ids)
+        return result

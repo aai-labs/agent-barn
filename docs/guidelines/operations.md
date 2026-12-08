@@ -702,9 +702,11 @@ running Agents nobody has used for their Organization's idle window
 Secret and the cluster access to stop Agents. `agentIdleAutostop.enabled: false` removes
 the CronJob, which turns autostop off everywhere whatever Organizations chose.
 
-The platform policy, for Organizations that have not chosen their own in Agent Settings,
-is two optional settings in the shared API Secret, from the chart values
-`agentIdleAutostop.defaultEnabled` and `agentIdleAutostop.defaultIdleDays`:
+The platform policy is set by Platform Administrators in Platform settings → Idle Agents.
+While it is on, its days are the most any Organization gets. Until one saves it, it is two
+optional settings in the shared API Secret, from the chart values
+`agentIdleAutostop.defaultEnabled` and `agentIdleAutostop.defaultIdleDays`; once saved,
+these no longer apply:
 
 | Setting | Meaning |
 | --- | --- |

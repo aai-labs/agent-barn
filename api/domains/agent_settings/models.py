@@ -50,9 +50,10 @@ class OrganizationAgentSettings(BaseModel, table=True):
     # AGENT_DEFAULT_LLM_BUDGET_USD. Tracked live, not snapshotted: changing it moves
     # every inheriting Agent's limit.
     default_agent_llm_budget_usd: float | None = SqlField(default=None, nullable=True)
-    # Idle autostop. NULL follows AGENT_IDLE_AUTOSTOP_ENABLED / AGENT_IDLE_AUTOSTOP_DAYS,
-    # read at every sweep, so a deploy that changes them moves every Organization that
-    # has not chosen.
+    # Idle autostop. NULL follows the platform's (PlatformIdleAutostopSettings), read at
+    # every sweep, so a platform change moves every Organization that has not chosen. While
+    # the platform has it on, `idle_autostop_enabled` is ignored and `idle_autostop_days` is
+    # held to the platform's window.
     idle_autostop_enabled: bool | None = SqlField(default=None, nullable=True)
     idle_autostop_days: int | None = SqlField(default=None, nullable=True)
 
@@ -64,6 +65,41 @@ class PlatformAgentSettings(SQLModel, table=True):
     model: str
     updated_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
     updated_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+
+
+class PlatformIdleAutostopSettings(SQLModel, table=True):
+    """Idle autostop for the platform, set by Platform Administrators. No row follows
+    AGENT_IDLE_AUTOSTOP_ENABLED / AGENT_IDLE_AUTOSTOP_DAYS."""
+
+    __tablename__: str = "platform_idle_autostop_settings"
+    __table_args__ = (
+        sa.CheckConstraint("id = 1", name="ck_platform_idle_autostop_settings_singleton"),
+        sa.CheckConstraint(
+            f"max_idle_days BETWEEN {IDLE_AUTOSTOP_MIN_DAYS} AND {IDLE_AUTOSTOP_MAX_DAYS}",
+            name="ck_platform_idle_autostop_settings_max_idle_days_range",
+        ),
+    )
+    id: int = SqlField(default=1, primary_key=True)
+    enabled: bool
+    max_idle_days: int
+    updated_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
+    updated_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+
+
+class PlatformIdleAutostopRead(PydanticBaseModel):
+    # On: every Organization's Agents are stopped after at most `max_idle_days` unused, and
+    # an Organization may only choose a shorter window. Off: an Organization may turn it on.
+    enabled: bool
+    # The ceiling while on, and the window of an Organization that has not chosen one.
+    max_idle_days: int
+    updated_at: datetime | None = None
+
+
+class PlatformIdleAutostopUpdate(PydanticBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    max_idle_days: int = Field(ge=IDLE_AUTOSTOP_MIN_DAYS, le=IDLE_AUTOSTOP_MAX_DAYS)
 
 
 class PlatformDefaultModelRead(PydanticBaseModel):
@@ -105,6 +141,10 @@ class AgentSettingsRead(PydanticBaseModel):
     idle_autostop_days: int | None = None
     effective_idle_autostop_enabled: bool
     effective_idle_autostop_days: int
+    # The platform's: while on, the Organization cannot turn autostop off or choose a
+    # window longer than `platform_idle_autostop_days`.
+    platform_idle_autostop_enabled: bool
+    platform_idle_autostop_days: int
     updated_at: datetime | None
 
 

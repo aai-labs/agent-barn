@@ -8,7 +8,10 @@ The contract under test:
 - a message either way, or a model call, inside the window keeps it running, and so does
   a start inside the window;
 - the policy is the Organization's own choice where it made one, else the platform's
-  (`AGENT_IDLE_AUTOSTOP_ENABLED`, `AGENT_IDLE_AUTOSTOP_DAYS`);
+  (saved by a Platform Administrator, else `AGENT_IDLE_AUTOSTOP_ENABLED` /
+  `AGENT_IDLE_AUTOSTOP_DAYS`);
+- while the platform has it on, its window is the most an Organization gets: an Organization
+  cannot turn it off or choose a longer one, and a longer choice made before is held to it;
 - an Agent another lifecycle operation holds is left for the next sweep;
 - Owners and Admins read and change the policy through Agent Settings, audited like the
   other settings.
@@ -19,7 +22,9 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import status
 from hamcrest import assert_that, equal_to, has_entries, has_length, is_, none
+from sqlmodel import Session
 
+from api.domains.agent_settings.models import PlatformIdleAutostopSettings
 from api.domains.agents.idle_autostop import IdleAutostopService, IdleAutostopSummary
 from api.domains.agents.models import Agent, AgentStatus
 from api.domains.agents.repository import AgentRepository
@@ -36,6 +41,22 @@ from api.tests.steps.cost import cost_records_are_clean, there_are_cost_records
 
 STOPPED = "agent.stopped"
 WEEK = timedelta(days=7)
+PLATFORM_OFF = {"AGENT_IDLE_AUTOSTOP_ENABLED": "false"}
+
+
+def the_platform_idle_autostop(enabled: bool, max_idle_days: int):
+    """As after a Platform Administrator saved it."""
+
+    def step(context):
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            session.merge(
+                PlatformIdleAutostopSettings(
+                    id=1, enabled=enabled, max_idle_days=max_idle_days, updated_at=datetime.now(UTC)
+                )
+            )
+            session.commit()
+
+    return step
 
 
 def _running(extra_env: dict[str, str] | None = None):
@@ -147,6 +168,7 @@ def test_a_message_older_than_the_window_does_not_keep_it_running():
 
 def test_an_organization_that_turned_autostop_off_keeps_its_agents_running():
     with given(_running()) as context:
+        the_platform_idle_autostop(enabled=False, max_idle_days=7)(context)
         assert_that(_put(context, idle_autostop_enabled=False).status_code, equal_to(status.HTTP_200_OK))
         started_at = _started(context)
 
@@ -167,7 +189,7 @@ def test_an_organizations_own_window_replaces_the_platforms():
 
 
 def test_the_platform_switch_applies_where_the_organization_has_not_chosen():
-    with given(_running({"AGENT_IDLE_AUTOSTOP_ENABLED": "false"})) as context:
+    with given(_running(PLATFORM_OFF)) as context:
         started_at = _started(context)
 
         _sweep(context, started_at + timedelta(days=365))
@@ -223,6 +245,45 @@ def test_a_stopped_agent_is_not_touched():
         assert_that(events_named(context, STOPPED), has_length(0))
 
 
+def test_a_saved_platform_setting_replaces_the_config():
+    with given(_running()) as context:
+        the_platform_idle_autostop(enabled=True, max_idle_days=2)(context)
+        started_at = _started(context)
+
+        _sweep(context, started_at + timedelta(hours=49))
+
+        assert_that(_stored(context).status, equal_to(AgentStatus.STOPPED))
+
+
+def test_a_longer_organization_window_is_held_to_the_platforms_once_it_is_lowered():
+    with given(_running()) as context:
+        with when("the Organization chose 30 days, then the platform lowered its window to 2"):
+            the_platform_idle_autostop(enabled=True, max_idle_days=30)(context)
+            assert_that(_put(context, idle_autostop_days=30).status_code, equal_to(status.HTTP_200_OK))
+            the_platform_idle_autostop(enabled=True, max_idle_days=2)(context)
+            started_at = _started(context)
+            summary = _sweep(context, started_at + timedelta(hours=49))
+
+        with then("its Agents are stopped after 2, and its choice is kept for if the platform raises it"):
+            assert_that(summary.stopped, equal_to(1))
+            assert_that(
+                context.client.get(_SETTINGS, headers=_auth(context)).json(),
+                has_entries(idle_autostop_days=30, effective_idle_autostop_days=2, platform_idle_autostop_days=2),
+            )
+
+
+def test_an_organization_that_turned_it_off_is_stopped_once_the_platform_turns_it_on():
+    with given(_running()) as context:
+        the_platform_idle_autostop(enabled=False, max_idle_days=7)(context)
+        assert_that(_put(context, idle_autostop_enabled=False).status_code, equal_to(status.HTTP_200_OK))
+        the_platform_idle_autostop(enabled=True, max_idle_days=7)(context)
+        started_at = _started(context)
+
+        _sweep(context, started_at + WEEK)
+
+        assert_that(_stored(context).status, equal_to(AgentStatus.STOPPED))
+
+
 # --- the settings ----------------------------------------------------------------------
 
 
@@ -237,12 +298,14 @@ def test_a_new_organization_follows_the_platform_policy():
                 idle_autostop_days=None,
                 effective_idle_autostop_enabled=True,
                 effective_idle_autostop_days=3,
+                platform_idle_autostop_enabled=True,
+                platform_idle_autostop_days=3,
             ),
         )
 
 
 def test_an_owner_sets_and_clears_the_organizations_policy():
-    with given(_running()) as context:
+    with given(_running(PLATFORM_OFF)) as context:
         with when("the owner turns autostop off and picks one day"):
             response = _put(context, idle_autostop_enabled=False, idle_autostop_days=1)
 
@@ -267,14 +330,14 @@ def test_an_owner_sets_and_clears_the_organizations_policy():
                 has_entries(
                     idle_autostop_enabled=None,
                     idle_autostop_days=None,
-                    effective_idle_autostop_enabled=True,
+                    effective_idle_autostop_enabled=False,
                     effective_idle_autostop_days=7,
                 ),
             )
 
 
 def test_each_policy_change_is_audited_once_with_its_values():
-    with given(_running()) as context:
+    with given(_running(PLATFORM_OFF)) as context:
         _put(context, idle_autostop_enabled=False, idle_autostop_days=1)
         _put(context, idle_autostop_enabled=False, idle_autostop_days=1)
 
@@ -296,4 +359,54 @@ def test_a_window_outside_its_bounds_is_refused():
         assert_that(
             context.client.get(_SETTINGS, headers=_auth(context)).json()["idle_autostop_days"],
             is_(none()),
+        )
+
+
+def test_while_the_platform_has_it_on_an_organization_cannot_turn_it_off():
+    with given(_running()) as context:
+        response = _put(context, idle_autostop_enabled=False, idle_autostop_days=1)
+
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST), response.text)
+        assert_that(
+            response.json()["detail"],
+            equal_to("The platform stops idle Agents for every organization, so it can't be turned off here."),
+        )
+        assert_that(
+            context.client.get(_SETTINGS, headers=_auth(context)).json(),
+            has_entries(idle_autostop_enabled=None, idle_autostop_days=None),
+        )
+        assert_that(events_named(context, ORGANIZATION_AGENT_SETTINGS_CHANGED), has_length(0))
+
+
+def test_while_the_platform_has_it_on_a_longer_window_is_refused_and_a_shorter_one_kept():
+    with given(_running()) as context:
+        the_platform_idle_autostop(enabled=True, max_idle_days=10)(context)
+
+        longer = _put(context, idle_autostop_days=11)
+        shorter = _put(context, idle_autostop_days=3)
+
+        assert_that(longer.status_code, equal_to(status.HTTP_400_BAD_REQUEST), longer.text)
+        assert_that(
+            longer.json()["detail"],
+            equal_to("The platform stops idle Agents after 10 days at most. Choose 10 days or fewer."),
+        )
+        assert_that(shorter.status_code, equal_to(status.HTTP_200_OK), shorter.text)
+        assert_that(shorter.json(), has_entries(idle_autostop_days=3, effective_idle_autostop_days=3))
+
+
+def test_while_the_platform_has_it_off_any_window_may_be_chosen():
+    with given(_running()) as context:
+        the_platform_idle_autostop(enabled=False, max_idle_days=10)(context)
+
+        response = _put(context, idle_autostop_enabled=True, idle_autostop_days=60)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(
+            response.json(),
+            has_entries(
+                effective_idle_autostop_enabled=True,
+                effective_idle_autostop_days=60,
+                platform_idle_autostop_enabled=False,
+                platform_idle_autostop_days=10,
+            ),
         )

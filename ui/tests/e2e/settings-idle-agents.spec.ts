@@ -46,7 +46,10 @@ test.describe("Settings · Idle Agents", () => {
     await expect(idle.card.getByText("This organization", { exact: true })).toBeVisible();
   });
 
-  test("turning it off keeps idle Agents running", async () => {
+  test("turning it off keeps idle Agents running, where the platform leaves it to the organization", async () => {
+    await dataSupport.organizations.interceptAgentSettings({
+      settings: { platform_idle_autostop_enabled: false, idle_autostop_enabled: true },
+    });
     await idle.open();
     await idle.edit();
     await idle.stopIdleAgents.click();
@@ -57,12 +60,33 @@ test.describe("Settings · Idle Agents", () => {
     await expect(idle.card.getByText("Kept running")).toBeVisible();
   });
 
-  test("a window past 90 days is refused before it is sent", async () => {
+  test("a window past 90 days is refused before it is sent, where the platform sets no ceiling", async () => {
+    await dataSupport.organizations.interceptAgentSettings({ settings: { platform_idle_autostop_enabled: false } });
     await idle.open();
     await idle.edit();
     await idle.days.fill("91");
 
     await expect(idle.card.getByText(/whole number of days from 1 to 90/)).toBeVisible();
     await expect(idle.card.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  test("while the platform stops idle Agents, it can't be turned off or set past the platform's days", async () => {
+    await dataSupport.organizations.interceptAgentSettings({
+      settings: { platform_idle_autostop_days: 5, effective_idle_autostop_days: 5 },
+    });
+    await idle.open();
+    await idle.edit();
+
+    await expect(idle.stopIdleAgents).toBeChecked();
+    await expect(idle.stopIdleAgents).toBeDisabled();
+    await expect(idle.card.getByText(/after 5 days at most/)).toBeVisible();
+    await idle.days.fill("6");
+    await expect(idle.card.getByText(/whole number of days from 1 to 5/)).toBeVisible();
+    await expect(idle.card.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    await idle.days.fill("3");
+    await idle.save();
+    await idle.confirm();
+    await expect(idle.card.getByText("Stopped after 3 days unused")).toBeVisible();
   });
 });

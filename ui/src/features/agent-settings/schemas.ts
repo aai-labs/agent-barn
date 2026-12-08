@@ -22,6 +22,10 @@ export const AgentSettingsSchema = z.object({
   idleAutostopDays: z.number().nullable(),
   effectiveIdleAutostopEnabled: z.boolean(),
   effectiveIdleAutostopDays: z.number(),
+  // The platform's. While on, the organization can't turn it off or choose a window
+  // longer than platformIdleAutostopDays.
+  platformIdleAutostopEnabled: z.boolean(),
+  platformIdleAutostopDays: z.number(),
   updatedAt: z.string().nullable(),
 });
 
@@ -50,3 +54,13 @@ export const PlatformDefaultModelOptionsSchema = z.array(
 );
 
 export type PlatformDefaultModelOptions = z.infer<typeof PlatformDefaultModelOptionsSchema>;
+
+export const PlatformIdleAutostopSchema = z.object({
+  enabled: z.boolean(),
+  // The longest window an organization may choose while on, and the window of one that
+  // has not chosen.
+  maxIdleDays: z.number(),
+  updatedAt: z.string().nullable().optional(),
+});
+
+export type PlatformIdleAutostop = z.infer<typeof PlatformIdleAutostopSchema>;

@@ -5,8 +5,11 @@ from injector import inject, singleton
 from sqlmodel import Session
 
 from api.core.config import Config
-from api.domains.agent_settings.models import IdleAutostopPolicy
-from api.domains.agent_settings.platform_repository import PlatformAgentSettingsRepository
+from api.domains.agent_settings.models import IdleAutostopPolicy, PlatformIdleAutostopRead
+from api.domains.agent_settings.platform_repository import (
+    PlatformAgentSettingsRepository,
+    PlatformIdleAutostopRepository,
+)
 from api.domains.agent_settings.repository import AgentSettingsRepository
 
 
@@ -24,6 +27,7 @@ class AgentSettingsLookupService:
 
     repository: AgentSettingsRepository
     platform_repository: PlatformAgentSettingsRepository
+    platform_idle_autostop_repository: PlatformIdleAutostopRepository
     config: Config
 
     def get_default_model(self, organization_id: UUID) -> str | None:
@@ -64,13 +68,31 @@ class AgentSettingsLookupService:
         own = self.get_default_agent_llm_budget(organization_id)
         return own if own is not None else self.config.agent_default_llm_budget_usd
 
-    def resolve_idle_autostop(self, organization_id: UUID) -> IdleAutostopPolicy:
-        """The idle autostop policy the sweep applies to the Organization's Agents: each of its
-        own choices, else AGENT_IDLE_AUTOSTOP_ENABLED / AGENT_IDLE_AUTOSTOP_DAYS."""
-        settings = self.repository.get_for_org(organization_id)
-        enabled = settings.idle_autostop_enabled if settings else None
-        hours = settings.idle_autostop_days if settings else None
-        return IdleAutostopPolicy(
-            enabled=self.config.agent_idle_autostop_enabled if enabled is None else enabled,
-            idle_days=self.config.agent_idle_autostop_days if hours is None else hours,
+    def configured_idle_autostop(self) -> PlatformIdleAutostopRead:
+        """Idle autostop for the platform until a Platform Administrator saves it:
+        AGENT_IDLE_AUTOSTOP_ENABLED / AGENT_IDLE_AUTOSTOP_DAYS."""
+        return PlatformIdleAutostopRead(
+            enabled=self.config.agent_idle_autostop_enabled, max_idle_days=self.config.agent_idle_autostop_days
         )
+
+    def platform_idle_autostop(self) -> PlatformIdleAutostopRead:
+        """Idle autostop for the platform: what a Platform Administrator saved, else the config."""
+        return self.platform_idle_autostop_repository.read(self.configured_idle_autostop())
+
+    def resolve_idle_autostop(self, organization_id: UUID) -> IdleAutostopPolicy:
+        """The idle autostop policy the sweep applies to the Organization's Agents.
+
+        While the platform has it on, it is on, and the window is the Organization's own held
+        to at most the platform's: an Organization cannot keep an idle Agent longer than the
+        platform allows, and a choice made before the platform lowered its window is kept but
+        not exceeded. While the platform has it off, it is on only where the Organization
+        turned it on. Either way an Organization without a window of its own uses the platform's.
+        """
+        platform = self.platform_idle_autostop()
+        settings = self.repository.get_for_org(organization_id)
+        own_enabled = settings.idle_autostop_enabled if settings else None
+        own_days = settings.idle_autostop_days if settings else None
+        days = platform.max_idle_days if own_days is None else own_days
+        if platform.enabled:
+            return IdleAutostopPolicy(enabled=True, idle_days=min(days, platform.max_idle_days))
+        return IdleAutostopPolicy(enabled=own_enabled is True, idle_days=days)

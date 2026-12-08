@@ -60,6 +60,7 @@ PLATFORM_PLAYBOOK_MODEL_CHANGED = "platform.playbook_model.changed"
 PLATFORM_DEFAULT_MODEL_CHANGED = "platform.default_model.changed"
 PLATFORM_DECISION_MODEL_CHANGED = "platform.decision_model.changed"
 PLATFORM_ANOMALY_DETECTION_CHANGED = "platform.anomaly_detection.changed"
+PLATFORM_IDLE_AUTOSTOP_CHANGED = "platform.idle_autostop.changed"
 PLATFORM_LLM_PROVIDER_CREATED = "platform.llm_provider.created"
 PLATFORM_LLM_PROVIDER_CHANGED = "platform.llm_provider.changed"
 PLATFORM_LLM_PROVIDER_DELETED = "platform.llm_provider.deleted"
@@ -755,6 +756,19 @@ class PlatformAnomalyDetectionChangedPayload(BaseModel):
 
     enabled: bool
     previous_enabled: bool
+    actor_display: str
+    subject_display: str
+
+
+class PlatformIdleAutostopChangedPayload(BaseModel):
+    """Idle autostop for the platform turned on or off, or its longest window changed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    previous_enabled: bool
+    max_idle_days: int
+    previous_max_idle_days: int
     actor_display: str
     subject_display: str
 
@@ -1649,6 +1663,15 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_name=PLATFORM_ANOMALY_DETECTION_CHANGED,
             schema_version=1,
             payload_model=PlatformAnomalyDetectionChangedPayload,
+            handler_names=(SECURITY_AUDIT_HANDLER,),
+            event_scope=EventScope.PLATFORM,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=PLATFORM_IDLE_AUTOSTOP_CHANGED,
+            schema_version=1,
+            payload_model=PlatformIdleAutostopChangedPayload,
             handler_names=(SECURITY_AUDIT_HANDLER,),
             event_scope=EventScope.PLATFORM,
         )

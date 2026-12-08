@@ -11,25 +11,15 @@ import { Fact } from "@/features/spend-limits/components/fact";
 
 import { useAgentSettings } from "../hooks/use-agent-settings";
 import { useUpdateAgentSettings } from "../hooks/use-update-agent-settings";
+import {
+  formatIdleWindow as formatWindow,
+  IDLE_AUTOSTOP_MAX_DAYS,
+  IDLE_AUTOSTOP_MIN_DAYS as MIN_DAYS,
+  idleDaysError,
+} from "../idle-autostop";
 
-// Whole days: the sweep runs once a day, so a shorter window could not be kept.
-const MIN_DAYS = 1;
-const MAX_DAYS = 90;
 const TITLE = "Idle Agents";
 const DESCRIPTION = "Whether running Agents nobody is using are stopped, and after how long.";
-
-function formatWindow(days: number) {
-  return days === 1 ? "1 day" : `${days} days`;
-}
-
-function daysError(value: string): string | null {
-  if (value.trim() === "") return null;
-  const days = Number(value);
-  if (!Number.isInteger(days) || days < MIN_DAYS || days > MAX_DAYS) {
-    return `Enter a whole number of days from ${MIN_DAYS} to ${MAX_DAYS}.`;
-  }
-  return null;
-}
 
 /** Settings → Idle Agents: one card, so it owns its own editing state. */
 export function AgentIdleAutostopPanel({ canEdit }: { canEdit: boolean }) {
@@ -55,13 +45,20 @@ function AgentIdleAutostopSection({
 
   const storedEnabled = settings?.idleAutostopEnabled ?? null;
   const storedDays = settings?.idleAutostopDays ?? null;
-  const enabled = enabledDraft ?? settings?.effectiveIdleAutostopEnabled ?? true;
+  // While the platform has it on, it is on here, for at most the platform's days.
+  const required = settings?.platformIdleAutostopEnabled ?? false;
+  const maxDays = required ? (settings?.platformIdleAutostopDays ?? IDLE_AUTOSTOP_MAX_DAYS) : IDLE_AUTOSTOP_MAX_DAYS;
+  const enabled = required || (enabledDraft ?? settings?.effectiveIdleAutostopEnabled ?? true);
   const daysValue = daysDraft ?? (storedDays == null ? "" : String(storedDays));
-  const error = daysError(daysValue);
+  const error = idleDaysError(daysValue, maxDays);
   const parsedDays = daysValue.trim() === "" ? null : Number(daysValue);
   const enabledChanged = enabledDraft !== null && enabledDraft !== settings?.effectiveIdleAutostopEnabled;
   const daysChanged = daysDraft !== null && parsedDays !== storedDays;
   const isDirty = !error && (enabledChanged || daysChanged);
+  // While required, only a window within the platform's is this organization's doing.
+  const setByOrganization = required
+    ? storedDays != null && storedDays <= maxDays
+    : storedEnabled != null || storedDays != null;
   const resultingDays = parsedDays ?? settings?.effectiveIdleAutostopDays ?? 7;
 
   function reset() {
@@ -108,9 +105,19 @@ function AgentIdleAutostopSection({
         ) : editing && canEdit ? (
           <div className="flex max-w-xl flex-col gap-4">
             <label className="flex items-center gap-2 text-[0.84rem] font-medium" style={{ color: "var(--ink)" }}>
-              <Checkbox checked={enabled} onCheckedChange={(checked) => setEnabledDraft(checked === true)} />
+              <Checkbox
+                checked={enabled}
+                disabled={required}
+                onCheckedChange={(checked) => setEnabledDraft(checked === true)}
+              />
               Stop Agents nobody is using
             </label>
+            {required && (
+              <p className="m-0 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
+                The platform stops idle Agents in every organization after {formatWindow(maxDays)} at most. You can
+                choose fewer days.
+              </p>
+            )}
             <label
               className="flex flex-col gap-1.5 text-[0.84rem] font-medium"
               style={{ color: "var(--ink)" }}
@@ -120,7 +127,7 @@ function AgentIdleAutostopSection({
                 type="number"
                 inputMode="numeric"
                 min={MIN_DAYS}
-                max={MAX_DAYS}
+                max={maxDays}
                 step={1}
                 className="max-w-40"
                 value={daysValue}
@@ -148,9 +155,7 @@ function AgentIdleAutostopSection({
                 ? `Stopped after ${formatWindow(settings.effectiveIdleAutostopDays)} unused`
                 : "Kept running"}
             </Fact>
-            <Fact label="Set by">
-              {storedEnabled == null && storedDays == null ? "The platform" : "This organization"}
-            </Fact>
+            <Fact label="Set by">{setByOrganization ? "This organization" : "The platform"}</Fact>
           </dl>
         )}
       </div>

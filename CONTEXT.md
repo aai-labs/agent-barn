@@ -161,7 +161,7 @@ An Agent that holds Bots. Its pod serves itself and every Bot, and its lifecycle
 _Avoid_: host Agent, main Agent
 
 **Idle Autostop**:
-Stopping a running Agent that nobody has used, by Conversation Message or model call, for its Organization's idle window. An ordinary stop: everything the Agent has is kept, and it runs again only when someone starts it. See [Agents](docs/features/agents.md#idle-autostop).
+Stopping a running Agent that nobody has used, by Conversation Message or model call, for its Organization's idle window, which the platform's caps while it has autostop on. An ordinary stop: everything the Agent has is kept, and it runs again only when someone starts it. See [Agents](docs/features/agents.md#idle-autostop).
 _Avoid_: hibernate, sleep, scale to zero
 
 **Configured Model**:

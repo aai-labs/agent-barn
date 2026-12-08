@@ -1061,6 +1061,11 @@
   ],
   [
     "GET",
+    "/platform/settings/idle-autostop",
+    "read_idle_autostop_platform_settings_idle_autostop_get"
+  ],
+  [
+    "GET",
     "/platform/settings/llm-providers",
     "list_connections_platform_settings_llm_providers_get"
   ],
@@ -2023,6 +2028,11 @@
     "PUT",
     "/platform/settings/default-model",
     "update_default_model_platform_settings_default_model_put"
+  ],
+  [
+    "PUT",
+    "/platform/settings/idle-autostop",
+    "update_idle_autostop_platform_settings_idle_autostop_put"
   ],
   [
     "PUT",

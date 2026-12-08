@@ -38,6 +38,8 @@ from api.infrastructure.openrouter.client import OpenRouterClient
 logger = logging.getLogger(__name__)
 
 _OPENROUTER_MODEL_PREFIX = "litellm/openrouter/"
+IDLE_AUTOSTOP_REQUIRED = "The platform stops idle Agents for every organization, so it can't be turned off here."
+IDLE_AUTOSTOP_TOO_LONG = "The platform stops idle Agents after {days} days at most. Choose {days} days or fewer."
 
 
 @inject
@@ -79,6 +81,7 @@ class AgentSettingsService:
             # Checked before either write, so a request carrying both settings cannot
             # half-apply when the caller holds only one of the two permissions.
             self._require_budget_manage(organization_id, context)
+        self._require_within_platform_idle_autostop(updated)
         if "default_model" in updated:
             self._update_default_model(organization_id, updated["default_model"] or None, context)
         if "default_agent_llm_budget_usd" in updated:
@@ -87,6 +90,22 @@ class AgentSettingsService:
             if setting in updated:
                 self._update_idle_autostop(organization_id, setting, updated[setting], context)
         return self._read(organization_id, context)
+
+    def _require_within_platform_idle_autostop(self, updated: dict) -> None:
+        """While the platform has idle autostop on, an Organization may choose a shorter window but
+        not turn it off or choose a longer one. Checked before any write, so a refused request
+        changes nothing."""
+        platform = self.lookup.platform_idle_autostop()
+        if not platform.enabled:
+            return
+        if updated.get(IDLE_AUTOSTOP_ENABLED_SETTING) is False:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=IDLE_AUTOSTOP_REQUIRED)
+        days = updated.get(IDLE_AUTOSTOP_DAYS_SETTING)
+        if days is not None and days > platform.max_idle_days:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=IDLE_AUTOSTOP_TOO_LONG.format(days=platform.max_idle_days),
+            )
 
     def _update_idle_autostop(
         self, organization_id: UUID, setting: str, candidate: bool | int | None, context: CurrentUserContext
@@ -263,6 +282,7 @@ class AgentSettingsService:
         organization = self.organization_lookup.get_llm_limit(organization_id)
         default_limit = self.lookup.resolve_default_agent_llm_budget(organization_id)
         autostop = self.lookup.resolve_idle_autostop(organization_id)
+        platform_autostop = self.lookup.platform_idle_autostop()
         return AgentSettingsRead(
             default_model=own_default,
             effective_default_model=self.lookup.resolve_default_model(organization_id),
@@ -284,6 +304,8 @@ class AgentSettingsService:
             idle_autostop_days=settings.idle_autostop_days if settings else None,
             effective_idle_autostop_enabled=autostop.enabled,
             effective_idle_autostop_days=autostop.idle_days,
+            platform_idle_autostop_enabled=platform_autostop.enabled,
+            platform_idle_autostop_days=platform_autostop.max_idle_days,
             updated_at=settings.updated_at if settings else None,
         )
 
