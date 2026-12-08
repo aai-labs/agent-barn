@@ -453,7 +453,33 @@ def test_a_backup_that_fails_leaves_the_agent_where_it_was():
             assert_that(agent.status, equal_to(AgentStatus.RUNNING))
             assert_that(agent.agent_storage_size_id, none())
             assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.BACKUP_FAILED))
+            assert_that(agent.storage_move_failure_reason, equal_to("capture failed: disk error"))
             assert_that(storage_move_unfinished(agent), equal_to(False))
+
+
+def test_a_backup_found_failed_after_it_was_measured_leaves_the_agent_where_it_was(monkeypatch):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        restore_points = context.injector.get(StorageMoveService).restore_points
+        wait = restore_points.wait_until_terminal
+
+        def found_failed(*args, **kwargs):
+            # A ready backup later marked failed keeps the size it measured.
+            row = wait(*args, **kwargs)
+            return row.model_copy(update={"status": RestorePointStatus.FAILED, "failure_reason": "archive lost"})
+
+        monkeypatch.setattr(restore_points, "wait_until_terminal", found_failed)
+
+        with when("the backup measured the files, but is failed by the time the move reads it"):
+            _move(context, small, restart=True)
+
+        with then("the volume is never touched, and the move says why"):
+            assert_that(cluster.agent_claims_created, equal_to([]))
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.BACKUP_FAILED))
+            assert_that(agent.storage_move_failure_reason, equal_to("archive lost"))
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
 
 
 def test_a_backup_still_running_when_the_wait_ends_leaves_the_move_interrupted():
