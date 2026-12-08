@@ -20,7 +20,7 @@ import { AgentCard } from "@/features/agents/components/agent-card";
 import { EmptyTeam } from "@/features/agents/components/empty-team";
 import { HireDialog, type HireChoice } from "@/features/agents/components/hire-dialog";
 import { HireTeammateCard } from "@/features/agents/components/hire-teammate-card";
-import { TeamList } from "@/features/agents/components/team-list";
+import { TeamList, TeamListSkeleton } from "@/features/agents/components/team-list";
 import { filterTeam, readsHealth, TEAM_STATUS_OPTIONS, TEAM_STATUSES, TEAM_VIEW_OPTIONS, teamFilterOptions, type TeamStatusFilter } from "@/features/agents/components/team-filters";
 import type { AgentSummary } from "@/features/agents/schemas";
 import { useTeamViewStore } from "@/features/agents/stores/team-view-store";
@@ -173,7 +173,9 @@ export default function DashboardPage() {
 
         {error ? (
           <AppErrorState error={error} title="We couldn't load your agents" description="The agents list is unavailable right now." onRetry={() => { void refetch(); }} retryLabel="Retry" className="min-h-60 p-0" />
-        ) : view === "list" && !isLoading && agents.length > 0 ? (
+        ) : view === "list" && isLoading ? (
+          <TeamListSkeleton />
+        ) : view === "list" && agents.length > 0 ? (
           displayedAgents.length > 0 ? (
             <TeamList agents={displayedAgents} health={health} botsByParent={botsByParent} hrefOf={hrefOf} />
           ) : (

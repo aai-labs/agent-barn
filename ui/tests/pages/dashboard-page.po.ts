@@ -98,6 +98,10 @@ export class DashboardPage {
     return this.page.getByRole("list", { name: "Teammates" });
   }
 
+  listSkeleton(): Locator {
+    return this.page.getByTestId("team-list-skeleton");
+  }
+
   filter(label: "Status" | "Model" | "Channel"): Locator {
     return this.page.getByRole("combobox", { name: label, exact: true });
   }

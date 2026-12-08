@@ -3,6 +3,8 @@
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 
+import { Skeleton } from "@/components/ui/skeleton";
+
 import type { AgentHealth, AgentSummary } from "../schemas";
 import { canAgent, currentModelOf, formatModelName } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
@@ -74,6 +76,30 @@ function TeamRow({ agent, bots, health, href }: { agent: AgentSummary; bots: Age
         <ArrowUpRight size={14} aria-hidden="true" className="hidden shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 md:block" style={{ color: "var(--ink-3)" }} />
       </Link>
     </li>
+  );
+}
+
+/** The list's shape while the team loads, so a list view does not first show cards. */
+export function TeamListSkeleton() {
+  return (
+    <div className="af-card overflow-hidden" style={{ padding: 0 }} aria-hidden="true" data-testid="team-list-skeleton">
+      {Array.from({ length: 3 }).map((_, index) => (
+        <div key={index} className={`flex flex-col gap-2 border-b px-4.5 py-3 last:border-b-0 ${COLUMNS}`} style={{ borderColor: "var(--line)" }}>
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-8 rounded-full" />
+            <div className="flex flex-col gap-1.5">
+              <Skeleton className="h-3.5 w-28" />
+              <Skeleton className="h-3 w-20" />
+            </div>
+          </div>
+          <Skeleton className="h-4 w-16 rounded-full" />
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-3 w-16" />
+          <span />
+        </div>
+      ))}
+    </div>
   );
 }
 
