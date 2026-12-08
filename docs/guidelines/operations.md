@@ -945,9 +945,12 @@ That editorial process does not change tag, image, or deployment rules.
 ### Moving Agent volumes to another storage class
 
 `python -m api.scripts.migrate_agent_storage` moves existing Agent volumes to another
-StorageClass, for example after setting `AGENT_STORAGE_CLASS` to leave `local-path`. Run it in
-the `agentbarn-api` pod. It is dry-run by default, printing what each Agent needs; `--apply`
-moves the volumes. `--namespace` must match the pod's `K8S_NAMESPACE`.
+StorageClass, for example after setting `AGENT_STORAGE_CLASS` to leave `local-path`. Run it in a
+pod of its own made from the `agentbarn-api` Deployment's pod template (same image, environment
+and service account, with a command that keeps it idle), not in a serving API pod: it loads the
+whole API, and a second copy beside the server can push that container past its memory limit.
+Delete the pod when the move is done. The command is dry-run by default, printing what each Agent
+needs; `--apply` moves the volumes. `--namespace` must match the pod's `K8S_NAMESPACE`.
 
 ```sh
 python -m api.scripts.migrate_agent_storage --namespace <namespace> \
@@ -968,6 +971,10 @@ python -m api.scripts.migrate_agent_storage --namespace <namespace> \
   API image and keep ownership, modes, timestamps and symlinks; Unix sockets are skipped. Each
   copy is compared with its source file by file, and a source is deleted only after its copy
   matches.
+- **Restore point Jobs.** A scheduled snapshot still reading the volume is cancelled first, as a
+  restore cancels one. Before a volume is deleted, finished Jobs that mount it are deleted too:
+  their pods otherwise hold the deletion until the Jobs' TTL reaps them, up to an hour later. A
+  Job still running is left alone, and the deletion waits for it.
 - **Size.** The new volume is half again what the old one holds, rounded up to whole GiB and never
   under 1Gi.
 - **Skipped Agents.** An Agent is left untouched while a lifecycle or restore point operation or a
@@ -975,7 +982,9 @@ python -m api.scripts.migrate_agent_storage --namespace <namespace> \
   isn't running but still has a pod. Run the command again later to pick it up.
 - **A failed or interrupted move is finished by running the command again.** Each Agent's next
   step comes from the volumes the cluster holds, so the rerun resumes where the last run stopped.
-  The Agent stays stopped until then; start it again if it was running.
+  The Agent stays stopped until then. Don't start it before the rerun: once its old volume is
+  deleted, a start creates an empty one, and its data is only on the temporary copy. Start it
+  after the rerun if it was running.
 - **Quota.** During a move the Agent has one extra volume, which counts against the namespace's
   `persistentvolumeclaims` and `requests.storage` quotas. A namespace at its quota refuses the
   temporary volume, and that Agent's move fails with its old volume untouched.

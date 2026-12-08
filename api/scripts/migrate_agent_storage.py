@@ -203,6 +203,12 @@ def build_copy_job(
     )
 
 
+def _mounted_claims(job: client.V1Job) -> set[str]:
+    template = job.spec.template if job.spec is not None else None
+    volumes = template.spec.volumes if template is not None and template.spec is not None else None
+    return {v.persistent_volume_claim.claim_name for v in volumes or [] if v.persistent_volume_claim is not None}
+
+
 class KubernetesVolumes:
     """`Volumes` for one Agent, through the API's Kubernetes client."""
 
@@ -241,9 +247,20 @@ class KubernetesVolumes:
         logger.info("Copied %s into %s: %s files, %s bytes", source, dest, summary["files"], summary["bytes"])
 
     def delete_volume(self, name: str) -> None:
+        self._delete_finished_jobs_mounting(name)
         logger.info("Deleting %s", name)
         self.k8s.delete_pvc(name, self.namespace)
         self._wait_until_gone(name)
+
+    def _delete_finished_jobs_mounting(self, name: str) -> None:
+        """A finished Job's pods count as using the volume until the Job's TTL reaps them, which
+        holds its deletion that long. A Job still running is left alone, and the delete waits."""
+        for job in self.k8s.list_jobs(self.namespace):
+            status = job.status
+            finished = status is not None and not status.active and bool(status.succeeded or status.failed)
+            if finished and name in _mounted_claims(job):
+                logger.info("Deleting finished Job %s, which mounts %s", job.metadata.name, name)
+                self.k8s.delete_job(job.metadata.name, self.namespace)
 
     def _wait_until_gone(self, name: str) -> None:
         deadline = time.monotonic() + JOB_TIMEOUT_SECONDS
@@ -319,6 +336,9 @@ def migrate_agent(
             return step.value
         if dry_run:
             return f"would move: {step.value}"
+        # A scheduled snapshot reads the volume beside the running Agent and blocks nothing,
+        # so it can still be running here. The move needs the volume to itself, as a restore does.
+        service.restore_points._cancel_scheduled_captures(agent)
         if was_running:
             agent = service._stop_agent_unchecked(agent, ACTOR)
             if service.k8s.has_pods_for_deployment(name, namespace):

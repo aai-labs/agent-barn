@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from kubernetes import client
 
 from api.domains.agents.models import AgentStatus
 from api.domains.events.models import ActorIdentityType
@@ -209,6 +210,70 @@ def test_the_temporary_volume_is_labelled_apart_from_agent_volumes():
     }
 
 
+def _job(name, claims, *, active=0, succeeded=0, failed=0):
+    return client.V1Job(
+        metadata=client.V1ObjectMeta(name=name),
+        spec=client.V1JobSpec(
+            template=client.V1PodTemplateSpec(
+                spec=client.V1PodSpec(
+                    containers=[],
+                    volumes=[
+                        client.V1Volume(
+                            name=claim,
+                            persistent_volume_claim=client.V1PersistentVolumeClaimVolumeSource(claim_name=claim),
+                        )
+                        for claim in claims
+                    ],
+                )
+            )
+        ),
+        status=client.V1JobStatus(active=active, succeeded=succeeded, failed=failed),
+    )
+
+
+class FakeKubernetes:
+    def __init__(self, claims, jobs):
+        self.claims = set(claims)
+        self.jobs = {job.metadata.name: job for job in jobs}
+        self.calls = []
+
+    def list_jobs(self, namespace, label_selector=""):
+        return list(self.jobs.values())
+
+    def delete_job(self, name, namespace):
+        self.calls.append(("delete job", name))
+        self.jobs.pop(name)
+
+    def get_pod_name_for_job(self, name, namespace):
+        return None
+
+    def delete_pvc(self, name, namespace):
+        self.calls.append(("delete volume", name))
+        self.claims.discard(name)
+
+    def get_pvc(self, name, namespace):
+        return SimpleNamespace(metadata=SimpleNamespace(deletion_timestamp=None)) if name in self.claims else None
+
+
+def test_finished_jobs_that_mount_a_volume_are_deleted_before_it_so_their_pods_do_not_hold_it():
+    volume = f"agent-{AGENT_ID}"
+    k8s = FakeKubernetes(
+        [volume, "other"],
+        [
+            _job("captured", [volume, "restore-point-1"], succeeded=1),
+            _job("gave-up", [volume], failed=1),
+            _job("still-reading", [volume], active=1),
+            _job("elsewhere", ["other"], succeeded=1),
+        ],
+    )
+    volumes = migrate.KubernetesVolumes(k8s, "ns", "registry/api:1", None, _agent())
+
+    volumes.delete_volume(volume)
+
+    assert k8s.calls == [("delete job", "captured"), ("delete job", "gave-up"), ("delete volume", volume)]
+    assert set(k8s.jobs) == {"still-reading", "elsewhere"}
+
+
 class FakeAgentService:
     def __init__(self, agent, *, lock_free=True, restore_busy=False, pods_after_stop=False, claims=()):
         self.agent = agent
@@ -235,6 +300,9 @@ class FakeAgentService:
 
     def has_blocking_operation(self, agent_id):
         return self.restore_busy
+
+    def _cancel_scheduled_captures(self, agent):
+        self.calls.append(("cancel scheduled captures", agent.id))
 
     def has_pods_for_deployment(self, name, namespace):
         return self.pods_after_stop or self.agent.status == AgentStatus.RUNNING
@@ -275,6 +343,7 @@ def test_a_running_agent_is_stopped_moved_and_started_again():
     assert cluster.volumes == {f"agent-{AGENT_ID}": (TARGET, "1Gi", "data")}
     assert service.calls == [
         ("lock", AGENT_ID),
+        ("cancel scheduled captures", AGENT_ID),
         ("stop", ActorIdentityType.SYSTEM),
         ("start", ActorIdentityType.SYSTEM),
     ]
@@ -286,7 +355,7 @@ def test_a_stopped_agent_is_moved_and_left_stopped():
 
     assert _migrate(service, cluster) == "moved"
 
-    assert ("start", ActorIdentityType.SYSTEM) not in service.calls
+    assert service.calls == [("lock", AGENT_ID), ("cancel scheduled captures", AGENT_ID)]
     assert cluster.storage_class(f"agent-{AGENT_ID}") == TARGET
 
 
