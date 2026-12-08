@@ -32,6 +32,7 @@ from api.domains.agent_storage_sizes.models import (
 )
 from api.domains.agents.models import Agent, StorageMoveStep
 from api.domains.agents.repository import AgentRepository, AgentStorageSizeTooSmall, AgentStorageSizeUnavailable
+from api.domains.agents.storage_move import StorageMoveService
 from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.events.catalog import (
     AGENT_AGENT_STORAGE_SIZE_CHANGED,
@@ -421,6 +422,37 @@ def test_only_owners_and_admins_change_an_agents_storage_size(persona, expected)
         assert_that(response.status_code, equal_to(expected))
         stored = _stored_agent(context).agent_storage_size_id
         assert_that(stored, equal_to(large.id if expected == status.HTTP_200_OK else None))
+
+
+@pytest.mark.parametrize(
+    ("persona", "expected"),
+    [
+        (lambda context: context.access_token, status.HTTP_202_ACCEPTED),
+        (lambda context: _member(context, OrganizationRole.ADMIN)[0], status.HTTP_202_ACCEPTED),
+        (_with_agent_role(AGENT_OWNER_ROLE_ID), status.HTTP_403_FORBIDDEN),
+        (_with_agent_role(AGENT_EDITOR_ROLE_ID), status.HTTP_403_FORBIDDEN),
+        (lambda context: _member(context, OrganizationRole.MEMBER)[0], status.HTTP_404_NOT_FOUND),
+        (_platform_admin, status.HTTP_403_FORBIDDEN),
+    ],
+    ids=["owner", "admin", "agent-owner", "agent-editor", "unassigned", "platform-admin"],
+)
+def test_only_owners_and_admins_finish_an_interrupted_storage_move(persona, expected):
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        agent = _stored_agent(context)
+        agent.storage_move_step = StorageMoveStep.RESTORING
+        agent.storage_move_heartbeat_at = None
+        _delegate(context).save(agent)
+        resumed: list[UUID] = []
+        context.injector.get(StorageMoveService).run = lambda agent_id, *_: resumed.append(agent_id)
+        token = persona(context)
+
+        response = context.client.post(
+            f"/api/v1/organizations/{context.organization.id}/agents/{context.agent.id}/storage-move/finish",
+            headers=_auth(token),
+        )
+
+        assert_that(response.status_code, equal_to(expected))
+        assert_that(resumed, equal_to([context.agent.id] if expected == status.HTTP_202_ACCEPTED else []))
 
 
 def test_an_agent_in_another_organization_or_deleted_is_not_found():
