@@ -187,6 +187,14 @@ cards truncate long names to one line (the full name shows on hover), and their 
 dashboard search filters the currently loaded page, and identifies that limit
 when more Agents exist than are loaded.
 
+The team shows as cards (the default) or as a list (`?view=list`), one row per
+teammate with the card's status, model, runtime and channels, and last activity
+in columns; the list has no hire card, since the header's Hire agent button
+stays. Only the list offers filters, on the status a card shows (plus quiet for
+two weeks, as the header counts it), the model and a connected channel. They
+narrow the loaded page together with the search, live in the URL (`status`,
+`model`, `channel`), and are cleared on switching back to the grid.
+
 List reads batch shared credential labels for the visible page within the
 Organization; resolving each card must not issue a credential lookup per Agent.
 Response fields and credential-content exclusion match detail reads.
