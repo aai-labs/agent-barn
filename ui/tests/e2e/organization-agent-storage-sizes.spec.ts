@@ -193,6 +193,8 @@ test.describe("Organizations choosing Agent storage", () => {
     await expect(confirm).toContainText("Maya is stopped while they move and starts again once they have.");
     await expect(confirm.getByTestId("storage-move-content")).toHaveText("Its files took 300 MiB when last measured.");
     await expect(confirm.getByTestId("storage-move-tight")).toHaveCount(0);
+    // Asking for a smaller size is how the confirmation starts, not an error.
+    await expect(confirm.getByRole("alert")).toHaveCount(0);
     await confirm.getByRole("button", { name: "Move files" }).click();
 
     await expect(confirm).toBeHidden();

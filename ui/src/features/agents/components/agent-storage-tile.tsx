@@ -57,8 +57,11 @@ export function AgentStorageTile({ agent }: { agent: Agent }) {
         onSuccess: (updated) => toast.success(`${updated.name} gets ${choice.name} when it next starts`),
         onError: (error) => {
           const required = storageMoveRequired(error);
-          if (required) setConfirming({ choice, required });
-          else toastError(error);
+          if (required) {
+            // The refusal is how the confirmation starts, so the dialog doesn't show it as an error.
+            setStorage.reset();
+            setConfirming({ choice, required });
+          } else toastError(error);
         },
       },
     );
