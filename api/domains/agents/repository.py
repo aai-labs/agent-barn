@@ -1516,6 +1516,16 @@ class AgentRepository:
             values["storage_move_restore_point_id"] = None
         self._update_agent(agent_id, values)
 
+    def forget_storage_move_backup(self, agent_id: UUID, restore_point_id: UUID) -> None:
+        """Stop naming a finished move's backup once it is removed. Left alone once another move
+        has started, or names another backup."""
+        self._update_agent(
+            agent_id,
+            {"storage_move_restore_point_id": None},
+            col(Agent.storage_move_step).is_(None),
+            col(Agent.storage_move_restore_point_id) == restore_point_id,
+        )
+
     def record_provisioned_storage(self, agent_id: UUID, storage_bytes: int) -> None:
         """Record what the Agent's volume asks for, as a move that replaced it knows."""
         self._update_agent(agent_id, {"provisioned_storage_bytes": storage_bytes})

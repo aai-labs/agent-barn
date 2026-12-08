@@ -399,6 +399,36 @@ def test_files_that_would_not_fit_leave_the_agent_where_it_was():
             assert_that(_backups(context), has_length(0))
 
 
+def test_a_move_that_stops_while_ending_unchanged_can_still_be_finished(monkeypatch):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=int(4.6 * GIB))
+        agents = context.injector.get(StorageMoveService).agents
+        start = agents.start_for_storage_move
+        calls = []
+
+        def dies_the_first_time(agent_id, actor):
+            calls.append(agent_id)
+            if len(calls) == 1:
+                raise RuntimeError("the API went away")
+            return start(agent_id, actor)
+
+        monkeypatch.setattr(agents, "start_for_storage_move", dies_the_first_time)
+        _move(context, small, restart=True)
+
+        with when("the move, stopped while it ended with the files too large, is finished"):
+            _resume(context)
+
+        with then("it ends as too large, the Agent runs again, and the backup is gone"):
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.TOO_LARGE))
+            assert_that(storage_move_unfinished(agent), equal_to(False))
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+            assert_that(agent.storage_move_restore_point_id, none())
+            assert_that([b for b in _backups(context) if b.status == RestorePointStatus.READY], has_length(0))
+            assert_that(cluster.agent_volume_request, equal_to(_OLD_CLAIM))
+
+
 def test_a_backup_that_fails_leaves_the_agent_where_it_was():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         small = _small(context)

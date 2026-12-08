@@ -155,15 +155,18 @@ class StorageMoveService:
         reason: str,
         backup_id: UUID | None = None,
     ) -> bool:
-        """End a move that never touched the volume: its backup is no use, and the Agent runs
-        again if it was running."""
-        if backup_id is not None:
-            self.restore_points.discard_storage_move_backup(agent.id, backup_id)
+        """End a move that never touched the volume: the Agent runs again if it was running, and
+        its backup is no use.
+
+        The backup goes last. Until the move is recorded as ended, resuming it finds the backup
+        and ends the same way; once it is, a backup left behind is only a restore point to remove.
+        """
         if agent.storage_move_restart:
             self.agents.start_for_storage_move(agent.id, actor)
-        self.repository.finish_storage_move(
-            agent.id, outcome, failure_reason=reason, backup_removed=backup_id is not None
-        )
+        self.repository.finish_storage_move(agent.id, outcome, failure_reason=reason)
+        if backup_id is not None:
+            self.restore_points.discard_storage_move_backup(agent.id, backup_id)
+            self.repository.forget_storage_move_backup(agent.id, backup_id)
         return True
 
     # --- after it: the files are in the backup until a restore succeeds ------------------
