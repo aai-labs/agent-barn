@@ -127,6 +127,11 @@ export function turnLimitLabel(agent: Pick<Agent, "maxTurns" | "effectiveMaxTurn
 // Strips the internal routing prefix for display: an OpenRouter model reads as its
 // provider/model slug (e.g. "openai/gpt-5-mini"), any other connection's as
 // connection/model (e.g. "anthropic/claude-sonnet-4-5"). No-op if neither prefix is present.
+/** A channel's platform key as people read it: "slack" is Slack. */
+export function channelLabel(platformKey: string) {
+  return platformKey.charAt(0).toUpperCase() + platformKey.slice(1);
+}
+
 export function formatModelName(model: string): string {
   if (model.startsWith(OPENROUTER_DISPLAY_PREFIX)) return model.slice(OPENROUTER_DISPLAY_PREFIX.length);
   return model.startsWith(GATEWAY_DISPLAY_PREFIX) ? model.slice(GATEWAY_DISPLAY_PREFIX.length) : model;

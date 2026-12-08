@@ -4,6 +4,7 @@ import { parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { DateRangePicker } from "@/components/date-range-picker";
+import { ViewToggle } from "@/components/view-toggle";
 import { useAllAgents } from "@/features/agents/hooks/use-all-agents";
 import { agentLabels, canAgent, withBotsAfterTheirParents } from "@/features/agents/utils";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
@@ -17,6 +18,7 @@ import {
   taskWindow,
   TASK_STATUSES,
   TASK_STATUS_OPTIONS,
+  TASK_VIEW_OPTIONS,
   TASK_VIEWS,
   windowEmptyMessage,
   type TaskView,
@@ -25,7 +27,6 @@ import { TaskBoard } from "./task-board";
 import { TaskDetailDialog } from "./task-detail-dialog";
 import { TaskFilterSelect } from "./task-filter-select";
 import { TaskList } from "./task-list";
-import { TaskViewToggle } from "./task-view-toggle";
 
 const EMPTY = "Your Agents haven't recorded any tasks yet.";
 
@@ -92,7 +93,8 @@ export function OrganizationTasksPage() {
             />
           )}
           {/* The board has no status filter, so one left over must not narrow the list later. */}
-          <TaskViewToggle
+          <ViewToggle
+            views={TASK_VIEW_OPTIONS}
             value={filters.view}
             onChange={(view) => void setFilters(view === "board" ? { view, status: null } : { view })}
           />

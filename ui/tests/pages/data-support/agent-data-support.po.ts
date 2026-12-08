@@ -657,6 +657,27 @@ export class AgentDataSupport {
     });
   }
 
+  /** The Agent list answered page by page, as the API pages it, for a team too big for one page. */
+  async interceptGetAgentsPagesRequest(items: unknown[]) {
+    const requestedPages: number[] = [];
+    await this.page.route("**/api/v1/organizations/*/agents/summaries?*", async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      const params = new URL(route.request().url()).searchParams;
+      const page = Number(params.get("page") ?? 1);
+      const pageSize = Number(params.get("page_size") ?? 50);
+      requestedPages.push(page);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ page, page_size: pageSize, total: items.length, items: items.slice((page - 1) * pageSize, page * pageSize) }),
+      });
+    });
+    return requestedPages;
+  }
+
   async interceptGetCustomApiConnectionsRequest(agentId = MOCK_AGENT_ID) {
     await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/custom-api-connections`, (route) => route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.fallback());
   }
