@@ -19,7 +19,7 @@ See docs/features/agent-storage-sizes.md.
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from uuid import UUID
+from uuid import UUID, uuid7
 
 from fastapi import HTTPException, status
 from injector import inject, singleton
@@ -106,15 +106,22 @@ class StorageMoveService:
     # --- before the old volume is deleted: a failure leaves the Agent as it was ----------
 
     def _capture(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> bool:
+        # The backup is named on the Agent before it is taken, so a move that stops in between
+        # finds the one it started, or none and takes it then, and never takes a second.
         backup_id = agent.storage_move_restore_point_id
         if backup_id is None:
+            backup_id = uuid7()
+            self.repository.record_storage_move_step(agent.id, StorageMoveStep.CAPTURING, restore_point_id=backup_id)
+        if not self.restore_points.storage_move_backup_exists(agent.id, backup_id):
             try:
                 self.agents.stop_for_storage_move(agent.id, actor)
-                backup_id = self.restore_points.capture_for_storage_move(agent.id, actor, actor_display).id
+                self.restore_points.capture_for_storage_move(agent.id, actor, actor_display, restore_point_id=backup_id)
             except Exception:
                 logger.exception("The storage move of agent %s could not back its files up", agent.id)
-                return self._end_unchanged(agent, actor, StorageMoveOutcome.BACKUP_FAILED, BACKUP_FAILED_DETAIL)
-            self.repository.record_storage_move_step(agent.id, StorageMoveStep.CAPTURING, restore_point_id=backup_id)
+                self._end_unchanged(agent, actor, StorageMoveOutcome.BACKUP_FAILED, BACKUP_FAILED_DETAIL)
+                if not self.restore_points.storage_move_backup_exists(agent.id, backup_id):
+                    self.repository.forget_storage_move_backup(agent.id, backup_id)
+                return True
         # Once a backup is under way its Job may be reading the volume: a wait that ends without
         # its result stops the move here, interrupted, and the Agent is not started on a guess.
         backup = self.restore_points.wait_until_terminal(

@@ -143,6 +143,7 @@ class _Cluster:
         self._restore_jobs: dict[str, str] = {}
         self._capture_ok = capture_ok
         self.capture_running = False
+        self.captures_started = 0
         self._manifest = json.dumps({"bytes": 4096, "file_count": 3, "content_bytes": content_bytes})
         self.claims[self.volume] = self._claim(self.volume, _OLD_CLAIM)
 
@@ -193,6 +194,8 @@ class _Cluster:
             self.claims.pop(name)
 
     def _create_job(self, namespace, manifest):
+        if manifest.metadata.name.startswith("rp-cap-"):
+            self.captures_started += 1
         self.jobs[manifest.metadata.name] = manifest
         return manifest
 
@@ -494,6 +497,61 @@ def test_a_move_interrupted_while_backing_up_resumes_with_the_same_backup():
             assert_that(agent.status, equal_to(AgentStatus.RUNNING))
             assert_that(cluster.agent_claims_created, equal_to(["5Gi"]))
             assert_that(_backups(context), has_length(0))
+
+
+def test_a_move_that_stopped_once_its_backup_started_resumes_with_that_backup(monkeypatch):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        restore_points = context.injector.get(StorageMoveService).restore_points
+        capture = restore_points.capture_for_storage_move
+
+        def starts_then_dies(*args, **kwargs):
+            capture(*args, **kwargs)
+            raise SystemExit("the API went away")
+
+        monkeypatch.setattr(restore_points, "capture_for_storage_move", starts_then_dies)
+        with pytest.raises(SystemExit):
+            _move(context, small, restart=True)
+        monkeypatch.setattr(restore_points, "capture_for_storage_move", capture)
+        context.injector.get(AgentRepository).release_storage_move(context.agent.id)
+
+        with when("the move is finished"):
+            _resume(context)
+
+        with then("it moves the files from the one backup it started, and takes no other"):
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.SUCCEEDED))
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+            assert_that(cluster.agent_claims_created, equal_to(["5Gi"]))
+            assert_that(cluster.captures_started, equal_to(1))
+            assert_that(_backups(context), has_length(0))
+
+
+def test_a_move_that_stopped_before_its_backup_started_takes_it_when_resumed(monkeypatch):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+        restore_points = context.injector.get(StorageMoveService).restore_points
+        capture = restore_points.capture_for_storage_move
+
+        def dies_first(*args, **kwargs):
+            raise SystemExit("the API went away")
+
+        monkeypatch.setattr(restore_points, "capture_for_storage_move", dies_first)
+        with pytest.raises(SystemExit):
+            _move(context, small, restart=True)
+        monkeypatch.setattr(restore_points, "capture_for_storage_move", capture)
+        context.injector.get(AgentRepository).release_storage_move(context.agent.id)
+
+        with when("the move is finished"):
+            _resume(context)
+
+        with then("it takes the backup then, and moves the files"):
+            agent = _stored_agent(context)
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.SUCCEEDED))
+            assert_that(cluster.captures_started, equal_to(1))
+            assert_that(cluster.agent_claims_created, equal_to(["5Gi"]))
 
 
 # --- a move that fails once the old volume is gone --------------------------------------

@@ -672,9 +672,11 @@ class RestorePointService:
         actor: ActorIdentity,
         actor_display: str,
         *,
+        restore_point_id: UUID,
         created_by_user_id: UUID | None = None,
     ) -> AgentRestorePoint:
-        """Start the backup a move takes of the stopped Agent's volume. The caller waits for it."""
+        """Start the backup a move takes of the stopped Agent's volume, under the id the move
+        recorded for it beforehand. The caller waits for it."""
         self._await_agent_volume_release(agent_id)
         with self._locked_agent(agent_id) as current:
             self._refuse_during_managed_update(current)
@@ -684,11 +686,17 @@ class RestorePointService:
                 origin=RestorePointOrigin.PRE_STORAGE_MOVE,
                 label=STORAGE_MOVE_LABEL,
                 created_by_user_id=created_by_user_id,
+                restore_point_id=restore_point_id,
                 actor=actor,
                 actor_display=actor_display,
             )
         self._dispatch(delivery_ids)
         return restore_point
+
+    def storage_move_backup_exists(self, agent_id: UUID, restore_point_id: UUID) -> bool:
+        """Whether the backup a move recorded was taken: it is named before it is."""
+        row = self.repository.get_by_id(restore_point_id)
+        return row is not None and row.agent_id == agent_id
 
     def restore_for_storage_move(
         self, agent_id: UUID, restore_point_id: UUID, actor: ActorIdentity, actor_display: str
@@ -838,12 +846,13 @@ class RestorePointService:
         actor: ActorIdentity,
         actor_display: str,
         beside_running_agent: bool = False,
+        restore_point_id: UUID | None = None,
     ) -> tuple[AgentRestorePoint, list[UUID]]:
         """Record a capture with its event, then start the Job that writes it.
 
         The caller dispatches the returned deliveries once it has released the lock.
         """
-        restore_point_id = uuid7()
+        restore_point_id = restore_point_id or uuid7()
         restore_point = AgentRestorePoint(
             id=restore_point_id,
             agent_id=agent.id,
