@@ -402,6 +402,7 @@ test.describe("Agent Detail Page", () => {
         last_occurred_at: "2026-09-01T08:00:00Z",
         last_content: "Hi! How can I help?",
       });
+      let listedTitle = "hello there";
       let releaseStream = () => {};
       const streamReleased = new Promise<void>((resolve) => (releaseStream = resolve));
       await page.emulateMedia({ reducedMotion });
@@ -415,7 +416,7 @@ test.describe("Agent Detail Page", () => {
       await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path.endsWith("/threads")) {
-          await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([thread("hello there")]) });
+          await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([thread(listedTitle)]) });
           return;
         }
         if (path.endsWith("/threads/stream")) {
@@ -433,9 +434,11 @@ test.describe("Agent Detail Page", () => {
 
       await agentDetailPage.gotoChat(MOCK_AGENT_ID);
       await expect(page.getByText("hello there", { exact: true }).first()).toBeVisible();
+      listedTitle = generated;
       releaseStream();
 
       await expect(page.getByText(generated, { exact: true }).first()).toBeVisible();
+      await expect(page.locator("span.sr-only", { hasText: generated })).toHaveCount(0);
       const typed = await page.evaluate(() => (window as unknown as { typedTitles: string[] }).typedTitles);
       const partial = typed.filter((text) => text.length > 0 && text.length < generated.length && generated.startsWith(text));
       if (reducedMotion === "reduce") {
