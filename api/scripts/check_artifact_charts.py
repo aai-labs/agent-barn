@@ -53,13 +53,17 @@ def main() -> None:
             pod = spec["template"]["spec"]
             for container in pod["containers"]:
                 names = [ref["secretRef"]["name"] for ref in container.get("envFrom", []) if "secretRef" in ref]
+                # The storage move resume CronJob starts Agents, which reads the API's artifact
+                # settings, so it takes the API's environment whole.
                 expected = item["metadata"]["name"] in {
                     "artifact-test",
                     "artifact-test-artifact-purge",
+                    "artifact-test-storage-move-resume",
                 }
                 assert ("private-artifact-storage" in names) == expected, item["metadata"]["name"]
                 assert ("private-artifact-provisioner" in names) == (
-                    item["metadata"]["name"] in {"artifact-test", "artifact-test-artifact-purge"}
+                    item["metadata"]["name"]
+                    in {"artifact-test", "artifact-test-artifact-purge", "artifact-test-storage-move-resume"}
                 )
             if item["metadata"]["name"] == "artifact-test-artifact-purge":
                 assert pod["automountServiceAccountToken"] is False

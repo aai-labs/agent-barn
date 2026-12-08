@@ -463,12 +463,14 @@ def test_a_moves_capture_is_a_backup_before_storage_change_of_the_agents_volume(
         k8s = context.injector.get(KubernetesClient)
         k8s.has_pods_for_deployment.return_value = False
 
-        with when("a move captures the stopped Agent's volume"):
+        with when("a move captures the stopped Agent's volume under the id it recorded"):
+            named = uuid.uuid4()
             backup = context.injector.get(RestorePointService).capture_for_storage_move(
-                context.agent.id, _actor(context), _ACTOR_DISPLAY
+                context.agent.id, _actor(context), _ACTOR_DISPLAY, restore_point_id=named
             )
 
         with then("a backup before storage change is being written from the Agent's volume"):
+            assert_that(backup.id, equal_to(named))
             assert_that(backup.origin, equal_to(RestorePointOrigin.PRE_STORAGE_MOVE))
             assert_that(backup.label, equal_to("Automatic backup before storage change"))
             assert_that(backup.status, equal_to(RestorePointStatus.PENDING))
@@ -482,7 +484,7 @@ def test_a_moves_capture_is_refused_while_the_agent_runs():
 
         with pytest.raises(HTTPException) as refused:
             context.injector.get(RestorePointService).capture_for_storage_move(
-                context.agent.id, _actor(context), _ACTOR_DISPLAY
+                context.agent.id, _actor(context), _ACTOR_DISPLAY, restore_point_id=uuid.uuid4()
             )
 
         assert_that(refused.value.status_code, equal_to(409))
