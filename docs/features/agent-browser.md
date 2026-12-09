@@ -30,7 +30,7 @@ An Organization's Owners and Admins turn **Browser** on for an Agent. At its nex
 
 ## Memory
 
-Measured in a pod, a gateway idles near 240MiB and Chrome with two real pages took 573MiB, which a 1Gi limit cannot hold alongside V8's heap; hence the 2Gi rule. Chrome with one page took about 226MiB of anonymous memory by itself in the built image. Watch `anon` in `/sys/fs/cgroup/memory.stat`, or the Agent's Resource usage tab.
+Measured in a pod, a gateway idles near 240MiB and Chrome with two real pages took 573MiB, which a 1Gi limit cannot hold alongside V8's heap; hence the 2Gi rule. In a throwaway pod in the local k3d cluster on 2026-12-09 (the built image, 2Gi limit, no gateway running), Chrome took about 226MiB of anonymous memory with example.com open and 273MiB with a Wikipedia article; the install took 16 seconds. The image has no CJK fonts, so those scripts render as boxes in screenshots. Watch `anon` in `/sys/fs/cgroup/memory.stat`, or the Agent's Resource usage tab.
 
 ## API
 

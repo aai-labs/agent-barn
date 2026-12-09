@@ -10,7 +10,7 @@ An Organization turns Browser on for an Agent; at its next start the Agent gets 
 
 - Delivered (on branch `agent-browser-setting`, not merged): the Chrome libraries in `openclaw-base` 0.7.10; the per-Agent setting with `agent.browser.manage`, the 2Gi memory rule, `pending_browser` and its audit Event; the background install and the `AGENTS.md` section at start; the Browser tile.
 - In transition: nothing. Agents without Browser on start exactly as before, apart from the new image's libraries.
-- Next: merge; then run the local end-to-end check on a deployed image (below) before turning it on for the developer Agent.
+- Next: merge; then turn it on for a test Agent on a deployed stack and check `agent-browser open` and a screenshot from the Agent itself before turning it on for the developer Agent.
 - Blockers: the ADR is Proposed until maintainers confirm the points it lists. Open, none blocking: whether the default 1Gi storage size should also be refused (the install needs about 440MB and skips itself under 700MiB free); whether Hermes follows.
 
 ## Changes
@@ -27,4 +27,5 @@ An Organization turns Browser on for an Agent; at its next start the Agent gets 
   - Runtime: `browser-setup.sh` in the ConfigMap, run in the background by `start.sh`; restore points leave `browser/` out. The provisioning change moves the runtime configuration digest once, so running Agents are offered an update until they restart.
   - UI: the Browser tile in Runtime & deployment.
   - Docs: [`../agent-browser.md`](../agent-browser.md), the ADR, runtime and deployment, the RBAC brief, domain events, `CONTEXT.md`, the index.
-- Follow-up: the local end-to-end check against the cluster.
+- Verified: in the built image and in a throwaway k3d pod with a 2Gi limit, `browser-setup.sh` installs in 16 seconds, a second run skips, and `agent-browser open https://example.com` and `screenshot` work with CSS rendered; Chrome took about 226MiB anon (273MiB on a Wikipedia article). Not verified: an Agent started through the API, since the local stack runs another checkout and database.
+- Follow-up: the Agent-level check above; whether to add CJK fonts (the image has none).
