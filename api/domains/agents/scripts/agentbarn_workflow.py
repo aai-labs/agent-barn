@@ -332,7 +332,8 @@ def main() -> int:
         return fail(NO_CONVERSATION)
     ok, granted = fetch(request(f"{agent_url}/chat-grants", "POST", conversation))
     if not ok:
-        return fail(f"{granted.rstrip('.')}. {NO_CONVERSATION}" if granted != UNCONFIRMED else granted)
+        # Agent Barn's refusal says what to do next, such as offering to link a Slack account.
+        return fail(granted)
     grant = granted.get("grant") if isinstance(granted, dict) else None
     message_id = granted.get("message_id") if isinstance(granted, dict) else None
     if not isinstance(grant, str):

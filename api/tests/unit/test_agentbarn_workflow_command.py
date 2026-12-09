@@ -200,14 +200,16 @@ def test_without_a_conversation_nothing_is_sent(platform: _Platform) -> None:
     assert_that(platform.calls, has_length(0))
 
 
-def test_a_refused_grant_is_reported_and_nothing_else_is_called() -> None:
+def test_a_refused_grant_is_reported_as_agent_barn_gave_it_and_nothing_else_is_called() -> None:
     platform = _Platform(grant_status=403)
     try:
         result = platform.run("runs", "--waiting")
     finally:
         platform.server.shutdown()
     assert_that(result.returncode, equal_to(1))
-    assert_that(result.stderr, contains_string("No Member has messaged this Agent recently"))
+    # Nothing is added: the refusal says what to do next, and an added "ask in Web Chat or Slack"
+    # would contradict one that says to offer a link to someone already in Slack.
+    assert_that(result.stderr.strip(), equal_to("No Member has messaged this Agent recently"))
     assert_that(platform.calls, has_length(1))
 
 

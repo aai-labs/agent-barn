@@ -681,6 +681,7 @@ def test_an_unlinked_slack_user_is_told_how_to_link() -> None:
         response = grant_for(context, "D1", "U5")
         assert_that(response.status_code, equal_to(403))
         assert_that(response.text, contains_string("the `link` action"))
+        assert_that(response.text, is_not(contains_string("Web Chat")))
 
 
 def test_a_matching_verified_email_links_and_grants_on_the_first_message() -> None:

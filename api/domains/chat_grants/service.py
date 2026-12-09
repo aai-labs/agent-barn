@@ -38,7 +38,12 @@ TOKEN_TYPE = "chat_grant"
 MESSAGE_WINDOW = timedelta(minutes=30)
 GRANT_LIFETIME = timedelta(minutes=15)
 _SESSION_MARKER = "connection:"
-_NO_MEMBER = "No Member has messaged this Agent in this conversation recently"
+# Where the Agent is not talking with a Member, it can only send the person to where it would be.
+_ASK_THERE = (
+    "Agent Barn acts only for a Member who asked in Agent Barn Web Chat or in Slack: ask them to make the "
+    "request there, or to use the dashboard."
+)
+_NO_MEMBER = f"No Member has messaged this Agent in this conversation recently. {_ASK_THERE}"
 _OPEN = (
     "This Agent acts for Members only while every one of its Connections, and its Bots' and Parent Agent's, "
     "admits only chosen people. {platforms} lets anyone talk to it: ask someone who can edit the Agent to "
@@ -197,7 +202,7 @@ class ChatGrantService:
     def _ordering_key(session_key: str) -> str:
         _, marker, rest = session_key.partition(_SESSION_MARKER)
         if not marker or rest.count(":") < 2:
-            raise ChatGrantRejected("This conversation cannot carry a Member's authority")
+            raise ChatGrantRejected(f"This conversation cannot carry a Member's authority. {_ASK_THERE}")
         return rest
 
     @staticmethod
