@@ -52,6 +52,7 @@ _HERMES_START = _AGENTS_DIR / "scripts" / "hermes" / "start.sh"
 _OPENCLAW_START = _AGENTS_DIR / "scripts" / "openclaw" / "start.sh"
 _RETIRE_MESSAGING = _AGENTS_DIR / "scripts" / "retire-messaging.py"
 _OPENCLAW_INIT = _AGENTS_DIR / "scripts" / "openclaw" / "init-openclaw.js"
+_OPENCLAW_BROWSER_SETUP = _AGENTS_DIR / "scripts" / "openclaw" / "browser-setup.sh"
 _AAI_CLI_ARTIFACTS = _AGENTS_DIR / "aai_cli_artifacts.py"
 _AGENT_SERVICE = _AGENTS_DIR / "service.py"
 _OPENCLAW_BOT_SETUP = _AGENTS_DIR / "scripts" / "openclaw" / "bot-setup.py"
@@ -78,6 +79,7 @@ _EXCLUSION_EVIDENCE = {
     _OPENCLAW: {
         "aai-cli": (_AGENT_SERVICE, '"/home/node/.openclaw/aai-cli"'),
         "local-plugins": (_OPENCLAW_START, "/home/node/.openclaw/local-plugins/"),
+        "browser": (_OPENCLAW_BROWSER_SETUP, "/home/node/.openclaw/browser"),
         "agentbarn-messages.sqlite3": (_RETIRE_MESSAGING, "agentbarn-messages.sqlite3"),
         "openclaw.json": (_OPENCLAW_INIT, "'openclaw.json'"),
         "workspace/skills": (_OPENCLAW_INIT, "path.join(WORKSPACE_DIR, 'skills')"),

@@ -24,6 +24,7 @@ from .artifacts import (
     artifact_command_volume,
     artifact_instructions,
 )
+from .browser import AGENT_BROWSER_VERSION, BROWSER_INSTRUCTIONS
 from .common import INIT_CONTAINER_RESOURCES, _labels, _resource_name, _setting_ids, bot_mounts, bot_volumes
 from .memory import (
     MEMORY_COMMAND,
@@ -97,6 +98,9 @@ _LISTEN_IN_ROOM = {"requireMention": False, "systemPrompt": LISTEN_IN_SYSTEM_PRO
 INIT_OPENCLAW_JS: str = (_SCRIPTS / "init-openclaw.js").read_text()
 HEALTHZ_SERVER_JS: str = (_SCRIPTS / "healthz-server.js").read_text()
 START_SH: str = (_SCRIPTS / "start.sh").read_text()
+BROWSER_SETUP_SH: str = (
+    (_SCRIPTS / "browser-setup.sh").read_text().replace("@AGENT_BROWSER_VERSION@", AGENT_BROWSER_VERSION)
+)
 OPENCLAW_PLUGINS_SH: str = (_SCRIPTS / "plugins.sh").read_text()
 MEMORY_GATEWAY_READY_PY: str = (_COMMON_SCRIPTS / "memory-gateway-ready.py").read_text()
 LEGACY_WORKSPACE_MIGRATION_SH: str = (
@@ -741,6 +745,7 @@ def build_config_map(
     artifacts_enabled: bool = False,
     chat_attachments: bool = False,
     bots_manifest: str | None = None,
+    browser_enabled: bool = False,
 ) -> client.V1ConfigMap:
     data = {
         "SOUL.md": soul_md,
@@ -759,7 +764,8 @@ def build_config_map(
         + TASK_TOOL_INSTRUCTIONS
         + WORKFLOW_TOOL_INSTRUCTIONS
         + (artifact_instructions(chat_attachments) if artifacts_enabled else "")
-        + (MEMORY_TOOL_INSTRUCTIONS if memory_enabled else ""),
+        + (MEMORY_TOOL_INSTRUCTIONS if memory_enabled else "")
+        + (BROWSER_INSTRUCTIONS if browser_enabled else ""),
         "BOOT.md": boot_md,
         "BOOTSTRAP.md": bootstrap_md,
         "HEARTBEAT.md": heartbeat_md,
@@ -808,6 +814,9 @@ def build_config_map(
         data["gog-shim.sh"] = gog_shim_sh
     if skills_json is not None:
         data["skills.json"] = skills_json
+    if browser_enabled:
+        # start.sh runs it in the background when present.
+        data["browser-setup.sh"] = BROWSER_SETUP_SH
     if bots_manifest is not None:
         data["bots.json"] = bots_manifest
         data["bot-setup.py"] = BOT_SETUP_PY

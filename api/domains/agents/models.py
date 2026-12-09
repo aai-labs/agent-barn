@@ -771,6 +771,20 @@ class Agent(BaseModel, table=True):
         default=None,
         sa_column=Column(JSONB, nullable=True),
     )
+    # The Organization turned Browser on: at its next start an OpenClaw Agent on a size with
+    # enough memory gets agent-browser and Chrome installed onto its volume and is told how to
+    # use them. See docs/features/agent-browser.md.
+    browser_enabled: bool = SqlField(
+        default=False,
+        sa_column=Column(sa.Boolean(), nullable=False, server_default=sa.false()),
+    )
+    # Whether the running pod was started with the browser; None means "not running". Like
+    # `running_resources`, it stays put while the setting changes, which is how a pending
+    # change is told apart.
+    running_browser: bool | None = SqlField(
+        default=None,
+        sa_column=Column(sa.Boolean(), nullable=True),
+    )
     # The exact runtime image this Agent starts on. Empty means "follow the
     # platform pin" (config.openclaw_image / config.hermes_image). Only a
     # managed update's rollback sets it, to the image the pod ran before the
@@ -2069,6 +2083,14 @@ class AgentRead(PydanticBaseModel):
     pending_size: bool = False
     #: A Platform Administrator set the size; the Organization cannot change it.
     agent_size_set_by_platform: bool = False
+    #: The Organization turned Browser on for this Agent.
+    browser_enabled: bool = False
+    #: True only when a running Agent's pod started with or without the browser and a
+    #: restart would change that.
+    pending_browser: bool = False
+    #: Browser is on, but the Agent's size has less memory than a browser needs, so its next
+    #: start gives it no browser.
+    browser_size_too_small: bool = False
     #: The stored storage choice: null means the Agent follows the platform default.
     agent_storage_size_id: UUID | None = None
     #: The storage size it gets now: its chosen one, else the default.

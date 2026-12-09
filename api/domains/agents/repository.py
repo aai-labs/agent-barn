@@ -16,6 +16,7 @@ from api.domains.agent_memory.repository import stage_agent_memory_cleanup
 from api.domains.agent_sizes.models import AgentSize, OrganizationAgentSize
 from api.domains.agent_storage_sizes.models import AgentStorageSize, OrganizationAgentStorageSize
 from api.domains.agent_tasks.cleanup import stage_agent_task_cleanup
+from api.domains.agents.browser import size_holds_browser
 from api.domains.agents.exceptions import AgentLimitReached
 from api.domains.agents.models import (
     MANAGED_UPDATE_STALE_SECONDS,
@@ -56,6 +57,7 @@ from api.domains.events.catalog import (
     AGENT_ACCESS_REVOKED,
     AGENT_AGENT_SIZE_CHANGED,
     AGENT_AGENT_STORAGE_SIZE_CHANGED,
+    AGENT_BROWSER_CHANGED,
     AGENT_CREATED,
     AGENT_DELETED,
     AGENT_GENERAL_ACCESS_CHANGED,
@@ -102,6 +104,15 @@ class AgentSizeUnavailable(Exception):
 
 class AgentSizeSetByPlatform(Exception):
     """The Organization tried to change a size a Platform Administrator set."""
+
+
+class AgentSizeTooSmallForBrowser(Exception):
+    """The Agent has Browser on, or is turning it on, and its size has too little memory."""
+
+    def __init__(self, size_name: str, *, set_by_platform: bool = False) -> None:
+        super().__init__(size_name)
+        self.size_name = size_name
+        self.set_by_platform = set_by_platform
 
 
 class AgentStorageSizeUnavailable(Exception):
@@ -1636,6 +1647,7 @@ class AgentRepository:
             persisted.memory_key_hash = agent.memory_key_hash
             persisted.running_model = agent.running_model
             persisted.running_resources = agent.running_resources
+            persisted.running_browser = agent.running_browser
             persisted.provisioned_storage_bytes = agent.provisioned_storage_bytes
             persisted.running_agents_md_chars = agent.running_agents_md_chars
             persisted.running_config_digest = agent.running_config_digest
@@ -1799,6 +1811,13 @@ class AgentRepository:
                     agent_size_id, size = None, None
                     if previous_id is None:
                         return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
+            if persisted.browser_enabled and not by_platform:
+                # Under the row lock, so Browser turned on meanwhile is seen. A Platform
+                # Administrator's override may still go under it: the Agent then starts
+                # without a browser (browser.py).
+                starts_on = size if size is not None else self._lock_default_size(session)
+                if not size_holds_browser(starts_on):
+                    raise AgentSizeTooSmallForBrowser(starts_on.name)
             previous = session.get(AgentSize, previous_id) if previous_id is not None else None
             persisted.agent_size_id = agent_size_id
             persisted.agent_size_set_by_platform = set_by_platform
@@ -1816,6 +1835,84 @@ class AgentRepository:
                 correlation_id=uuid4(),
             )
             delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event_id)))
+            session.commit()
+            return AgentLifecycleEventResult(agent=persisted, delivery_ids=delivery_ids)
+
+    @staticmethod
+    def _lock_default_size(session: Session) -> AgentSize:
+        """Share-lock the default size, so a catalog edit cannot change it before commit."""
+        return session.exec(
+            select(AgentSize).where(col(AgentSize.is_default).is_(True)).with_for_update(read=True)
+        ).one()
+
+    def set_agent_browser_with_event(
+        self,
+        agent: Agent,
+        enabled: bool,
+        *,
+        actor: ActorIdentity,
+        actor_display: str,
+    ) -> AgentLifecycleEventResult | None:
+        """Turn Browser on or off for the Agent's next start and stage `agent.browser.changed`.
+
+        Writes only `browser_enabled` on the locked row. Turning it on re-checks, under a share
+        lock on the size the Agent starts on, that the size holds a browser, so a size chosen
+        meanwhile cannot leave it on too little memory. No Event when nothing changed. None
+        when the Agent is gone. Raises AgentSizeTooSmallForBrowser.
+        """
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            persisted = session.exec(
+                select(Agent)
+                .where(
+                    col(Agent.id) == agent.id,
+                    col(Agent.organization_id) == agent.organization_id,
+                    col(Agent.deleted_at).is_(None),
+                )
+                .with_for_update()
+            ).first()
+            if persisted is None:
+                return None
+            previous = persisted.browser_enabled
+            if previous == enabled:
+                return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
+            if enabled:
+                size = (
+                    session.get(AgentSize, persisted.agent_size_id, with_for_update={"read": True})
+                    if persisted.agent_size_id is not None
+                    else self._lock_default_size(session)
+                )
+                if size is None or not size_holds_browser(size):
+                    raise AgentSizeTooSmallForBrowser(
+                        size.name if size is not None else "its size",
+                        set_by_platform=persisted.agent_size_set_by_platform,
+                    )
+            persisted.browser_enabled = enabled
+            persisted.updated_at = datetime.now(UTC)
+            session.add(persisted)
+            session.flush()
+            event = EVENT_REGISTRY.build_event(
+                event_name=AGENT_BROWSER_CHANGED,
+                schema_version=1,
+                occurred_at=datetime.now(UTC),
+                organization_id=persisted.organization_id,
+                actor=actor,
+                subject=SubjectIdentity(
+                    type=SubjectIdentityType.AGENT,
+                    id=persisted.id,
+                    organization_id=persisted.organization_id,
+                ),
+                correlation_id=uuid4(),
+                payload={
+                    "organization_id": persisted.organization_id,
+                    "agent_id": persisted.id,
+                    "browser_enabled": enabled,
+                    "previous_browser_enabled": previous,
+                    "actor_display": actor_display,
+                    "subject_display": persisted.name,
+                },
+            )
+            self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
             session.commit()
             return AgentLifecycleEventResult(agent=persisted, delivery_ids=delivery_ids)
 

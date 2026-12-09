@@ -8,6 +8,7 @@ from fastapi_injector import Injected
 from api.domains.agent_sizes.models import AgentSizeChoice
 from api.domains.agent_storage_sizes.models import AgentStorageSizeChoice
 from api.domains.agents.access_service import AgentAccessService
+from api.domains.agents.browser import AgentBrowserChoice
 from api.domains.agents.idle_autostop import AgentIdleAutostopRead, IdleAutostopService
 from api.domains.agents.llm_budget import AgentLlmBudgetService
 from api.domains.agents.log_stream import log_stream_events
@@ -286,6 +287,21 @@ def set_agent_size(
     applies at the next start, and `pending_size` says so until then.
     """
     return service.set_agent_size(agent_id, choice.agent_size_id, context)
+
+
+@agents_router.put("/{agent_id}/browser", response_model=AgentRead)
+def set_agent_browser(
+    agent_id: UUID,
+    choice: AgentBrowserChoice,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentService, Injected(AgentService)],
+):
+    """Turn Browser on or off for the Agent's next start.
+
+    Accepted while the Agent runs; `pending_browser` says a restart is needed. Turning it on
+    needs a size with at least 2 GiB of memory (409 otherwise) and an OpenClaw Agent (400).
+    """
+    return service.set_agent_browser(agent_id, choice.enabled, context)
 
 
 @agents_router.put(
