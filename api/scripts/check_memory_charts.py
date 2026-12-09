@@ -198,6 +198,10 @@ def main() -> None:
     hook_script = next(document for document in backend if "generate_key.py" in document.get("data", {}))
     assert hook_script["data"]["generate_key.py"] == (ROOT / "helm/hindsight/files/generate_key.py").read_text()
     assert environment["AGENTBARN_MEMORY_SETTINGS_URL"] == "http://agentbarn-api:8004/memory/runtime/v1/model"
+    # Automatic recall (budget low) must rerank fast enough for Hermes' 8 s prefetch join.
+    assert environment["HINDSIGHT_API_RERANKER_MAX_CANDIDATES_LOW"] == "60"
+    assert environment["HINDSIGHT_API_RERANKER_MAX_CANDIDATES_MID"] == "100"
+    assert environment["HINDSIGHT_API_RERANKER_LOCAL_BUCKET_BATCHING"] == "true"
     assert environment["HINDSIGHT_API_LLM_MODEL"] == shared_secret["stringData"]["MEMORY_DEFAULT_MODEL"]
     assert environment["HINDSIGHT_ENABLE_CP"] == "false"
     assert environment["HINDSIGHT_API_TENANT_EXTENSION"].endswith(":ApiKeyTenantExtension")
