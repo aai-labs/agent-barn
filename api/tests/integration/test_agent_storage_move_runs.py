@@ -817,11 +817,13 @@ def test_a_recovery_resumed_after_its_restore_finished_keeps_that_restore():
 # --- the sweep that finishes moves nobody is running ---------------------------------------
 
 
-def _left_behind(context, *, beat_minutes_ago: int | None, auto_resumes: int = 0) -> None:
+def _left_behind(
+    context, *, beat_minutes_ago: int | None, auto_resumes: int = 0, target: AgentStorageSize | None = None
+) -> None:
     """The move stopped at CAPTURING, as when the API restarts mid-move."""
     agent = _stored_agent(context)
     agent.storage_move_step = StorageMoveStep.CAPTURING
-    agent.storage_move_target_size_id = _small(context).id
+    agent.storage_move_target_size_id = (target or _small(context)).id
     agent.storage_move_restart = True
     agent.status = AgentStatus.STOPPED
     agent.storage_move_heartbeat_at = (
@@ -918,3 +920,25 @@ def test_the_sweep_cannot_take_a_move_it_found_once_it_no_longer_qualifies(beat_
         with then("the claim fails and the count is unchanged"):
             assert_that(taken, equal_to(False))
             assert_that(_stored_agent(context).storage_move_auto_resumes, equal_to(auto_resumes))
+
+
+def test_each_sweep_run_takes_one_move_and_leaves_the_rest_to_the_next():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        _left_behind(context, beat_minutes_ago=None, target=small)
+        first = context.agent.id
+        there_is_an_agent(name="Second Agent", status=AgentStatus.RUNNING)(context)
+        _left_behind(context, beat_minutes_ago=None, target=small)
+        ran: list = []
+        context.injector.get(StorageMoveService).run = lambda agent_id, *_: ran.append(agent_id)
+        runner = context.injector.get(StorageMoveResumeRunner)
+
+        with when("the sweep runs, and runs again"):
+            first_run = runner.run_once()
+            after_first_run = list(ran)
+            runner.run_once()
+
+        with then("each run takes one move, so a slow one never holds back the other past its run"):
+            assert_that(first_run.resumed, equal_to(1))
+            assert_that(after_first_run, has_length(1))
+            assert_that(sorted(ran), equal_to(sorted([first, context.agent.id])))

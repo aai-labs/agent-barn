@@ -6,8 +6,9 @@ sweep takes such a move over and carries it on from that step, as Finish does, s
 not left stopped until someone notices.
 
 Run on a schedule (the `storage-move-resume` CronJob), or with `--watch` for local development.
-Each run takes the moves one at a time: each can take as long as its backup and restore Jobs. It
-only takes a move whose task let go of it, or whose heartbeat is older than
+Each run takes one move, oldest first, and leaves the rest to the next runs: one move can take as
+long as its backup, its restore and a recovery, so a run sized for one never gets killed partway
+through a second and charged a try for it. It only takes a move whose task let go of it, or whose heartbeat is older than
 STORAGE_MOVE_ABANDONED_SECONDS, and gives up on one after STORAGE_MOVE_MAX_AUTOMATIC_RESUMES
 tries, leaving it interrupted for someone to finish. See docs/features/agent-storage-sizes.md.
 """
@@ -59,6 +60,7 @@ class StorageMoveResumeRunner:
                 result.finished += 1
             else:
                 logger.warning("The storage move of agent %s is still interrupted", agent_id)
+            break
         logger.info("Storage move resume summary: resumed=%s finished=%s", result.resumed, result.finished)
         return result
 
