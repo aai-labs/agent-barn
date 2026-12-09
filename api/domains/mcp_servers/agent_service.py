@@ -15,7 +15,7 @@ from injector import inject, singleton
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent, AgentStatus
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.service import AgentService, _refuse_during_managed_update
+from api.domains.agents.service import AgentService, _refuse_during_managed_update, refuse_during_storage_move
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import resolve_actor_identity
 from api.domains.integrations.repository import IntegrationRepository
@@ -88,6 +88,7 @@ class AgentMcpServerService:
                 raise HTTPException(status.HTTP_409_CONFLICT, "An Agent lifecycle operation is already in progress")
             agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
             _refuse_during_managed_update(agent)
+            refuse_during_storage_move(agent)
             self.lifecycle.restore_points.reconcile_agent(agent.id)
             if self.lifecycle.restore_points.has_blocking_operation(agent.id):
                 raise HTTPException(status.HTTP_409_CONFLICT, "An Agent restore operation is in progress")

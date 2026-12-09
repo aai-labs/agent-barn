@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 from fastapi import status
-from hamcrest import assert_that, contains_string, equal_to, has_item, has_length, none, not_
+from hamcrest import assert_that, contains_string, equal_to, has_entries, has_item, has_length, none, not_
 from kubernetes.client.exceptions import ApiException
 
 from api.core.config import Config
@@ -16,7 +16,7 @@ from api.domains.agents.models import (
     RestorePointStatus,
 )
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.restore_point_job import EXIT_RESTORE_FAILED
+from api.domains.agents.restore_point_job import EXIT_RESTORE_FAILED, EXIT_RESTORE_TOO_LARGE
 from api.domains.agents.service import AgentService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events.catalog import AGENT_MANAGED_UPDATE_BACKUP_SKIPPED
@@ -607,6 +607,23 @@ def test_a_rollback_takes_no_extra_safety_backup():
             assert_that(origins, has_item(RestorePointOrigin.PRE_UPGRADE.value))
 
 
+def test_a_rollback_restores_without_judging_whether_the_files_fit():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        _succeed_capture_job(context)
+        _k8s(context).get_pod_readiness.side_effect = [_CRASH_LOOP, _READY]
+        _new_version_crash_loops(context)
+
+        with when("the managed update is rolled back"):
+            _run(context)
+
+        with then("its restore puts back the backup taken minutes earlier without a size check that may err"):
+            jobs = [call.args[1] for call in _k8s(context).create_job.call_args_list]
+            restores = [job for job in jobs if job.metadata.name.startswith("rp-res-")]
+            assert_that(restores, has_length(1))
+            env = {e.name: e.value for e in restores[0].spec.template.spec.containers[0].env}
+            assert_that(env, has_entries({"RESTORE_POINT_FIT_CHECK": "skip"}))
+
+
 def _capture_succeeds_then_restore_fails(context, *, exit_code, logs):
     k8s = _k8s(context)
     jobs = iter([_job_with({"succeeded": 1})])
@@ -643,6 +660,23 @@ def test_a_rollback_whose_restore_fails_does_not_restart_the_agent():
             assert_that(body["status"], equal_to(AgentStatus.ERROR.value))
             assert_that(_k8s(context).create_deployment.call_count, equal_to(1))  # only the failed update start
             assert_that(_stored_agent(context).pinned_runtime_image, equal_to(_OLD_IMAGE))
+            backup = _restore_points(context)[0]
+            assert_that(backup["status"], equal_to(RestorePointStatus.READY.value))
+            assert_that(body["last_managed_update"]["outcome"], equal_to(ManagedUpdateOutcome.ROLLBACK_FAILED.value))
+
+
+def test_a_rollback_whose_files_the_volume_cannot_hold_does_not_restart_the_agent():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        _capture_succeeds_then_restore_fails(context, exit_code=EXIT_RESTORE_TOO_LARGE, logs="")
+        _k8s(context).get_pod_image.return_value = _OLD_IMAGE
+
+        with when("the rollback's restore is refused as too large for the volume"):
+            _run(context)
+
+        with then("the rollback fails rather than starting the old image on files never restored"):
+            body = _read_agent(context)
+            assert_that(body["status"], equal_to(AgentStatus.ERROR.value))
+            assert_that(_k8s(context).create_deployment.call_count, equal_to(1))  # only the failed update start
             backup = _restore_points(context)[0]
             assert_that(backup["status"], equal_to(RestorePointStatus.READY.value))
             assert_that(body["last_managed_update"]["outcome"], equal_to(ManagedUpdateOutcome.ROLLBACK_FAILED.value))

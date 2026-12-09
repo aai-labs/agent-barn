@@ -176,10 +176,15 @@ STORAGE_CLASS=local-path
 # Changing it affects new volumes only; existing ones keep their class until
 # they are moved.
 AGENT_STORAGE_CLASS=
+# Whether the Agents' storage class (AGENT_STORAGE_CLASS, else STORAGE_CLASS)
+# holds a volume to the size it asks for. local-path does not, so leave false
+# there and the product warns that Agents can store more than their storage
+# size; true for Ceph RBD or cloud disks.
+STORAGE_ENFORCES_SIZE=false
 
 # ── Restore points ───────────────────────────────────────────────────────────
-# Each restore point gets its own PVC of this size. Must be at least the agent
-# PVC size (1Gi). On local-path these volumes are node-local and unreplicated:
+# The smallest a restore point's own PVC may be; each otherwise holds the
+# Agent's storage plus a margin. On local-path these volumes are node-local and unreplicated:
 # a restore point does not survive loss of the node holding the agent's volume.
 RESTORE_POINT_SIZE=1Gi
 # Manual restore points retained per Agent. The Job image is not configured here

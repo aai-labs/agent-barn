@@ -16,6 +16,11 @@ type PlatformAgent = {
   agent_size: Omit<Size, "enabled" | "sort_order" | "created_at" | "updated_at" | "agent_count" | "following_agent_count">;
   agent_size_set_by_platform: boolean;
   pending_size: boolean;
+  agent_storage_size_id?: string | null;
+  agent_storage_size?: { id: string; name: string; storage_bytes: number; is_default: boolean } | null;
+  agent_storage_size_set_by_platform?: boolean;
+  provisioned_storage_bytes?: number | null;
+  storage_move?: Record<string, unknown> | null;
 };
 
 function option({
@@ -108,6 +113,6 @@ export class PlatformAgentDataSupport {
       return reply(route, 200, agent);
     });
 
-    return { listQueries, writes, restarts };
+    return { listQueries, writes, restarts, stored };
   }
 }

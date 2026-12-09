@@ -295,6 +295,13 @@ export const mockPreRestorePoint = {
   origin: "PRE_RESTORE",
 };
 
+export const mockPreStorageMovePoint = {
+  ...mockRestorePoint,
+  id: "88888888-8888-4888-8888-888888888888",
+  label: "Automatic backup before storage change",
+  origin: "PRE_STORAGE_MOVE",
+};
+
 export const MOCK_SCHEDULED_SNAPSHOT_ID = "77777777-7777-4777-8777-777777777777";
 
 export const mockScheduledSnapshot = {
@@ -585,6 +592,10 @@ export class AgentDataSupport {
   /** The main Web Chat thread reads as these messages; sending and the stream do nothing. */
   async interceptWebChatHistory(messages: Record<string, unknown>[]) {
     await this.page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route, request) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(request.url()).pathname;
       const history = path.endsWith("/messages") && request.method() === "GET";
       await route.fulfill({
@@ -603,6 +614,10 @@ export class AgentDataSupport {
     prompt?: typeof mockWebChatApprovalPrompt;
   }) {
     await this.page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route, request) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(request.url()).pathname;
       if (path.endsWith("/messages") && request.method() === "POST") {
         await answer(route, request);
@@ -655,6 +670,27 @@ export class AgentDataSupport {
         ),
       });
     });
+  }
+
+  /** The Agent list answered page by page, as the API pages it, for a team too big for one page. */
+  async interceptGetAgentsPagesRequest(items: unknown[]) {
+    const requestedPages: number[] = [];
+    await this.page.route("**/api/v1/organizations/*/agents/summaries?*", async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      const params = new URL(route.request().url()).searchParams;
+      const page = Number(params.get("page") ?? 1);
+      const pageSize = Number(params.get("page_size") ?? 50);
+      requestedPages.push(page);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ page, page_size: pageSize, total: items.length, items: items.slice((page - 1) * pageSize, page * pageSize) }),
+      });
+    });
+    return requestedPages;
   }
 
   async interceptGetCustomApiConnectionsRequest(agentId = MOCK_AGENT_ID) {
@@ -922,6 +958,33 @@ export class AgentDataSupport {
         current_logs_available: true, previous_logs_available: true, ...body,
       }) });
     });
+  }
+
+  /** When idle autostop would stop the Agent; `stopsAfter` null means it won't. */
+  async interceptGetAgentIdleAutostopRequest({
+    agentId = MOCK_AGENT_ID,
+    stopsAfter,
+    idleDays = 7,
+  }: {
+    agentId?: string;
+    stopsAfter: string | null;
+    idleDays?: number;
+  }) {
+    const requests = { count: 0 };
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/idle-autostop`, async (route) => {
+      requests.count += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          enabled: true,
+          idle_days: idleDays,
+          last_used_at: stopsAfter ? new Date(Date.parse(stopsAfter) - idleDays * 86_400_000).toISOString() : null,
+          stops_after: stopsAfter,
+        }),
+      });
+    });
+    return requests;
   }
 
   async interceptGetAgentHealthRequest({
@@ -1680,7 +1743,7 @@ export class AgentDataSupport {
     agentId?: string;
     restorePointId?: string;
     status?: number;
-    detail?: string;
+    detail?: unknown;
     body?: unknown;
   } = {}) {
     await this.page.route(

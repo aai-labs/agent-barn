@@ -138,13 +138,15 @@ test.describe("App navigation", () => {
       await expect(navigation.panelLink("Agent Memory")).toHaveAttribute("aria-current", "page");
       await expect(navigation.panelLink("LLM providers")).toBeVisible();
       await expect(navigation.panelLink("Agent sizes")).toBeVisible();
+      await expect(navigation.panelLink("Agent storage")).toBeVisible();
       await expect(navigation.panelLink("Signup & trials")).toBeVisible();
       await expect(navigation.panelLink("Tiers")).toBeVisible();
       await expect(navigation.breadcrumb()).toContainText("Settings/Agent Memory");
       await expect(navigation.panelLink("Workflows")).toHaveCount(0);
       await expect(navigation.panelLink("Unusual activity")).toBeVisible();
+      await expect(navigation.panelLink("Idle Agents")).toBeVisible();
       await expect(navigation.panelLink("Shared chats")).toBeVisible();
-      await expect(navigation.panelSections()).toHaveCount(11);
+      await expect(navigation.panelSections()).toHaveCount(13);
       await expect(navigation.panelSections().nth(0)).toHaveText("Agent Memory");
 
       await navigation.gotoPlatform("/agents");

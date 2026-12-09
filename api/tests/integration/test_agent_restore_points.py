@@ -11,6 +11,7 @@ from hamcrest import (
     calling,
     contains_string,
     equal_to,
+    has_entries,
     has_item,
     has_key,
     has_length,
@@ -34,6 +35,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col
 
+from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.builders.restore_point import (
     COMPONENT_LABEL,
@@ -50,7 +52,7 @@ from api.domains.agents.models import (
     RestorePointStatus,
 )
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.restore_point_job import EXIT_BACKUP_FAILED, EXIT_RESTORE_FAILED
+from api.domains.agents.restore_point_job import EXIT_BACKUP_FAILED, EXIT_RESTORE_FAILED, EXIT_RESTORE_TOO_LARGE
 from api.domains.agents.service import AgentService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events.catalog import (
@@ -182,6 +184,60 @@ def test_create_restore_point_provisions_a_volume_and_a_job():
             k8s = context.injector.get(KubernetesClient)
             assert_that(k8s.create_pvc.called, equal_to(True))
             assert_that(k8s.create_job.called, equal_to(True))
+
+
+def _backup_volume_request(context) -> str:
+    claim = context.injector.get(KubernetesClient).create_pvc.call_args.args[1]
+    return claim.spec.resources.requests["storage"]
+
+
+def _with_storage(context, *, size_gibibytes: int | None = None, has_gibibytes: int | None = None) -> None:
+    delegate = context.injector.get(PostgresRepositoryDelegate)
+    agent = delegate.find_by_id(Agent, context.agent.id)
+    if size_gibibytes is not None:
+        size = AgentStorageSize(name=f"{size_gibibytes} GiB", storage_bytes=size_gibibytes * GIB)
+        delegate.save(size)
+        agent.agent_storage_size_id = size.id
+    if has_gibibytes is not None:
+        agent.provisioned_storage_bytes = has_gibibytes * GIB
+    delegate.save(agent)
+
+
+@pytest.mark.parametrize(
+    ("size_gibibytes", "has_gibibytes", "expected"),
+    [
+        (None, None, "1792Mi"),
+        (20, None, "23040Mi"),
+        (20, 1, "23040Mi"),
+        (None, 50, "56832Mi"),
+    ],
+    ids=["default", "its-size", "its-size-over-what-it-has", "what-it-has-over-its-size"],
+)
+def test_a_backup_volume_holds_the_agents_storage_and_a_margin(size_gibibytes, has_gibibytes, expected):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        _with_storage(context, size_gibibytes=size_gibibytes, has_gibibytes=has_gibibytes)
+
+        with when("I capture a restore point"):
+            context.client.post(_url(context), json={}, headers=_auth(context))
+
+        with then("its volume holds the Agent's storage, a tenth more and 512Mi, rounded up to 256Mi"):
+            assert_that(_backup_volume_request(context), equal_to(expected))
+
+
+def test_a_backup_volume_is_never_below_the_restore_point_size():
+    with given(
+        [
+            *_GIVEN[:1],
+            set_env_variable({"RESTORE_POINT_SIZE": "5Gi"}),
+            *_GIVEN[1:],
+            there_is_an_agent(status=AgentStatus.STOPPED),
+        ]
+    ) as context:
+        with when("I capture a restore point of an Agent on the 1 GiB default"):
+            context.client.post(_url(context), json={}, headers=_auth(context))
+
+        with then("its volume gets the configured restore point size"):
+            assert_that(_backup_volume_request(context), equal_to("5Gi"))
 
 
 def test_create_restore_point_on_a_running_agent_returns_409():
@@ -432,6 +488,35 @@ def test_a_succeeded_job_moves_the_row_to_ready_with_its_manifest():
             assert_that(body["archive_bytes"], equal_to(4096))
             assert_that(body["file_count"], equal_to(12))
             assert_that(body["captured_at"], not_none())
+
+
+def test_a_ready_row_carries_how_much_its_files_take_once_restored():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        seeded = _reconcilable(context)
+        k8s = context.injector.get(KubernetesClient)
+        k8s.get_job.return_value = _job_with({"succeeded": 1})
+        k8s.read_job_logs.return_value = '{"bytes": 4096, "file_count": 12, "content_bytes": 6442450944}\n'
+
+        with when("I read the restore point"):
+            body = context.client.get(f"{_url(context)}/{seeded.id}", headers=_auth(context)).json()
+
+        with then("it says how much its files take on a volume, not just the compressed archive"):
+            assert_that(body["status"], equal_to(RestorePointStatus.READY.value))
+            assert_that(body["content_bytes"], equal_to(6442450944))
+
+
+def test_a_manifest_without_content_bytes_leaves_it_unknown():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        seeded = _reconcilable(context)
+        k8s = context.injector.get(KubernetesClient)
+        k8s.get_job.return_value = _job_with({"succeeded": 1})
+        k8s.read_job_logs.return_value = '{"bytes": 4096, "file_count": 12}\n'
+
+        with when("I read a capture from a Job that did not measure its files"):
+            body = context.client.get(f"{_url(context)}/{seeded.id}", headers=_auth(context)).json()
+
+        with then("how much they take is unknown, not zero"):
+            assert_that(body["content_bytes"], none())
 
 
 def test_a_ready_row_carries_the_files_that_changed_while_it_was_taken():
@@ -2085,3 +2170,130 @@ def test_a_failed_restore_target_can_be_reopened_with_its_archive_kept():
             row = _rows_by_origin(context)[RestorePointOrigin.MANUAL.value]
             assert_that(row["status"], equal_to(RestorePointStatus.READY.value))
             assert_that(k8s.delete_pvc.called, equal_to(False))
+
+
+# --- a restore point larger than the Agent's storage (AF-500) -------------------------
+# An Agent moved to a smaller size keeps the restore points it had. One whose files take more
+# than the storage the Agent has now cannot be put back: it is refused before anything changes.
+
+_GIB = 1024**3
+
+
+def _agent_has(context, storage_bytes: int | None) -> None:
+    if storage_bytes is not None:
+        context.injector.get(AgentRepository).record_provisioned_storage(context.agent.id, storage_bytes)
+
+
+def _measured(context, content_bytes: int | None) -> AgentRestorePoint:
+    row = _seed(context, status_value=RestorePointStatus.READY)
+    row.content_bytes = content_bytes
+    return context.injector.get(RestorePointRepository).save(row)
+
+
+def test_a_restore_point_larger_than_the_agents_storage_is_refused_before_anything_changes():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        _agent_has(context, 1 * _GIB)
+        target = _measured(context, 2 * _GIB)
+        k8s = context.injector.get(KubernetesClient)
+
+        with when("I restore a restore point whose files take more than the Agent has now"):
+            response = context.client.post(_restore_url(context, target.id), headers=_auth(context))
+
+        with then("it is refused with what each takes, no Job runs, and the restore point stays ready"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+            assert_that(
+                response.json()["detail"],
+                has_entries(
+                    code="RESTORE_POINT_TOO_LARGE",
+                    content_bytes=2 * _GIB,
+                    provisioned_storage_bytes=1 * _GIB,
+                ),
+            )
+            assert_that(k8s.create_job.called, equal_to(False))
+            row = context.injector.get(RestorePointRepository).get_by_id(target.id)
+            assert row is not None
+            assert_that(row.status, equal_to(RestorePointStatus.READY))
+
+
+@pytest.mark.parametrize(
+    ("has", "content"),
+    [
+        # The file system's share is left to the restore Job, which measures the real volume:
+        # storage formatted without a root reserve, or grown since, holds more than an estimate.
+        pytest.param(1 * _GIB, 1 * _GIB, id="files-exactly-the-storage-size"),
+        pytest.param(1 * _GIB, None, id="restore-point-never-measured"),
+        pytest.param(None, 2 * _GIB, id="storage-never-read"),
+    ],
+)
+def test_a_restore_point_that_fits_or_cannot_be_judged_is_restored_as_before(has, content):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        _agent_has(context, has)
+        target = _measured(context, content)
+
+        with when("I restore it"):
+            response = context.client.post(_restore_url(context, target.id), headers=_auth(context))
+
+        with then("the restore starts"):
+            assert_that(response.status_code, equal_to(status.HTTP_202_ACCEPTED))
+
+
+def test_each_restore_point_says_whether_it_fits_the_agents_storage():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        _agent_has(context, 1 * _GIB)
+        too_large = _measured(context, 2 * _GIB)
+        just_over = _measured(context, 1 * _GIB + 1)
+        # Judged against the size the storage asks for; what its file system keeps for itself is
+        # left to the restore Job, which reads the real volume.
+        fits = _measured(context, 1 * _GIB)
+        unmeasured = _measured(context, None)
+
+        with when("I list the Agent's restore points and read one"):
+            items = context.client.get(_url(context), headers=_auth(context)).json()["items"]
+            one = context.client.get(f"{_url(context)}/{too_large.id}", headers=_auth(context)).json()
+
+        with then("each says whether it fits, or that it cannot be told"):
+            by_id = {item["id"]: item["fits_storage"] for item in items}
+            assert_that(by_id[str(too_large.id)], equal_to(False))
+            assert_that(by_id[str(just_over.id)], equal_to(False))
+            assert_that(by_id[str(fits.id)], equal_to(True))
+            assert_that(by_id[str(unmeasured.id)], none())
+            assert_that(one["fits_storage"], equal_to(False))
+
+
+def test_a_managed_update_rollback_is_never_refused_for_size():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        _agent_has(context, 1 * _GIB)
+        target = _measured(context, 2 * _GIB)
+
+        with when("a managed update rolls back to a backup it took minutes earlier"):
+            context.injector.get(RestorePointService).restore_restore_point(
+                context.agent.id,
+                target.id,
+                AgentRestorePointRestore(),
+                CurrentUserContext(
+                    user=context.user,
+                    organization_ids=[context.organization.id],
+                    user_organization_map={context.organization.id: context.organization_user},
+                    current_user_organization=context.organization_user,
+                ),
+                managed_update=True,
+            )
+
+        with then("the restore runs"):
+            assert_that(context.injector.get(KubernetesClient).create_job.called, equal_to(True))
+
+
+def test_a_restore_its_job_finds_too_large_leaves_the_restore_point_ready_and_says_why():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        reason = "The restore point's files take 2.00 GiB, more than the 0.98 GiB the agent's storage holds."
+        _, k8s = _restore_failed(context, exit_code=EXIT_RESTORE_TOO_LARGE, logs=reason)
+
+        with when("the restore Job refused the archive before taking any backup"):
+            rows = _rows_by_origin(context)
+
+        with then("the restore point can still be used, says why, and the unused backup is released"):
+            restored = rows[RestorePointOrigin.MANUAL.value]
+            assert_that(restored["status"], equal_to(RestorePointStatus.READY.value))
+            assert_that(restored["failure_reason"], equal_to(reason))
+            assert_that(rows[RestorePointOrigin.PRE_RESTORE.value]["status"], equal_to(RestorePointStatus.FAILED.value))
+            assert_that(k8s.delete_pvc.called, equal_to(True))

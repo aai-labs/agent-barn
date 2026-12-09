@@ -11,6 +11,11 @@ from api.domains.agent_sizes.models import (
     STANDARD_SIZE_ID,
     STANDARD_SIZE_NAME,
 )
+from api.domains.agent_storage_sizes.models import (
+    STANDARD_STORAGE_BYTES,
+    STANDARD_STORAGE_SIZE_ID,
+    STANDARD_STORAGE_SIZE_NAME,
+)
 from api.domains.auth.models import PasswordResetToken, RefreshToken
 from api.domains.auth.repository import (
     PasswordResetTokenRepository,
@@ -74,7 +79,7 @@ def database_is_clean():
         with delegate.engine.connect() as conn:
             conn.execute(
                 text(
-                    "TRUNCATE artifact_reference, artifact, artifact_bucket, memory_key_revocation, platform_memory_settings, platform_playbook_settings, platform_decision_settings, platform_anomaly_settings, platform_agent_settings, platform_trial_settings, platform_billing_settings, platform_organization_settings, billing_checkout, billing_unapplied_payment, trial_grant, security_audit_record, gateway_audit_event, event_delivery, event_outbox_message, communication_operation_journal, skill, communication_delivery, agent_chat_message, communication_connection, tool_call, agent_template, platform_template_draft_skill, platform_template_draft, platform_template_skill, platform_template, platform_resource_limits, agent CASCADE"
+                    "TRUNCATE artifact_reference, artifact, artifact_bucket, memory_key_revocation, platform_memory_settings, platform_playbook_settings, platform_decision_settings, platform_anomaly_settings, platform_idle_autostop_settings, platform_agent_settings, platform_trial_settings, platform_billing_settings, platform_organization_settings, billing_checkout, billing_unapplied_payment, trial_grant, security_audit_record, gateway_audit_event, event_delivery, event_outbox_message, communication_operation_journal, skill, communication_delivery, agent_chat_message, communication_connection, tool_call, agent_template, platform_template_draft_skill, platform_template_draft, platform_template_skill, platform_template, platform_resource_limits, agent CASCADE"
                 )
             )
             # The Agent Size catalog back to what the migration seeded: Standard, the default.
@@ -93,6 +98,19 @@ def database_is_clean():
                     "cpu_limit": STANDARD_CPU_LIMIT_MILLICORES,
                     "memory_request": STANDARD_MEMORY_REQUEST_BYTES,
                     "memory_limit": STANDARD_MEMORY_LIMIT_BYTES,
+                },
+            )
+            # The Agent Storage Size catalog back to what the migration seeded: Standard, the default.
+            conn.execute(text("DELETE FROM agent_storage_sizes"))
+            conn.execute(
+                text(
+                    "INSERT INTO agent_storage_sizes (id, created_at, updated_at, name, storage_bytes, enabled,"
+                    " is_default, sort_order) VALUES (:id, now(), now(), :name, :storage_bytes, true, true, 0)"
+                ),
+                {
+                    "id": STANDARD_STORAGE_SIZE_ID,
+                    "name": STANDARD_STORAGE_SIZE_NAME,
+                    "storage_bytes": STANDARD_STORAGE_BYTES,
                 },
             )
             # The Tier catalog back to what the migration seeded.

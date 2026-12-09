@@ -11,7 +11,7 @@ import { toastError } from "@/shared/toast";
 import { useRestartAgent } from "../hooks/use-restart-agent";
 import { useSetAgentSize } from "../hooks/use-set-agent-size";
 import type { Agent } from "../schemas";
-import { canAgent } from "../utils";
+import { canAgent, volumeHeld } from "../utils";
 
 /**
  * The Agent's CPU and memory in the Profile's "Runtime & deployment" block.
@@ -96,7 +96,7 @@ export function AgentSizeTile({ agent }: { agent: Agent }) {
               type="button"
               className="af-btn af-btn-sm"
               data-testid="agent-pending-size-restart"
-              disabled={restartAgent.isPending || agent.updateInProgress}
+              disabled={restartAgent.isPending || volumeHeld(agent)}
               onClick={() => void restartAgent.restart(agent.id).catch(toastError)}
             >
               <RotateCcw size={13} /> {restartAgent.isPending ? "Restarting…" : "Restart"}

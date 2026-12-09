@@ -21,9 +21,22 @@
           Agent {{ lifecycle_action }}
         </mj-text>
         <mj-text align="left" padding="8px 28px">Hi {{ user_name }},</mj-text>
+        {% if idle_window %}
+        <mj-text align="left" padding="4px 28px 12px 28px">
+          The agent <strong>{{ agent_name }}</strong> was stopped because nobody had used it for {{ idle_window }}.
+          Everything it has is kept, including its files, connections and schedules.
+        </mj-text>
+        <mj-text align="left" padding="4px 28px 12px 28px">
+          While it is stopped it won't answer messages or run its schedules. Start it again whenever you need it.
+        </mj-text>
+        {% if link %}
+        <mj-button href="{{ link }}" padding="12px 28px 18px 28px">Open agent</mj-button>
+        {% endif %}
+        {% else %}
         <mj-text align="left" padding="4px 28px 18px 28px">
           The agent <strong>{{ agent_name }}</strong> has {{ lifecycle_action }}.
         </mj-text>
+        {% endif %}
         <mj-text align="left" font-size="14px" color="#97928a" padding="20px 28px 30px 28px">
           You received this because you are the Agent Creator or have Agent Owner access for this agent.
         </mj-text>

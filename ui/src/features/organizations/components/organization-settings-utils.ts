@@ -5,6 +5,7 @@ import {
   KeyRound,
   Layers,
   PlugZap,
+  PowerOff,
   Share2,
   ShieldAlert,
   Sparkles,
@@ -15,6 +16,7 @@ import {
 export type OrganizationSettingsSectionKey =
   | "agents"
   | "spend-limits"
+  | "idle-agents"
   | "templates"
   | "skills"
   | "organization-memory"
@@ -53,6 +55,12 @@ export const ORGANIZATION_SETTINGS_SECTIONS: OrganizationSettingsSection[] = [
     label: "Spend limits",
     description:
       "The most your organization and each of its Agents can spend on model calls. Each limit is held beneath the one above it.",
+    adminOnly: true,
+  },
+  {
+    key: "idle-agents",
+    label: "Idle Agents",
+    description: "Stop running Agents nobody is using, so they stop holding resources.",
     adminOnly: true,
   },
   {
@@ -128,6 +136,7 @@ export const ORGANIZATION_SETTINGS_SECTION_KEYS = ORGANIZATION_SETTINGS_SECTIONS
 export const ORGANIZATION_SETTINGS_ICONS = {
   agents: UserRound,
   "spend-limits": Wallet,
+  "idle-agents": PowerOff,
   templates: FileCode2,
   skills: Sparkles,
   "memory-access": Brain,

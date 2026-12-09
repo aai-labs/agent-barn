@@ -16,6 +16,16 @@ export const AgentSettingsSchema = z.object({
   budgetInheritingAgentCount: z.number(),
   budgetOverrideAgentCount: z.number(),
   canManageLlmBudget: z.boolean(),
+  // Idle autostop: the organization's own choices (null follows the platform), and
+  // what the sweep applies right now.
+  idleAutostopEnabled: z.boolean().nullable(),
+  idleAutostopDays: z.number().nullable(),
+  effectiveIdleAutostopEnabled: z.boolean(),
+  effectiveIdleAutostopDays: z.number(),
+  // The platform's. While on, the organization can't turn it off or choose a window
+  // longer than platformIdleAutostopDays.
+  platformIdleAutostopEnabled: z.boolean(),
+  platformIdleAutostopDays: z.number(),
   updatedAt: z.string().nullable(),
 });
 
@@ -26,6 +36,8 @@ export type AgentSettings = z.infer<typeof AgentSettingsSchema>;
 export const AgentSettingsUpdateSchema = z.object({
   defaultModel: z.string().nullable().optional(),
   defaultAgentLlmBudgetUsd: z.number().nullable().optional(),
+  idleAutostopEnabled: z.boolean().nullable().optional(),
+  idleAutostopDays: z.number().nullable().optional(),
 });
 
 export type AgentSettingsUpdate = z.infer<typeof AgentSettingsUpdateSchema>;
@@ -42,3 +54,13 @@ export const PlatformDefaultModelOptionsSchema = z.array(
 );
 
 export type PlatformDefaultModelOptions = z.infer<typeof PlatformDefaultModelOptionsSchema>;
+
+export const PlatformIdleAutostopSchema = z.object({
+  enabled: z.boolean(),
+  // The longest window an organization may choose while on, and the window of one that
+  // has not chosen.
+  maxIdleDays: z.number(),
+  updatedAt: z.string().nullable().optional(),
+});
+
+export type PlatformIdleAutostop = z.infer<typeof PlatformIdleAutostopSchema>;

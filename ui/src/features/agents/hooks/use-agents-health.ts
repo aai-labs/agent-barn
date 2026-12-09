@@ -1,6 +1,6 @@
 "use client";
 
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { api } from "@/shared/api";
@@ -54,4 +54,15 @@ export function useAgentsHealth(agentIds: string[], refetchIntervalMs: number) {
 export function useListedAgentHealth(agentId: string, enabled: boolean): AgentHealth | null {
   const query = useQuery<AgentHealth>({ queryKey: agentsKey.health(agentId), queryFn: skipToken });
   return enabled ? (query.data ?? null) : null;
+}
+
+/**
+ * {@link useListedAgentHealth} for a whole list at once, keyed by Agent id, for a page that
+ * filters on what its cards show. An Agent whose health the viewer may not read maps to null.
+ */
+export function useListedAgentsHealth(agents: { id: string; enabled: boolean }[]): Map<string, AgentHealth | null> {
+  return useQueries({
+    queries: agents.map(({ id }) => ({ queryKey: agentsKey.health(id), queryFn: skipToken })),
+    combine: (results) => new Map(agents.map(({ id, enabled }, index) => [id, enabled ? ((results[index]?.data as AgentHealth | undefined) ?? null) : null])),
+  });
 }

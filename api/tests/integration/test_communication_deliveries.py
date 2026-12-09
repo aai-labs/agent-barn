@@ -32,6 +32,7 @@ from api.domains.communications.models import (
     ConnectionObservedStatus,
     ConversationLocation,
     NormalizedCommunicationEnvelope,
+    RuntimeLeaseRenewal,
     RuntimeReplyCreate,
 )
 from api.domains.communications.repository import CommunicationConnectionRepository
@@ -429,10 +430,25 @@ def test_runtime_can_renew_its_live_inbound_delivery_lease() -> None:
             renewed = repository.renew_runtime_delivery_lease(accepted.delivery_id, agent_id=context.agent.id)
 
         with then("the lease remains active and is extended"):
-            assert_that(renewed, is_(True))
+            assert_that(renewed, equal_to(RuntimeLeaseRenewal(cancel_requested=False)))
             delivery = _delivery(context, accepted.delivery_id)
             assert_that(delivery.status, equal_to(CommunicationDeliveryStatus.PROCESSING))
             assert_that(delivery.lease_expires_at, greater_than(datetime.now(UTC) + timedelta(seconds=100)))
+
+
+def test_renewing_a_cancelled_claim_tells_the_runtime_to_stop() -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        connection_id = _create_connection(context)
+        repository = context.injector.get(CommunicationDeliveryRepository)
+        accepted = repository.accept_inbound(connection_id=connection_id, envelope=_envelope("provider-1"))
+        repository.claim_next_inbound(agent_id=context.agent.id)
+
+        with when("the turn is cancelled and the runtime then renews its claim"):
+            repository.request_cancel(accepted.delivery_id, agent_id=context.agent.id)
+            renewed = repository.renew_runtime_delivery_lease(accepted.delivery_id, agent_id=context.agent.id)
+
+        with then("the renewal answers that the turn was cancelled"):
+            assert_that(renewed, equal_to(RuntimeLeaseRenewal(cancel_requested=True)))
 
 
 def test_message_for_intentionally_stopped_agent_is_terminally_unavailable() -> None:

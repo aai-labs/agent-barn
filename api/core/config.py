@@ -5,12 +5,13 @@ from typing import Self
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
-from pydantic import Field, PostgresDsn, field_validator, model_validator
+from pydantic import Field, PostgresDsn, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 ROOT_ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
 # How many Agents an Organization that isn't a trial may run when nothing else says.
 DEFAULT_ORGANIZATION_AGENT_LIMIT = 10
+DEFAULT_AGENT_IDLE_AUTOSTOP_DAYS = 7
 load_dotenv(ROOT_ENV_PATH, override=False)
 
 DEFAULT_POSTHOG_PROJECT_TOKEN = "phc_AjhfVLSegE5yXsARYYJsGJDC3bwBPdKfUD3dLvoLjbw7"
@@ -49,6 +50,10 @@ class Config(BaseSettings):
     # StorageClass for PVCs the API provisions (agent pods). Empty falls through
     # to the cluster's default StorageClass.
     storage_class: str = ""
+    # Whether that storage holds a volume to the size it asks for. local-path does not, so
+    # an Agent can store more than its Agent Storage Size and the product says so. Set
+    # true only for storage that enforces it (Ceph RBD, cloud disks).
+    storage_enforces_size: bool = False
 
     # Empty endpoint disables files only. Data keys live encrypted in per-Agent journals.
     artifact_s3_endpoint_url: str = ""
@@ -99,6 +104,12 @@ class Config(BaseSettings):
     # divides its own allowance among its Agents.
     organization_default_llm_budget_usd: float = Field(ge=0, allow_inf_nan=False)
     agent_default_llm_budget_usd: float = Field(ge=0, allow_inf_nan=False)
+    # Idle autostop: the daily `agent-autostop` CronJob stops a running Agent nobody has used
+    # for this many days (docs/features/agents.md#idle-autostop). The platform policy until a
+    # Platform Administrator saves one in Platform settings; while it is on, its days are the
+    # most any Organization gets. The bounds match the settings' (1 to 90 days).
+    agent_idle_autostop_enabled: bool = True
+    agent_idle_autostop_days: int = Field(default=DEFAULT_AGENT_IDLE_AUTOSTOP_DAYS, ge=1, le=90)
     # Buying credit with Stripe. A Platform Administrator turns payments on in the billing
     # settings, which needs both. The webhook is served whenever its secret is set, so
     # payments made before payments were turned off, and their refunds and disputes, still land.
@@ -311,6 +322,14 @@ class Config(BaseSettings):
         """Deployments pass the variable through even when it is not set."""
         if value is None or (isinstance(value, str) and not value.strip()):
             return DEFAULT_ORGANIZATION_AGENT_LIMIT
+        return value
+
+    @field_validator("agent_idle_autostop_enabled", "agent_idle_autostop_days", mode="before")
+    @classmethod
+    def empty_idle_autostop_is_the_default(cls, value: object, info: ValidationInfo) -> object:
+        """Deployments pass the variables through even when they are not set."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return True if info.field_name == "agent_idle_autostop_enabled" else DEFAULT_AGENT_IDLE_AUTOSTOP_DAYS
         return value
 
     @field_validator("organization_llm_budget_alert_thresholds", mode="before")

@@ -93,6 +93,9 @@ K8S_NAMESPACE=agent-farm
 # node-loss durability. Note: changing this on an existing Postgres deployment
 # requires a data migration (StatefulSet volumeClaimTemplates are immutable).
 STORAGE_CLASS=
+# Whether STORAGE_CLASS holds a volume to the size it asks for. local-path (k3d)
+# does not; true only for Ceph RBD or cloud disks.
+STORAGE_ENFORCES_SIZE=false
 
 # ── Restore points ──
 # Full image ref the capture/restore Job runs. It must be the SAME build as the
@@ -101,8 +104,9 @@ STORAGE_CLASS=
 # excludes. In Kubernetes the chart wires this from its own image values; set it
 # by hand only when running the API outside the chart.
 API_IMAGE=
-# Size of each restore point's own PVC. Must be at least the agent PVC size
-# (1Gi) — a capture that fills this volume fails and is reclaimed.
+# The smallest a restore point's own PVC may be. Each one otherwise holds the
+# Agent's storage (its Agent Storage Size, or more if its volume already has
+# more) plus a margin, so a capture fits where sizes are enforced.
 RESTORE_POINT_SIZE=1Gi
 # Restore points kept per Agent outside the schedule. A user's own capture is
 # refused at the limit; backups taken before an update or a restore are never
@@ -150,6 +154,11 @@ ORGANIZATION_DEFAULT_LLM_BUDGET_USD=
 # Required. Model spend limit (USD) an Agent is held to until its Organization sets a
 # default or the Agent its own. Must not exceed ORGANIZATION_DEFAULT_LLM_BUDGET_USD.
 AGENT_DEFAULT_LLM_BUDGET_USD=
+# The platform's idle autostop until a Platform Administrator saves one: whether a running
+# Agent nobody has used is stopped, and after how many days at most (1-90). Empty is true
+# and 7.
+AGENT_IDLE_AUTOSTOP_ENABLED=
+AGENT_IDLE_AUTOSTOP_DAYS=
 # Administrator sets its own on the Organization's page, until a Platform
 # Administrator saves a default on the platform settings page. Empty is 10.
 ORGANIZATION_DEFAULT_AGENT_LIMIT=

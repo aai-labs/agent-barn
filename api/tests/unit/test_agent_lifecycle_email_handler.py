@@ -8,14 +8,16 @@ the branching with fakes.
 """
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import cast
 from uuid import uuid4
 
-from hamcrest import assert_that, calling, empty, equal_to, raises
+from hamcrest import assert_that, calling, empty, equal_to, has_entries, raises
 
+from api.core.config import Config
 from api.domains.agents.event_handlers import AgentLifecycleEmailHandler
 from api.domains.agents.repository import AgentLifecycleEmailRecipient, AgentRepository
-from api.domains.events.catalog import AGENT_LIFECYCLE_EMAIL_HANDLER, AGENT_STARTED
+from api.domains.events.catalog import AGENT_LIFECYCLE_EMAIL_HANDLER, AGENT_STARTED, AGENT_STOPPED
 from api.domains.events.handlers import (
     EventDeliveryContext,
     RetryableEventHandlerError,
@@ -60,9 +62,11 @@ class _FakeEmailService:
     def __init__(self, failures: dict[str, Exception] | None = None):
         self._failures = failures or {}
         self.attempted: list[str] = []
+        self.sent: list[dict] = []
 
-    def send_agent_lifecycle_email(self, *, receiver_email, receiver_name, agent_name, lifecycle_action):
+    def send_agent_lifecycle_email(self, *, receiver_email, receiver_name, agent_name, lifecycle_action, **extra):
         self.attempted.append(receiver_email)
+        self.sent.append({"lifecycle_action": lifecycle_action, **extra})
         failure = self._failures.get(receiver_email)
         if failure is not None:
             raise failure
@@ -72,13 +76,14 @@ def _handler(repository: _FakeRepository, email_service: _FakeEmailService) -> A
     return AgentLifecycleEmailHandler(
         repository=cast(AgentRepository, repository),
         email_service=cast(EmailService, email_service),
+        config=cast(Config, SimpleNamespace(web_app_url="https://app.test")),
     )
 
 
-def _event_and_context():
+def _event_and_context(event_name: str = AGENT_STARTED, **payload):
     actor = ActorIdentity(type=ActorIdentityType.USER, id=uuid4(), organization_id=ORG_ID)
     event = DomainEventEnvelope(
-        event_name=AGENT_STARTED,
+        event_name=event_name,
         schema_version=1,
         event_scope=EventScope.ORGANIZATION,
         organization_id=ORG_ID,
@@ -86,7 +91,7 @@ def _event_and_context():
         actor=actor,
         subject=SubjectIdentity(type=SubjectIdentityType.AGENT, id=AGENT_ID, organization_id=ORG_ID),
         correlation_id=uuid4(),
-        payload={"agent_id": str(AGENT_ID), "agent_name": "watcher"},
+        payload={"agent_id": str(AGENT_ID), "agent_name": "watcher", **payload},
     )
     context = EventDeliveryContext(
         delivery_id=DELIVERY_ID,
@@ -187,3 +192,30 @@ def test_all_recipients_sent_raises_nothing():
     _handler(repository, service).handle(event, context)
 
     assert_that(repository.recorded, equal_to(["a@example.com", "b@example.com"]))
+
+
+def test_an_idle_stop_passes_its_window_and_a_link_to_the_agent():
+    service = _FakeEmailService()
+    event, context = _event_and_context(AGENT_STOPPED, idle_days=7)
+
+    _handler(_FakeRepository(["a@example.com"]), service).handle(event, context)
+
+    (sent,) = service.sent
+    assert_that(
+        sent,
+        has_entries(
+            lifecycle_action="stopped",
+            idle_days=7,
+            link=f"https://app.test/dashboard/{ORG_ID}/agents/{AGENT_ID}",
+        ),
+    )
+
+
+def test_any_other_stop_sends_no_window_or_link():
+    service = _FakeEmailService()
+    event, context = _event_and_context(AGENT_STOPPED)
+
+    _handler(_FakeRepository(["a@example.com"]), service).handle(event, context)
+
+    (sent,) = service.sent
+    assert_that(sent, has_entries(lifecycle_action="stopped", idle_days=None, link=None))

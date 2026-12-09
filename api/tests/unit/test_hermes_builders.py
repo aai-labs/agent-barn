@@ -473,6 +473,13 @@ def test_gateway_config_delivers_scheduled_results_without_the_cron_header_and_f
     assert config["cron"] == {"wrap_response": False}
 
 
+def test_gateway_config_compresses_long_sessions_so_they_stay_within_the_model_window() -> None:
+    """Hermes never resets a chat session on its own, so without compression a long
+    Slack DM or thread outgrows the model's context window and stops answering."""
+    config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000")
+    assert config["compression"] == {"enabled": True}
+
+
 def test_gateway_config_prunes_old_sessions_so_state_db_stays_bounded() -> None:
     """Hermes keeps every session forever unless told otherwise, and its own 90-day
     default outlives the cron churn that grew one Agent's state.db past 1 GB."""

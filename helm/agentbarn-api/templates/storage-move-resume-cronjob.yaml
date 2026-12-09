@@ -1,0 +1,64 @@
+{{- if .Values.storageMoveResume.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-storage-move-resume
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentbarn-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: storage-move-resume
+spec:
+  # Finishes Agent storage moves whose API process went mid-move (docs/features/agent-storage-sizes.md).
+  # Each run takes one move. A move waits on its backup and restore Jobs, so a run can take
+  # far longer than the interval; Forbid keeps a second run from starting meanwhile, and the
+  # move's own claim keeps any two from running the same move.
+  schedule: {{ .Values.storageMoveResume.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # Room for the longest one move takes: its backup (15 min), a restore that fails
+      # (30 min), putting the volume back (5 min), the recovery's restore (30 min) and the
+      # start (10 min), with time to spare. A run stopped here leaves its move interrupted,
+      # for the next run to take again once it has gone quiet.
+      activeDeadlineSeconds: 7200
+      # A failed run retries on the next schedule, not at once.
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            {{- include "agentbarn-api.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: storage-move-resume
+        spec:
+          restartPolicy: Never
+          # Stops and starts Agents and runs restore point Jobs, as the API does, so it
+          # takes the API's service account, environment and kubeconfig.
+          serviceAccountName: {{ .Release.Name }}
+          imagePullSecrets:
+            {{- toYaml .Values.imagePullSecrets | nindent 12 }}
+          containers:
+            - name: storage-move-resume
+              image: "{{ .Values.registryPrefix }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              # Not `python -m`, for the same reason as the reconciliation CronJob.
+              command:
+                - python
+                - -c
+                - "from api.domains.agents.storage_move_resume import main; main()"
+              envFrom:
+                {{- include "agentbarn-api.apiEnvFrom" . | nindent 16 }}
+              env:
+                {{- include "agentbarn-api.apiEnv" . | nindent 16 }}
+              volumeMounts:
+                - name: kubeconfig
+                  mountPath: /etc/kubeconfig
+                  readOnly: true
+              resources:
+                {{- toYaml .Values.jobs.resources | nindent 16 }}
+          volumes:
+            - name: kubeconfig
+              secret:
+                secretName: {{ .Values.kubeconfigSecretName | default (printf "%s-kubeconfig" .Release.Name) }}
+{{- end }}

@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import secrets
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -6,12 +7,16 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from injector import inject, singleton
+from pydantic import TypeAdapter
+from redis.exceptions import RedisError
 
 from api.core.config import Config
 from api.domains.agents.authorization import AgentAuthorization
+from api.domains.artifacts.service import ArtifactService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.communications.gateway_service import CommunicationsGatewayService
 from api.domains.communications.models import (
+    CommunicationAttachment,
     CommunicationConnection,
     CommunicationDeliveryStatus,
     CommunicationSender,
@@ -28,16 +33,28 @@ from api.domains.communications.repository import (
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.usage.guard import UsageAction, UsageGuard, UsageSubject
-from api.domains.web_chat.models import MAIN_THREAD_ID, WebChatMessageRead, WebChatThreadRead
-from api.domains.web_chat.repository import WebChatDeliveryState, WebChatRepository
+from api.domains.web_chat.models import (
+    MAIN_THREAD_ID,
+    MESSAGE_PAGE_LIMIT,
+    THREAD_PAGE_LIMIT,
+    WebChatAttachmentRead,
+    WebChatMessageRead,
+    WebChatThreadRead,
+)
+from api.domains.web_chat.repository import ThreadSummary, WebChatDeliveryState, WebChatRepository
+from api.domains.web_chat.titles import WebChatTitleService
 from api.infrastructure.communication_signals import (
+    CommunicationSignal,
     CommunicationSignalBus,
     CommunicationSignalType,
 )
 from api.infrastructure.crypto import encrypt_token
 
+logger = logging.getLogger(__name__)
+
 WEB_CONNECTION_DISPLAY_NAME = "Web Chat"
 TITLE_PREVIEW_LENGTH = 48
+THREAD_LIST_ADAPTER = TypeAdapter(list[WebChatThreadRead])
 
 
 @inject
@@ -51,6 +68,8 @@ class WebChatService:
     gateway: CommunicationsGatewayService
     signals: CommunicationSignalBus
     usage: UsageGuard
+    artifacts: ArtifactService
+    titles: WebChatTitleService
 
     def send_message(
         self,
@@ -59,8 +78,11 @@ class WebChatService:
         thread_id: str,
         context: CurrentUserContext,
         approval_id: str | None = None,
+        attachment_ids: list[UUID] | None = None,
     ) -> WebChatMessageRead:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
+        scope = self.authorization.authorization_scope(context, PermissionKey.AGENT_UPDATE)
+        files = [self.artifacts.ready(artifact_id, agent.id, scope) for artifact_id in attachment_ids or []]
         # Answering an approval the Agent already asked for stays possible without Web Chat.
         if approval_id is None:
             self.usage.check(
@@ -69,6 +91,11 @@ class WebChatService:
         connection = self._get_or_create_connection(agent.id, agent.organization_id)
         location = self._location(context, thread_id)
         self.web_chat_repository.restore_thread_if_deleted(
+            connection_id=connection.id,
+            channel_id=location.id,
+            thread_id=location.thread_id or MAIN_THREAD_ID,
+        )
+        self.web_chat_repository.want_title_if_new(
             connection_id=connection.id,
             channel_id=location.id,
             thread_id=location.thread_id or MAIN_THREAD_ID,
@@ -82,9 +109,18 @@ class WebChatService:
                 display_name=context.user.full_name or context.user.email,
             ),
             text=text,
+            attachments=[
+                CommunicationAttachment(
+                    id=str(file.id), media_type=file.content_type, filename=file.filename, size_bytes=file.size
+                )
+                for file in files
+            ],
             provider_metadata={APPROVAL_METADATA_KEY: approval_id} if approval_id else {},
         )
         accepted = self.gateway.accept_inbound(connection.id, envelope)
+        self._request_title(
+            connection_id=connection.id, channel_id=location.id, thread_id=location.thread_id or MAIN_THREAD_ID
+        )
         return WebChatMessageRead(
             id=accepted.message_id,
             direction=MessageDirection.INBOUND,
@@ -93,6 +129,12 @@ class WebChatService:
             delivery_status=accepted.status,
             approval=None,
             error_message=None,
+            attachments=[
+                WebChatAttachmentRead(
+                    id=file.id, filename=file.filename, content_type=file.content_type, size=file.size, available=True
+                )
+                for file in files
+            ],
         )
 
     def stop_generation(
@@ -103,7 +145,9 @@ class WebChatService:
     ) -> None:
         """Request cancellation, treating an already-inactive turn as a no-op."""
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
-        connection = self._get_or_create_connection(agent.id, agent.organization_id)
+        connection = self._get_existing_connection(agent.id)
+        if connection is None:
+            return
         location = self._location(context, thread_id)
         delivery_id = self.gateway.find_active_inbound_delivery(connection.id, location)
         if delivery_id is None:
@@ -116,6 +160,8 @@ class WebChatService:
         context: CurrentUserContext,
         thread_id: str,
         after_id: UUID | None = None,
+        before_id: UUID | None = None,
+        limit: int = MESSAGE_PAGE_LIMIT,
     ) -> list[WebChatMessageRead]:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.ACTIVITY_READ)
         connection = self._get_existing_connection(agent.id)
@@ -127,6 +173,8 @@ class WebChatService:
             channel_id=location.id,
             thread_id=location.thread_id or MAIN_THREAD_ID,
             after_id=after_id,
+            before_id=before_id,
+            limit=limit,
         )
 
     def _list_messages_for_connection(
@@ -136,24 +184,78 @@ class WebChatService:
         channel_id: str,
         thread_id: str,
         after_id: UUID | None,
+        before_id: UUID | None = None,
+        from_id: UUID | None = None,
+        limit: int = MESSAGE_PAGE_LIMIT,
     ) -> list[WebChatMessageRead]:
         messages = self.web_chat_repository.list_thread_messages(
             connection_id=connection_id,
             channel_id=channel_id,
             thread_id=thread_id,
             after_id=after_id,
+            before_id=before_id,
+            from_id=from_id,
+            limit=limit,
         )
         delivery_states = self.web_chat_repository.delivery_statuses_for_messages([message.id for message in messages])
         return [self._message_read(message, delivery_states.get(message.id)) for message in messages]
 
-    def list_threads(self, agent_id: UUID, context: CurrentUserContext) -> list[WebChatThreadRead]:
+    def list_threads(
+        self,
+        agent_id: UUID,
+        context: CurrentUserContext,
+        limit: int = THREAD_PAGE_LIMIT,
+        before_message_id: UUID | None = None,
+        archived: bool = False,
+        before_thread_id: str | None = None,
+    ) -> list[WebChatThreadRead]:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.ACTIVITY_READ)
         connection = self._get_existing_connection(agent.id)
         if connection is None:
             return []
-        channel_id = str(context.user.id)
-        summaries = self.web_chat_repository.list_threads(connection_id=connection.id, channel_id=channel_id)
-        metadata = self.web_chat_repository.list_thread_metadata(connection_id=connection.id, channel_id=channel_id)
+        if archived:
+            channel_id = str(context.user.id)
+            summaries = self.web_chat_repository.list_archived_threads(
+                connection_id=connection.id,
+                channel_id=channel_id,
+                limit=limit,
+                before_thread_id=before_thread_id,
+            )
+            return self._thread_reads(
+                connection_id=connection.id, channel_id=channel_id, summaries=summaries, archived=True
+            )
+        return self._threads_for_connection(
+            connection_id=connection.id,
+            channel_id=str(context.user.id),
+            limit=limit,
+            before_message_id=before_message_id,
+        )
+
+    def _threads_for_connection(
+        self,
+        *,
+        connection_id: UUID,
+        channel_id: str,
+        limit: int = THREAD_PAGE_LIMIT,
+        before_message_id: UUID | None = None,
+    ) -> list[WebChatThreadRead]:
+        summaries = self.web_chat_repository.list_threads(
+            connection_id=connection_id,
+            channel_id=channel_id,
+            limit=limit,
+            before_message_id=before_message_id,
+        )
+        return self._thread_reads(connection_id=connection_id, channel_id=channel_id, summaries=summaries)
+
+    def _thread_reads(
+        self,
+        *,
+        connection_id: UUID,
+        channel_id: str,
+        summaries: list[ThreadSummary],
+        archived: bool = False,
+    ) -> list[WebChatThreadRead]:
+        metadata = self.web_chat_repository.list_thread_metadata(connection_id=connection_id, channel_id=channel_id)
         threads = []
         for summary in summaries:
             meta = metadata.get(summary.thread_id)
@@ -162,14 +264,44 @@ class WebChatService:
                     thread_id=summary.thread_id,
                     title=self._title_for(
                         summary.thread_id,
-                        meta.display_name if meta else None,
+                        (meta.display_name or meta.generated_title) if meta else None,
                         summary.first_content,
                     ),
+                    last_message_id=summary.last_message_id,
                     last_occurred_at=summary.last_occurred_at,
                     last_content=summary.last_content,
+                    archived=archived,
                 )
             )
         return threads
+
+    def get_thread(self, agent_id: UUID, thread_id: str, context: CurrentUserContext) -> WebChatThreadRead:
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.ACTIVITY_READ)
+        connection = self._get_existing_connection(agent.id)
+        if connection is None:
+            return WebChatThreadRead(
+                thread_id=thread_id,
+                title=self._title_for(thread_id, None, None),
+                last_occurred_at=None,
+                last_content=None,
+            )
+        channel_id = str(context.user.id)
+        summary = self.web_chat_repository.thread_summary(
+            connection_id=connection.id, channel_id=channel_id, thread_id=thread_id
+        )
+        meta = self.web_chat_repository.get_thread_metadata(
+            connection_id=connection.id, channel_id=channel_id, thread_id=thread_id
+        )
+        return WebChatThreadRead(
+            thread_id=thread_id,
+            title=self._title_for(
+                thread_id, (meta.display_name or meta.generated_title) if meta else None, summary.first_content
+            ),
+            last_message_id=summary.last_message_id,
+            last_occurred_at=summary.last_occurred_at,
+            last_content=summary.last_content,
+            archived=meta is not None and meta.deleted_at is not None,
+        )
 
     def rename_thread(
         self,
@@ -187,6 +319,7 @@ class WebChatService:
             thread_id=thread_id,
             display_name=display_name.strip(),
         )
+        self._wake_thread_lists(agent.id)
         threads = self.list_threads(agent_id, context)
         for thread in threads:
             if thread.thread_id == thread_id:
@@ -202,14 +335,50 @@ class WebChatService:
 
     def delete_thread(self, agent_id: UUID, thread_id: str, context: CurrentUserContext) -> None:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
-        connection = self._get_or_create_connection(agent.id, agent.organization_id)
+        connection = self._get_existing_connection(agent.id)
+        if connection is None:
+            return
         self.web_chat_repository.soft_delete_thread(
             connection_id=connection.id,
             channel_id=str(context.user.id),
             thread_id=thread_id,
         )
+        self._wake_thread_lists(agent.id)
 
-    def stream_updates(self, agent_id: UUID, context: CurrentUserContext, thread_id: str) -> AsyncIterator[str]:
+    def restore_thread(self, agent_id: UUID, thread_id: str, context: CurrentUserContext) -> None:
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
+        connection = self._get_existing_connection(agent.id)
+        if connection is None:
+            return
+        channel_id = str(context.user.id)
+        self.web_chat_repository.restore_thread_if_deleted(
+            connection_id=connection.id,
+            channel_id=channel_id,
+            thread_id=thread_id,
+        )
+        self._request_title(connection_id=connection.id, channel_id=channel_id, thread_id=thread_id)
+        self._wake_thread_lists(agent.id)
+
+    def _request_title(self, *, connection_id: UUID, channel_id: str, thread_id: str) -> None:
+        """Ask for a generated title without failing the change that already committed."""
+        try:
+            self.titles.request(connection_id=connection_id, channel_id=channel_id, thread_id=thread_id)
+        except Exception:
+            logger.exception("Could not request a title for Web Chat thread %s", thread_id)
+
+    def _wake_thread_lists(self, agent_id: UUID) -> None:
+        try:
+            self.signals.publish(agent_id, CommunicationSignal(type=CommunicationSignalType.THREADS_CHANGED))
+        except RedisError:
+            logger.warning("Could not signal Web Chat about a chat list change on Agent %s", agent_id)
+
+    def stream_updates(
+        self,
+        agent_id: UUID,
+        context: CurrentUserContext,
+        thread_id: str,
+        from_id: UUID | None = None,
+    ) -> AsyncIterator[str]:
         """Authorize eagerly, then replay and asynchronously await committed signals."""
         agent = self.authorization.require_action(context, agent_id, PermissionKey.ACTIVITY_READ)
         connection = self._get_existing_connection(agent.id)
@@ -219,6 +388,7 @@ class WebChatService:
             connection_id=connection.id if connection is not None else None,
             channel_id=location.id,
             thread_id=location.thread_id or MAIN_THREAD_ID,
+            from_id=from_id,
         )
 
     async def _stream_updates(
@@ -228,6 +398,7 @@ class WebChatService:
         connection_id: UUID | None,
         channel_id: str,
         thread_id: str,
+        from_id: UUID | None = None,
     ) -> AsyncIterator[str]:
         cursor = await self.signals.latest_cursor_async(agent_id)
         # A stream is a GET path too: opening it must not create the built-in
@@ -236,20 +407,29 @@ class WebChatService:
         if connection_id is None:
             connection = await asyncio.to_thread(self._get_existing_connection, agent_id)
             connection_id = connection.id if connection is not None else None
-        messages = (
-            await asyncio.to_thread(
+        last_message_id = from_id
+        if connection_id is not None:
+            page = await asyncio.to_thread(
                 self._list_messages_for_connection,
                 connection_id=connection_id,
                 channel_id=channel_id,
                 thread_id=thread_id,
                 after_id=None,
+                from_id=from_id,
             )
-            if connection_id is not None
-            else []
-        )
-        last_message_id = messages[-1].id if messages else None
-        for message in messages:
-            yield f"data: {message.model_dump_json()}\n\n"
+            while True:
+                for message in page:
+                    last_message_id = message.id
+                    yield f"data: {message.model_dump_json()}\n\n"
+                if from_id is None or len(page) < MESSAGE_PAGE_LIMIT:
+                    break
+                page = await asyncio.to_thread(
+                    self._list_messages_for_connection,
+                    connection_id=connection_id,
+                    channel_id=channel_id,
+                    thread_id=thread_id,
+                    after_id=last_message_id,
+                )
 
         while True:
             cursor, notifications = await self.signals.wait_async(agent_id, cursor)
@@ -297,6 +477,37 @@ class WebChatService:
                     continue
                 yield f"data: {message.model_dump_json()}\n\n"
 
+    def stream_threads(self, agent_id: UUID, context: CurrentUserContext) -> AsyncIterator[str]:
+        """Authorize eagerly, then send the chat list on connect and whenever a wakeup changes it."""
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.ACTIVITY_READ)
+        return self._stream_threads(agent_id=agent.id, channel_id=str(context.user.id))
+
+    async def _stream_threads(self, *, agent_id: UUID, channel_id: str) -> AsyncIterator[str]:
+        cursor = await self.signals.latest_cursor_async(agent_id)
+        sent: str | None = None
+        refresh = True
+        threads_changed = False
+        while True:
+            if refresh:
+                payload = await asyncio.to_thread(self._thread_list_payload, agent_id, channel_id)
+                if payload != sent or threads_changed:
+                    sent = payload
+                    yield f"data: {payload}\n\n"
+            cursor, notifications = await self.signals.wait_async(agent_id, cursor)
+            refresh = bool(notifications)
+            threads_changed = any(signal.type == CommunicationSignalType.THREADS_CHANGED for signal in notifications)
+            if not notifications:
+                yield ": keep-alive\n\n"
+
+    def _thread_list_payload(self, agent_id: UUID, channel_id: str) -> str:
+        connection = self._get_existing_connection(agent_id)
+        threads = (
+            self._threads_for_connection(connection_id=connection.id, channel_id=channel_id)
+            if connection is not None
+            else []
+        )
+        return THREAD_LIST_ADAPTER.dump_json(threads).decode()
+
     def _message_for_delivery(
         self,
         *,
@@ -332,6 +543,9 @@ class WebChatService:
             cancel_requested_at=delivery_state.cancel_requested_at if delivery_state is not None else None,
             approval=delivery_state.approval if delivery_state is not None else None,
             error_message=delivery_state.error_message if delivery_state is not None else None,
+            live_text=delivery_state.live_text if delivery_state is not None else None,
+            live_status=delivery_state.live_status if delivery_state is not None else None,
+            attachments=delivery_state.attachments if delivery_state is not None else [],
         )
 
     @staticmethod

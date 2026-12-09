@@ -3,6 +3,7 @@
 import { parseAsString, parseAsStringEnum, useQueryState, useQueryStates } from "nuqs";
 
 import { DateRangePicker } from "@/components/date-range-picker";
+import { ViewToggle } from "@/components/view-toggle";
 
 import type { Agent } from "@/features/agents/schemas";
 
@@ -14,6 +15,7 @@ import {
   taskWindow,
   TASK_STATUSES,
   TASK_STATUS_OPTIONS,
+  TASK_VIEW_OPTIONS,
   TASK_VIEWS,
   windowEmptyMessage,
   type TaskView,
@@ -22,7 +24,6 @@ import { TaskBoard } from "./task-board";
 import { TaskDetailDialog } from "./task-detail-dialog";
 import { TaskFilterSelect } from "./task-filter-select";
 import { TaskList } from "./task-list";
-import { TaskViewToggle } from "./task-view-toggle";
 
 const EMPTY = "This Agent hasn't recorded any tasks yet.";
 
@@ -72,7 +73,8 @@ export function AgentTasksTab({ agent }: { agent: Agent }) {
               onChange={(next) => void setStatus(next as AgentTaskStatus | null)}
             />
           )}
-          <TaskViewToggle
+          <ViewToggle
+            views={TASK_VIEW_OPTIONS}
             value={view}
             onChange={(next) => {
               void setView(next);

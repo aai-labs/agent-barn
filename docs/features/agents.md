@@ -183,9 +183,17 @@ Team cards are whole-card links with keyboard navigation and no separate Open
 button. A single “Hire a teammate” card follows the displayed teammates in the
 dashboard grid and opens the hiring dialog with a click or keyboard activation.
 It remains available when the team is empty or search has no matches. Teammate
-cards truncate long names to one line (the full name shows on hover), and their last-active footers stay at the bottom. Cards do not show a pending model; the Agent detail page does (see [Agent settings](agent-settings.md)). The
-dashboard search filters the currently loaded page, and identifies that limit
-when more Agents exist than are loaded.
+cards truncate long names to one line (the full name shows on hover), and their last-active footers stay at the bottom. Cards do not show a pending model; the Agent detail page does (see [Agent settings](agent-settings.md)).
+
+The Team page reads every page of the team's summaries (with Bots, which show on
+their parent's card), so its counts, search and filters cover the whole team,
+not a first page. The team shows as cards (the default) or as a list, one row
+per teammate with the card's status, model, runtime and channels, and last
+activity in columns; the list has no hire card, since the header's Hire agent
+button stays. The browser remembers the view (local storage). Filters on the
+status a card shows (plus quiet for two weeks, as the header counts it), the
+model and a connected channel apply in either view together with the search,
+and live in the URL (`status`, `model`, `channel`).
 
 List reads batch shared credential labels for the visible page within the
 Organization; resolving each card must not issue a credential lookup per Agent.
@@ -208,6 +216,7 @@ Integration readiness reconciliation preserves retryable image/configuration dia
 create Agent ───────────────────────→ STOPPED
 STOPPED or ERROR ───────── start ───→ RUNNING or ERROR
 RUNNING ────────────────── stop ────→ STOPPED
+RUNNING ──── unused for its window ─→ STOPPED   (idle autostop)
 RUNNING ──── model taken away ──────→ ERROR
 any non-deleted state ──── delete ──→ soft-deleted
 ```
@@ -263,6 +272,24 @@ An Agent on a [Tier Hold](tiers.md#tier-holds) is refused before any of this, on
 ### Stop and delete
 
 Stop snapshots logs before removing active runtime resources and marking the Agent stopped, clearing the recorded running model, runtime configuration digest and AGENTS.md length. A successful transition to `STOPPED` emits `agent.stopped`; its email handler notifies the Agent Creator and users with Agent Owner access, de-duplicated by email. Delete removes runtime resources, retires all owned Communication Connections (cancelling pending deliveries and releasing provider credential identities), soft-deletes the Agent, and preserves the record for history and cost attribution. It also revokes memory credentials and grants and schedules [Agent Memory cleanup](agent-memory.md#deletion-cleanup). The same transaction deletes the Agent's [Tasks](agent-tasks.md#deletion) with their Notes and Files. When the Organization syncs files, the Sync Engine's next pass deletes the Agent's [folder at the provider](sync-provider/README.md#agent-folders), and the retire dialog says so. Individual Communication Connection retirement remains an independent Communications workflow. Workflows are not deleted with an Agent, and its workflow runs stay readable; see [Agent workflows](agent-workflows.md#ownership-and-authority).
+
+### Idle autostop
+
+The `agent-autostop` CronJob (daily, 03:02 UTC) stops a running Agent nobody has used for its Organization's idle window, so an unused Agent stops holding its pod and quota. Because it runs once a day, an Agent may run up to a day past its window before it is stopped. Its volume, Connections, schedules and everything else it has are kept; it is an ordinary stop.
+
+- **Use** is the Agent's last activity, the **Last active** its card shows (`last_activity_at`): its latest Conversation Message in either direction on any Connection, Web Chat included, or its latest successful non-memory model call. An Agent with neither counts from when it was created. An Agent that works only on schedules, heartbeats or Agent Webhooks counts as used whenever it calls its model. A Parent Agent's Bots run in its pod and stop with it, so their use counts as the parent's. Model calls arrive through cost sync, so the call side can lag by a sync interval; the window is days, so that lag never decides.
+- **Policy** has two levels, read at every sweep. The platform's is set by Platform Administrators in Platform settings → **Idle Agents** (`GET`/`PUT /platform/settings/idle-autostop`, `platform_idle_autostop_settings`): `enabled` and `max_idle_days` (1 to 90). Until one saves it, it is `AGENT_IDLE_AUTOSTOP_ENABLED` (default `true`) and `AGENT_IDLE_AUTOSTOP_DAYS` (default `7`). Each Organization's is in [Agent Settings](agent-settings.md#idle-autostop): `idle_autostop_enabled` and `idle_autostop_days`, each NULL to follow the platform.
+  - **Platform on**: autostop is on for every Organization, and `max_idle_days` is the most it gets. An Organization may choose fewer days, not more, and cannot turn it off; a save that tries is refused with 400. An Organization without a window of its own uses `max_idle_days`. Lowering it does not rewrite Organizations' choices: a longer one is kept and held to the new maximum when read, so it applies again if the platform raises it.
+  - **Platform off**: autostop is on only where an Organization turned it on, with any window from 1 to 90 days, `max_idle_days` where it chose none.
+  - Platform changes are audited as `platform.idle_autostop.changed`. Nothing is stopped when a setting is saved; the next sweep applies it.
+- **A start is not use**, whoever makes it: a person, a maintenance rebuild, a restart to apply a change, a model cutoff or a managed update. An Agent someone starts after it has been idle past its window is stopped by the next sweep unless it is used first. There was no grace period at rollout: the first sweep after the deploy stopped every running Agent already past its window.
+- **What it skips**: Bots (their parent decides), held (suspended or quarantined) Agents, which `stop_running_held` already stops, and Agents with a managed update in flight.
+- **The decision is made under the Agent's lifecycle lock**, on the row and activity read there, so a message or model call that lands after the sweep picked the Agent keeps it running. An Agent another lifecycle operation holds is left for the next sweep, and one suspended or quarantined since the sweep chose it is left to the held sweep, so its stop is not recorded as an idle one.
+- The stop is `agent.stopped` by the `SYSTEM` actor `idle-autostop`, carrying `idle_days`. Its lifecycle email says so: the subject is "Agent <name> stopped after N days unused", the body says nobody had used it for that long, that everything it has is kept, and that it won't answer messages or run its schedules until someone starts it, with an **Open agent** link to its page. Nothing starts the Agent again by itself.
+
+- **Ahead of the stop**, `GET /organizations/{organization_id}/agents/{agent_id}/idle-autostop` says when the sweep would stop the Agent if nobody uses it from now on: `enabled` and `idle_days` from the policy, and `last_used_at` and `stops_after` (last use plus the window), read the way the sweep reads them, Bots included. Both are null when it won't be stopped for being idle: autostop is off, the Agent is not running, is held, or is a Bot. It needs `activity.read` on the Agent, since it says when the Agent was last used. The Agent page's Overview shows the date as **Stops if unused**, and every section of the page warns once it is less than two days away, or past and waiting for the next daily check.
+
+The Platform environment health page's [idle Agents](environment-health.md) is a separate, report-only rule (14 days, a person's message only) for cleanup candidates; it stops nothing.
 
 ### Managed update
 
@@ -326,6 +353,8 @@ Share-management endpoints expose locked Agent Access Roles and one canonical Ag
 | UI contracts and hooks                      | `../../ui/src/features/agents/schemas.ts`, `../../ui/src/features/agents/hooks/`                                                                                                                             |
 | UI components                               | `../../ui/src/features/agents/components/`                                                                                                                                                                   |
 | Model inheritance and Organization defaults | `../../api/domains/agent_settings/`, [`agent-settings.md`](agent-settings.md)                                                                                                                                |
+| Idle autostop sweep and decision            | `../../api/domains/agents/idle_autostop.py`, `../../api/tests/integration/test_agent_idle_autostop.py`                                                                                                       |
+| Idle autostop policy, platform ceiling      | `../../api/domains/agent_settings/lookup.py` (`resolve_idle_autostop`), `../../api/domains/agent_settings/platform_service.py`, `../../api/tests/integration/test_platform_idle_autostop.py`               |
 | Integration coverage                        | `../../api/tests/integration/test_agents.py`, `../../api/tests/integration/test_agent_rbac.py`, `../../api/tests/integration/test_agent_general_access.py`, `../../api/tests/integration/test_agent_logs.py` |
 
 ## Related decisions

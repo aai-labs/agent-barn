@@ -13,6 +13,7 @@ import {
 
 import { AppErrorState } from "@/components/app-error-state";
 import { OrganizationAgentSizesCard } from "@/features/agent-sizes/components/organization-agent-sizes-card";
+import { OrganizationAgentStorageSizesCard } from "@/features/agent-storage-sizes/components/organization-agent-storage-sizes-card";
 import { DetailStatTile } from "@/components/detail-stat-tile";
 import { SearchInput } from "@/components/search-input";
 
@@ -150,6 +151,7 @@ export function PlatformOrganizationDetail({ organizationId }: { organizationId:
       <LlmBudgetCard organization={organization} />
 
       <OrganizationAgentSizesCard organization={organization} />
+      <OrganizationAgentStorageSizesCard organization={organization} />
 
       <TierCard organization={organization} />
 

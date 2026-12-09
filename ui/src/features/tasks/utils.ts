@@ -1,3 +1,6 @@
+import { KanbanSquare, List } from "lucide-react";
+
+import type { ViewOption } from "@/components/view-toggle";
 import { agentsKey } from "@/features/agents/utils";
 import { createQueryKeyStructure } from "@/shared/query-keys";
 
@@ -7,6 +10,10 @@ export const TASKS_PAGE_SIZE = 20;
 
 export type TaskView = "board" | "list";
 export const TASK_VIEWS: TaskView[] = ["board", "list"];
+export const TASK_VIEW_OPTIONS: ViewOption<TaskView>[] = [
+  { view: "board", label: "Board", icon: KanbanSquare },
+  { view: "list", label: "List", icon: List },
+];
 
 export const TASK_STATUSES: AgentTaskStatus[] = ["open", "in_progress", "done", "failed"];
 

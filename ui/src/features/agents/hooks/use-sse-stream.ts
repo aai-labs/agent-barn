@@ -11,6 +11,8 @@ interface UseSseStreamOptions {
   url: string | null;
   enabled: boolean;
   onLine: (line: string) => void;
+  /** Called on every connect for the URL to open; `url` still decides when to reconnect. */
+  resolveUrl?: () => string;
 }
 
 const RECONNECT_BASE_MS = 1_000;
@@ -21,11 +23,13 @@ const RECONNECT_MAX_MS = 15_000;
  * (Agent logs, Web Chat): connects, reads `data: ` lines out of the
  * `\n\n`-delimited frame buffer, and reconnects with exponential backoff.
  */
-export function useSseStream({ url, enabled, onLine }: UseSseStreamOptions) {
+export function useSseStream({ url, enabled, onLine, resolveUrl }: UseSseStreamOptions) {
   const [status, setStatus] = useState<SseStreamStatus>("idle");
   const abortRef = useRef<AbortController | null>(null);
   const onLineRef = useRef(onLine);
   onLineRef.current = onLine;
+  const resolveUrlRef = useRef(resolveUrl);
+  resolveUrlRef.current = resolveUrl;
   const retriesRef = useRef(0);
   const mountedRef = useRef(true);
   const [prevActive, setPrevActive] = useState(enabled && !!url);
@@ -69,7 +73,7 @@ export function useSseStream({ url, enabled, onLine }: UseSseStreamOptions) {
         }
         if (!mountedRef.current || controller.signal.aborted) return;
 
-        const response = await fetch(url as string, {
+        const response = await fetch(resolveUrlRef.current?.() ?? (url as string), {
           headers: {
             ...authHeaders,
             Accept: "text/event-stream",

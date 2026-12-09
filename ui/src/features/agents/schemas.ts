@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { AgentSizeOptionSchema } from "@/features/agent-sizes/schemas";
+import { AgentStorageMoveSchema, AgentStorageSizeOptionSchema } from "@/features/agent-storage-sizes/schemas";
 import { OrganizationRoleSchema } from "@/features/organizations/schemas";
 import { SkillScopeSchema } from "@/features/skills/schemas";
 
@@ -158,6 +159,16 @@ export const AgentSchema = z.object({
   pendingSize: z.boolean().default(false),
   /** A Platform Administrator set the size; the Organization cannot change it. */
   agentSizeSetByPlatform: z.boolean().default(false),
+  /** The stored storage choice; null follows the platform default. */
+  agentStorageSizeId: z.string().uuid().nullable().default(null),
+  /** The storage size it gets now: its chosen one, else the default. */
+  agentStorageSize: AgentStorageSizeOptionSchema.nullable().default(null),
+  /** A Platform Administrator set the storage size; the Organization cannot change it. */
+  agentStorageSizeSetByPlatform: z.boolean().default(false),
+  /** What its volume asks for, as last read; null until it has started. */
+  provisionedStorageBytes: z.number().int().nullable().default(null),
+  /** A move of its files to another storage size: running, interrupted, or how the last one ended. */
+  storageMove: AgentStorageMoveSchema.nullish(),
   /** True when a running Agent's pod was built from older platform code or images. */
   updateAvailable: z.boolean().default(false),
   /** A managed update is running; lifecycle actions are refused until it ends. */
@@ -323,6 +334,14 @@ export const WebChatApprovalSchema = z.object({
   choiceLabels: z.record(z.string(), z.string()).default({}),
 });
 
+export const WebChatAttachmentSchema = z.object({
+  id: z.string().uuid(),
+  filename: z.string(),
+  contentType: z.string(),
+  size: z.number(),
+  available: z.boolean(),
+});
+
 export const WebChatMessageSchema = z.object({
   id: z.string().uuid(),
   direction: z.enum(["INBOUND", "OUTBOUND"]),
@@ -341,13 +360,18 @@ export const WebChatMessageSchema = z.object({
   // Additive during a rolling API deployment; new responses include null when
   // no terminal error exists, while an older replica may omit the field.
   errorMessage: z.string().nullable().optional(),
+  liveText: z.string().nullish(),
+  liveStatus: z.string().nullish(),
+  attachments: z.array(WebChatAttachmentSchema).default([]),
 });
 
 export const WebChatThreadSchema = z.object({
   threadId: z.string(),
   title: z.string(),
+  lastMessageId: z.string().uuid().nullish(),
   lastOccurredAt: z.string().nullable(),
   lastContent: z.string().nullable(),
+  archived: z.boolean().default(false),
 });
 
 export const ConversationsCursorSchema = z.object({
@@ -489,6 +513,7 @@ export type AgentOverrideVersion = z.infer<typeof AgentOverrideVersionSchema>;
 export type AgentConfiguration = z.infer<typeof AgentConfigurationSchema>;
 export type WebChatMessage = z.infer<typeof WebChatMessageSchema>;
 export type WebChatApproval = z.infer<typeof WebChatApprovalSchema>;
+export type WebChatAttachment = z.infer<typeof WebChatAttachmentSchema>;
 export type WebChatThread = z.infer<typeof WebChatThreadSchema>;
 export type ConversationMessage = z.infer<typeof ConversationMessageSchema>;
 export type ConversationChannel = z.infer<typeof ConversationChannelSchema>;
@@ -536,6 +561,7 @@ export const RestorePointOriginSchema = z.enum([
   "PRE_RESET",
   "PRE_UPGRADE",
   "SCHEDULED",
+  "PRE_STORAGE_MOVE",
 ]);
 
 export const RestorePointSkillSchema = z.object({
@@ -574,6 +600,9 @@ export const RestorePointSchema = z.object({
   // Files that shrank or vanished while a snapshot of a running Agent read them.
   changedFileCount: z.number().int().nullable().default(null),
   skippedFileCount: z.number().int().nullable().default(null),
+  // Whether its files fit the storage the Agent has now, as after a move to a smaller size;
+  // null when that can't be told.
+  fitsStorage: z.boolean().nullish(),
   failureReason: z.string().nullable(),
   // True while a confirmed restore still owes the Agent its recorded configuration.
   reapplyConfiguration: z.boolean().default(false),
@@ -743,3 +772,15 @@ export const AgentRuntimeDiagnosticsSchema = z.object({
   previousLogsAvailable: z.boolean(),
 });
 export type AgentRuntimeDiagnostics = z.infer<typeof AgentRuntimeDiagnosticsSchema>;
+
+/** When idle autostop would stop an Agent nobody uses from now on. */
+export const AgentIdleAutostopSchema = z.object({
+  enabled: z.boolean(),
+  idleDays: z.number(),
+  lastUsedAt: z.string().datetime({ offset: true }).nullable(),
+  // Null when it won't be stopped for being idle. The daily check stops it at its first run
+  // from then.
+  stopsAfter: z.string().datetime({ offset: true }).nullable(),
+});
+
+export type AgentIdleAutostop = z.infer<typeof AgentIdleAutostopSchema>;

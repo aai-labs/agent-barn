@@ -9,6 +9,8 @@ from sqlmodel import Session, col, select
 from api.domains.agent_settings.models import (
     DEFAULT_AGENT_LLM_BUDGET_SETTING,
     DEFAULT_MODEL_SETTING,
+    IDLE_AUTOSTOP_DAYS_SETTING,
+    IDLE_AUTOSTOP_ENABLED_SETTING,
     OrganizationAgentSettings,
 )
 from api.domains.events import ActorIdentity, EventDelivery, SubjectIdentity, SubjectIdentityType
@@ -90,13 +92,40 @@ class AgentSettingsRepository:
             reason=reason,
         )
 
+    def set_idle_autostop_with_event(
+        self,
+        organization_id: UUID,
+        setting: str,
+        value: bool | int | None,
+        *,
+        previous: bool | int | None,
+        agent_count: int,
+        actor: ActorIdentity,
+        actor_display: str,
+        subject_display: str,
+    ) -> AgentSettingsChangeResult:
+        """Persists one idle autostop setting and stages its change Event atomically.
+        `agent_count` is every Agent of the Organization, since the policy reaches them all."""
+        if setting not in (IDLE_AUTOSTOP_ENABLED_SETTING, IDLE_AUTOSTOP_DAYS_SETTING):
+            raise ValueError(f"Not an idle autostop setting: {setting}")
+        return self._set_with_event(
+            organization_id,
+            setting,
+            value,
+            previous=previous,
+            inheriting_agent_count=agent_count,
+            actor=actor,
+            actor_display=actor_display,
+            subject_display=subject_display,
+        )
+
     def _set_with_event(
         self,
         organization_id: UUID,
         setting: str,
-        value: str | float | None,
+        value: bool | str | float | None,
         *,
-        previous: str | float | None,
+        previous: bool | str | float | None,
         inheriting_agent_count: int,
         actor: ActorIdentity,
         actor_display: str,

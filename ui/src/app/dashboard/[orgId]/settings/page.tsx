@@ -6,6 +6,7 @@ import { SettingsPageLayout } from "@/components/settings/settings-page-layout";
 import { MemoryItemsViewer } from "@/features/agent-memory/components/memory-items-viewer";
 import { MemoryAccessPanel } from "@/features/agent-memory/components/memory-access-panel";
 import { AgentDefaultsPanel } from "@/features/agent-settings/components/agent-defaults-panel";
+import { AgentIdleAutostopPanel } from "@/features/agent-settings/components/agent-idle-autostop-section";
 import { UnusualActivityPanel } from "@/features/anomalies/components/unusual-activity-panel";
 import { useAnomalyAvailability } from "@/features/anomalies/hooks/use-anomaly-availability";
 import { TemplatesPanel } from "@/features/templates/components/templates-panel";
@@ -60,6 +61,7 @@ export default function SettingsPage() {
         >
           {section.key === "agents" && <AgentDefaultsPanel canEdit={canManage} />}
           {section.key === "spend-limits" && <SpendLimitsPanel />}
+          {section.key === "idle-agents" && <AgentIdleAutostopPanel canEdit={canManage} />}
           {section.key === "templates" && (
             <TemplatesPanel scope={{ kind: "organization" }} canManage={canManage} />
           )}

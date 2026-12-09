@@ -226,6 +226,7 @@ def _service(openrouter, allowlist=None, default_model=""):
         restore_points=MagicMock(),
         selection=MagicMock(),
         agent_sizes=MagicMock(),
+        agent_storage_sizes=MagicMock(),
         artifact_buckets=MagicMock(),
         usage=MagicMock(),
         llm_provider_access=llm_provider_access,

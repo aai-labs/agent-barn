@@ -86,6 +86,35 @@ export class DashboardPage {
     await this.page.getByRole("searchbox", { name: "Search displayed teammates" }).fill(value);
   }
 
+  viewButton(name: "Grid" | "List"): Locator {
+    return this.page.getByRole("group", { name: "View" }).getByRole("button", { name, exact: true });
+  }
+
+  async switchView(name: "Grid" | "List") {
+    await this.viewButton(name).click();
+  }
+
+  teammateList(): Locator {
+    return this.page.getByRole("list", { name: "Teammates" });
+  }
+
+  listSkeleton(): Locator {
+    return this.page.getByTestId("team-list-skeleton");
+  }
+
+  filter(label: "Status" | "Model" | "Channel"): Locator {
+    return this.page.getByRole("combobox", { name: label, exact: true });
+  }
+
+  async chooseFilter(label: "Status" | "Model" | "Channel", option: string) {
+    await this.filter(label).click();
+    await this.page.getByRole("option", { name: option, exact: true }).click();
+  }
+
+  async clearFilters() {
+    await this.page.getByRole("button", { name: "Clear filters", exact: true }).click();
+  }
+
   async cardFooterBottomGap(name: string): Promise<number> {
     return this.agentCard(name).evaluate((card) => {
       const footer = card.lastElementChild!;

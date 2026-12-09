@@ -120,6 +120,11 @@ export function AgentRestorePointsSettings({
   } | null>(null);
 
   const isRunning = agent.status === "RUNNING";
+  const moveBlocked = agent.storageMove?.inProgress
+    ? "Its files are moving to new storage. Wait until they have."
+    : agent.storageMove?.interrupted
+      ? "Moving its files to new storage was interrupted. Finish moving them first."
+      : null;
   // A scheduled snapshot in progress blocks nothing: the server stops it for a capture or a restore.
   // Nor does a restore point being deleted, which never touches the Agent's own volume.
   const hasWorkInFlight = restorePoints.some(
@@ -129,11 +134,15 @@ export function AgentRestorePointsSettings({
   const otherRestorePoints = restorePoints.filter((item) => item.origin !== "SCHEDULED");
   const atCap = cap > 0 && manualCount >= cap;
 
+  const tooLargeText = `This holds more than ${agent.name}'s storage does now. Give it more storage to restore it.`;
+
   // Stated up front rather than discovered through a 409.
   function restoreBlockedReason(restorePoint: RestorePoint): string | null {
+    if (moveBlocked) return moveBlocked;
     if (isRunning) return "Stop the Agent before restoring a restore point.";
     if (hasWorkInFlight) return "A capture or restore is already running for this Agent.";
     if (restorePoint.status !== "READY") return "Only a ready restore point can be restored.";
+    if (restorePoint.fitsStorage === false) return tooLargeText;
     return null;
   }
 
@@ -144,6 +153,7 @@ export function AgentRestorePointsSettings({
         ? "This Agent's restore points could not be loaded, so its remaining capacity is unknown."
         : "Checking this Agent's restore points…";
     }
+    if (moveBlocked) return moveBlocked;
     if (isRunning) return "Stop the Agent before capturing a restore point.";
     if (hasWorkInFlight) return "A capture or restore is already running for this Agent.";
     if (atCap) {
@@ -239,6 +249,15 @@ export function AgentRestorePointsSettings({
               {restorePoint.fileCount !== null &&
                 ` · ${restorePoint.fileCount} ${restorePoint.fileCount === 1 ? "file" : "files"}`}
             </div>
+            {restorePoint.fitsStorage === false && (
+              <div
+                className="mt-0.5 text-[0.78rem]"
+                data-testid="restore-point-too-large"
+                style={{ color: "var(--warn)" }}
+              >
+                {tooLargeText}
+              </div>
+            )}
             {unsettledFiles > 0 && (
               <div className="mt-0.5 text-[0.78rem]" style={{ color: "var(--warn)" }}>
                 {unsettledFiles} {unsettledFiles === 1 ? "file" : "files"} changed while this was taken. They may be
@@ -298,7 +317,7 @@ export function AgentRestorePointsSettings({
               <button
                 type="button"
                 className="af-btn af-btn-sm mt-1.5"
-                disabled={applyConfiguration.isPending || isRunning}
+                disabled={applyConfiguration.isPending || isRunning || moveBlocked !== null}
                 onClick={() => {
                   applyConfiguration.mutateAsync(restorePoint.id).catch(toastError);
                 }}
@@ -448,7 +467,7 @@ export function AgentRestorePointsSettings({
                 type="button"
                 className="af-btn af-btn-sm"
                 style={{ borderColor: "var(--err)", color: "var(--err)" }}
-                disabled={isRunning || restoreWithoutBackup.isPending}
+                disabled={isRunning || restoreWithoutBackup.isPending || moveBlocked !== null}
                 data-testid="restore-without-backup-button"
                 onClick={() => void restoreWithoutBackupSnapshot()}
               >
