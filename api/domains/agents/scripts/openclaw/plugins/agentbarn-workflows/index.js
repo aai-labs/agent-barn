@@ -7,8 +7,9 @@
 // key carries the Communications conversation, and a Slack run carries the Slack channel, thread and
 // the person it answers, which Agent Barn checks with Slack itself.
 //
-// With native Slack it also adds `/agentbarn link`, which has Agent Barn send the Slack user who typed it
-// a link to link their Slack account; the reply goes to that person only.
+// In Slack its `link` action has Agent Barn send the person the run answers a link to link their Slack
+// account. With native Slack it also adds `/agentbarn link`, which does the same for the Slack user who typed
+// it, in apps whose manifest still declares the command; the reply goes to that person only.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { join as joinPath } from "node:path";
@@ -18,7 +19,7 @@ const MAIN_AGENT = "main";
 const SECRET_ROOT = process.env.BOT_SECRET_ROOT || "/run/agentbarn/bots";
 const AGENT_NAME = /^[A-Za-z0-9-]+$/;
 const IDENTITY_NAMES = ["AGENT_ID", "INGEST_URL", "INGEST_API_KEY", "ARTIFACT_URL", "ARTIFACT_API_KEY", "ARTIFACT_MAX_BYTES"];
-const ACTIONS = ["list", "show", "create", "start", "proposal", "confirm", "runs", "run", "decide"];
+const ACTIONS = ["list", "show", "create", "start", "proposal", "confirm", "runs", "run", "decide", "link"];
 const RUN_STATUSES = ["active", "settled"];
 // A Communications conversation's session key names its Connection; others cannot carry a Member's authority.
 const CONVERSATION = "connection:";
@@ -219,6 +220,8 @@ function argvFor(params) {
     }
     return [["decide", `--decision=${params.decision}`, "--", String(params.run_id)], ""];
   }
+  // The command names the person and conversation from the run, never from the model.
+  if (action === "link") return [["link-slack"], ""];
   return `action must be one of: ${ACTIONS.join(", ")}.`;
 }
 
@@ -305,7 +308,9 @@ export default {
         "`confirm` passes on; `proposal` shows what became of one. In Slack, when the person replies to a run " +
         "waiting at an Approval step with approve, reject or changes, `decide` passes that on. Agent Barn reads " +
         "their replies itself. You cannot confirm or decide on your own, cancel or re-run: otherwise give the " +
-        "person the proposal's `page_url` or the run's `run_page_url`.",
+        "person the proposal's `page_url` or the run's `run_page_url`. In Slack, when the person asks you to link " +
+        "their Slack account to Agent Barn, `link` has Agent Barn send them a link in their direct messages with " +
+        "you; tell them what it answers.",
       parameters: PARAMETERS,
       execute: (_toolCallId, params) => executeTool(ctx, params),
     }), { name: TOOL });

@@ -145,6 +145,15 @@ def test_confirm_passes_on_the_person_s_reply_to_a_proposal(tmp_path: Path) -> N
     assert_that(plugin.tool(action="proposal", proposal_id="p1"), has_entries(argv=["proposal", "--", "p1"]))
 
 
+def test_link_has_agent_barn_send_the_person_the_slack_turn_answers_a_link(tmp_path: Path) -> None:
+    plugin = _Plugin(
+        tmp_path,
+        {"HERMES_SESSION_PLATFORM": "slack", "HERMES_SESSION_CHAT_ID": "C123", "HERMES_SESSION_USER_ID": "U42"},
+    )
+    result = plugin.tool(action="link")
+    assert_that(result, has_entries(argv=["link-slack"], slack=["C123", "U42", None]))
+
+
 def test_a_retried_create_names_its_request_id(tmp_path: Path) -> None:
     plugin = _Plugin(tmp_path, {"HERMES_SESSION_CHAT_ID": _CONVERSATION})
     result = plugin.tool(action="create", workflow={"name": "W", "steps": ["x"]}, request_id="r1")

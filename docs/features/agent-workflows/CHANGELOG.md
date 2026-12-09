@@ -18,6 +18,12 @@ Related context: [Feature specification](../agent-workflows.md), [live architect
 
 ## Changes
 
+### 2026-12-09 — Slack Links by asking the Agent
+
+- Delivered: a Slack user [links their Slack account](../slack-links.md#linking-from-slack) by asking an Agent in Slack; its tool's new `link` action has Agent Barn send them the one-time link once Slack shows they asked there. New Slack app manifests no longer declare `/agentbarn` or the `commands` scope, since every Agent's app declaring it made each install take the command from the last one. Why: [ADR](../../adr/2026-12-09-slack-users-link-by-asking-the-agent.md).
+- Changed: new Agent route `POST /ingest/v1/agents/{agent_id}/slack-links/asks`; `agentbarn-workflow link-slack` without `--user` uses the Slack turn's conversation; the Hermes and OpenClaw `agentbarn-workflows` plugins gain `link`; the account page, the confirm page and refusal messages say to ask the Agent. No migration and no Slack reinstall; running Agents need a restart to get the new action. Older apps keep `/agentbarn link`.
+- Verification: Slack Link integration tests for the ask, the command and plugin unit tests, and the Slack manifest and Slack Link Playwright specs.
+
 ### 2026-12-02 — AF-504 — [PR #445](https://github.com/aai-labs/agent-barn/pull/445)
 
 - Delivered: [Workflow Proposals](../agent-workflows.md#workflow-proposals). Creating a workflow or starting a run from an Agent's chat only proposes it; Agent Barn posts the proposal into the conversation and does it once the Member confirms it themselves, on its Web Chat card or page while signed in, or with a `confirm` reply in Slack that Agent Barn reads. A proposal lapses after 30 minutes, and a newer one in the same conversation replaces it; a replaced proposal's Slack post stops asking for a `confirm`. Why: [ADR](../../adr/2026-12-02-chat-changes-wait-for-the-members-confirmation.md).

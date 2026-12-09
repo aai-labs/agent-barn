@@ -2,8 +2,8 @@
 
 Agent Barn never receives Slack's events itself: each Agent's Slack app runs in its pod. What
 links a Slack user to a Member is therefore settled with Slack directly, using the Slack
-Connection's own bot token: after `/agentbarn link`, Agent Barn itself sends the link into that
-Slack user's direct messages with the app, so only they get it, and an email match uses the
+Connection's own bot token: when a Slack user asks an Agent (or types `/agentbarn link` in an older
+app), Agent Barn itself sends the link into that Slack user's direct messages with the app, so only they get it, and an email match uses the
 profile Slack returns for that user.
 """
 
@@ -28,6 +28,7 @@ from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
 from api.domains.slack_links.models import (
     SlackCommandReply,
+    SlackLinkAsk,
     SlackLinkCommand,
     SlackLinkMethod,
     SlackLinkRead,
@@ -42,7 +43,8 @@ from api.infrastructure.slack.client import SlackClient, SlackFetchError
 logger = logging.getLogger(__name__)
 
 LINK_LIFETIME = timedelta(minutes=10)
-LINK_COMMAND = "/agentbarn link"
+# How recently the person must have asked the Agent: long enough for a turn that works a while first.
+ASK_WINDOW = timedelta(minutes=30)
 _SENT = (
     "Agent Barn sent you a link in your direct messages with this app. Open it within 10 minutes, signed in "
     "to Agent Barn, to link your Slack account."
@@ -54,11 +56,18 @@ _DM = (
 )
 _NOT_A_PERSON = "Only a person's own Slack account can be linked to Agent Barn."
 _UNREACHABLE = "Agent Barn could not reach Slack just now, so nothing was sent. Try again shortly."
+_NOT_ASKED = (
+    "Agent Barn sends a link only to the person who just asked for it in this conversation, so nothing was "
+    "sent. Ask them to ask again here."
+)
 _NO_DM = (
     "Agent Barn could not send you a direct message from this app, so nothing was sent. Check that the app "
     "can message you, then try again."
 )
-_GONE = f"This link has expired or was already used. Type {LINK_COMMAND} in Slack for a new one."
+_GONE = (
+    "This link has expired or was already used. For a new one, ask an Agent of the Organization in Slack to "
+    "link your Slack account."
+)
 
 
 def hash_token(token: str) -> str:
@@ -150,11 +159,23 @@ class SlackLinkService:
 
     # --- the Agent's side -----------------------------------------------------------------------
 
-    def request_link(self, agent: Agent, command: SlackLinkCommand) -> SlackCommandReply:
-        """Send the Slack user who typed `/agentbarn link` a one-time link, into their own direct messages.
+    def ask_link(self, agent: Agent, ask: SlackLinkAsk) -> SlackCommandReply:
+        """Send a link to the person who asked the Agent for one, once Slack shows they wrote last there.
 
-        The Agent's runtime only names who typed it. Agent Barn sends the link itself, so it reaches
-        that Slack user and nobody else, whoever the runtime names.
+        The runtime names the conversation and the person its turn answers; the check keeps the link
+        from going to someone else, such as whoever started a thread another person then asked in.
+        """
+        channel_id, user_id = ask.channel_id.upper(), ask.user_id.upper()
+        since = datetime.now(UTC) - ASK_WINDOW
+        if self.recent_message(agent, channel_id, user_id, ask.thread_ts, since) is None:
+            return SlackCommandReply(message=_NOT_ASKED)
+        return self.request_link(agent, SlackLinkCommand(user_id=user_id))
+
+    def request_link(self, agent: Agent, command: SlackLinkCommand) -> SlackCommandReply:
+        """Send the Slack user the runtime names a one-time link, into their own direct messages.
+
+        They typed `/agentbarn link`, or asked the Agent and `ask_link` checked it. Agent Barn sends the
+        link itself, so it reaches that Slack user and nobody else, whoever the runtime names.
         """
         connection, client = self._slack(agent)
         try:
@@ -230,7 +251,7 @@ class SlackLinkService:
         """The Member a Slack user of this Agent's workspace is: by their link, or else by a verified email.
 
         An email match is linked from then on. Guests, other workspaces' users (Slack Connect),
-        bots and deactivated users are never matched by email; they can still link with `/agentbarn link`.
+        bots and deactivated users are never matched by email; they can still link by asking an Agent.
         """
         connection, client = self._slack(agent)
         team_id = self._team_id(connection, client)

@@ -114,6 +114,19 @@ class SlackLinkCommand(DTO):
     user_id: str = Field(min_length=1, max_length=64, pattern=r"^[UW][A-Z0-9]+$")
 
 
+class SlackLinkAsk(DTO):
+    """A person who asked the Agent in Slack to link their account, and the conversation they asked in.
+
+    The runtime names both; Agent Barn sends the link only when Slack shows that person wrote last there.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    # Some runtimes lowercase Slack's ids; Slack's own are uppercase.
+    channel_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9]+$")
+    user_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9]+$")
+    thread_ts: str | None = Field(default=None, max_length=32, pattern=r"^\d+\.\d+$")
+
+
 class SlackCommandReply(DTO):
     # What to tell the person in Slack, only them.
     message: str

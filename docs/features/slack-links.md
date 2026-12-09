@@ -5,10 +5,8 @@ says which Member of an Organization a Slack user is, in one Slack workspace. It
 Slack act for that person, the way a [chat grant](chat-grants.md) lets an Agent in Web Chat act
 for the signed-in Member.
 
-Status: the Agent Barn side below is in place. No runtime reports `/agentbarn link` yet, and the
-Slack app manifest does not declare the command: both arrive with
-[AF-470](https://aai-labs.atlassian.net/browse/AF-470) on the `integration/workflows-from-agents`
-branch ([change log](agent-workflows/CHANGELOG.md)).
+Status: in place, including linking by asking an Agent in both runtimes
+([change log](agent-workflows/CHANGELOG.md)).
 
 ## What a link covers
 
@@ -39,44 +37,56 @@ verified email of exactly one Member of the Agent's Organization. It never links
 
 A matched user is linked from then on, so later requests don't read the profile again.
 
-## Linking with `/agentbarn link`
+## Linking from Slack
 
-A Slack user who is not matched (or a Member who wants another Slack user) links from Slack:
+A Slack user who is not matched (or a Member who wants another Slack user) links from Slack
+([ADR](../adr/2026-12-09-slack-users-link-by-asking-the-agent.md)):
 
-1. In any conversation with one of the Organization's Agents in Slack, they type
-   `/agentbarn link`. The Agent's runtime reports only who typed it:
-   `POST /ingest/v1/agents/{agent_id}/slack-links/requests` with `{user_id}`, authenticated by
-   the Agent's ingest key.
+1. In any conversation with one of the Organization's Agents in Slack, they ask it to link their
+   Slack account. The Agent calls its `agentbarn_workflow` tool with `link`, which runs
+   `agentbarn-workflow link-slack` with the Slack channel, thread and person the turn answers,
+   taken from the runtime, never from the model:
+   `POST /ingest/v1/agents/{agent_id}/slack-links/asks` with `{channel_id, user_id, thread_ts?}`,
+   authenticated by the Agent's ingest key. Agent Barn reads the conversation from Slack, as
+   [chat grants](chat-grants.md) do, and goes on only when the newest message a person wrote there
+   in the last 30 minutes is that user's, in a conversation the Connection's DM and channel rules
+   allow; otherwise nothing is sent and the answer says so. A turn answering a thread someone else
+   started, for example, sends nothing.
 2. Agent Barn reads that Slack user with `users.info` (bots, apps and deactivated users get no
    link) and keeps a one-time link for them, valid for 10 minutes, in `slack_link_request`
    (Organization, Slack team and user ids and names, and only the SHA-256 hash of the link's
    secret). A new link makes the Slack user's earlier unused one stop working.
 3. Agent Barn itself opens the Slack user's direct messages with the Agent's app
    (`conversations.open`) and sends the link there, so only that Slack user gets it, whoever the
-   runtime named. The command's reply, which only the person sees, says to look there, or why
-   nothing was sent.
+   runtime named. The answer, which the Agent passes on, says to look there, or why nothing was
+   sent.
 4. The link opens `/dashboard/{organization_id}/slack-link#<secret>`. The secret is in the
    fragment, which browsers never send to a server, and the page clears it from the address
    bar once read. The page shows which Slack user in which workspace would be linked
    (`POST …/slack-links/requests/lookup` with `{token}`), and links them to the signed-in Member
    when they confirm (`POST …/slack-links` with `{token}`). Both need Membership of the
-   Organization; a used, replaced or expired link is 404 and says to type the command again.
+   Organization; a used, replaced or expired link is 404 and says to ask again.
    Signing in always lands on the dashboard, so someone who was signed out opens the link from
    Slack again afterwards.
 
 Whoever opens the link while signed in becomes that Slack user for the Organization's Agents in
-that workspace, so the message says not to share it.
+that workspace, so the message says not to share it. A link made this way or with the command is
+stored with method `COMMAND` and shown as "Linked from Slack".
 
-## The command in the runtimes
+## `/agentbarn link` in older Slack apps
 
-Both runtimes' `agentbarn-workflows` plugin adds `/agentbarn` when the pod runs the Slack app
-itself (native Slack), and answers it before any model sees it, in a reply only the person sees.
-`/agentbarn link` runs `agentbarn-workflow link-slack --user=<slack user id>` and replies with
-what Agent Barn answered; anything else explains the command. Hermes calls plugin commands with
-their arguments only, so its `pre_gateway_dispatch` hook keeps the Slack sender of the event for
-the command in the same dispatch. OpenClaw passes the sender to the command and runs it as the
-Bot whose Slack app received it. The Slack app must declare the command (see
-[Agents](agents.md)).
+Slack apps made from a manifest before 2026-12-09 declare `/agentbarn`; new manifests declare no
+slash command, because Slack gives a command to only one app per workspace and each Agent's app
+would take it from the last one installed. Both runtimes still answer it: their
+`agentbarn-workflows` plugin adds `/agentbarn` when the pod runs the Slack app itself (native
+Slack), and answers it before any model sees it, in a reply only the person sees.
+`/agentbarn link` runs `agentbarn-workflow link-slack --user=<slack user id>`, which asks
+`POST /ingest/v1/agents/{agent_id}/slack-links/requests` with `{user_id}`, and steps 2 to 4 follow;
+anything else explains the command. Hermes calls plugin commands with their arguments only, so its
+`pre_gateway_dispatch` hook keeps the Slack sender of the event for the command in the same
+dispatch. OpenClaw passes the sender to the command and runs it as the Bot whose Slack app
+received it. A workspace admin can remove the command from older apps to stop them taking it
+from one another; asking the Agent keeps working without it.
 
 ## Managing links
 

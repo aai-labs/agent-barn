@@ -6,8 +6,9 @@ belongs to: it asks Agent Barn for a chat grant for that conversation, which is 
 Member who wrote there moments ago. Hermes binds an API-server turn's tools to its run id, so the
 Communications adapter records which conversation each run belongs to and the tool looks it up.
 
-With native Slack it also adds `/agentbarn link`, which has Agent Barn send the Slack user who
-typed it a link to link their Slack account; the reply goes to that person only.
+In Slack its `link` action has Agent Barn send the person the turn answers a link to link their Slack
+account. With native Slack it also adds `/agentbarn link`, which does the same for the Slack user who
+typed it, in apps whose manifest still declares the command; the reply goes to that person only.
 """
 
 import asyncio
@@ -23,7 +24,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 _TOOL = "agentbarn_workflow"
-_ACTIONS = ["list", "show", "create", "start", "proposal", "confirm", "runs", "run", "decide"]
+_ACTIONS = ["list", "show", "create", "start", "proposal", "confirm", "runs", "run", "decide", "link"]
 _COMMAND_TIMEOUT_SECONDS = 150
 _NO_ANSWER = (
     "Agent Barn workflows did not answer in time, so whether this happened is unknown. Check before trying again."
@@ -57,7 +58,9 @@ _SCHEMA = {
         "`confirm` passes on; `proposal` shows what became of one. In Slack, when the person replies to a run "
         "waiting at an Approval step with approve, reject or changes, `decide` passes that on. Agent Barn reads "
         "their replies itself. You cannot confirm or decide on your own, cancel or re-run: otherwise give the "
-        "person the proposal's `page_url` or the run's `run_page_url`."
+        "person the proposal's `page_url` or the run's `run_page_url`. In Slack, when the person asks you to link "
+        "their Slack account to Agent Barn, `link` has Agent Barn send them a link in their direct messages with "
+        "you; tell them what it answers."
     ),
     "parameters": {
         "type": "object",
@@ -226,6 +229,9 @@ def _argv(args: dict) -> tuple[list[str], str] | str:
         if not args.get("run_id") or args.get("decision") not in ("approve", "changes", "reject"):
             return "decide needs a run_id and a decision: approve, changes or reject."
         return ["decide", f"--decision={args['decision']}", "--", str(args["run_id"])], ""
+    if action == "link":
+        # The command names the person and conversation from the turn, never from the model.
+        return ["link-slack"], ""
     return "action must be one of: " + ", ".join(_ACTIONS) + "."
 
 

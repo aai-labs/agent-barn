@@ -124,7 +124,7 @@ def test_the_plugin_registers_only_the_workflow_tool_without_native_slack(tmp_pa
     assert_that(tool["name"], equal_to("agentbarn_workflow"))
     assert_that(
         tool["parameters"]["properties"]["action"]["enum"],
-        equal_to(["list", "show", "create", "start", "proposal", "confirm", "runs", "run", "decide"]),
+        equal_to(["list", "show", "create", "start", "proposal", "confirm", "runs", "run", "decide", "link"]),
     )
     assert_that(tool["description"], contains_string("person you are chatting with"))
     assert_that(tool["description"], contains_string("You cannot confirm or decide on your own"))
@@ -271,6 +271,15 @@ def test_a_slack_run_names_its_channel_thread_and_person_instead_of_a_session_ke
     )
 
 
+def test_link_has_agent_barn_send_the_person_the_slack_run_answers_a_link(tmp_path: Path):
+    [result] = _drive(tmp_path, [{"params": {"action": "link"}, "ctx": _slack_ctx()}])["results"]
+
+    [call] = _calls(tmp_path)
+    assert_that(call["argv"], equal_to(["link-slack"]))
+    assert_that(call["env"], has_entries(AGENTBARN_SLACK_CHANNEL="C0123ABCD", AGENTBARN_SLACK_USER="U0456EFGH"))
+    assert_that(_output(result)["message"], contains_string("direct messages"))
+
+
 def test_a_slack_run_names_its_person_as_slack_writes_ids_whatever_form_openclaw_gives(tmp_path: Path):
     ctx = _slack_ctx(channel="slack:C0123ABCD", user="slack:u0456efgh")
     _drive(tmp_path, [{"params": {"action": "list"}, "ctx": ctx}])
@@ -314,10 +323,10 @@ def test_a_run_outside_a_conversation_is_refused_without_running_the_command(tmp
 @pytest.mark.parametrize(
     ("params", "error"),
     [
-        ({}, "action must be one of: list, show, create, start, proposal, confirm, runs, run, decide."),
+        ({}, "action must be one of: list, show, create, start, proposal, confirm, runs, run, decide, link."),
         (
             {"action": "approve"},
-            "action must be one of: list, show, create, start, proposal, confirm, runs, run, decide.",
+            "action must be one of: list, show, create, start, proposal, confirm, runs, run, decide, link.",
         ),
         ({"action": "show"}, "show needs a workflow_id."),
         ({"action": "start"}, "start needs a workflow_id."),

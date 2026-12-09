@@ -30,7 +30,7 @@ export class SlackLinkDataSupport {
       tokens: [] as string[],
       requests: { ...requests },
     };
-    const gone = { detail: "This link has expired or was already used. Type /agentbarn link in Slack for a new one." };
+    const gone = { detail: "This link has expired or was already used. For a new one, ask an Agent of the Organization in Slack to link your Slack account." };
 
     await this.page.route(base, async (route) => {
       if (route.request().method() === "POST") {

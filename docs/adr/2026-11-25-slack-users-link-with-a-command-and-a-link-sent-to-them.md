@@ -1,6 +1,6 @@
 # Slack users link with a command, and Agent Barn sends the link to them
 
-Status: Accepted
+Status: Superseded in part by [Slack users link by asking the Agent](2026-12-09-slack-users-link-by-asking-the-agent.md): new Slack apps declare no `/agentbarn`; the link sent to the Slack user stands.
 Date: 2026-11-25
 Origin: [AF-470](https://aai-labs.atlassian.net/browse/AF-470)
 
