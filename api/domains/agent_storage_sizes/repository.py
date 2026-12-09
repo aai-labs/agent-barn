@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from injector import inject, singleton
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlmodel import Session, col, select
 
 from api.domains.agent_storage_sizes.models import (
@@ -87,12 +87,17 @@ class AgentStorageSizeRepository:
             return session.exec(query).first() is not None
 
     def is_referenced(self, size_id: UUID, *, session: Session) -> bool:
-        """Whether any Agent row is on this size, so it can only be disabled, not deleted.
+        """Whether any Agent row is on this size or moving to it, so it can only be disabled,
+        not deleted.
 
         Soft-deleted Agents count: their rows still hold the reference, which the foreign
         key protects.
         """
-        query = select(Agent.id).where(col(Agent.agent_storage_size_id) == size_id).limit(1)
+        query = (
+            select(Agent.id)
+            .where(or_(col(Agent.agent_storage_size_id) == size_id, col(Agent.storage_move_target_size_id) == size_id))
+            .limit(1)
+        )
         return session.exec(query).first() is not None
 
     def agent_counts(self, organization_id: UUID | None = None) -> dict[UUID | None, int]:

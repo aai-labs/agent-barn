@@ -19,6 +19,9 @@ from api.domains.agent_tasks.cleanup import stage_agent_task_cleanup
 from api.domains.agents.exceptions import AgentLimitReached
 from api.domains.agents.models import (
     MANAGED_UPDATE_STALE_SECONDS,
+    STORAGE_MOVE_ABANDONED_SECONDS,
+    STORAGE_MOVE_MAX_AUTOMATIC_RESUMES,
+    STORAGE_MOVE_STALE_SECONDS,
     Agent,
     AgentAccess,
     AgentCreatorRead,
@@ -34,6 +37,8 @@ from api.domains.agents.models import (
     PlatformAgentRow,
     PlatformFailedAgent,
     SecretProvider,
+    StorageMoveOutcome,
+    StorageMoveStep,
 )
 from api.domains.artifacts.models import ArtifactBucket
 from api.domains.communications.email_address_repository import release_agent_email_addresses
@@ -108,11 +113,13 @@ class AgentStorageSizeSetByPlatform(Exception):
 
 
 class AgentStorageSizeTooSmall(Exception):
-    """The storage size is smaller than the Agent's volume already is, and a volume only grows."""
+    """The storage size is smaller than the Agent's volume already is. A volume claim never
+    shrinks, so the Agent's files have to move to a new volume first."""
 
-    def __init__(self, agent_id: UUID, provisioned_storage_bytes: int) -> None:
+    def __init__(self, agent_id: UUID, provisioned_storage_bytes: int, requested_storage_bytes: int) -> None:
         super().__init__(f"Agent {agent_id} already has {provisioned_storage_bytes} bytes of storage")
         self.provisioned_storage_bytes = provisioned_storage_bytes
+        self.requested_storage_bytes = requested_storage_bytes
 
 
 @dataclass(frozen=True)
@@ -1300,7 +1307,9 @@ class AgentRepository:
         One conditional UPDATE, so two requests racing for the same Agent cannot
         both win. A heartbeat past MANAGED_UPDATE_STALE_SECONDS belongs to a
         process that died, so it can be claimed again. The last update's outcome
-        is cleared in the same write: it no longer describes the Agent.
+        is cleared in the same write: it no longer describes the Agent. Refused
+        while a storage move is unfinished, in the same write, so the two cannot
+        both take the Agent's volume.
         """
         now = datetime.now(UTC)
         stale_before = now - timedelta(seconds=MANAGED_UPDATE_STALE_SECONDS)
@@ -1313,6 +1322,7 @@ class AgentRepository:
                         col(Agent.managed_update_heartbeat_at).is_(None),
                         col(Agent.managed_update_heartbeat_at) < stale_before,
                     ),
+                    col(Agent.storage_move_step).is_(None),
                 )
                 .values(
                     managed_update_heartbeat_at=now,
@@ -1396,6 +1406,168 @@ class AgentRepository:
             },
             col(Agent.managed_update_outcome) == ManagedUpdateOutcome.BACKUP_FAILED,
         )
+
+    def claim_storage_move(
+        self,
+        agent_id: UUID,
+        *,
+        target_size_id: UUID | None,
+        by_platform: bool,
+        restart: bool,
+    ) -> bool:
+        """Mark a storage move as running at its first step, unless the Agent's volume is taken.
+
+        One conditional UPDATE, as `claim_managed_update`. Refused while another move is
+        unfinished, running or interrupted: an interrupted move is resumed, never replaced,
+        since its files may exist only in its backup. Refused while a managed update runs.
+        The last move's outcome is cleared in the same write.
+        """
+        now = datetime.now(UTC)
+        update_stale_before = now - timedelta(seconds=MANAGED_UPDATE_STALE_SECONDS)
+        with Session(self.delegate.engine) as session:
+            result = session.exec(
+                sa.update(Agent)
+                .where(
+                    col(Agent.id) == agent_id,
+                    col(Agent.storage_move_step).is_(None),
+                    or_(
+                        col(Agent.managed_update_heartbeat_at).is_(None),
+                        col(Agent.managed_update_heartbeat_at) < update_stale_before,
+                    ),
+                )
+                .values(
+                    storage_move_heartbeat_at=now,
+                    storage_move_step=StorageMoveStep.CAPTURING,
+                    storage_move_target_size_id=target_size_id,
+                    storage_move_by_platform=by_platform,
+                    storage_move_restart=restart,
+                    storage_move_outcome=None,
+                    storage_move_restore_point_id=None,
+                    storage_move_failure_reason=None,
+                    storage_move_auto_resumes=0,
+                )
+            )
+            session.commit()
+            return result.rowcount == 1
+
+    def resume_storage_move(self, agent_id: UUID, *, automatic: bool = False) -> bool:
+        """Take over an interrupted move where it stopped. A running move is not taken over.
+
+        Someone finishing it by hand takes it once its heartbeat is stale, and starts the resume
+        sweep's count again. The sweep (`automatic`) takes it only once abandoned, and only while
+        it has tries left, counting this one.
+        """
+        now = datetime.now(UTC)
+        conditions = [col(Agent.id) == agent_id, col(Agent.storage_move_step).is_not(None)]
+        if automatic:
+            stale_before = now - timedelta(seconds=STORAGE_MOVE_ABANDONED_SECONDS)
+            conditions.append(col(Agent.storage_move_auto_resumes) < STORAGE_MOVE_MAX_AUTOMATIC_RESUMES)
+            values: dict[str, Any] = {
+                "storage_move_heartbeat_at": now,
+                "storage_move_auto_resumes": Agent.storage_move_auto_resumes + 1,
+            }
+        else:
+            stale_before = now - timedelta(seconds=STORAGE_MOVE_STALE_SECONDS)
+            values = {"storage_move_heartbeat_at": now, "storage_move_auto_resumes": 0}
+        conditions.append(
+            or_(
+                col(Agent.storage_move_heartbeat_at).is_(None),
+                col(Agent.storage_move_heartbeat_at) < stale_before,
+            )
+        )
+        with Session(self.delegate.engine) as session:
+            result = session.exec(sa.update(Agent).where(*conditions).values(**values))
+            session.commit()
+            return result.rowcount == 1
+
+    def find_abandoned_storage_moves(self) -> list[tuple[UUID, UUID]]:
+        """(Agent, Organization) of each move the resume sweep may take over: unfinished, its
+        task gone or long silent, with tries left. Oldest heartbeat first, released ones first."""
+        abandoned_before = datetime.now(UTC) - timedelta(seconds=STORAGE_MOVE_ABANDONED_SECONDS)
+        with Session(self.delegate.engine) as session:
+            rows = session.exec(
+                select(Agent.id, Agent.organization_id)
+                .where(
+                    col(Agent.storage_move_step).is_not(None),
+                    col(Agent.deleted_at).is_(None),
+                    col(Agent.storage_move_auto_resumes) < STORAGE_MOVE_MAX_AUTOMATIC_RESUMES,
+                    or_(
+                        col(Agent.storage_move_heartbeat_at).is_(None),
+                        col(Agent.storage_move_heartbeat_at) < abandoned_before,
+                    ),
+                )
+                .order_by(col(Agent.storage_move_heartbeat_at).asc().nulls_first())
+            ).all()
+            return [(agent_id, organization_id) for agent_id, organization_id in rows]
+
+    def beat_storage_move(self, agent_id: UUID) -> None:
+        """Refresh a running move's heartbeat. Never starts one: that is a claim."""
+        self._update_agent(
+            agent_id,
+            {"storage_move_heartbeat_at": datetime.now(UTC)},
+            col(Agent.storage_move_step).is_not(None),
+            col(Agent.storage_move_heartbeat_at).is_not(None),
+        )
+
+    def record_storage_move_step(
+        self,
+        agent_id: UUID,
+        step: StorageMoveStep,
+        *,
+        restore_point_id: UUID | None = None,
+        failure_reason: str | None = None,
+    ) -> None:
+        """Record the step a running move is about to take, and beat. `restore_point_id`, once
+        the backup exists, is kept for every later step; `failure_reason` says why a move is
+        recovering, until it ends."""
+        values: dict[str, Any] = {"storage_move_step": step, "storage_move_heartbeat_at": datetime.now(UTC)}
+        if restore_point_id is not None:
+            values["storage_move_restore_point_id"] = restore_point_id
+        if failure_reason is not None:
+            values["storage_move_failure_reason"] = failure_reason[:500]
+        self._update_agent(agent_id, values, col(Agent.storage_move_step).is_not(None))
+
+    def finish_storage_move(
+        self,
+        agent_id: UUID,
+        outcome: StorageMoveOutcome,
+        *,
+        failure_reason: str | None = None,
+        backup_removed: bool = False,
+    ) -> None:
+        """End a move, saying how. It no longer holds its target size. The backup it took stays
+        named, unless `backup_removed` says it is gone."""
+        values: dict[str, Any] = {
+            "storage_move_heartbeat_at": None,
+            "storage_move_step": None,
+            "storage_move_target_size_id": None,
+            "storage_move_by_platform": False,
+            "storage_move_restart": False,
+            "storage_move_outcome": outcome,
+            "storage_move_failure_reason": failure_reason[:500] if failure_reason else None,
+        }
+        if backup_removed:
+            values["storage_move_restore_point_id"] = None
+        self._update_agent(agent_id, values)
+
+    def forget_storage_move_backup(self, agent_id: UUID, restore_point_id: UUID) -> None:
+        """Stop naming a finished move's backup once it is removed. Left alone once another move
+        has started, or names another backup."""
+        self._update_agent(
+            agent_id,
+            {"storage_move_restore_point_id": None},
+            col(Agent.storage_move_step).is_(None),
+            col(Agent.storage_move_restore_point_id) == restore_point_id,
+        )
+
+    def record_provisioned_storage(self, agent_id: UUID, storage_bytes: int) -> None:
+        """Record what the Agent's volume asks for, as a move that replaced it knows."""
+        self._update_agent(agent_id, {"provisioned_storage_bytes": storage_bytes})
+
+    def release_storage_move(self, agent_id: UUID) -> None:
+        """Stop beating for a move its task gave up on. A move that had not finished keeps its
+        step, so it reads as interrupted at once rather than once its heartbeat goes stale."""
+        self._update_agent(agent_id, {"storage_move_heartbeat_at": None}, col(Agent.storage_move_step).is_not(None))
 
     def _update_agent(self, agent_id: UUID, values: dict[str, Any], *conditions: Any) -> None:
         with Session(self.delegate.engine) as session:
@@ -1808,13 +1980,19 @@ class AgentRepository:
         actor: ActorIdentity,
         actor_display: str,
         by_platform: bool = False,
+        chosen_earlier: bool = False,
     ) -> AgentLifecycleEventResult | None:
         """Set the storage size an Agent gets and stage `agent.agent_storage_size.changed`.
 
+        `chosen_earlier` applies a size a storage move was asked for, once the Agent's files
+        are on it. Whether it could be chosen was settled then: one withdrawn, disabled or
+        made smaller since is still applied, as it would be to an Agent already on it.
+
         As `set_agent_size_with_event`, with one rule of its own, checked under the row
         lock: a size smaller than the Agent's volume already is, the default it would
-        follow included, is refused, since a volume only grows, except when the platform
-        clears its override, which only lifts the lock. Raises
+        follow included, is refused, since a volume claim never shrinks: the Agent's files
+        have to move first (see storage_move.py). Except when the platform clears its
+        override, which only lifts the lock. Raises
         AgentStorageSizeUnavailable, AgentStorageSizeSetByPlatform and AgentStorageSizeTooSmall.
         """
         with Session(self.delegate.engine, expire_on_commit=False) as session:
@@ -1839,7 +2017,11 @@ class AgentRepository:
                 # No override to clear: the size is the Organization's choice, so it stays.
                 return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
             size = None
-            if agent_storage_size_id is not None:
+            if agent_storage_size_id is not None and chosen_earlier:
+                size = session.get(AgentStorageSize, agent_storage_size_id, with_for_update={"read": True})
+                if size is None:
+                    raise AgentStorageSizeUnavailable(agent_storage_size_id)
+            elif agent_storage_size_id is not None:
                 size = self._lock_choosable_storage_size(
                     session, persisted.organization_id, agent_storage_size_id, any_enabled=by_platform
                 )
@@ -1855,8 +2037,15 @@ class AgentRepository:
             # the volume it has, since a volume never shrinks. Checking it would leave an Agent
             # that grew past the default locked for good.
             clears_override = by_platform and agent_storage_size_id is None
-            if provisioned is not None and resulting.storage_bytes < provisioned and not clears_override:
-                raise AgentStorageSizeTooSmall(persisted.id, provisioned)
+            # A move's files are already on their volume: a size edited smaller since leaves the
+            # Agent with more than its size, as an edit does any Agent on it.
+            if (
+                provisioned is not None
+                and resulting.storage_bytes < provisioned
+                and not clears_override
+                and not chosen_earlier
+            ):
+                raise AgentStorageSizeTooSmall(persisted.id, provisioned, resulting.storage_bytes)
             if size is not None and size.is_default and not by_platform:
                 # It became the default after the caller's check; the Agent follows it.
                 agent_storage_size_id, size = None, None
@@ -2409,6 +2598,12 @@ class AgentRepository:
                 col(Agent.agent_storage_size_id),
                 col(Agent.agent_storage_size_set_by_platform),
                 col(Agent.provisioned_storage_bytes),
+                col(Agent.storage_move_step),
+                col(Agent.storage_move_heartbeat_at),
+                col(Agent.storage_move_target_size_id),
+                col(Agent.storage_move_outcome),
+                col(Agent.storage_move_restore_point_id),
+                col(Agent.storage_move_failure_reason),
             )
             .join(Organization, col(Organization.id) == col(Agent.organization_id))
             .where(col(Agent.deleted_at).is_(None))

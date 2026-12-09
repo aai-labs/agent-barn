@@ -120,7 +120,7 @@ export function HireFormDialog({ onClose, onHired }: HireDialogProps) {
           </FormField>
         )}
         {storageChoices && (
-          <FormField label="Storage" hint="You can give it more later. Storage only grows.">
+          <FormField label="Storage" hint="You can change it later.">
             <AgentStorageSizeSelect
               sizes={storageChoices}
               value={agentStorageSizeId ?? storageChoices.find((size) => size.isDefault)?.id ?? ""}

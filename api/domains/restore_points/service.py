@@ -29,7 +29,7 @@ from api.domains.agents.builders.restore_point import (
     restore_point_resource_name,
 )
 from api.domains.agents.error_messages import friendly_k8s_error
-from api.domains.agents.exceptions import refuse_on_bot
+from api.domains.agents.exceptions import refuse_during_storage_move, refuse_on_bot
 from api.domains.agents.models import (
     Agent,
     AgentRestorePoint,
@@ -37,11 +37,17 @@ from api.domains.agents.models import (
     RestorePointOrigin,
     RestorePointStatus,
     managed_update_in_flight,
+    storage_move_unfinished,
 )
 from api.domains.agents.override_repository import AgentOverrideRepository
 from api.domains.agents.provisioning_errors import AgentProvisioningOperation
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.restore_point_job import ENV_BACKUP, EXIT_BACKUP_FAILED, EXIT_RESTORE_FAILED
+from api.domains.agents.restore_point_job import (
+    ENV_BACKUP,
+    EXIT_BACKUP_FAILED,
+    EXIT_RESTORE_FAILED,
+    EXIT_RESTORE_TOO_LARGE,
+)
 from api.domains.agents.selection import SelectionValidator
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import ActorIdentity, ActorIdentityType
@@ -70,6 +76,7 @@ from api.domains.restore_points.models import (
     AgentRestorePointList,
     AgentRestorePointRead,
     AgentRestorePointRestore,
+    ContentMeasurement,
     RestorePointConfigManifest,
     RestorePointSkill,
     ScheduledBackupHealth,
@@ -99,11 +106,43 @@ NOT_REPLAYABLE_DETAIL = "This restore point predates the recorded configuration,
 STILL_SHUTTING_DOWN_DETAIL = "The Agent is still shutting down. Try again in a moment."
 MANAGED_UPDATE_IN_FLIGHT_DETAIL = "A managed update is in progress for this Agent. Wait for it to finish."
 SCHEDULED_LABEL = "Scheduled snapshot"
+STORAGE_MOVE_LABEL = "Automatic backup before storage change"
 SCHEDULED_DID_NOT_RUN_DETAIL = (
     "The scheduled snapshot did not finish in time. The Agent may have stopped before it could run, "
     f"or its files need longer to archive: raise {CAPTURE_TIMEOUT_SETTING}."
 )
 SYSTEM_ACTOR_DISPLAY = "Agent Barn"
+RESTORE_POINT_TOO_LARGE = "RESTORE_POINT_TOO_LARGE"
+NOT_TAKEN_TOO_LARGE_DETAIL = "Not taken: the restore it was for did not fit the Agent's storage, so nothing changed."
+
+
+class RestorePointTooLarge(HTTPException):
+    """A restore point whose files take more than the storage the Agent has now, as after a move
+    to a smaller size. Refused before anything changes; it fits again once the Agent has more."""
+
+    def __init__(self, content_bytes: int, provisioned_storage_bytes: int) -> None:
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": RESTORE_POINT_TOO_LARGE,
+                "message": (
+                    "This restore point holds more than this agent's storage does now. "
+                    "Give the agent more storage to restore it."
+                ),
+                "content_bytes": content_bytes,
+                "provisioned_storage_bytes": provisioned_storage_bytes,
+            },
+        )
+
+
+def fits_storage(content_bytes: int | None, provisioned_storage_bytes: int | None) -> bool | None:
+    """Whether a restore point's files fit the size the Agent's storage asks for; None when either
+    is unknown. What the file system keeps for itself is left to the restore Job, which reads the
+    real volume: storage formatted without a root reserve, or grown since, holds more than an
+    estimate from the size would allow."""
+    if content_bytes is None or provisioned_storage_bytes is None:
+        return None
+    return content_bytes <= provisioned_storage_bytes
 
 
 def _display(context: CurrentUserContext) -> str:
@@ -128,6 +167,8 @@ def _selection_type(agent: Agent) -> str:
 class _RestoreOutcome(str, enum.Enum):
     BACKUP_FAILED = "BACKUP_FAILED"
     EXTRACTION_FAILED = "EXTRACTION_FAILED"
+    # The archive would not fit the Agent's volume; refused before the safety copy or the wipe.
+    TOO_LARGE = "TOO_LARGE"
     UNKNOWN = "UNKNOWN"
 
 
@@ -163,6 +204,13 @@ def _mounted_claims(job: V1Job) -> set[str]:
     template = job.spec.template if job.spec is not None else None
     volumes = template.spec.volumes if template is not None and template.spec is not None else None
     return {v.persistent_volume_claim.claim_name for v in volumes or [] if v.persistent_volume_claim is not None}
+
+
+def _finished(job: V1Job) -> bool:
+    """Whether the Job has ended, read from its Complete or Failed condition. A Job between
+    retries has neither, so it counts as running."""
+    conditions = job.status.conditions if job.status is not None else None
+    return any(c.type in ("Complete", "Failed") and c.status == "True" for c in conditions or [])
 
 
 def _ran_safety_copy(job: V1Job) -> bool:
@@ -258,11 +306,14 @@ class RestorePointService:
         scope = self._read_scope(agent_id, context)
         self.reconcile_agent(agent_id)
         page = self.repository.find_by_agent(agent_id, pagination, scope)
+        has = self._provisioned_storage_bytes(agent_id)
         return AgentRestorePointList(
             page=page.page,
             page_size=page.page_size,
             total=page.total,
-            items=page.items,
+            items=[
+                item.model_copy(update={"fits_storage": fits_storage(item.content_bytes, has)}) for item in page.items
+            ],
             cap=self.config.restore_point_max_per_agent,
             manual_count=self.repository.count_manual_for_agent(agent_id),
             scheduled_cap=self.config.restore_point_scheduled_max_per_agent,
@@ -440,6 +491,8 @@ class RestorePointService:
                 )
             if outcome == _RestoreOutcome.BACKUP_FAILED:
                 self.repository.mark_restored(row.id)
+            elif outcome == _RestoreOutcome.TOO_LARGE:
+                self._resolve_too_large(row, reason)
             elif row.backup_skipped_by_user:
                 self.repository.mark_restore_retryable(row.id, reason[:_MAX_FAILURE_REASON])
             else:
@@ -448,10 +501,26 @@ class RestorePointService:
 
         if outcome == _RestoreOutcome.EXTRACTION_FAILED:
             self._succeed(row)
+        elif outcome == _RestoreOutcome.TOO_LARGE:
+            self._fail_capture(row, NOT_TAKEN_TOO_LARGE_DETAIL)
         elif outcome == _RestoreOutcome.BACKUP_FAILED:
             self._fail_capture(row, reason)
         else:
             self._fail(row, reason)
+
+    def _resolve_too_large(self, row: AgentRestorePoint, reason: str) -> None:
+        """A restore its Job refused because the files would not fit: nothing changed, so the
+        restore point can be used again once the Agent has more storage, and says why.
+
+        A storage move, and a managed update's rollback, read a ready backup as a restore that
+        succeeded, so while either is under way the row fails instead: the move recovers from
+        it, and the rollback fails rather than start the Agent on files never restored.
+        """
+        agent = self.agent_repository.get_by_id(row.agent_id)
+        if agent is not None and (storage_move_unfinished(agent) or managed_update_in_flight(agent)):
+            self._fail(row, reason)
+        else:
+            self.repository.mark_restore_retryable(row.id, reason[:_MAX_FAILURE_REASON])
 
     def _restore_outcome(self, job: V1Job, job_name: str, namespace: str) -> _RestoreOutcome:
         if self.k8s.get_pod_name_for_job(job_name, namespace) is None:
@@ -461,6 +530,8 @@ class RestorePointService:
             return _RestoreOutcome.BACKUP_FAILED
         if exit_code == EXIT_RESTORE_FAILED:
             return _RestoreOutcome.EXTRACTION_FAILED
+        if exit_code == EXIT_RESTORE_TOO_LARGE:
+            return _RestoreOutcome.TOO_LARGE
         if not _ran_safety_copy(job):
             # The missing manifest below proves the wipe never ran only because
             # the safety copy prints one first. Without that phase nothing runs
@@ -491,6 +562,7 @@ class RestorePointService:
             file_count=manifest.get("file_count"),
             changed_file_count=manifest.get("changed"),
             skipped_file_count=manifest.get("skipped"),
+            content_bytes=manifest.get("content_bytes"),
         )
 
     def _fail(self, row: AgentRestorePoint, reason: str) -> bool:
@@ -539,7 +611,16 @@ class RestorePointService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Restore point {restore_point_id} not found",
             )
-        return AgentRestorePointRead.model_validate(restore_point)
+        return self._read(restore_point)
+
+    def _provisioned_storage_bytes(self, agent_id: UUID) -> int | None:
+        agent = self.agent_repository.get_by_id(agent_id)
+        return agent.provisioned_storage_bytes if agent is not None else None
+
+    def _read(self, row: AgentRestorePoint) -> AgentRestorePointRead:
+        read = AgentRestorePointRead.model_validate(row)
+        read.fits_storage = fits_storage(row.content_bytes, self._provisioned_storage_bytes(row.agent_id))
+        return read
 
     def create_restore_point(
         self,
@@ -564,6 +645,7 @@ class RestorePointService:
         with self._locked_agent(agent.id) as current:
             if not managed_update:
                 self._refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
             self._assert_capturable(current, origin)
             restore_point, delivery_ids = self._begin_backup(
                 current,
@@ -576,6 +658,118 @@ class RestorePointService:
 
         self._dispatch(delivery_ids)
         return AgentRestorePointRead.model_validate(restore_point)
+
+    # --- what moving an Agent to another storage size runs ------------------------------
+    # The move asks for these from a background task. Who may move the Agent was settled when
+    # the move was asked for, so they take the actor recorded then and check no permission.
+
+    def last_content_measurement(self, agent_id: UUID) -> ContentMeasurement | None:
+        """What the Agent's files took at its latest measured capture, and when; None if never."""
+        return self.repository.latest_content_measurement(agent_id)
+
+    def capture_for_storage_move(
+        self,
+        agent_id: UUID,
+        actor: ActorIdentity,
+        actor_display: str,
+        *,
+        restore_point_id: UUID,
+        created_by_user_id: UUID | None = None,
+    ) -> AgentRestorePoint:
+        """Start the backup a move takes of the stopped Agent's volume, under the id the move
+        recorded for it beforehand. The caller waits for it."""
+        self._await_agent_volume_release(agent_id)
+        with self._locked_agent(agent_id) as current:
+            self._refuse_during_managed_update(current)
+            self._assert_capturable(current, RestorePointOrigin.PRE_STORAGE_MOVE)
+            restore_point, delivery_ids = self._begin_backup(
+                current,
+                origin=RestorePointOrigin.PRE_STORAGE_MOVE,
+                label=STORAGE_MOVE_LABEL,
+                created_by_user_id=created_by_user_id,
+                restore_point_id=restore_point_id,
+                actor=actor,
+                actor_display=actor_display,
+            )
+        self._dispatch(delivery_ids)
+        return restore_point
+
+    def storage_move_backup_exists(self, agent_id: UUID, restore_point_id: UUID) -> bool:
+        """Whether the backup a move recorded was taken: it is named before it is."""
+        row = self.repository.get_by_id(restore_point_id)
+        return row is not None and row.agent_id == agent_id
+
+    def storage_move_restore_running(self, agent_id: UUID, restore_point_id: UUID) -> bool:
+        """Whether a move's backup is being restored now, by a restore an earlier attempt started."""
+        row = self.repository.get_by_id(restore_point_id)
+        return row is not None and row.agent_id == agent_id and row.status == RestorePointStatus.RESTORING
+
+    def restore_for_storage_move(
+        self, agent_id: UUID, restore_point_id: UUID, actor: ActorIdentity, actor_display: str
+    ) -> None:
+        """Start extracting a move's backup onto the Agent's volume. The caller waits for it.
+
+        No safety copy is taken first: the backup is the copy, and the volume it lands on is
+        new or holds only what the backup does. A failed restore leaves the backup FAILED with
+        its archive intact; `reopen_failed_restore` makes it restorable again.
+        """
+        self._await_agent_volume_release(agent_id)
+        with self._locked_agent(agent_id) as current:
+            if current.status == AgentStatus.RUNNING:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=AGENT_RUNNING_RESTORE_DETAIL)
+            self._refuse_during_managed_update(current)
+            target = self.repository.get_by_id(restore_point_id)
+            if target is None or target.agent_id != agent_id:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=f"Restore point {restore_point_id} not found"
+                )
+            if target.status != RestorePointStatus.READY:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_READY_DETAIL)
+            self._cancel_scheduled_captures(current)
+            if self.repository.has_agent_volume_operation(agent_id):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CAPTURE_IN_FLIGHT_DETAIL)
+            job_name = restore_job_name(target.id)
+            result = self.repository.update_status_with_event(
+                target.id,
+                RestorePointStatus.RESTORING,
+                from_statuses=(RestorePointStatus.READY,),
+                job_name=job_name,
+                event_name=AGENT_RESTORE_POINT_RESTORED,
+                actor=actor,
+                payload=self._event_payload(current, target, actor_display, backup_skipped=True),
+                restored_by_display=actor_display,
+            )
+            if result is None:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_READY_DETAIL)
+            self._provision_restore(current, target, None, job_name, recorded_owner=True)
+        self._dispatch(result.delivery_ids)
+
+    def discard_storage_move_backup(self, agent_id: UUID, restore_point_id: UUID) -> None:
+        """Remove a move's backup once the Agent has its files on the new volume.
+
+        Only a READY backup goes: one still in use, or already gone, is left alone.
+        """
+        agent = self.agent_repository.get_by_id(agent_id)
+        row = self.repository.get_by_id(restore_point_id)
+        if agent is None or row is None or row.agent_id != agent_id:
+            return
+        if self.repository.mark_deleting(row.id, from_statuses=(RestorePointStatus.READY,)):
+            self._remove(agent, row)
+
+    def release_agent_volume(self, agent_id: UUID) -> None:
+        """Delete the finished restore point Jobs that mount the Agent's volume, so a storage
+        move can delete it.
+
+        A finished Job's pod holds the volume's deletion until the Job TTL reaps it, as
+        `_release` says of a restore point's own volume. By then the move's backup is READY,
+        its measurements read, and any restore has ended, so nothing still needs those Jobs. A
+        running one is left alone: the move's wait for the volume ends and the move stops there.
+        """
+        namespace = self.config.k8s_namespace
+        claim = f"agent-{agent_id}"
+        for job in self.k8s.list_jobs(namespace, f"{COMPONENT_LABEL_KEY}={COMPONENT_LABEL}"):
+            if claim in _mounted_claims(job) and _finished(job):
+                self.k8s.delete_job(job.metadata.name, namespace)
 
     def capture_scheduled(self, agent_id: UUID) -> AgentRestorePoint | None:
         """Take a scheduled snapshot of a running Agent, or None when now is not the moment.
@@ -627,6 +821,7 @@ class RestorePointService:
             and agent.status == AgentStatus.RUNNING
             and agent.deleted_at is None
             and not managed_update_in_flight(agent)
+            and not storage_move_unfinished(agent)
             and not self.repository.has_agent_volume_operation(agent.id)
             and not self.repository.find_owing_replay_for_agent(agent.id)
         )
@@ -657,12 +852,13 @@ class RestorePointService:
         actor: ActorIdentity,
         actor_display: str,
         beside_running_agent: bool = False,
+        restore_point_id: UUID | None = None,
     ) -> tuple[AgentRestorePoint, list[UUID]]:
         """Record a capture with its event, then start the Job that writes it.
 
         The caller dispatches the returned deliveries once it has released the lock.
         """
-        restore_point_id = uuid7()
+        restore_point_id = restore_point_id or uuid7()
         restore_point = AgentRestorePoint(
             id=restore_point_id,
             agent_id=agent.id,
@@ -736,11 +932,12 @@ class RestorePointService:
         newest one and never one a user took. Only READY rows count, so a capture in progress
         never pushes out the snapshot it may yet fail to replace.
 
-        Nothing is removed while a managed update runs: its own backup is its way back. The
-        next reconciliation pass removes it once the update is over.
+        Nothing is removed while a managed update runs, or before a storage move has its files
+        back: their own backup is their way back. The next reconciliation pass removes it once
+        they are over.
         """
         agent = self.agent_repository.get_by_id(agent_id)
-        if agent is None or managed_update_in_flight(agent):
+        if agent is None or managed_update_in_flight(agent) or storage_move_unfinished(agent):
             return 0
         removed = self._prune_oldest(
             agent,
@@ -860,6 +1057,7 @@ class RestorePointService:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=AGENT_RUNNING_RESTORE_DETAIL)
             if not managed_update:
                 self._refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
 
             target = self.repository.get_in_scope(restore_point_id, agent_id, scope)
             if target is None:
@@ -869,6 +1067,14 @@ class RestorePointService:
                 )
             if target.status != RestorePointStatus.READY:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_READY_DETAIL)
+            # A managed update rolls back to a backup it took minutes earlier, of this volume.
+            if (
+                not managed_update
+                and target.content_bytes is not None
+                and current.provisioned_storage_bytes is not None
+                and fits_storage(target.content_bytes, current.provisioned_storage_bytes) is False
+            ):
+                raise RestorePointTooLarge(target.content_bytes, current.provisioned_storage_bytes)
             if self.repository.find_owing_replay_for_agent(agent_id):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CAPTURE_IN_FLIGHT_DETAIL)
 
@@ -913,12 +1119,13 @@ class RestorePointService:
             if result is None:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_READY_DETAIL)
 
-            self._provision_restore(current, target, backup, job_name)
+            # A rollback puts back the backup it took of this same volume minutes earlier.
+            self._provision_restore(current, target, backup, job_name, check_fit=not managed_update)
 
         self._dispatch(result.delivery_ids)
 
         refreshed = self.repository.get_in_scope(restore_point_id, agent_id, scope)
-        return AgentRestorePointRead.model_validate(refreshed or target)
+        return self._read(refreshed or target)
 
     def _apply_recorded_configuration_after_restore(self, row: AgentRestorePoint) -> None:
         """Write the recorded configuration once the restore has confirmed success.
@@ -1032,6 +1239,7 @@ class RestorePointService:
             if current.status == AgentStatus.RUNNING:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=AGENT_RUNNING_RESTORE_DETAIL)
             self._refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
 
             target = self.repository.get_in_scope(restore_point_id, agent_id, scope)
             if target is None:
@@ -1082,6 +1290,9 @@ class RestorePointService:
         target: AgentRestorePoint,
         backup: AgentRestorePoint | None,
         job_name: str,
+        *,
+        recorded_owner: bool = False,
+        check_fit: bool = True,
     ) -> None:
         namespace = self.config.k8s_namespace
         try:
@@ -1112,6 +1323,8 @@ class RestorePointService:
                     archive_pvc=target.pvc_name,
                     timeout_seconds=self.config.restore_point_restore_timeout_seconds,
                     image_pull_secret=self.config.agent_image_pull_secret or None,
+                    recorded_owner=recorded_owner,
+                    check_fit=check_fit,
                 ),
             )
         except Exception as exc:
@@ -1147,8 +1360,10 @@ class RestorePointService:
         agent = self.agent_repository.get_by_id(agent_id)
         if agent is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
-        # Above all the update's own backup, which its rollback restores from.
+        # Above all the update's own backup, which its rollback restores from, and a storage
+        # move's, which may hold the only copy of the Agent's files.
         self._refuse_during_managed_update(agent)
+        refuse_during_storage_move(agent)
 
         self._release(restore_point)
 

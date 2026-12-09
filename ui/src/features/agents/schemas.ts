@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { AgentSizeOptionSchema } from "@/features/agent-sizes/schemas";
-import { AgentStorageSizeOptionSchema } from "@/features/agent-storage-sizes/schemas";
+import { AgentStorageMoveSchema, AgentStorageSizeOptionSchema } from "@/features/agent-storage-sizes/schemas";
 import { OrganizationRoleSchema } from "@/features/organizations/schemas";
 import { SkillScopeSchema } from "@/features/skills/schemas";
 
@@ -167,6 +167,8 @@ export const AgentSchema = z.object({
   agentStorageSizeSetByPlatform: z.boolean().default(false),
   /** What its volume asks for, as last read; null until it has started. */
   provisionedStorageBytes: z.number().int().nullable().default(null),
+  /** A move of its files to another storage size: running, interrupted, or how the last one ended. */
+  storageMove: AgentStorageMoveSchema.nullish(),
   /** True when a running Agent's pod was built from older platform code or images. */
   updateAvailable: z.boolean().default(false),
   /** A managed update is running; lifecycle actions are refused until it ends. */
@@ -559,6 +561,7 @@ export const RestorePointOriginSchema = z.enum([
   "PRE_RESET",
   "PRE_UPGRADE",
   "SCHEDULED",
+  "PRE_STORAGE_MOVE",
 ]);
 
 export const RestorePointSkillSchema = z.object({
@@ -597,6 +600,9 @@ export const RestorePointSchema = z.object({
   // Files that shrank or vanished while a snapshot of a running Agent read them.
   changedFileCount: z.number().int().nullable().default(null),
   skippedFileCount: z.number().int().nullable().default(null),
+  // Whether its files fit the storage the Agent has now, as after a move to a smaller size;
+  // null when that can't be told.
+  fitsStorage: z.boolean().nullish(),
   failureReason: z.string().nullable(),
   // True while a confirmed restore still owes the Agent its recorded configuration.
   reapplyConfiguration: z.boolean().default(false),

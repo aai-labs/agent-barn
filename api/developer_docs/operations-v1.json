@@ -1651,6 +1651,11 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/storage-move/finish",
+    "finish_storage_move_organizations__organization_id__agents__agent_id__storage_move_finish_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/agents/{agent_id}/web-chat/messages",
     "send_web_chat_message_organizations__organization_id__agents__agent_id__web_chat_messages_post"
   ],
@@ -1913,6 +1918,11 @@
     "POST",
     "/platform/agents/{agent_id}/restart",
     "restart_platform_agent_platform_agents__agent_id__restart_post"
+  ],
+  [
+    "POST",
+    "/platform/agents/{agent_id}/storage-move/finish",
+    "finish_platform_storage_move_platform_agents__agent_id__storage_move_finish_post"
   ],
   [
     "POST",

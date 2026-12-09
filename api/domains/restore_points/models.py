@@ -18,6 +18,16 @@ from api.infrastructure.shared.models import PaginatedItems
 CONFIG_MANIFEST_VERSION = 2
 
 TERMINAL_STATUSES = (RestorePointStatus.READY, RestorePointStatus.FAILED)
+
+
+@dataclass(frozen=True)
+class ContentMeasurement:
+    """What an Agent's files took when a capture last measured them, and when."""
+
+    content_bytes: int
+    measured_at: datetime | None
+
+
 NON_TERMINAL_STATUSES = (
     RestorePointStatus.PENDING,
     RestorePointStatus.CAPTURING,
@@ -31,7 +41,11 @@ AGENT_VOLUME_BUSY_STATUSES = (*ACTIVE_CAPTURE_STATUSES, RestorePointStatus.RESTO
 
 # Backups taken before an update or a restore. They share the manual limit with the
 # restore points users take, and are the ones removed when that limit is passed.
-AUTOMATIC_BACKUP_ORIGINS = (RestorePointOrigin.PRE_UPGRADE, RestorePointOrigin.PRE_RESTORE)
+AUTOMATIC_BACKUP_ORIGINS = (
+    RestorePointOrigin.PRE_UPGRADE,
+    RestorePointOrigin.PRE_RESTORE,
+    RestorePointOrigin.PRE_STORAGE_MOVE,
+)
 MANUAL_GROUP_ORIGINS = (RestorePointOrigin.MANUAL, *AUTOMATIC_BACKUP_ORIGINS)
 
 
@@ -149,6 +163,10 @@ class AgentRestorePointRead(PydanticBaseModel):
     file_count: int | None
     changed_file_count: int | None
     skipped_file_count: int | None
+    content_bytes: int | None = None
+    # Whether its files fit the storage the Agent has now; None when either is unknown. One
+    # that does not, as after a move to a smaller size, cannot be restored until it has more.
+    fits_storage: bool | None = None
     failure_reason: str | None
     # True while a confirmed restore still owes the Agent its recorded configuration.
     reapply_configuration: bool = False

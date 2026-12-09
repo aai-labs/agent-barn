@@ -29,6 +29,7 @@ import {
 } from "./agent-configuration-utils";
 import { AgentDangerZoneSettings } from "./agent-danger-zone-settings";
 import { AgentErrorBanner } from "./agent-error-banner";
+import { AgentStorageMoveNotice } from "./agent-storage-move-notice";
 import { AgentKeysSettings } from "./agent-keys-settings";
 import { AgentMetaBadges } from "./agent-meta-badges";
 import { AgentOverrideSettings } from "./agent-override-settings";
@@ -183,6 +184,9 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
               </AlertDescription>
             </Alert>
           ))}
+
+        {/* Here too, since the storage it is about is chosen in the Profile section. */}
+        {!agent.parentAgentId && <AgentStorageMoveNotice agent={agent} />}
 
         {/* The navigation panel lists the sections and leads back to the Agent. */}
         <div className="grid gap-8">

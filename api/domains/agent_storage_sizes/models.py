@@ -198,11 +198,16 @@ class OrganizationAgentStorageSizesUpdate(PydanticBaseModel):
 
 
 class AgentStorageSizeChoice(PydanticBaseModel):
-    """The storage size an Agent should have. None follows the platform default."""
+    """The storage size an Agent should have. None follows the platform default.
+
+    `move_data` confirms that a size smaller than the Agent's volume may move its files to a new
+    volume, stopping the Agent while they move. Without it such a size is refused, saying so.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     agent_storage_size_id: UUID | None
+    move_data: bool = False
 
 
 def format_gibibytes(storage_bytes: int) -> str:
