@@ -245,6 +245,28 @@ def test_a_returning_user_who_finished_onboarding_goes_straight_to_the_dashboard
             assert_that(redirect_target(response), equal_to((DASHBOARD, {})))
 
 
+@pytest.mark.parametrize(
+    ("next_path", "landing"),
+    [
+        ("/oauth/consent?request=abc", f"{WEB_APP_URL}/oauth/consent?request=abc"),
+        ("//evil.example/x", f"{WEB_APP_URL}/dashboard"),
+        (r"/\evil.example", f"{WEB_APP_URL}/dashboard"),
+        ("https://evil.example/x", f"{WEB_APP_URL}/dashboard"),
+    ],
+)
+def test_a_returning_user_goes_back_to_the_page_that_sent_them_to_sign_in(next_path, landing):
+    with given(_setup()) as context:
+        finish_google_sign_in(context)
+        users = context.injector.get(UserRepository)
+        user = users.get_by_email(GOOGLE_EMAIL)
+        user.onboarding_completed_at = datetime.now(UTC)
+        users.save(user)
+
+        response = finish_google_sign_in(context, origin="login", next_path=next_path)
+
+        assert_that(response.headers["location"], equal_to(landing))
+
+
 def test_a_google_account_whose_address_changed_still_finds_its_user():
     with given(_setup()) as context:
         finish_google_sign_in(context)

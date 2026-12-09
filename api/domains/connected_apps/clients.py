@@ -1,6 +1,6 @@
 import json
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 import httpx
 from injector import singleton
@@ -8,7 +8,7 @@ from injector import singleton
 from api.domains.connected_apps.models import MAX_CLIENT_NAME_LENGTH, MAX_REDIRECT_URIS, MAX_URI_LENGTH
 from api.infrastructure.public_http import NonPublicDestination, pin_to_public_address
 
-LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 WEB_AND_BLOCKED_SCHEMES = frozenset({"http", "https", "javascript", "data", "file", "vbscript", "about", "blob"})
 METADATA_DOCUMENT_MAX_BYTES = 5_000
 METADATA_DOCUMENT_TIMEOUT_SECONDS = 5
@@ -31,6 +31,33 @@ class ClientMetadata:
     grant_types: list[str]
 
 
+def _split(uri: str) -> SplitResult | None:
+    try:
+        return urlsplit(uri)
+    except ValueError:
+        return None
+
+
+def is_loopback_redirect(uri: str) -> bool:
+    parts = _split(uri)
+    return parts is not None and parts.scheme == "http" and "@" not in parts.netloc and parts.hostname in LOOPBACK_HOSTS
+
+
+def redirect_uri_is_registered(requested: str, registered: list[str]) -> bool:
+    """Exact match, except that a loopback redirect may use any port (RFC 8252 section 7.3)."""
+    if requested in registered:
+        return True
+    if not is_loopback_redirect(requested):
+        return False
+    wanted = urlsplit(requested)
+    return any(
+        is_loopback_redirect(uri)
+        and (parts := urlsplit(uri)).hostname == wanted.hostname
+        and (parts.path, parts.query) == (wanted.path, wanted.query)
+        for uri in registered
+    )
+
+
 def check_redirect_uris(redirect_uris: object) -> list[str]:
     """Accept https, http on a loopback host, and an app's own custom scheme (RFC 8252), except browser-run ones."""
     uris = [uri for uri in redirect_uris if isinstance(uri, str)] if isinstance(redirect_uris, list) else []
@@ -42,9 +69,11 @@ def check_redirect_uris(redirect_uris: object) -> list[str]:
     ):
         raise ClientMetadataError("invalid_redirect_uri", f"redirect_uris must list 1 to {MAX_REDIRECT_URIS} URIs")
     for uri in uris:
-        parts = urlsplit(uri)
+        parts = _split(uri)
+        if parts is None:
+            raise ClientMetadataError("invalid_redirect_uri", f"Unsupported redirect URI: {uri[:200]}")
         secure = parts.scheme == "https" and bool(parts.hostname)
-        loopback = parts.scheme == "http" and parts.netloc.rsplit(":", 1)[0] in LOOPBACK_HOSTS
+        loopback = is_loopback_redirect(uri)
         custom = parts.scheme not in WEB_AND_BLOCKED_SCHEMES and bool(parts.scheme) and bool(parts.netloc or parts.path)
         if len(uri) > MAX_URI_LENGTH or parts.fragment or not (secure or loopback or custom):
             raise ClientMetadataError("invalid_redirect_uri", f"Unsupported redirect URI: {uri[:200]}")
@@ -77,8 +106,14 @@ def check_client_metadata(metadata: object) -> ClientMetadata:
 
 def is_metadata_document_url(client_id: str) -> bool:
     """A Client ID Metadata Document client_id: an https URL with a path."""
-    parts = urlsplit(client_id)
-    return parts.scheme == "https" and bool(parts.hostname) and parts.path not in {"", "/"} and not parts.fragment
+    parts = _split(client_id)
+    return (
+        parts is not None
+        and parts.scheme == "https"
+        and bool(parts.hostname)
+        and parts.path not in {"", "/"}
+        and not parts.fragment
+    )
 
 
 def parse_metadata_document(client_id: str, body: bytes) -> ClientMetadata:

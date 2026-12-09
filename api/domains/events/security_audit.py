@@ -46,6 +46,7 @@ from api.domains.events.catalog import (
     COMMUNICATION_DELIVERY_DEAD_LETTERED,
     COMMUNICATION_DELIVERY_RECOVERED,
     COMMUNICATION_DELIVERY_RETRY_REQUESTED,
+    CONNECTED_APP_AUTHORIZED,
     ORGANIZATION_AGENT_LIMIT_CHANGED,
     ORGANIZATION_AGENT_SETTINGS_CHANGED,
     ORGANIZATION_AGENT_SIZES_CHANGED,
@@ -174,6 +175,7 @@ class SecurityAuditProjection:
     supported_events: ClassVar[Sequence[SupportedEvent]] = (
         SupportedEvent(API_KEY_CREATED, 1),
         SupportedEvent(API_KEY_REVOKED, 1),
+        SupportedEvent(CONNECTED_APP_AUTHORIZED, 1),
         SupportedEvent(ORGANIZATION_ROLE_CHANGED, 1),
         SupportedEvent(AGENT_ACCESS_GRANTED, 1),
         SupportedEvent(AGENT_ACCESS_REVOKED, 1),

@@ -6,9 +6,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 
 ## Current state
 
-- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools; OAuth client registration, metadata documents, authorization data and cleanup.
-- In transition: OAuth sign-in for Connected Apps; registration exists, but nothing issues tokens yet.
-- Next: authorize endpoint and consent page (slice 8).
+- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools; OAuth client registration, metadata documents, authorization data and cleanup; authorize endpoint and consent page; return to the requesting page after login.
+- In transition: OAuth sign-in for Connected Apps; a person can approve an app, but nothing exchanges the code for tokens yet.
+- Next: token endpoint, discovery and OAuth tokens at the MCP endpoint (slice 9).
 - Blockers: none.
 
 ## Changes
@@ -59,3 +59,10 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 ### 2026-12-09 — slice 7 follow-up
 
 - Changed: OAuth client redirect URIs also accept desktop apps' custom schemes (RFC 8252), refusing `javascript`, `data`, `file`, `vbscript`, `about` and `blob`. Decided by the maintainers so Cursor versions that register `cursor://` can connect.
+
+### 2026-12-09 — slice 8
+
+- Delivered: `GET /api/v1/oauth/authorize` (PKCE S256, exact redirect match with any loopback port, `resource` = an Organization's MCP URL, RFC 9207 `iss`); session-only consent routes `GET/approve/deny /api/v1/oauth/authorization-requests/{id}`; consent page `/oauth/consent`; `connected_app.authorized` audit event; login returns to `?next=` for password and Google sign-in.
+- Decided (in implementation): a request without `agents:read`-only scope asks for full access; requests last 10 minutes and codes 5 minutes; `MCP_PUBLIC_BASE_URL` (default `WEB_APP_URL`) builds the MCP and issuer URLs.
+- Fixed: malformed redirect URIs and `http://[::1]` without a port were mishandled at registration.
+- Follow-up: token endpoint, discovery and `abo_` tokens (slice 9).

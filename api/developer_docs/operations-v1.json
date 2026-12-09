@@ -271,6 +271,11 @@
   ],
   [
     "GET",
+    "/oauth/authorization-requests/{authorization_id}",
+    "get_authorization_request_oauth_authorization_requests__authorization_id__get"
+  ],
+  [
+    "GET",
     "/onboarding",
     "read_onboarding_onboarding_get"
   ],
@@ -1403,6 +1408,16 @@
     "POST",
     "/integrations/google/token",
     "google_token_exchange_integrations_google_token_post"
+  ],
+  [
+    "POST",
+    "/oauth/authorization-requests/{authorization_id}/approve",
+    "approve_authorization_request_oauth_authorization_requests__authorization_id__approve_post"
+  ],
+  [
+    "POST",
+    "/oauth/authorization-requests/{authorization_id}/deny",
+    "deny_authorization_request_oauth_authorization_requests__authorization_id__deny_post"
   ],
   [
     "POST",

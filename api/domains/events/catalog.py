@@ -85,6 +85,7 @@ PLATFORM_CREDIT_PURCHASE_UNAPPLIED = "platform.credit_purchase.unapplied"
 PLATFORM_ORGANIZATION_SETTINGS_CHANGED = "platform.organization_settings.changed"
 API_KEY_CREATED = "api_key.created"
 API_KEY_REVOKED = "api_key.revoked"
+CONNECTED_APP_AUTHORIZED = "connected_app.authorized"
 USER_LOGGED_IN = "user.logged_in"
 USER_SIGNED_UP = "user.signed_up"
 USER_ONBOARDING_COMPLETED = "user.onboarding.completed"
@@ -1178,6 +1179,18 @@ class ApiKeyChangedPayload(BaseModel):
     subject_display: str
 
 
+class ConnectedAppAuthorizedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: UUID
+    request_id: UUID
+    client_id: str
+    client_name: str | None
+    access_mode: str
+    actor_display: str
+    subject_display: str
+
+
 class UserLoggedInPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1798,6 +1811,15 @@ def build_default_event_registry() -> DomainEventRegistry:
                 event_scope=EventScope.PLATFORM,
             )
         )
+    registry.register(
+        DomainEventDefinition(
+            event_name=CONNECTED_APP_AUTHORIZED,
+            schema_version=1,
+            payload_model=ConnectedAppAuthorizedPayload,
+            handler_names=(SECURITY_AUDIT_HANDLER,),
+            event_scope=EventScope.ORGANIZATION,
+        )
+    )
     registry.register(
         DomainEventDefinition(
             event_name=USER_LOGGED_IN,

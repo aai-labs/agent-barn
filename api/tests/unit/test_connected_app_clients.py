@@ -10,6 +10,7 @@ from api.domains.connected_apps.clients import (
     check_redirect_uris,
     is_metadata_document_url,
     parse_metadata_document,
+    redirect_uri_is_registered,
 )
 from api.domains.connected_apps.models import OAuthClient, OAuthClientSource
 from api.domains.connected_apps.service import OAuthClientService
@@ -24,6 +25,7 @@ DOCUMENT_URL = "https://app.example/oauth/client.json"
         "http://127.0.0.1:33418/callback",
         "http://localhost/callback",
         "http://[::1]:8080/callback",
+        "http://[::1]/callback",
         "cursor://anysphere.cursor-mcp/oauth/callback",
         "com.example.app:/callback",
     ],
@@ -48,6 +50,7 @@ def test_https_loopback_and_custom_scheme_redirects_are_accepted(uri: str) -> No
         ["about:blank"],
         ["blob:https://app.example/1"],
         ["cursor:"],
+        ["http://[::1/callback"],
         [],
         [f"https://app.example/{index}" for index in range(11)],
         "https://app.example/callback",
@@ -168,3 +171,27 @@ def test_an_unregistered_client_id_is_refused() -> None:
         service.resolve("0b0c1f9e-6a43-4c55-9d43-0f3c8a7b1e2d")
 
     assert refused.value.error == "invalid_client"
+
+
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [
+        ("https://app.example/cb", True),
+        ("https://app.example:8443/cb", False),
+        ("https://app.example/cb?extra=1", False),
+        ("http://127.0.0.1:53111/cb", True),
+        ("http://localhost:4000/cb", False),
+        ("http://127.0.0.1:53111/other", False),
+        ("http://[::1]:9000/cb", True),
+        ("cursor://anysphere.cursor-mcp/oauth/callback", True),
+    ],
+)
+def test_a_redirect_matches_exactly_except_for_a_loopback_port(requested: str, expected: bool) -> None:
+    registered = [
+        "https://app.example/cb",
+        "http://127.0.0.1/cb",
+        "http://[::1]:1234/cb",
+        "cursor://anysphere.cursor-mcp/oauth/callback",
+    ]
+
+    assert redirect_uri_is_registered(requested, registered) is expected

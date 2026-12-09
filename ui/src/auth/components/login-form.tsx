@@ -8,22 +8,27 @@ import { toast } from "sonner";
 
 import { AuthField, AuthFrame } from "@/auth/components/auth-frame";
 import { useAuthActions } from "@/auth/hooks/use-auth-actions";
+import { safeReturnPath } from "@/auth/return-path";
 import { LoginFormData, LoginSchema } from "@/auth/schemas";
 import { GoogleSignInButton, SignInError } from "@/features/onboarding/components/google-sign-in";
 
 /**
  * The one front door, at /login and /signup: Google signs anyone in (and signs someone new
- * up for a trial); a password logs in an existing account.
+ * up for a trial); a password logs in an existing account. Either way the person returns to
+ * `returnPath` when a page sent them here to log in.
  */
 export function LoginForm({
   signInError,
   origin,
   tierKey,
+  returnPath,
 }: {
   signInError?: string | null;
   origin: "login" | "signup";
   tierKey?: string;
+  returnPath?: string;
 }) {
+  const landing = safeReturnPath(returnPath);
   const router = useRouter();
   const { login, isLoggingIn } = useAuthActions();
   const {
@@ -41,7 +46,7 @@ export function LoginForm({
       password: values.password,
       onSuccess: () => {
         toast.success("Logged in successfully.");
-        router.push("/dashboard");
+        router.push(landing ?? "/dashboard");
       },
       onError: (error) => {
         toast.error(error.message || "Unable to login.");
@@ -53,7 +58,7 @@ export function LoginForm({
     <AuthFrame title="Welcome to Agent Barn" subtitle="Log in, or sign up with Google to start a free trial.">
       <div className="flex flex-col gap-2.5">
         <SignInError code={signInError} />
-        <GoogleSignInButton origin={origin} tierKey={tierKey} />
+        <GoogleSignInButton origin={origin} tierKey={tierKey} returnPath={landing ?? undefined} />
       </div>
 
       <div className="my-5 flex items-center gap-3 text-[12px]" style={{ color: "var(--ink-4)" }}>

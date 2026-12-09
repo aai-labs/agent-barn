@@ -205,10 +205,11 @@ def signup():
 def start_google_sign_in(
     origin: str = Query(default="signup"),
     tier: str | None = Query(default=None, max_length=32),
+    return_path: str | None = Query(default=None, alias="next", max_length=2048),
     service: GoogleSignInService = Injected(GoogleSignInService),
     config: Config = Injected(Config),
 ):
-    started = service.start(origin, tier)
+    started = service.start(origin, tier, return_path)
     response = RedirectResponse(started.redirect_url, status_code=status.HTTP_302_FOUND)
     if started.nonce is not None:
         # Lax, not None: the browser must send it on Google's top-level redirect back to

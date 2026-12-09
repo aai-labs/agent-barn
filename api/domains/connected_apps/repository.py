@@ -1,11 +1,23 @@
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID, uuid4
 
 from injector import inject, singleton
 from sqlalchemy import delete, exists
-from sqlmodel import Session, col
+from sqlmodel import Session, col, select
 
+from api.domains.api_keys.models import ApiKeyAccessMode
 from api.domains.connected_apps.models import ConnectedApp, ConnectedAppToken, OAuthAuthorization, OAuthClient
+from api.domains.events.catalog import CONNECTED_APP_AUTHORIZED, EVENT_REGISTRY
+from api.domains.events.models import (
+    ActorIdentity,
+    ActorIdentityType,
+    EventDelivery,
+    EventScope,
+    SubjectIdentity,
+    SubjectIdentityType,
+)
+from api.domains.events.repository import OutboxMessageRepository
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
 
@@ -49,3 +61,93 @@ class OAuthClientRepository:
                 tokens=int(tokens.rowcount or 0),
                 clients=int(clients.rowcount or 0),
             )
+
+
+@dataclass(frozen=True)
+class Approval:
+    user_id: UUID
+    user_display: str
+    access_mode: ApiKeyAccessMode
+    code_hash: str
+    code_expires_at: datetime
+
+
+@inject
+@singleton
+@dataclass
+class OAuthAuthorizationRepository:
+    delegate: PostgresRepositoryDelegate
+    outbox: OutboxMessageRepository
+
+    def create(self, authorization: OAuthAuthorization) -> OAuthAuthorization:
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            session.add(authorization)
+            session.commit()
+            return authorization
+
+    def get(self, authorization_id: UUID) -> tuple[OAuthAuthorization, OAuthClient] | None:
+        with Session(self.delegate.engine) as session:
+            row = session.exec(
+                select(OAuthAuthorization, OAuthClient)
+                .join(OAuthClient, col(OAuthClient.id) == OAuthAuthorization.oauth_client_id)
+                .where(OAuthAuthorization.id == authorization_id)
+            ).one_or_none()
+            return (row[0], row[1]) if row else None
+
+    def _lock_pending(self, session: Session, authorization_id: UUID, now: datetime) -> OAuthAuthorization | None:
+        return session.exec(
+            select(OAuthAuthorization)
+            .where(
+                OAuthAuthorization.id == authorization_id,
+                col(OAuthAuthorization.code_hash).is_(None),
+                col(OAuthAuthorization.expires_at) > now,
+            )
+            .with_for_update()
+        ).one_or_none()
+
+    def approve(
+        self, authorization_id: UUID, client: OAuthClient, approval: Approval, now: datetime
+    ) -> tuple[OAuthAuthorization, list[UUID]] | None:
+        """Record the person's consent and the code's hash, with its audit event, unless it was answered meanwhile."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            authorization = self._lock_pending(session, authorization_id, now)
+            if authorization is None:
+                return None
+            authorization.user_id = approval.user_id
+            authorization.granted_access_mode = approval.access_mode
+            authorization.code_hash = approval.code_hash
+            authorization.expires_at = approval.code_expires_at
+            session.add(authorization)
+            event = EVENT_REGISTRY.build_event(
+                event_name=CONNECTED_APP_AUTHORIZED,
+                schema_version=1,
+                occurred_at=now,
+                organization_id=authorization.organization_id,
+                event_scope=EventScope.ORGANIZATION,
+                actor=ActorIdentity(type=ActorIdentityType.USER, id=approval.user_id),
+                subject=SubjectIdentity(type=SubjectIdentityType.USER, id=approval.user_id),
+                correlation_id=uuid4(),
+                payload={
+                    "user_id": approval.user_id,
+                    "request_id": authorization.id,
+                    "client_id": client.client_id,
+                    "client_name": client.client_name,
+                    "access_mode": approval.access_mode.value,
+                    "actor_display": approval.user_display,
+                    "subject_display": approval.user_display,
+                },
+            )
+            self.outbox.stage(session=session, event=event, registry=EVENT_REGISTRY)
+            session.flush()
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
+            session.commit()
+            return authorization, delivery_ids
+
+    def deny(self, authorization_id: UUID, now: datetime) -> OAuthAuthorization | None:
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            authorization = self._lock_pending(session, authorization_id, now)
+            if authorization is None:
+                return None
+            session.delete(authorization)
+            session.commit()
+            return authorization

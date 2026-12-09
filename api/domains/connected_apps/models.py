@@ -99,3 +99,24 @@ class ClientRegistrationResponse(DTO):
     grant_types: list[str]
     response_types: list[str]
     token_endpoint_auth_method: str
+
+
+class AuthorizationRequestRead(DTO):
+    id: UUID
+    client_id: str
+    client_name: str | None
+    client_id_is_url: bool
+    redirect_origin: str
+    loopback_only: bool
+    requested_access_mode: ApiKeyAccessMode
+    organization_id: UUID
+    organization_name: str
+    expires_at: datetime
+
+
+class AuthorizationApproval(DTO):
+    access_mode: ApiKeyAccessMode
+
+
+class AuthorizationDecisionRead(DTO):
+    redirect_url: str
