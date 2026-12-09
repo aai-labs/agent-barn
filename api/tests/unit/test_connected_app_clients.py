@@ -24,9 +24,11 @@ DOCUMENT_URL = "https://app.example/oauth/client.json"
         "http://127.0.0.1:33418/callback",
         "http://localhost/callback",
         "http://[::1]:8080/callback",
+        "cursor://anysphere.cursor-mcp/oauth/callback",
+        "com.example.app:/callback",
     ],
 )
-def test_https_and_loopback_redirects_are_accepted(uri: str) -> None:
+def test_https_loopback_and_custom_scheme_redirects_are_accepted(uri: str) -> None:
     assert check_redirect_uris([uri]) == [uri]
 
 
@@ -38,7 +40,14 @@ def test_https_and_loopback_redirects_are_accepted(uri: str) -> None:
         ["http://user@127.0.0.1/callback"],
         ["https://app.example/callback#fragment"],
         ["javascript:alert(1)"],
-        ["com.example.app:/callback"],
+        ["JavaScript:alert(1)"],
+        [" javascript:alert(1)"],
+        ["data:text/html,hi"],
+        ["file:///etc/passwd"],
+        ["vbscript:msgbox"],
+        ["about:blank"],
+        ["blob:https://app.example/1"],
+        ["cursor:"],
         [],
         [f"https://app.example/{index}" for index in range(11)],
         "https://app.example/callback",

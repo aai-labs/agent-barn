@@ -9,6 +9,7 @@ from api.domains.connected_apps.models import MAX_CLIENT_NAME_LENGTH, MAX_REDIRE
 from api.infrastructure.public_http import NonPublicDestination, pin_to_public_address
 
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
+WEB_AND_BLOCKED_SCHEMES = frozenset({"http", "https", "javascript", "data", "file", "vbscript", "about", "blob"})
 METADATA_DOCUMENT_MAX_BYTES = 5_000
 METADATA_DOCUMENT_TIMEOUT_SECONDS = 5
 SUPPORTED_GRANT_TYPES = frozenset({"authorization_code", "refresh_token"})
@@ -31,7 +32,7 @@ class ClientMetadata:
 
 
 def check_redirect_uris(redirect_uris: object) -> list[str]:
-    """Accept https, and http on a loopback host for apps that listen locally (RFC 8252)."""
+    """Accept https, http on a loopback host, and an app's own custom scheme (RFC 8252), except browser-run ones."""
     uris = [uri for uri in redirect_uris if isinstance(uri, str)] if isinstance(redirect_uris, list) else []
     if (
         not uris
@@ -44,7 +45,8 @@ def check_redirect_uris(redirect_uris: object) -> list[str]:
         parts = urlsplit(uri)
         secure = parts.scheme == "https" and bool(parts.hostname)
         loopback = parts.scheme == "http" and parts.netloc.rsplit(":", 1)[0] in LOOPBACK_HOSTS
-        if len(uri) > MAX_URI_LENGTH or parts.fragment or not (secure or loopback):
+        custom = parts.scheme not in WEB_AND_BLOCKED_SCHEMES and bool(parts.scheme) and bool(parts.netloc or parts.path)
+        if len(uri) > MAX_URI_LENGTH or parts.fragment or not (secure or loopback or custom):
             raise ClientMetadataError("invalid_redirect_uri", f"Unsupported redirect URI: {uri[:200]}")
     return uris
 

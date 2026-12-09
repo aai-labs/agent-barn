@@ -55,3 +55,7 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 - Decided: scopes `agents:read`/`agents:write` with the person choosing on consent; one-hour access and 30-day rolling refresh tokens; refresh token reuse revokes the Connected App.
 - Changed: API chart 0.23.0 → 0.24.0; test cleanup truncates `oauth_client`.
 - Follow-up: authorize endpoint and consent page (slice 8).
+
+### 2026-12-09 — slice 7 follow-up
+
+- Changed: OAuth client redirect URIs also accept desktop apps' custom schemes (RFC 8252), refusing `javascript`, `data`, `file`, `vbscript`, `about` and `blob`. Decided by the maintainers so Cursor versions that register `cursor://` can connect.
