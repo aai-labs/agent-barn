@@ -1,0 +1,30 @@
+# Agent Browser — change log
+
+Status: Active
+Epic: Agent Browser (requested 2026-12-09; no ticket yet)
+Related context: [Agent Browser](../agent-browser.md), [Agent Sizes](../agent-sizes.md), [runtime and deployment](../../architecture/runtime-and-deployment.md), [ADR (proposed)](../../adr/2026-12-09-agents-install-their-own-browser.md), [RBAC brief](../rbac/IMPLEMENTATION-BRIEF.md)
+
+An Organization turns Browser on for an Agent; at its next start the Agent gets agent-browser and Chrome for Testing on its volume and is told how to use them. The first user is a developer Agent that checks features in our own dashboard.
+
+## Current state
+
+- Delivered (on branch `agent-browser-setting`, not merged): the Chrome libraries in `openclaw-base` 0.7.10; the per-Agent setting with `agent.browser.manage`, the 2Gi memory rule, `pending_browser` and its audit Event; the background install and the `AGENTS.md` section at start; the Browser tile.
+- In transition: nothing. Agents without Browser on start exactly as before, apart from the new image's libraries.
+- Next: merge; then run the local end-to-end check on a deployed image (below) before turning it on for the developer Agent.
+- Blockers: the ADR is Proposed until maintainers confirm the points it lists. Open, none blocking: whether the default 1Gi storage size should also be refused (the install needs about 440MB and skips itself under 700MiB free); whether Hermes follows.
+
+## Changes
+
+### 2026-12-09 — Agent Browser — branch `agent-browser-setting`
+
+- Delivered: Owners and Admins turn Browser on or off on the Agent's Profile. Turning it on needs an OpenClaw Agent on a size with at least a 2Gi memory limit, and the refusal names the size to choose. A running Agent keeps going and shows "Pending: applies on restart"; at its next start it installs agent-browser 0.45.0 and Chrome for Testing in the background and gets a Browser section in `AGENTS.md`.
+- Changed:
+  - Image: `openclaw-base` carries the shared libraries and fonts Chrome loads, no browser; `VERSION` 0.7.10; the smoke test checks the libraries resolve.
+  - Schema (migration `3d87eabae790`): `agent.browser_enabled`, `agent.running_browser`; the `agent.browser.manage` Permission row.
+  - API: `PUT /organizations/{id}/agents/{agent_id}/browser`; `AgentRead.browser_enabled`, `pending_browser`, `browser_size_too_small`; the Organization's size choice under 2Gi is refused while Browser is on.
+  - RBAC: `agent.browser.manage` for Organization Owners and Admins; no Agent Access Role grants it.
+  - Events: `agent.browser.changed` (Organization scope, Security Audit).
+  - Runtime: `browser-setup.sh` in the ConfigMap, run in the background by `start.sh`; restore points leave `browser/` out. The provisioning change moves the runtime configuration digest once, so running Agents are offered an update until they restart.
+  - UI: the Browser tile in Runtime & deployment.
+  - Docs: [`../agent-browser.md`](../agent-browser.md), the ADR, runtime and deployment, the RBAC brief, domain events, `CONTEXT.md`, the index.
+- Follow-up: the local end-to-end check against the cluster.
