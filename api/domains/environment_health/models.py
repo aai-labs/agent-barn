@@ -33,6 +33,9 @@ class EnvironmentSource(str, enum.Enum):
     RESOURCE_QUOTAS = "resource_quotas"
     EVENTS = "events"
     PROMETHEUS = "prometheus"
+    # Each node's volume figures (the kubelet's stats/summary, `nodes/stats`), which only a
+    # cluster-level grant allows; without it Agent volumes fall back to their own health server.
+    KUBELET = "kubelet"
 
 
 class SourceState(str, enum.Enum):
@@ -238,12 +241,58 @@ class VolumeClaimRead(PydanticBaseModel):
     created_at: datetime | None = None
 
 
+class VolumeUsageLevel(str, enum.Enum):
+    """How full a volume is, at the same thresholds as the capacity lines."""
+
+    OK = "ok"
+    WARNING = "warning"
+    CRITICAL = "critical"
+    NOT_MEASURED = "not_measured"
+
+
+class NotMeasuredReason(str, enum.Enum):
+    # No running pod mounts it: a stopped Agent, an idle restore point, an orphan.
+    NOT_MOUNTED = "not_mounted"
+    # The file system is far larger than the claim, as on storage that does not enforce
+    # sizes (local-path, NFS without quotas): the figure would be the host's disk.
+    SIZE_NOT_ENFORCED = "size_not_enforced"
+    # Mounted, but neither the kubelet nor the Agent's health server gave a figure.
+    NO_READING = "no_reading"
+
+
+class VolumeUsageSource(str, enum.Enum):
+    KUBELET = "kubelet"
+    # The Agent's own health server. It can only speak for its own volume.
+    AGENT = "agent"
+
+
+class VolumeUsageRead(PydanticBaseModel):
+    """How full one claim's volume is, as its storage reports it. Figures are None when not measured."""
+
+    name: str
+    group: VolumeGroup
+    agent: AgentRefRead | None = None
+    requested_bytes: int | None = None
+    size_bytes: int | None = None
+    used_bytes: int | None = None
+    available_bytes: int | None = None
+    # Used over used plus available, as `df` shows it: blocks reserved for root count for neither.
+    used_ratio: float | None = None
+    level: VolumeUsageLevel
+    not_measured: NotMeasuredReason | None = None
+    source: VolumeUsageSource | None = None
+    # Set when the figures are the last the Agent reported before it stopped, not a reading of now.
+    last_measured_at: datetime | None = None
+
+
 class VolumeAllocationRead(PydanticBaseModel):
     total_claims: int = 0
     total_requested_bytes: int = 0
     groups: list[VolumeGroupRead] = Field(default_factory=list)
     # Only the claims that need a look: orphaned, or not Bound.
     attention: list[VolumeClaimRead] = Field(default_factory=list)
+    # Every claim's fill, fullest first and those not measured last.
+    usage: list[VolumeUsageRead] = Field(default_factory=list)
 
 
 class WorkloadKind(str, enum.Enum):
@@ -342,6 +391,7 @@ class ListTotalsRead(PydanticBaseModel):
     pod_issues: int = 0
     idle_agents: int = 0
     volume_claims: int = 0
+    volume_usage: int = 0
     events: int = 0
 
 
