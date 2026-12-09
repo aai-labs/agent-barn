@@ -321,6 +321,28 @@ test.describe("Organizations choosing Agent storage", () => {
     await expect(page.getByTestId("agent-storage-move-notice")).toHaveCount(0);
   });
 
+  test("the storage says when the last move didn't happen because the agent couldn't be stopped", async ({ page }) => {
+    await openAgent(page, {
+      ...movableAgent(),
+      storage_move: {
+        in_progress: false,
+        interrupted: false,
+        step: null,
+        outcome: "NOT_STOPPED",
+        target_storage_size: null,
+        restore_point_id: null,
+        failure_reason: "The Agent could not be stopped to move its files.",
+      },
+    });
+    await new AgentStorageSizeDataSupport(page).interceptOrganizationStorageSizes({ allowed: [MEDIUM, LARGE] });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+
+    await expect(page.getByTestId("agent-storage-move-outcome")).toHaveText(
+      "The last move to a smaller size didn't happen: the agent couldn't be stopped to move its files. Try again.",
+    );
+  });
+
   test("an agent whose files moved but that didn't start again says so", async ({ page }) => {
     await openAgent(page, {
       ...mockAgent,

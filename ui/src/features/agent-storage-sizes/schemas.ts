@@ -59,7 +59,7 @@ export const AgentStorageMoveSchema = z.object({
   inProgress: z.boolean(),
   interrupted: z.boolean(),
   step: z.enum(["CAPTURING", "REPLACING", "RESTORING", "STARTING", "RECOVERING"]).nullish(),
-  outcome: z.enum(["SUCCEEDED", "BACKUP_FAILED", "TOO_LARGE", "MOVE_FAILED"]).nullish(),
+  outcome: z.enum(["SUCCEEDED", "NOT_STOPPED", "BACKUP_FAILED", "TOO_LARGE", "MOVE_FAILED"]).nullish(),
   /** The size it is moving to, while it runs or is interrupted. */
   targetStorageSize: AgentStorageSizeOptionSchema.nullish(),
   restorePointId: z.string().uuid().nullish(),

@@ -168,6 +168,8 @@ function StorageMoveOutcome({ agent }: { agent: Agent }) {
   let message: string | null = null;
   if (move?.outcome === "TOO_LARGE") {
     message = `The last move to a smaller size didn't happen. ${move.failureReason ?? "Its files need more room."}`;
+  } else if (move?.outcome === "NOT_STOPPED") {
+    message = "The last move to a smaller size didn't happen: the agent couldn't be stopped to move its files. Try again.";
   } else if (move?.outcome === "BACKUP_FAILED") {
     message = "The last move to a smaller size didn't happen: its files could not be backed up first.";
   } else if (move?.outcome === "MOVE_FAILED") {

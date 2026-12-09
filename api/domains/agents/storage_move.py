@@ -30,6 +30,7 @@ from api.domains.agent_storage_sizes.lookup import AgentStorageSizeLookupService
 from api.domains.agent_storage_sizes.models import GIB
 from api.domains.agents.models import (
     Agent,
+    AgentStatus,
     RestorePointStatus,
     StorageMoveOutcome,
     StorageMoveStep,
@@ -42,6 +43,7 @@ from api.domains.restore_points.service import RestorePointService
 
 logger = logging.getLogger(__name__)
 
+NOT_STOPPED_DETAIL = "The Agent could not be stopped to move its files."
 BACKUP_FAILED_DETAIL = "The backup of the Agent's files could not be taken."
 UNMEASURED_DETAIL = "The backup did not say how much space the Agent's files need."
 UNREAD_VOLUME_DETAIL = "How much storage the Agent has now could not be read."
@@ -115,6 +117,13 @@ class StorageMoveService:
         if not self.restore_points.storage_move_backup_exists(agent.id, backup_id):
             try:
                 self.agents.stop_for_storage_move(agent.id, actor)
+            except Exception:
+                # Another lifecycle operation holding the Agent, or one that would not stop.
+                logger.exception("The storage move of agent %s could not stop it", agent.id)
+                self._end_unchanged(agent, actor, StorageMoveOutcome.NOT_STOPPED, NOT_STOPPED_DETAIL)
+                self.repository.forget_storage_move_backup(agent.id, backup_id)
+                return True
+            try:
                 self.restore_points.capture_for_storage_move(agent.id, actor, actor_display, restore_point_id=backup_id)
             except Exception:
                 logger.exception("The storage move of agent %s could not back its files up", agent.id)
@@ -165,7 +174,9 @@ class StorageMoveService:
         The backup goes last. Until the move is recorded as ended, resuming it finds the backup
         and ends the same way; once it is, a backup left behind is only a restore point to remove.
         """
-        if agent.storage_move_restart:
+        # One that never stopped, as when the stop itself failed, is left running as it is.
+        current = self.repository.get_by_id(agent.id)
+        if agent.storage_move_restart and current is not None and current.status != AgentStatus.RUNNING:
             self.agents.start_for_storage_move(agent.id, actor)
         self.repository.finish_storage_move(agent.id, outcome, failure_reason=reason)
         if backup_id is not None:

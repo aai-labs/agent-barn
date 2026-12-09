@@ -17,6 +17,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi import HTTPException, status
 from hamcrest import assert_that, contains_string, equal_to, has_length, none, not_none
 from kubernetes.client import (
     V1Job,
@@ -52,7 +53,7 @@ from api.domains.agents.models import (
 )
 from api.domains.agents.repository import AgentRepository
 from api.domains.agents.restore_point_job import EXIT_RESTORE_FAILED, EXIT_RESTORE_TOO_LARGE
-from api.domains.agents.storage_move import StorageMoveService
+from api.domains.agents.storage_move import NOT_STOPPED_DETAIL, StorageMoveService
 from api.domains.agents.storage_move_resume import StorageMoveResumeRunner
 from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.restore_points.repository import RestorePointRepository
@@ -464,6 +465,33 @@ def test_a_backup_that_fails_leaves_the_agent_where_it_was():
             assert_that(agent.agent_storage_size_id, none())
             assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.BACKUP_FAILED))
             assert_that(agent.storage_move_failure_reason, equal_to("capture failed: disk error"))
+            assert_that(storage_move_unfinished(agent), equal_to(False))
+
+
+def test_an_agent_that_cannot_be_stopped_is_left_running_and_says_why(monkeypatch):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        cluster = _Cluster(context, content_bytes=1 * GIB)
+
+        def busy(agent_id, actor):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="lifecycle operation in progress")
+
+        agents = context.injector.get(agent_service.AgentService)
+        monkeypatch.setattr(agents, "stop_for_storage_move", busy)
+        starts: list = []
+        monkeypatch.setattr(agents, "start_for_storage_move", lambda agent_id, actor: starts.append(agent_id))
+
+        with when("the Agent cannot be stopped for the move"):
+            _move(context, small, restart=True)
+
+        with then("no backup is taken, the running Agent is not started again, and the move says why"):
+            assert_that(cluster.captures_started, equal_to(0))
+            assert_that(starts, equal_to([]))
+            agent = _stored_agent(context)
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.NOT_STOPPED))
+            assert_that(agent.storage_move_failure_reason, equal_to(NOT_STOPPED_DETAIL))
+            assert_that(agent.storage_move_restore_point_id, none())
             assert_that(storage_move_unfinished(agent), equal_to(False))
 
 

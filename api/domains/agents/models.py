@@ -79,6 +79,8 @@ class StorageMoveOutcome(str, enum.Enum):
     """How an Agent's last storage move ended."""
 
     SUCCEEDED = "SUCCEEDED"
+    # The Agent could not be stopped for the move. Nothing changed; it keeps running as it was.
+    NOT_STOPPED = "NOT_STOPPED"
     # The backup could not be taken. Nothing changed; the Agent keeps its volume.
     BACKUP_FAILED = "BACKUP_FAILED"
     # The files would not fit the new size. Nothing changed; the Agent keeps its volume.
