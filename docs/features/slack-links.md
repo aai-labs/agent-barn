@@ -61,8 +61,9 @@ A Slack user who is not matched (or a Member who wants another Slack user) links
    (`POST …/slack-links/requests/lookup` with `{token}`), and links them to the signed-in Member
    when they confirm (`POST …/slack-links` with `{token}`). Both need Membership of the
    Organization; a used, replaced or expired link is 404 and says to type the command again.
-   Signing in always lands on the dashboard, so someone who was signed out opens the link from
-   Slack again afterwards.
+   Someone who was signed out logs in first and comes back to the page with the link: while they
+   log in, the secret is kept in that browser tab only, never in a URL, for up to 15 minutes, and
+   the page drops it once read.
 
 Whoever opens the link while signed in becomes that Slack user for the Organization's Agents in
 that workspace, so the message says not to share it.
