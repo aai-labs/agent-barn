@@ -560,25 +560,41 @@ def _json_list(value: object, key: str) -> Sequence[object]:
     return items if isinstance(items, list) else []
 
 
+def _instance_host(instance: str) -> str:
+    """The address in a scrape target's `instance`, without its port: `10.42.0.7:8081`, `[fd00::7]:8081`."""
+    host = instance.rsplit(":", 1)[0] if ":" in instance else instance
+    return host.removeprefix("[").removesuffix("]")
+
+
+def _pod_series(series: Mapping[str, dict[str, float]], pod: V1Pod) -> dict[str, float] | None:
+    """The series the pod itself reported, by its address; the only one, when there is just one."""
+    pod_ip = pod.status.pod_ip if pod.status else None
+    for instance, figures in series.items():
+        if pod_ip and _instance_host(instance) == pod_ip:
+            return figures
+    return next(iter(series.values())) if len(series) == 1 else None
+
+
 def agent_volume_stats(samples: Iterable[PrometheusSample], pods: Sequence[V1Pod]) -> dict[str, VolumeStats]:
     """Each Agent's own figures, put on the claim its running pod mounts as its data volume.
 
     A sample is matched by its target's `app` label, which Prometheus takes from the Agent's
     Service and never from what the pod exports (that would land in `exported_app`). So an
-    Agent can only ever speak for its own volume.
+    Agent can only ever speak for its own volume. During a rollout the old and new pods both
+    report, so the figures come whole from the running pod's own series, never mixed.
     """
-    by_app: dict[str, dict[str, object]] = {}
+    by_app: dict[str, dict[str, dict[str, float]]] = {}
     for sample in samples:
         field_name = _AGENT_VOLUME_GAUGES.get(sample.labels.get("__name__", ""))
         app = sample.labels.get("app")
         if field_name and app:
-            by_app.setdefault(app, {})[field_name] = sample.value
+            by_app.setdefault(app, {}).setdefault(sample.labels.get("instance", ""), {})[field_name] = sample.value
     stats: dict[str, VolumeStats] = {}
     for pod in pods:
         labels = (pod.metadata.labels if pod.metadata else None) or {}
         if not _running(pod) or _kind(labels) != WorkloadKind.AGENT:
             continue
-        reported = by_app.get(labels.get("app", ""), {})
+        reported = _pod_series(by_app.get(labels.get("app", ""), {}), pod) or {}
         figures = _stats(reported.get("size"), reported.get("used"), reported.get("available"))
         if figures is None:
             continue

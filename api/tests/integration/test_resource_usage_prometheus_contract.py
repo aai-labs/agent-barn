@@ -35,7 +35,7 @@ from testcontainers.core.container import DockerContainer
 
 from api.core.config import get_config
 from api.domains.environment_health.cluster import PodRestarts, last_agent_volume_stats, pod_restarts
-from api.domains.environment_health.repository import LAST_AGENT_VOLUMES_QUERY, restart_history_query
+from api.domains.environment_health.repository import last_agent_volumes_query, restart_history_query
 from api.domains.resource_usage.models import ResourceUsageRange, UsageWindow
 from api.domains.resource_usage.repository import ResourceUsageRepository
 from api.infrastructure.prometheus.client import PrometheusClient, PrometheusError
@@ -557,15 +557,23 @@ def test_a_query_for_given_agents_reads_only_their_pods(scraped: Scraped):
     assert scraped.repository.agent_requests(at=_now(), agent_ids=[]) == {}
 
 
-def test_a_stopped_agents_last_volume_figures_come_back_with_when_they_were_taken(scraped: Scraped):
-    # The `or` must keep the time series apart from the figures: it matches on every label but
-    # the name, so without its own label the time would be dropped as a duplicate.
-    claim = V1PersistentVolumeClaim(
-        metadata=V1ObjectMeta(name=f"agent-{scraped.agent_id}", labels={"app": f"agent-{scraped.agent_id}"})
+def _agent_claim(agent_id: UUID) -> V1PersistentVolumeClaim:
+    return V1PersistentVolumeClaim(
+        metadata=V1ObjectMeta(
+            name=f"agent-{agent_id}",
+            labels={"app": f"agent-{agent_id}"},
+            creation_timestamp=_now() - timedelta(days=1),
+        )
     )
 
+
+def test_a_running_agents_last_volume_figures_come_back_with_when_they_were_taken(scraped: Scraped):
+    # The `or` must keep the time series apart from the figures: it matches on every label but
+    # the name, so without its own label the time would be dropped as a duplicate.
+    claim = _agent_claim(scraped.agent_id)
+
     def read() -> dict:
-        samples = scraped.repository.prometheus.query(LAST_AGENT_VOLUMES_QUERY, _now())
+        samples = scraped.repository.prometheus.query(last_agent_volumes_query(), _now())
         return last_agent_volume_stats(samples, [claim])
 
     last = _wait_until(read, "a last volume figure")[claim.metadata.name]
@@ -573,3 +581,88 @@ def test_a_stopped_agents_last_volume_figures_come_back_with_when_they_were_take
     assert last.stats.size > 0
     assert last.stats.used + last.stats.available <= last.stats.size
     assert _now() - last.measured_at < timedelta(minutes=1)
+
+
+def test_a_stopped_agents_last_volume_figures_come_back_with_when_they_were_taken(
+    tmp_path_factory: pytest.TempPathFactory,
+):
+    """The stopped-Agent branch: the series has gone stale, so only the subquery has its time.
+
+    Its own healthz server and Prometheus, so stopping the Agent touches no other test. A
+    1-second step over an hour stands in for the 5-minute step over 15 days, which would wait
+    for the next 5-minute mark.
+    """
+    work = tmp_path_factory.mktemp("prometheus-stopped-agent")
+    cgroup = work / "cgroup"
+    cgroup.mkdir()
+    for name, text in {**_STATIC_CGROUP, "cpu.stat": _cpu_stat(0)}.items():
+        (cgroup / name).write_text(text, encoding="utf-8")
+    agent_id, port = uuid4(), _free_port()
+    healthz = subprocess.Popen(
+        [sys.executable, str(_SCRIPT)],
+        env={
+            **os.environ,
+            "HEALTHZ_PORT": str(port),
+            "HEALTHZ_CGROUP_ROOT": str(cgroup),
+            "HEALTHZ_DATA_DIR": str(work),
+        },
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        _wait_until(
+            lambda: urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=1).status == 200,
+            "healthz metrics endpoint",
+        )
+        config = work / "prometheus.yml"
+        config.write_text(
+            f"""\
+global:
+  scrape_interval: 1s
+  scrape_timeout: 1s
+scrape_configs:
+  - job_name: agent
+    static_configs:
+      - targets: ["host.docker.internal:{port}"]
+        labels: {{app: "agent-{agent_id}"}}
+""",
+            encoding="utf-8",
+        )
+        web = work / "web.yml"
+        hashed = bcrypt.hashpw(_PASSWORD.encode(), bcrypt.gensalt(rounds=4)).decode()
+        web.write_text(f"basic_auth_users:\n  monitoring: {hashed}\n", encoding="utf-8")
+        for path in (config, web):
+            path.chmod(0o644)
+        container = (
+            DockerContainer(_IMAGE)
+            .with_exposed_ports(9090)
+            .with_volume_mapping(str(config), "/etc/prometheus/prometheus.yml", "ro")
+            .with_volume_mapping(str(web), "/etc/prometheus/web.yml", "ro")
+            .with_command(
+                "--config.file=/etc/prometheus/prometheus.yml --web.config.file=/etc/prometheus/web.yml"
+                " --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=1h"
+            )
+            .with_kwargs(extra_hosts={"host.docker.internal": "host-gateway"})
+        )
+        with container:
+            prometheus = _client(f"http://{container.get_container_host_ip()}:{container.get_exposed_port(9090)}")
+            used = f'agent_volume_used_bytes{{job="agent",app="agent-{agent_id}"}}'
+            _wait_until(lambda: prometheus.query(used, _now()), "the Agent's volume figures")
+
+            healthz.terminate()
+            healthz.wait(timeout=5)
+            stopped_at = _now()
+            # A failed scrape marks the series stale, so `timestamp()` of it is gone too.
+            _wait_until(lambda: not prometheus.query(used, _now()), "the series to go stale")
+
+            claim = _agent_claim(agent_id)
+            samples = prometheus.query(last_agent_volumes_query(window="1h", step="1s"), _now())
+            last = last_agent_volume_stats(samples, [claim])[claim.metadata.name]
+    finally:
+        if healthz.poll() is None:
+            healthz.terminate()
+            healthz.wait(timeout=5)
+
+    assert last.stats.size > 0
+    assert last.stats.used + last.stats.available <= last.stats.size
+    assert stopped_at - timedelta(seconds=5) <= last.measured_at <= stopped_at

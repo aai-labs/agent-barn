@@ -423,8 +423,10 @@ class KubernetesClient:
 
         It goes with this client's own credentials, so the kubelet's certificate must chain to
         the cluster CA: a node that cannot prove it is the node is never sent them. The API
-        server's TLS name, if the kubeconfig sets one, is not the kubelet's. No retries: a node
-        that does not answer is reported on the next load, and holds a read thread meanwhile.
+        server's TLS name, if the kubeconfig sets one, is not the kubelet's. A client
+        certificate (`cert_file`/`key_file`) and any proxy the kubeconfig sets go along too, as
+        they would to the API server. No retries: a node that does not answer is reported on
+        the next load, and holds a read thread meanwhile.
         """
         cluster_configuration = self._core_v1.api_client.configuration
         # Refreshes the token on the client's own configuration, as any API call would. The

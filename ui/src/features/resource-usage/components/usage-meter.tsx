@@ -18,11 +18,14 @@ export function UsageMeter({
   label,
   className,
   markerRatio = null,
+  muted = false,
 }: {
   ratio: number | null;
   label: string;
   className?: string;
   markerRatio?: number | null;
+  /** Grey instead of the fill's tone, for a figure that is not about now. */
+  muted?: boolean;
 }) {
   const percent = ratio === null ? 0 : Math.min(Math.max(ratio, 0), 1) * 100;
   const markerPercent = markerRatio === null ? null : Math.min(Math.max(markerRatio, 0), 1) * 100;
@@ -40,7 +43,7 @@ export function UsageMeter({
         className="h-full rounded-full"
         style={{
           width: `${percent}%`,
-          background: TONE_COLOR[meterTone(ratio)],
+          background: muted ? "var(--ink-4)" : TONE_COLOR[meterTone(ratio)],
           transition: "width .2s",
         }}
       />

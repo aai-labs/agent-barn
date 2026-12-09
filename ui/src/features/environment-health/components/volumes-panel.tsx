@@ -29,9 +29,11 @@ function measuredFigures(volume: VolumeUsage) {
 
 function VolumeUsageRow({ volume }: { volume: VolumeUsage }) {
   const figures = measuredFigures(volume);
-  const color = TONE_COLOR[volumeUsageTone(volume.level)];
+  // A stopped agent's last figure never raises the page, so it doesn't stand out either.
+  const tone = volume.lastMeasuredAt ? "muted" : volumeUsageTone(volume.level);
+  const color = TONE_COLOR[tone];
   return (
-    <li className="px-4 py-2.5 text-[13px]" data-testid="volume-usage" data-level={volume.level}>
+    <li className="px-4 py-2.5 text-[13px]" data-testid="volume-usage" data-level={volume.level} data-tone={tone}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="min-w-0 truncate font-mono text-[12.5px]" style={{ color: "var(--ink)" }}>
           {volume.name}
@@ -47,7 +49,12 @@ function VolumeUsageRow({ volume }: { volume: VolumeUsage }) {
       </div>
       {figures ? (
         <>
-          <UsageMeter ratio={figures.ratio} label={`${volume.name} used`} className="mt-1.5" />
+          <UsageMeter
+            ratio={figures.ratio}
+            label={`${volume.name} used`}
+            className="mt-1.5"
+            muted={volume.lastMeasuredAt !== null}
+          />
           <p className="m-0 mt-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
             {formatBytes(figures.used)} used · {formatBytes(figures.available)} free of {formatBytes(figures.size)}
             {volume.lastMeasuredAt && ` · measured ${formatAge(volume.lastMeasuredAt)}, while it was running`}

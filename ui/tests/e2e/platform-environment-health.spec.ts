@@ -406,6 +406,7 @@ test.describe("Platform environment health (platform_admin)", () => {
     const rows = healthPage.volumeUsage();
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(0)).toHaveAttribute("data-level", "critical");
+    await expect(rows.nth(0)).toHaveAttribute("data-tone", "err");
     await expect(rows.nth(0)).toContainText("data-postgres-app-0");
     await expect(rows.nth(0)).toContainText("92%");
     await expect(rows.nth(0)).toContainText("9.2 GiB used");
@@ -493,6 +494,8 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(row.getByRole("meter")).toHaveCount(1);
     await expect(row).toContainText("80%");
     await expect(row).toContainText("measured 3 days ago, while it was running");
+    // Nothing is filling it while the agent is stopped, so it doesn't stand out as nearly full.
+    await expect(row).toHaveAttribute("data-tone", "muted");
     await expect(row).not.toContainText("Not measured");
   });
 

@@ -254,6 +254,81 @@ def test_an_agents_reading_only_ever_lands_on_its_own_volume():
     )
 
 
+def _mounting(name: str, labels: dict[str, str], volumes: dict[str, str]) -> V1Pod:
+    """A running pod mounting each claim under the volume name it is keyed by."""
+    pod = _pod(name, "unused", labels=labels)
+    pod.spec.volumes = [
+        V1Volume(name=volume, persistent_volume_claim=V1PersistentVolumeClaimVolumeSource(claim_name=claim))
+        for volume, claim in volumes.items()
+    ]
+    return pod
+
+
+def test_an_agents_reading_lands_only_on_the_claim_it_mounts_as_its_data_volume():
+    ada = _agent("Ada")
+    claim, _ = _agent_setup(ada)
+    other = _claim("data-uploads-0")
+    pod = _mounting(
+        f"agent-{ada.id}-0", _agent_labels(ada.id), {"data": claim.metadata.name, "extra": "data-uploads-0"}
+    )
+
+    rows = _usage(
+        [claim, other], _identities(ada), [pod], samples=_gauges(ada, size=_GiB, used=_GiB // 2, available=_GiB // 2)
+    )
+
+    by_name = {row.name: row for row in rows}
+    assert_that(by_name[claim.metadata.name].used_bytes, equal_to(_GiB // 2))
+    assert_that(by_name["data-uploads-0"].not_measured, equal_to(NotMeasuredReason.NO_READING))
+
+
+def test_during_a_rollout_the_figures_come_whole_from_the_running_pods_own_series():
+    # The old and new pods both report for a moment; mixing them would pair one's size with the other's use.
+    ada = _agent("Ada")
+    claim, pod = _agent_setup(ada)
+    pod.status.pod_ip = "10.42.0.7"
+    old = [
+        PrometheusSample({**sample.labels, "instance": "10.42.0.6:8081"}, sample.value)
+        for sample in _gauges(ada, size=2 * _GiB, used=_GiB, available=_GiB)
+    ]
+    new = [
+        PrometheusSample({**sample.labels, "instance": "10.42.0.7:8081"}, sample.value)
+        for sample in _gauges(ada, size=_GiB, used=_GiB // 4, available=3 * _GiB // 4)
+    ]
+
+    for samples in ([*old, *new], [*new, *old]):
+        [row] = _usage([claim], _identities(ada), [pod], samples=samples)
+        assert_that(row, has_properties(size_bytes=_GiB, used_bytes=_GiB // 4, available_bytes=3 * _GiB // 4))
+
+
+def test_with_two_series_and_neither_from_the_running_pod_nothing_is_shown():
+    ada = _agent("Ada")
+    claim, pod = _agent_setup(ada)
+    pod.status.pod_ip = "10.42.0.9"
+    samples = [
+        PrometheusSample({**sample.labels, "instance": instance}, sample.value)
+        for instance in ("10.42.0.6:8081", "10.42.0.7:8081")
+        for sample in _gauges(ada, size=_GiB, used=_GiB // 4, available=3 * _GiB // 4)
+    ]
+
+    [row] = _usage([claim], _identities(ada), [pod], samples=samples)
+
+    assert_that(row.not_measured, equal_to(NotMeasuredReason.NO_READING))
+
+
+def test_an_agents_reading_never_lands_through_a_pod_that_is_not_the_agents():
+    # A pod labelled as a restore point but carrying the Agent's `app` mounts the Agent's claim.
+    ada = _agent("Ada")
+    claim, _ = _agent_setup(ada)
+    labels = {**_agent_labels(ada.id), "agentbarn.io/component": "restore-point"}
+    job = _mounting("rp-cap-0", labels, {"data": claim.metadata.name})
+
+    [row] = _usage(
+        [claim], _identities(ada), [job], samples=_gauges(ada, size=_GiB, used=_GiB // 2, available=_GiB // 2)
+    )
+
+    assert_that(row.not_measured, equal_to(NotMeasuredReason.NO_READING))
+
+
 def test_kubelet_volumes_of_another_namespace_or_without_a_claim_are_ignored():
     ada = _agent("Ada")
     claim, pod = _agent_setup(ada)
@@ -526,6 +601,22 @@ def test_a_running_agent_shows_what_it_reports_now_and_never_its_last_figure():
     assert_that(by_name["Ada"], has_properties(used_bytes=100, last_measured_at=none()))
     # Running with nothing to say now: an old figure would hide that it stopped reporting.
     assert_that(by_name["Bo"], has_properties(not_measured=NotMeasuredReason.NO_READING, last_measured_at=none()))
+
+
+def test_a_stopped_agents_volume_a_job_has_mounted_shows_no_last_figure():
+    # A backup or restore Job mounts a stopped Agent's claim and may be changing it.
+    cy = _agent("Cy", AgentStatus.STOPPED)
+    claim, _ = _agent_setup(cy)
+    job = _mounting("rp-restore-0", {}, {"target": claim.metadata.name})
+
+    [row] = _usage(
+        [claim],
+        _identities(cy),
+        [job],
+        last_samples=_last_gauges(cy, size=1000, used=800, available=200, measured_at=_THREE_DAYS_AGO),
+    )
+
+    assert_that(row, has_properties(not_measured=NotMeasuredReason.NO_READING, last_measured_at=none()))
 
 
 def test_a_last_figure_from_storage_that_does_not_enforce_sizes_is_not_measured():
