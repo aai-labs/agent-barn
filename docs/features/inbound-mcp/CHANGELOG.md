@@ -6,9 +6,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 
 ## Current state
 
-- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools.
+- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools.
 - In transition: none.
-- Next: Workflow tools (slice 6).
+- Next: OAuth data model, client registration and cleanup (slice 7).
 - Blockers: none.
 
 ## Changes
@@ -42,3 +42,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 - Delivered: `get_agent_configuration`, `edit_configuration` (draft edit with optional publish), `select_configuration`.
 - Changed: new `AgentService.edit_agent_override` with `AgentOverrideEdit` and `AgentOverrideEditRead`, chaining the existing draft start, update and publish steps. The REST configuration routes are unchanged.
 - Follow-up: Workflow tools (slice 6).
+
+### 2026-12-09 — slice 6
+
+- Delivered: `list_workflows`, `get_workflow`, `start_workflow_run` (required `client_request_id`, latest version by default), `list_workflow_runs`, `get_workflow_run`. This completes the Personal API Key tool set.
+- Changed: none outside `inbound_mcp`.
+- Follow-up: OAuth slices 7–10.

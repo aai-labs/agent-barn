@@ -17,6 +17,7 @@ from api.domains.inbound_mcp import (
     configuration_tools,
     manage_tools,
     task_tools,
+    workflow_tools,
 )
 from api.domains.inbound_mcp.host import McpCaller, mcp_exchange
 
@@ -27,6 +28,7 @@ TOOL_MODULES: tuple[ModuleType, ...] = (
     activity_tools,
     manage_tools,
     configuration_tools,
+    workflow_tools,
 )
 
 mcp_router = APIRouter(tags=["mcp"])

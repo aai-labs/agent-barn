@@ -23,6 +23,7 @@ Tools:
 - `start_agent`, `stop_agent`, `update_agent`: run and change an Agent.
 - `delete_agent`: delete an Agent; `confirm_name` must be its exact name.
 - `get_agent_configuration`, `edit_configuration`, `select_configuration`: edit an Agent's configuration files, publish them as a version and switch a stopped Agent to it. The new version applies when the Agent next starts.
+- `list_workflows`, `get_workflow`, `start_workflow_run`, `list_workflow_runs`, `get_workflow_run`: run a Workflow on an Agent and follow the run. Generate a new `client_request_id` for each run and reuse it when retrying.
 - `send_message`: send a message to a running Agent and wait up to `wait_seconds` (max 25) for its reply. Omit `chat_id` to start a new chat; pass the returned `chat_id` to continue it. A `pending` status means the Agent is still working; read the reply later with `get_messages`.
 - `get_messages`, `list_chats`: read your chats with an Agent. They are the same chats as the Agent's Chat tab.
 - `stop_generation`: stop the Agent's current reply in a chat.

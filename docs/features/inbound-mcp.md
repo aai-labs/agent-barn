@@ -33,6 +33,9 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 | `delete_agent` | write, destructive | `agent.delete` |
 | `get_agent_configuration` | read-only | `agent.read` |
 | `edit_configuration`, `select_configuration` | write | `agent.update` |
+| `list_workflows`, `get_workflow` | read-only | `organization.read` |
+| `list_workflow_runs`, `get_workflow_run` | read-only | `agent.read` on the run's Agent |
+| `start_workflow_run` | write | `agent.update` on the chosen Agent |
 | `send_message` | write | `agent.update`, then `activity.read` to wait for the reply |
 | `get_messages` | read-only | `activity.read` |
 | `list_chats` | read-only | `activity.read` |
@@ -55,6 +58,12 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 - `edit_configuration` edits the Agent's Override Draft ([Agent configuration overrides](agents.md#tuning-and-configuration-overrides)): template name, description and the eight Markdown files, only those passed. It starts the draft from the active configuration when there is none. Once a draft exists it needs the draft's `updated_at` as `draft_updated_at`, else `409`; a stale value is `409` too.
 - With `publish`, the edited draft becomes a new override version and the draft is gone. Starting, editing and publishing commit one after another, as the separate draft routes do, so a failed publish leaves the edited draft.
 - Publishing never changes what the Agent runs. `select_configuration` pins a version on a stopped Agent (`409` while running) with the Agent's `updated_at` as `expected_agent_updated_at`, and it applies at the next start. Skill requirements and runtime settings are not part of these tools.
+
+## Workflow tools
+
+- The tools call the same services as the Organization [Workflow](agent-workflows.md) and Workflow run routes, so a run started over MCP is an ordinary run: it shows in the UI and follows the same admission, usage and approval rules.
+- `start_workflow_run` requires `client_request_id`; retrying with the same value returns the same run. `version_id` defaults to the Workflow's latest saved version.
+- Editing, archiving, cancelling, re-running and deciding approvals are not MCP tools.
 
 ## Chat
 
