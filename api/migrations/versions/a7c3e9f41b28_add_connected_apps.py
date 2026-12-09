@@ -1,7 +1,7 @@
 """Add OAuth clients, authorization requests and Connected Apps.
 
 Revision ID: a7c3e9f41b28
-Revises: e5a9c3d7b2f4
+Revises: b6e1d4a8c372
 Create Date: 2026-12-09
 """
 
@@ -12,7 +12,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "a7c3e9f41b28"
-down_revision: str | Sequence[str] | None = "e5a9c3d7b2f4"
+down_revision: str | Sequence[str] | None = "b6e1d4a8c372"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

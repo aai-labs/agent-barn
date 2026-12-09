@@ -83,3 +83,7 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 ### 2026-12-09 — slice 10 follow-up
 
 - Changed: exchanging a code revokes the person's earlier Connected Apps for the same OAuth client in that Organization, so reconnecting an app replaces its grant. Decided by the maintainers.
+
+### 2026-12-09 — staging merge (AF-500)
+
+- Changed: the Connected Apps migration now follows staging's head `b6e1d4a8c372`; API chart 0.24.0 → 0.25.0, since staging's AF-500 also shipped as 0.24.0; `oauth-purge` runs at minute 47, because minute 23 would start four CronJobs; the chart check expects 15 CronJobs.
