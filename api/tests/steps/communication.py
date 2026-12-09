@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4, uuid7
 
 import sqlalchemy as sa
+from hamcrest import assert_that, is_, none, not_
 from sqlmodel import Session, col
 
 from api.domains.agent_webhooks.models import (
@@ -13,6 +14,7 @@ from api.domains.agent_webhooks.models import (
 from api.domains.agents.repository import AgentRepository
 from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
 from api.domains.communications.models import (
+    ApprovalRequest,
     CommunicationConnection,
     CommunicationDelivery,
     CommunicationDeliveryStatus,
@@ -21,6 +23,7 @@ from api.domains.communications.models import (
     CommunicationSender,
     ConversationLocation,
     NormalizedCommunicationEnvelope,
+    RuntimeReplyCreate,
 )
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
 from api.domains.conversations.repository import ConversationRepository
@@ -247,3 +250,14 @@ def the_connection_is_retired():
             session.commit()
 
     return step
+
+
+def the_agent_replies(context, text: str, approval: ApprovalRequest | None = None) -> None:
+    deliveries = context.injector.get(CommunicationDeliveryRepository)
+    claimed = deliveries.claim_next_inbound(agent_id=context.agent.id)
+    assert_that(claimed, is_(not_(none())))
+    deliveries.enqueue_runtime_reply(
+        agent_id=context.agent.id,
+        source_delivery_id=claimed.delivery_id,
+        reply=RuntimeReplyCreate(idempotency_key=f"{claimed.delivery_id}:reply", text=text, approval=approval),
+    )

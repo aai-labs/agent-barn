@@ -1,7 +1,8 @@
 import asyncio
 import logging
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
@@ -40,6 +41,8 @@ from api.domains.web_chat.models import (
     WebChatAttachmentRead,
     WebChatMessageRead,
     WebChatThreadRead,
+    WebChatTurnRead,
+    WebChatTurnStatus,
 )
 from api.domains.web_chat.repository import ThreadSummary, WebChatDeliveryState, WebChatRepository
 from api.domains.web_chat.titles import WebChatTitleService
@@ -55,6 +58,20 @@ logger = logging.getLogger(__name__)
 WEB_CONNECTION_DISPLAY_NAME = "Web Chat"
 TITLE_PREVIEW_LENGTH = 48
 THREAD_LIST_ADAPTER = TypeAdapter(list[WebChatThreadRead])
+TURN_STATUS_BY_DELIVERY = {
+    CommunicationDeliveryStatus.SUCCEEDED: WebChatTurnStatus.COMPLETED,
+    CommunicationDeliveryStatus.DEAD_LETTERED: WebChatTurnStatus.FAILED,
+    CommunicationDeliveryStatus.UNAVAILABLE: WebChatTurnStatus.FAILED,
+    CommunicationDeliveryStatus.CANCELLED: WebChatTurnStatus.CANCELLED,
+}
+
+
+def _turn(thread_id: str, message: WebChatMessageRead, replies: list[WebChatMessageRead]) -> WebChatTurnRead:
+    status = TURN_STATUS_BY_DELIVERY.get(message.delivery_status)
+    if status is None:
+        awaiting = any(reply.approval is not None for reply in replies)
+        status = WebChatTurnStatus.AWAITING_APPROVAL if awaiting else WebChatTurnStatus.PENDING
+    return WebChatTurnRead(chat_id=thread_id, message=message, replies=replies, status=status)
 
 
 @inject
@@ -391,7 +408,7 @@ class WebChatService:
             from_id=from_id,
         )
 
-    async def _stream_updates(
+    async def _message_updates(
         self,
         *,
         agent_id: UUID,
@@ -399,7 +416,7 @@ class WebChatService:
         channel_id: str,
         thread_id: str,
         from_id: UUID | None = None,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncGenerator[WebChatMessageRead | None]:
         cursor = await self.signals.latest_cursor_async(agent_id)
         # A stream is a GET path too: opening it must not create the built-in
         # Connection. Re-check after taking the cursor so a first send racing
@@ -420,7 +437,7 @@ class WebChatService:
             while True:
                 for message in page:
                     last_message_id = message.id
-                    yield f"data: {message.model_dump_json()}\n\n"
+                    yield message
                 if from_id is None or len(page) < MESSAGE_PAGE_LIMIT:
                     break
                 page = await asyncio.to_thread(
@@ -434,7 +451,7 @@ class WebChatService:
         while True:
             cursor, notifications = await self.signals.wait_async(agent_id, cursor)
             if not notifications:
-                yield ": keep-alive\n\n"
+                yield None
                 continue
 
             if connection_id is None:
@@ -454,7 +471,7 @@ class WebChatService:
             for message in messages:
                 last_message_id = message.id
                 refreshed_ids.add(message.id)
-                yield f"data: {message.model_dump_json()}\n\n"
+                yield message
 
             for signal in notifications:
                 if (
@@ -475,7 +492,66 @@ class WebChatService:
                 )
                 if message is None or message.id in refreshed_ids:
                     continue
-                yield f"data: {message.model_dump_json()}\n\n"
+                yield message
+
+    async def _stream_updates(
+        self,
+        *,
+        agent_id: UUID,
+        connection_id: UUID | None,
+        channel_id: str,
+        thread_id: str,
+        from_id: UUID | None = None,
+    ) -> AsyncIterator[str]:
+        async for message in self._message_updates(
+            agent_id=agent_id,
+            connection_id=connection_id,
+            channel_id=channel_id,
+            thread_id=thread_id,
+            from_id=from_id,
+        ):
+            yield ": keep-alive\n\n" if message is None else f"data: {message.model_dump_json()}\n\n"
+
+    async def await_reply(
+        self,
+        agent_id: UUID,
+        context: CurrentUserContext,
+        thread_id: str,
+        message: WebChatMessageRead,
+        timeout_seconds: float,
+    ) -> WebChatTurnRead:
+        """Follow one sent message until its turn settles, the Agent asks for approval, or the timeout passes."""
+        agent = await asyncio.to_thread(
+            self.authorization.require_action, context, agent_id, PermissionKey.ACTIVITY_READ
+        )
+        connection = await asyncio.to_thread(self._get_existing_connection, agent.id)
+        location = self._location(context, thread_id)
+        turn = _turn(thread_id, message, [])
+        replies: dict[UUID, WebChatMessageRead] = {}
+        try:
+            async with asyncio.timeout(timeout_seconds):
+                async with aclosing(
+                    self._message_updates(
+                        agent_id=agent.id,
+                        connection_id=connection.id if connection is not None else None,
+                        channel_id=location.id,
+                        thread_id=location.thread_id or MAIN_THREAD_ID,
+                        from_id=message.id,
+                    )
+                ) as updates:
+                    async for update in updates:
+                        if update is None:
+                            continue
+                        if update.id == message.id:
+                            message = update
+                        elif update.direction == MessageDirection.OUTBOUND:
+                            replies[update.id] = update
+                        turn = _turn(thread_id, message, list(replies.values()))
+                        if turn.status != WebChatTurnStatus.PENDING:
+                            break
+        except TimeoutError:
+            pass
+        return turn
 
     def stream_threads(self, agent_id: UUID, context: CurrentUserContext) -> AsyncIterator[str]:
         """Authorize eagerly, then send the chat list on connect and whenever a wakeup changes it."""

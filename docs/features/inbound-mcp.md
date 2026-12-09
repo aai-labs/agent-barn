@@ -22,6 +22,17 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 | Tool | Access mode | Permission |
 | --- | --- | --- |
 | `list_agents` | read-only | `agent.read` (visible Agents only) |
+| `send_message` | write | `agent.update`, then `activity.read` to wait for the reply |
+| `get_messages` | read-only | `activity.read` |
+| `list_chats` | read-only | `activity.read` |
+| `stop_generation` | write | `agent.update` |
+
+## Chat
+
+- Chats are the caller's own [Web Chat](web-chat.md) threads: a chat started over MCP shows in the Agent's Chat tab and the other way round. `chat_id` is the Web Chat `thread_id`; `get_messages` defaults to `main`.
+- `send_message` without `chat_id` starts a new chat with a server-generated UUID. It is refused with a `409` tool error when the Agent is not `RUNNING`; Web Chat's own Tier and usage checks apply as for `POST messages`.
+- `send_message` then waits up to `wait_seconds` (0–25, default 25) and returns the sent message, the Agent's replies so far and a `status`: `completed`, `failed` or `cancelled` once the turn ends; `awaiting_approval` when a reply asks for a command approval, answered by another `send_message` with that `approval_id`; `pending` when the wait ran out, after which `get_messages` with `after_message_id` reads the rest.
+- Refusing a stopped Agent is the endpoint's own rule, in `chat_tools.py`; Web Chat itself accepts messages for a stopped Agent.
 
 ## Source map and change impact
 
@@ -29,6 +40,7 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 - `get_api_key_user` in `../../api/domains/auth/utils.py`: authenticates Personal API Keys only and leaves write checks to the caller.
 - `../../api/domains/inbound_mcp/host.py`: per-request stateless session manager (`mcp_exchange`), tool host (`mcp_tool`, `current_context`, `service`), read-only filtering and guard, HTTP error to tool error mapping.
 - `../../api/domains/inbound_mcp/*_tools.py`: tools by capability; each calls an existing service.
+- `WebChatService.await_reply` in `../../api/domains/web_chat/service.py`: follows one sent message over the same update loop as the Web Chat stream until its turn settles, an approval is asked for or the wait ends.
 - The domain has no models, repository or service of its own: it owns no persistence or workflow and adapts existing services to MCP.
 - `require_write_access` in `../../api/domains/auth/utils.py` is the single read-only rule for REST and MCP.
 - Decision record: [`../adr/2026-12-09-agent-barn-exposes-an-mcp-endpoint.md`](../adr/2026-12-09-agent-barn-exposes-an-mcp-endpoint.md). Delivery state: [`inbound-mcp/CHANGELOG.md`](inbound-mcp/CHANGELOG.md).

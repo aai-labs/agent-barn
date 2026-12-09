@@ -11,3 +11,10 @@ claude mcp add --transport http agentbarn https://<host>/api/v1/organizations/<o
 Configure the key only in a tool you set up for yourself. A key entered in a Claude Team or Enterprise connector is shared by every member of that workspace, who all then act as you.
 
 Tools follow the same Membership, Agent Access and Permission rules as the REST API. A read-only key sees and may call only read-only tools.
+
+Tools:
+
+- `list_agents`: the Agents you can see.
+- `send_message`: send a message to a running Agent and wait up to `wait_seconds` (max 25) for its reply. Omit `chat_id` to start a new chat; pass the returned `chat_id` to continue it. A `pending` status means the Agent is still working; read the reply later with `get_messages`.
+- `get_messages`, `list_chats`: read your chats with an Agent. They are the same chats as the Agent's Chat tab.
+- `stop_generation`: stop the Agent's current reply in a chat.
