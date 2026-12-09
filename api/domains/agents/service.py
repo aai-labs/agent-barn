@@ -109,6 +109,8 @@ from api.domains.agents.models import (
     AgentModelSource,
     AgentNameSuggestionRead,
     AgentOverrideAuthorRead,
+    AgentOverrideEdit,
+    AgentOverrideEditRead,
     AgentProvisioningErrorRead,
     AgentRead,
     AgentRestorePoint,
@@ -1855,6 +1857,40 @@ class AgentService:
             skills=self.override_repository.get_skills_for_version(published.id),
             author=self.override_repository.get_author(published.created_by_user_id),
         )
+
+    def edit_agent_override(
+        self,
+        agent_id: UUID,
+        data: AgentOverrideEdit,
+        context: CurrentUserContext,
+    ) -> AgentOverrideEditRead:
+        """Start the Override Draft if there is none, apply the edits, and publish them when asked.
+
+        Each step commits on its own, as the separate draft routes do: a failed publish leaves the edited draft.
+        """
+        org_id = self._org_id(context)
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
+        if self.override_repository.get_draft(agent.id, org_id) is None:
+            expected_updated_at = self.start_agent_override_draft(agent_id, context).updated_at
+        elif data.draft_updated_at is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This Agent already has an Override Draft; pass its updated_at as draft_updated_at",
+            )
+        else:
+            expected_updated_at = data.draft_updated_at
+        changes = data.model_dump(exclude_unset=True, exclude={"draft_updated_at", "publish"})
+        draft = self.update_agent_override_draft(
+            agent_id,
+            AgentTemplateOverrideDraftUpdate.model_validate({**changes, "expected_updated_at": expected_updated_at}),
+            context,
+        )
+        if not data.publish:
+            return AgentOverrideEditRead(draft=draft)
+        published = self.publish_agent_override(
+            agent_id, AgentTemplateOverridePublish(expected_updated_at=draft.updated_at), context
+        )
+        return AgentOverrideEditRead(published=published)
 
     def select_agent_template(
         self,

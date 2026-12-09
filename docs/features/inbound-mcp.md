@@ -31,6 +31,8 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 | `update_agent` | write | `agent.update` |
 | `create_agent` | write | as `POST agents` |
 | `delete_agent` | write, destructive | `agent.delete` |
+| `get_agent_configuration` | read-only | `agent.read` |
+| `edit_configuration`, `select_configuration` | write | `agent.update` |
 | `send_message` | write | `agent.update`, then `activity.read` to wait for the reply |
 | `get_messages` | read-only | `activity.read` |
 | `list_chats` | read-only | `activity.read` |
@@ -48,6 +50,12 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 - `delete_agent` requires `confirm_name` to equal the Agent's exact name, else `422`. This check is the endpoint's own rule, in `manage_tools.py`.
 - `list_templates` returns each template's key, name, source, latest version and description, without its Markdown.
 
+## Configuration tools
+
+- `edit_configuration` edits the Agent's Override Draft ([Agent configuration overrides](agents.md#tuning-and-configuration-overrides)): template name, description and the eight Markdown files, only those passed. It starts the draft from the active configuration when there is none. Once a draft exists it needs the draft's `updated_at` as `draft_updated_at`, else `409`; a stale value is `409` too.
+- With `publish`, the edited draft becomes a new override version and the draft is gone. Starting, editing and publishing commit one after another, as the separate draft routes do, so a failed publish leaves the edited draft.
+- Publishing never changes what the Agent runs. `select_configuration` pins a version on a stopped Agent (`409` while running) with the Agent's `updated_at` as `expected_agent_updated_at`, and it applies at the next start. Skill requirements and runtime settings are not part of these tools.
+
 ## Chat
 
 - Chats are the caller's own [Web Chat](web-chat.md) threads: a chat started over MCP shows in the Agent's Chat tab and the other way round. `chat_id` is the Web Chat `thread_id`; `get_messages` defaults to `main`.
@@ -61,6 +69,7 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 - `get_api_key_user` in `../../api/domains/auth/utils.py`: authenticates Personal API Keys only and leaves write checks to the caller.
 - `../../api/domains/inbound_mcp/host.py`: per-request stateless session manager (`mcp_exchange`), tool host (`mcp_tool`, `current_context`, `service`), read-only filtering and guard, HTTP error to tool error mapping.
 - `../../api/domains/inbound_mcp/*_tools.py`: tools by capability; each calls an existing service.
+- `AgentService.edit_agent_override` in `../../api/domains/agents/service.py`: starts, edits and optionally publishes the Override Draft for `edit_configuration`.
 - `WebChatService.await_reply` in `../../api/domains/web_chat/service.py`: follows one sent message over the same update loop as the Web Chat stream until its turn settles, an approval is asked for or the wait ends.
 - The domain has no models, repository or service of its own: it owns no persistence or workflow and adapts existing services to MCP.
 - `require_write_access` in `../../api/domains/auth/utils.py` is the single read-only rule for REST and MCP.

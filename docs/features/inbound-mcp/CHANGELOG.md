@@ -6,9 +6,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 
 ## Current state
 
-- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents.
+- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools.
 - In transition: none.
-- Next: configuration tools (slice 5).
+- Next: Workflow tools (slice 6).
 - Blockers: none.
 
 ## Changes
@@ -36,3 +36,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 - Delivered: `start_agent`, `stop_agent`, `update_agent`, `list_templates`, `create_agent`, `delete_agent`; delete requires the Agent's exact name.
 - Changed: none outside `inbound_mcp`.
 - Follow-up: configuration tools (slice 5).
+
+### 2026-12-09 — slice 5
+
+- Delivered: `get_agent_configuration`, `edit_configuration` (draft edit with optional publish), `select_configuration`.
+- Changed: new `AgentService.edit_agent_override` with `AgentOverrideEdit` and `AgentOverrideEditRead`, chaining the existing draft start, update and publish steps. The REST configuration routes are unchanged.
+- Follow-up: Workflow tools (slice 6).
