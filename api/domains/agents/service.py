@@ -1683,6 +1683,9 @@ class AgentService:
             PermissionKey.AGENT_SIZE_MANAGE,
             detail="You don't have permission to change this agent's storage.",
         )
+        # The size is the Organization's decision, as when choosing one: an Agent-level grant
+        # of the permission is not enough to delete and recreate the Agent's volume.
+        self._require_size_manage(context, agent.organization_id)
         refuse_on_bot(agent)
         self.resume_storage_move(
             agent.id,

@@ -41,7 +41,8 @@ from api.domains.events.catalog import (
     PLATFORM_AGENT_STORAGE_SIZE_CHANGED,
 )
 from api.domains.events.models import EventScope, OutboxMessage
-from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_OWNER_ROLE_ID
+from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_OWNER_ROLE_ID, PERMISSION_ID_BY_KEY, PermissionKey
+from api.domains.rbac.models import AgentAccessRole, AgentAccessRolePermission
 from api.domains.users.organization_users.models import OrganizationRole
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
@@ -399,6 +400,17 @@ def _with_agent_role(role_id):
     return persona
 
 
+def _with_custom_agent_role_that_may_size(context):
+    """A Member whose custom Agent role grants the size permission: an Agent-level grant only."""
+    role = AgentAccessRole(organization_id=context.organization.id, name=f"CUSTOM-{uuid7().hex}", is_system=False)
+    _delegate(context).save(role)
+    for permission in (PermissionKey.AGENT_READ, PermissionKey.AGENT_SIZE_MANAGE):
+        _delegate(context).save(
+            AgentAccessRolePermission(role_id=role.id, permission_id=PERMISSION_ID_BY_KEY[permission])
+        )
+    return _with_agent_role(role.id)(context)
+
+
 @pytest.mark.parametrize(
     ("persona", "expected"),
     [
@@ -406,10 +418,11 @@ def _with_agent_role(role_id):
         (lambda context: _member(context, OrganizationRole.ADMIN)[0], status.HTTP_200_OK),
         (_with_agent_role(AGENT_OWNER_ROLE_ID), status.HTTP_403_FORBIDDEN),
         (_with_agent_role(AGENT_EDITOR_ROLE_ID), status.HTTP_403_FORBIDDEN),
+        (_with_custom_agent_role_that_may_size, status.HTTP_403_FORBIDDEN),
         (lambda context: _member(context, OrganizationRole.MEMBER)[0], status.HTTP_404_NOT_FOUND),
         (_platform_admin, status.HTTP_403_FORBIDDEN),
     ],
-    ids=["owner", "admin", "agent-owner", "agent-editor", "unassigned", "platform-admin"],
+    ids=["owner", "admin", "agent-owner", "agent-editor", "agent-role-with-size", "unassigned", "platform-admin"],
 )
 def test_only_owners_and_admins_change_an_agents_storage_size(persona, expected):
     with given([*_GIVEN, there_is_an_agent()]) as context:
@@ -431,10 +444,11 @@ def test_only_owners_and_admins_change_an_agents_storage_size(persona, expected)
         (lambda context: _member(context, OrganizationRole.ADMIN)[0], status.HTTP_202_ACCEPTED),
         (_with_agent_role(AGENT_OWNER_ROLE_ID), status.HTTP_403_FORBIDDEN),
         (_with_agent_role(AGENT_EDITOR_ROLE_ID), status.HTTP_403_FORBIDDEN),
+        (_with_custom_agent_role_that_may_size, status.HTTP_403_FORBIDDEN),
         (lambda context: _member(context, OrganizationRole.MEMBER)[0], status.HTTP_404_NOT_FOUND),
         (_platform_admin, status.HTTP_403_FORBIDDEN),
     ],
-    ids=["owner", "admin", "agent-owner", "agent-editor", "unassigned", "platform-admin"],
+    ids=["owner", "admin", "agent-owner", "agent-editor", "agent-role-with-size", "unassigned", "platform-admin"],
 )
 def test_only_owners_and_admins_finish_an_interrupted_storage_move(persona, expected):
     with given([*_GIVEN, there_is_an_agent()]) as context:
