@@ -91,6 +91,10 @@ class EnvironmentHealthRepository:
     def prometheus_configured(self) -> bool:
         return self.prometheus.is_configured
 
+    @property
+    def kubelet_stats_enabled(self) -> bool:
+        return self.config.kubelet_stats_enabled
+
     def pods(self) -> list[V1Pod]:
         return self.k8s.list_pods(self.namespace)
 

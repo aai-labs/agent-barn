@@ -260,7 +260,7 @@ class EnvironmentHealthService:
                     node: kubelets.submit(repository.kubelet_summary, address)
                     for node, address in sorted(cluster.kubelet_addresses(pods).items())
                 }
-                if pods is not None
+                if pods is not None and repository.kubelet_stats_enabled
                 else None
             )
             deployments = settle(EnvironmentSource.DEPLOYMENTS, deployments_read)
@@ -283,8 +283,16 @@ class EnvironmentHealthService:
                 runtime_samples = query(runtime_read, "runtime health")
                 restart_samples = query(restarts_read, "restart history")
                 agent_volume_samples = query(agent_volumes_read, "agent volume usage")
-                last_volume_samples = query(last_agent_volumes_read, "last agent volume usage")
-            kubelet_summaries = _kubelet_summaries(kubelet_reads, sources)
+                # Only a stopped Agent's figure depends on it, so a failure leaves monitoring available.
+                try:
+                    last_volume_samples = last_agent_volumes_read.result()
+                except PrometheusError:
+                    logger.warning("Environment health cannot read the last agent volume usage", exc_info=True)
+            if repository.kubelet_stats_enabled:
+                kubelet_summaries = _kubelet_summaries(kubelet_reads, sources)
+            else:
+                kubelet_summaries = []
+                sources[EnvironmentSource.KUBELET] = SourceState.NOT_CONFIGURED
             peaks = peaks_read.result()
             usage = usage_read.result()
 

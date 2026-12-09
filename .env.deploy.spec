@@ -18,7 +18,9 @@ NAMESPACE=agent-farm
 # agent-farm-user. Needs cluster-admin to apply, and lets that account read every
 # kubelet's stats (each pod's resource and volume figures, in all namespaces; no
 # logs or exec), so see k8s/kubelet-stats-reader.yaml before setting it.
-# Leave empty to skip: Agent volumes are still measured from inside each Agent.
+# Setting it also turns the read on in the API; left empty, the API never contacts
+# the kubelets. Leave empty to skip: Agent volumes are still measured from inside
+# each Agent.
 KUBELET_STATS_SERVICE_ACCOUNT=
 
 # ── Container registry ───────────────────────────────────────────────────────

@@ -322,6 +322,10 @@ releases:
       # needs this release, so on a fresh install the Secret does not exist yet.
       - name: prometheus.password
         value: {{ env "MONITORING_WEB_PASSWORD" | required "MONITORING_WEB_PASSWORD is required" | quote }}
+      # On only where deploy.sh grants the kubelet read; without the grant every load
+      # would be refused by every node.
+      - name: kubeletStats.enabled
+        value: {{ if env "KUBELET_STATS_SERVICE_ACCOUNT" }}true{{ else }}false{{ end }}
     needs:
       - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
       - {{ env "NAMESPACE" | default "agent-farm" }}/litellm

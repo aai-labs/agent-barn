@@ -234,6 +234,10 @@ PROMETHEUS_PORT=
 # host-run API (`make dev-api`) does not use compose, so set PROMETHEUS_URL instead,
 # e.g. http://localhost:9090.
 API_PROMETHEUS_URL=
+# Optional. Lets environment health read each node's kubelet for how full volumes
+# are. Set it to true only where the API's account may `get nodes/stats`
+# (k8s/kubelet-stats-reader.yaml); otherwise platform volumes are not measured.
+KUBELET_STATS_ENABLED=false
 
 # Memory gateway. Choose a port distinct from API_PORT and other local services.
 # The backend is configured

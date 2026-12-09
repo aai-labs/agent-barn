@@ -182,6 +182,8 @@ services:
       # PROMETHEUS_PASSWORD to .env, so a setup without it reads "not configured"
       # rather than "unavailable". The password itself arrives through env_file.
       PROMETHEUS_URL: ${API_PROMETHEUS_URL:-${PROMETHEUS_PASSWORD:+http://host.docker.internal:${PROMETHEUS_PORT:-9090}}}
+      # Off unless the local cluster grants the API's account `get nodes/stats`.
+      KUBELET_STATS_ENABLED: ${KUBELET_STATS_ENABLED:-false}
     extra_hosts:
       # Reach the host-published k8s API from inside the container. No-op on
       # Docker Desktop; required on Linux/CI where host.docker.internal is unset.

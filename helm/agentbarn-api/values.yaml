@@ -107,6 +107,12 @@ prometheus:
   username: monitoring
   password: ""
 
+# Whether environment health reads each node's kubelet for how full volumes are.
+# Turn it on only with the grant in k8s/kubelet-stats-reader.yaml: helmfile turns
+# it on when deploy.sh applies that grant (KUBELET_STATS_SERVICE_ACCOUNT).
+kubeletStats:
+  enabled: false
+
 # Comma-separated fnmatch globs limiting which OpenRouter models the picker
 # offers, e.g. "z-ai/glm-5.2,openai/gpt-5*". Empty offers the full catalogue.
 agentModelAllowlist: ""

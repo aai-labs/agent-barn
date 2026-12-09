@@ -200,6 +200,12 @@ class Config(BaseSettings):
     prometheus_password: str = ""
     prometheus_timeout_seconds: float = Field(default=5, gt=0, le=30)
 
+    # Whether environment health reads each node's kubelet for how full volumes are. Set it
+    # only where the API's account is granted `get nodes/stats` (k8s/kubelet-stats-reader.yaml,
+    # which deploy.sh applies with KUBELET_STATS_SERVICE_ACCOUNT): without the grant every
+    # load would send the API's token to each node only to be refused.
+    kubelet_stats_enabled: bool = False
+
     # Threads the product API runs sync routes and dependencies on (AnyIO's default is
     # 40). A request waiting on the cluster, a pod or Prometheus holds one while it waits,
     # so too few lets a burst of slow calls queue every other request behind them. Database

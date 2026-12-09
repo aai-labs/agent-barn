@@ -76,22 +76,22 @@ from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_u
 _URL = "/api/v1/platform/environment-health"
 _GiB = 1024**3
 
-_BASE_GIVEN = [
-    set_env_variable(
-        {
-            "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
-            "LITELLM_BASE_URL": "http://litellm:4000",
-            "LITELLM_SECRET_NAME": "litellm",
-            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
-            "SKIP_SLACK_TOKEN_VALIDATION": "true",
-        }
-    ),
+_ENV = {
+    "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
+    "LITELLM_BASE_URL": "http://litellm:4000",
+    "LITELLM_SECRET_NAME": "litellm",
+    "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
+    "SKIP_SLACK_TOKEN_VALIDATION": "true",
+    "KUBELET_STATS_ENABLED": "true",
+}
+_SERVER = [
     prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule(), MockPrometheusModule()]),
     prepare_api_server(),
     create_test_client(),
     database_repo_is_ready(),
     database_is_clean(),
 ]
+_BASE_GIVEN = [set_env_variable(_ENV), *_SERVER]
 
 
 def _auth(token: str) -> dict:
@@ -1135,7 +1135,9 @@ def test_a_stopped_agent_shows_the_last_figure_it_reported_and_the_page_stays_ok
     ) as context:
         _quiet_cluster(context)
         cy = context.cy.id
-        _cluster(context).list_pvcs.return_value = [_claim(f"agent-{cy}", "1Gi", _agent_labels(cy))]
+        claim = _claim(f"agent-{cy}", "1Gi", _agent_labels(cy))
+        claim.metadata.creation_timestamp = datetime(2026, 11, 1, tzinfo=UTC)
+        _cluster(context).list_pvcs.return_value = [claim]
         measured_at = datetime(2026, 12, 6, 9, 30, tzinfo=UTC)
         target = {"app": f"agent-{cy}", "instance": "10.42.0.9:8081", "job": "agent"}
 
@@ -1166,6 +1168,53 @@ def test_a_stopped_agent_shows_the_last_figure_it_reported_and_the_page_stays_ok
             ),
         )
         assert_that(body["level"], equal_to("ok"))
+
+
+def test_a_failed_last_figure_query_leaves_monitoring_available_and_the_page_ok():
+    with given(
+        [
+            *_BASE_GIVEN,
+            _two_organizations("env-vol-lastfail-a@example.com", "env-vol-lastfail-b@example.com"),
+            *_platform_admin("env-admin-vol-lastfail@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        cy = context.cy.id
+        _cluster(context).list_pvcs.return_value = [_claim(f"agent-{cy}", "1Gi", _agent_labels(cy))]
+
+        def answer(promql: str, at):
+            if "last_over_time" in promql:
+                raise PrometheusError("Prometheus request failed: ReadTimeout")
+            return []
+
+        _prometheus(context).query.side_effect = answer
+
+        body = _get(context).json()
+
+        assert_that(_sources(body)["prometheus"], equal_to("available"))
+        assert_that(_usage_by_name(body)[f"agent-{cy}"], has_entries(level="not_measured", not_measured="not_mounted"))
+        assert_that(body["level"], equal_to("ok"))
+
+
+def test_with_the_kubelet_read_switched_off_no_node_is_asked():
+    # Without the grant the read would only be refused, on every node and every load.
+    with given(
+        [
+            set_env_variable({**_ENV, "KUBELET_STATS_ENABLED": "false"}),
+            *_SERVER,
+            *_platform_admin("env-admin-vol-kubelet-off@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [_claim("data-postgres-app-0", "10Gi")]
+        k8s.list_pods.return_value = [_mounting_pod("postgres-app-0", "data-postgres-app-0")]
+
+        body = _get(context).json()
+
+        k8s.kubelet_stats_summary.assert_not_called()
+        assert_that(_sources(body)["kubelet"], equal_to("not_configured"))
+        assert_that(_usage_by_name(body)["data-postgres-app-0"], has_entries(level="not_measured"))
 
 
 def test_a_full_platform_volume_makes_the_page_critical():
