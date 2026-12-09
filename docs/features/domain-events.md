@@ -413,6 +413,8 @@ error for that delivery alone; the controller's delivery and the run are unaffec
 
 ## Personal API Key security events
 
+Organization-scoped `connected_app.authorized` records a person approving an AI app on the [consent page](connected-apps.md#authorization-and-consent), with a User actor and subject. Its payload holds the User ID, request ID, `client_id`, the app's name, the granted access mode and display fields; it is staged in the approval's transaction and projected by the Security Audit. `connected_app.revoked` records the person disconnecting an app from their account page, with the Connected App ID in place of the request ID.
+
 Platform-scoped `api_key.created` and `api_key.revoked` events record account credential lifecycle with a User actor and User subject. Their payloads contain only the User ID, key record ID, access mode, and safe display fields. The API Key repository commits each key mutation and outbox/delivery rows in one transaction; the Security Audit projection persists the resulting record.
 
 ## User login events

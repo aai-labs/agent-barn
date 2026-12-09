@@ -125,6 +125,10 @@ EMAIL_INBOUND_SECRET=
 API_HOST=api.agentbarn.local
 UI_HOST=agentbarn.local
 WEB_APP_URL=http://agentbarn.local
+# Optional: the base URL of the Agent Barn MCP Endpoint and its OAuth URLs, which AI
+# apps such as Claude connect to. Unset uses WEB_APP_URL; set it only when apps must
+# reach this install at another address.
+# MCP_PUBLIC_BASE_URL=https://agentbarn.example.com
 
 # ── Google OAuth (AF-153, AF-368) ────────────────────────────────────────────
 # Shared Google OAuth 2.0 "Web application" client for "Sign in with Google" and

@@ -127,7 +127,7 @@ def test_organization_admin_has_implicit_owner_actions():
 
 def test_read_only_api_key_keeps_only_read_actions_including_tasks():
     context, membership = _context(OrganizationRole.ADMIN)
-    context.api_key_access_mode = ApiKeyAccessMode.READ_ONLY
+    context.access_mode = ApiKeyAccessMode.READ_ONLY
     agent = _agent(membership.organization_id)
     authorization = AgentAuthorization(policy=Mock(), repository=Mock())
 

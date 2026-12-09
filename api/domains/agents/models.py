@@ -1740,6 +1740,25 @@ class AgentTemplateOverridePublish(PydanticBaseModel):
     expected_updated_at: datetime
 
 
+class AgentOverrideEdit(PydanticBaseModel):
+    """Edits to an Agent's Override Draft; `draft_updated_at` is required once a draft exists."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    draft_updated_at: datetime | None = None
+    template_name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=500)
+    soul_md: str | None = None
+    identity_md: str | None = None
+    user_md: str | None = None
+    tools_md: str | None = None
+    agents_md: str | None = None
+    boot_md: str | None = None
+    bootstrap_md: str | None = None
+    heartbeat_md: str | None = None
+    publish: bool = False
+
+
 class AgentTemplateSelection(PydanticBaseModel):
     """A configuration selection: the template pin, and optionally the skill pins
     and runtime settings that must hold with it.
@@ -1849,6 +1868,13 @@ class AgentConfigurationRead(PydanticBaseModel):
     source_update: AgentConfigurationVersionRead | None = None
     shared_versions: list[AgentConfigurationVersionRead] = Field(default_factory=list)
     override_versions: list[AgentTemplateOverrideVersionRead] = Field(default_factory=list)
+
+
+class AgentOverrideEditRead(PydanticBaseModel):
+    """The edited draft, or the version it became when published."""
+
+    draft: AgentTemplateOverrideDraftRead | None = None
+    published: AgentTemplateOverrideVersionRead | None = None
 
 
 class IntegrationIsolationRead(PydanticBaseModel):

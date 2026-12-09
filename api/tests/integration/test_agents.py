@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid7
 
 import httpx
+import httpx2
 import pytest
 from fastapi import HTTPException, status
 from hamcrest import (
@@ -1604,7 +1605,7 @@ def test_concurrent_start_requests_reject_the_loser_and_keep_credentials_consist
 
         k8s.create_deployment.side_effect = block_mid_provisioning
 
-        responses: dict[str, httpx.Response] = {}
+        responses: dict[str, httpx2.Response] = {}
 
         def start_first():
             responses["first"] = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
@@ -1654,7 +1655,7 @@ def test_start_agent_returns_404_if_deleted_while_racing_the_lock():
                 release_start.wait(timeout=5)
             return original_lifecycle_lock(agent_id)
 
-        responses: dict[str, httpx.Response] = {}
+        responses: dict[str, httpx2.Response] = {}
 
         def start_agent():
             responses["start"] = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
@@ -1695,7 +1696,7 @@ def test_concurrent_delete_while_starting_is_rejected_as_conflict():
 
         k8s.create_deployment.side_effect = block_mid_provisioning
 
-        responses: dict[str, httpx.Response] = {}
+        responses: dict[str, httpx2.Response] = {}
 
         def start_agent():
             responses["start"] = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))

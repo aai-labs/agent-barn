@@ -11,6 +11,7 @@ test.describe("Personal API keys", () => {
     await data.users.interceptGetUserContextRequest();
     await data.users.interceptGetOrganizationsRequest();
     await data.users.interceptChangePasswordRequest();
+    await page.route("**/api/v1/auth/me/connected-apps", (route) => route.fulfill({ json: [] }));
 
     let keys: Record<string, unknown>[] = [];
     await page.route("**/api/v1/auth/me/api-keys", async (route) => {

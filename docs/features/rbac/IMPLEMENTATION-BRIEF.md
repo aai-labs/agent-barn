@@ -298,4 +298,4 @@ Verify fresh and pre-AF-150 migration paths, Organization Role policy coverage, 
 
 ## Personal API Key access
 
-Personal API Keys use the owning User's current Organization Membership and Agent Access grants. The shared auth dependency enforces read-only key mode for mutations, and Agent allowed-action responses omit write actions for read-only keys. Full-access keys do not bypass Agent visibility, Organization membership, or Permission checks. Platform routes use current Platform Administrator privilege independently of Organization access.
+Personal API Keys use the owning User's current Organization Membership and Agent Access grants. The shared auth dependency enforces read-only key mode for mutations, and Agent allowed-action responses omit write actions for read-only keys. Full-access keys do not bypass Agent visibility, Organization membership, or Permission checks. The [Agent Barn MCP Endpoint](../inbound-mcp.md) calls the same services, so these checks apply to its tools unchanged; read-only mode is enforced per tool there. Platform routes use current Platform Administrator privilege independently of Organization access.

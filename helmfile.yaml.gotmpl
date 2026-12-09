@@ -244,6 +244,8 @@ releases:
         value: {{ env "ENVIRONMENT" | required "ENVIRONMENT is required" | quote }}
       - name: webAppUrl
         value: {{ env "WEB_APP_URL" | required "WEB_APP_URL is required" | quote }}
+      - name: mcpPublicBaseUrl
+        value: {{ env "MCP_PUBLIC_BASE_URL" | default "" | quote }}
       - name: cloudflareAccountId
         value: {{ env "CLOUDFLARE_ACCOUNT_ID" | default "" | quote }}
       - name: cloudflareApiToken

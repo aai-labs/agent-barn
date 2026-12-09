@@ -20,12 +20,15 @@ from api.domains.auth.exceptions import (
 )
 from api.domains.auth.models import CredentialClass, CurrentUserContext
 from api.domains.auth.service import JWT_ENCODING_ALGORITHM
+from api.domains.connected_apps.tokens import ACCESS_TOKEN_PREFIX, ConnectedAppTokenService
 from api.domains.platform_admin.service import PlatformAdminService
 from api.domains.users.organization_users.models import (
     OrganizationRole,
 )
 from api.domains.users.organization_users.repository import OrganizationUserRepository
 from api.domains.users.repository import UserRepository
+
+API_KEY_PREFIX = "abk_"
 
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl="/api/v1/auth/login",
@@ -60,20 +63,31 @@ def get_authenticated_user(
     organization_roles: AbstractSet[OrganizationRole] | None = None,
     verified_required: bool = False,
     api_key_service: ApiKeyService | None = None,
+    connected_app_service: ConnectedAppTokenService | None = None,
 ) -> CurrentUserContext:
     api_key = None
-    if token.startswith("abk_"):
+    connected_app = None
+    if token.startswith(API_KEY_PREFIX):
         if api_key_service is None:
             raise CredentialsException()
         user, api_key = api_key_service.authenticate(token)
         credential_class = CredentialClass.API_KEY
+    elif token.startswith(ACCESS_TOKEN_PREFIX):
+        if connected_app_service is None or organization_id is None:
+            raise CredentialsException()
+        user, connected_app = connected_app_service.authenticate(token, organization_id)
+        credential_class = CredentialClass.CONNECTED_APP
     else:
         try:
             payload = jwt.decode(token, config.secret_signing_key, algorithms=[JWT_ENCODING_ALGORITHM])
             current_user_id: str | None = payload.get("user_id")
             token_type: str | None = payload.get("token_type")
             credential_class = CredentialClass(payload.get("credential_class"))
-            if current_user_id is None or token_type != "access" or credential_class == CredentialClass.API_KEY:
+            if (
+                current_user_id is None
+                or token_type != "access"
+                or credential_class in {CredentialClass.API_KEY, CredentialClass.CONNECTED_APP}
+            ):
                 raise CredentialsException()
             user = user_repository.get(uuid.UUID(current_user_id))
             if user is None or (payload.get("stamp") and payload["stamp"] != user.security_stamp):
@@ -103,11 +117,23 @@ def get_authenticated_user(
         user=user,
         credential_class=credential_class,
         api_key_id=api_key.id if api_key else None,
-        api_key_access_mode=api_key.access_mode if api_key else None,
+        connected_app_id=connected_app.id if connected_app else None,
+        access_mode=api_key.access_mode if api_key else connected_app.access_mode if connected_app else None,
         organization_ids=organization_ids,
         user_organization_map=user_organization_map,
         current_user_organization=user_organization,
     )
+
+
+def has_write_access(context: CurrentUserContext) -> bool:
+    return context.access_mode != ApiKeyAccessMode.READ_ONLY
+
+
+def require_write_access(context: CurrentUserContext) -> None:
+    if not has_write_access(context):
+        if context.connected_app_id is not None:
+            raise ForbiddenException(detail="This app was connected with read-only access")
+        raise ForbiddenException(detail="This API key is read-only")
 
 
 def get_current_user(
@@ -139,12 +165,8 @@ def get_current_user(
             verified_required=verified_required,
             api_key_service=api_key_service,
         )
-        if context.api_key_access_mode == ApiKeyAccessMode.READ_ONLY and request.method not in {
-            "GET",
-            "HEAD",
-            "OPTIONS",
-        }:
-            raise ForbiddenException(detail="This API key is read-only")
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            require_write_access(context)
         if check_platform_admin and not context.user.is_platform_admin:
             raise ForbiddenException(detail=f"User {context.user.id} is not a platform administrator")
         return context
@@ -176,12 +198,8 @@ def require_platform_admin(
         )
         if context.credential_class not in {CredentialClass.USER_SESSION, CredentialClass.API_KEY}:
             raise ForbiddenException(detail="Platform authority requires a user credential")
-        if context.api_key_access_mode == ApiKeyAccessMode.READ_ONLY and request.method not in {
-            "GET",
-            "HEAD",
-            "OPTIONS",
-        }:
-            raise ForbiddenException(detail="This API key is read-only")
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            require_write_access(context)
         platform_admin_service.require_platform_admin(context.user)
         return context
 

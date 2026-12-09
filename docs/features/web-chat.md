@@ -31,6 +31,10 @@ is in the [Communications change log](communications/CHANGELOG.md). Bots support
   archived. A chat otherwise exists through its messages.
 - A chat's title is its custom name, else its generated title, else its first message from
   the Member (whitespace collapsed, cut at 48 characters), else "Main chat" for `main`.
+- The [Agent Barn MCP Endpoint](inbound-mcp.md) chat tools read and write the same
+  per-Member chats, so a chat started from an AI app shows in the Chat tab. `send_message`
+  returns only the replies to the message it sent: each runtime reply's delivery records the
+  inbound delivery it answers as `source_delivery_id`.
 
 ## Generated titles
 
