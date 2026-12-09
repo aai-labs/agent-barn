@@ -43,6 +43,8 @@ from api.infrastructure.prometheus.client import PrometheusSample
 _NAMESPACE = "agent-farm"
 _ACME = UUID("00000000-0000-7000-8000-0000000000aa")
 _GiB = 1024**3
+# Before any figure the tests report, so a figure is never older than its volume unless a test says so.
+_CLAIMS_CREATED = datetime(2026, 11, 1, tzinfo=UTC)
 
 
 def _agent(name: str, status: AgentStatus = AgentStatus.RUNNING) -> PlatformAgentIdentity:
@@ -59,7 +61,7 @@ def _agent_labels(agent_id: UUID) -> dict[str, str]:
 
 def _claim(name: str, size: str = "1Gi", labels: dict[str, str] | None = None) -> V1PersistentVolumeClaim:
     return V1PersistentVolumeClaim(
-        metadata=V1ObjectMeta(name=name, labels=labels, creation_timestamp=datetime.now(UTC) - timedelta(days=1)),
+        metadata=V1ObjectMeta(name=name, labels=labels, creation_timestamp=_CLAIMS_CREATED),
         spec=V1PersistentVolumeClaimSpec(resources=V1VolumeResourceRequirements(requests={"storage": size})),
         status=V1PersistentVolumeClaimStatus(phase="Bound", capacity={"storage": size}),
     )
@@ -399,6 +401,38 @@ def test_a_stopped_agent_shows_the_last_figure_it_reported_and_when():
             not_measured=none(),
         ),
     )
+
+
+def test_a_last_figure_from_before_the_volume_was_recreated_is_not_shown():
+    # A storage move deletes the claim and makes a new one under the same name and labels;
+    # the old volume's figures say nothing about the new one.
+    cy = _agent("Cy", AgentStatus.STOPPED)
+    claim, _ = _agent_setup(cy)
+    claim.metadata.creation_timestamp = _THREE_DAYS_AGO + timedelta(hours=1)
+
+    [row] = _usage(
+        [claim],
+        _identities(cy),
+        [],
+        last_samples=_last_gauges(cy, size=1000, used=900, available=100, measured_at=_THREE_DAYS_AGO),
+    )
+
+    assert_that(row, has_properties(level=VolumeUsageLevel.NOT_MEASURED, not_measured=NotMeasuredReason.NOT_MOUNTED))
+
+
+def test_a_last_figure_from_a_volume_with_no_creation_time_is_not_shown():
+    cy = _agent("Cy", AgentStatus.STOPPED)
+    claim, _ = _agent_setup(cy)
+    claim.metadata.creation_timestamp = None
+
+    [row] = _usage(
+        [claim],
+        _identities(cy),
+        [],
+        last_samples=_last_gauges(cy, size=1000, used=900, available=100, measured_at=_THREE_DAYS_AGO),
+    )
+
+    assert_that(row.level, equal_to(VolumeUsageLevel.NOT_MEASURED))
 
 
 def test_an_orphaned_agent_volume_shows_its_last_figure():

@@ -607,6 +607,7 @@ def last_agent_volume_stats(
     Prometheus keeps one series per run of the Agent (each run has a new pod address), so the
     run seen last wins. As for the current figures, a series is the Agent's by its target's
     `app` label, which comes from the Agent's Service, so an Agent only ever speaks for itself.
+    A figure taken before the claim was created is left out.
     """
     series: dict[tuple[str, frozenset[tuple[str, str]]], dict[str, float]] = {}
     for sample in samples:
@@ -634,8 +635,15 @@ def last_agent_volume_stats(
     for claim in claims:
         labels = claim.metadata.labels or {}
         name = _name(claim.metadata.name)
-        if name and _kind(labels) == WorkloadKind.AGENT and labels.get("app") in latest:
-            by_claim[name] = latest[labels["app"]]
+        created = claim.metadata.creation_timestamp
+        last = latest.get(labels.get("app", ""))
+        if not name or _kind(labels) != WorkloadKind.AGENT or last is None:
+            continue
+        # A storage move recreates the claim under the same name and labels: a figure from
+        # before it was created is the old volume's.
+        if created is None or last.measured_at < created:
+            continue
+        by_claim[name] = last
     return by_claim
 
 
