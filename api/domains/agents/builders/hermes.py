@@ -178,7 +178,7 @@ def _hermes_config_core(
             "user_profile_enabled": True,
         },
         "compression": {
-            "enabled": False,
+            "enabled": True,
         },
         "agent": {
             "max_turns": max_turns if max_turns is not None else HERMES_DEFAULT_MAX_TURNS,
