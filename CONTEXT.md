@@ -124,6 +124,10 @@ _Avoid_: organization user, user organization
 A revocable, User-owned Bearer credential that accesses the product API using the User's current Organization Memberships and Agent Permissions. It may be read-only or full access.
 _Avoid_: Agent Secret, runtime ingest token, Organization-owned key
 
+**Agent Barn MCP Endpoint**:
+The per-Organization MCP endpoint through which external AI apps work with that Organization's Agents, acting with the caller's own credential and permissions. It is inbound; an Organization MCP Server is a remote server Agents call outbound.
+_Avoid_: Organization MCP Endpoint, connector, MCP server (for this endpoint)
+
 **Organization Role**:
 A Membership's fixed organization-scoped authority. The roles are Organization Owner, Organization Admin, and Organization Member; an Organization can have at most one Organization Owner.
 _Avoid_: Agent Access Role, user role, global role, superuser

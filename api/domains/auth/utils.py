@@ -27,6 +27,8 @@ from api.domains.users.organization_users.models import (
 from api.domains.users.organization_users.repository import OrganizationUserRepository
 from api.domains.users.repository import UserRepository
 
+API_KEY_PREFIX = "abk_"
+
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl="/api/v1/auth/login",
     description="Session access JWT or user-owned Personal API Key (abk_...), sent as a Bearer credential.",
@@ -62,7 +64,7 @@ def get_authenticated_user(
     api_key_service: ApiKeyService | None = None,
 ) -> CurrentUserContext:
     api_key = None
-    if token.startswith("abk_"):
+    if token.startswith(API_KEY_PREFIX):
         if api_key_service is None:
             raise CredentialsException()
         user, api_key = api_key_service.authenticate(token)
@@ -110,6 +112,15 @@ def get_authenticated_user(
     )
 
 
+def has_write_access(context: CurrentUserContext) -> bool:
+    return context.api_key_access_mode != ApiKeyAccessMode.READ_ONLY
+
+
+def require_write_access(context: CurrentUserContext) -> None:
+    if not has_write_access(context):
+        raise ForbiddenException(detail="This API key is read-only")
+
+
 def get_current_user(
     organization_roles: AbstractSet[OrganizationRole] | None = None,
     check_platform_admin: bool = False,
@@ -139,17 +150,35 @@ def get_current_user(
             verified_required=verified_required,
             api_key_service=api_key_service,
         )
-        if context.api_key_access_mode == ApiKeyAccessMode.READ_ONLY and request.method not in {
-            "GET",
-            "HEAD",
-            "OPTIONS",
-        }:
-            raise ForbiddenException(detail="This API key is read-only")
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            require_write_access(context)
         if check_platform_admin and not context.user.is_platform_admin:
             raise ForbiddenException(detail=f"User {context.user.id} is not a platform administrator")
         return context
 
     return wrapper
+
+
+@inject
+def get_api_key_user(
+    request: Request,
+    token: Annotated[str, Depends(oauth2_scheme)],
+    user_repository: UserRepository = Injected(UserRepository),
+    organization_user_repository: OrganizationUserRepository = Injected(OrganizationUserRepository),
+    config: Config = Injected(Config),
+    api_key_service: ApiKeyService = Injected(ApiKeyService),
+) -> CurrentUserContext:
+    """Authenticate a Personal API Key for the path Organization. Callers enforce write access themselves."""
+    if not token.startswith(API_KEY_PREFIX):
+        raise CredentialsException()
+    return get_authenticated_user(
+        token=token,
+        config=config,
+        user_repository=user_repository,
+        organization_user_repository=organization_user_repository,
+        organization_id=get_organization_id(request),
+        api_key_service=api_key_service,
+    )
 
 
 def require_platform_admin(
@@ -176,12 +205,8 @@ def require_platform_admin(
         )
         if context.credential_class not in {CredentialClass.USER_SESSION, CredentialClass.API_KEY}:
             raise ForbiddenException(detail="Platform authority requires a user credential")
-        if context.api_key_access_mode == ApiKeyAccessMode.READ_ONLY and request.method not in {
-            "GET",
-            "HEAD",
-            "OPTIONS",
-        }:
-            raise ForbiddenException(detail="This API key is read-only")
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            require_write_access(context)
         platform_admin_service.require_platform_admin(context.user)
         return context
 

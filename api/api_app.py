@@ -66,6 +66,7 @@ from api.domains.discovery.routes import router as discovery_router
 from api.domains.environment_health.routes import platform_environment_health_router
 from api.domains.events.routes import event_delivery_monitor_router
 from api.domains.file_sync.routes import agent_file_sync_router
+from api.domains.inbound_mcp.routes import mcp_router
 from api.domains.integrations.google_oauth.routes import integrations_router
 from api.domains.integrations.microsoft_oauth.routes import microsoft_callback_router, sharepoint_sign_in_router
 from api.domains.llm_providers.lookup import OpenRouterKeyLookup
@@ -186,6 +187,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(agents_router)
     subapi.include_router(custom_api_router)
     subapi.include_router(agent_webhooks_router)
+    subapi.include_router(mcp_router)
     subapi.include_router(agent_artifacts_router)
     subapi.include_router(workflows_router)
     subapi.include_router(workflow_runs_router)
