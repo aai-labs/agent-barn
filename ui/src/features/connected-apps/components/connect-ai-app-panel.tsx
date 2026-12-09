@@ -64,7 +64,7 @@ export function ConnectAiAppPanel() {
         <div>
           <dt className="font-medium">Claude Code</dt>
           <dd>
-            Run <code>claude mcp add --transport http agentbarn {endpoint?.url ?? "<URL>"}</code>, then{" "}
+            Run <code className="break-all">claude mcp add --transport http agentbarn {endpoint?.url ?? "<URL>"}</code>, then{" "}
             <code>/mcp</code> to sign in.
           </dd>
         </div>
