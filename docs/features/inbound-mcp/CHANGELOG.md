@@ -6,9 +6,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 
 ## Current state
 
-- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools; OAuth client registration, metadata documents, authorization data and cleanup; authorize endpoint and consent page; return to the requesting page after login; token and revocation endpoints, OAuth discovery, and Connected App tokens at the MCP endpoint; Connected Apps listing and revocation on the account page; the "Connect an AI app" panel with each Organization's MCP URL.
+- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools; OAuth client registration, metadata documents, authorization data and cleanup; authorize endpoint and consent page; return to the requesting page after login; token and revocation endpoints, OAuth discovery, and Connected App tokens at the MCP endpoint; Connected Apps listing and revocation on the account page; the "Connect an AI app" panel with each Organization's MCP URL, in Organization Settings → AI apps.
 - In transition: none.
-- Next: the review follow-up that moves the "Connect an AI app" panel from the account page to each Organization's Settings. Still to check on staging, outside it: Claude.ai and Claude Code completing OAuth sign-in end to end, and whether `send_message`'s 25-second wait fits Claude's tool-call timeout and Traefik's response timeout.
+- Next: none in this epic. Still to check on staging, outside it: Claude.ai and Claude Code completing OAuth sign-in end to end, and whether `send_message`'s 25-second wait fits Claude's tool-call timeout and Traefik's response timeout.
 - Blockers: none.
 
 ## Changes
@@ -110,3 +110,7 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
   - #17: the read-only grant test asserts the refusal text.
   - #18: a read-only Connected App is refused with "This app was connected with read-only access".
 - Follow-up: the "Connect an AI app" panel moves to Organization Settings.
+
+### 2026-12-09 — review follow-up: AI apps in Organization Settings
+
+- Changed: the "Connect an AI app" panel moved from the account page to a new Organization Settings section, AI apps (`?tab=ai-apps`), open to every Member. On the account page and Platform pages, which have no Organization in the address, it showed whichever Organization was visited last. Now it always shows the Organization in the address. The account page's Connected Apps section points there.

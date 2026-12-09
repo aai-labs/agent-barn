@@ -1,5 +1,6 @@
 import {
   Brain,
+  Cable,
   FileCode2,
   FolderSync,
   KeyRound,
@@ -23,6 +24,7 @@ export type OrganizationSettingsSectionKey =
   | "memory-access"
   | "shared-credentials"
   | "mcp-servers"
+  | "ai-apps"
   | "sync"
   | "tier"
   | "unusual-activity"
@@ -102,6 +104,12 @@ export const ORGANIZATION_SETTINGS_SECTIONS: OrganizationSettingsSection[] = [
     adminOnly: false,
   },
   {
+    key: "ai-apps",
+    label: "AI apps",
+    description: "Work with this organization's Agents from Claude and other AI apps, each person signed in as themselves.",
+    adminOnly: false,
+  },
+  {
     key: "sync",
     label: "Sync",
     description: "Connect storage providers to keep your organization's files in sync.",
@@ -143,6 +151,7 @@ export const ORGANIZATION_SETTINGS_ICONS = {
   "organization-memory": Brain,
   "shared-credentials": KeyRound,
   "mcp-servers": PlugZap,
+  "ai-apps": Cable,
   sync: FolderSync,
   tier: Layers,
   "unusual-activity": ShieldAlert,

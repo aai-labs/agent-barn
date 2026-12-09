@@ -8,7 +8,7 @@ The Agent Barn MCP Endpoint lets MCP-capable AI apps (Claude Code, Cursor, Codex
 - Streamable HTTP, stateless, JSON responses. Clients on protocol 2026-07-28 and clients that still send `initialize` are both served by the `mcp` SDK 2.x.
 - A browser request whose `Origin` is not the web app's origin returns 403.
 - The route is protocol-specific, hidden from the OpenAPI schema and not part of the v1 operation inventory.
-- `GET /api/v1/organizations/{organization_id}/mcp-endpoint` returns the URL to Members; it is `{base}/api/v1/organizations/{organization_id}/mcp`, where `{base}` is `MCP_PUBLIC_BASE_URL` or `WEB_APP_URL`. The account page's "Connect an AI app" panel shows it for the selected Organization, with OAuth-only steps for Claude.ai and Claude Desktop and Personal API Key steps only for tools a person sets up themselves.
+- `GET /api/v1/organizations/{organization_id}/mcp-endpoint` returns the URL to Members; it is `{base}/api/v1/organizations/{organization_id}/mcp`, where `{base}` is `MCP_PUBLIC_BASE_URL` or `WEB_APP_URL`. Organization Settings → AI apps (`?tab=ai-apps`, open to every Member) shows it in the "Connect an AI app" panel for the Organization in the page's address, with OAuth-only steps for Claude.ai and Claude Desktop and Personal API Key steps only for tools a person sets up themselves. The account page has no Organization of its own, so it shows no MCP URL; its Connected Apps section points to AI apps instead.
 
 ## Authentication
 

@@ -12,9 +12,6 @@ test.describe("Personal API keys", () => {
     await data.users.interceptGetOrganizationsRequest();
     await data.users.interceptChangePasswordRequest();
     await page.route("**/api/v1/auth/me/connected-apps", (route) => route.fulfill({ json: [] }));
-    await page.route("**/api/v1/organizations/*/mcp-endpoint", (route) =>
-      route.fulfill({ json: { url: "http://127.0.0.1:3000/api/v1/organizations/org/mcp" } }),
-    );
 
     let keys: Record<string, unknown>[] = [];
     await page.route("**/api/v1/auth/me/api-keys", async (route) => {

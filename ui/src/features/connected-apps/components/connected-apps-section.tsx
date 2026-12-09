@@ -46,7 +46,8 @@ export function ConnectedAppsSection() {
     <section className="af-card p-6">
       <h2 className="mb-1 text-[15px] font-semibold">Connected apps</h2>
       <p className="mb-5 text-[13.5px]" style={{ color: "var(--ink-3)" }}>
-        AI apps you signed in to Agent Barn. Each acts as you in one Organization, with the access you chose.
+        AI apps you signed in to Agent Barn. Each acts as you in one Organization, with the access you chose. To
+        connect another, open that Organization&apos;s Settings → AI apps.
       </p>
       {message && (
         <p role="alert" className="mb-3 text-sm" style={{ color: "var(--err)" }}>

@@ -44,7 +44,7 @@ A Connected App is a person's OAuth grant letting one AI app act for them in one
 
 ## Managing Connected Apps
 
-- The account page lists the person's Connected Apps from `GET /api/v1/auth/me/connected-apps`: each app's name and `client_id`, its Organization, access mode, connection time and last use. Only grants an app can still use are listed: unrevoked, from the User's current security stamp, with an unused, unrevoked, unexpired refresh token.
+- The account page lists the person's Connected Apps from `GET /api/v1/auth/me/connected-apps`: each app's name and `client_id`, its Organization, access mode, connection time and last use. Only grants an app can still use are listed: unrevoked, from the User's current security stamp, with an unused, unrevoked, unexpired refresh token. To connect another app, the section points to an Organization's Settings → AI apps ([Agent Barn MCP Endpoint](inbound-mcp.md)).
 - `DELETE /api/v1/auth/me/connected-apps/{id}` revokes one of the caller's own grants (`204`, also when already revoked; `404` for anyone else's). Its tokens stop working at once. These routes take a session or a Personal API Key; a read-only key can list but not revoke.
 - A user revocation stages the Organization-scoped `connected_app.revoked` Security Audit event in the same transaction. Revocation through `POST /api/v1/oauth/revoke` or refresh-token reuse records no event.
 - Each code exchange creates a new Connected App and revokes the person's earlier grants to the same OAuth client in that Organization, in the same transaction, with no audit event. Exchanges for the same person, Organization and client take turns under a transaction-scoped advisory lock, so two codes redeemed at once still leave one live grant. An app that registers a new client each time it connects gets a new `client_id`, so its earlier grants stay until disconnected or until their refresh tokens expire.
@@ -71,7 +71,7 @@ The API chart's `oauth-purge` CronJob runs hourly (`../../api/domains/connected_
 - `../../api/domains/connected_apps/`: models, client metadata checks, redirect matching and fetcher (`clients.py`), repository, services, tokens (`tokens.py`), routes including discovery, rate limits (`rate_limit.py`), and purge.
 - `../../api/domains/auth/utils.py` (`get_authenticated_user`) and `../../api/domains/inbound_mcp/routes.py` (`get_mcp_caller`): where access tokens are accepted.
 - `../../helm/agentbarn-ui/templates/ingress.yaml` and `../../ui/next.config.ts`: discovery routing.
-- `../../ui/src/app/oauth/consent/page.tsx`, `../../ui/src/features/connected-apps/`: the consent page, the account page's Connected Apps section and its connect panel; `../../ui/tests/e2e/oauth-consent.spec.ts`, `../../ui/tests/e2e/connected-apps.spec.ts`.
+- `../../ui/src/app/oauth/consent/page.tsx`, `../../ui/src/features/connected-apps/`: the consent page, the account page's Connected Apps section, and the connect panel shown in Organization Settings → AI apps (`../../ui/src/app/dashboard/[orgId]/settings/page.tsx`); `../../ui/tests/e2e/oauth-consent.spec.ts`, `../../ui/tests/e2e/connected-apps.spec.ts`.
 - Changing the consent routes changes `../../api/developer_docs/operations-v1.json`.
 - `../../api/migrations/versions/a7c3e9f41b28_add_connected_apps.py`: the four tables.
 - `../../helm/agentbarn-api/templates/oauth-purge-cronjob.yaml`: the cleanup schedule.

@@ -2,37 +2,27 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { api } from "@/shared/api";
 import { mcpEndpointKey } from "@/shared/query-keys";
 
 import { McpEndpointSchema, type McpEndpoint } from "../schemas";
 
-/** The selected Organization's Agent Barn MCP Endpoint and how each kind of AI app connects to it. */
-export function ConnectAiAppPanel() {
-  const { selectedOrganization } = useOrganizationContext();
-  const organizationId = selectedOrganization?.id;
+/** An Organization's Agent Barn MCP Endpoint and how each kind of AI app connects to it. */
+export function ConnectAiAppPanel({ organizationId }: { organizationId: string }) {
   const { data: endpoint, error } = useQuery({
-    queryKey: mcpEndpointKey.detail(organizationId ?? ""),
+    queryKey: mcpEndpointKey.detail(organizationId),
     queryFn: async () =>
       (
         await api.get<McpEndpoint>(`/api/v1/organizations/${organizationId}/mcp-endpoint`, {
           schema: McpEndpointSchema,
         })
       ).data,
-    enabled: !!organizationId,
     retry: false,
   });
 
-  if (!selectedOrganization) return null;
-
   return (
     <section className="af-card p-6">
-      <h2 className="mb-1 text-[15px] font-semibold">Connect an AI app</h2>
-      <p className="mb-4 text-[13.5px]" style={{ color: "var(--ink-3)" }}>
-        Work with {selectedOrganization.name}&apos;s Agents from Claude and other MCP apps. Switch Organization to
-        get another one&apos;s URL.
-      </p>
+      <h2 className="mb-4 text-[15px] font-semibold">Connect an AI app</h2>
       {error && (
         <p role="alert" className="mb-3 text-sm">
           Could not load the MCP URL.
