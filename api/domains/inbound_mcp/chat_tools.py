@@ -18,7 +18,7 @@ from api.domains.web_chat.models import (
     WebChatThreadRead,
     WebChatTurnRead,
 )
-from api.domains.web_chat.service import WebChatService
+from api.domains.web_chat.service import SentWebChatMessage, WebChatService
 
 MAX_WAIT_SECONDS = 25
 MAX_TEXT_LENGTH = 20_000
@@ -37,10 +37,10 @@ class WebChatChats(BaseModel):
 
 def _send_to_running_agent(
     agent_id: UUID, text: str, chat_id: str, approval_id: str | None, context: CurrentUserContext
-) -> WebChatMessageRead:
+) -> SentWebChatMessage:
     if service(AgentService).get_agent(agent_id, context).status != AgentStatus.RUNNING:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The Agent is not running. Start it first.")
-    return service(WebChatService).send_message(agent_id, text, chat_id, context, approval_id=approval_id)
+    return service(WebChatService).send_turn_message(agent_id, text, chat_id, context, approval_id=approval_id)
 
 
 @mcp_tool(read_only=False)

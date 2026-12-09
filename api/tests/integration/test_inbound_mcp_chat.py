@@ -1,8 +1,14 @@
+import asyncio
+
 from hamcrest import assert_that, contains_string, equal_to, has_entries, has_item, not_
 
 from api.domains.agents.models import AgentStatus
+from api.domains.auth.models import CurrentUserContext
+from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
 from api.domains.rbac.catalog import AGENT_VIEWER_ROLE_ID
 from api.domains.users.organization_users.models import OrganizationRole
+from api.domains.web_chat.models import WebChatTurnRead
+from api.domains.web_chat.service import SentWebChatMessage, WebChatService
 from api.tests.core.givenpy import given
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector, set_env_variable
 from api.tests.steps.agent import (
@@ -41,6 +47,24 @@ def _send(context, text: str = "hello", **arguments) -> dict:
     )
 
 
+def _member(context) -> CurrentUserContext:
+    return CurrentUserContext(
+        user=context.user,
+        organization_ids=[context.organization.id],
+        user_organization_map={context.organization.id: context.organization_user},
+        current_user_organization=context.organization_user,
+    )
+
+
+def _send_in_chat(context, text: str, chat_id: str) -> SentWebChatMessage:
+    return context.injector.get(WebChatService).send_turn_message(context.agent.id, text, chat_id, _member(context))
+
+
+def _follow(context, sent: SentWebChatMessage, chat_id: str) -> WebChatTurnRead:
+    chats = context.injector.get(WebChatService)
+    return asyncio.run(chats.await_reply(context.agent.id, _member(context), chat_id, sent, 0))
+
+
 def _switch_to_viewer(context):
     there_is_a_user(email="viewer@example.com", role=OrganizationRole.MEMBER)(context)
     there_is_an_access_token_for_user()(context)
@@ -75,6 +99,32 @@ def test_a_follow_up_continues_the_same_chat():
         second = _send(context, "two", chat_id=first["chat_id"])["structuredContent"]
 
         assert_that(second["chat_id"], equal_to(first["chat_id"]))
+
+
+def test_a_turn_the_agent_finished_before_the_wait_began_returns_its_reply():
+    with _setup(there_is_an_agent(status=AgentStatus.RUNNING)) as context:
+        sent = _send_in_chat(context, "hello", "chat-1")
+        the_agent_replies(context, "hi there")
+        context.injector.get(CommunicationDeliveryRepository).complete_runtime_delivery(
+            sent.delivery_id, agent_id=context.agent.id, succeeded=True
+        )
+
+        turn = _follow(context, sent, "chat-1")
+
+        assert_that(turn.status, equal_to("completed"))
+        assert_that([reply.content for reply in turn.replies], equal_to(["hi there"]))
+
+
+def test_a_late_reply_to_an_earlier_message_is_not_part_of_the_next_turn():
+    with _setup(there_is_an_agent(status=AgentStatus.RUNNING)) as context:
+        _send_in_chat(context, "first", "chat-1")
+        second = _send_in_chat(context, "second", "chat-1")
+        the_agent_replies(context, "answer to the first")
+
+        turn = _follow(context, second, "chat-1")
+
+        assert_that(turn.status, equal_to("pending"))
+        assert_that(turn.replies, equal_to([]))
 
 
 def test_a_stopped_agent_is_refused():
