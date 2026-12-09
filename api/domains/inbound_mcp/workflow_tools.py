@@ -71,11 +71,13 @@ def start_workflow_run(
     """Start a run of a Workflow on an Agent, with the inputs its version asks for (see get_workflow).
 
     client_request_id is a UUID you generate once per run: retrying with the same one returns the same run
-    instead of starting another. version_id defaults to the Workflow's latest version.
+    instead of starting another. version_id defaults to the version that run started with, else the Workflow's
+    latest version.
     """
     context = current_context()
     if version_id is None:
-        version_id = service(WorkflowService).get(_organization_id(), workflow_id, context).version.id
+        started = service(WorkflowRunService).existing_start_version(workflow_id, agent_id, client_request_id, context)
+        version_id = started or service(WorkflowService).get(_organization_id(), workflow_id, context).version.id
     return service(WorkflowRunService).start(
         WorkflowRunCreate(
             workflow_id=workflow_id,

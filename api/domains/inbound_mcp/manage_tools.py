@@ -13,7 +13,7 @@ from api.domains.agents.models import (
     AgentUpdate,
     CommandApprovalMode,
 )
-from api.domains.agents.service import AgentService
+from api.domains.agents.service import CONFIRM_NAME_MISMATCH_DETAIL, AgentService
 from api.domains.artifacts.provisioning import ArtifactBucketProvisioner
 from api.domains.custom_api.service import CustomApiService
 from api.domains.inbound_mcp.host import current_context, mcp_tool, service
@@ -66,18 +66,27 @@ def update_agent(
     approval_mode: CommandApprovalMode | None = None,
     verbose_mode: bool | None = None,
     max_turns: MaxTurns | None = None,
+    reset_model: bool = False,
+    reset_max_turns: bool = False,
     restart: bool = False,
 ) -> AgentRead:
     """Change an Agent's name, model, command approval mode, verbose mode or turn limit.
 
-    Only the fields you pass change. A running Agent refuses changes unless restart is true, which stops it,
-    saves them and starts it again.
+    Only the fields you pass change. reset_model and reset_max_turns return the model or turn limit to the
+    default instead. A running Agent refuses changes unless restart is true, which stops it, saves them and starts
+    it again.
     """
+    if (reset_model and model is not None) or (reset_max_turns and max_turns is not None):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Pass a value or its reset flag, not both",
+        )
     fields = {"name": name, "model": model, "approval_mode": approval_mode, "verbose_mode": verbose_mode}
     changes = {key: value for key, value in {**fields, "max_turns": max_turns}.items() if value is not None}
+    resets = {key: None for key, reset in {"model": reset_model, "max_turns": reset_max_turns}.items() if reset}
     return service(AgentService).update_agent(
         agent_id,
-        AgentUpdate.model_validate({**changes, "restart": restart}),
+        AgentUpdate.model_validate({**changes, **resets, "restart": restart}),
         current_context(),
         custom_api=service(CustomApiService),
     )
@@ -138,8 +147,6 @@ def delete_agent(agent_id: UUID, confirm_name: str) -> str:
     context = current_context()
     agent = service(AgentService).get_agent(agent_id, context)
     if confirm_name != agent.name:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="confirm_name does not match the Agent's name"
-        )
-    service(AgentService).delete_agent(agent_id, context)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=CONFIRM_NAME_MISMATCH_DETAIL)
+    service(AgentService).delete_agent(agent_id, context, confirm_name=confirm_name)
     return f"Deleted {agent.name}."

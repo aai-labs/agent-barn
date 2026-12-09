@@ -7,8 +7,9 @@ from api.domains.agents.repository import AgentRepository
 from api.domains.rbac.catalog import AGENT_VIEWER_ROLE_ID
 from api.domains.users.organization_users.models import OrganizationRole
 from api.tests.core.givenpy import given
+from api.tests.helpers.workflows import draft
 from api.tests.integration.test_workflow_runs import _RUN_GIVEN, settle
-from api.tests.integration.test_workflows import create
+from api.tests.integration.test_workflows import auth, base, create
 from api.tests.steps.agent import there_is_agent_access
 from api.tests.steps.mcp import call_tool, mcp_request, there_is_a_personal_api_key
 from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
@@ -102,3 +103,21 @@ def test_a_read_only_key_reads_workflows_but_cannot_start_a_run():
         assert_that(tools, has_item("list_workflow_runs"))
         assert_that(tools, not_(has_item("start_workflow_run")))
         assert_that(_error(_start(context, workflow)), contains_string("read-only"))
+
+
+def test_a_retry_after_a_newer_version_was_saved_returns_the_run_it_started():
+    with given([*_RUN_GIVEN, _running_agent, there_is_a_personal_api_key()]) as context:
+        workflow = create(context)
+        request_id = str(uuid4())
+        first = _start(context, workflow, request_id)["structuredContent"]
+        newer = context.client.post(
+            base(context) + f"/workflows/{workflow['id']}/versions",
+            headers=auth(context),
+            json={"expected_revision": 1, "draft": draft("Weekly report v2")},
+        )
+        retry = _start(context, workflow, request_id)
+
+        assert_that(newer.status_code, equal_to(201))
+        assert_that(retry.get("isError", False), equal_to(False))
+        assert_that(retry["structuredContent"]["id"], equal_to(first["id"]))
+        assert_that(retry["structuredContent"]["version_id"], equal_to(workflow["version"]["id"]))

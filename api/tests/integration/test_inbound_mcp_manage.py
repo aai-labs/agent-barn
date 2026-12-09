@@ -1,7 +1,10 @@
-from hamcrest import assert_that, contains_string, equal_to, has_entries, has_item, not_
+from unittest.mock import patch
 
-from api.domains.agents.models import AgentStatus
+from hamcrest import assert_that, contains_string, equal_to, has_entries, has_item, none, not_
+
+from api.domains.agents.models import AgentStatus, AgentType
 from api.domains.agents.repository import AgentRepository
+from api.domains.agents.service import AgentService
 from api.domains.rbac.catalog import AGENT_VIEWER_ROLE_ID
 from api.domains.users.organization_users.models import OrganizationRole
 from api.tests.core.givenpy import given
@@ -136,3 +139,38 @@ def test_delete_needs_the_exact_name_and_the_owner_role():
         assert_that(_error(editor), contains_string("403"))
         assert_that(deleted["content"][0]["text"], equal_to("Deleted Support."))
         assert_that(_error(after), contains_string("404"))
+
+
+def test_update_resets_the_model_and_turn_limit_to_their_defaults():
+    with _setup(
+        there_is_an_agent(agent_type=AgentType.HERMES, model="litellm/openrouter/gpt-5"),
+        there_is_a_personal_api_key(),
+    ) as context:
+        limited = _on_agent(context, "update_agent", max_turns=150)["structuredContent"]
+        both = _on_agent(context, "update_agent", model="litellm/openrouter/gpt-5-mini", reset_model=True)
+        reset = _on_agent(context, "update_agent", reset_model=True, reset_max_turns=True)["structuredContent"]
+        stored = context.injector.get(AgentRepository).get_by_id(context.agent.id)
+
+        assert_that(limited["max_turns"], equal_to(150))
+        assert_that(_error(both), contains_string("not both"))
+        assert_that(reset["max_turns"], none())
+        assert_that(stored.model, equal_to(""))
+        assert_that(stored.max_turns, none())
+
+
+def test_delete_refuses_an_agent_renamed_after_the_name_was_checked():
+    with _setup(there_is_an_agent(name="Support"), there_is_a_personal_api_key()) as context:
+        repository = context.injector.get(AgentRepository)
+        agent = repository.get_by_id(context.agent.id)
+        agent.name = "Billing"
+        repository.save(agent)
+        read = AgentService.get_agent
+
+        def read_before_the_rename(self, agent_id, current):
+            return read(self, agent_id, current).model_copy(update={"name": "Support"})
+
+        with patch.object(AgentService, "get_agent", read_before_the_rename):
+            refused = _on_agent(context, "delete_agent", confirm_name="Support")
+
+        assert_that(_error(refused), contains_string("confirm_name"))
+        assert_that(repository.get_by_id(context.agent.id).deleted_at, none())

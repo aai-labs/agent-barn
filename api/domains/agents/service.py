@@ -312,6 +312,9 @@ RESTORE_POINT_IN_FLIGHT_DETAIL = (
     "A restore point capture or restore is still running for this Agent. Wait for it to finish."
 )
 
+OVERRIDE_DRAFT_EXISTS_DETAIL = "This Agent already has an Override Draft; pass its updated_at as draft_updated_at"
+CONFIRM_NAME_MISMATCH_DETAIL = "confirm_name does not match the Agent's name"
+
 MANAGED_UPDATE_BACKUP_LABEL = "Automatic backup before managed update"
 SKIP_BACKUP_NOT_OFFERED_DETAIL = "Updating without a backup is only possible right after an update's backup failed."
 # How long a managed update waits for the stopped pod to let go of the volume.
@@ -1880,12 +1883,17 @@ class AgentService:
                 skills=self.override_repository.get_skills_for_draft(existing.id),
                 author=self.override_repository.get_author(existing.created_by_user_id),
             )
+        return self._create_override_draft(agent, org_id, context)[0]
 
+    def _create_override_draft(
+        self, agent: Agent, org_id: UUID, context: CurrentUserContext
+    ) -> tuple[AgentTemplateOverrideDraftRead, bool]:
+        """The Agent's Override Draft, and whether this call created it rather than finding one."""
         active = self.template_repository.get_pinned_template(agent)
         if active is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Agent {agent_id} has no pinned template",
+                detail=f"Agent {agent.id} has no pinned template",
             )
         if isinstance(active, AgentTemplateOverrideVersion):
             required_map = self.override_repository.get_version_skill_map(active.id)
@@ -1915,11 +1923,12 @@ class AgentService:
             )
         except AgentOverrideConcurrencyError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-        return self._override_draft_read(
+        read = self._override_draft_read(
             saved,
             skills=self.override_repository.get_skills_for_draft(saved.id),
             author=self.override_repository.get_author(saved.created_by_user_id),
         )
+        return read, saved.id == draft.id
 
     def update_agent_override_draft(
         self,
@@ -2010,12 +2019,13 @@ class AgentService:
         org_id = self._org_id(context)
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         if self.override_repository.get_draft(agent.id, org_id) is None:
-            expected_updated_at = self.start_agent_override_draft(agent_id, context).updated_at
+            self.usage.check(org_id, UsageAction.CUSTOMIZE_AGENT)
+            started, created = self._create_override_draft(agent, org_id, context)
+            if not created:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=OVERRIDE_DRAFT_EXISTS_DETAIL)
+            expected_updated_at = started.updated_at
         elif data.draft_updated_at is None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="This Agent already has an Override Draft; pass its updated_at as draft_updated_at",
-            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=OVERRIDE_DRAFT_EXISTS_DETAIL)
         else:
             expected_updated_at = data.draft_updated_at
         changes = data.model_dump(exclude_unset=True, exclude={"draft_updated_at", "publish"})
@@ -4877,7 +4887,8 @@ class AgentService:
         deletion) to decide whether an org can be safely torn down."""
         return self.repository.count_active_by_org(organization_id)
 
-    def delete_agent(self, agent_id: UUID, context: CurrentUserContext) -> None:
+    def delete_agent(self, agent_id: UUID, context: CurrentUserContext, confirm_name: str | None = None) -> None:
+        """Delete the Agent; with confirm_name, only while that is still its name."""
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_DELETE)
         ns = self.config.k8s_namespace
 
@@ -4891,6 +4902,10 @@ class AgentService:
             current = self.repository.get_by_id(agent.id)
             if current is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
+            if confirm_name is not None and confirm_name != current.name:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=CONFIRM_NAME_MISMATCH_DETAIL
+                )
             pod = self.pod_of(current)
             _refuse_during_managed_update(pod)
             refuse_during_storage_move(pod)

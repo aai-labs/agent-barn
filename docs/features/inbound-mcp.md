@@ -49,21 +49,21 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 
 ## Manage tools
 
-- `update_agent` changes only the name, model, command approval mode, verbose mode and turn limit, and only the fields passed. A running Agent refuses it with `409` unless `restart` is true, as for `PATCH agents/{agent_id}`.
+- `update_agent` changes only the name, model, command approval mode, verbose mode and turn limit, and only the fields passed. `reset_model` and `reset_max_turns` return the model to the Organization's default and the turn limit to the platform default; passing a value together with its reset flag is `422`. A running Agent refuses it with `409` unless `restart` is true, as for `PATCH agents/{agent_id}`.
 - `create_agent` takes a template, model and the same settings, never credentials, secrets or skills. It provisions the Agent's artifact bucket in the same call, where the REST route runs that as a background task.
-- `delete_agent` requires `confirm_name` to equal the Agent's exact name, else `422`. This check is the endpoint's own rule, in `manage_tools.py`.
+- `delete_agent` requires `confirm_name` to equal the Agent's exact name, else `422`. This check is the endpoint's own rule: `manage_tools.py` checks it before the deletion starts, and `AgentService.delete_agent` checks it again inside the Agent's lifecycle lock, so an Agent renamed meanwhile is not deleted.
 - `list_templates` returns each template's key, name, source, latest version and description, without its Markdown.
 
 ## Configuration tools
 
-- `edit_configuration` edits the Agent's Override Draft ([Agent configuration overrides](agents.md#tuning-and-configuration-overrides)): template name, description and the eight Markdown files, only those passed. It starts the draft from the active configuration when there is none. Once a draft exists it needs the draft's `updated_at` as `draft_updated_at`, else `409`; a stale value is `409` too.
+- `edit_configuration` edits the Agent's Override Draft ([Agent configuration overrides](agents.md#tuning-and-configuration-overrides)): template name, description and the eight Markdown files, only those passed. `clear_description` removes the description; passing it with `description` is `422`. It starts the draft from the active configuration when there is none. Once a draft exists it needs the draft's `updated_at` as `draft_updated_at`, else `409`; a stale value is `409` too. A draft another request started after this one looked is not edited: that is `409` as well.
 - With `publish`, the edited draft becomes a new override version and the draft is gone. Starting, editing and publishing commit one after another, as the separate draft routes do, so a failed publish leaves the edited draft.
 - Publishing never changes what the Agent runs. `select_configuration` pins a version on a stopped Agent (`409` while running) with the Agent's `updated_at` as `expected_agent_updated_at`, and it applies at the next start. Skill requirements and runtime settings are not part of these tools.
 
 ## Workflow tools
 
 - The tools call the same services as the Organization [Workflow](agent-workflows.md) and Workflow run routes, so a run started over MCP is an ordinary run: it shows in the UI and follows the same admission, usage and approval rules.
-- `start_workflow_run` requires `client_request_id`; retrying with the same value returns the same run. `version_id` defaults to the Workflow's latest saved version.
+- `start_workflow_run` requires `client_request_id`; retrying with the same value returns the same run. `version_id` defaults to the version of the run already started with that `client_request_id`, else the Workflow's latest saved version, so a retry still returns its run after a newer version is saved.
 - Editing, archiving, cancelling, re-running and deciding approvals are not MCP tools.
 
 ## Chat

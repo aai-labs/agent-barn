@@ -1,6 +1,9 @@
-from hamcrest import assert_that, contains_string, equal_to, has_item, not_
+from unittest.mock import patch
+
+from hamcrest import assert_that, contains_string, equal_to, has_item, none, not_
 
 from api.domains.agents.models import AgentStatus
+from api.domains.agents.override_repository import AgentOverrideRepository
 from api.domains.rbac.catalog import AGENT_VIEWER_ROLE_ID
 from api.domains.users.organization_users.models import OrganizationRole
 from api.tests.core.givenpy import given
@@ -122,3 +125,39 @@ def test_a_read_only_key_reads_but_does_not_see_the_configuration_write_tools():
         assert_that(tools, not_(has_item("edit_configuration")))
         assert_that(tools, not_(has_item("select_configuration")))
         assert_that(_error(edit), contains_string("read-only"))
+
+
+def test_clear_description_removes_it_and_cannot_come_with_a_new_one():
+    with _setup(there_is_an_agent(), there_is_a_personal_api_key()) as context:
+        described = _on_agent(context, "edit_configuration", description="Answers billing questions")
+        draft = described["structuredContent"]["draft"]
+        both = _on_agent(
+            context,
+            "edit_configuration",
+            description="Other",
+            clear_description=True,
+            draft_updated_at=draft["updated_at"],
+        )
+        cleared = _on_agent(context, "edit_configuration", clear_description=True, draft_updated_at=draft["updated_at"])
+
+        assert_that(draft["description"], equal_to("Answers billing questions"))
+        assert_that(_error(both), contains_string("not both"))
+        assert_that(cleared["structuredContent"]["draft"]["description"], none())
+
+
+def test_an_edit_that_finds_a_draft_started_meanwhile_is_refused_and_leaves_it_alone():
+    with _setup(there_is_an_agent(), there_is_a_personal_api_key()) as context:
+        _on_agent(context, "edit_configuration", soul_md="# Theirs")
+        read = AgentOverrideRepository.get_draft
+        calls = []
+
+        def missing_on_first_read(self, agent_id, organization_id):
+            calls.append(agent_id)
+            return None if len(calls) == 1 else read(self, agent_id, organization_id)
+
+        with patch.object(AgentOverrideRepository, "get_draft", missing_on_first_read):
+            refused = _on_agent(context, "edit_configuration", soul_md="# Mine")
+        kept = _on_agent(context, "get_agent_configuration")["structuredContent"]["draft"]
+
+        assert_that(_error(refused), contains_string("draft_updated_at"))
+        assert_that(kept["soul_md"], equal_to("# Theirs"))

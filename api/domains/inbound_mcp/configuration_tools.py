@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
+from fastapi import HTTPException, status
 from pydantic import Field
 
 from api.domains.agents.models import (
@@ -33,6 +34,7 @@ def edit_configuration(
     draft_updated_at: datetime | None = None,
     template_name: Annotated[str | None, Field(min_length=1, max_length=255)] = None,
     description: Annotated[str | None, Field(max_length=500)] = None,
+    clear_description: bool = False,
     soul_md: str | None = None,
     identity_md: str | None = None,
     user_md: str | None = None,
@@ -45,10 +47,15 @@ def edit_configuration(
 ) -> AgentOverrideEditRead:
     """Edit an Agent's Override Draft, creating it from the active configuration if there is none.
 
-    Only the fields you pass change. Once a draft exists, pass its updated_at from get_agent_configuration as
-    draft_updated_at. With publish, the draft becomes a new override version; it applies only after stop_agent,
-    select_configuration with that version, and start_agent.
+    Only the fields you pass change; clear_description removes the description. Once a draft exists, pass its
+    updated_at from get_agent_configuration as draft_updated_at. With publish, the draft becomes a new override
+    version; it applies only after stop_agent, select_configuration with that version, and start_agent.
     """
+    if clear_description and description is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Pass description or clear_description, not both",
+        )
     fields = {
         "draft_updated_at": draft_updated_at,
         "template_name": template_name,
@@ -62,9 +69,10 @@ def edit_configuration(
         "bootstrap_md": bootstrap_md,
         "heartbeat_md": heartbeat_md,
     }
-    edit = AgentOverrideEdit.model_validate(
-        {**{key: value for key, value in fields.items() if value is not None}, "publish": publish}
-    )
+    changes: dict[str, datetime | str | None] = {key: value for key, value in fields.items() if value is not None}
+    if clear_description:
+        changes["description"] = None
+    edit = AgentOverrideEdit.model_validate({**changes, "publish": publish})
     return service(AgentService).edit_agent_override(agent_id, edit, current_context())
 
 
