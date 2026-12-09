@@ -43,11 +43,23 @@ export const SOURCE_STATE_TEXT: Record<Exclude<SourceState, "available">, string
 };
 
 /** Why a volume shows no figure, rather than a number that would mislead. */
-export const NOT_MEASURED_TEXT: Record<NotMeasuredReason, string> = {
+const NOT_MEASURED_TEXT: Record<NotMeasuredReason, string> = {
   not_mounted: "nothing running uses it",
   size_not_enforced: "this storage doesn't enforce volume sizes",
   no_reading: "no reading yet",
 };
+
+/** Why nothing running uses a volume, by what it belongs to; the others share the general reason. */
+const NOT_MOUNTED_TEXT: Partial<Record<VolumeGroup, string>> = {
+  stopped_agents: "the agent is stopped",
+  restore_points: "a restore point is read only when it's restored",
+  orphaned: "its agent no longer exists",
+};
+
+export function notMeasuredText(reason: NotMeasuredReason | null, group: VolumeGroup): string {
+  if (reason === "not_mounted") return NOT_MOUNTED_TEXT[group] ?? NOT_MEASURED_TEXT.not_mounted;
+  return NOT_MEASURED_TEXT[reason ?? "no_reading"];
+}
 
 export function volumeUsageTone(level: VolumeUsageLevel): Tone {
   if (level === "critical") return "err";

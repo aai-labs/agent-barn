@@ -3,7 +3,7 @@ import { UsageMeter } from "@/features/resource-usage/components/usage-meter";
 import { formatBytes } from "@/features/resource-usage/format";
 
 import type { SourceState, VolumeAllocation, VolumeGroup, VolumeUsage } from "../schemas";
-import { NOT_MEASURED_TEXT, TONE_COLOR, VOLUME_GROUP_LABELS, volumeUsageTone } from "../utils";
+import { TONE_COLOR, VOLUME_GROUP_LABELS, formatAge, notMeasuredText, volumeUsageTone } from "../utils";
 import { AgentLabel, EmptyRow, Section, ExpandableList } from "./section";
 
 const GROUP_COLOR: Record<VolumeGroup, string> = {
@@ -16,7 +16,8 @@ const GROUP_COLOR: Record<VolumeGroup, string> = {
 
 /**
  * One volume's used and free space against what its file system holds. A volume with no
- * trustworthy figure says why instead of showing one.
+ * trustworthy figure says why instead of showing one; a stopped agent's shows the last figure
+ * it reported, and when.
  */
 function measuredFigures(volume: VolumeUsage) {
   const { level, usedRatio: ratio, usedBytes: used, availableBytes: available, sizeBytes: size } = volume;
@@ -49,11 +50,12 @@ function VolumeUsageRow({ volume }: { volume: VolumeUsage }) {
           <UsageMeter ratio={figures.ratio} label={`${volume.name} used`} className="mt-1.5" />
           <p className="m-0 mt-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
             {formatBytes(figures.used)} used · {formatBytes(figures.available)} free of {formatBytes(figures.size)}
+            {volume.lastMeasuredAt && ` · measured ${formatAge(volume.lastMeasuredAt)}, while it was running`}
           </p>
         </>
       ) : (
         <p className="m-0 mt-1 text-[12px]" style={{ color: "var(--ink-4)" }}>
-          Not measured: {volume.notMeasured ? NOT_MEASURED_TEXT[volume.notMeasured] : "no reading yet"}.
+          Not measured: {notMeasuredText(volume.notMeasured, volume.group)}.
         </p>
       )}
     </li>

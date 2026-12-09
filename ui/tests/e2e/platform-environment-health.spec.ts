@@ -419,8 +419,8 @@ test.describe("Platform environment health (platform_admin)", () => {
 
   test("a volume that can't be measured says why instead of showing a figure", async () => {
     const base = mockEnvironmentHealth();
-    const notMeasured = (name: string, reason: string) => ({
-      ...volumeUsage({ name, group: "active_agents", size: GIB, used: 0 }),
+    const notMeasured = (name: string, reason: string, group = "active_agents") => ({
+      ...volumeUsage({ name, group, size: GIB, used: 0 }),
       size_bytes: null,
       used_bytes: null,
       available_bytes: null,
@@ -435,19 +435,23 @@ test.describe("Platform environment health (platform_admin)", () => {
         volumes: {
           ...(base.volumes as Record<string, unknown>),
           usage: [
-            notMeasured("agent-stopped", "not_mounted"),
+            notMeasured("data-cache-0", "not_mounted", "infrastructure"),
             notMeasured("agent-local", "size_not_enforced"),
             notMeasured("agent-starting", "no_reading"),
+            notMeasured("agent-stopped", "not_mounted", "stopped_agents"),
+            notMeasured("restore-point-1", "not_mounted", "restore_points"),
+            notMeasured("agent-gone", "not_mounted", "orphaned"),
           ],
         },
-        totals: { volume_usage: 3 },
+        totals: { volume_usage: 6 },
       },
     });
 
     await healthPage.goto();
+    await healthPage.section("volumes").getByRole("button", { name: "Show all 6" }).click();
 
     const rows = healthPage.volumeUsage();
-    await expect(rows).toHaveCount(3);
+    await expect(rows).toHaveCount(6);
     for (const row of await rows.all()) {
       await expect(row).toHaveAttribute("data-level", "not_measured");
       await expect(row).toContainText("Not measured");
@@ -457,6 +461,39 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(rows.nth(0)).toContainText("nothing running uses it");
     await expect(rows.nth(1)).toContainText("this storage doesn't enforce volume sizes");
     await expect(rows.nth(2)).toContainText("no reading yet");
+    await expect(rows.nth(3)).toContainText("the agent is stopped");
+    await expect(rows.nth(4)).toContainText("a restore point is read only when it's restored");
+    await expect(rows.nth(5)).toContainText("its agent no longer exists");
+  });
+
+  test("a stopped agent's volume shows the last figure it reported and when", async () => {
+    const base = mockEnvironmentHealth();
+    const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000 - 3_600_000).toISOString();
+    await data.environmentHealth.interceptEnvironmentHealth({
+      body: {
+        ...base,
+        volumes: {
+          ...(base.volumes as Record<string, unknown>),
+          usage: [
+            {
+              ...volumeUsage({ name: `agent-${ENV_ADA_ID}`, group: "stopped_agents", size: GIB, used: 0.8 * GIB }),
+              source: "agent",
+              last_measured_at: threeDaysAgo,
+            },
+          ],
+        },
+        totals: { volume_usage: 1 },
+      },
+    });
+
+    await healthPage.goto();
+
+    const row = healthPage.volumeUsage().first();
+    await expect(row).toHaveAttribute("data-level", "warning");
+    await expect(row.getByRole("meter")).toHaveCount(1);
+    await expect(row).toContainText("80%");
+    await expect(row).toContainText("measured 3 days ago, while it was running");
+    await expect(row).not.toContainText("Not measured");
   });
 
   test("says when platform volumes can't be measured in this environment", async () => {

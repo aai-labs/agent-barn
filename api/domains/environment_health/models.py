@@ -281,6 +281,8 @@ class VolumeUsageRead(PydanticBaseModel):
     level: VolumeUsageLevel
     not_measured: NotMeasuredReason | None = None
     source: VolumeUsageSource | None = None
+    # Set when the figures are the last the Agent reported before it stopped, not a reading of now.
+    last_measured_at: datetime | None = None
 
 
 class VolumeAllocationRead(PydanticBaseModel):

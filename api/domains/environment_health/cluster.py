@@ -587,6 +587,58 @@ def agent_volume_stats(samples: Iterable[PrometheusSample], pods: Sequence[V1Pod
     return stats
 
 
+@dataclass(frozen=True)
+class LastVolumeStats:
+    """An Agent's last figures before it stopped reporting, and when they were taken."""
+
+    stats: VolumeStats
+    measured_at: datetime
+
+
+# The label the last-figures query puts on the series that says when each was taken.
+LAST_MEASURED_AT_FIGURE = "measured_at"
+
+
+def last_agent_volume_stats(
+    samples: Iterable[PrometheusSample], claims: Sequence[V1PersistentVolumeClaim]
+) -> dict[str, LastVolumeStats]:
+    """Each Agent's last figures, on its own data claim, from the latest of its series.
+
+    Prometheus keeps one series per run of the Agent (each run has a new pod address), so the
+    run seen last wins. As for the current figures, a series is the Agent's by its target's
+    `app` label, which comes from the Agent's Service, so an Agent only ever speaks for itself.
+    """
+    series: dict[tuple[str, frozenset[tuple[str, str]]], dict[str, float]] = {}
+    for sample in samples:
+        app = sample.labels.get("app")
+        if not app:
+            continue
+        if sample.labels.get("figure") == LAST_MEASURED_AT_FIGURE:
+            field_name = LAST_MEASURED_AT_FIGURE
+        else:
+            field_name = _AGENT_VOLUME_GAUGES.get(sample.labels.get("__name__", ""), "")
+        if not field_name:
+            continue
+        target = frozenset((key, value) for key, value in sample.labels.items() if key not in {"__name__", "figure"})
+        series.setdefault((app, target), {})[field_name] = sample.value
+    latest: dict[str, LastVolumeStats] = {}
+    for (app, _), figures in series.items():
+        stats = _stats(figures.get("size"), figures.get("used"), figures.get("available"))
+        seconds = figures.get(LAST_MEASURED_AT_FIGURE)
+        if stats is None or seconds is None or seconds <= 0:
+            continue
+        last = LastVolumeStats(stats=stats, measured_at=datetime.fromtimestamp(seconds, UTC))
+        if app not in latest or last.measured_at > latest[app].measured_at:
+            latest[app] = last
+    by_claim: dict[str, LastVolumeStats] = {}
+    for claim in claims:
+        labels = claim.metadata.labels or {}
+        name = _name(claim.metadata.name)
+        if name and _kind(labels) == WorkloadKind.AGENT and labels.get("app") in latest:
+            by_claim[name] = latest[labels["app"]]
+    return by_claim
+
+
 def _usage_level(ratio: float) -> VolumeUsageLevel:
     if ratio >= CRITICAL_RATIO:
         return VolumeUsageLevel.CRITICAL
@@ -616,8 +668,14 @@ def volume_usage(
     *,
     kubelet: Mapping[str, VolumeStats],
     agent: Mapping[str, VolumeStats],
+    last: Mapping[str, LastVolumeStats],
 ) -> list[VolumeUsageRead]:
-    """How full each claim is: the kubelet's figure, else the Agent's own, else not measured."""
+    """How full each claim is: the kubelet's figure, else the Agent's own, else not measured.
+
+    A volume nothing runs on, a stopped or orphaned Agent's, shows the last figure the Agent
+    reported instead, marked with when it was taken. A running Agent never does: an old figure
+    would hide that it has stopped reporting.
+    """
     mounted = {claim for pod in pods if _running(pod) for claim in _mounted_claims(pod)}
     rows: list[VolumeUsageRead] = []
     for claim in claims:
@@ -633,13 +691,15 @@ def volume_usage(
             requested_bytes=None if requested is None else int(requested),
             level=VolumeUsageLevel.NOT_MEASURED,
         )
-        source, figures = (
-            (VolumeUsageSource.KUBELET, kubelet[name])
-            if name in kubelet
-            else (VolumeUsageSource.AGENT, agent[name])
-            if name in agent
-            else (None, None)
-        )
+        measured_at: datetime | None = None
+        if name in kubelet:
+            source, figures = VolumeUsageSource.KUBELET, kubelet[name]
+        elif name in agent:
+            source, figures = VolumeUsageSource.AGENT, agent[name]
+        elif name in last and name not in mounted and group in {VolumeGroup.STOPPED_AGENTS, VolumeGroup.ORPHANED}:
+            source, figures, measured_at = VolumeUsageSource.AGENT, last[name].stats, last[name].measured_at
+        else:
+            source, figures = None, None
         capacity = _claim_capacity(claim)
         writable = 0 if figures is None else figures.used + figures.available
         if figures is None:
@@ -660,6 +720,7 @@ def volume_usage(
                     "used_ratio": ratio,
                     "level": _usage_level(ratio),
                     "source": source,
+                    "last_measured_at": measured_at,
                 }
             )
         rows.append(row)

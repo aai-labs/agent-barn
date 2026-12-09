@@ -27,6 +27,19 @@ _RUNTIME_HEALTH = '{job="agent", __name__=~"agent_healthz_ok|agent_healthz_ever_
 _AGENT_VOLUMES = (
     '{job="agent", __name__=~"agent_volume_size_bytes|agent_volume_used_bytes|agent_volume_available_bytes"}'
 )
+# Each Agent's last figures within the monitoring chart's retention, and when they were
+# taken, for a stopped Agent's volume. `timestamp()` of `last_over_time` would give the
+# query's time, not the sample's, so the time is the current sample's where there is one and
+# otherwise the latest a subquery saw. Subquery steps fall on whole multiples of the step, so
+# that time can be up to one step early; the step is no longer than the lookback, so no sample
+# falls between two steps.
+LAST_FIGURES_WINDOW = "15d"
+_USED = 'agent_volume_used_bytes{job="agent"}'
+LAST_AGENT_VOLUMES_QUERY = (
+    f"last_over_time({_AGENT_VOLUMES}[{LAST_FIGURES_WINDOW}])"
+    f" or label_replace(timestamp({_USED}) or max_over_time(timestamp({_USED})[{LAST_FIGURES_WINDOW}:5m]),"
+    ' "figure", "measured_at", "", "")'
+)
 _KSM = 'job="kube-state-metrics"'
 
 
@@ -114,6 +127,9 @@ class EnvironmentHealthRepository:
 
     def agent_volumes(self, *, at: datetime) -> list[PrometheusSample]:
         return self.prometheus.query(_AGENT_VOLUMES, at)
+
+    def last_agent_volumes(self, *, at: datetime) -> list[PrometheusSample]:
+        return self.prometheus.query(LAST_AGENT_VOLUMES_QUERY, at)
 
     def firing_alerts(self, *, at: datetime) -> list[PrometheusSample]:
         return self.prometheus.query(_FIRING_ALERTS, at)

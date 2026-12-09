@@ -62,7 +62,7 @@ IDLE_AFTER_DAYS = 14
 T = TypeVar("T")
 
 # One thread per cluster read and Prometheus query, so none waits on another.
-_READ_WORKERS = 16
+_READ_WORKERS = 17
 # The kubelets get threads of their own, so a node that does not answer holds none of the
 # others'. Past this many nodes, the rest wait their turn.
 _KUBELET_WORKERS = 8
@@ -130,7 +130,8 @@ def overall_level(
 
     Critical when a platform service has no ready replica, a quota line is at or past 90%,
     a platform volume is at or past 90% full, or a critical alert is firing. An Agent's
-    volume filling up stops only that Agent, so it is a warning however full it is. A
+    volume filling up stops only that Agent, so it is a warning however full it is, and
+    a stopped Agent's last figure is none at all: nothing writes to it while it is stopped. A
     warning for anything else that needs a look, and when
     Prometheus could not answer, since a critical alert may be firing unseen, and when some
     services are left on an older build with no rollout under way. Unknown when
@@ -159,7 +160,10 @@ def overall_level(
         or failed_agents
         or alerts
         or volumes.attention
-        or any(row.level in {VolumeUsageLevel.WARNING, VolumeUsageLevel.CRITICAL} for row in volumes.usage)
+        or any(
+            row.level in {VolumeUsageLevel.WARNING, VolumeUsageLevel.CRITICAL} and row.last_measured_at is None
+            for row in volumes.usage
+        )
         or events
         or backups.failed_total
         or backups.overdue_total
@@ -245,6 +249,7 @@ class EnvironmentHealthService:
                 runtime_read = pool.submit(repository.runtime_health, at=now)
                 restarts_read = pool.submit(repository.restart_history, at=now, window_days=RESTART_WINDOW_DAYS)
                 agent_volumes_read = pool.submit(repository.agent_volumes, at=now)
+                last_agent_volumes_read = pool.submit(repository.last_agent_volumes, at=now)
             peaks_read = pool.submit(self.platform_usage_service.namespace_peaks, now, window_hours=PEAK_WINDOW_HOURS)
             usage_read = pool.submit(self.platform_usage_service.namespace_capacity, now)
 
@@ -268,7 +273,7 @@ class EnvironmentHealthService:
             quotas = settle(EnvironmentSource.RESOURCE_QUOTAS, quotas_read)
             events = settle(EnvironmentSource.EVENTS, events_read)
 
-            alert_samples = runtime_samples = restart_samples = agent_volume_samples = None
+            alert_samples = runtime_samples = restart_samples = agent_volume_samples = last_volume_samples = None
             if not prometheus:
                 sources[EnvironmentSource.PROMETHEUS] = SourceState.NOT_CONFIGURED
             else:
@@ -278,6 +283,7 @@ class EnvironmentHealthService:
                 runtime_samples = query(runtime_read, "runtime health")
                 restart_samples = query(restarts_read, "restart history")
                 agent_volume_samples = query(agent_volumes_read, "agent volume usage")
+                last_volume_samples = query(last_agent_volumes_read, "last agent volume usage")
             kubelet_summaries = _kubelet_summaries(kubelet_reads, sources)
             peaks = peaks_read.result()
             usage = usage_read.result()
@@ -312,6 +318,7 @@ class EnvironmentHealthService:
                     pods or [],
                     kubelet=cluster.kubelet_volume_stats(kubelet_summaries, repository.namespace),
                     agent=cluster.agent_volume_stats(agent_volume_samples or [], pods or []),
+                    last=cluster.last_agent_volume_stats(last_volume_samples or [], claims or []),
                 )
             }
         )

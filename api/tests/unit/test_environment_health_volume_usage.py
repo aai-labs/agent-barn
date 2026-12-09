@@ -113,13 +113,34 @@ def _gauges(agent: PlatformAgentIdentity, *, size: int, used: int, available: in
     ]
 
 
-def _usage(claims, identities, pods, *, summaries=(), samples=()) -> list[VolumeUsageRead]:
+def _last_gauges(
+    agent: PlatformAgentIdentity,
+    *,
+    size: int,
+    used: int,
+    available: int,
+    measured_at: datetime,
+    instance: str = "10.42.0.9:8081",
+    label: str = "app",
+) -> list:
+    """What the last-figures query answers for one of the Agent's series: its last figures, and when they were taken."""
+    target = {label: f"agent-{agent.id}", "instance": instance, "job": "agent"}
+    return [
+        PrometheusSample({**target, "__name__": "agent_volume_size_bytes"}, float(size)),
+        PrometheusSample({**target, "__name__": "agent_volume_used_bytes"}, float(used)),
+        PrometheusSample({**target, "__name__": "agent_volume_available_bytes"}, float(available)),
+        PrometheusSample({**target, "figure": "measured_at"}, measured_at.timestamp()),
+    ]
+
+
+def _usage(claims, identities, pods, *, summaries=(), samples=(), last_samples=()) -> list[VolumeUsageRead]:
     return cluster.volume_usage(
         claims,
         identities,
         pods,
         kubelet=cluster.kubelet_volume_stats(summaries, _NAMESPACE),
         agent=cluster.agent_volume_stats(samples, pods),
+        last=cluster.last_agent_volume_stats(last_samples, claims),
     )
 
 
@@ -348,6 +369,145 @@ def test_a_reading_of_zero_bytes_is_no_reading_not_a_full_volume():
     )
 
 
+# --- the last figure from before an Agent stopped -----------------------------------
+
+_THREE_DAYS_AGO = datetime(2026, 12, 6, 9, 30, tzinfo=UTC)
+
+
+def test_a_stopped_agent_shows_the_last_figure_it_reported_and_when():
+    cy = _agent("Cy", AgentStatus.STOPPED)
+    claim, _ = _agent_setup(cy)
+
+    [row] = _usage(
+        [claim],
+        _identities(cy),
+        [],
+        last_samples=_last_gauges(cy, size=1000, used=800, available=200, measured_at=_THREE_DAYS_AGO),
+    )
+
+    assert_that(
+        row,
+        has_properties(
+            group=VolumeGroup.STOPPED_AGENTS,
+            used_bytes=800,
+            available_bytes=200,
+            size_bytes=1000,
+            used_ratio=0.8,
+            level=VolumeUsageLevel.WARNING,
+            source=VolumeUsageSource.AGENT,
+            last_measured_at=_THREE_DAYS_AGO,
+            not_measured=none(),
+        ),
+    )
+
+
+def test_an_orphaned_agent_volume_shows_its_last_figure():
+    gone = _agent("Gone")
+    claim, _ = _agent_setup(gone)
+
+    [row] = _usage(
+        [claim],
+        {},
+        [],
+        last_samples=_last_gauges(gone, size=1000, used=100, available=900, measured_at=_THREE_DAYS_AGO),
+    )
+
+    assert_that(row, has_properties(group=VolumeGroup.ORPHANED, used_bytes=100, last_measured_at=_THREE_DAYS_AGO))
+
+
+def test_the_latest_of_an_agents_series_is_the_one_shown():
+    # Each restart gives the Agent a new pod address, so Prometheus keeps one series per run.
+    cy = _agent("Cy", AgentStatus.STOPPED)
+    claim, _ = _agent_setup(cy)
+    earlier = _last_gauges(
+        cy, size=1000, used=100, available=900, measured_at=_THREE_DAYS_AGO - timedelta(days=2), instance="a:8081"
+    )
+    later = _last_gauges(cy, size=1000, used=600, available=400, measured_at=_THREE_DAYS_AGO, instance="b:8081")
+
+    [row] = _usage([claim], _identities(cy), [], last_samples=[*later, *earlier])
+
+    assert_that(row, has_properties(used_bytes=600, last_measured_at=_THREE_DAYS_AGO))
+
+
+def test_a_last_figure_without_its_time_or_with_a_bad_figure_is_not_shown():
+    cy, dee = _agent("Cy", AgentStatus.STOPPED), _agent("Dee", AgentStatus.STOPPED)
+    cy_claim, _ = _agent_setup(cy)
+    dee_claim, _ = _agent_setup(dee)
+    no_time = _last_gauges(cy, size=1000, used=100, available=900, measured_at=_THREE_DAYS_AGO)[:3]
+    negative = _last_gauges(dee, size=1000, used=-1, available=900, measured_at=_THREE_DAYS_AGO)
+
+    rows = _usage([cy_claim, dee_claim], _identities(cy, dee), [], last_samples=[*no_time, *negative])
+
+    assert_that(
+        [(row.level, row.not_measured) for row in rows],
+        equal_to([(VolumeUsageLevel.NOT_MEASURED, NotMeasuredReason.NOT_MOUNTED)] * 2),
+    )
+
+
+def test_a_last_figure_only_lands_on_the_volume_of_the_agent_whose_service_it_came_from():
+    # A label the Agent exports itself is kept as `exported_app`; only the Service's `app` counts.
+    cy, dee = _agent("Cy", AgentStatus.STOPPED), _agent("Dee", AgentStatus.STOPPED)
+    cy_claim, _ = _agent_setup(cy)
+    dee_claim, _ = _agent_setup(dee)
+    spoofed = _last_gauges(dee, size=1000, used=990, available=10, measured_at=_THREE_DAYS_AGO, label="exported_app")
+
+    rows = _usage([cy_claim, dee_claim], _identities(cy, dee), [], last_samples=spoofed)
+
+    assert_that([row.level for row in rows], equal_to([VolumeUsageLevel.NOT_MEASURED] * 2))
+
+
+def test_a_restore_point_never_takes_its_agents_last_figure():
+    cy = _agent("Cy", AgentStatus.STOPPED)
+    labels = {**_agent_labels(cy.id), "agentbarn.io/component": "restore-point"}
+    claim = _claim("restore-point-1", labels=labels)
+
+    [row] = _usage(
+        [claim],
+        _identities(cy),
+        [],
+        last_samples=_last_gauges(cy, size=1000, used=800, available=200, measured_at=_THREE_DAYS_AGO),
+    )
+
+    assert_that(row, has_properties(group=VolumeGroup.RESTORE_POINTS, level=VolumeUsageLevel.NOT_MEASURED))
+
+
+def test_a_running_agent_shows_what_it_reports_now_and_never_its_last_figure():
+    ada, bo = _agent("Ada"), _agent("Bo")
+    ada_claim, ada_pod = _agent_setup(ada)
+    bo_claim, bo_pod = _agent_setup(bo)
+    last = [
+        *_last_gauges(ada, size=1000, used=900, available=100, measured_at=_THREE_DAYS_AGO),
+        *_last_gauges(bo, size=1000, used=900, available=100, measured_at=_THREE_DAYS_AGO),
+    ]
+
+    rows = _usage(
+        [ada_claim, bo_claim],
+        _identities(ada, bo),
+        [ada_pod, bo_pod],
+        samples=_gauges(ada, size=1000, used=100, available=900),
+        last_samples=last,
+    )
+
+    by_name = {row.agent.agent_name: row for row in rows if row.agent}
+    assert_that(by_name["Ada"], has_properties(used_bytes=100, last_measured_at=none()))
+    # Running with nothing to say now: an old figure would hide that it stopped reporting.
+    assert_that(by_name["Bo"], has_properties(not_measured=NotMeasuredReason.NO_READING, last_measured_at=none()))
+
+
+def test_a_last_figure_from_storage_that_does_not_enforce_sizes_is_not_measured():
+    cy = _agent("Cy", AgentStatus.STOPPED)
+    claim, _ = _agent_setup(cy)
+
+    [row] = _usage(
+        [claim],
+        _identities(cy),
+        [],
+        last_samples=_last_gauges(cy, size=500 * _GiB, used=_GiB, available=499 * _GiB, measured_at=_THREE_DAYS_AGO),
+    )
+
+    assert_that(row, has_properties(not_measured=NotMeasuredReason.SIZE_NOT_ENFORCED, last_measured_at=none()))
+
+
 # --- levels and order ------------------------------------------------------------
 
 
@@ -400,8 +560,8 @@ def test_the_fullest_volumes_come_first_and_unmeasured_last():
 # --- the page's level -------------------------------------------------------------
 
 
-def _row(group: VolumeGroup, level: VolumeUsageLevel) -> VolumeUsageRead:
-    return VolumeUsageRead(name="v", group=group, level=level)
+def _row(group: VolumeGroup, level: VolumeUsageLevel, last_measured_at: datetime | None = None) -> VolumeUsageRead:
+    return VolumeUsageRead(name="v", group=group, level=level, last_measured_at=last_measured_at)
 
 
 def _level_with(*rows: VolumeUsageRead) -> HealthLevel:
@@ -440,3 +600,11 @@ def test_a_filling_platform_volume_is_a_warning():
 @pytest.mark.parametrize("level", [VolumeUsageLevel.OK, VolumeUsageLevel.NOT_MEASURED])
 def test_volumes_with_room_or_no_reading_leave_the_page_ok(level):
     assert_that(_level_with(_row(VolumeGroup.INFRASTRUCTURE, level)), equal_to(HealthLevel.OK))
+
+
+@pytest.mark.parametrize("group", [VolumeGroup.STOPPED_AGENTS, VolumeGroup.ORPHANED])
+def test_a_full_volume_last_measured_before_its_agent_stopped_leaves_the_page_ok(group):
+    # Nothing writes to it while the Agent is stopped, so nothing is filling up now.
+    row = _row(group, VolumeUsageLevel.CRITICAL, last_measured_at=_THREE_DAYS_AGO)
+
+    assert_that(_level_with(row), equal_to(HealthLevel.OK))

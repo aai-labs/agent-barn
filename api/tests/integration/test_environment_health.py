@@ -1125,6 +1125,49 @@ def test_without_kubelet_access_agents_report_their_own_volume_and_platform_volu
         assert_that(body["level"], equal_to("warning"))
 
 
+def test_a_stopped_agent_shows_the_last_figure_it_reported_and_the_page_stays_ok():
+    with given(
+        [
+            *_BASE_GIVEN,
+            _two_organizations("env-vol-last-a@example.com", "env-vol-last-b@example.com"),
+            *_platform_admin("env-admin-vol-last@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+        cy = context.cy.id
+        _cluster(context).list_pvcs.return_value = [_claim(f"agent-{cy}", "1Gi", _agent_labels(cy))]
+        measured_at = datetime(2026, 12, 6, 9, 30, tzinfo=UTC)
+        target = {"app": f"agent-{cy}", "instance": "10.42.0.9:8081", "job": "agent"}
+
+        def answer(promql: str, at):
+            if "last_over_time" not in promql:
+                return []
+            return [
+                *(
+                    PrometheusSample({**target, "__name__": sample.labels["__name__"]}, sample.value)
+                    for sample in _volume_gauges(cy, size=_GiB, used=int(0.95 * _GiB))
+                ),
+                PrometheusSample({**target, "figure": "measured_at"}, measured_at.timestamp()),
+            ]
+
+        _prometheus(context).query.side_effect = answer
+
+        body = _get(context).json()
+
+        row = _usage_by_name(body)[f"agent-{cy}"]
+        assert_that(
+            row,
+            has_entries(
+                group="stopped_agents",
+                level="critical",
+                used_bytes=int(0.95 * _GiB),
+                source="agent",
+                last_measured_at="2026-12-06T09:30:00Z",
+            ),
+        )
+        assert_that(body["level"], equal_to("ok"))
+
+
 def test_a_full_platform_volume_makes_the_page_critical():
     with given([*_BASE_GIVEN, *_platform_admin("env-admin-vol-full@example.com")]) as context:
         _quiet_cluster(context)

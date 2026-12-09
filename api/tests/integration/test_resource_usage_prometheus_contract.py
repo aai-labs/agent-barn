@@ -30,11 +30,12 @@ from uuid import UUID, uuid4
 
 import bcrypt
 import pytest
+from kubernetes.client import V1ObjectMeta, V1PersistentVolumeClaim
 from testcontainers.core.container import DockerContainer
 
 from api.core.config import get_config
-from api.domains.environment_health.cluster import PodRestarts, pod_restarts
-from api.domains.environment_health.repository import restart_history_query
+from api.domains.environment_health.cluster import PodRestarts, last_agent_volume_stats, pod_restarts
+from api.domains.environment_health.repository import LAST_AGENT_VOLUMES_QUERY, restart_history_query
 from api.domains.resource_usage.models import ResourceUsageRange, UsageWindow
 from api.domains.resource_usage.repository import ResourceUsageRepository
 from api.infrastructure.prometheus.client import PrometheusClient, PrometheusError
@@ -293,7 +294,12 @@ def scraped(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Scraped]:
     threading.Thread(target=ksm.serve_forever, daemon=True).start()
     healthz = subprocess.Popen(
         [sys.executable, str(_SCRIPT)],
-        env={**os.environ, "HEALTHZ_PORT": str(port), "HEALTHZ_CGROUP_ROOT": str(cgroup)},
+        env={
+            **os.environ,
+            "HEALTHZ_PORT": str(port),
+            "HEALTHZ_CGROUP_ROOT": str(cgroup),
+            "HEALTHZ_DATA_DIR": str(work),
+        },
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -549,3 +555,21 @@ def test_a_query_for_given_agents_reads_only_their_pods(scraped: Scraped):
     assert asked(_AGENT_GONE) is None
     # Nobody asked about means nobody is read, rather than everybody.
     assert scraped.repository.agent_requests(at=_now(), agent_ids=[]) == {}
+
+
+def test_a_stopped_agents_last_volume_figures_come_back_with_when_they_were_taken(scraped: Scraped):
+    # The `or` must keep the time series apart from the figures: it matches on every label but
+    # the name, so without its own label the time would be dropped as a duplicate.
+    claim = V1PersistentVolumeClaim(
+        metadata=V1ObjectMeta(name=f"agent-{scraped.agent_id}", labels={"app": f"agent-{scraped.agent_id}"})
+    )
+
+    def read() -> dict:
+        samples = scraped.repository.prometheus.query(LAST_AGENT_VOLUMES_QUERY, _now())
+        return last_agent_volume_stats(samples, [claim])
+
+    last = _wait_until(read, "a last volume figure")[claim.metadata.name]
+
+    assert last.stats.size > 0
+    assert last.stats.used + last.stats.available <= last.stats.size
+    assert _now() - last.measured_at < timedelta(minutes=1)

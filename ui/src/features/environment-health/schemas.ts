@@ -158,6 +158,8 @@ export const VolumeUsageSchema = z.object({
   usedRatio: z.number().nullable().default(null),
   level: VolumeUsageLevelSchema,
   notMeasured: NotMeasuredReasonSchema.nullable().default(null),
+  /** Set when the figures are the last a stopped agent reported, not a reading of now. */
+  lastMeasuredAt: z.string().nullable().default(null),
 });
 export type VolumeUsage = z.infer<typeof VolumeUsageSchema>;
 
