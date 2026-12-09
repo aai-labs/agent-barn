@@ -1,8 +1,9 @@
 from typing import Annotated
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from api.domains.agents.models import AgentFilter, AgentStatus, AgentSummaryRead
+from api.domains.agents.models import AgentFilter, AgentRead, AgentStatus, AgentSummaryRead
 from api.domains.agents.service import AgentService
 from api.domains.inbound_mcp.host import current_context, mcp_tool, service
 from api.infrastructure.shared.models import Pagination
@@ -33,3 +34,9 @@ def list_agents(
             context=current_context(),
         )
     )
+
+
+@mcp_tool(read_only=True)
+def get_agent(agent_id: UUID) -> AgentRead:
+    """Get one Agent's details: status, model, size, settings, connected platforms and your allowed actions."""
+    return service(AgentService).get_agent(agent_id, current_context())

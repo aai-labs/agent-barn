@@ -22,10 +22,19 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 | Tool | Access mode | Permission |
 | --- | --- | --- |
 | `list_agents` | read-only | `agent.read` (visible Agents only) |
+| `get_agent` | read-only | `agent.read` |
+| `list_agent_tasks`, `get_agent_task` | read-only | `task.read` |
+| `list_conversation_channels`, `get_conversation` | read-only | `activity.read` |
+| `list_tool_calls` | read-only | `activity.read` |
 | `send_message` | write | `agent.update`, then `activity.read` to wait for the reply |
 | `get_messages` | read-only | `activity.read` |
 | `list_chats` | read-only | `activity.read` |
 | `stop_generation` | write | `agent.update` |
+
+## Read tools
+
+- Each read tool returns what its REST route returns for the same Agent: `GET agents/{agent_id}`, the Agent's Tasks routes, the Conversations channel and channel-messages routes, and `GET agents/{agent_id}/tool-calls`. MCP pages are capped at 100 items.
+- `get_conversation` does not refuse the Web Chat Connection, like its REST route ([Web Chat](web-chat.md#conversations-are-per-member)).
 
 ## Chat
 

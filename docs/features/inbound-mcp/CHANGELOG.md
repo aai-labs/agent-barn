@@ -6,9 +6,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 
 ## Current state
 
-- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat.
+- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls.
 - In transition: none.
-- Next: read tools for Agent details, tasks, conversations and tool calls (slice 3).
+- Next: manage tools to start, stop, update, create and delete Agents (slice 4).
 - Blockers: none.
 
 ## Changes
@@ -24,3 +24,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 - Delivered: `send_message`, `get_messages`, `list_chats`, `stop_generation` over the caller's Web Chat threads; `send_message` refuses a non-running Agent and waits up to 25 seconds for the reply.
 - Changed: the Web Chat message stream is split into an update loop and its SSE framing; new `WebChatService.await_reply` and `WebChatTurnRead`. The Web Chat stream's behaviour is unchanged.
 - Follow-up: read tools (slice 3). The 25-second wait against Claude's tool-call timeout and Traefik's response timeout is still to be checked on staging.
+
+### 2026-12-09 — slice 3
+
+- Delivered: `get_agent`, `list_agent_tasks`, `get_agent_task`, `list_conversation_channels`, `get_conversation`, `list_tool_calls`, each calling the service behind its REST route.
+- Changed: none outside `inbound_mcp`.
+- Follow-up: manage tools (slice 4).
