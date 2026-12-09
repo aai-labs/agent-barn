@@ -76,6 +76,20 @@ def test_a_public_client_registers_without_signing_in():
         )
 
 
+def test_grant_types_agent_barn_does_not_support_are_left_out_of_a_registration():
+    with _setup() as context:
+        response = context.client.post(
+            REGISTER,
+            json={
+                "redirect_uris": ["https://app.example/cb"],
+                "grant_types": ["authorization_code", "urn:ietf:params:oauth:grant-type:jwt-bearer", "refresh_token"],
+            },
+        )
+
+        assert_that(response.status_code, equal_to(201))
+        assert_that(response.json()["grant_types"], equal_to(["authorization_code", "refresh_token"]))
+
+
 def test_unusable_metadata_is_refused_with_an_oauth_error():
     with _setup() as context:
         bad_redirect = context.client.post(REGISTER, json={"redirect_uris": ["http://example.com/cb"]})
