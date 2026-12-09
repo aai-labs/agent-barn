@@ -34,8 +34,9 @@ from kubernetes.client import V1ObjectMeta, V1PersistentVolumeClaim
 from testcontainers.core.container import DockerContainer
 
 from api.core.config import get_config
-from api.domains.environment_health.cluster import PodRestarts, last_agent_volume_stats, pod_restarts
+from api.domains.environment_health.cluster import PodRestarts, pod_restarts
 from api.domains.environment_health.repository import last_agent_volumes_query, restart_history_query
+from api.domains.environment_health.volume_usage import last_agent_volume_stats
 from api.domains.resource_usage.models import ResourceUsageRange, UsageWindow
 from api.domains.resource_usage.repository import ResourceUsageRepository
 from api.infrastructure.prometheus.client import PrometheusClient, PrometheusError

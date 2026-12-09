@@ -23,7 +23,7 @@ from kubernetes.client import (
 )
 
 from api.domains.agents.models import AgentStatus, PlatformAgentIdentity
-from api.domains.environment_health import cluster
+from api.domains.environment_health import cluster, volume_usage
 from api.domains.environment_health.models import (
     EnvironmentSource,
     HealthLevel,
@@ -136,13 +136,13 @@ def _last_gauges(
 
 
 def _usage(claims, identities, pods, *, summaries=(), samples=(), last_samples=()) -> list[VolumeUsageRead]:
-    return cluster.volume_usage(
+    return volume_usage.volume_usage(
         claims,
         identities,
         pods,
-        kubelet=cluster.kubelet_volume_stats(summaries, _NAMESPACE),
-        agent=cluster.agent_volume_stats(samples, pods),
-        last=cluster.last_agent_volume_stats(last_samples, claims),
+        kubelet=volume_usage.kubelet_volume_stats(summaries, _NAMESPACE),
+        agent=volume_usage.agent_volume_stats(samples, pods),
+        last=volume_usage.last_agent_volume_stats(last_samples, claims),
     )
 
 
@@ -163,7 +163,7 @@ def test_only_the_nodes_running_this_namespaces_pods_are_asked_at_their_address(
         ),
     ]
 
-    assert_that(cluster.kubelet_addresses(pods), equal_to({"node-a": "10.0.0.1", "node-b": "10.0.0.2"}))
+    assert_that(volume_usage.kubelet_addresses(pods), equal_to({"node-a": "10.0.0.1", "node-b": "10.0.0.2"}))
 
 
 # --- what each source reports --------------------------------------------------
@@ -364,7 +364,8 @@ def test_a_malformed_kubelet_figure_is_not_shown(volume):
 
 def test_a_malformed_summary_is_skipped():
     assert_that(
-        cluster.kubelet_volume_stats([{"pods": "x"}, {"pods": [None, {"volume": 3}]}, []], _NAMESPACE), equal_to({})
+        volume_usage.kubelet_volume_stats([{"pods": "x"}, {"pods": [None, {"volume": 3}]}, []], _NAMESPACE),
+        equal_to({}),
     )
 
 

@@ -15,7 +15,7 @@ from api.domains.activity.service import ActivityService
 from api.domains.agents.models import PlatformAgentIdentity
 from api.domains.agents.repository import AgentRepository
 from api.domains.conversations.service import ConversationService
-from api.domains.environment_health import cluster
+from api.domains.environment_health import cluster, volume_usage
 from api.domains.environment_health.models import (
     CapacityLevel,
     CapacityLineRead,
@@ -258,7 +258,7 @@ class EnvironmentHealthService:
             kubelet_reads = (
                 {
                     node: kubelets.submit(repository.kubelet_summary, address)
-                    for node, address in sorted(cluster.kubelet_addresses(pods).items())
+                    for node, address in sorted(volume_usage.kubelet_addresses(pods).items())
                 }
                 if pods is not None and repository.kubelet_stats_enabled
                 else None
@@ -320,13 +320,13 @@ class EnvironmentHealthService:
         capacity = self._capacity(ceilings, peaks, usage, quotas, claims, pods, kube_services)
         volumes = cluster.volume_allocation(claims or [], identities).model_copy(
             update={
-                "usage": cluster.volume_usage(
+                "usage": volume_usage.volume_usage(
                     claims or [],
                     identities,
                     pods or [],
-                    kubelet=cluster.kubelet_volume_stats(kubelet_summaries, repository.namespace),
-                    agent=cluster.agent_volume_stats(agent_volume_samples or [], pods or []),
-                    last=cluster.last_agent_volume_stats(last_volume_samples or [], claims or []),
+                    kubelet=volume_usage.kubelet_volume_stats(kubelet_summaries, repository.namespace),
+                    agent=volume_usage.agent_volume_stats(agent_volume_samples or [], pods or []),
+                    last=volume_usage.last_agent_volume_stats(last_volume_samples or [], claims or []),
                 )
             }
         )
