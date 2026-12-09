@@ -13,7 +13,7 @@ from api.core.config import Config
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.service import AgentService, _refuse_during_managed_update
+from api.domains.agents.service import AgentService, _refuse_during_managed_update, refuse_during_storage_move
 from api.domains.auth.models import CurrentUserContext
 from api.domains.custom_api.models import (
     CustomApiConnection,
@@ -100,6 +100,7 @@ class CustomApiService:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         self.authorization.require_action_for_visible(context, agent, PermissionKey.AGENT_SECRET_MANAGE)
         _refuse_during_managed_update(agent)
+        refuse_during_storage_move(agent)
         if agent.status == AgentStatus.RUNNING:
             raise HTTPException(409, "Stop the Agent before editing Custom API connections; start it to apply changes")
         if self.lifecycle.restore_points.has_blocking_operation(agent_id):
@@ -300,6 +301,7 @@ class CustomApiService:
         pod = self.lifecycle.pod_of(agent)
         self.lifecycle.restore_points.reconcile_agent(pod.id)
         _refuse_during_managed_update(pod)
+        refuse_during_storage_move(pod)
         if self.lifecycle.restore_points.has_blocking_operation(pod.id):
             raise HTTPException(409, "An Agent restore operation is in progress")
         running = pod.status == AgentStatus.RUNNING

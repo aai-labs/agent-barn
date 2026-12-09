@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { TEST_ORG_ID } from "../constants";
 import { AgentConfigurationPage } from "../pages/agent-configuration-page.po";
+import { AgentDetailPage } from "../pages/agent-detail-page.po";
 import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "../pages/data-support/agent-data-support.po";
 import { AgentStorageSizeDataSupport, mockStorageSize } from "../pages/data-support/agent-storage-size-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
@@ -26,6 +27,29 @@ const LARGE = mockStorageSize({
 });
 
 const option = ({ id, name, storage_bytes, is_default }: typeof STANDARD) => ({ id, name, storage_bytes, is_default });
+
+/** An Agent on Large whose owner may change its storage: Medium and Standard are less than it has. */
+function movableAgent() {
+  return {
+    ...mockAgent,
+    agent_storage_size_id: LARGE.id,
+    agent_storage_size: option(LARGE),
+    provisioned_storage_bytes: 20 * GIB,
+    allowed_actions: [...mockAgentAllowedActions, "agent.size.manage"],
+  };
+}
+
+function interruptedMove() {
+  return {
+    in_progress: false,
+    interrupted: true,
+    step: "RESTORING",
+    outcome: null,
+    target_storage_size: option(MEDIUM),
+    restore_point_id: "55555555-5555-4555-8555-000000000001",
+    failure_reason: null,
+  };
+}
 
 async function signIn(page: Page) {
   const data = new DataSupport(page);
@@ -111,7 +135,7 @@ test.describe("Organizations choosing Agent storage", () => {
     expect((await create).postDataJSON()).toEqual(expect.objectContaining({ agent_storage_size_id: LARGE.id }));
   });
 
-  test("an owner gives an agent more storage, and can't pick less than it has", async ({ page }) => {
+  test("an owner gives an agent more storage at once", async ({ page }) => {
     const agent = {
       ...mockAgent,
       agent_storage_size_id: MEDIUM.id,
@@ -129,10 +153,6 @@ test.describe("Organizations choosing Agent storage", () => {
     await expect(picker).toHaveText("Medium · 5 GiB");
 
     await picker.click();
-    await expect(page.getByRole("option", { name: "Standard · 1 GiB (default) (smaller than it has)" })).toHaveAttribute(
-      "data-disabled",
-      "",
-    );
     await page.getByRole("option", { name: "Large · 20 GiB" }).click();
 
     await expect(picker).toHaveText("Large · 20 GiB");
@@ -153,6 +173,196 @@ test.describe("Organizations choosing Agent storage", () => {
 
     await expect(tile).toContainText("Medium · 5 GiB");
     await expect(tile.getByRole("combobox")).toHaveCount(0);
+  });
+
+  test("an owner gives an agent less storage once they confirm that its files move", async ({ page }) => {
+    const agent = movableAgent();
+    await openAgent(page, agent);
+    const storage = new AgentStorageSizeDataSupport(page);
+    await storage.interceptOrganizationStorageSizes({ allowed: [MEDIUM, LARGE] });
+    const { writes } = await storage.interceptSetAgentStorageSize(agent, [STANDARD, MEDIUM, LARGE], {
+      contentBytes: 300 * 1024 ** 2,
+    });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    const tile = page.getByTestId("agent-storage-tile");
+    await tile.getByRole("combobox", { name: "Storage" }).click();
+    await page.getByRole("option", { name: "Medium · 5 GiB" }).click();
+
+    const confirm = page.getByRole("dialog", { name: "Move Maya to Medium?" });
+    await expect(confirm).toContainText("Medium (5 GiB) is less than the 20 GiB Maya has");
+    await expect(confirm).toContainText("Maya is stopped while they move and starts again once they have.");
+    await expect(confirm.getByTestId("storage-move-content")).toHaveText(
+      "Its files took 300 MiB when last measured, 2 days ago.",
+    );
+    await expect(confirm.getByTestId("storage-move-tight")).toHaveCount(0);
+    // Asking for a smaller size is how the confirmation starts, not an error.
+    await expect(confirm.getByRole("alert")).toHaveCount(0);
+    await confirm.getByRole("button", { name: "Move files" }).click();
+
+    await expect(confirm).toBeHidden();
+    expect(writes).toEqual([
+      { agent_storage_size_id: MEDIUM.id },
+      { agent_storage_size_id: MEDIUM.id, move_data: true },
+    ]);
+    await expect(tile.getByTestId("agent-storage-moving")).toHaveText("Moving to Medium…");
+    await expect(tile.getByRole("combobox", { name: "Storage" })).toBeDisabled();
+    await expect(page.getByTestId("agent-storage-move-notice")).toContainText("Maya's files are moving to Medium.");
+  });
+
+  test("cancelling a move to less storage sends nothing more and keeps the size", async ({ page }) => {
+    const agent = movableAgent();
+    await openAgent(page, agent);
+    const storage = new AgentStorageSizeDataSupport(page);
+    await storage.interceptOrganizationStorageSizes({ allowed: [MEDIUM, LARGE] });
+    const { writes } = await storage.interceptSetAgentStorageSize(agent, [STANDARD, MEDIUM, LARGE]);
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    const picker = page.getByTestId("agent-storage-tile").getByRole("combobox", { name: "Storage" });
+    await picker.click();
+    await page.getByRole("option", { name: "Medium · 5 GiB" }).click();
+    const confirm = page.getByRole("dialog", { name: "Move Maya to Medium?" });
+    await expect(confirm.getByTestId("storage-move-content")).toHaveText(
+      "How much space its files take is measured before anything changes.",
+    );
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+
+    await expect(confirm).toBeHidden();
+    expect(writes).toEqual([{ agent_storage_size_id: MEDIUM.id }]);
+    await expect(picker).toHaveText("Large · 20 GiB");
+    await expect(picker).toBeEnabled();
+  });
+
+  test("the confirmation warns when the files would leave the smaller size too little room", async ({ page }) => {
+    const agent = movableAgent();
+    await openAgent(page, agent);
+    const storage = new AgentStorageSizeDataSupport(page);
+    await storage.interceptOrganizationStorageSizes({ allowed: [MEDIUM, LARGE] });
+    // Under 90% of Medium's 5 GiB, but over the most the API lets a move to it hold.
+    await storage.interceptSetAgentStorageSize(agent, [STANDARD, MEDIUM, LARGE], { contentBytes: 4.3 * GIB });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    await page.getByTestId("agent-storage-tile").getByRole("combobox", { name: "Storage" }).click();
+    await page.getByRole("option", { name: "Medium · 5 GiB" }).click();
+
+    const confirm = page.getByRole("dialog", { name: "Move Maya to Medium?" });
+    await expect(confirm.getByTestId("storage-move-content")).toHaveText(
+      "Its files took 4.3 GiB when last measured, 2 days ago.",
+    );
+    await expect(confirm.getByTestId("storage-move-tight")).toContainText("too little room to keep working");
+  });
+
+  test("an owner finishes an interrupted move from the agent's page", async ({ page }) => {
+    const agent = {
+      ...movableAgent(),
+      status: "STOPPED",
+      storage_move: interruptedMove(),
+    };
+    await openAgent(page, agent);
+    const storage = new AgentStorageSizeDataSupport(page);
+    await storage.interceptOrganizationStorageSizes({ allowed: [MEDIUM, LARGE] });
+    const { finishes } = await storage.interceptFinishStorageMove(agent);
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    const notice = page.getByTestId("agent-storage-move-notice");
+    await expect(notice).toContainText("Moving Maya's files to Medium was interrupted.");
+    await expect(page.getByTestId("agent-storage-moving")).toHaveText("Moving to Medium was interrupted.");
+    await expect(page.getByTestId("agent-storage-tile").getByRole("combobox", { name: "Storage" })).toBeDisabled();
+
+    await notice.getByRole("button", { name: "Finish moving" }).click();
+
+    expect(finishes).toEqual(["POST"]);
+    await expect(notice).toContainText("Maya's files are moving to Medium.");
+  });
+
+  test("while its files move, nothing on the agent's page can start it", async ({ page }) => {
+    await openAgent(page, {
+      ...movableAgent(),
+      status: "STOPPED",
+      storage_move: { ...interruptedMove(), in_progress: true, interrupted: false },
+    });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+
+    await expect(page.getByTestId("agent-storage-move-notice")).toBeVisible();
+    await expect(new AgentDetailPage(page).lifecycleMenu().getByRole("button", { name: "Start" })).toBeDisabled();
+  });
+
+  test("someone who can't change storage is told who can finish an interrupted move", async ({ page }) => {
+    await openAgent(page, { ...mockAgent, status: "STOPPED", storage_move: interruptedMove() });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+
+    const notice = page.getByTestId("agent-storage-move-notice");
+    await expect(notice).toContainText("Ask an owner or admin to finish it.");
+    await expect(notice.getByRole("button", { name: "Finish moving" })).toHaveCount(0);
+  });
+
+  test("the storage says why the last move to a smaller size didn't happen", async ({ page }) => {
+    await openAgent(page, {
+      ...movableAgent(),
+      storage_move: {
+        in_progress: false,
+        interrupted: false,
+        step: null,
+        outcome: "TOO_LARGE",
+        target_storage_size: null,
+        restore_point_id: null,
+        failure_reason: "The Agent's files take 4.8 GiB, too much for Medium (5 GiB) to leave room to keep working.",
+      },
+    });
+    await new AgentStorageSizeDataSupport(page).interceptOrganizationStorageSizes({ allowed: [MEDIUM, LARGE] });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+
+    await expect(page.getByTestId("agent-storage-move-outcome")).toHaveText(
+      "The last move to a smaller size didn't happen. The Agent's files take 4.8 GiB, too much for Medium (5 GiB) to leave room to keep working.",
+    );
+    await expect(page.getByTestId("agent-storage-move-notice")).toHaveCount(0);
+  });
+
+  test("the storage says when the last move didn't happen because the agent couldn't be stopped", async ({ page }) => {
+    await openAgent(page, {
+      ...movableAgent(),
+      storage_move: {
+        in_progress: false,
+        interrupted: false,
+        step: null,
+        outcome: "NOT_STOPPED",
+        target_storage_size: null,
+        restore_point_id: null,
+        failure_reason: "The Agent could not be stopped to move its files.",
+      },
+    });
+    await new AgentStorageSizeDataSupport(page).interceptOrganizationStorageSizes({ allowed: [MEDIUM, LARGE] });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+
+    await expect(page.getByTestId("agent-storage-move-outcome")).toHaveText(
+      "The last move to a smaller size didn't happen: the agent couldn't be stopped to move its files. Try again.",
+    );
+  });
+
+  test("an agent whose files moved but that didn't start again says so", async ({ page }) => {
+    await openAgent(page, {
+      ...mockAgent,
+      status: "STOPPED",
+      storage_move: {
+        in_progress: false,
+        interrupted: false,
+        step: null,
+        outcome: "SUCCEEDED",
+        target_storage_size: null,
+        restore_point_id: "55555555-5555-4555-8555-000000000001",
+        failure_reason: "The Agent did not start again on its new storage. Its backup is kept.",
+      },
+    });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+
+    await expect(page.getByTestId("agent-storage-move-notice")).toContainText(
+      "Maya's files moved to its new storage, but it didn't start again.",
+    );
   });
 
   test("an agent whose storage could not grow says how much it really has", async ({ page }) => {

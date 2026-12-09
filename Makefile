@@ -164,6 +164,10 @@ reconcile-restore-points:
 snapshot-restore-points:
 	cd api && uv run python -c "from api.domains.restore_points.scheduling import main; main()"
 
+# Finishes storage moves whose API process went mid-move, as the storage-move-resume CronJob does.
+resume-storage-moves:
+	cd api && uv run python -c "from api.domains.agents.storage_move_resume import main; main()"
+
 # Same bounded controller/retention pass as the deployment's workflow CronJob.
 reconcile-workflows:
 	cd api && uv run python -c "from api.domains.workflows.maintenance import main; main()"

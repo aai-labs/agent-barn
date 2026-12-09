@@ -1,6 +1,7 @@
 import ast
 import gzip
 import io
+import json
 import os
 import re
 import stat
@@ -9,19 +10,23 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from hamcrest import assert_that, calling, empty, equal_to, greater_than, has_item, is_not, raises
+from hamcrest import assert_that, calling, empty, equal_to, greater_than, has_item, is_not, matches_regexp, raises
 
 from api.domains.agents import restore_point_job
 from api.domains.agents.builders.openclaw import build_config_map
 from api.domains.agents.restore_point_job import (
     ARCHIVE_NAME,
+    CONTENT_BLOCK_BYTES,
     ENV_ARCHIVE,
     ENV_BACKUP,
+    ENV_FIT_CHECK,
     ENV_MODE,
     ENV_RUNTIME,
     ENV_TARGET,
     EXIT_BACKUP_FAILED,
     EXIT_RESTORE_FAILED,
+    EXIT_RESTORE_TOO_LARGE,
+    FIT_CHECK_SKIPPED,
     HERMES_EXCLUDED,
     MANIFEST_NAME,
     MODE_RESTORE,
@@ -29,11 +34,14 @@ from api.domains.agents.restore_point_job import (
     OPENCLAW_BOT_WORKSPACE_EXCLUDED,
     OPENCLAW_EXCLUDED,
     ArchiveValidationError,
+    apply_archive,
+    archive_content_bytes,
     capture,
     is_excluded,
     main,
     restore,
     validate_archive,
+    volume_capacity_bytes,
 )
 
 _HERMES = "hermes"
@@ -347,6 +355,233 @@ def test_capture_writes_a_manifest_with_byte_size_and_file_count(tmp_path):
     assert_that(manifest["bytes"], equal_to((dest / ARCHIVE_NAME).stat().st_size))
     assert_that(manifest["bytes"], greater_than(0))
     assert_that((dest / MANIFEST_NAME).exists(), equal_to(True))
+
+
+def test_capture_estimates_what_a_restore_writes_in_whole_blocks(tmp_path):
+    source, dest = tmp_path / "src", tmp_path / "dst"
+    source.mkdir()
+    dest.mkdir()
+    _write(source, "a.txt", "x")
+    _write(source, "empty.txt", "")
+    _write(source, "notes/b.txt", "x" * 5000)
+
+    manifest = capture(source, dest, _HERMES)
+
+    # a.txt one block, empty.txt none, b.txt two blocks, the notes directory one.
+    assert_that(manifest["content_bytes"], equal_to(4 * CONTENT_BLOCK_BYTES))
+
+
+def test_a_link_counts_one_block_whatever_it_points_at(tmp_path):
+    source, dest = tmp_path / "src", tmp_path / "dst"
+    source.mkdir()
+    dest.mkdir()
+    _write(source, "big.txt", "x" * 3 * CONTENT_BLOCK_BYTES)
+    os.symlink("big.txt", source / "link.txt")
+
+    manifest = capture(source, dest, _HERMES)
+
+    assert_that(manifest["content_bytes"], equal_to(4 * CONTENT_BLOCK_BYTES))
+
+
+def test_content_bytes_leaves_out_what_the_capture_leaves_out(tmp_path):
+    source, dest = tmp_path / "src", tmp_path / "dst"
+    source.mkdir()
+    dest.mkdir()
+    _write(source, ".cache/huge.bin", "x" * 100_000)
+    _write(source, "workspace/notes.md", "agent work")
+
+    manifest = capture(source, dest, _HERMES)
+
+    # notes.md and the workspace directory that holds it.
+    assert_that(manifest["content_bytes"], equal_to(2 * CONTENT_BLOCK_BYTES))
+
+
+def test_capture_records_who_owns_the_volume(tmp_path):
+    source, dest = tmp_path / "src", tmp_path / "dst"
+    source.mkdir()
+    dest.mkdir()
+    _write(source, "workspace/notes.md")
+
+    manifest = capture(source, dest, _HERMES)
+
+    assert_that(manifest["owner_uid"], equal_to(source.stat().st_uid))
+    assert_that(manifest["owner_gid"], equal_to(source.stat().st_gid))
+
+
+def _archive_owned_by(tmp_path, owner: tuple[int, int] | None) -> Path:
+    """An archive of one file, its manifest naming `owner` as the captured volume's, or nobody."""
+    source, archive_dir = tmp_path / "src", tmp_path / "arc"
+    source.mkdir()
+    archive_dir.mkdir()
+    _write(source, "workspace/notes.md", "captured work")
+    manifest = capture(source, archive_dir, _HERMES)
+    if owner is None:
+        manifest.pop("owner_uid")
+        manifest.pop("owner_gid")
+    else:
+        manifest["owner_uid"], manifest["owner_gid"] = owner
+    (archive_dir / MANIFEST_NAME).write_text(json.dumps(manifest))
+    return archive_dir
+
+
+def _chowns(monkeypatch) -> list[tuple[str, int, int]]:
+    calls: list[tuple[str, int, int]] = []
+    monkeypatch.setattr(restore_point_job.os, "lchown", lambda path, uid, gid: calls.append((str(path), uid, gid)))
+    return calls
+
+
+def test_a_restore_onto_a_new_volume_gives_the_files_the_captured_volumes_owner(tmp_path, monkeypatch):
+    archive_dir = _archive_owned_by(tmp_path, (1000, 1000))
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    chowns = _chowns(monkeypatch)
+
+    apply_archive(target, archive_dir)
+
+    # A new volume's root belongs to whoever created it, which is not the Agent.
+    assert_that((target / "workspace/notes.md").read_text(), equal_to("captured work"))
+    assert_that(chowns, has_item((str(target), 1000, 1000)))
+    assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({(1000, 1000)}))
+
+
+def test_a_new_ext4_volume_holding_only_lost_and_found_gets_the_captured_volumes_owner(tmp_path, monkeypatch):
+    archive_dir = _archive_owned_by(tmp_path, (1000, 1000))
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    # Formatting a block volume as ext4 leaves this folder on it.
+    (target / "lost+found").mkdir()
+    chowns = _chowns(monkeypatch)
+
+    apply_archive(target, archive_dir)
+
+    assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({(1000, 1000)}))
+
+
+def test_a_restore_onto_a_volume_in_use_keeps_the_volumes_own_owner(tmp_path, monkeypatch):
+    archive_dir = _archive_owned_by(tmp_path, (1000, 1000))
+    target = tmp_path / "volume"
+    target.mkdir()
+    _write(target, "workspace/stale.md")
+    owner = (target.stat().st_uid, target.stat().st_gid)
+    chowns = _chowns(monkeypatch)
+
+    apply_archive(target, archive_dir)
+
+    assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({owner}))
+
+
+def test_a_restore_from_a_capture_that_recorded_no_owner_keeps_the_volumes_own(tmp_path, monkeypatch):
+    archive_dir = _archive_owned_by(tmp_path, None)
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    owner = (target.stat().st_uid, target.stat().st_gid)
+    chowns = _chowns(monkeypatch)
+
+    apply_archive(target, archive_dir)
+
+    assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({owner}))
+
+
+def test_a_move_restoring_onto_a_half_written_volume_gives_the_files_the_captured_volumes_owner(tmp_path, monkeypatch):
+    archive_dir = _archive_owned_by(tmp_path, (1000, 1000))
+    target = tmp_path / "half-written"
+    target.mkdir()
+    # An earlier attempt died mid-extraction, before it set the files' owner.
+    _write(target, "workspace/notes.md", "partly")
+    chowns = _chowns(monkeypatch)
+
+    apply_archive(target, archive_dir, recorded_owner=True)
+
+    assert_that((target / "workspace/notes.md").read_text(), equal_to("captured work"))
+    assert_that({(uid, gid) for _, uid, gid in chowns}, equal_to({(1000, 1000)}))
+
+
+def test_capture_records_the_volumes_permissions(tmp_path):
+    source, dest = tmp_path / "src", tmp_path / "dst"
+    source.mkdir()
+    source.chmod(0o700)
+    dest.mkdir()
+    _write(source, "workspace/notes.md")
+
+    manifest = capture(source, dest, _HERMES)
+
+    assert_that(manifest["owner_mode"], equal_to(0o700))
+
+
+def _archive_with_mode(tmp_path, mode: int | None) -> Path:
+    archive_dir = _archive_owned_by(tmp_path, (os.getuid(), os.getgid()))
+    manifest = json.loads((archive_dir / MANIFEST_NAME).read_text())
+    if mode is None:
+        manifest.pop("owner_mode", None)
+    else:
+        manifest["owner_mode"] = mode
+    (archive_dir / MANIFEST_NAME).write_text(json.dumps(manifest))
+    return archive_dir
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_a_restore_onto_a_new_volume_gives_it_the_captured_volumes_permissions(tmp_path):
+    archive_dir = _archive_with_mode(tmp_path, 0o700)
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    # A new volume's root is open to everyone until something narrows it.
+    target.chmod(0o777)
+
+    apply_archive(target, archive_dir)
+
+    assert_that(_mode(target), equal_to(0o700))
+
+
+def test_a_new_ext4_volume_holding_only_lost_and_found_gets_the_captured_volumes_permissions(tmp_path):
+    archive_dir = _archive_with_mode(tmp_path, 0o700)
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    target.chmod(0o777)
+    (target / "lost+found").mkdir()
+
+    apply_archive(target, archive_dir)
+
+    assert_that(_mode(target), equal_to(0o700))
+    # The file system's own folder stays where it was.
+    assert_that((target / "lost+found").is_dir(), equal_to(True))
+
+
+def test_a_restore_onto_a_volume_in_use_keeps_its_own_permissions(tmp_path):
+    archive_dir = _archive_with_mode(tmp_path, 0o700)
+    target = tmp_path / "volume"
+    target.mkdir()
+    target.chmod(0o750)
+    _write(target, "workspace/stale.md")
+
+    apply_archive(target, archive_dir)
+
+    assert_that(_mode(target), equal_to(0o750))
+
+
+def test_a_move_restoring_onto_a_half_written_volume_gives_it_the_captured_volumes_permissions(tmp_path):
+    archive_dir = _archive_with_mode(tmp_path, 0o700)
+    target = tmp_path / "half-written"
+    target.mkdir()
+    target.chmod(0o777)
+    _write(target, "workspace/notes.md", "partly")
+
+    apply_archive(target, archive_dir, recorded_owner=True)
+
+    assert_that(_mode(target), equal_to(0o700))
+
+
+def test_a_restore_from_a_capture_that_recorded_no_permissions_leaves_the_new_volumes(tmp_path):
+    archive_dir = _archive_with_mode(tmp_path, None)
+    target = tmp_path / "new-volume"
+    target.mkdir()
+    target.chmod(0o755)
+
+    apply_archive(target, archive_dir)
+
+    assert_that(_mode(target), equal_to(0o755))
 
 
 def test_a_volume_holding_only_excluded_state_captures_zero_files(tmp_path):
@@ -887,3 +1122,97 @@ def test_an_openclaw_capture_with_bots_keeps_their_sessions_and_drops_their_cred
     assert_that(names, has_item(f"agents/{OPENCLAW_BOT}/agent/sessions/session.jsonl"))
     assert_that(names, is_not(has_item(f"workspace-{OPENCLAW_BOT}/AGENTS.md")))
     assert_that(names, is_not(has_item(f"bots/{OPENCLAW_BOT}/aai-cli/key")))
+
+
+# --- an archive larger than the volume it would be restored onto ---------------------
+
+
+def _captured(tmp_path) -> tuple[Path, dict]:
+    source, archive_dir = tmp_path / "src", tmp_path / "arc"
+    source.mkdir()
+    archive_dir.mkdir()
+    _write(source, "memories/USER.md", "captured profile")
+    _write(source, "workspace/notes.md", "x" * 10_000)
+    return archive_dir, capture(source, archive_dir, _HERMES)
+
+
+def test_an_archive_is_measured_as_its_capture_measured_it(tmp_path):
+    archive_dir, manifest = _captured(tmp_path)
+
+    assert_that(archive_content_bytes(archive_dir / ARCHIVE_NAME), equal_to(manifest["content_bytes"]))
+
+
+def test_a_volumes_capacity_leaves_out_the_space_kept_for_its_superuser(monkeypatch):
+    class _Stat:
+        f_frsize = 4096
+        f_blocks = 1000
+        f_bfree = 600
+        f_bavail = 550
+
+    monkeypatch.setattr(restore_point_job.os, "statvfs", lambda path: _Stat())
+
+    assert_that(volume_capacity_bytes(Path("/volume")), equal_to((1000 - 50) * 4096))
+
+
+def _volume_holds(monkeypatch, capacity: int) -> None:
+    monkeypatch.setattr(restore_point_job, "volume_capacity_bytes", lambda target: capacity)
+
+
+def test_main_refuses_an_archive_larger_than_the_volume_before_taking_any_backup(tmp_path, monkeypatch, capsys):
+    archive_dir, manifest = _captured(tmp_path)
+    target, backup = tmp_path / "tgt", tmp_path / "bak"
+    target.mkdir()
+    backup.mkdir()
+    _write(target, "workspace/live.md", "live content")
+    _restore_env(monkeypatch, target, backup, archive_dir)
+    _volume_holds(monkeypatch, manifest["content_bytes"] - 1)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+
+    assert_that(exc_info.value.code, equal_to(EXIT_RESTORE_TOO_LARGE))
+    assert_that((target / "workspace/live.md").read_text(), equal_to("live content"))
+    assert_that(list(backup.iterdir()), empty())
+    assert_that(capsys.readouterr().err, matches_regexp(r"(?i)more than the .* the agent's storage holds"))
+
+
+def test_main_refuses_it_without_a_safety_copy_too(tmp_path, monkeypatch):
+    archive_dir, manifest = _captured(tmp_path)
+    target = tmp_path / "tgt"
+    target.mkdir()
+    _restore_env(monkeypatch, target, tmp_path / "bak", archive_dir)
+    monkeypatch.delenv(ENV_BACKUP)
+    _volume_holds(monkeypatch, manifest["content_bytes"] - 1)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+
+    assert_that(exc_info.value.code, equal_to(EXIT_RESTORE_TOO_LARGE))
+    assert_that(list(target.iterdir()), empty())
+
+
+def test_main_restores_without_judging_the_fit_when_told_to(tmp_path, monkeypatch):
+    archive_dir, manifest = _captured(tmp_path)
+    target = tmp_path / "tgt"
+    target.mkdir()
+    _restore_env(monkeypatch, target, tmp_path / "bak", archive_dir)
+    monkeypatch.delenv(ENV_BACKUP)
+    monkeypatch.setenv(ENV_FIT_CHECK, FIT_CHECK_SKIPPED)
+    _volume_holds(monkeypatch, manifest["content_bytes"] - 1)
+
+    main()
+
+    assert_that((target / "memories/USER.md").read_text(), equal_to("captured profile"))
+
+
+def test_main_restores_an_archive_that_just_fits(tmp_path, monkeypatch):
+    archive_dir, manifest = _captured(tmp_path)
+    target, backup = tmp_path / "tgt", tmp_path / "bak"
+    target.mkdir()
+    backup.mkdir()
+    _restore_env(monkeypatch, target, backup, archive_dir)
+    _volume_holds(monkeypatch, manifest["content_bytes"])
+
+    main()
+
+    assert_that((target / "memories/USER.md").read_text(), equal_to("captured profile"))

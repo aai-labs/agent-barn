@@ -51,6 +51,42 @@ class RestorePointOrigin(str, enum.Enum):
     PRE_RESET = "PRE_RESET"
     PRE_UPGRADE = "PRE_UPGRADE"
     SCHEDULED = "SCHEDULED"
+    PRE_STORAGE_MOVE = "PRE_STORAGE_MOVE"
+
+
+class StorageMoveStep(str, enum.Enum):
+    """Where a move of an Agent's data to a volume of another size has got to.
+
+    Recorded before each step starts, so a move whose process died says what may
+    have happened to the volume. See docs/features/agent-storage-sizes.md.
+    """
+
+    # The Agent is stopped and its files are being archived. The old volume is untouched.
+    CAPTURING = "CAPTURING"
+    # The old volume is being deleted and created again at the new size. From here
+    # until the restore succeeds, the files may exist only in the backup.
+    REPLACING = "REPLACING"
+    # The archive is being extracted onto the new volume.
+    RESTORING = "RESTORING"
+    # The files are back; the size is being recorded and the Agent started again.
+    STARTING = "STARTING"
+    # The new volume could not take the files, so the volume is being put back at its old size
+    # and the files restored onto it. A move that stops here cannot finish, only recover.
+    RECOVERING = "RECOVERING"
+
+
+class StorageMoveOutcome(str, enum.Enum):
+    """How an Agent's last storage move ended."""
+
+    SUCCEEDED = "SUCCEEDED"
+    # The Agent could not be stopped for the move. Nothing changed; it keeps running as it was.
+    NOT_STOPPED = "NOT_STOPPED"
+    # The backup could not be taken. Nothing changed; the Agent keeps its volume.
+    BACKUP_FAILED = "BACKUP_FAILED"
+    # The files would not fit the new size. Nothing changed; the Agent keeps its volume.
+    TOO_LARGE = "TOO_LARGE"
+    # The files could not be moved. The Agent keeps a volume at its old size with its files.
+    MOVE_FAILED = "MOVE_FAILED"
 
 
 class ManagedUpdateOutcome(str, enum.Enum):
@@ -723,7 +759,7 @@ class Agent(BaseModel, table=True):
         sa_column=Column(sa.Boolean, nullable=False, server_default=sa.false()),
     )
     # What the Agent's volume asks for, read from the volume each time the Agent starts.
-    # None until it has been. A volume only grows, so no smaller size can be chosen.
+    # None until it has been. A smaller size moves the files to a new volume (storage_move.py).
     provisioned_storage_bytes: int | None = SqlField(
         default=None,
         sa_column=Column(sa.BigInteger(), nullable=True),
@@ -760,6 +796,50 @@ class Agent(BaseModel, table=True):
     )
     managed_update_restore_point_id: UUID | None = SqlField(default=None, nullable=True)
     managed_update_failure_reason: str | None = SqlField(default=None, nullable=True, max_length=500)
+    # A move of the Agent's data to a volume of another size (AF-500). The heartbeat
+    # works as the managed update's does; the step is cleared once the files are back,
+    # so a step with a stale heartbeat is a move that was interrupted.
+    storage_move_heartbeat_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
+    storage_move_step: StorageMoveStep | None = SqlField(
+        default=None,
+        sa_column=Column(sa.String(20), nullable=True),
+    )
+    # The storage size the move is for; None moves to the default. Applied to
+    # `agent_storage_size_id` only once the move succeeds.
+    storage_move_target_size_id: UUID | None = SqlField(
+        default=None,
+        foreign_key="agent_storage_sizes.id",
+        nullable=True,
+        ondelete="RESTRICT",
+    )
+    # The move was asked for by a Platform Administrator, so it sets the override.
+    storage_move_by_platform: bool = SqlField(
+        default=False,
+        sa_column=Column(sa.Boolean, nullable=False, server_default=sa.false()),
+    )
+    # The Agent was running when the move began, so it is started again afterwards.
+    storage_move_restart: bool = SqlField(
+        default=False,
+        sa_column=Column(sa.Boolean, nullable=False, server_default=sa.false()),
+    )
+    # How many times the resume sweep has taken this move over. It stops at
+    # STORAGE_MOVE_MAX_AUTOMATIC_RESUMES; a new move, or finishing one by hand, starts again at 0.
+    storage_move_auto_resumes: int = SqlField(
+        default=0,
+        sa_column=Column(sa.Integer, nullable=False, server_default="0"),
+    )
+    # How the last move ended, the backup it took, and why it failed. Cleared when the
+    # next move starts.
+    storage_move_outcome: StorageMoveOutcome | None = SqlField(
+        default=None,
+        sa_column=Column(sa.String(20), nullable=True),
+    )
+    storage_move_restore_point_id: UUID | None = SqlField(default=None, nullable=True)
+    storage_move_failure_reason: str | None = SqlField(default=None, nullable=True, max_length=500)
     agent_type: AgentType = SqlField(
         default=AgentType.OPENCLAW,
         sa_column=Column(sa.String(20), nullable=False, server_default="openclaw"),
@@ -899,6 +979,16 @@ class Agent(BaseModel, table=True):
 # cover the slowest single step between beats (a stop or a start).
 MANAGED_UPDATE_STALE_SECONDS = 120
 
+# The same for a storage move, which beats while it waits on its Jobs.
+STORAGE_MOVE_STALE_SECONDS = 120
+
+# The resume sweep takes over only a move whose task let go of it, or whose heartbeat is older
+# than this: far longer than the longest step a running move takes between beats (a stop, a start,
+# a volume replaced), so it never runs one beside its own task. It tries a move this many times,
+# then leaves it for someone to finish.
+STORAGE_MOVE_ABANDONED_SECONDS = 900
+STORAGE_MOVE_MAX_AUTOMATIC_RESUMES = 3
+
 
 def pod_agent_id(agent: Agent) -> UUID:
     return agent.parent_agent_id or agent.id
@@ -914,6 +1004,26 @@ def managed_update_in_flight(agent: Agent) -> bool:
     """True while a managed update is running for this Agent."""
     beat = agent.managed_update_heartbeat_at
     return beat is not None and beat > datetime.now(UTC) - timedelta(seconds=MANAGED_UPDATE_STALE_SECONDS)
+
+
+def storage_move_in_flight(agent: Agent) -> bool:
+    """True while a storage move is running for this Agent."""
+    return _storage_move_beating(agent.storage_move_step, agent.storage_move_heartbeat_at)
+
+
+def _storage_move_beating(step: StorageMoveStep | None, beat: datetime | None) -> bool:
+    return (
+        step is not None
+        and beat is not None
+        and beat > datetime.now(UTC) - timedelta(seconds=STORAGE_MOVE_STALE_SECONDS)
+    )
+
+
+def storage_move_unfinished(agent: Agent) -> bool:
+    """True while a storage move has not finished, running or interrupted.
+
+    An interrupted move may have left the Agent's files only in its backup."""
+    return agent.storage_move_step is not None
 
 
 class AgentAccess(BaseModel, table=True):
@@ -1069,6 +1179,8 @@ class AgentRestorePoint(BaseModel, table=True):
     # Files that shrank (zero-padded) or vanished while a live capture read them.
     changed_file_count: int | None = SqlField(default=None, nullable=True)
     skipped_file_count: int | None = SqlField(default=None, nullable=True)
+    # What the archive's files take once extracted, in whole blocks; the archive is compressed.
+    content_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
     config_manifest: dict[str, Any] = SqlField(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False),
@@ -1849,6 +1961,48 @@ class AgentManagedUpdateRead(PydanticBaseModel):
     failure_reason: str | None = None
 
 
+class AgentStorageMoveRead(PydanticBaseModel):
+    """A move of the Agent's data to a volume of another size: running, interrupted, or how
+    the last one ended."""
+
+    #: The move is running. Lifecycle and restore point actions are refused until it ends.
+    in_progress: bool
+    #: The move stopped before the files were back, and has to be finished.
+    interrupted: bool
+    step: StorageMoveStep | None = None
+    outcome: StorageMoveOutcome | None = None
+    #: The size the move is for, while it runs or was interrupted.
+    target_storage_size: AgentStorageSizeOption | None = None
+    #: The backup the move took, when it got that far.
+    restore_point_id: UUID | None = None
+    failure_reason: str | None = None
+
+
+def storage_move_read(
+    *,
+    step: StorageMoveStep | None,
+    heartbeat_at: datetime | None,
+    outcome: StorageMoveOutcome | None,
+    target_storage_size: AgentStorageSizeOption | None,
+    restore_point_id: UUID | None,
+    failure_reason: str | None,
+) -> AgentStorageMoveRead | None:
+    """An Agent's storage move as read: None when it has never moved. `target_storage_size` is
+    only reported while the move is unfinished."""
+    if step is None and outcome is None:
+        return None
+    in_progress = _storage_move_beating(step, heartbeat_at)
+    return AgentStorageMoveRead(
+        in_progress=in_progress,
+        interrupted=step is not None and not in_progress,
+        step=step,
+        outcome=outcome,
+        target_storage_size=target_storage_size if step is not None else None,
+        restore_point_id=restore_point_id,
+        failure_reason=failure_reason,
+    )
+
+
 class AgentProvisioningErrorRead(PydanticBaseModel):
     """A failed start, as shown to anyone who can read the Agent.
 
@@ -1932,6 +2086,7 @@ class AgentRead(PydanticBaseModel):
     #: limit, so part of its Template never reaches the model; cleared at its next start
     #: if it fits.
     agents_md_over_limit: AgentsMdOverLimitRead | None = None
+    storage_move: AgentStorageMoveRead | None = None
     secrets: list[AgentSecretRead] = Field(default_factory=list)
     skills: list[AgentAssignedSkillRead] = Field(default_factory=list)
     configured_platform_keys: list[str] = Field(default_factory=list)
@@ -2047,6 +2202,12 @@ class PlatformAgentRow(NamedTuple):
     agent_storage_size_id: UUID | None
     agent_storage_size_set_by_platform: bool
     provisioned_storage_bytes: int | None
+    storage_move_step: StorageMoveStep | None
+    storage_move_heartbeat_at: datetime | None
+    storage_move_target_size_id: UUID | None
+    storage_move_outcome: StorageMoveOutcome | None
+    storage_move_restore_point_id: UUID | None
+    storage_move_failure_reason: str | None
 
 
 class PlatformAgentRead(PydanticBaseModel):
@@ -2073,6 +2234,8 @@ class PlatformAgentRead(PydanticBaseModel):
     agent_storage_size_set_by_platform: bool = False
     #: What its volume asks for, as last read; null until it has started.
     provisioned_storage_bytes: int | None = None
+    #: A move of its data to another size: running, interrupted, or how the last one ended.
+    storage_move: AgentStorageMoveRead | None = None
 
 
 class AgentRuntimeDiagnosticsRead(PydanticBaseModel):

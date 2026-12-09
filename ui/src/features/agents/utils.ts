@@ -96,6 +96,15 @@ export function agentLabels(agents: Pick<Agent, "id" | "name" | "parentAgentId">
   );
 }
 
+/**
+ * Whether the server holds off anything that starts, stops or reuses the Agent's storage: while a
+ * managed update runs, and while a move of its files to new storage has not finished, running or
+ * interrupted. Controls that would only get a refusal are disabled instead.
+ */
+export function volumeHeld(agent: Pick<Agent, "updateInProgress" | "storageMove">): boolean {
+  return agent.updateInProgress || Boolean(agent.storageMove?.inProgress || agent.storageMove?.interrupted);
+}
+
 export function canAgent(
   agent: Pick<Agent, "allowedActions"> | null | undefined,
   permission: AgentPermissionKey,

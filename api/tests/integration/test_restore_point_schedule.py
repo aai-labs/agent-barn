@@ -20,7 +20,13 @@ from api.domains.agents.builders.restore_point import (
     COMPONENT_LABEL_KEY,
     RESTORE_POINT_ID_LABEL_KEY,
 )
-from api.domains.agents.models import AgentRestorePoint, AgentStatus, RestorePointOrigin, RestorePointStatus
+from api.domains.agents.models import (
+    AgentRestorePoint,
+    AgentStatus,
+    RestorePointOrigin,
+    RestorePointStatus,
+    StorageMoveStep,
+)
 from api.domains.events.catalog import AGENT_RESTORE_POINT_CREATED, AGENT_RESTORE_POINT_DELETED
 from api.domains.events.models import ActorIdentityType, EventDelivery, OutboxMessage
 from api.domains.events.processor import EventDeliveryProcessor
@@ -397,6 +403,23 @@ def test_an_agent_with_no_running_pod_is_skipped_without_holding_back_the_next()
             assert_that(result.started, equal_to(1))
             job = k8s.create_job.call_args.args[1]
             assert_that(job.metadata.labels["agentbarn.io/agent-id"], equal_to(str(due.id)))
+
+
+def test_an_agent_whose_files_are_moving_gets_no_snapshot():
+    with given(_GIVEN) as context:
+        moving = _agent(context, "Moving", AgentStatus.RUNNING)
+        _seed(context, moving, RestorePointOrigin.SCHEDULED, age_minutes=400)
+        moving.storage_move_step = StorageMoveStep.STARTING
+        context.injector.get(PostgresRepositoryDelegate).save(moving)
+        k8s = context.injector.get(KubernetesClient)
+        k8s.get_pod_name_for_deployment.return_value = "agent-pod"
+
+        with when("the schedule runs while the Agent's storage move is unfinished"):
+            result = context.injector.get(ScheduledSnapshotRunner).run_once()
+
+        with then("no snapshot reads the volume the move is working on"):
+            assert_that(result.started, equal_to(0))
+            assert_that(k8s.create_job.called, equal_to(False))
 
 
 def test_an_agent_over_the_limit_only_by_what_retention_keeps_is_not_picked_for_trimming():

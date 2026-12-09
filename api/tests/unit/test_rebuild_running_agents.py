@@ -7,13 +7,13 @@ from uuid import uuid4
 
 from hamcrest import assert_that, contains_string, equal_to
 
-from api.domains.agents.models import AgentStatus
+from api.domains.agents.models import AgentStatus, StorageMoveStep
 from api.domains.agents.service import AgentService
 from api.scripts import rebuild_running_agents as script
 
 
 def _agent(name: str) -> SimpleNamespace:
-    return SimpleNamespace(id=uuid4(), name=name, status=AgentStatus.RUNNING)
+    return SimpleNamespace(id=uuid4(), name=name, status=AgentStatus.RUNNING, storage_move_step=None)
 
 
 def _service(running: list[SimpleNamespace]) -> tuple[AgentService, list]:
@@ -59,6 +59,20 @@ def test_a_dry_run_for_named_agents_rebuilds_nothing():
     done, _ = service.rebuild_running_agents_for_maintenance(apply=False, agent_ids=[second.id])
 
     assert_that((done, rebuilt), equal_to(([second], [])))
+
+
+def test_an_agent_whose_files_are_moving_is_not_rebuilt():
+    moving, other = _agent("A"), _agent("B")
+    moving.storage_move_step = StorageMoveStep.RESTORING
+    service, rebuilt = _service([moving, other])
+
+    with patch("api.domains.agents.service.managed_update_in_flight", return_value=False):
+        done, failures = service.rebuild_running_agents_for_maintenance(apply=True)
+
+    assert_that((done, rebuilt), equal_to(([other], [other])))
+    [(failed, error)] = failures
+    assert_that(failed, equal_to(moving))
+    assert_that(str(error), contains_string("storage move"))
 
 
 def _run_script(service, argv: list[str], capsys) -> tuple[int, str]:

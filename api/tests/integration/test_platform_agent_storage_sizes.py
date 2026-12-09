@@ -2,7 +2,8 @@
 
 As the Agent Size override: any enabled size, whether or not the Organization may choose
 it; setting one locks the storage size for the Organization until it is cleared; the
-Platform Agents list shows it. And, as for every choice, a volume only grows.
+Platform Agents list shows it. And, as for every choice, a size smaller than the volume
+needs the data moved (AF-500).
 """
 
 from uuid import UUID, uuid7
@@ -199,7 +200,7 @@ def test_a_disabled_or_unknown_size_is_refused_and_an_unknown_agent_is_not_found
         assert_that(_override(context, admin, None, agent_id=uuid7()).status_code, equal_to(status.HTTP_404_NOT_FOUND))
 
 
-def test_an_override_smaller_than_the_volume_is_refused():
+def test_an_override_smaller_than_the_volume_is_refused_unless_the_data_moves():
     with given([*_GIVEN, there_is_an_agent()]) as context:
         medium = _size(context, "Medium", 5)
         agent = _stored_agent(context)
@@ -210,7 +211,10 @@ def test_an_override_smaller_than_the_volume_is_refused():
         response = _override(context, admin, medium.id)
 
         assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
-        assert_that(response.json()["detail"], equal_to("This agent's storage can only grow. It has 20 GiB."))
+        assert_that(
+            response.json()["detail"],
+            has_entries(code="STORAGE_MOVE_REQUIRED", provisioned_storage_bytes=20 * GIB),
+        )
         assert_that(_stored_agent(context).agent_storage_size_id, equal_to(None))
 
 

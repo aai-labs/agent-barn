@@ -15,6 +15,7 @@ import { useRestartAgent } from "../hooks/use-restart-agent";
 import { useStartAgent } from "../hooks/use-start-agent";
 import { useStopAgent } from "../hooks/use-stop-agent";
 import type { Agent } from "../schemas";
+import { volumeHeld } from "../utils";
 
 const SEAM_LEFT = { borderTopRightRadius: 0, borderBottomRightRadius: 0, borderRightWidth: 0 };
 const SEAM_RIGHT = { borderTopLeftRadius: 0, borderBottomLeftRadius: 0, paddingLeft: 10, paddingRight: 10 };
@@ -24,8 +25,8 @@ export function AgentLifecycleMenu({ agent }: { agent: Agent }) {
   const stopAgent = useStopAgent();
   const restartAgent = useRestartAgent();
 
-  // The server refuses lifecycle actions while a managed update runs.
-  const busy = startAgent.isPending || stopAgent.isPending || restartAgent.isPending || agent.updateInProgress;
+  // The server refuses lifecycle actions while a managed update runs or the Agent's files move.
+  const busy = startAgent.isPending || stopAgent.isPending || restartAgent.isPending || volumeHeld(agent);
 
   const start = () => void startAgent.mutateAsync(agent.id).catch(toastError);
   const pause = () => void stopAgent.mutateAsync(agent.id).catch(toastError);

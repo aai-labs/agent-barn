@@ -19,9 +19,11 @@ import { describeSize } from "@/features/agent-sizes/utils";
 import { describeStorageSize, formatStorage } from "@/features/agent-storage-sizes/utils";
 import { useLoadMoreOnScroll } from "@/hooks/use-load-more-on-scroll";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
+import { toastError } from "@/shared/toast";
 
 import { usePlatformAgents } from "../hooks/use-platform-agents";
 import { useRestartPlatformAgent } from "../hooks/use-restart-platform-agent";
+import { useFinishPlatformStorageMove } from "../hooks/use-set-platform-agent-storage-size";
 import type { PlatformAgent } from "../schemas";
 import { groupByOrganization } from "../utils";
 import { OverrideAgentSizeDialog } from "./override-agent-size-dialog";
@@ -244,6 +246,9 @@ function AgentRow({
   onRestart: () => void;
 }) {
   const running = agent.status === "RUNNING";
+  const finish = useFinishPlatformStorageMove();
+  const move = agent.storageMove;
+  const moving = Boolean(move?.inProgress || move?.interrupted);
   return (
     <tr data-testid={`platform-agent-row-${agent.id}`} style={{ borderTop: "1px solid var(--line)" }}>
       <td className="px-4 py-3 font-medium" style={{ color: "var(--ink)" }}>
@@ -295,25 +300,44 @@ function AgentRow({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <button
-            type="button"
-            // Prominent while a size is waiting on it.
-            className={`af-btn af-btn-sm${agent.pendingSize ? " af-btn-primary" : ""}`}
-            onClick={onRestart}
-            aria-label={`${running ? "Restart" : "Start"} ${agent.name}`}
-          >
-            {running ? <RotateCcw size={13} /> : <Play size={13} />} {running ? "Restart" : "Start"}
-          </button>
+          {move?.interrupted ? (
+            <button
+              type="button"
+              className="af-btn af-btn-sm af-btn-primary"
+              disabled={finish.isPending}
+              onClick={() => void finish.mutateAsync(agent.id).catch(toastError)}
+              aria-label={`Finish moving ${agent.name}'s storage`}
+            >
+              {finish.isPending ? <Loader2 size={13} className="animate-spin" /> : <HardDrive size={13} />} Finish
+              moving
+            </button>
+          ) : (
+            <button
+              type="button"
+              // Prominent while a size is waiting on it.
+              className={`af-btn af-btn-sm${agent.pendingSize ? " af-btn-primary" : ""}`}
+              onClick={onRestart}
+              disabled={moving}
+              aria-label={`${running ? "Restart" : "Start"} ${agent.name}`}
+            >
+              {running ? <RotateCcw size={13} /> : <Play size={13} />} {running ? "Restart" : "Start"}
+            </button>
+          )}
         </div>
       </td>
     </tr>
   );
 }
 
-/** The storage size an Agent gets, and what its volume really has when that differs. */
+/**
+ * The storage size an Agent gets, and what it really has when that differs; while its files move
+ * to another size, or that move was interrupted, says so instead.
+ */
 function StorageCell({ agent }: { agent: PlatformAgent }) {
   const size = agent.agentStorageSize;
   const has = agent.provisionedStorageBytes;
+  const move = agent.storageMove;
+  const moving = Boolean(move?.inProgress || move?.interrupted);
   if (!size) return <span style={{ color: "var(--ink-4)" }}>—</span>;
   return (
     <>
@@ -330,10 +354,19 @@ function StorageCell({ agent }: { agent: PlatformAgent }) {
           </Badge>
         )}
       </div>
-      {has !== null && has !== size.storageBytes && (
-        <div className="mt-0.5 text-[0.72rem]" style={{ color: "var(--ink-4)" }}>
-          Has {formatStorage(has)}
+      {moving ? (
+        <div className="mt-0.5 text-[0.72rem]" data-testid="platform-agent-storage-moving" style={{ color: "var(--ink-3)" }}>
+          {move?.inProgress
+            ? `Moving to ${move.targetStorageSize?.name ?? "a new size"}…`
+            : `Moving to ${move?.targetStorageSize?.name ?? "a new size"} was interrupted`}
         </div>
+      ) : (
+        has !== null &&
+        has !== size.storageBytes && (
+          <div className="mt-0.5 text-[0.72rem]" style={{ color: "var(--ink-4)" }}>
+            Has {formatStorage(has)}
+          </div>
+        )
       )}
     </>
   );

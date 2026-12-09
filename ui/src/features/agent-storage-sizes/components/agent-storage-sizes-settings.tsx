@@ -69,7 +69,7 @@ export function AgentStorageSizesSettings() {
       {sizesEnforced === false && <StorageNotEnforcedNotice className="mb-4" />}
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <p className="m-0 min-w-0 flex-1 basis-[24rem] text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
-          Agents get a size the next time they start. Storage only grows: an Agent that already has more keeps it.
+          Agents get a size the next time they start. An agent that already has more keeps it.
         </p>
         <button type="button" className="af-btn af-btn-sm" onClick={() => open(null)}>
           <Plus size={14} /> Add size
