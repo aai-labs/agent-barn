@@ -4,7 +4,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from injector import inject, singleton
-from sqlalchemy import delete, exists, update
+from sqlalchemy import delete, exists, text, update
 from sqlmodel import Session, col, select
 
 from api.domains.api_keys.models import ApiKeyAccessMode
@@ -28,6 +28,11 @@ from api.domains.events.repository import OutboxMessageRepository
 from api.domains.organizations.models import Organization
 from api.domains.users.models import User
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
+
+
+def grant_lock_key(user_id: UUID, organization_id: UUID, oauth_client_id: UUID) -> str:
+    """The advisory lock that one person's grants to one app in one Organization are replaced under."""
+    return f"connected-app:{user_id}:{organization_id}:{oauth_client_id}"
 
 
 @dataclass(frozen=True)
@@ -294,6 +299,10 @@ class ConnectedAppRepository:
                 return None
             authorization.used_at = now
             session.add(authorization)
+            session.connection().execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": grant_lock_key(user.id, authorization.organization_id, client.id)},
+            )
             session.exec(
                 update(ConnectedApp)
                 .where(

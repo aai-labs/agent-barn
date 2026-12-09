@@ -4,13 +4,14 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-from hamcrest import assert_that, contains_string, equal_to, has_entries, none
+from hamcrest import assert_that, contains_string, equal_to, greater_than_or_equal_to, has_entries, none
 from sqlmodel import Session, select
 
 from api.core.config import Config
 from api.domains.api_keys.models import ApiKeyAccessMode
 from api.domains.api_keys.service import hash_token
 from api.domains.connected_apps.models import OAuthAuthorization
+from api.domains.connected_apps.rate_limit import AUTHORIZE_BURST, OAuthRateLimiter
 from api.domains.events.catalog import CONNECTED_APP_AUTHORIZED
 from api.domains.events.models import OutboxMessage
 from api.domains.users.models import User
@@ -155,28 +156,42 @@ def test_a_request_that_cannot_prove_its_redirect_is_shown_to_the_person_and_nev
             assert_that(response.status_code, equal_to(400))
             assert_that(response.headers.get("location"), none())
         assert_that(other_redirect.text, contains_string("redirect_uri is not registered"))
+        assert_that(unknown_client.text, contains_string("registration with Agent Barn has expired or is unknown"))
 
 
-def test_other_mistakes_go_back_to_the_app_as_oauth_errors():
+def test_other_mistakes_are_shown_to_the_person_and_never_sent_back_to_the_app():
     with _setup() as context:
         other_organization = context.resource.replace(
             str(context.organization.id), "00000000-0000-0000-0000-000000000001"
         )
         cases = {
-            "unsupported_response_type": _authorize(context, response_type="token"),
-            "invalid_request": _authorize(context, code_challenge_method="plain"),
-            "invalid_target": _authorize(context, resource=other_organization),
+            "response_type must be code": _authorize(context, response_type="token"),
+            "PKCE with S256 is required": _authorize(context, code_challenge_method="plain"),
+            "resource must be an Organization": _authorize(context, resource=other_organization),
+            "state is too long": _authorize(context, state="s" * 1025),
         }
-        missing_pkce = _authorize(context, code_challenge=None)
-        missing_resource = _authorize(context, resource=None)
+        missing = [_authorize(context, code_challenge=None), _authorize(context, resource=None)]
 
-        for error, response in cases.items():
-            returned = _returned(response.headers["location"])
-            assert_that(response.status_code, equal_to(302))
-            assert_that(response.headers["location"], contains_string("https://app.example/cb?keep=1&error="))
-            assert_that((returned["error"], returned["state"]), equal_to(([error], ["xyz"])))
-        assert_that(_returned(missing_pkce.headers["location"])["error"], equal_to(["invalid_request"]))
-        assert_that(_returned(missing_resource.headers["location"])["error"], equal_to(["invalid_target"]))
+        for reason, response in cases.items():
+            assert_that(response.status_code, equal_to(400))
+            assert_that(response.headers.get("location"), none())
+            assert_that(response.text, contains_string(reason))
+        for response in missing:
+            assert_that((response.status_code, response.headers.get("location")), equal_to((400, None)))
+
+
+def test_too_many_authorization_requests_are_turned_away_for_a_while():
+    with _setup() as context:
+        limiter = context.injector.get(OAuthRateLimiter)
+        for _ in range(int(AUTHORIZE_BURST)):
+            limiter.take_authorize()
+
+        response = _authorize(context)
+
+        assert_that(response.status_code, equal_to(429))
+        assert_that(int(response.headers["retry-after"]), greater_than_or_equal_to(1))
+        assert_that(response.headers.get("location"), none())
+        assert_that(response.text, contains_string("Agent Barn is busy"))
 
 
 def test_denying_returns_access_denied_and_closes_the_request():

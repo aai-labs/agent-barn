@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from hamcrest import assert_that, contains_inanyorder, equal_to, has_entries
+from hamcrest import assert_that, contains_inanyorder, equal_to, greater_than_or_equal_to, has_entries
 from sqlalchemy import create_engine
 from sqlmodel import Session, SQLModel, select
 
@@ -19,6 +19,7 @@ from api.domains.connected_apps.models import (
     OAuthClientSource,
 )
 from api.domains.connected_apps.purge import purge_once
+from api.domains.connected_apps.rate_limit import REGISTER_BURST
 from api.domains.connected_apps.repository import OAuthClientRepository
 from api.tests.core.givenpy import given
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector
@@ -41,6 +42,18 @@ def _setup(*steps):
             *steps,
         ]
     )
+
+
+def test_registrations_beyond_the_burst_are_turned_away_for_a_while():
+    with _setup() as context:
+        body = {"client_name": "Claude", "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"]}
+        accepted = [context.client.post(REGISTER, json=body).status_code for _ in range(int(REGISTER_BURST))]
+        refused = context.client.post(REGISTER, json=body)
+
+        assert_that(set(accepted), equal_to({201}))
+        assert_that(refused.status_code, equal_to(429))
+        assert_that(refused.json()["error"], equal_to("slow_down"))
+        assert_that(int(refused.headers["retry-after"]), greater_than_or_equal_to(1))
 
 
 def test_a_public_client_registers_without_signing_in():

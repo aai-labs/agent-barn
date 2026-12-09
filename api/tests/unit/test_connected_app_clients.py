@@ -13,6 +13,7 @@ from api.domains.connected_apps.clients import (
     redirect_uri_is_registered,
 )
 from api.domains.connected_apps.models import OAuthClient, OAuthClientSource
+from api.domains.connected_apps.rate_limit import OAuthRateLimiter
 from api.domains.connected_apps.service import OAuthClientService
 
 DOCUMENT_URL = "https://app.example/oauth/client.json"
@@ -69,6 +70,8 @@ def test_other_redirects_are_refused(redirect_uris: object) -> None:
         None,
         {"redirect_uris": ["https://app.example/cb"], "token_endpoint_auth_method": "client_secret_basic"},
         {"redirect_uris": ["https://app.example/cb"], "grant_types": ["implicit"]},
+        {"redirect_uris": ["https://app.example/cb"], "grant_types": ["authorization_code", {}]},
+        {"redirect_uris": ["https://app.example/cb"], "grant_types": [["authorization_code"]]},
         {"redirect_uris": ["https://app.example/cb"], "response_types": ["token"]},
         {"redirect_uris": ["https://app.example/cb"], "client_name": "x" * 201},
     ],
@@ -131,7 +134,7 @@ def _service(stored: OAuthClient | None) -> tuple[OAuthClientService, Mock]:
     repository.save.side_effect = lambda client: client
     fetcher = Mock()
     fetcher.fetch.return_value = _document()
-    return OAuthClientService(repository=repository, fetcher=fetcher), fetcher
+    return OAuthClientService(repository=repository, fetcher=fetcher, rate_limiter=OAuthRateLimiter()), fetcher
 
 
 def test_an_unknown_metadata_document_client_is_fetched_and_stored() -> None:

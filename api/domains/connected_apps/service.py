@@ -30,6 +30,7 @@ from api.domains.connected_apps.models import (
     OAuthClient,
     OAuthClientSource,
 )
+from api.domains.connected_apps.rate_limit import OAuthRateLimiter
 from api.domains.connected_apps.repository import (
     Approval,
     ConnectedAppRepository,
@@ -47,6 +48,10 @@ WRITE_SCOPE = "agents:write"
 MAX_STATE_LENGTH = 1024
 S256_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
 CLOSED_REQUEST = "This sign-in request has expired or was already answered"
+UNKNOWN_CLIENT = (
+    "This app's registration with Agent Barn has expired or is unknown. "
+    "Remove Agent Barn from the app and connect it again."
+)
 
 
 @inject
@@ -55,9 +60,11 @@ CLOSED_REQUEST = "This sign-in request has expired or was already answered"
 class OAuthClientService:
     repository: OAuthClientRepository
     fetcher: ClientMetadataFetcher
+    rate_limiter: OAuthRateLimiter
 
     def register(self, metadata: object) -> ClientRegistrationResponse:
         """Register a public client (RFC 7591); anyone may, so nothing it says is trusted beyond its redirects."""
+        self.rate_limiter.take_register()
         checked = check_client_metadata(metadata)
         client = self.repository.save(
             OAuthClient(
@@ -82,7 +89,7 @@ class OAuthClientService:
         client = self.repository.get_by_client_id(client_id)
         if not is_metadata_document_url(client_id):
             if client is None:
-                raise ClientMetadataError("invalid_client", "Unknown client_id")
+                raise ClientMetadataError("invalid_client", UNKNOWN_CLIENT)
             return client
         now = datetime.now(UTC)
         if (
@@ -100,7 +107,7 @@ class OAuthClientService:
 
 
 class AuthorizeRejected(Exception):
-    """An authorization request too broken to send back to the app; the person sees the reason instead."""
+    """An authorization request Agent Barn will not act on; the person sees the reason instead of being sent on."""
 
 
 @dataclass(frozen=True)
@@ -124,10 +131,12 @@ class OAuthAuthorizationService:
     repository: OAuthAuthorizationRepository
     organizations: OrganizationRepository
     dispatcher: EventDeliveryDispatcher
+    rate_limiter: OAuthRateLimiter
 
     def begin(self, params: AuthorizeParams) -> str:
-        """Check an app's authorization request and return where to send the browser: our consent page, or back
-        to the app with an OAuth error once its redirect URI is known to be its own."""
+        """Check an app's authorization request and return our consent page's URL; a mistake is shown to the
+        person, never sent back to the app."""
+        self.rate_limiter.take_authorize()
         if not params.client_id or not params.redirect_uri:
             raise AuthorizeRejected("client_id and redirect_uri are required")
         try:
@@ -136,25 +145,15 @@ class OAuthAuthorizationService:
             raise AuthorizeRejected(exc.description) from exc
         if not redirect_uri_is_registered(params.redirect_uri, client.redirect_uris):
             raise AuthorizeRejected("redirect_uri is not registered for this app")
-        state = params.state if params.state is None or len(params.state) <= MAX_STATE_LENGTH else None
-        if state != params.state:
-            return self._back_to_app(
-                params.redirect_uri, None, error="invalid_request", error_description="state is too long"
-            )
+        if params.state is not None and len(params.state) > MAX_STATE_LENGTH:
+            raise AuthorizeRejected("state is too long")
         if params.response_type != "code":
-            return self._back_to_app(params.redirect_uri, state, error="unsupported_response_type")
+            raise AuthorizeRejected("response_type must be code")
         if params.code_challenge_method != "S256" or not S256_CHALLENGE.fullmatch(params.code_challenge or ""):
-            return self._back_to_app(
-                params.redirect_uri, state, error="invalid_request", error_description="PKCE with S256 is required"
-            )
+            raise AuthorizeRejected("PKCE with S256 is required")
         organization_id = self._organization_for(params.resource)
         if organization_id is None or params.resource is None:
-            return self._back_to_app(
-                params.redirect_uri,
-                state,
-                error="invalid_target",
-                error_description="resource must be an Organization's Agent Barn MCP Endpoint",
-            )
+            raise AuthorizeRejected("resource must be an Organization's Agent Barn MCP Endpoint")
         scopes = set((params.scope or "").split())
         requested = (
             ApiKeyAccessMode.READ_ONLY if READ_SCOPE in scopes and WRITE_SCOPE not in scopes else ApiKeyAccessMode.FULL
@@ -165,7 +164,7 @@ class OAuthAuthorizationService:
                 organization_id=organization_id,
                 redirect_uri=params.redirect_uri,
                 code_challenge=params.code_challenge or "",
-                state=state,
+                state=params.state,
                 resource=params.resource,
                 requested_access_mode=requested,
                 expires_at=datetime.now(UTC) + AUTHORIZATION_REQUEST_LIFETIME,

@@ -1,5 +1,6 @@
 import html
 import json
+import math
 from typing import Annotated
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from api.domains.connected_apps.models import (
     AuthorizationRequestRead,
     ConnectedAppRead,
 )
+from api.domains.connected_apps.rate_limit import RateLimited
 from api.domains.connected_apps.service import (
     AuthorizeParams,
     AuthorizeRejected,
@@ -32,13 +34,20 @@ MAX_REGISTRATION_BYTES = 16_000
 NO_STORE = {"Cache-Control": "no-store"}
 REJECTED_PAGE = (
     '<!doctype html><html><head><meta charset="utf-8"><title>Agent Barn</title></head>'
-    "<body><h1>This app's sign-in link is not valid</h1><p>{reason}</p>"
+    "<body><h1>{heading}</h1><p>{reason}</p>"
     "<p>Go back to the app and try connecting again.</p></body></html>"
 )
+REJECTED_HEADING = "This app's sign-in link is not valid"
+BUSY_HEADING = "Agent Barn is busy"
+BUSY_REASON = "Too many apps are connecting right now. Wait a moment."
 
 oauth_router = APIRouter(prefix="/oauth", tags=["oauth"])
 connected_apps_router = APIRouter(prefix="/auth/me/connected-apps", tags=["connected-apps"])
 oauth_metadata_router = APIRouter(prefix="/.well-known", tags=["oauth"], include_in_schema=False)
+
+
+def _retry_after(limited: RateLimited) -> dict[str, str]:
+    return {**NO_STORE, "Retry-After": str(max(1, math.ceil(limited.retry_after)))}
 
 
 async def registration_metadata(request: Request) -> object:
@@ -60,6 +69,12 @@ def register_client(
 ) -> JSONResponse:
     try:
         registered = service.register(metadata)
+    except RateLimited as limited:
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            content={"error": "slow_down", "error_description": "Too many registrations; try again later"},
+            headers=_retry_after(limited),
+        )
     except ClientMetadataError as exc:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -102,9 +117,15 @@ def authorize(
                 scope=scope,
             )
         )
+    except RateLimited as limited:
+        return HTMLResponse(
+            REJECTED_PAGE.format(heading=BUSY_HEADING, reason=BUSY_REASON),
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers=_retry_after(limited),
+        )
     except AuthorizeRejected as exc:
         return HTMLResponse(
-            REJECTED_PAGE.format(reason=html.escape(str(exc))),
+            REJECTED_PAGE.format(heading=REJECTED_HEADING, reason=html.escape(str(exc))),
             status_code=status.HTTP_400_BAD_REQUEST,
             headers=NO_STORE,
         )

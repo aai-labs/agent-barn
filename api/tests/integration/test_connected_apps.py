@@ -1,8 +1,13 @@
+import threading
 from uuid import uuid4
 
-from hamcrest import assert_that, contains_exactly, equal_to, has_entries
+from hamcrest import assert_that, contains_exactly, equal_to, has_entries, has_length
+from sqlalchemy import text
 from sqlmodel import Session, select
 
+from api.domains.connected_apps.models import ConnectedApp
+from api.domains.connected_apps.repository import OAuthClientRepository, grant_lock_key
+from api.domains.connected_apps.tokens import ConnectedAppTokenService
 from api.domains.events.catalog import CONNECTED_APP_REVOKED
 from api.domains.events.models import OutboxMessage
 from api.domains.users.models import User
@@ -11,7 +16,13 @@ from api.tests.core.givenpy import given
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.mcp import mcp_request
-from api.tests.steps.oauth import refresh_tokens, there_is_a_connected_app
+from api.tests.steps.oauth import (
+    APP_REDIRECT,
+    CODE_VERIFIER,
+    an_app_has_a_code,
+    refresh_tokens,
+    there_is_a_connected_app,
+)
 from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
 from api.tests.steps.user import there_is_an_access_token_for_user
 
@@ -85,6 +96,44 @@ def test_reconnecting_the_same_app_replaces_its_older_grant_only():
         assert_that(statuses, equal_to([401, 200, 200]))
         assert_that(refresh_tokens(context, older["refresh_token"]).json()["error"], equal_to("invalid_grant"))
         assert_that(sorted(app["client_name"] for app in listed), equal_to(["Notes App", "Other App"]))
+
+
+def test_two_codes_for_the_same_app_redeemed_at_once_leave_one_live_grant():
+    with _setup(an_app_has_a_code()) as context:
+        first_code = context.oauth_code
+        an_app_has_a_code(client_name=None)(context)
+        codes = [first_code, context.oauth_code]
+        client = context.injector.get(OAuthClientRepository).get_by_client_id(context.oauth_client_id)
+        assert client is not None
+        key = {"key": grant_lock_key(context.user.id, context.organization.id, client.id)}
+        tokens = context.injector.get(ConnectedAppTokenService)
+
+        def exchange(code: str) -> None:
+            tokens.exchange_code(
+                code=code,
+                redirect_uri=APP_REDIRECT,
+                client_id=context.oauth_client_id,
+                code_verifier=CODE_VERIFIER,
+                resource=context.oauth_resource,
+            )
+
+        exchanges = [threading.Thread(target=exchange, args=(code,)) for code in codes]
+        with context.postgres_delegate.engine.connect() as holder:
+            holder.execute(text("SELECT pg_advisory_lock(hashtextextended(:key, 0))"), key)
+            for thread in exchanges:
+                thread.start()
+            for thread in exchanges:
+                thread.join(0.5)
+            waited = [thread.is_alive() for thread in exchanges]
+            holder.execute(text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))"), key)
+        for thread in exchanges:
+            thread.join(10)
+        with Session(context.postgres_delegate.engine) as session:
+            grants = session.exec(select(ConnectedApp).where(ConnectedApp.user_id == context.user.id)).all()
+
+        assert_that(waited, equal_to([True, True]))
+        assert_that(len(grants), equal_to(2))
+        assert_that([grant for grant in grants if grant.revoked_at is None], has_length(1))
 
 
 def test_grants_a_password_change_invalidated_are_not_listed():

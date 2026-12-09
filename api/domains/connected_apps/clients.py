@@ -93,6 +93,7 @@ def check_client_metadata(metadata: object) -> ClientMetadata:
     grant_types = metadata.get("grant_types", ["authorization_code"])
     if (
         not isinstance(grant_types, list)
+        or not all(isinstance(grant, str) for grant in grant_types)
         or "authorization_code" not in grant_types
         or not set(grant_types) <= SUPPORTED_GRANT_TYPES
     ):

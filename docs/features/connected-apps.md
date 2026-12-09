@@ -8,13 +8,15 @@ A Connected App is a person's OAuth grant letting one AI app act for them in one
 - Redirect URIs must be `https`, `http` on a loopback host (`localhost`, `127.0.0.1`, `[::1]`), or a desktop app's own custom scheme such as `cursor://…` (RFC 8252). `javascript`, `data`, `file`, `vbscript`, `about` and `blob` are refused, as is `http` on any other host. A URI has no fragment and is at most 2,000 characters; a client lists 1 to 10.
 - A custom scheme can be claimed by any app on the device, so a code sent there could reach another app. Authorization requires PKCE, which makes such a code useless to that app, and the consent page shows where the app sends you.
 - **Registration** (RFC 7591): `POST /api/v1/oauth/register` with JSON client metadata. Anyone may register; no sign-in is needed. The body is capped at 16,000 bytes (`413`). Success is `201` with a generated `client_id`; unusable metadata is `400` with `error` `invalid_redirect_uri` or `invalid_client_metadata`. Both answers carry `Cache-Control: no-store`. The route is hidden from the OpenAPI schema.
+- **Rate limits**: registration and authorization requests are limited as a whole, per API process, because the API never sees a caller's own address. Registration allows a burst of 20 and then one every 10 seconds; beyond that it answers `429` with `error` `slow_down` and `Retry-After`. Authorization allows a burst of 30 and then one a second; beyond that it shows a "busy" page with `429` and `Retry-After`. The limiter is `../../api/domains/connected_apps/rate_limit.py`.
 - **Client ID Metadata Documents**: a `client_id` that is an `https` URL with a path names a JSON document the app publishes. `OAuthClientService.resolve` fetches it through the public-address pin in `../../api/infrastructure/public_http.py`, without following redirects, within 5 seconds and 5,000 bytes; the document's `client_id` must equal its URL. The result is stored and fetched again once it is a day old.
 
 ## Authorization and consent
 
 - **Authorize**: the app sends the browser to `GET /api/v1/oauth/authorize` (hidden from the OpenAPI schema) with `response_type=code`, `client_id`, `redirect_uri`, `code_challenge` and `code_challenge_method=S256`, `resource`, and optionally `state` (up to 1,024 characters) and `scope`.
-- The `redirect_uri` must be one the client registered, exactly, except that a loopback redirect may use any port (RFC 8252). An unknown client or unregistered redirect is shown to the person as a `400` page and never redirected.
-- Every other problem goes back to the app's redirect URI as an OAuth error with its `state`: `unsupported_response_type`, `invalid_request` (PKCE missing or not `S256`, `state` too long), or `invalid_target`.
+- The `redirect_uri` must be one the client registered, exactly, except that a loopback redirect may use any port (RFC 8252).
+- Every problem with the request is shown to the person as a `400` page and never sent back to the app, because anyone can register any redirect URI: an unknown client or unregistered redirect, a `response_type` other than `code`, PKCE missing or not `S256`, `state` over 1,024 characters, or a `resource` that is not an Organization's MCP Endpoint. Only the person's own answer on the consent page returns to the app.
+- An unknown `client_id` that is not a metadata URL, such as a registration the [cleanup](#cleanup) removed after seven days unused, is explained: the app's registration has expired or is unknown, so the person removes Agent Barn from the app and connects again.
 - `resource` must be exactly an existing Organization's Agent Barn MCP Endpoint, `{base}/api/v1/organizations/{organization_id}/mcp`. `{base}` is the `MCP_PUBLIC_BASE_URL` setting, or `WEB_APP_URL` when that is empty. The Organization in `resource` is the one the Connected App works in.
 - Scopes: asking for `agents:read` without `agents:write` asks for read-only access; anything else, including no scope, asks for full access. Unknown scopes are ignored.
 - A valid request is stored for 10 minutes and the browser goes to the web app's `/oauth/consent?request={id}`. A signed-out person logs in first and returns there.
@@ -45,7 +47,7 @@ A Connected App is a person's OAuth grant letting one AI app act for them in one
 - The account page lists the person's Connected Apps from `GET /api/v1/auth/me/connected-apps`: each app's name and `client_id`, its Organization, access mode, connection time and last use. Only grants an app can still use are listed: unrevoked, from the User's current security stamp, with an unused, unrevoked, unexpired refresh token.
 - `DELETE /api/v1/auth/me/connected-apps/{id}` revokes one of the caller's own grants (`204`, also when already revoked; `404` for anyone else's). Its tokens stop working at once. These routes take a session or a Personal API Key; a read-only key can list but not revoke.
 - A user revocation stages the Organization-scoped `connected_app.revoked` Security Audit event in the same transaction. Revocation through `POST /api/v1/oauth/revoke` or refresh-token reuse records no event.
-- Each code exchange creates a new Connected App and revokes the person's earlier grants to the same OAuth client in that Organization, in the same transaction, with no audit event. An app that registers a new client each time it connects gets a new `client_id`, so its earlier grants stay until disconnected or until their refresh tokens expire.
+- Each code exchange creates a new Connected App and revokes the person's earlier grants to the same OAuth client in that Organization, in the same transaction, with no audit event. Exchanges for the same person, Organization and client take turns under a transaction-scoped advisory lock, so two codes redeemed at once still leave one live grant. An app that registers a new client each time it connects gets a new `client_id`, so its earlier grants stay until disconnected or until their refresh tokens expire.
 
 ## Discovery
 
@@ -66,7 +68,7 @@ The API chart's `oauth-purge` CronJob runs hourly (`../../api/domains/connected_
 
 ## Source map and change impact
 
-- `../../api/domains/connected_apps/`: models, client metadata checks, redirect matching and fetcher (`clients.py`), repository, services, tokens (`tokens.py`), routes including discovery, and purge.
+- `../../api/domains/connected_apps/`: models, client metadata checks, redirect matching and fetcher (`clients.py`), repository, services, tokens (`tokens.py`), routes including discovery, rate limits (`rate_limit.py`), and purge.
 - `../../api/domains/auth/utils.py` (`get_authenticated_user`) and `../../api/domains/inbound_mcp/routes.py` (`get_mcp_caller`): where access tokens are accepted.
 - `../../helm/agentbarn-ui/templates/ingress.yaml` and `../../ui/next.config.ts`: discovery routing.
 - `../../ui/src/app/oauth/consent/page.tsx`, `../../ui/src/features/connected-apps/`: the consent page, the account page's Connected Apps section and its connect panel; `../../ui/tests/e2e/oauth-consent.spec.ts`, `../../ui/tests/e2e/connected-apps.spec.ts`.
