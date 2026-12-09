@@ -12,6 +12,14 @@ llm:
   retiredKeyHashes: ""
   settingsUrl: http://agentbarn-api:8004/memory/runtime/v1/model
   model: openrouter/openai/gpt-4.1-mini
+# The local cross-encoder runs on CPU. Hermes waits 8 s for automatic recall (budget
+# low) and agentbarn-memory 20 s for explicit recall (budget mid). Reranking
+# Hindsight's default 300 candidates took 13-14 s on staging and 22-25 s on prod;
+# with these settings staging measured 1.7-2.3 s (low) and 2.5-2.7 s (mid).
+reranker:
+  maxCandidatesLow: 60
+  maxCandidatesMid: 100
+  bucketBatching: true
 resources:
   requests:
     memory: 2Gi
