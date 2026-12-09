@@ -128,6 +128,10 @@ _Avoid_: Agent Secret, runtime ingest token, Organization-owned key
 The per-Organization MCP endpoint through which external AI apps work with that Organization's Agents, acting with the caller's own credential and permissions. It is inbound; an Organization MCP Server is a remote server Agents call outbound.
 _Avoid_: Organization MCP Endpoint, connector, MCP server (for this endpoint)
 
+**Connected App**:
+A person's OAuth grant letting one AI app act for them in one Organization through the Agent Barn MCP Endpoint, with read-only or full access. The person can revoke it.
+_Avoid_: OAuth app, integration, connector, authorized app
+
 **Organization Role**:
 A Membership's fixed organization-scoped authority. The roles are Organization Owner, Organization Admin, and Organization Member; an Organization can have at most one Organization Owner.
 _Avoid_: Agent Access Role, user role, global role, superuser

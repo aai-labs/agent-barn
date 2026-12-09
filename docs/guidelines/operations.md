@@ -321,6 +321,10 @@ product database URL and Hindsight auth key, mounts no kubeconfig, and disables
 service-account token mounting. Keep it running while tombstones remain; disabling
 the optional release pauses physical cleanup.
 
+The chart always deploys `agentbarn-api-oauth-purge` hourly with `Forbid` concurrency
+and a 280-second pod deadline. It holds only the product database URL and disables
+service-account token mounting; see [Connected Apps](../features/connected-apps.md#cleanup).
+
 For local operation, schedule `make purge-agent-memory` with `DB_CONNECTION_URL`,
 `HINDSIGHT_BASE_URL`, and `HINDSIGHT_API_KEY`. Repeating runs after a failure or
 restart is safe. The cleanup/repair launchers supply inert creation-budget defaults

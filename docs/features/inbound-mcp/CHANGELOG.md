@@ -2,13 +2,13 @@
 
 Status: Active
 Epic: Agent Barn MCP Endpoint (10 slices)
-Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](../public-api.md), [`../../adr/2026-12-09-agent-barn-exposes-an-mcp-endpoint.md`](../../adr/2026-12-09-agent-barn-exposes-an-mcp-endpoint.md)
+Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](../public-api.md), [`../connected-apps.md`](../connected-apps.md), [`../../adr/2026-12-09-agent-barn-exposes-an-mcp-endpoint.md`](../../adr/2026-12-09-agent-barn-exposes-an-mcp-endpoint.md)
 
 ## Current state
 
-- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools.
-- In transition: none.
-- Next: OAuth data model, client registration and cleanup (slice 7).
+- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools; OAuth client registration, metadata documents, authorization data and cleanup.
+- In transition: OAuth sign-in for Connected Apps; registration exists, but nothing issues tokens yet.
+- Next: authorize endpoint and consent page (slice 8).
 - Blockers: none.
 
 ## Changes
@@ -48,3 +48,10 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 - Delivered: `list_workflows`, `get_workflow`, `start_workflow_run` (required `client_request_id`, latest version by default), `list_workflow_runs`, `get_workflow_run`. This completes the Personal API Key tool set.
 - Changed: none outside `inbound_mcp`.
 - Follow-up: OAuth slices 7–10.
+
+### 2026-12-09 — slice 7
+
+- Delivered: `connected_apps` domain and migration (`oauth_client`, `oauth_authorization`, `connected_app`, `connected_app_token`); `POST /api/v1/oauth/register` for public clients; Client ID Metadata Document resolution; hourly `oauth-purge` CronJob; ADR and glossary term **Connected App**.
+- Decided: scopes `agents:read`/`agents:write` with the person choosing on consent; one-hour access and 30-day rolling refresh tokens; refresh token reuse revokes the Connected App.
+- Changed: API chart 0.23.0 → 0.24.0; test cleanup truncates `oauth_client`.
+- Follow-up: authorize endpoint and consent page (slice 8).

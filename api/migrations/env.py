@@ -22,6 +22,7 @@ import api.domains.auth.models
 import api.domains.billing.models
 import api.domains.business_value.models
 import api.domains.communications.models
+import api.domains.connected_apps.models
 import api.domains.conversations.models
 import api.domains.costs.models
 import api.domains.custom_api.models
