@@ -25,11 +25,17 @@ from api.domains.connected_apps.models import (
     AuthorizationDecisionRead,
     AuthorizationRequestRead,
     ClientRegistrationResponse,
+    ConnectedAppRead,
     OAuthAuthorization,
     OAuthClient,
     OAuthClientSource,
 )
-from api.domains.connected_apps.repository import Approval, OAuthAuthorizationRepository, OAuthClientRepository
+from api.domains.connected_apps.repository import (
+    Approval,
+    ConnectedAppRepository,
+    OAuthAuthorizationRepository,
+    OAuthClientRepository,
+)
 from api.domains.events.dispatch import EventDeliveryDispatcher
 from api.domains.organizations.repository import OrganizationRepository
 
@@ -253,3 +259,36 @@ class OAuthAuthorizationService:
         added = [(key, value) for key, value in {**values, "state": state}.items() if value is not None]
         query = urlencode([*parse_qsl(parts.query, keep_blank_values=True), *added, ("iss", self.config.oauth_issuer)])
         return urlunsplit(parts._replace(query=query))
+
+
+@inject
+@singleton
+@dataclass
+class ConnectedAppService:
+    repository: ConnectedAppRepository
+    dispatcher: EventDeliveryDispatcher
+
+    def list_owned(self, context: CurrentUserContext) -> list[ConnectedAppRead]:
+        return [
+            ConnectedAppRead(
+                id=connected_app.id,
+                client_id=client.client_id,
+                client_name=client.client_name,
+                organization_id=organization.id,
+                organization_name=organization.name,
+                access_mode=connected_app.access_mode,
+                created_at=connected_app.created_at,
+                last_used_at=connected_app.last_used_at,
+            )
+            for connected_app, client, organization in self.repository.list_active(
+                context.user.id, context.user.security_stamp, datetime.now(UTC)
+            )
+        ]
+
+    def revoke(self, context: CurrentUserContext, connected_app_id: UUID) -> None:
+        connected_app, delivery_ids = self.repository.revoke_owned(
+            context.user.id, connected_app_id, datetime.now(UTC), context.user.email
+        )
+        if connected_app is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connected App not found")
+        self.dispatcher.enqueue_immediate(delivery_ids)

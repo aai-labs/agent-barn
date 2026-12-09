@@ -1,5 +1,7 @@
 "use client";
 
+import { ConnectAiAppPanel } from "@/features/connected-apps/components/connect-ai-app-panel";
+import { ConnectedAppsSection } from "@/features/connected-apps/components/connected-apps-section";
 import { SlackLinksSection } from "@/features/slack-links/components/slack-links-section";
 
 import { ChangePasswordSection } from "./change-password-section";
@@ -20,6 +22,8 @@ export function AccountPage() {
 
       <div className="flex flex-col gap-6">
         <ChangePasswordSection />
+        <ConnectAiAppPanel />
+        <ConnectedAppsSection />
         <ApiKeysSection />
         <SlackLinksSection />
       </div>

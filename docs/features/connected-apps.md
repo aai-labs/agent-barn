@@ -2,8 +2,6 @@
 
 A Connected App is a person's OAuth grant letting one AI app act for them in one Organization through the [Agent Barn MCP Endpoint](inbound-mcp.md). Agent Barn is the authorization server ([decision](../adr/2026-12-09-agent-barn-acts-as-an-oauth-authorization-server.md)). Personal API Keys keep working beside it.
 
-Delivery is in progress; [the epic change log](inbound-mcp/CHANGELOG.md) says which parts exist. This document describes what is built.
-
 ## OAuth clients
 
 - An app is identified to Agent Barn as an OAuth client, stored in `oauth_client`. Only public clients are supported: no client secret, `token_endpoint_auth_method` `none`, the `authorization_code` grant (optionally with `refresh_token`) and `response_types` `code`.
@@ -41,6 +39,13 @@ Delivery is in progress; [the epic change log](inbound-mcp/CHANGELOG.md) says wh
 - The [Agent Barn MCP Endpoint](inbound-mcp.md#authentication) accepts an access token only for the Organization it was granted in, as long as the token and the Connected App are unrevoked and unexpired, the User's email is verified and their security stamp is unchanged; otherwise `401`. The User must still be a Member (`403`). The grant's access mode limits tools as a Personal API Key's does.
 - Tokens are refused everywhere else, including the REST API (`401`). Authenticated calls carry the credential class `CONNECTED_APP`.
 
+## Managing Connected Apps
+
+- The account page lists the person's Connected Apps from `GET /api/v1/auth/me/connected-apps`: each app's name and `client_id`, its Organization, access mode, connection time and last use. Only grants an app can still use are listed: unrevoked, from the User's current security stamp, with an unused, unrevoked, unexpired refresh token.
+- `DELETE /api/v1/auth/me/connected-apps/{id}` revokes one of the caller's own grants (`204`, also when already revoked; `404` for anyone else's). Its tokens stop working at once. These routes take a session or a Personal API Key; a read-only key can list but not revoke.
+- A user revocation stages the Organization-scoped `connected_app.revoked` Security Audit event in the same transaction. Revocation through `POST /api/v1/oauth/revoke` or refresh-token reuse records no event.
+- Each approval creates a new Connected App, so connecting the same app again lists it twice until the older one is disconnected or its refresh token expires.
+
 ## Discovery
 
 - MCP endpoint `401` answers carry `WWW-Authenticate: Bearer resource_metadata="{base}/.well-known/oauth-protected-resource/api/v1/organizations/{organization_id}/mcp"`.
@@ -63,7 +68,7 @@ The API chart's `oauth-purge` CronJob runs hourly (`../../api/domains/connected_
 - `../../api/domains/connected_apps/`: models, client metadata checks, redirect matching and fetcher (`clients.py`), repository, services, tokens (`tokens.py`), routes including discovery, and purge.
 - `../../api/domains/auth/utils.py` (`get_authenticated_user`) and `../../api/domains/inbound_mcp/routes.py` (`get_mcp_caller`): where access tokens are accepted.
 - `../../helm/agentbarn-ui/templates/ingress.yaml` and `../../ui/next.config.ts`: discovery routing.
-- `../../ui/src/app/oauth/consent/page.tsx`, `../../ui/src/features/connected-apps/`: the consent page; `../../ui/tests/e2e/oauth-consent.spec.ts`.
+- `../../ui/src/app/oauth/consent/page.tsx`, `../../ui/src/features/connected-apps/`: the consent page, the account page's Connected Apps section and its connect panel; `../../ui/tests/e2e/oauth-consent.spec.ts`, `../../ui/tests/e2e/connected-apps.spec.ts`.
 - Changing the consent routes changes `../../api/developer_docs/operations-v1.json`.
 - `../../api/migrations/versions/a7c3e9f41b28_add_connected_apps.py`: the four tables.
 - `../../helm/agentbarn-api/templates/oauth-purge-cronjob.yaml`: the cleanup schedule.

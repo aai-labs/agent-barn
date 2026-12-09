@@ -8,6 +8,7 @@ The Agent Barn MCP Endpoint lets MCP-capable AI apps (Claude Code, Cursor, Codex
 - Streamable HTTP, stateless, JSON responses. Clients on protocol 2026-07-28 and clients that still send `initialize` are both served by the `mcp` SDK 2.x.
 - A browser request whose `Origin` is not the web app's origin returns 403.
 - The route is protocol-specific, hidden from the OpenAPI schema and not part of the v1 operation inventory.
+- `GET /api/v1/organizations/{organization_id}/mcp-endpoint` returns the URL to Members; it is `{base}/api/v1/organizations/{organization_id}/mcp`, where `{base}` is `MCP_PUBLIC_BASE_URL` or `WEB_APP_URL`. The account page's "Connect an AI app" panel shows it for the selected Organization, with OAuth-only steps for Claude.ai and Claude Desktop and Personal API Key steps only for tools a person sets up themselves.
 
 ## Authentication
 
@@ -74,7 +75,8 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 
 ## Source map and change impact
 
-- `../../api/domains/inbound_mcp/routes.py`: thin route wired to the `require_web_app_origin` and `get_mcp_caller` dependencies. `get_mcp_caller` accepts Personal API Keys and Connected App tokens, adds the `resource_metadata` challenge to 401s, and leaves write checks to the caller.
+- `../../ui/src/features/connected-apps/components/connect-ai-app-panel.tsx`: the connect panel.
+- `../../api/domains/inbound_mcp/routes.py`: the URL route, and the thin MCP route wired to the `require_web_app_origin` and `get_mcp_caller` dependencies. `get_mcp_caller` accepts Personal API Keys and Connected App tokens, adds the `resource_metadata` challenge to 401s, and leaves write checks to the caller.
 - `../../api/domains/inbound_mcp/host.py`: per-request stateless session manager (`mcp_exchange`), tool host (`mcp_tool`, `current_context`, `service`), read-only filtering and guard, HTTP error to tool error mapping.
 - `../../api/domains/inbound_mcp/*_tools.py`: tools by capability; each calls an existing service.
 - `AgentService.edit_agent_override` in `../../api/domains/agents/service.py`: starts, edits and optionally publishes the Override Draft for `edit_configuration`.

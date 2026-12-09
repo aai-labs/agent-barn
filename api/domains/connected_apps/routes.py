@@ -3,7 +3,7 @@ import json
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi_injector import Injected
 
@@ -13,10 +13,16 @@ from api.domains.auth.exceptions import ForbiddenException
 from api.domains.auth.models import CredentialClass, CurrentUserContext
 from api.domains.auth.utils import get_current_user
 from api.domains.connected_apps.clients import ClientMetadataError
-from api.domains.connected_apps.models import AuthorizationApproval, AuthorizationDecisionRead, AuthorizationRequestRead
+from api.domains.connected_apps.models import (
+    AuthorizationApproval,
+    AuthorizationDecisionRead,
+    AuthorizationRequestRead,
+    ConnectedAppRead,
+)
 from api.domains.connected_apps.service import (
     AuthorizeParams,
     AuthorizeRejected,
+    ConnectedAppService,
     OAuthAuthorizationService,
     OAuthClientService,
 )
@@ -31,6 +37,7 @@ REJECTED_PAGE = (
 )
 
 oauth_router = APIRouter(prefix="/oauth", tags=["oauth"])
+connected_apps_router = APIRouter(prefix="/auth/me/connected-apps", tags=["connected-apps"])
 oauth_metadata_router = APIRouter(prefix="/.well-known", tags=["oauth"], include_in_schema=False)
 
 
@@ -216,3 +223,23 @@ def authorization_server_metadata(config: Annotated[Config, Injected(Config)]) -
         "client_id_metadata_document_supported": True,
         "authorization_response_iss_parameter_supported": True,
     }
+
+
+@connected_apps_router.get("")
+def list_connected_apps(
+    context: Annotated[CurrentUserContext, Depends(get_current_user(require_organization=False))],
+    service: Annotated[ConnectedAppService, Injected(ConnectedAppService)],
+) -> list[ConnectedAppRead]:
+    """AI apps you connected that can still act for you."""
+    return service.list_owned(context)
+
+
+@connected_apps_router.delete("/{connected_app_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_connected_app(
+    connected_app_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user(require_organization=False))],
+    service: Annotated[ConnectedAppService, Injected(ConnectedAppService)],
+) -> Response:
+    """Disconnect an app; its tokens stop working at once."""
+    service.revoke(context, connected_app_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

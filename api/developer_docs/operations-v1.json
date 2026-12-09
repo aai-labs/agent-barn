@@ -6,6 +6,11 @@
   ],
   [
     "DELETE",
+    "/auth/me/connected-apps/{connected_app_id}",
+    "revoke_connected_app_auth_me_connected_apps__connected_app_id__delete"
+  ],
+  [
+    "DELETE",
     "/organizations/{organization_id}",
     "delete_organization_organizations__organization_id__delete"
   ],
@@ -208,6 +213,11 @@
     "GET",
     "/auth/me/api-keys",
     "list_api_keys_auth_me_api_keys_get"
+  ],
+  [
+    "GET",
+    "/auth/me/connected-apps",
+    "list_connected_apps_auth_me_connected_apps_get"
   ],
   [
     "GET",
@@ -743,6 +753,11 @@
     "GET",
     "/organizations/{organization_id}/llm-budget",
     "get_organization_llm_budget_organizations__organization_id__llm_budget_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/mcp-endpoint",
+    "get_mcp_endpoint_organizations__organization_id__mcp_endpoint_get"
   ],
   [
     "GET",

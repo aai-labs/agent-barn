@@ -128,3 +128,14 @@ class AuthorizationApproval(DTO):
 
 class AuthorizationDecisionRead(DTO):
     redirect_url: str
+
+
+class ConnectedAppRead(DTO):
+    id: UUID
+    client_id: str
+    client_name: str | None
+    organization_id: UUID
+    organization_name: str
+    access_mode: ApiKeyAccessMode
+    created_at: datetime
+    last_used_at: datetime | None

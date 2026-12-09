@@ -1,14 +1,14 @@
 # Agent Barn MCP Endpoint — change log
 
-Status: Active
+Status: Completed
 Epic: Agent Barn MCP Endpoint (10 slices)
 Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](../public-api.md), [`../connected-apps.md`](../connected-apps.md), [`../../adr/2026-12-09-agent-barn-exposes-an-mcp-endpoint.md`](../../adr/2026-12-09-agent-barn-exposes-an-mcp-endpoint.md)
 
 ## Current state
 
-- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools; OAuth client registration, metadata documents, authorization data and cleanup; authorize endpoint and consent page; return to the requesting page after login; token and revocation endpoints, OAuth discovery, and Connected App tokens at the MCP endpoint.
-- In transition: Connected Apps cannot yet be listed or revoked in the UI, and the UI shows no MCP URL.
-- Next: Connected Apps UI and the connect panel (slice 10).
+- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools; OAuth client registration, metadata documents, authorization data and cleanup; authorize endpoint and consent page; return to the requesting page after login; token and revocation endpoints, OAuth discovery, and Connected App tokens at the MCP endpoint; Connected Apps listing and revocation on the account page; the "Connect an AI app" panel with each Organization's MCP URL.
+- In transition: none.
+- Next: none in this epic. Still to check on staging, outside it: Claude.ai and Claude Code completing OAuth sign-in end to end, and whether `send_message`'s 25-second wait fits Claude's tool-call timeout and Traefik's response timeout.
 - Blockers: none.
 
 ## Changes
@@ -73,3 +73,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 - Changed: `CurrentUserContext.api_key_access_mode` is now `access_mode`, also set for Connected Apps (wire fields unchanged); `get_api_key_user` replaced by the MCP route's `get_mcp_caller`; UI chart 0.6.1 → 0.7.0 routes the two discovery prefixes to the API; Next rewrites them in local development.
 - Decided (in implementation): refresh tokens use the `abr_` prefix; a failed code exchange leaves the code unspent; revoking a refresh token revokes the Connected App.
 - Follow-up: Connected Apps UI and connect panel (slice 10); confirm on staging that Claude completes the sign-in end to end.
+
+### 2026-12-09 — slice 10
+
+- Delivered: `GET /api/v1/auth/me/connected-apps` and `DELETE /api/v1/auth/me/connected-apps/{id}` with the `connected_app.revoked` audit event; `GET /api/v1/organizations/{organization_id}/mcp-endpoint`; account page Connected Apps section and "Connect an AI app" panel; Playwright spec.
+- Decided (in implementation): only grants an app can still use are listed; the connect panel uses the selected Organization.
+- Follow-up: the staging checks under Current state; the epic is complete.

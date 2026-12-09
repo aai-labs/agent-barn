@@ -15,7 +15,7 @@ from api.domains.connected_apps.models import (
     OAuthAuthorization,
     OAuthClient,
 )
-from api.domains.events.catalog import CONNECTED_APP_AUTHORIZED, EVENT_REGISTRY
+from api.domains.events.catalog import CONNECTED_APP_AUTHORIZED, CONNECTED_APP_REVOKED, EVENT_REGISTRY
 from api.domains.events.models import (
     ActorIdentity,
     ActorIdentityType,
@@ -25,6 +25,7 @@ from api.domains.events.models import (
     SubjectIdentityType,
 )
 from api.domains.events.repository import OutboxMessageRepository
+from api.domains.organizations.models import Organization
 from api.domains.users.models import User
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
@@ -174,6 +175,77 @@ class NewTokens:
 @dataclass
 class ConnectedAppRepository:
     delegate: PostgresRepositoryDelegate
+    outbox: OutboxMessageRepository
+
+    def list_active(
+        self, user_id: UUID, security_stamp: str, now: datetime
+    ) -> list[tuple[ConnectedApp, OAuthClient, Organization]]:
+        """The User's grants an app can still use: unrevoked, from their current security stamp, with a live
+        refresh token."""
+        live_refresh_token = exists().where(
+            col(ConnectedAppToken.connected_app_id) == ConnectedApp.id,
+            col(ConnectedAppToken.kind) == ConnectedAppTokenKind.REFRESH,
+            col(ConnectedAppToken.used_at).is_(None),
+            col(ConnectedAppToken.revoked_at).is_(None),
+            col(ConnectedAppToken.expires_at) > now,
+        )
+        with Session(self.delegate.engine) as session:
+            rows = session.exec(
+                select(ConnectedApp, OAuthClient, Organization)
+                .join(OAuthClient, col(OAuthClient.id) == ConnectedApp.oauth_client_id)
+                .join(Organization, col(Organization.id) == ConnectedApp.organization_id)
+                .where(
+                    ConnectedApp.user_id == user_id,
+                    col(ConnectedApp.revoked_at).is_(None),
+                    ConnectedApp.security_stamp == security_stamp,
+                    live_refresh_token,
+                )
+                .order_by(col(ConnectedApp.created_at).desc())
+            ).all()
+            return [(row[0], row[1], row[2]) for row in rows]
+
+    def revoke_owned(
+        self, user_id: UUID, connected_app_id: UUID, now: datetime, actor_display: str
+    ) -> tuple[ConnectedApp | None, list[UUID]]:
+        """Revoke one of the User's grants with its audit event; revoking a revoked grant changes nothing."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            row = session.exec(
+                select(ConnectedApp, OAuthClient)
+                .join(OAuthClient, col(OAuthClient.id) == ConnectedApp.oauth_client_id)
+                .where(ConnectedApp.id == connected_app_id, ConnectedApp.user_id == user_id)
+                .with_for_update(of=ConnectedApp)
+            ).one_or_none()
+            if row is None:
+                return None, []
+            connected_app, client = row
+            if connected_app.revoked_at is not None:
+                return connected_app, []
+            connected_app.revoked_at = now
+            session.add(connected_app)
+            event = EVENT_REGISTRY.build_event(
+                event_name=CONNECTED_APP_REVOKED,
+                schema_version=1,
+                occurred_at=now,
+                organization_id=connected_app.organization_id,
+                event_scope=EventScope.ORGANIZATION,
+                actor=ActorIdentity(type=ActorIdentityType.USER, id=user_id),
+                subject=SubjectIdentity(type=SubjectIdentityType.USER, id=user_id),
+                correlation_id=uuid4(),
+                payload={
+                    "user_id": user_id,
+                    "connected_app_id": connected_app.id,
+                    "client_id": client.client_id,
+                    "client_name": client.client_name,
+                    "access_mode": connected_app.access_mode.value,
+                    "actor_display": actor_display,
+                    "subject_display": actor_display,
+                },
+            )
+            self.outbox.stage(session=session, event=event, registry=EVENT_REGISTRY)
+            session.flush()
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
+            session.commit()
+            return connected_app, delivery_ids
 
     @staticmethod
     def _add_tokens(session: Session, connected_app_id: UUID, tokens: NewTokens) -> None:

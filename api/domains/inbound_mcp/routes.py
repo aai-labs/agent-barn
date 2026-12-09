@@ -1,16 +1,18 @@
 from types import ModuleType
 from typing import Annotated
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi_injector import Injected
 from injector import Injector, inject
+from pydantic import BaseModel
 
 from api.core.config import Config
 from api.domains.api_keys.service import ApiKeyService
 from api.domains.auth.exceptions import CredentialsException, ForbiddenException
 from api.domains.auth.models import CurrentUserContext
-from api.domains.auth.utils import API_KEY_PREFIX, get_authenticated_user, get_organization_id
+from api.domains.auth.utils import API_KEY_PREFIX, get_authenticated_user, get_current_user, get_organization_id
 from api.domains.connected_apps.tokens import ACCESS_TOKEN_PREFIX, ConnectedAppTokenService
 from api.domains.inbound_mcp import (
     activity_tools,
@@ -36,6 +38,10 @@ TOOL_MODULES: tuple[ModuleType, ...] = (
 )
 
 mcp_router = APIRouter(tags=["mcp"])
+
+
+class McpEndpointRead(BaseModel):
+    url: str
 
 
 def require_web_app_origin(request: Request, config: Config = Injected(Config)) -> None:
@@ -91,3 +97,13 @@ async def agent_barn_mcp_endpoint(
     injector: Annotated[Injector, Injected(Injector)],
 ) -> Response:
     return mcp_exchange(McpCaller(context=context, injector=injector))
+
+
+@mcp_router.get("/organizations/{organization_id}/mcp-endpoint")
+def get_mcp_endpoint(
+    organization_id: UUID,
+    _context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    config: Annotated[Config, Injected(Config)],
+) -> McpEndpointRead:
+    """The URL AI apps connect to for this Organization's Agent Barn MCP Endpoint."""
+    return McpEndpointRead(url=config.organization_mcp_url(organization_id))
