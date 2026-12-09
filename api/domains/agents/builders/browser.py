@@ -12,14 +12,10 @@ BROWSER_INSTRUCTIONS = f"""
 
 ## Browser
 
-You have a headless browser: the `agent-browser` command, driving Chrome. Before you
-first use it, run `agent-browser skills get core` and follow what it says. Use it for
-pages that need a real browser: logging in, clicking through a web app, checking how a
-page looks, screenshots. To read or search the web, keep using your web tools.
-
-It is installed in the background when you start, so on a first start it may take a
-minute to appear. If `agent-browser` is not found, read `{BROWSER_DIR}/install.log`.
-Only `/home/node/.openclaw` survives a restart: install other browser tools (for
-example Playwright) under `{BROWSER_DIR}`. A browser takes a lot of memory, so run
-`agent-browser close` when you are done.
+You have a headless browser, the `agent-browser` command. Before first use, run
+`agent-browser skills get core` and follow it. Use it for logins, web apps and
+screenshots; use web tools to read and search. It installs at start; if
+it is missing, read `{BROWSER_DIR}/install.log`. Only `/home/node/.openclaw` survives
+a restart, so install other browser tools under `{BROWSER_DIR}`. Run
+`agent-browser close` when done.
 """
