@@ -4,7 +4,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from injector import inject, singleton
-from sqlalchemy import delete, exists
+from sqlalchemy import delete, exists, update
 from sqlmodel import Session, col, select
 
 from api.domains.api_keys.models import ApiKeyAccessMode
@@ -273,7 +273,8 @@ class ConnectedAppRepository:
         accepts: Callable[[OAuthAuthorization, OAuthClient], bool],
         tokens: NewTokens,
     ) -> ConnectedApp | None:
-        """Spend an approved, unexpired code the caller accepts, creating the Connected App and its first tokens."""
+        """Spend an approved, unexpired code the caller accepts, creating the Connected App and its first tokens.
+        The person's earlier grants to the same client in that Organization are revoked: the new one replaces them."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             row = session.exec(
                 select(OAuthAuthorization, OAuthClient)
@@ -293,6 +294,16 @@ class ConnectedAppRepository:
                 return None
             authorization.used_at = now
             session.add(authorization)
+            session.exec(
+                update(ConnectedApp)
+                .where(
+                    col(ConnectedApp.user_id) == user.id,
+                    col(ConnectedApp.organization_id) == authorization.organization_id,
+                    col(ConnectedApp.oauth_client_id) == client.id,
+                    col(ConnectedApp.revoked_at).is_(None),
+                )
+                .values(revoked_at=now)
+            )
             connected_app = ConnectedApp(
                 user_id=user.id,
                 organization_id=authorization.organization_id,

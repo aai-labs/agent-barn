@@ -13,14 +13,16 @@ def code_challenge(verifier: str = CODE_VERIFIER) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
 
 
-def an_app_has_a_code(access_mode: str = "FULL"):
-    """Register an app, send the person through authorize, and approve it with `access_mode`."""
+def an_app_has_a_code(access_mode: str = "FULL", client_name: str | None = "Notes App"):
+    """Register an app, unless `client_name` is None to reuse the last one, send the person through authorize,
+    and approve it with `access_mode`."""
 
     def step(context):
-        registered = context.client.post(
-            "/api/v1/oauth/register", json={"client_name": "Notes App", "redirect_uris": [APP_REDIRECT]}
-        )
-        context.oauth_client_id = registered.json()["client_id"]
+        if client_name is not None:
+            registered = context.client.post(
+                "/api/v1/oauth/register", json={"client_name": client_name, "redirect_uris": [APP_REDIRECT]}
+            )
+            context.oauth_client_id = registered.json()["client_id"]
         context.oauth_resource = context.injector.get(Config).organization_mcp_url(context.organization.id)
         started = context.client.get(
             "/api/v1/oauth/authorize",
@@ -66,9 +68,9 @@ def refresh_tokens(context, refresh_token: str):
     )
 
 
-def there_is_a_connected_app(access_mode: str = "FULL"):
+def there_is_a_connected_app(access_mode: str = "FULL", client_name: str | None = "Notes App"):
     def step(context):
-        an_app_has_a_code(access_mode)(context)
+        an_app_has_a_code(access_mode, client_name)(context)
         context.oauth_tokens = exchange_code(context).json()
 
     return step

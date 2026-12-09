@@ -79,3 +79,7 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 - Delivered: `GET /api/v1/auth/me/connected-apps` and `DELETE /api/v1/auth/me/connected-apps/{id}` with the `connected_app.revoked` audit event; `GET /api/v1/organizations/{organization_id}/mcp-endpoint`; account page Connected Apps section and "Connect an AI app" panel; Playwright spec.
 - Decided (in implementation): only grants an app can still use are listed; the connect panel uses the selected Organization.
 - Follow-up: the staging checks under Current state; the epic is complete.
+
+### 2026-12-09 — slice 10 follow-up
+
+- Changed: exchanging a code revokes the person's earlier Connected Apps for the same OAuth client in that Organization, so reconnecting an app replaces its grant. Decided by the maintainers.

@@ -68,6 +68,25 @@ def test_a_person_sees_their_connected_apps_and_revokes_one():
         )
 
 
+def test_reconnecting_the_same_app_replaces_its_older_grant_only():
+    with _setup(there_is_a_connected_app(client_name="Other App")) as context:
+        other_app = context.oauth_tokens
+        there_is_a_connected_app()(context)
+        older = context.oauth_tokens
+        there_is_a_connected_app(client_name=None)(context)
+        newer = context.oauth_tokens
+        listed = context.client.get(CONNECTED_APPS, headers=_session(context)).json()
+
+        statuses = [
+            mcp_request(context, "tools/list", token=tokens["access_token"]).status_code
+            for tokens in (older, newer, other_app)
+        ]
+
+        assert_that(statuses, equal_to([401, 200, 200]))
+        assert_that(refresh_tokens(context, older["refresh_token"]).json()["error"], equal_to("invalid_grant"))
+        assert_that(sorted(app["client_name"] for app in listed), equal_to(["Notes App", "Other App"]))
+
+
 def test_grants_a_password_change_invalidated_are_not_listed():
     with _setup(there_is_a_connected_app()) as context:
         users = context.injector.get(UserRepository)
