@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import http.client
 import json
 import math
@@ -37,6 +38,16 @@ LOG_STREAM_IDLE_SECONDS = 15
 # API pod and the node that stamps the lines; the overlap is dropped by timestamp.
 _LOG_RESUME_MARGIN_SECONDS = 5
 _LOG_TIMESTAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z ")
+
+# The kubelet's own HTTPS port, the same on every common distribution. Reading a node's
+# configured port instead would take a cluster-wide `get nodes`.
+KUBELET_PORT = 10250
+
+
+def kubelet_url(address: str, port: int = KUBELET_PORT) -> str:
+    """The base URL of the kubelet at a node's address, IPv6 included."""
+    host = f"[{address}]" if ":" in address else address
+    return f"https://{host}:{port}"
 
 
 def _log_line_stamp(line: str) -> tuple[str, str] | None:
@@ -402,6 +413,46 @@ class KubernetesClient:
 
     def list_warning_events(self, namespace: str) -> list[client.CoreV1Event]:
         return self._core_v1.list_namespaced_event(namespace, field_selector="type=Warning", _request_timeout=10).items
+
+    def kubelet_stats_summary(self, address: str, *, port: int = KUBELET_PORT) -> object:
+        """One node's kubelet stats/summary, as parsed JSON, read from the kubelet directly.
+
+        The kubelet authorizes `/stats/*` as `get` on `nodes/stats`, which an install grants
+        only by opting in (`k8s/kubelet-stats-reader.yaml`). Not through the API server's node
+        proxy: that takes `nodes/proxy`, which also reaches the kubelet's exec and port-forward.
+
+        It goes with this client's own credentials, so the kubelet's certificate must chain to
+        the cluster CA: a node that cannot prove it is the node is never sent them. The API
+        server's TLS name, if the kubeconfig sets one, is not the kubelet's. A client
+        certificate (`cert_file`/`key_file`) and any proxy the kubeconfig sets go along too, as
+        they would to the API server. No retries: a node that does not answer is reported on
+        the next load, and holds a read thread meanwhile.
+        """
+        cluster_configuration = self._core_v1.api_client.configuration
+        # Refreshes the token on the client's own configuration, as any API call would. The
+        # loaders keep it under `BearerToken`; `authorization` is the key older clients used.
+        token = cluster_configuration.get_api_key_with_prefix("BearerToken", alias="authorization")
+        configuration = copy.deepcopy(cluster_configuration)
+        # The config loaders' refresh hook re-applies everything they loaded before each call,
+        # the API server's host included, which would send this request there instead.
+        configuration.refresh_api_key_hook = None
+        configuration.api_key = {"BearerToken": token} if token else {}
+        configuration.api_key_prefix = {}
+        configuration.host = kubelet_url(address, port)
+        configuration.tls_server_name = None
+        configuration.verify_ssl = True
+        configuration.retries = 0
+        with client.ApiClient(configuration) as api_client:
+            response = api_client.call_api(
+                "/stats/summary",
+                "GET",
+                header_params={"Accept": "application/json"},
+                auth_settings=["BearerToken"],
+                _return_http_data_only=True,
+                _preload_content=False,
+                _request_timeout=10,
+            )
+            return json.loads(response.data)
 
     def _newest_pod(self, label_selector: str, namespace: str) -> client.V1Pod | None:
         pods = self._core_v1.list_namespaced_pod(namespace, label_selector=label_selector)

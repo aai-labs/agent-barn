@@ -6,7 +6,7 @@ from uuid import UUID
 from injector import inject, singleton
 
 from api.domains.agent_settings.lookup import AgentSettingsLookupService
-from api.domains.agents.models import Agent, AgentStatus, managed_update_in_flight
+from api.domains.agents.models import Agent, AgentStatus, managed_update_in_flight, storage_move_unfinished
 from api.domains.agents.provisioning_errors import model_unavailable_failure
 from api.domains.agents.repository import AgentRepository
 from api.domains.agents.service import AgentService, record_stop
@@ -66,7 +66,7 @@ class AgentModelCutoffService:
     def stop_cut_off(self, actor_for: Callable[[UUID], ActorIdentity], restart: bool) -> None:
         """Stop every running Agent its Organization can no longer run, recording why: the model it
         runs, or the one it would start on, its own or its default, is on a connection that is gone,
-        closed to the Organization or no longer stores it. A pod whose lock is busy, or that is mid managed update or restore, is left
+        closed to the Organization or no longer stores it. A pod whose lock is busy, or that is mid managed update, storage move or restore, is left
         to the next call. A pod running only cut-off Bots restarts without them when `restart`, and
         otherwise stops with them."""
         cut_off = _CutOff(self.llm_provider_access, self.agent_settings_lookup)
@@ -99,8 +99,12 @@ class AgentModelCutoffService:
                     record_stop(bot, failure)
                     self.repository.save(bot)
                 return
-            if managed_update_in_flight(pod) or self.restore_points.has_blocking_operation(pod.id):
-                logger.info("Agent %s is being updated or restored; its cut-off is left", pod_id)
+            if (
+                managed_update_in_flight(pod)
+                or storage_move_unfinished(pod)
+                or self.restore_points.has_blocking_operation(pod.id)
+            ):
+                logger.info("Agent %s is being updated, moved or restored; its cut-off is left", pod_id)
                 return
             failed_ids = {bot.id for bot in bots}
             if cut_off.agent(pod):

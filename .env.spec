@@ -13,6 +13,11 @@ API_PORT=8000
 ENVIRONMENT=local
 WEB_APP_URL=http://localhost:3000
 
+# Optional: the base URL of the Agent Barn MCP Endpoint and its OAuth URLs, which AI
+# apps such as Claude connect to. Unset uses WEB_APP_URL; set it only when apps must
+# reach this install at another address.
+# MCP_PUBLIC_BASE_URL=https://agentbarn.example.com
+
 # Optional: the base URL callers use to reach this API, shown as the Agent Webhook
 # and Teams Connection webhook URLs. Local runs derive http://localhost:${API_PORT},
 # so set this only when an outside caller needs a reachable address — a tunnel, say.
@@ -243,6 +248,10 @@ PROMETHEUS_PORT=
 # host-run API (`make dev-api`) does not use compose, so set PROMETHEUS_URL instead,
 # e.g. http://localhost:9090.
 API_PROMETHEUS_URL=
+# Optional. Lets environment health read each node's kubelet for how full volumes
+# are. Set it to true only where the API's account may `get nodes/stats`
+# (k8s/kubelet-stats-reader.yaml); otherwise platform volumes are not measured.
+KUBELET_STATS_ENABLED=false
 
 # Memory gateway. Choose a port distinct from API_PORT and other local services.
 # The backend is configured

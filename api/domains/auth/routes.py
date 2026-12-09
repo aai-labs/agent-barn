@@ -147,7 +147,7 @@ def get_api_context(
         user_id=context.user.id,
         credential_class=context.credential_class,
         api_key_id=context.api_key_id,
-        api_key_access_mode=context.api_key_access_mode.value if context.api_key_access_mode else None,
+        api_key_access_mode=context.access_mode.value if context.access_mode else None,
         is_platform_admin=context.user.is_platform_admin,
         organizations=[
             ApiContextOrganization(organization_id=membership.organization_id, role=membership.role.value)
@@ -205,10 +205,11 @@ def signup():
 def start_google_sign_in(
     origin: str = Query(default="signup"),
     tier: str | None = Query(default=None, max_length=32),
+    return_path: str | None = Query(default=None, alias="next", max_length=2048),
     service: GoogleSignInService = Injected(GoogleSignInService),
     config: Config = Injected(Config),
 ):
-    started = service.start(origin, tier)
+    started = service.start(origin, tier, return_path)
     response = RedirectResponse(started.redirect_url, status_code=status.HTTP_302_FOUND)
     if started.nonce is not None:
         # Lax, not None: the browser must send it on Google's top-level redirect back to

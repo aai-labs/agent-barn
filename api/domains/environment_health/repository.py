@@ -23,6 +23,33 @@ from api.infrastructure.prometheus.client import PrometheusClient, PrometheusSam
 _FIRING_ALERTS = 'ALERTS{alertstate="firing"}'
 # Each Agent's healthz gauges: whether its runtime works now, and whether it ever did.
 _RUNTIME_HEALTH = '{job="agent", __name__=~"agent_healthz_ok|agent_healthz_ever_connected"}'
+# Each Agent's own figures for its data volume, for when the kubelet cannot be read.
+_AGENT_VOLUMES = (
+    '{job="agent", __name__=~"agent_volume_size_bytes|agent_volume_used_bytes|agent_volume_available_bytes"}'
+)
+# How far back a stopped Agent's last figures are looked for: the monitoring chart's retention.
+LAST_FIGURES_WINDOW = "15d"
+# The subquery's step, no longer than the 5-minute lookback so no sample falls between two steps.
+LAST_FIGURES_STEP = "5m"
+_USED = 'agent_volume_used_bytes{job="agent"}'
+
+
+def last_agent_volumes_query(window: str = LAST_FIGURES_WINDOW, step: str = LAST_FIGURES_STEP) -> str:
+    """Each Agent's last figures within the window, and when they were taken, for a stopped Agent's volume.
+
+    `timestamp()` of `last_over_time` would give the query's time, not the sample's, so the
+    time is the current sample's where there is one and otherwise the latest the subquery saw.
+    Subquery steps fall on whole multiples of the step, so that time can be up to one step
+    early. The time series gets a `figure` label of its own: `or` matches on every label but
+    the name, and would drop it as a duplicate of the used-bytes series.
+    """
+    return (
+        f"last_over_time({_AGENT_VOLUMES}[{window}])"
+        f" or label_replace(timestamp({_USED}) or max_over_time(timestamp({_USED})[{window}:{step}]),"
+        ' "figure", "measured_at", "", "")'
+    )
+
+
 _KSM = 'job="kube-state-metrics"'
 
 
@@ -74,6 +101,10 @@ class EnvironmentHealthRepository:
     def prometheus_configured(self) -> bool:
         return self.prometheus.is_configured
 
+    @property
+    def kubelet_stats_enabled(self) -> bool:
+        return self.config.kubelet_stats_enabled
+
     def pods(self) -> list[V1Pod]:
         return self.k8s.list_pods(self.namespace)
 
@@ -103,6 +134,16 @@ class EnvironmentHealthRepository:
 
     def warning_events(self) -> list[CoreV1Event]:
         return self.k8s.list_warning_events(self.namespace)
+
+    def kubelet_summary(self, address: str) -> object:
+        """The summary of the kubelet at a node's address. Nothing in it is narrowed to the namespace yet."""
+        return self.k8s.kubelet_stats_summary(address)
+
+    def agent_volumes(self, *, at: datetime) -> list[PrometheusSample]:
+        return self.prometheus.query(_AGENT_VOLUMES, at)
+
+    def last_agent_volumes(self, *, at: datetime) -> list[PrometheusSample]:
+        return self.prometheus.query(last_agent_volumes_query(), at)
 
     def firing_alerts(self, *, at: datetime) -> list[PrometheusSample]:
         return self.prometheus.query(_FIRING_ALERTS, at)

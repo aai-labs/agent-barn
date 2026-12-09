@@ -40,8 +40,8 @@ function parse(text: Text): { values: AgentStorageSizeValues | null; errors: Par
 
 /**
  * Add a storage size to the catalog, or edit one. A new Agent's volume is created at its size;
- * an Agent's existing volume grows to it at its next start where the storage allows, and never
- * shrinks.
+ * an Agent's existing volume grows to it at its next start where the storage allows. An Agent
+ * with more keeps it: only giving that one Agent a smaller size moves its files.
  */
 export function AgentStorageSizeDialog({
   size,
@@ -76,8 +76,8 @@ export function AgentStorageSizeDialog({
         <DialogHeader>
           <DialogTitle>{size ? `Edit ${size.name}` : "Add a storage size"}</DialogTitle>
           <DialogDescription>
-            How much an Agent can store. Agents on this size get it the next time they start. Storage only ever grows:
-            an Agent that already has more keeps what it has.
+            How much an Agent can store. Agents on this size get it the next time they start. An Agent that already
+            has more keeps what it has.
           </DialogDescription>
         </DialogHeader>
 

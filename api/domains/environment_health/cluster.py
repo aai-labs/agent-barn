@@ -404,6 +404,25 @@ def storage_committed(claims: Sequence[V1PersistentVolumeClaim]) -> float:
     return sum(requested_storage(claim) or 0.0 for claim in claims)
 
 
+def _claim_group(
+    claim: V1PersistentVolumeClaim, identities: Mapping[UUID, PlatformAgentIdentity]
+) -> tuple[VolumeGroup, UUID | None]:
+    """What a claim belongs to, and the Agent it is for when it is an Agent's or a restore point's."""
+    labels = claim.metadata.labels or {}
+    kind = _kind(labels)
+    agent_id = _agent_id_from_labels(labels) if kind != WorkloadKind.INFRASTRUCTURE else None
+    if kind == WorkloadKind.RESTORE_POINT:
+        return VolumeGroup.RESTORE_POINTS, agent_id
+    if kind == WorkloadKind.AGENT and agent_id is not None:
+        identity = identities.get(agent_id)
+        if identity is None:
+            return VolumeGroup.ORPHANED, agent_id
+        if identity.status == AgentStatus.STOPPED:
+            return VolumeGroup.STOPPED_AGENTS, agent_id
+        return VolumeGroup.ACTIVE_AGENTS, agent_id
+    return VolumeGroup.INFRASTRUCTURE, agent_id
+
+
 def volume_allocation(
     claims: Sequence[V1PersistentVolumeClaim], identities: Mapping[UUID, PlatformAgentIdentity]
 ) -> VolumeAllocationRead:
@@ -417,22 +436,7 @@ def volume_allocation(
     attention: list[VolumeClaimRead] = []
     total = 0.0
     for claim in claims:
-        labels = claim.metadata.labels or {}
-        kind = _kind(labels)
-        agent_id = _agent_id_from_labels(labels) if kind != WorkloadKind.INFRASTRUCTURE else None
-        if kind == WorkloadKind.RESTORE_POINT:
-            group = VolumeGroup.RESTORE_POINTS
-        elif kind == WorkloadKind.AGENT and agent_id is not None:
-            identity = identities.get(agent_id)
-            if identity is None:
-                group = VolumeGroup.ORPHANED
-            elif identity.status == AgentStatus.STOPPED:
-                group = VolumeGroup.STOPPED_AGENTS
-            else:
-                group = VolumeGroup.ACTIVE_AGENTS
-        else:
-            group = VolumeGroup.INFRASTRUCTURE
-
+        group, agent_id = _claim_group(claim, identities)
         size = requested_storage(claim)
         groups[group].claims += 1
         groups[group].requested_bytes += int(size or 0)

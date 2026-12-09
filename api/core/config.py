@@ -3,6 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Self
 from urllib.parse import urlparse
+from uuid import UUID
 
 from dotenv import load_dotenv
 from pydantic import Field, PostgresDsn, ValidationInfo, field_validator, model_validator
@@ -42,6 +43,7 @@ class Config(BaseSettings):
 
     environment: str = "local"
     web_app_url: str = "http://localhost:3000"
+    mcp_public_base_url: str = ""
     access_token_expire_minutes: int | None = None
     refresh_token_expire_days: int | None = None
 
@@ -211,6 +213,12 @@ class Config(BaseSettings):
     prometheus_password: str = ""
     prometheus_timeout_seconds: float = Field(default=5, gt=0, le=30)
 
+    # Whether environment health reads each node's kubelet for how full volumes are. Set it
+    # only where the API's account is granted `get nodes/stats` (k8s/kubelet-stats-reader.yaml,
+    # which deploy.sh applies with KUBELET_STATS_SERVICE_ACCOUNT): without the grant every
+    # load would send the API's token to each node only to be refused.
+    kubelet_stats_enabled: bool = False
+
     # Threads the product API runs sync routes and dependencies on (AnyIO's default is
     # 40). A request waiting on the cluster, a pod or Prometheus holds one while it waits,
     # so too few lets a burst of slow calls queue every other request behind them. Database
@@ -263,6 +271,20 @@ class Config(BaseSettings):
         except ValueError:
             return ""
         return host.rstrip(".").lower()
+
+    @property
+    def mcp_base_url(self) -> str:
+        return (self.mcp_public_base_url.strip() or self.web_app_url.strip()).rstrip("/")
+
+    @property
+    def oauth_issuer(self) -> str:
+        return f"{self.mcp_base_url}/api/v1/oauth"
+
+    def organization_mcp_url(self, organization_id: UUID) -> str:
+        return f"{self.mcp_base_url}/api/v1/organizations/{organization_id}/mcp"
+
+    def protected_resource_metadata_url(self, organization_id: UUID) -> str:
+        return f"{self.mcp_base_url}/.well-known/oauth-protected-resource/api/v1/organizations/{organization_id}/mcp"
 
     @property
     def is_local_installation(self) -> bool:

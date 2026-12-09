@@ -13,6 +13,8 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
   somebody reading it and restore point volumes no row owns are reclaimed.
 - In transition: nothing. Tickets 1, 2 and 3 are complete.
 - Delivered: scheduled snapshots of every running Agent (AF-401), kept on a rolling window.
+- Delivered: moving an Agent to smaller storage (AF-500) goes through a `PRE_STORAGE_MOVE`
+  restore point, and captures measure what their files take once restored.
 - Next: nothing planned. Storage remains unmetered per Organization — the bounds are
   `RESTORE_POINT_MAX_PER_AGENT` and `RESTORE_POINT_SCHEDULED_MAX_PER_AGENT`, both per Agent.
 - Blockers: **no capture or restore has yet run end to end in a cluster with a rebuilt API
@@ -24,6 +26,42 @@ Related context: [`../agents.md`](../agents.md), [`../../architecture/runtime-an
   snapshots, and **no live capture has run against a real running Agent yet.**
 
 ## Changes
+
+### 2026-12-06 — AF-500 — A move to smaller storage goes through a restore point
+
+- Delivered: moving an Agent to a smaller storage size backs its files up as a restore point of
+  the new origin `PRE_STORAGE_MOVE`, then restores them onto the new, smaller volume. The backup
+  is visible in the Agent's restore points while the move needs it. It is removed once the Agent
+  runs again on its new volume, or once a move that never touched the volume ends. It is kept
+  when the move was interrupted, or when the Agent did not start again afterwards. The move
+  itself is described in [`../agent-storage-sizes.md`](../agent-storage-sizes.md).
+- Delivered: the capture Job measures `content_bytes`, what the files take once restored: each
+  archived file in whole 4 KiB blocks, each link and directory one block. It is kept on the row
+  (null for rows captured before it) and returned by the API. A move uses it to check the files
+  fit, and the confirmation shows the latest one.
+- Delivered: the capture records who owns the volume it reads. A restore onto an empty volume
+  gives the files that owner, since the extraction filter drops each file's owner and a new
+  volume belongs to whoever created it; OpenClaw only takes back its volume's top directory at
+  start, so its files would otherwise stay root's. It also records the volume's permissions
+  (`owner_mode`) and gives them to the empty volume's top directory, which is otherwise open to
+  everyone: found on k3d, where a moved OpenClaw Agent's `~/.openclaw` went from 700 to 777. A
+  restore onto a volume in use is unchanged. A volume holding only `lost+found`, which
+  formatting an ext4 block volume leaves, counts as empty, and the restore keeps that folder.
+- Changed: `PRE_STORAGE_MOVE` counts with the other automatic backups (`PRE_UPGRADE`,
+  `PRE_RESTORE`) against `RESTORE_POINT_MAX_PER_AGENT`. The move's restore runs without a safety
+  copy, since the backup is the copy; a failed one is made restorable again for recovery.
+- Changed: while a move is unfinished, capture, restore and deletion are refused (`409`), no
+  scheduled snapshot is taken, and retention removes nothing from the Agent.
+- Delivered: `RestorePointService.release_agent_volume` deletes the finished restore point Jobs
+  that mount an Agent's volume, so a move can delete it. Found on k3d: the backup's finished
+  capture pod kept the old volume `Terminating` until the Job TTL, and the move stopped
+  interrupted. Running Jobs are left alone.
+- Delivered: a restore point larger than the Agent's storage now, as after a move to a smaller
+  size, is refused (`409`, `RESTORE_POINT_TOO_LARGE`) before any Job runs, and its read carries
+  `fits_storage`. The restore Job also measures the archive before its safety copy and exits
+  `EXIT_RESTORE_TOO_LARGE` (4) when it would not fit the volume, so unmeasured restore points
+  are covered; nothing changes, the row returns to `READY` with the reason, and the unused
+  backup is released. A managed update's rollback is not checked.
 
 ### 2026-10-27 — AF-401 — Scheduled snapshots replace the reset
 

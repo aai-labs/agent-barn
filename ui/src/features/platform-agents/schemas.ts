@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { AgentSizeOptionSchema } from "@/features/agent-sizes/schemas";
-import { AgentStorageSizeOptionSchema } from "@/features/agent-storage-sizes/schemas";
+import { AgentStorageMoveSchema, AgentStorageSizeOptionSchema } from "@/features/agent-storage-sizes/schemas";
 
 /**
  * One Agent on the Platform Agents page: identity, lifecycle and the size it runs on, as
@@ -31,6 +31,8 @@ export const PlatformAgentSchema = z.object({
   agentStorageSizeSetByPlatform: z.boolean().default(false),
   /** What its volume asks for, as last read; null until it has started. */
   provisionedStorageBytes: z.number().int().nullable().default(null),
+  /** A move of its files to another storage size: running, interrupted, or how the last one ended. */
+  storageMove: AgentStorageMoveSchema.nullish(),
 });
 export type PlatformAgent = z.infer<typeof PlatformAgentSchema>;
 

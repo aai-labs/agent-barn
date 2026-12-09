@@ -234,7 +234,7 @@ def test_runtime_model_endpoint_only_accepts_its_dedicated_settings_credential(t
     with given(agent_memory_api_setup(setup)) as context:
         response = TestClient(create_memory_runtime_app(context.injector)).get(
             "/memory/runtime/v1/model",
-            headers={"Authorization": f"Bearer {token}".encode()} if token else {},
+            headers={b"Authorization": f"Bearer {token}".encode()} if token else {},
         )
         assert_that(response.status_code, equal_to(200 if token == "settings-service-test-key" else 401))
 

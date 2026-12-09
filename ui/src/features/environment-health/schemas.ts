@@ -17,6 +17,7 @@ export const EnvironmentSourceSchema = z.enum([
   "resource_quotas",
   "events",
   "prometheus",
+  "kubelet",
 ]);
 export type EnvironmentSource = z.infer<typeof EnvironmentSourceSchema>;
 
@@ -138,6 +139,30 @@ export const VolumeGroupSchema = z.enum([
 ]);
 export type VolumeGroup = z.infer<typeof VolumeGroupSchema>;
 
+export const VolumeUsageLevelSchema = z.enum(["ok", "warning", "critical", "not_measured"]);
+export type VolumeUsageLevel = z.infer<typeof VolumeUsageLevelSchema>;
+
+export const NotMeasuredReasonSchema = z.enum(["not_mounted", "size_not_enforced", "no_reading"]);
+export type NotMeasuredReason = z.infer<typeof NotMeasuredReasonSchema>;
+
+/** How full one claim's volume is, as its storage reports it. Figures are null when not measured. */
+export const VolumeUsageSchema = z.object({
+  name: z.string(),
+  group: VolumeGroupSchema,
+  agent: AgentRefSchema.nullable().default(null),
+  requestedBytes: z.number().nullable().default(null),
+  sizeBytes: z.number().nullable().default(null),
+  usedBytes: z.number().nullable().default(null),
+  availableBytes: z.number().nullable().default(null),
+  /** Used over used plus available, as `df` shows it. */
+  usedRatio: z.number().nullable().default(null),
+  level: VolumeUsageLevelSchema,
+  notMeasured: NotMeasuredReasonSchema.nullable().default(null),
+  /** Set when the figures are the last a stopped agent reported, not a reading of now. */
+  lastMeasuredAt: z.string().nullable().default(null),
+});
+export type VolumeUsage = z.infer<typeof VolumeUsageSchema>;
+
 export const VolumeAllocationSchema = z.object({
   totalClaims: z.number().int().default(0),
   totalRequestedBytes: z.number().default(0),
@@ -157,6 +182,8 @@ export const VolumeAllocationSchema = z.object({
       }),
     )
     .default([]),
+  /** Every claim's fill, fullest first and those not measured last. */
+  usage: z.array(VolumeUsageSchema).default([]),
 });
 export type VolumeAllocation = z.infer<typeof VolumeAllocationSchema>;
 
@@ -252,9 +279,18 @@ export const EnvironmentHealthSchema = z.object({
       podIssues: z.number().int().default(0),
       idleAgents: z.number().int().default(0),
       volumeClaims: z.number().int().default(0),
+      volumeUsage: z.number().int().default(0),
       events: z.number().int().default(0),
     })
-    .default({ failedAgents: 0, unhealthyRuntimes: 0, podIssues: 0, idleAgents: 0, volumeClaims: 0, events: 0 }),
+    .default({
+      failedAgents: 0,
+      unhealthyRuntimes: 0,
+      podIssues: 0,
+      idleAgents: 0,
+      volumeClaims: 0,
+      volumeUsage: 0,
+      events: 0,
+    }),
   events: z.array(WarningEventSchema).default([]),
 });
 export type EnvironmentHealth = z.infer<typeof EnvironmentHealthSchema>;

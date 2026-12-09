@@ -23,7 +23,8 @@ spec:
   rather than through the Next server's rewrite, which costs a hop through this
   pod and a second Traefik pass per call. Prefix /api wins over / (longest
   match). The Next rewrite stays as the fallback for local dev and installs
-  without this ingress.
+  without this ingress. The two OAuth discovery prefixes under /.well-known go
+  to the API too; the rest of /.well-known stays with the UI.
   */}}
   rules:
     {{- range splitList "," .Values.ingress.hosts }}
@@ -32,13 +33,15 @@ spec:
         paths:
           {{- with $.Values.apiBackend }}
           {{- if .serviceName }}
-          - path: /api
+          {{- range list "/api" "/.well-known/oauth-protected-resource" "/.well-known/oauth-authorization-server" }}
+          - path: {{ . }}
             pathType: Prefix
             backend:
               service:
-                name: {{ .serviceName }}
+                name: {{ $.Values.apiBackend.serviceName }}
                 port:
-                  number: {{ .port }}
+                  number: {{ $.Values.apiBackend.port }}
+          {{- end }}
           {{- end }}
           {{- end }}
           - path: /

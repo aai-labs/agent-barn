@@ -12,8 +12,9 @@ The contract under test, the same as for Agent Sizes:
 - making an allowed size the default puts the old default in its place;
 - every change, a size chosen on hire included, leaves one audit Event, and an unchanged save none.
 
-And one rule of its own: a volume only grows, so a size smaller than the Agent's volume
-already is is refused.
+And one rule of its own: a volume claim never shrinks, so a size smaller than the Agent's
+volume already is needs its data moved, and is refused unless that was asked for (AF-500;
+see test_agent_storage_move_api.py).
 """
 
 from datetime import UTC, datetime
@@ -29,8 +30,9 @@ from api.domains.agent_storage_sizes.models import (
     AgentStorageSize,
     OrganizationAgentStorageSize,
 )
-from api.domains.agents.models import Agent
+from api.domains.agents.models import Agent, StorageMoveStep
 from api.domains.agents.repository import AgentRepository, AgentStorageSizeTooSmall, AgentStorageSizeUnavailable
+from api.domains.agents.storage_move import StorageMoveService
 from api.domains.events import ActorIdentity, ActorIdentityType
 from api.domains.events.catalog import (
     AGENT_AGENT_STORAGE_SIZE_CHANGED,
@@ -39,7 +41,8 @@ from api.domains.events.catalog import (
     PLATFORM_AGENT_STORAGE_SIZE_CHANGED,
 )
 from api.domains.events.models import EventScope, OutboxMessage
-from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_OWNER_ROLE_ID
+from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_OWNER_ROLE_ID, PERMISSION_ID_BY_KEY, PermissionKey
+from api.domains.rbac.models import AgentAccessRole, AgentAccessRolePermission
 from api.domains.users.organization_users.models import OrganizationRole
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
@@ -397,6 +400,17 @@ def _with_agent_role(role_id):
     return persona
 
 
+def _with_custom_agent_role_that_may_size(context):
+    """A Member whose custom Agent role grants the size permission: an Agent-level grant only."""
+    role = AgentAccessRole(organization_id=context.organization.id, name=f"CUSTOM-{uuid7().hex}", is_system=False)
+    _delegate(context).save(role)
+    for permission in (PermissionKey.AGENT_READ, PermissionKey.AGENT_SIZE_MANAGE):
+        _delegate(context).save(
+            AgentAccessRolePermission(role_id=role.id, permission_id=PERMISSION_ID_BY_KEY[permission])
+        )
+    return _with_agent_role(role.id)(context)
+
+
 @pytest.mark.parametrize(
     ("persona", "expected"),
     [
@@ -404,10 +418,11 @@ def _with_agent_role(role_id):
         (lambda context: _member(context, OrganizationRole.ADMIN)[0], status.HTTP_200_OK),
         (_with_agent_role(AGENT_OWNER_ROLE_ID), status.HTTP_403_FORBIDDEN),
         (_with_agent_role(AGENT_EDITOR_ROLE_ID), status.HTTP_403_FORBIDDEN),
+        (_with_custom_agent_role_that_may_size, status.HTTP_403_FORBIDDEN),
         (lambda context: _member(context, OrganizationRole.MEMBER)[0], status.HTTP_404_NOT_FOUND),
         (_platform_admin, status.HTTP_403_FORBIDDEN),
     ],
-    ids=["owner", "admin", "agent-owner", "agent-editor", "unassigned", "platform-admin"],
+    ids=["owner", "admin", "agent-owner", "agent-editor", "agent-role-with-size", "unassigned", "platform-admin"],
 )
 def test_only_owners_and_admins_change_an_agents_storage_size(persona, expected):
     with given([*_GIVEN, there_is_an_agent()]) as context:
@@ -420,6 +435,38 @@ def test_only_owners_and_admins_change_an_agents_storage_size(persona, expected)
         assert_that(response.status_code, equal_to(expected))
         stored = _stored_agent(context).agent_storage_size_id
         assert_that(stored, equal_to(large.id if expected == status.HTTP_200_OK else None))
+
+
+@pytest.mark.parametrize(
+    ("persona", "expected"),
+    [
+        (lambda context: context.access_token, status.HTTP_202_ACCEPTED),
+        (lambda context: _member(context, OrganizationRole.ADMIN)[0], status.HTTP_202_ACCEPTED),
+        (_with_agent_role(AGENT_OWNER_ROLE_ID), status.HTTP_403_FORBIDDEN),
+        (_with_agent_role(AGENT_EDITOR_ROLE_ID), status.HTTP_403_FORBIDDEN),
+        (_with_custom_agent_role_that_may_size, status.HTTP_403_FORBIDDEN),
+        (lambda context: _member(context, OrganizationRole.MEMBER)[0], status.HTTP_404_NOT_FOUND),
+        (_platform_admin, status.HTTP_403_FORBIDDEN),
+    ],
+    ids=["owner", "admin", "agent-owner", "agent-editor", "agent-role-with-size", "unassigned", "platform-admin"],
+)
+def test_only_owners_and_admins_finish_an_interrupted_storage_move(persona, expected):
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        agent = _stored_agent(context)
+        agent.storage_move_step = StorageMoveStep.RESTORING
+        agent.storage_move_heartbeat_at = None
+        _delegate(context).save(agent)
+        resumed: list[UUID] = []
+        context.injector.get(StorageMoveService).run = lambda agent_id, *_: resumed.append(agent_id)
+        token = persona(context)
+
+        response = context.client.post(
+            f"/api/v1/organizations/{context.organization.id}/agents/{context.agent.id}/storage-move/finish",
+            headers=_auth(token),
+        )
+
+        assert_that(response.status_code, equal_to(expected))
+        assert_that(resumed, equal_to([context.agent.id] if expected == status.HTTP_202_ACCEPTED else []))
 
 
 def test_an_agent_in_another_organization_or_deleted_is_not_found():
@@ -500,10 +547,10 @@ def test_choosing_a_size_records_it_once_and_going_back_follows_the_default():
             )
 
 
-# --- a volume only grows -----------------------------------------------------------
+# --- a smaller size needs the data moved ------------------------------------------------
 
 
-def test_a_size_smaller_than_the_agents_volume_is_refused():
+def test_a_size_smaller_than_the_agents_volume_is_refused_unless_the_data_moves():
     with given([*_GIVEN, there_is_an_agent()]) as context:
         medium, large = _size(context, "Medium", 10), _size(context, "Large", 20)
         _allow(context, medium, large)
@@ -515,11 +562,14 @@ def test_a_size_smaller_than_the_agents_volume_is_refused():
             read = context.client.get(f"{_AGENTS}/{context.agent.id}", headers=_auth(owner)).json()
             assert_that(read, has_entries(provisioned_storage_bytes=20 * GIB))
 
-        with then("a smaller size, the default included, is refused and nothing changes"):
+        with then("a smaller size, the default included, needs the data moved, and nothing changes"):
             for size_id in (medium.id, None):
                 response = _set_size(context, owner, size_id)
                 assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
-                assert_that(response.json()["detail"], equal_to("This agent's storage can only grow. It has 20 GiB."))
+                assert_that(
+                    response.json()["detail"],
+                    has_entries(code="STORAGE_MOVE_REQUIRED", provisioned_storage_bytes=20 * GIB),
+                )
             assert_that(_stored_agent(context).agent_storage_size_id, equal_to(large.id))
             assert_that(_events(context, AGENT_AGENT_STORAGE_SIZE_CHANGED), has_length(1))
 
@@ -608,6 +658,22 @@ def test_a_size_any_agent_row_is_on_cannot_be_deleted_even_once_the_agent_is():
         with then("a size only Organizations were allowed is deleted, and withdrawn from them"):
             assert_that(delete(unused).status_code, equal_to(status.HTTP_204_NO_CONTENT))
             assert_that(_stored_allowed(context, admin), equal_to([str(large.id)]))
+
+
+def test_a_size_an_agent_is_moving_to_cannot_be_deleted():
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        small = _size(context, "Small", 5)
+        agent = _stored_agent(context)
+        agent.storage_move_target_size_id = small.id
+        agent.storage_move_step = StorageMoveStep.CAPTURING
+        _delegate(context).save(agent)
+        admin = _platform_admin(context)
+
+        with when("a Platform Administrator deletes the size the Agent's data is moving to"):
+            response = context.client.delete(f"{_CATALOG}/{small.id}", headers=_auth(admin))
+
+        with then("it is refused, like a size an Agent is on"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
 
 
 def test_a_size_withdrawn_or_disabled_after_the_check_is_refused_under_the_lock():

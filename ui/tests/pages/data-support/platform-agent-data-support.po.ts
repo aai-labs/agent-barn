@@ -20,6 +20,7 @@ type PlatformAgent = {
   agent_storage_size?: { id: string; name: string; storage_bytes: number; is_default: boolean } | null;
   agent_storage_size_set_by_platform?: boolean;
   provisioned_storage_bytes?: number | null;
+  storage_move?: Record<string, unknown> | null;
 };
 
 function option({

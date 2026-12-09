@@ -19,4 +19,10 @@ export const createQueryKeyStructure = (baseKey: string) => ({
 
 export const apiKeysKey = createQueryKeyStructure("personal-api-keys");
 
+export const connectedAppRequestsKey = createQueryKeyStructure("connected-app-requests");
+
+export const connectedAppsKey = createQueryKeyStructure("connected-apps");
+
+export const mcpEndpointKey = createQueryKeyStructure("mcp-endpoint");
+
 export const artifactsKey = createQueryKeyStructure("artifacts");

@@ -243,7 +243,7 @@ def google_authorize_url(
     public and travels in the authorize URL — while the matching secret is supplied
     later, to ``/token``.
     """
-    if _context is not None and _context.api_key_access_mode == ApiKeyAccessMode.READ_ONLY:
+    if _context is not None and _context.access_mode == ApiKeyAccessMode.READ_ONLY:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This API key is read-only")
     if provider == SecretProvider.GMAIL.value:
         scopes = gmail_scopes()

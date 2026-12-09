@@ -9,6 +9,8 @@ const PROXY_PORT = Number(process.env.LLM_PROXY_PORT || 8090);
 const PORT = parseInt(process.env.HEALTHZ_PORT || '8081', 10);
 // Test-only override; the builders never set it.
 const CGROUP_ROOT = process.env.HEALTHZ_CGROUP_ROOT || '/sys/fs/cgroup';
+// Where the Agent's volume claim is mounted (builders/openclaw.py). Test-only override too.
+const DATA_DIR = process.env.HEALTHZ_DATA_DIR || '/home/node/.openclaw';
 const SETUP_READY_FILE = process.env.AGENT_RUNTIME_SETUP_READY_FILE || '/tmp/agentbarn-runtime-setup-ready';
 const CACHE_TTL_MS = 10_000;
 const LITELLM_PROXY_TARGET = process.env.LITELLM_PROXY_TARGET || '';
@@ -329,6 +331,28 @@ function resourceMetricsText() {
   return lines.join('\n') + '\n';
 }
 
+// The data volume's size, use and free space as its file system reports them
+// (statfs, as `df` does), never by walking files. Left out when the mount cannot be
+// read. The order and help text must match hermes/healthz-server.py.
+function volumeMetricsText() {
+  let stats;
+  try {
+    stats = fs.statfsSync(DATA_DIR);
+  } catch {
+    return '';
+  }
+  const series = [
+    ['agent_volume_size_bytes', "Size of the Agent's data volume as its file system reports it", stats.blocks],
+    ['agent_volume_used_bytes', "Bytes in use on the Agent's data volume", stats.blocks - stats.bfree],
+    ['agent_volume_available_bytes', 'Bytes the Agent can still write to its data volume', stats.bavail],
+  ];
+  const lines = [];
+  for (const [name, help, blocks] of series) {
+    lines.push(`# HELP ${name} ${help}`, `# TYPE ${name} gauge`, `${name} ${blocks * stats.bsize}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
 function healthzResult() {
   if (!cache) return [503, { status: 'starting' }];
   if (cache.ok) return [200, { status: 'ok' }];
@@ -359,7 +383,7 @@ const server = http.createServer((req, res) => {
     // Prometheus exposition content type; canonical value lives in
     // api/core/metrics.py (standalone script, cannot share the constant).
     res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
-    res.end(metricsText() + resourceMetricsText());
+    res.end(metricsText() + resourceMetricsText() + volumeMetricsText());
   } else if (req.url === '/healthz') {
     const [code, body] = healthzResult();
     sendJson(res, code, withServedBots(body));

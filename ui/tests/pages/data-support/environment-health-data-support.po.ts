@@ -17,6 +17,36 @@ const ada = {
 };
 const cy = { ...ada, agent_id: ENV_CY_ID, agent_name: "Cy", status: "ERROR" };
 
+/** One volume's usage row as the API sends it, with its level worked out as the API does. */
+export function volumeUsage({
+  name,
+  group,
+  size,
+  used,
+  agent = false,
+}: {
+  name: string;
+  group: string;
+  size: number;
+  used: number;
+  agent?: boolean;
+}): Record<string, unknown> {
+  const ratio = used / size;
+  return {
+    name,
+    group,
+    agent: agent ? ada : null,
+    requested_bytes: size,
+    size_bytes: size,
+    used_bytes: used,
+    available_bytes: size - used,
+    used_ratio: ratio,
+    level: ratio >= 0.9 ? "critical" : ratio >= 0.75 ? "warning" : "ok",
+    not_measured: null,
+    source: "kubelet",
+  };
+}
+
 /**
  * The staging incident, as the API reports it: storage is full, so a new agent failed to
  * start, while the platform's services and the other pods look healthy.

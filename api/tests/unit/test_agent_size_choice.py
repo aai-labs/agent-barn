@@ -152,7 +152,7 @@ def _context(role: OrganizationRole, access_mode: ApiKeyAccessMode | None = None
         organization_ids=[organization_id],
         user_organization_map={organization_id: membership},
         current_user_organization=membership,
-        api_key_access_mode=access_mode,
+        access_mode=access_mode,
     )
 
 

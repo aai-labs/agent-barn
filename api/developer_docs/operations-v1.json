@@ -6,6 +6,11 @@
   ],
   [
     "DELETE",
+    "/auth/me/connected-apps/{connected_app_id}",
+    "revoke_connected_app_auth_me_connected_apps__connected_app_id__delete"
+  ],
+  [
+    "DELETE",
     "/organizations/{organization_id}",
     "delete_organization_organizations__organization_id__delete"
   ],
@@ -211,6 +216,11 @@
   ],
   [
     "GET",
+    "/auth/me/connected-apps",
+    "list_connected_apps_auth_me_connected_apps_get"
+  ],
+  [
+    "GET",
     "/developer",
     "developer_index_developer_get"
   ],
@@ -268,6 +278,11 @@
     "GET",
     "/mcp-servers/oauth/callback",
     "mcp_server_sign_in_callback_mcp_servers_oauth_callback_get"
+  ],
+  [
+    "GET",
+    "/oauth/authorization-requests/{authorization_id}",
+    "get_authorization_request_oauth_authorization_requests__authorization_id__get"
   ],
   [
     "GET",
@@ -738,6 +753,11 @@
     "GET",
     "/organizations/{organization_id}/llm-budget",
     "get_organization_llm_budget_organizations__organization_id__llm_budget_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/mcp-endpoint",
+    "get_mcp_endpoint_organizations__organization_id__mcp_endpoint_get"
   ],
   [
     "GET",
@@ -1406,6 +1426,16 @@
   ],
   [
     "POST",
+    "/oauth/authorization-requests/{authorization_id}/approve",
+    "approve_authorization_request_oauth_authorization_requests__authorization_id__approve_post"
+  ],
+  [
+    "POST",
+    "/oauth/authorization-requests/{authorization_id}/deny",
+    "deny_authorization_request_oauth_authorization_requests__authorization_id__deny_post"
+  ],
+  [
+    "POST",
     "/onboarding/agent",
     "set_up_onboarding_agent_onboarding_agent_post"
   ],
@@ -1618,6 +1648,11 @@
     "POST",
     "/organizations/{organization_id}/agents/{agent_id}/stop",
     "stop_agent_organizations__organization_id__agents__agent_id__stop_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/storage-move/finish",
+    "finish_storage_move_organizations__organization_id__agents__agent_id__storage_move_finish_post"
   ],
   [
     "POST",
@@ -1883,6 +1918,11 @@
     "POST",
     "/platform/agents/{agent_id}/restart",
     "restart_platform_agent_platform_agents__agent_id__restart_post"
+  ],
+  [
+    "POST",
+    "/platform/agents/{agent_id}/storage-move/finish",
+    "finish_platform_storage_move_platform_agents__agent_id__storage_move_finish_post"
   ],
   [
     "POST",

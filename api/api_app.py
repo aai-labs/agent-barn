@@ -57,6 +57,7 @@ from api.domains.communications.metrics import refresh_communication_metrics
 from api.domains.communications.operations import CommunicationOperationalRepository
 from api.domains.communications.routes import communications_router
 from api.domains.communications.runtime_webhook_routes import runtime_provider_webhook_router
+from api.domains.connected_apps.routes import connected_apps_router, oauth_metadata_router, oauth_router
 from api.domains.conversations.routes import conversations_router
 from api.domains.costs.platform_routes import platform_costs_router
 from api.domains.costs.routes import costs_router
@@ -66,6 +67,7 @@ from api.domains.discovery.routes import router as discovery_router
 from api.domains.environment_health.routes import platform_environment_health_router
 from api.domains.events.routes import event_delivery_monitor_router
 from api.domains.file_sync.routes import agent_file_sync_router
+from api.domains.inbound_mcp.routes import mcp_router
 from api.domains.integrations.google_oauth.routes import integrations_router
 from api.domains.integrations.microsoft_oauth.routes import microsoft_callback_router, sharepoint_sign_in_router
 from api.domains.llm_providers.lookup import OpenRouterKeyLookup
@@ -186,11 +188,14 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(agents_router)
     subapi.include_router(custom_api_router)
     subapi.include_router(agent_webhooks_router)
+    subapi.include_router(mcp_router)
+    subapi.include_router(oauth_router)
     subapi.include_router(agent_artifacts_router)
     subapi.include_router(workflows_router)
     subapi.include_router(workflow_runs_router)
     subapi.include_router(workflow_proposals_router)
     app_v1.include_router(workflow_runtime_router)
+    app_v1.include_router(oauth_metadata_router)
     subapi.include_router(agent_settings_router)
     subapi.include_router(platform_default_model_router)
     subapi.include_router(platform_idle_autostop_router)
@@ -223,6 +228,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(organization_memory_router)
     subapi.include_router(auth_router)
     subapi.include_router(api_keys_router)
+    subapi.include_router(connected_apps_router)
     subapi.include_router(business_value_router)
     subapi.include_router(conversations_router)
     subapi.include_router(communications_router)

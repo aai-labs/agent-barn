@@ -1,3 +1,4 @@
+import enum
 from datetime import datetime
 from uuid import UUID
 
@@ -83,6 +84,21 @@ class WebChatMessageRead(PydanticBaseModel):
     live_text: str | None = None
     live_status: str | None = None
     attachments: list[WebChatAttachmentRead] = Field(default_factory=list)
+
+
+class WebChatTurnStatus(str, enum.Enum):
+    PENDING = "pending"
+    AWAITING_APPROVAL = "awaiting_approval"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class WebChatTurnRead(PydanticBaseModel):
+    chat_id: str
+    message: WebChatMessageRead
+    replies: list[WebChatMessageRead]
+    status: WebChatTurnStatus
 
 
 class WebChatMessageCreate(PydanticBaseModel):
