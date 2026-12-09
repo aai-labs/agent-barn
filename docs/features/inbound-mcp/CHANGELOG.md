@@ -130,3 +130,7 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 
 - Changed: answering an app's connection request needs a verified email address, as creating a Personal API Key does. Before, someone unverified, such as an invitee who set a password through "Forgot password" instead of the invitation link, could approve and hand the app tokens that every MCP call then refused with `401`. Now the consent page says why and no tokens are issued.
 - Follow-up: `send_message` can report `completed` while a reply's own delivery is still pending, because the turn's status comes only from the sent message's delivery.
+
+### 2026-12-09 — staging follow-up: Claude.ai metadata document
+
+- Changed: an app's metadata may list grant types Agent Barn doesn't support; they are left out instead of refusing the app. Claude.ai's metadata document lists `urn:ietf:params:oauth:grant-type:jwt-bearer` beside `authorization_code` and `refresh_token`, so on staging it was shown "This app's sign-in link is not valid". The token endpoint still refuses any grant type other than those two.

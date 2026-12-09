@@ -17,6 +17,7 @@ from api.domains.connected_apps.rate_limit import OAuthRateLimiter
 from api.domains.connected_apps.service import OAuthClientService
 
 DOCUMENT_URL = "https://app.example/oauth/client.json"
+CLAUDE_DOCUMENT_URL = "https://claude.ai/oauth/mcp-oauth-client-metadata"
 
 
 @pytest.mark.parametrize(
@@ -98,6 +99,22 @@ def test_a_public_client_keeps_its_name_redirects_and_grant_types() -> None:
         ["https://claude.ai/api/mcp/auth_callback"],
         ["authorization_code", "refresh_token"],
     )
+
+
+def test_claudes_metadata_document_is_accepted_with_only_the_grant_types_agent_barn_supports() -> None:
+    document = {
+        "client_id": CLAUDE_DOCUMENT_URL,
+        "client_name": "Claude",
+        "client_uri": "https://claude.ai",
+        "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"],
+        "grant_types": ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    }
+
+    checked = parse_metadata_document(CLAUDE_DOCUMENT_URL, json.dumps(document).encode())
+
+    assert (checked.client_name, checked.grant_types) == ("Claude", ["authorization_code", "refresh_token"])
 
 
 @pytest.mark.parametrize(
