@@ -119,7 +119,7 @@ export function useAgentWebhookActions() {
       agentId: string;
       displayName: string;
       authMode: WebhookAuthMode;
-      deliveryPlatform: WebhookDeliveryPlatform;
+      deliveryPlatform: WebhookDeliveryPlatform | null;
     }) => {
       const response = await api.post<AgentWebhook>(
         `${orgApiBase}/agents/${agentId}/webhooks`,
@@ -143,7 +143,7 @@ export function useAgentWebhookActions() {
       webhookId: string;
       revision: number;
       displayName?: string;
-      deliveryPlatform?: WebhookDeliveryPlatform;
+      deliveryPlatform?: WebhookDeliveryPlatform | null;
       enabled?: boolean;
     }) => {
       const response = await api.patch<AgentWebhook>(

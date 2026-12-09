@@ -1,7 +1,8 @@
 """Private, authenticated ingress for immediate one-shot Agent triggers and workflow steps.
 
 Agent Barn only learns whether the native scheduler accepted the trigger. Hermes or
-OpenClaw owns execution, delivery through the selected native channel, and run history.
+OpenClaw owns execution, delivery through the selected native channel (or none, for a
+"No channel post" webhook), and run history.
 
 A workflow step runs as a new session in this Agent's own runtime, under the Agent's
 configured tools, integrations, approval mode and spend limits. Its outcome is reported
@@ -129,7 +130,7 @@ def _hermes_find(name: str) -> str | None:
     return None if existing is None else _job_id(existing, "Hermes")
 
 
-def _hermes_create(name: str, prompt: str, platform: str) -> str:
+def _hermes_create(name: str, prompt: str, platform: str | None) -> str:
     created = _request_json(
         "POST",
         "/api/jobs",
@@ -137,7 +138,8 @@ def _hermes_create(name: str, prompt: str, platform: str) -> str:
             "name": name,
             "schedule": _run_at(),
             "prompt": prompt,
-            "deliver": platform,
+            # "local" resolves no delivery target; the run's output stays with the job.
+            "deliver": platform or "local",
             "repeat": 1,
         },
     ).get("job")
@@ -182,8 +184,12 @@ def _openclaw_owner() -> list[str]:
     return ["--agent", agent, "--account", "default" if agent == "main" else agent]
 
 
-def _openclaw_create(name: str, prompt: str, platform: str) -> str:
-    channel = "msteams" if platform == "teams" else platform
+def _openclaw_create(name: str, prompt: str, platform: str | None) -> str:
+    if platform is None:
+        # Without a delivery flag OpenClaw defaults an isolated job to announcing its final text.
+        delivery = ["--no-deliver"]
+    else:
+        delivery = ["--announce", "--channel", "msteams" if platform == "teams" else platform]
     created = _openclaw_json(
         [
             "create",
@@ -196,9 +202,7 @@ def _openclaw_create(name: str, prompt: str, platform: str) -> str:
             name,
             "--session",
             "isolated",
-            "--announce",
-            "--channel",
-            channel,
+            *delivery,
         ]
     )
     return _job_id(created.get("job", created) if isinstance(created, dict) else None, "OpenClaw")
@@ -704,8 +708,16 @@ class TriggerHandler(BaseHTTPRequestHandler):
             invocation_id = str(UUID(str(payload.get("invocation_id", ""))))
             generation = int(payload.get("dispatch_generation", 0))
             prompt = str(payload.get("prompt", "")).strip()
-            platform = str(payload.get("delivery_platform", ""))
-            if generation < 1 or not prompt or len(prompt) > 5_000 or platform not in PLATFORMS:
+            # null means "No channel post"; an absent field is still invalid.
+            platform = payload.get("delivery_platform", "")
+            if platform is not None:
+                platform = str(platform)
+            if (
+                generation < 1
+                or not prompt
+                or len(prompt) > 5_000
+                or (platform is not None and platform not in PLATFORMS)
+            ):
                 raise ValueError("invalid trigger")
             expected_key = f"{invocation_id}:{generation}"
             if not idempotency_key or not hmac.compare_digest(idempotency_key, expected_key):

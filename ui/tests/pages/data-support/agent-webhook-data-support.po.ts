@@ -27,6 +27,7 @@ export class AgentWebhookDataSupport {
         const created = mockAgentWebhook(agentId, {
           display_name: body.display_name,
           auth_mode: authMode,
+          delivery_platform: body.delivery_platform,
         });
         webhooks.push(created);
         await route.fulfill({

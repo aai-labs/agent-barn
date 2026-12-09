@@ -130,7 +130,7 @@ test.describe("Agent Webhooks", () => {
     ).toHaveCount(0);
   });
 
-  test("explains the default-channel requirement when no delivery platform is available", async ({
+  test("offers No channel post when no delivery platform is available", async ({
     page,
   }) => {
     await page.route(
@@ -143,14 +143,60 @@ test.describe("Agent Webhooks", () => {
     await page.getByRole("button", { name: "Add webhook" }).click();
 
     await expect(
-      page.getByRole("region", { name: "Webhooks" }).getByRole("alert"),
-    ).toContainText(
-      "Configure and enable Slack, Discord, Telegram, or Teams with a default channel before adding a webhook.",
-    );
+      page.getByRole("combobox", { name: "Deliver results to" }),
+    ).toContainText("None: the Agent replies through its own tools");
     await expect(
       page.getByText(
-        "A default channel is required to post webhook-triggered Agent messages.",
+        /No Slack, Discord, Telegram, or Teams Connection with a default channel is enabled/,
       ),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/The Agent must be up to date before this works/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Webhooks" }).getByRole("alert"),
+    ).toHaveCount(0);
+  });
+
+  test("creates a token webhook with No channel post when no Connection exists", async ({
+    page,
+  }) => {
+    await page.route(
+      `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/webhooks/delivery-platforms`,
+      (route) => route.fulfill({ json: [] }),
+    );
+    const webhooksPage = new AgentWebhooksPage(page);
+    const created = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        request.url().endsWith(`/agents/${MOCK_AGENT_ID}/webhooks`),
+    );
+
+    await webhooksPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    await webhooksPage.createWebhook("Jira PROJ", {
+      authMode: "token",
+      delivery: /None: the Agent replies/,
+    });
+
+    expect((await created).postDataJSON()).toMatchObject({
+      auth_mode: "token",
+      delivery_platform: null,
+    });
+    await expect(webhooksPage.token()).toHaveValue(MOCK_WEBHOOK_TOKEN);
+    await expect(webhooksPage.exampleRequest()).toContainText(
+      `Authorization: Bearer ${MOCK_WEBHOOK_TOKEN}`,
+    );
+
+    await page.getByRole("button", { name: "I've copied the token" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Jira PROJ" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("No channel post", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Bearer token", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(/Nothing is posted to a chat channel/),
     ).toBeVisible();
   });
 

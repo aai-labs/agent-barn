@@ -1,3 +1,4 @@
+import enum
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -35,6 +36,15 @@ STALLED_DISPATCH_AFTER = timedelta(minutes=2)
 # Accepted invocations per webhook within the window, in either authentication mode.
 INGRESS_RATE_LIMIT = 30
 INGRESS_RATE_WINDOW = timedelta(seconds=60)
+
+
+class Unset(enum.Enum):
+    """Marks an update field the caller left out, where None is itself a value."""
+
+    UNSET = enum.auto()
+
+
+UNSET = Unset.UNSET
 
 
 class AgentWebhookConflictError(RuntimeError):
@@ -157,7 +167,7 @@ class AgentWebhookRepository:
         *,
         expected_revision: int,
         display_name: str | None = None,
-        delivery_platform: WebhookDeliveryPlatform | None = None,
+        delivery_platform: WebhookDeliveryPlatform | None | Unset = UNSET,
         enabled: bool | None = None,
     ) -> AgentWebhook:
         try:
@@ -165,7 +175,7 @@ class AgentWebhookRepository:
                 webhook = self._lock_active(session, webhook_id, expected_revision)
                 if display_name is not None:
                     webhook.display_name = display_name
-                if delivery_platform is not None:
+                if not isinstance(delivery_platform, Unset):
                     webhook.delivery_platform = delivery_platform
                 if enabled is not None:
                     webhook.enabled = enabled

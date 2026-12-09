@@ -39,8 +39,12 @@ import type {
 import {
   AUTH_MODE_LABEL,
   CREDENTIAL_LABEL,
+  type DeliveryChoice,
+  deliveryLabel,
+  deliveryPlatformOf,
   deliveryPlatformOptionLabel,
-  PLATFORM_LABEL,
+  NO_CHANNEL_POST,
+  NO_CHANNEL_POST_OPTION_LABEL,
   revealedCredential,
 } from "../utils";
 import { WebhookDetail } from "./webhook-detail";
@@ -135,9 +139,7 @@ export function AgentWebhookSettings({
   const [adding, setAdding] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [authMode, setAuthMode] = useState<WebhookAuthMode>("signed");
-  const [deliveryPlatform, setDeliveryPlatform] = useState<
-    WebhookDeliveryPlatform | ""
-  >("");
+  const [delivery, setDelivery] = useState<DeliveryChoice | "">("");
   const [formError, setFormError] = useState<string | null>(null);
   const [retiring, setRetiring] = useState<AgentWebhook | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
@@ -145,21 +147,24 @@ export function AgentWebhookSettings({
   const selected = selectedId
     ? (webhooks.data?.find((webhook) => webhook.id === selectedId) ?? null)
     : null;
-  const selectedPlatform = deliveryPlatform || platforms.data?.[0]?.key || "";
+  // Default to the first eligible channel, or to No channel post when none is.
+  const selectedDelivery: DeliveryChoice | "" =
+    delivery ||
+    (platforms.isPending ? "" : (platforms.data?.[0]?.key ?? NO_CHANNEL_POST));
 
   async function addWebhook() {
-    if (!selectedPlatform) return;
+    if (!selectedDelivery) return;
     try {
       const created = await createWebhook.mutateAsync({
         agentId: agent.id,
         displayName: displayName.trim(),
         authMode,
-        deliveryPlatform: selectedPlatform,
+        deliveryPlatform: deliveryPlatformOf(selectedDelivery),
       });
       setAdding(false);
       setDisplayName("");
       setAuthMode("signed");
-      setDeliveryPlatform("");
+      setDelivery("");
       setFormError(null);
       const secret = revealedCredential(created);
       if (secret) setReveal({ webhook: created, secret });
@@ -217,7 +222,7 @@ export function AgentWebhookSettings({
       ) : (
         <AgentConfigurationSection
           title="Webhooks"
-          description="URLs that submit one-shot jobs to this Agent, authenticated by a request signature or a bearer token. Results go to the selected native channel."
+          description="URLs that submit one-shot jobs to this Agent, authenticated by a request signature or a bearer token. Results post to the selected native channel, or nowhere when the Agent replies through its own tools."
           footer={
             canManageSecrets && !adding ? (
               tierAllowsWebhooks ? (
@@ -288,7 +293,7 @@ export function AgentWebhookSettings({
                       {webhook.displayName}
                     </span>
                     <span className="text-xs text-[var(--ink-4)]">
-                      {PLATFORM_LABEL[webhook.deliveryPlatform]} ·{" "}
+                      {deliveryLabel(webhook.deliveryPlatform)} ·{" "}
                       {AUTH_MODE_LABEL[webhook.authMode]}
                     </span>
                   </div>
@@ -306,14 +311,14 @@ export function AgentWebhookSettings({
               <CreateWebhookForm
                 displayName={displayName}
                 authMode={authMode}
-                platform={selectedPlatform}
+                delivery={selectedDelivery}
                 platforms={platforms.data ?? []}
                 platformsLoading={platforms.isPending}
                 error={formError}
                 pending={createWebhook.isPending}
                 onDisplayNameChange={setDisplayName}
                 onAuthModeChange={setAuthMode}
-                onPlatformChange={setDeliveryPlatform}
+                onDeliveryChange={setDelivery}
                 onCancel={() => {
                   setAdding(false);
                   setFormError(null);
@@ -349,27 +354,27 @@ export function AgentWebhookSettings({
 function CreateWebhookForm({
   displayName,
   authMode,
-  platform,
+  delivery,
   platforms,
   platformsLoading,
   error,
   pending,
   onDisplayNameChange,
   onAuthModeChange,
-  onPlatformChange,
+  onDeliveryChange,
   onCancel,
   onSubmit,
 }: {
   displayName: string;
   authMode: WebhookAuthMode;
-  platform: WebhookDeliveryPlatform | "";
+  delivery: DeliveryChoice | "";
   platforms: { key: WebhookDeliveryPlatform; displayName: string }[];
   platformsLoading: boolean;
   error: string | null;
   pending: boolean;
   onDisplayNameChange: (value: string) => void;
   onAuthModeChange: (value: WebhookAuthMode) => void;
-  onPlatformChange: (value: WebhookDeliveryPlatform) => void;
+  onDeliveryChange: (value: DeliveryChoice) => void;
   onCancel: () => void;
   onSubmit: () => void;
 }) {
@@ -425,11 +430,9 @@ function CreateWebhookForm({
         Deliver results to
       </label>
       <Select
-        value={platform}
-        onValueChange={(value) =>
-          onPlatformChange(value as WebhookDeliveryPlatform)
-        }
-        disabled={platformsLoading || platforms.length === 0}
+        value={delivery}
+        onValueChange={(value) => onDeliveryChange(value as DeliveryChoice)}
+        disabled={platformsLoading}
       >
         <SelectTrigger id="webhook-platform" className="w-full">
           <SelectValue
@@ -445,33 +448,16 @@ function CreateWebhookForm({
                 {deliveryPlatformOptionLabel(item)}
               </SelectItem>
             ))}
+            <SelectItem value={NO_CHANNEL_POST}>
+              {NO_CHANNEL_POST_OPTION_LABEL}
+            </SelectItem>
           </SelectGroup>
         </SelectContent>
       </Select>
-      {!platformsLoading && platforms.length === 0 && (
-        <div
-          className="mt-3 flex items-start gap-3 rounded-lg border p-3"
-          style={{
-            borderColor: "color-mix(in srgb, var(--err) 30%, transparent)",
-            background: "var(--err-soft)",
-            color: "var(--err)",
-          }}
-          role="alert"
-        >
-          <CircleAlert
-            size={16}
-            className="mt-0.5 flex-shrink-0"
-            aria-hidden="true"
-          />
-          <p className="m-0 text-xs leading-5">
-            Configure and enable Slack, Discord, Telegram, or Teams with a
-            default channel before adding a webhook.
-          </p>
-        </div>
-      )}
-      <p className="mt-2 text-xs text-[var(--ink-4)]">
-        A default channel is required to post webhook-triggered Agent messages.
-      </p>
+      <DeliveryNote
+        delivery={delivery}
+        noEligibleChannel={!platformsLoading && platforms.length === 0}
+      />
       {error && (
         <p className="mt-2 text-xs text-[var(--err)]" role="alert">
           {error}
@@ -484,13 +470,40 @@ function CreateWebhookForm({
         <button
           type="button"
           className="af-btn af-btn-primary"
-          disabled={!displayName.trim() || !platform || pending}
+          disabled={!displayName.trim() || !delivery || pending}
           onClick={onSubmit}
         >
           {pending ? "Creating…" : "Create webhook"}
         </button>
       </div>
     </div>
+  );
+}
+
+/** What the delivery choice does; shared by the create form and the detail edit. */
+export function DeliveryNote({
+  delivery,
+  noEligibleChannel = false,
+}: {
+  delivery: DeliveryChoice | "";
+  noEligibleChannel?: boolean;
+}) {
+  if (delivery === NO_CHANNEL_POST)
+    return (
+      <p className="mt-2 text-xs text-[var(--ink-4)]">
+        {noEligibleChannel &&
+          "No Slack, Discord, Telegram, or Teams Connection with a default channel is enabled for this Agent. "}
+        Nothing is posted to a chat channel; the Agent acts and replies through
+        its own tools, such as its Jira integration. The Agent must be up to
+        date before this works: if it shows an available update, update it
+        first.
+      </p>
+    );
+  return (
+    <p className="mt-2 text-xs text-[var(--ink-4)]">
+      The native runtime posts the final result to this platform&apos;s
+      configured default channel.
+    </p>
   );
 }
 

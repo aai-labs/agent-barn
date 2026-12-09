@@ -284,7 +284,7 @@ A durable request accepted through one Agent Webhook, identified idempotently by
 _Avoid_: webhook message, Communication Delivery
 
 **Agent Trigger Job**:
-A one-shot job accepted and owned by an Agent Runtime after a Webhook Invocation. Its result is delivered through the Agent Webhook's selected runtime-owned Communication Connection.
+A one-shot job accepted and owned by an Agent Runtime after a Webhook Invocation. Its result is delivered through the Agent Webhook's selected runtime-owned Communication Connection when one is selected; with "No channel post" nothing is posted to chat.
 _Avoid_: Communication Delivery, webhook reply
 
 **Runtime-owned Connection**:

@@ -4,10 +4,10 @@ Related context: [`../agent-webhooks.md`](../agent-webhooks.md), [`../../archite
 
 ## Current state
 
-- Delivered: independent Agent Webhook configuration and signed or bearer-token ingress, idempotent Webhook Invocations, direct native Agent Trigger Job submission for Hermes/OpenClaw, bounded submission retries, explicit failed-submission retry, and the webhook-specific UI.
+- Delivered: independent Agent Webhook configuration and signed or bearer-token ingress, idempotent Webhook Invocations, direct native Agent Trigger Job submission for Hermes/OpenClaw with a native channel post or none, bounded submission retries, explicit failed-submission retry, and the webhook-specific UI.
 - Removed: the unreleased Communications-backed webhook Platform, event-specific Communication Delivery behavior, and their tests and UI filtering. See the [Communications change log](../communications/CHANGELOG.md).
 - Preserved: Web Chat/Email gateway behavior and the shared runtime protocol remain supported. The adapter uses version 2; version 1 and staging-only version 3 remain accepted for existing consumers. Native chat follows the [fixed transport contract](../../architecture/runtime-and-deployment.md#platform-plugin-boundary).
-- Next: a "No channel post" delivery choice. Per-webhook channel selection stays deferred.
+- Next: per-webhook channel selection stays deferred.
 - Blockers: none.
 
 ## Slice history
@@ -45,6 +45,14 @@ Related context: [`../agent-webhooks.md`](../agent-webhooks.md), [`../../archite
 ### 2026-09-23 — Public ingress route
 
 - The API ingress now routes `/agent-hooks/v1` to the API. It previously exposed only `/api` and `/communications/v1/webhooks`, so external callers got Traefik's `404 page not found`.
+
+### 2026-12-09 — No channel post
+
+- `delivery_platform` is now nullable: `null` is "No channel post", for an Agent that acts and replies through its own tools (for example a Jira comment). Create still requires an explicit choice; an explicit `null` on update switches to it. The Connection eligibility check runs only when a platform is selected.
+- Dispatch sends `delivery_platform: null`. The listener creates the Hermes job with `deliver: "local"` and the OpenClaw job with `--no-deliver` instead of `--announce --channel`; runtime contract tests pin both against the runtime images. The listener change marks Agents "update available"; an Agent on the old listener refuses the dispatch with `AGENT_REJECTED_TRIGGER` until it is updated.
+- The Hermes startup audit no longer reports `agentbarn-hook-*` one-shots, whose `local` delivery is intended, as needing repair.
+- The UI offers "None: the Agent replies through its own tools" on create and edit, selects it when no eligible Connection exists instead of blocking creation, and says the Agent must be up to date first.
+- Added migration `674049c8fbbd`. Existing webhooks keep their platform. Its downgrade refuses while No channel post webhooks exist, active or retired; retire and delete them first.
 
 ### 2026-12-09 — Bearer-token authentication
 

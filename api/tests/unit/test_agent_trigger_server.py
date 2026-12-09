@@ -258,6 +258,90 @@ def test_openclaw_maps_teams_to_its_native_channel_and_schedules_the_job(monkeyp
     assert len(calls) == 1
 
 
+def test_hermes_keeps_a_no_post_job_local(monkeypatch, trigger_server) -> None:
+    calls = []
+    monkeypatch.setattr(
+        trigger_server, "_request_json", lambda method, path, body=None: calls.append(body) or {"job": {"id": "j1"}}
+    )
+
+    trigger_server._hermes_create("agentbarn-hook-1", "Reply on PROJ-1", None)
+
+    assert calls[0]["deliver"] == "local"
+    assert calls[0]["repeat"] == 1
+
+
+def test_openclaw_creates_a_no_post_job_with_delivery_switched_off(monkeypatch, trigger_server) -> None:
+    calls = []
+    monkeypatch.setattr(trigger_server, "_openclaw_json", lambda arguments: calls.append(arguments) or {"id": "j1"})
+
+    trigger_server._openclaw_create("agentbarn-hook-1", "Reply on PROJ-1", None)
+
+    assert "--no-deliver" in calls[0]
+    assert "--announce" not in calls[0]
+    assert "--channel" not in calls[0]
+    assert calls[0][calls[0].index("--session") + 1] == "isolated"
+
+
+def test_a_no_post_dispatch_is_idempotent(monkeypatch, tmp_path, trigger_server) -> None:
+    trigger_server.RUNTIME_KIND = "hermes"
+    calls = []
+    monkeypatch.setattr(trigger_server, "_hermes_find", lambda name: None)
+    monkeypatch.setattr(
+        trigger_server, "_hermes_create", lambda name, prompt, platform: calls.append(platform) or "hermes-job-1"
+    )
+    payload = {**_payload(), "delivery_platform": None}
+    key = f"{payload['invocation_id']}:1"
+
+    assert trigger_server.dispatch(key, payload) == trigger_server.dispatch(key, payload) == "hermes-job-1"
+    assert calls == [None]
+    with pytest.raises(trigger_server.ConflictError):
+        trigger_server.dispatch(key, _payload())
+
+
+def _post_trigger(trigger_server, body: dict) -> tuple[int, dict]:
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+
+    trigger_server.TRIGGER_KEY = "listener-key"
+    server = trigger_server.ThreadingHTTPServer(("127.0.0.1", 0), trigger_server.TriggerHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{server.server_port}/agent-triggers/v1/invocations",
+            data=json.dumps(body).encode(),
+            method="POST",
+            headers={
+                "Authorization": "Bearer listener-key",
+                "Content-Type": "application/json",
+                "Idempotency-Key": f"{body['invocation_id']}:{body['dispatch_generation']}",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read())
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_the_listener_accepts_a_null_platform_and_refuses_a_missing_or_unknown_one(monkeypatch, trigger_server) -> None:
+    monkeypatch.setattr(trigger_server, "dispatch", lambda key, payload: f"job-for-{payload['delivery_platform']}")
+    without = {key: value for key, value in _payload().items() if key != "delivery_platform"}
+
+    assert _post_trigger(trigger_server, {**_payload(), "delivery_platform": None}) == (
+        202,
+        {"native_job_id": "job-for-None"},
+    )
+    assert _post_trigger(trigger_server, without)[0] == 400
+    assert _post_trigger(trigger_server, {**_payload(), "delivery_platform": "email"})[0] == 400
+
+
 # Workflow steps --------------------------------------------------------------
 
 

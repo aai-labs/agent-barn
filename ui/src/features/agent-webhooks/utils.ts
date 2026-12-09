@@ -31,6 +31,31 @@ export const PLATFORM_LABEL: Record<WebhookDeliveryPlatform, string> = {
   teams: "Microsoft Teams",
 };
 
+/** Select value for "No channel post"; the API takes null. */
+export const NO_CHANNEL_POST = "none";
+export type DeliveryChoice = WebhookDeliveryPlatform | typeof NO_CHANNEL_POST;
+
+export const NO_CHANNEL_POST_OPTION_LABEL =
+  "None: the Agent replies through its own tools";
+
+export function deliveryLabel(
+  platform: WebhookDeliveryPlatform | null,
+): string {
+  return platform ? PLATFORM_LABEL[platform] : "No channel post";
+}
+
+export function deliveryChoice(
+  platform: WebhookDeliveryPlatform | null,
+): DeliveryChoice {
+  return platform ?? NO_CHANNEL_POST;
+}
+
+export function deliveryPlatformOf(
+  choice: DeliveryChoice,
+): WebhookDeliveryPlatform | null {
+  return choice === NO_CHANNEL_POST ? null : choice;
+}
+
 export function deliveryPlatformOptionLabel({
   key,
   displayName,

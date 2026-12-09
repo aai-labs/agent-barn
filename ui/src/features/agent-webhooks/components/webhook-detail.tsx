@@ -24,19 +24,24 @@ import { formatDate } from "@/shared/date";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 
 import { useAgentWebhookActions } from "../hooks/use-agent-webhooks";
-import type {
-  AgentWebhook,
-  WebhookDeliveryPlatform,
-  WebhookDeliveryPlatformRead,
-} from "../schemas";
+import type { AgentWebhook, WebhookDeliveryPlatformRead } from "../schemas";
 import {
   AUTH_MODE_LABEL,
   CREDENTIAL_LABEL,
+  type DeliveryChoice,
+  deliveryChoice,
+  deliveryLabel,
+  deliveryPlatformOf,
   deliveryPlatformOptionLabel,
-  PLATFORM_LABEL,
+  NO_CHANNEL_POST,
+  NO_CHANNEL_POST_OPTION_LABEL,
   revealedCredential,
 } from "../utils";
-import { CopyButton, PayloadHint } from "./agent-webhook-settings";
+import {
+  CopyButton,
+  DeliveryNote,
+  PayloadHint,
+} from "./agent-webhook-settings";
 import { WebhookInvocationHistory } from "./webhook-invocation-history";
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -67,8 +72,8 @@ export function WebhookDetail({
   const tierAllowsWebhooks = useTierEntitlements().hasFeature("agent_webhooks");
   const [editing, setEditing] = useState(false);
   const [displayName, setDisplayName] = useState(webhook.displayName);
-  const [deliveryPlatform, setDeliveryPlatform] = useState(
-    webhook.deliveryPlatform,
+  const [delivery, setDelivery] = useState<DeliveryChoice>(
+    deliveryChoice(webhook.deliveryPlatform),
   );
   const [saveError, setSaveError] = useState<string | null>(null);
   const [rotateOpen, setRotateOpen] = useState(false);
@@ -82,7 +87,7 @@ export function WebhookDetail({
         webhookId: webhook.id,
         revision: webhook.revision,
         displayName: displayName.trim(),
-        deliveryPlatform,
+        deliveryPlatform: deliveryPlatformOf(delivery),
       });
       setEditing(false);
       setSaveError(null);
@@ -142,7 +147,7 @@ export function WebhookDetail({
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-4)]">
               <span>{webhook.enabled ? "Enabled" : "Disabled"}</span>
               <span aria-hidden>·</span>
-              <span>{PLATFORM_LABEL[webhook.deliveryPlatform]}</span>
+              <span>{deliveryLabel(webhook.deliveryPlatform)}</span>
               <span aria-hidden>·</span>
               <span>{AUTH_MODE_LABEL[webhook.authMode]}</span>
               <span aria-hidden>·</span>
@@ -216,9 +221,10 @@ export function WebhookDetail({
           <PayloadHint authMode={webhook.authMode} />
         </div>
         <p className="mt-3 text-xs text-[var(--ink-4)]">
-          The native runtime posts the final result to this platform&apos;s
-          configured default channel. Agent Barn does not receive or store that
-          result.
+          {webhook.deliveryPlatform
+            ? "The native runtime posts the final result to this platform's configured default channel."
+            : "Nothing is posted to a chat channel; the Agent replies through its own tools."}{" "}
+          Agent Barn does not receive or store that result.
         </p>
         {editing && (
           <div className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--bg-soft)] p-4">
@@ -241,10 +247,8 @@ export function WebhookDetail({
               Deliver results to
             </label>
             <Select
-              value={deliveryPlatform}
-              onValueChange={(value) =>
-                setDeliveryPlatform(value as WebhookDeliveryPlatform)
-              }
+              value={delivery}
+              onValueChange={(value) => setDelivery(value as DeliveryChoice)}
             >
               <SelectTrigger id="edit-webhook-platform" className="w-full">
                 <SelectValue />
@@ -256,9 +260,15 @@ export function WebhookDetail({
                       {deliveryPlatformOptionLabel(item)}
                     </SelectItem>
                   ))}
+                  <SelectItem value={NO_CHANNEL_POST}>
+                    {NO_CHANNEL_POST_OPTION_LABEL}
+                  </SelectItem>
                 </SelectGroup>
               </SelectContent>
             </Select>
+            {delivery !== deliveryChoice(webhook.deliveryPlatform) && (
+              <DeliveryNote delivery={delivery} />
+            )}
             {saveError && (
               <p className="mt-2 text-xs text-[var(--err)]" role="alert">
                 {saveError}
