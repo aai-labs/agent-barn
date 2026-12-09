@@ -52,6 +52,7 @@ _OPTIONAL = {
     "skills.json",
     "bots.json",
     "bot-setup.py",
+    "browser-setup.sh",
     "agentbarn-bot-env-index.js",
     "agentbarn-bot-env-package.json",
     "agentbarn-bot-env-plugin.json",
