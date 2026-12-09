@@ -15,13 +15,14 @@ from api.domains.connected_apps.rate_limit import AUTHORIZE_BURST, OAuthRateLimi
 from api.domains.events.catalog import CONNECTED_APP_AUTHORIZED
 from api.domains.events.models import OutboxMessage
 from api.domains.users.models import User
+from api.domains.users.organization_users.models import OrganizationRole
 from api.domains.users.repository import UserRepository
 from api.tests.core.givenpy import given
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.mcp import there_is_a_personal_api_key
 from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
-from api.tests.steps.user import there_is_an_access_token_for_user
+from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
 
 AUTHORIZE = "/api/v1/oauth/authorize"
 REQUESTS = "/api/v1/oauth/authorization-requests"
@@ -208,7 +209,12 @@ def test_only_a_signed_in_member_of_that_organization_can_answer():
     with _setup(there_is_a_personal_api_key()) as context:
         request_id = _request_id(_authorize(context))
         with_api_key = context.client.get(f"{REQUESTS}/{request_id}", headers=_session(context, context.api_key))
-        outsider = User(email="outsider@example.com", hashed_password="unused", full_name="Outsider")
+        outsider = User(
+            email="outsider@example.com",
+            hashed_password="unused",
+            full_name="Outsider",
+            email_verified_at=datetime.now(UTC),
+        )
         context.injector.get(UserRepository).save(outsider)
         there_is_an_access_token_for_user(user_id=outsider.id)(context)
         outsider = context.client.post(
@@ -217,6 +223,26 @@ def test_only_a_signed_in_member_of_that_organization_can_answer():
 
         assert_that(with_api_key.status_code, equal_to(403))
         assert_that(outsider.status_code, equal_to(403))
+
+
+def test_someone_whose_email_isnt_verified_is_told_why_and_cannot_approve():
+    with _setup() as context:
+        owner_session = _session(context)
+        request_id = _request_id(_authorize(context))
+        there_is_a_user(email="unverified@example.com", role=OrganizationRole.MEMBER, email_verified=False)(context)
+        there_is_an_access_token_for_user()(context)
+        shown = context.client.get(f"{REQUESTS}/{request_id}", headers=_session(context))
+        approved = context.client.post(
+            f"{REQUESTS}/{request_id}/approve", json={"access_mode": "FULL"}, headers=_session(context)
+        )
+        by_the_owner = context.client.post(
+            f"{REQUESTS}/{request_id}/approve", json={"access_mode": "FULL"}, headers=owner_session
+        )
+
+        assert_that(shown.status_code, equal_to(403))
+        assert_that(shown.json()["detail"], contains_string("verified email address"))
+        assert_that(approved.status_code, equal_to(403))
+        assert_that(by_the_owner.json()["redirect_url"], contains_string("code="))
 
 
 def test_an_expired_request_cannot_be_answered():

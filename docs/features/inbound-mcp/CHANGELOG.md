@@ -125,3 +125,8 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
   - keep spent refresh tokens until their Connected App is revoked;
   - two simultaneous first sign-ins for a new metadata-URL client can collide on its `client_id` (`500` once per app);
   - `send_message` reads the chat signal cursor before its wait budget starts.
+
+### 2026-12-09 — review follow-up: unverified accounts
+
+- Changed: answering an app's connection request needs a verified email address, as creating a Personal API Key does. Before, someone unverified, such as an invitee who set a password through "Forgot password" instead of the invitation link, could approve and hand the app tokens that every MCP call then refused with `401`. Now the consent page says why and no tokens are issued.
+- Follow-up: `send_message` can report `completed` while a reply's own delivery is still pending, because the turn's status comes only from the sent message's delivery.

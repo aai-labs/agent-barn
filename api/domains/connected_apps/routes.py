@@ -40,6 +40,9 @@ REJECTED_PAGE = (
 REJECTED_HEADING = "This app's sign-in link is not valid"
 BUSY_HEADING = "Agent Barn is busy"
 BUSY_REASON = "Too many apps are connecting right now. Wait a moment."
+UNVERIFIED_EMAIL_DETAIL = (
+    "Connecting an app needs a verified email address, as Personal API keys do, and yours isn't verified yet"
+)
 
 oauth_router = APIRouter(prefix="/oauth", tags=["oauth"])
 connected_apps_router = APIRouter(prefix="/auth/me/connected-apps", tags=["connected-apps"])
@@ -89,6 +92,8 @@ def require_user_session(
 ) -> CurrentUserContext:
     if context.credential_class != CredentialClass.USER_SESSION:
         raise ForbiddenException(detail="Connecting an app needs you to be signed in to Agent Barn")
+    if context.user.email_verified_at is None:
+        raise ForbiddenException(detail=UNVERIFIED_EMAIL_DETAIL)
     return context
 
 

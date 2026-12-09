@@ -90,6 +90,20 @@ test.describe("Connecting an AI app", () => {
 
       await expect(page.getByRole("heading", { name: "This connection request is no longer open" })).toBeVisible();
     });
+
+    test("tells someone whose email isn't verified why they can't connect", async ({ page }) => {
+      const unverified =
+        "Connecting an app needs a verified email address, as Personal API keys do, and yours isn't verified yet";
+      await page.route(`**/api/v1/oauth/authorization-requests/${REQUEST_ID}`, (route) =>
+        route.fulfill({ status: 403, json: { detail: unverified } }),
+      );
+
+      await page.goto(CONSENT);
+
+      await expect(page.getByRole("heading", { name: "You can't connect this app here" })).toBeVisible();
+      await expect(page.getByText(unverified)).toBeVisible();
+      await expect(page.getByRole("button", { name: "Allow" })).toHaveCount(0);
+    });
   });
 
   test("a signed-out person logs in and comes back to the request", async ({ page }) => {
