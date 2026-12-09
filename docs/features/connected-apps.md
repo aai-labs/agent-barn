@@ -23,20 +23,21 @@ A Connected App is a person's OAuth grant letting one AI app act for them in one
   - `POST …/{id}/approve` with `access_mode`: read-only, or full when the app asked for full (`422` otherwise). It returns `redirect_url`, the app's redirect URI with a single-use `code` valid for 5 minutes, `state` and `iss` (RFC 9207, `{base}/api/v1/oauth`).
   - `POST …/{id}/deny`: deletes the request and returns `redirect_url` with `error=access_denied`.
 - The consent page shows "Agent Barn has not verified this app's name" unless the client is a metadata document, and warns when the app only receives answers on the person's own computer.
+- No web app page may be framed by another site (`X-Frame-Options: DENY`, set in `../../ui/next.config.ts`); the consent and login pages also send `Content-Security-Policy: frame-ancestors 'none'`. A framed consent page would let another site trick a signed-in person into approving an app.
 - Approval stages the Organization-scoped `connected_app.authorized` event for the Security Audit in the same transaction.
 
 ## Tokens
 
 - **Token endpoint** `POST /api/v1/oauth/token` (form-encoded, hidden from the OpenAPI schema). Every answer carries `Cache-Control: no-store`; errors are `400` with `error` and `error_description`.
 - `grant_type=authorization_code` needs `code`, `redirect_uri`, `client_id` and `code_verifier`; `resource`, when sent, must equal the authorized one. The code works once, for the app and redirect it was issued to, and only with the verifier matching its S256 challenge; anything else is `invalid_grant` and leaves the code unspent. Success creates the Connected App, recording the User's security stamp and replacing the User's earlier grants to that client in that Organization (see [Managing Connected Apps](#managing-connected-apps)), and returns `access_token`, `token_type` `Bearer`, `expires_in`, `refresh_token` and `scope` (`agents:read`, or `agents:read agents:write` for full access).
-- Access tokens (`abo_…`) last one hour. Refresh tokens (`abr_…`) last 30 days and are replaced on every use: `grant_type=refresh_token` with `refresh_token` and `client_id` returns a new pair. Presenting a refresh token that was already exchanged or revoked revokes the whole Connected App. A refresh fails after the User's security stamp changes, for example on a password change or reset.
+- Access tokens (`abo_…`) last one hour. Refresh tokens (`abr_…`) last 30 days and are replaced on every use: `grant_type=refresh_token` with `refresh_token` and `client_id` returns a new pair. Presenting a refresh token that was already exchanged or revoked revokes the whole Connected App. A refresh, and any access token already issued, fails after the User's security stamp changes, for example on a password change or reset.
 - Missing fields are `invalid_request`; other grant types are `unsupported_grant_type`.
 - **Revocation** `POST /api/v1/oauth/revoke` (RFC 7009) with `token` and `client_id` always answers `200`. Revoking an access token ends that token; revoking a refresh token revokes the Connected App.
 - Only hashes of tokens are stored.
 
 ## Using a token
 
-- The [Agent Barn MCP Endpoint](inbound-mcp.md#authentication) accepts an access token only for the Organization it was granted in, as long as the token and the Connected App are unrevoked and unexpired, the User's email is verified and their security stamp is unchanged; otherwise `401`. The User must still be a Member (`403`). The grant's access mode limits tools as a Personal API Key's does.
+- The [Agent Barn MCP Endpoint](inbound-mcp.md#authentication) accepts an access token only for the Organization it was granted in, as long as the token and the Connected App are unrevoked and unexpired, the User's email is verified and their security stamp is unchanged; otherwise `401`. The User must still be a Member (`403`). The grant's access mode limits tools as a Personal API Key's does; a write tool called with a read-only grant fails with "This app was connected with read-only access".
 - Tokens are refused everywhere else, including the REST API (`401`). Authenticated calls carry the credential class `CONNECTED_APP`.
 
 ## Managing Connected Apps

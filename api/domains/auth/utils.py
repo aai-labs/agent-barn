@@ -131,6 +131,8 @@ def has_write_access(context: CurrentUserContext) -> bool:
 
 def require_write_access(context: CurrentUserContext) -> None:
     if not has_write_access(context):
+        if context.connected_app_id is not None:
+            raise ForbiddenException(detail="This app was connected with read-only access")
         raise ForbiddenException(detail="This API key is read-only")
 
 

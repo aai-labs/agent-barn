@@ -8,6 +8,14 @@ const nextConfig: NextConfig = {
   // refuses to start. Isolate it so `make test-ui` works alongside a running dev server.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   allowedDevOrigins: ["127.0.0.1", "localhost"],
+  async headers() {
+    const noFraming = { key: "Content-Security-Policy", value: "frame-ancestors 'none'" };
+    return [
+      { source: "/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
+      { source: "/oauth/:path*", headers: [noFraming] },
+      { source: "/login", headers: [noFraming] },
+    ];
+  },
   async rewrites() {
     const backendUrl =
       process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";

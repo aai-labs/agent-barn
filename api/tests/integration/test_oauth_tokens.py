@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from hamcrest import assert_that, equal_to, has_entries, has_item, is_not, not_none
+from hamcrest import assert_that, contains_string, equal_to, has_entries, has_item, is_not, not_none
 from sqlmodel import Session, select
 
 from api.domains.api_keys.service import hash_token
@@ -107,6 +107,7 @@ def test_a_read_only_grant_sees_and_runs_only_read_tools():
         assert_that(context.oauth_tokens["scope"], equal_to("agents:read"))
         assert_that(tools & WRITE_TOOLS, equal_to(set()))
         assert_that(started["isError"], equal_to(True))
+        assert_that(started["content"][0]["text"], contains_string("connected with read-only access"))
 
 
 def test_a_token_only_works_at_its_own_organizations_mcp_endpoint():
@@ -117,6 +118,21 @@ def test_a_token_only_works_at_its_own_organizations_mcp_endpoint():
 
         assert_that(other_organization.status_code, equal_to(401))
         assert_that(rest.status_code, equal_to(401))
+
+
+def test_a_password_change_ends_a_live_access_token():
+    with _setup(there_is_a_connected_app()) as context:
+        token = context.oauth_tokens["access_token"]
+        before = mcp_request(context, "tools/list", token=token)
+        users = context.injector.get(UserRepository)
+        user = users.get(context.user.id)
+        assert_that(user, not_none())
+        user.security_stamp = "changed-by-a-password-reset"
+        users.save(user)
+        after = mcp_request(context, "tools/list", token=token)
+
+        assert_that(before.status_code, equal_to(200))
+        assert_that(after.status_code, equal_to(401))
 
 
 def test_a_password_change_or_expiry_ends_the_grant_and_points_at_the_metadata():
