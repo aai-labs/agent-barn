@@ -1119,7 +1119,8 @@ class RestorePointService:
             if result is None:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_READY_DETAIL)
 
-            self._provision_restore(current, target, backup, job_name)
+            # A rollback puts back the backup it took of this same volume minutes earlier.
+            self._provision_restore(current, target, backup, job_name, check_fit=not managed_update)
 
         self._dispatch(result.delivery_ids)
 
@@ -1291,6 +1292,7 @@ class RestorePointService:
         job_name: str,
         *,
         recorded_owner: bool = False,
+        check_fit: bool = True,
     ) -> None:
         namespace = self.config.k8s_namespace
         try:
@@ -1322,6 +1324,7 @@ class RestorePointService:
                     timeout_seconds=self.config.restore_point_restore_timeout_seconds,
                     image_pull_secret=self.config.agent_image_pull_secret or None,
                     recorded_owner=recorded_owner,
+                    check_fit=check_fit,
                 ),
             )
         except Exception as exc:

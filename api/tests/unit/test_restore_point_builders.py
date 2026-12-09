@@ -199,6 +199,11 @@ def test_a_restore_job_gives_the_files_the_recorded_owner_only_when_asked():
     )
 
 
+def test_a_restore_job_skips_its_fit_check_only_when_asked():
+    assert_that(_env(_restore_job()), is_not(has_key("RESTORE_POINT_FIT_CHECK")))
+    assert_that(_env(_restore_job(backup_pvc=None, check_fit=False)), has_entries({"RESTORE_POINT_FIT_CHECK": "skip"}))
+
+
 def test_the_entrypoint_passes_the_owner_choice_on(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(restore_point_job, "assert_archive_fits", lambda target, archive_dir: None)

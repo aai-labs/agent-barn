@@ -7,11 +7,13 @@ from api.domains.agents.restore_point_job import (
     ENV_ARCHIVE,
     ENV_BACKUP,
     ENV_DEST,
+    ENV_FIT_CHECK,
     ENV_MODE,
     ENV_OWNER,
     ENV_RUNTIME,
     ENV_SOURCE,
     ENV_TARGET,
+    FIT_CHECK_SKIPPED,
     MODE_CAPTURE,
     MODE_RESTORE,
     OWNER_RECORDED,
@@ -233,6 +235,7 @@ def build_restore_job(
     timeout_seconds: int,
     image_pull_secret: str | None = None,
     recorded_owner: bool = False,
+    check_fit: bool = True,
 ) -> client.V1Job:
     env = {
         ENV_MODE: MODE_RESTORE,
@@ -249,6 +252,8 @@ def build_restore_job(
         volumes.insert(1, ("backup", backup_pvc, BACKUP_MOUNT_PATH, False))
     if recorded_owner:
         env[ENV_OWNER] = OWNER_RECORDED
+    if not check_fit:
+        env[ENV_FIT_CHECK] = FIT_CHECK_SKIPPED
     return _build_job(
         job_name=job_name,
         restore_point_id=restore_point_id,

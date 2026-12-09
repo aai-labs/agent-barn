@@ -19,12 +19,14 @@ from api.domains.agents.restore_point_job import (
     CONTENT_BLOCK_BYTES,
     ENV_ARCHIVE,
     ENV_BACKUP,
+    ENV_FIT_CHECK,
     ENV_MODE,
     ENV_RUNTIME,
     ENV_TARGET,
     EXIT_BACKUP_FAILED,
     EXIT_RESTORE_FAILED,
     EXIT_RESTORE_TOO_LARGE,
+    FIT_CHECK_SKIPPED,
     HERMES_EXCLUDED,
     MANIFEST_NAME,
     MODE_RESTORE,
@@ -1187,6 +1189,20 @@ def test_main_refuses_it_without_a_safety_copy_too(tmp_path, monkeypatch):
 
     assert_that(exc_info.value.code, equal_to(EXIT_RESTORE_TOO_LARGE))
     assert_that(list(target.iterdir()), empty())
+
+
+def test_main_restores_without_judging_the_fit_when_told_to(tmp_path, monkeypatch):
+    archive_dir, manifest = _captured(tmp_path)
+    target = tmp_path / "tgt"
+    target.mkdir()
+    _restore_env(monkeypatch, target, tmp_path / "bak", archive_dir)
+    monkeypatch.delenv(ENV_BACKUP)
+    monkeypatch.setenv(ENV_FIT_CHECK, FIT_CHECK_SKIPPED)
+    _volume_holds(monkeypatch, manifest["content_bytes"] - 1)
+
+    main()
+
+    assert_that((target / "memories/USER.md").read_text(), equal_to("captured profile"))
 
 
 def test_main_restores_an_archive_that_just_fits(tmp_path, monkeypatch):

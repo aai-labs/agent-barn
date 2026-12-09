@@ -31,6 +31,11 @@ ENV_ARCHIVE = "RESTORE_POINT_ARCHIVE"
 # an earlier attempt half wrote before it could set them.
 ENV_OWNER = "RESTORE_POINT_OWNER"
 OWNER_RECORDED = "recorded"
+# A managed update's rollback restores the backup it took of this same volume minutes earlier, so
+# it is never judged too large: the measure counts each link as a block and every file in whole
+# blocks, and could refuse a nearly full volume its own files. Every other restore is judged.
+ENV_FIT_CHECK = "RESTORE_POINT_FIT_CHECK"
+FIT_CHECK_SKIPPED = "skip"
 
 SIZE_SETTING_NAME = "RESTORE_POINT_SIZE"
 
@@ -442,7 +447,8 @@ def main() -> None:
     archive_dir = _required_env(ENV_ARCHIVE)
 
     try:
-        assert_archive_fits(target, archive_dir)
+        if os.environ.get(ENV_FIT_CHECK) != FIT_CHECK_SKIPPED:
+            assert_archive_fits(target, archive_dir)
     except ArchiveTooLargeError as exc:
         emit_failure(str(exc))
         raise SystemExit(EXIT_RESTORE_TOO_LARGE) from exc

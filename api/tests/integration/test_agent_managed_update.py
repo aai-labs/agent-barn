@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 from fastapi import status
-from hamcrest import assert_that, contains_string, equal_to, has_item, has_length, none, not_
+from hamcrest import assert_that, contains_string, equal_to, has_entries, has_item, has_length, none, not_
 from kubernetes.client.exceptions import ApiException
 
 from api.core.config import Config
@@ -605,6 +605,23 @@ def test_a_rollback_takes_no_extra_safety_backup():
             origins = [point["origin"] for point in _restore_points(context)]
             assert_that(origins, not_(has_item(RestorePointOrigin.PRE_RESTORE.value)))
             assert_that(origins, has_item(RestorePointOrigin.PRE_UPGRADE.value))
+
+
+def test_a_rollback_restores_without_judging_whether_the_files_fit():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        _succeed_capture_job(context)
+        _k8s(context).get_pod_readiness.side_effect = [_CRASH_LOOP, _READY]
+        _new_version_crash_loops(context)
+
+        with when("the managed update is rolled back"):
+            _run(context)
+
+        with then("its restore puts back the backup taken minutes earlier without a size check that may err"):
+            jobs = [call.args[1] for call in _k8s(context).create_job.call_args_list]
+            restores = [job for job in jobs if job.metadata.name.startswith("rp-res-")]
+            assert_that(restores, has_length(1))
+            env = {e.name: e.value for e in restores[0].spec.template.spec.containers[0].env}
+            assert_that(env, has_entries({"RESTORE_POINT_FIT_CHECK": "skip"}))
 
 
 def _capture_succeeds_then_restore_fails(context, *, exit_code, logs):
