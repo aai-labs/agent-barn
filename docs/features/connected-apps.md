@@ -27,10 +27,31 @@ Delivery is in progress; [the epic change log](inbound-mcp/CHANGELOG.md) says wh
 - The consent page shows "Agent Barn has not verified this app's name" unless the client is a metadata document, and warns when the app only receives answers on the person's own computer.
 - Approval stages the Organization-scoped `connected_app.authorized` event for the Security Audit in the same transaction.
 
+## Tokens
+
+- **Token endpoint** `POST /api/v1/oauth/token` (form-encoded, hidden from the OpenAPI schema). Every answer carries `Cache-Control: no-store`; errors are `400` with `error` and `error_description`.
+- `grant_type=authorization_code` needs `code`, `redirect_uri`, `client_id` and `code_verifier`; `resource`, when sent, must equal the authorized one. The code works once, for the app and redirect it was issued to, and only with the verifier matching its S256 challenge; anything else is `invalid_grant` and leaves the code unspent. Success creates the Connected App, recording the User's security stamp, and returns `access_token`, `token_type` `Bearer`, `expires_in`, `refresh_token` and `scope` (`agents:read`, or `agents:read agents:write` for full access).
+- Access tokens (`abo_…`) last one hour. Refresh tokens (`abr_…`) last 30 days and are replaced on every use: `grant_type=refresh_token` with `refresh_token` and `client_id` returns a new pair. Presenting a refresh token that was already exchanged or revoked revokes the whole Connected App. A refresh fails after the User's security stamp changes, for example on a password change or reset.
+- Missing fields are `invalid_request`; other grant types are `unsupported_grant_type`.
+- **Revocation** `POST /api/v1/oauth/revoke` (RFC 7009) with `token` and `client_id` always answers `200`. Revoking an access token ends that token; revoking a refresh token revokes the Connected App.
+- Only hashes of tokens are stored.
+
+## Using a token
+
+- The [Agent Barn MCP Endpoint](inbound-mcp.md#authentication) accepts an access token only for the Organization it was granted in, as long as the token and the Connected App are unrevoked and unexpired, the User's email is verified and their security stamp is unchanged; otherwise `401`. The User must still be a Member (`403`). The grant's access mode limits tools as a Personal API Key's does.
+- Tokens are refused everywhere else, including the REST API (`401`). Authenticated calls carry the credential class `CONNECTED_APP`.
+
+## Discovery
+
+- MCP endpoint `401` answers carry `WWW-Authenticate: Bearer resource_metadata="{base}/.well-known/oauth-protected-resource/api/v1/organizations/{organization_id}/mcp"`.
+- That document (RFC 9728) names the endpoint as `resource`, `{base}/api/v1/oauth` as its authorization server, and the two scopes. It is built from configuration without a database lookup.
+- `{base}/.well-known/oauth-authorization-server/api/v1/oauth` (RFC 8414) lists the authorize, token, registration and revocation endpoints, `S256`, the `none` client authentication method, Client ID Metadata Document support and `iss` in authorization responses.
+- Both documents are served by the API at the host root. The UI chart's ingress sends the two `/.well-known/` prefixes to the API Service, and the Next server rewrites them to the API in local development.
+
 ## Data
 
 - `oauth_authorization`: one authorization request from the app's redirect to the code it exchanges, holding the PKCE challenge, the resource, the requested and granted access mode, the approving User and the code hash. Its `expires_at` is the request's lifetime until approval, then the code's.
-- `connected_app`: the grant (User, Organization, client, access mode, security stamp, revocation and last use).
+- `connected_app`: the grant (User, Organization, client, access mode, the User's security stamp at grant time, revocation and last use, updated at most once a minute).
 - `connected_app_token`: hashed access and refresh tokens with expiry, use and revocation times.
 
 ## Cleanup
@@ -39,7 +60,9 @@ The API chart's `oauth-purge` CronJob runs hourly (`../../api/domains/connected_
 
 ## Source map and change impact
 
-- `../../api/domains/connected_apps/`: models, client metadata checks, redirect matching and fetcher (`clients.py`), repository, services, routes and purge.
+- `../../api/domains/connected_apps/`: models, client metadata checks, redirect matching and fetcher (`clients.py`), repository, services, tokens (`tokens.py`), routes including discovery, and purge.
+- `../../api/domains/auth/utils.py` (`get_authenticated_user`) and `../../api/domains/inbound_mcp/routes.py` (`get_mcp_caller`): where access tokens are accepted.
+- `../../helm/agentbarn-ui/templates/ingress.yaml` and `../../ui/next.config.ts`: discovery routing.
 - `../../ui/src/app/oauth/consent/page.tsx`, `../../ui/src/features/connected-apps/`: the consent page; `../../ui/tests/e2e/oauth-consent.spec.ts`.
 - Changing the consent routes changes `../../api/developer_docs/operations-v1.json`.
 - `../../api/migrations/versions/a7c3e9f41b28_add_connected_apps.py`: the four tables.

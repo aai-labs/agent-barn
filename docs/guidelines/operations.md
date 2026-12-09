@@ -321,6 +321,8 @@ product database URL and Hindsight auth key, mounts no kubeconfig, and disables
 service-account token mounting. Keep it running while tombstones remain; disabling
 the optional release pauses physical cleanup.
 
+The UI chart's ingress also sends `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` on the UI host to the API Service (chart 0.7.0), so MCP apps find the OAuth metadata; other `/.well-known` paths stay with the UI. Both metadata documents and every OAuth URL use `MCP_PUBLIC_BASE_URL`, or `WEB_APP_URL` when it is empty.
+
 The chart always deploys `agentbarn-api-oauth-purge` hourly with `Forbid` concurrency
 and a 280-second pod deadline. It holds only the product database URL and disables
 service-account token mounting; see [Connected Apps](../features/connected-apps.md#cleanup).

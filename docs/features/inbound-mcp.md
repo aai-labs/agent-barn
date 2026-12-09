@@ -11,8 +11,8 @@ The Agent Barn MCP Endpoint lets MCP-capable AI apps (Claude Code, Cursor, Codex
 
 ## Authentication
 
-- Bearer [Personal API Keys](public-api.md) (`abk_…`) only. Session access JWTs and any other bearer value return 401 with `WWW-Authenticate: Bearer`, as do unknown, revoked, expired or invalidated keys.
-- The key's User must be a current Member of the path Organization, otherwise 403.
+- Bearer [Personal API Keys](public-api.md) (`abk_…`) or [Connected App](connected-apps.md) access tokens (`abo_…`) granted for the path Organization. Session access JWTs and any other bearer value return 401, as do unknown, revoked, expired or invalidated credentials. Every 401 carries `WWW-Authenticate: Bearer resource_metadata="…"`, pointing apps at the endpoint's [OAuth metadata](connected-apps.md#discovery) so they can sign the person in.
+- The credential's User must be a current Member of the path Organization, otherwise 403. A Connected App's access mode limits tools the same way a key's does.
 - Set up a key only in a personal tool each person configures for themselves, such as Claude Code, Cursor, Codex or VS Code. Do not put a Personal API Key in a Claude Team or Enterprise connector: there an Owner enters one credential for every member, so everyone acts as the key's User, shares their Web Chat threads and appears as them in audit.
 
 ## Authorization
@@ -74,8 +74,7 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 
 ## Source map and change impact
 
-- `../../api/domains/inbound_mcp/routes.py`: thin route wired to the `require_web_app_origin` and `get_api_key_user` dependencies.
-- `get_api_key_user` in `../../api/domains/auth/utils.py`: authenticates Personal API Keys only and leaves write checks to the caller.
+- `../../api/domains/inbound_mcp/routes.py`: thin route wired to the `require_web_app_origin` and `get_mcp_caller` dependencies. `get_mcp_caller` accepts Personal API Keys and Connected App tokens, adds the `resource_metadata` challenge to 401s, and leaves write checks to the caller.
 - `../../api/domains/inbound_mcp/host.py`: per-request stateless session manager (`mcp_exchange`), tool host (`mcp_tool`, `current_context`, `service`), read-only filtering and guard, HTTP error to tool error mapping.
 - `../../api/domains/inbound_mcp/*_tools.py`: tools by capability; each calls an existing service.
 - `AgentService.edit_agent_override` in `../../api/domains/agents/service.py`: starts, edits and optionally publishes the Override Draft for `edit_configuration`.

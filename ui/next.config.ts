@@ -17,6 +17,14 @@ const nextConfig: NextConfig = {
           source: "/api/:path*",
           destination: `${backendUrl}/api/:path*`,
         },
+        {
+          source: "/.well-known/oauth-protected-resource/:path*",
+          destination: `${backendUrl}/.well-known/oauth-protected-resource/:path*`,
+        },
+        {
+          source: "/.well-known/oauth-authorization-server/:path*",
+          destination: `${backendUrl}/.well-known/oauth-authorization-server/:path*`,
+        },
       ],
     };
   },

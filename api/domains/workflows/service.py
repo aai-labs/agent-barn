@@ -79,7 +79,7 @@ class WorkflowService:
         self, organization_id: UUID, created_by_membership_id: UUID | None, context: CurrentUserContext
     ) -> bool:
         """A workflow is changed or archived by its creator or with ``workflow.manage``."""
-        if context.api_key_access_mode == ApiKeyAccessMode.READ_ONLY:
+        if context.access_mode == ApiKeyAccessMode.READ_ONLY:
             return False
         if context.require_current_user_organization().id == created_by_membership_id:
             return True

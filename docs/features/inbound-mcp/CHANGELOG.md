@@ -6,9 +6,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 
 ## Current state
 
-- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools; OAuth client registration, metadata documents, authorization data and cleanup; authorize endpoint and consent page; return to the requesting page after login.
-- In transition: OAuth sign-in for Connected Apps; a person can approve an app, but nothing exchanges the code for tokens yet.
-- Next: token endpoint, discovery and OAuth tokens at the MCP endpoint (slice 9).
+- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools; OAuth client registration, metadata documents, authorization data and cleanup; authorize endpoint and consent page; return to the requesting page after login; token and revocation endpoints, OAuth discovery, and Connected App tokens at the MCP endpoint.
+- In transition: Connected Apps cannot yet be listed or revoked in the UI, and the UI shows no MCP URL.
+- Next: Connected Apps UI and the connect panel (slice 10).
 - Blockers: none.
 
 ## Changes
@@ -66,3 +66,10 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 - Decided (in implementation): a request without `agents:read`-only scope asks for full access; requests last 10 minutes and codes 5 minutes; `MCP_PUBLIC_BASE_URL` (default `WEB_APP_URL`) builds the MCP and issuer URLs.
 - Fixed: malformed redirect URIs and `http://[::1]` without a port were mishandled at registration.
 - Follow-up: token endpoint, discovery and `abo_` tokens (slice 9).
+
+### 2026-12-09 — slice 9
+
+- Delivered: `POST /api/v1/oauth/token` (code with PKCE, rotating refresh tokens) and `POST /api/v1/oauth/revoke`; RFC 9728 and RFC 8414 metadata under `/.well-known/`; `resource_metadata` in MCP 401 challenges; `abo_` access tokens at the MCP endpoint as credential class `CONNECTED_APP`.
+- Changed: `CurrentUserContext.api_key_access_mode` is now `access_mode`, also set for Connected Apps (wire fields unchanged); `get_api_key_user` replaced by the MCP route's `get_mcp_caller`; UI chart 0.6.1 → 0.7.0 routes the two discovery prefixes to the API; Next rewrites them in local development.
+- Decided (in implementation): refresh tokens use the `abr_` prefix; a failed code exchange leaves the code unspent; revoking a refresh token revokes the Connected App.
+- Follow-up: Connected Apps UI and connect panel (slice 10); confirm on staging that Claude completes the sign-in end to end.

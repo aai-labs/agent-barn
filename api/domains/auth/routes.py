@@ -147,7 +147,7 @@ def get_api_context(
         user_id=context.user.id,
         credential_class=context.credential_class,
         api_key_id=context.api_key_id,
-        api_key_access_mode=context.api_key_access_mode.value if context.api_key_access_mode else None,
+        api_key_access_mode=context.access_mode.value if context.access_mode else None,
         is_platform_admin=context.user.is_platform_admin,
         organizations=[
             ApiContextOrganization(organization_id=membership.organization_id, role=membership.role.value)

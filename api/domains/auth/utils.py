@@ -20,6 +20,7 @@ from api.domains.auth.exceptions import (
 )
 from api.domains.auth.models import CredentialClass, CurrentUserContext
 from api.domains.auth.service import JWT_ENCODING_ALGORITHM
+from api.domains.connected_apps.tokens import ACCESS_TOKEN_PREFIX, ConnectedAppTokenService
 from api.domains.platform_admin.service import PlatformAdminService
 from api.domains.users.organization_users.models import (
     OrganizationRole,
@@ -62,20 +63,31 @@ def get_authenticated_user(
     organization_roles: AbstractSet[OrganizationRole] | None = None,
     verified_required: bool = False,
     api_key_service: ApiKeyService | None = None,
+    connected_app_service: ConnectedAppTokenService | None = None,
 ) -> CurrentUserContext:
     api_key = None
+    connected_app = None
     if token.startswith(API_KEY_PREFIX):
         if api_key_service is None:
             raise CredentialsException()
         user, api_key = api_key_service.authenticate(token)
         credential_class = CredentialClass.API_KEY
+    elif token.startswith(ACCESS_TOKEN_PREFIX):
+        if connected_app_service is None or organization_id is None:
+            raise CredentialsException()
+        user, connected_app = connected_app_service.authenticate(token, organization_id)
+        credential_class = CredentialClass.CONNECTED_APP
     else:
         try:
             payload = jwt.decode(token, config.secret_signing_key, algorithms=[JWT_ENCODING_ALGORITHM])
             current_user_id: str | None = payload.get("user_id")
             token_type: str | None = payload.get("token_type")
             credential_class = CredentialClass(payload.get("credential_class"))
-            if current_user_id is None or token_type != "access" or credential_class == CredentialClass.API_KEY:
+            if (
+                current_user_id is None
+                or token_type != "access"
+                or credential_class in {CredentialClass.API_KEY, CredentialClass.CONNECTED_APP}
+            ):
                 raise CredentialsException()
             user = user_repository.get(uuid.UUID(current_user_id))
             if user is None or (payload.get("stamp") and payload["stamp"] != user.security_stamp):
@@ -105,7 +117,8 @@ def get_authenticated_user(
         user=user,
         credential_class=credential_class,
         api_key_id=api_key.id if api_key else None,
-        api_key_access_mode=api_key.access_mode if api_key else None,
+        connected_app_id=connected_app.id if connected_app else None,
+        access_mode=api_key.access_mode if api_key else connected_app.access_mode if connected_app else None,
         organization_ids=organization_ids,
         user_organization_map=user_organization_map,
         current_user_organization=user_organization,
@@ -113,7 +126,7 @@ def get_authenticated_user(
 
 
 def has_write_access(context: CurrentUserContext) -> bool:
-    return context.api_key_access_mode != ApiKeyAccessMode.READ_ONLY
+    return context.access_mode != ApiKeyAccessMode.READ_ONLY
 
 
 def require_write_access(context: CurrentUserContext) -> None:
@@ -157,28 +170,6 @@ def get_current_user(
         return context
 
     return wrapper
-
-
-@inject
-def get_api_key_user(
-    request: Request,
-    token: Annotated[str, Depends(oauth2_scheme)],
-    user_repository: UserRepository = Injected(UserRepository),
-    organization_user_repository: OrganizationUserRepository = Injected(OrganizationUserRepository),
-    config: Config = Injected(Config),
-    api_key_service: ApiKeyService = Injected(ApiKeyService),
-) -> CurrentUserContext:
-    """Authenticate a Personal API Key for the path Organization. Callers enforce write access themselves."""
-    if not token.startswith(API_KEY_PREFIX):
-        raise CredentialsException()
-    return get_authenticated_user(
-        token=token,
-        config=config,
-        user_repository=user_repository,
-        organization_user_repository=organization_user_repository,
-        organization_id=get_organization_id(request),
-        api_key_service=api_key_service,
-    )
 
 
 def require_platform_admin(

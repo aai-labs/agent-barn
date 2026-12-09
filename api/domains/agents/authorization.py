@@ -173,10 +173,7 @@ class AgentAuthorization:
                 permission
                 for permission in _AGENT_ACTION_PERMISSIONS
                 if permission in permissions_by_agent.get(agent.id, set())
-                and (
-                    context.api_key_access_mode != ApiKeyAccessMode.READ_ONLY
-                    or permission in _READ_ONLY_ACTION_PERMISSIONS
-                )
+                and (context.access_mode != ApiKeyAccessMode.READ_ONLY or permission in _READ_ONLY_ACTION_PERMISSIONS)
             ]
             for agent in agents
         }

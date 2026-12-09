@@ -57,7 +57,7 @@ from api.domains.communications.metrics import refresh_communication_metrics
 from api.domains.communications.operations import CommunicationOperationalRepository
 from api.domains.communications.routes import communications_router
 from api.domains.communications.runtime_webhook_routes import runtime_provider_webhook_router
-from api.domains.connected_apps.routes import oauth_router
+from api.domains.connected_apps.routes import oauth_metadata_router, oauth_router
 from api.domains.conversations.routes import conversations_router
 from api.domains.costs.platform_routes import platform_costs_router
 from api.domains.costs.routes import costs_router
@@ -195,6 +195,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(workflow_runs_router)
     subapi.include_router(workflow_proposals_router)
     app_v1.include_router(workflow_runtime_router)
+    app_v1.include_router(oauth_metadata_router)
     subapi.include_router(agent_settings_router)
     subapi.include_router(platform_default_model_router)
     subapi.include_router(platform_idle_autostop_router)

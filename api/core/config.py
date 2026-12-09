@@ -277,6 +277,9 @@ class Config(BaseSettings):
     def organization_mcp_url(self, organization_id: UUID) -> str:
         return f"{self.mcp_base_url}/api/v1/organizations/{organization_id}/mcp"
 
+    def protected_resource_metadata_url(self, organization_id: UUID) -> str:
+        return f"{self.mcp_base_url}/.well-known/oauth-protected-resource/api/v1/organizations/{organization_id}/mcp"
+
     @property
     def is_local_installation(self) -> bool:
         host = self.web_app_host

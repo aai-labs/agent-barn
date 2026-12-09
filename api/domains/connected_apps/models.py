@@ -101,6 +101,14 @@ class ClientRegistrationResponse(DTO):
     token_endpoint_auth_method: str
 
 
+class TokenResponse(DTO):
+    access_token: str
+    token_type: str
+    expires_in: int
+    refresh_token: str
+    scope: str
+
+
 class AuthorizationRequestRead(DTO):
     id: UUID
     client_id: str

@@ -85,7 +85,13 @@ def test_missing_unknown_and_session_credentials_are_unauthorized():
             response = mcp_request(context, "tools/list", token=token)
 
             assert_that(response.status_code, equal_to(401))
-            assert_that(response.headers.get("www-authenticate"), equal_to("Bearer"))
+            assert_that(
+                response.headers.get("www-authenticate"),
+                equal_to(
+                    'Bearer resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource'
+                    f'/api/v1/organizations/{context.organization.id}/mcp"'
+                ),
+            )
 
 
 def test_revoked_key_is_unauthorized():

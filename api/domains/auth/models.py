@@ -32,6 +32,7 @@ class CredentialClass(str, enum.Enum):
     RUNTIME = "RUNTIME"
     # An Agent acting for the Member it is chatting with; never platform authority.
     CHAT_GRANT = "CHAT_GRANT"
+    CONNECTED_APP = "CONNECTED_APP"
 
 
 class TokenData(PydanticBaseModel):
@@ -90,7 +91,8 @@ class CurrentUserContext(PydanticBaseModel):
     user: User
     credential_class: CredentialClass = CredentialClass.USER_SESSION
     api_key_id: UUID | None = None
-    api_key_access_mode: ApiKeyAccessMode | None = None
+    connected_app_id: UUID | None = None
+    access_mode: ApiKeyAccessMode | None = None
     organization_ids: list[UUID] = Field(default_factory=list)
     user_organization_map: dict[UUID, OrganizationUser] = Field(default_factory=dict)
     current_user_organization: OrganizationUser | None = None
