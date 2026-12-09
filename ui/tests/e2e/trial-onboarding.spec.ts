@@ -15,6 +15,8 @@ import { mockPlatformSkill } from "../pages/data-support/skill-data-support.po";
 import { OnboardingPage } from "../pages/onboarding-page.po";
 import { DashboardPage } from "../pages/dashboard-page.po";
 
+const RETURN_TO = "/oauth/consent?request=abc";
+
 const linkedAccount = {
   id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
   telegram_username: "jane_doe",
@@ -72,6 +74,16 @@ test.describe("Trial sign-in", () => {
       await expect(onboardingPage.continueWithGoogle()).toBeVisible();
     });
   }
+
+  test("a page that sent someone to sign in survives a repeated next and the sign-up page", async ({ page }) => {
+    const google = new OnboardingPage(page).continueWithGoogle();
+
+    await page.goto("/login?next=%2Fdashboard%2Fworkflows&next=%2Fdashboard");
+    await expect(google).toHaveAttribute("href", "/api/v1/auth/google/start?origin=login&next=%2Fdashboard%2Fworkflows");
+
+    await page.goto(`/signup?next=${encodeURIComponent(RETURN_TO)}`);
+    await expect(google).toHaveAttribute("href", `/api/v1/auth/google/start?origin=signup&next=${encodeURIComponent(RETURN_TO)}`);
+  });
 
   test("the login page also signs in with Google, and shows why it failed", async ({ page }) => {
     await page.goto("/login?error=cancelled");
@@ -549,6 +561,21 @@ test.describe("Trial onboarding", () => {
     await onboardingPage.goToDashboard().click();
 
     await page.waitForURL(`/dashboard/${TRIAL_ORG_ID}`);
+  });
+
+  test("someone sent to sign in goes back to that page once onboarding is done, even after a payment page", async ({ page }) => {
+    const data = await signedInTrialUser(page);
+    await data.onboarding.interceptGetOnboarding();
+    const completions = await data.onboarding.interceptCompleteOnboarding([204], { required: false });
+    const wizard = new OnboardingPage(page);
+
+    await page.goto(`/onboarding?next=${encodeURIComponent(RETURN_TO)}`);
+    await expect(wizard.laterAction()).toBeVisible();
+    await page.goto("/onboarding?subscription=cancelled");
+    await wizard.laterAction().click();
+
+    await page.waitForURL(RETURN_TO);
+    expect(completions).toHaveLength(1);
   });
 
   test("a finished user who opens onboarding lands on the dashboard", async ({ page }) => {

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
+from urllib.parse import urlencode
 from uuid import UUID, uuid7
 
 import jwt
@@ -112,6 +113,11 @@ def safe_return_path(path: str | None) -> str | None:
     return path
 
 
+def _with_query(url: str, **values: str | None) -> str:
+    query = urlencode({key: value for key, value in values.items() if value})
+    return f"{url}?{query}" if query else url
+
+
 @dataclass(frozen=True)
 class _SignInState:
     origin: str
@@ -150,14 +156,14 @@ class GoogleSignInService:
         # and the code exchange.
         return f"{self.config.web_app_url}/api/v1/auth/google/callback"
 
-    def _page(self, origin: str, error: SignInError | None = None) -> str:
+    def _page(self, origin: str, error: SignInError | None = None, return_path: str | None = None) -> str:
         page = origin if origin in SIGN_IN_ORIGINS else "signup"
         url = f"{self.config.web_app_url}/{page}"
-        return f"{url}?error={error.value}" if error else url
+        return _with_query(url, error=error.value if error else None, next=safe_return_path(return_path))
 
     def start(self, origin: str, tier_key: str | None = None, return_path: str | None = None) -> SignInStart:
         if not self.google.configured:
-            return SignInStart(redirect_url=self._page(origin, SignInError.UNAVAILABLE), nonce=None)
+            return SignInStart(redirect_url=self._page(origin, SignInError.UNAVAILABLE, return_path), nonce=None)
         nonce = secrets.token_urlsafe(32)
         state = jwt.encode(
             {
@@ -201,25 +207,25 @@ class GoogleSignInService:
         read = self._read_state(state, nonce)
         if read is None:
             return SignInOutcome(redirect_url=self._page("signup", SignInError.FAILED))
-        origin = read.origin
+        origin, return_path = read.origin, read.return_path
         if error:
             # Google reports a cancelled consent screen as access_denied; anything else
             # it sends back here is a failure on its side.
             refused = SignInError.CANCELLED if error == "access_denied" else SignInError.FAILED
-            return SignInOutcome(redirect_url=self._page(origin, refused))
+            return SignInOutcome(redirect_url=self._page(origin, refused, return_path))
         if not code:
-            return SignInOutcome(redirect_url=self._page(origin, SignInError.FAILED))
+            return SignInOutcome(redirect_url=self._page(origin, SignInError.FAILED, return_path))
         try:
             identity = self.google.exchange_code(code=code, redirect_uri=self.redirect_uri())
             signed_in = self._sign_in(identity, read.tier_key)
         except GoogleIdentityUnavailable:
             logger.warning("Google sign-in could not reach Google")
-            return SignInOutcome(redirect_url=self._page(origin, SignInError.UNAVAILABLE))
+            return SignInOutcome(redirect_url=self._page(origin, SignInError.UNAVAILABLE, return_path))
         except GoogleIdentityError as exc:
             logger.warning("Google sign-in refused: %s", exc)
-            return SignInOutcome(redirect_url=self._page(origin, SignInError.FAILED))
+            return SignInOutcome(redirect_url=self._page(origin, SignInError.FAILED, return_path))
         except _SignInRefused as refused:
-            return SignInOutcome(redirect_url=self._page(origin, refused.error))
+            return SignInOutcome(redirect_url=self._page(origin, refused.error, return_path))
         user = signed_in.user
         refresh_token = self.auth_service.create_refresh_token(
             TokenData(user_id=str(user.id), stamp=user.security_stamp, credential_class=CredentialClass.USER_SESSION)
@@ -229,9 +235,10 @@ class GoogleSignInService:
             self.auth_service.record_login(user.id, GOOGLE_LOGIN_METHOD)
         # The web app trades the refresh cookie for an access token on its first request.
         onboarding = user.signed_up_at is not None and user.onboarding_completed_at is None
-        landing = "/onboarding" if onboarding else read.return_path or "/dashboard"
-        if onboarding and read.tier_key:
-            landing = f"/onboarding?tier={read.tier_key}"
+        if onboarding:
+            landing = _with_query("/onboarding", tier=read.tier_key, next=return_path)
+        else:
+            landing = return_path or "/dashboard"
         return SignInOutcome(redirect_url=f"{self.config.web_app_url}{landing}", refresh_token=refresh_token)
 
     def _sign_in(self, identity: GoogleIdentity, tier_key: str | None = None) -> _SignedIn:

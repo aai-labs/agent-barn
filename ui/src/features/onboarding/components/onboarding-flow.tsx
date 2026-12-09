@@ -18,6 +18,7 @@ import { useOfferedTiers } from "@/features/tiers/hooks/use-offered-tiers";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
 import { useOnboarding, useOnboardingActions } from "../hooks/use-onboarding";
+import { forgetOnboardingReturnPath, rememberOnboardingReturnPath } from "../onboarding-return-path";
 import type { Onboarding } from "../schemas";
 import { AccountOpeningScreen } from "./account-opening-screen";
 import { ChooseStep, ContinueButton } from "./choose-step";
@@ -52,6 +53,8 @@ export function OnboardingFlow() {
   // The tier step comes first while there is a tier to choose, and once only.
   const searchParams = useSearchParams();
   const requestedTier = searchParams?.get("tier") ?? null;
+  // The page that sent this person to sign in; once onboarding is done they go back to it.
+  const [returnPath] = useState(() => rememberOnboardingReturnPath(searchParams?.get("next")));
   // Back from a payment provider's page: wait for its confirmation before going on.
   const [subscriptionReturn] = useState(() => searchParams?.get("subscription") ?? null);
   const [confirmSlow, setConfirmSlow] = useState(false);
@@ -87,8 +90,10 @@ export function OnboardingFlow() {
   }, [subscriptionReturn, billing?.subscription, trialOrganizationId, queryClient]);
 
   useEffect(() => {
-    if (onboarding && !onboarding.required && stage === "choose") router.replace("/dashboard");
-  }, [onboarding, stage, router]);
+    if (!onboarding || onboarding.required || stage !== "choose") return;
+    forgetOnboardingReturnPath();
+    router.replace(returnPath ?? "/dashboard");
+  }, [onboarding, stage, router, returnPath]);
 
   useEffect(() => {
     if (trialOrganizationId && !organizationReady) setOrganizationId(user.id, trialOrganizationId);
@@ -126,7 +131,12 @@ export function OnboardingFlow() {
     setReturnTo(to);
     setStage("finish");
     complete.mutate(undefined, {
-      onSuccess: () => to ? router.push(to) : setStage("done"),
+      onSuccess: () => {
+        forgetOnboardingReturnPath();
+        const target = returnPath ?? to;
+        if (target) router.push(target);
+        else setStage("done");
+      },
     });
   }
 
@@ -370,7 +380,10 @@ export function OnboardingFlow() {
         }
         setSkipping(true);
         complete.mutate(undefined, {
-          onSuccess: () => router.push(chatHref),
+          onSuccess: () => {
+            forgetOnboardingReturnPath();
+            router.push(returnPath ?? chatHref);
+          },
           onError: () => setSkipping(false),
         });
       }}
