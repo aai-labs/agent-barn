@@ -925,7 +925,9 @@ That editorial process does not change tag, image, or deployment rules.
   the kubelet authorizes as `nodes/proxy`). It is never in a chart. Set
   `KUBELET_STATS_SERVICE_ACCOUNT` in `.env.deploy` to the ServiceAccount the API pod's
   kubeconfig (`POD_KUBECONFIG_B64`) authenticates as, and `deploy.sh` applies
-  `k8s/kubelet-stats-reader.yaml` and binds it; this needs cluster-admin. Without it, Agent
+  `k8s/kubelet-stats-reader.yaml` and binds it, and helmfile turns the read on in the API
+  (`kubeletStats.enabled`); this needs cluster-admin. Without it, the API never contacts a
+  kubelet, Agent
   volumes are measured from inside each Agent and platform volumes show as not measured. Do
   not grant it on the shared cluster. Check with `kubectl auth can-i get nodes
   --subresource=stats` against the pod's kubeconfig.
