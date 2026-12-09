@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from injector import inject, singleton
 from sqlalchemy import and_, func, or_
@@ -9,6 +9,7 @@ from sqlmodel import Session, col, select
 
 from api.domains.agent_webhooks.models import (
     AgentWebhook,
+    WebhookAuthMode,
     WebhookDeliveryPlatform,
     WebhookInvocation,
     WebhookInvocationRead,
@@ -16,6 +17,14 @@ from api.domains.agent_webhooks.models import (
 )
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import agent_scope_predicates
+from api.domains.events.catalog import (
+    AGENT_WEBHOOK_CREATED,
+    AGENT_WEBHOOK_RETIRED,
+    AGENT_WEBHOOK_ROTATED,
+    EVENT_REGISTRY,
+)
+from api.domains.events.models import ActorIdentity, EventDelivery, SubjectIdentity, SubjectIdentityType
+from api.domains.events.repository import OutboxMessageRepository
 from api.domains.rbac.policy import AuthorizationScope
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.infrastructure.shared.models import PaginatedItems, Pagination
@@ -23,10 +32,26 @@ from api.infrastructure.shared.models import PaginatedItems, Pagination
 # Longer than a whole dispatch (three 10s attempts plus backoff), so a RECEIVED row
 # this old was abandoned by a crashed or restarted API process, not still in flight.
 STALLED_DISPATCH_AFTER = timedelta(minutes=2)
+# Accepted invocations per webhook within the window, in either authentication mode.
+INGRESS_RATE_LIMIT = 30
+INGRESS_RATE_WINDOW = timedelta(seconds=60)
 
 
 class AgentWebhookConflictError(RuntimeError):
     pass
+
+
+class WebhookRateLimitedError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class WebhookAuditActor:
+    """Who issued, rotated or destroyed a webhook credential, for its Security Audit event."""
+
+    actor: ActorIdentity
+    actor_display: str
+    agent_name: str
 
 
 @inject
@@ -34,6 +59,39 @@ class AgentWebhookConflictError(RuntimeError):
 @dataclass
 class AgentWebhookRepository:
     delegate: PostgresRepositoryDelegate
+    outbox: OutboxMessageRepository
+
+    def _stage_credential_event(
+        self,
+        session: Session,
+        webhook: AgentWebhook,
+        event_name: str,
+        audit: WebhookAuditActor,
+    ) -> list[UUID]:
+        event = EVENT_REGISTRY.build_event(
+            event_name=event_name,
+            schema_version=1,
+            occurred_at=datetime.now(UTC),
+            organization_id=webhook.organization_id,
+            actor=audit.actor,
+            subject=SubjectIdentity(
+                type=SubjectIdentityType.AGENT,
+                id=webhook.agent_id,
+                organization_id=webhook.organization_id,
+            ),
+            correlation_id=uuid4(),
+            payload={
+                "organization_id": webhook.organization_id,
+                "agent_id": webhook.agent_id,
+                "webhook_id": webhook.id,
+                "display_name": webhook.display_name,
+                "auth_mode": WebhookAuthMode(webhook.auth_mode).value,
+                "actor_display": audit.actor_display,
+                "subject_display": audit.agent_name,
+            },
+        )
+        self.outbox.stage(session=session, registry=EVENT_REGISTRY, event=event)
+        return list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
 
     def list_active_in_scope(self, agent_id: UUID, authorization_scope: AuthorizationScope) -> list[AgentWebhook]:
         with Session(self.delegate.engine) as session:
@@ -81,13 +139,15 @@ class AgentWebhookRepository:
                 )
             ).one_or_none()
 
-    def create(self, webhook: AgentWebhook) -> AgentWebhook:
+    def create(self, webhook: AgentWebhook, audit: WebhookAuditActor) -> tuple[AgentWebhook, list[UUID]]:
         try:
             with Session(self.delegate.engine, expire_on_commit=False) as session:
                 session.add(webhook)
+                session.flush()
+                delivery_ids = self._stage_credential_event(session, webhook, AGENT_WEBHOOK_CREATED, audit)
                 session.commit()
                 session.refresh(webhook)
-                return webhook
+                return webhook, delivery_ids
         except IntegrityError as exc:
             raise AgentWebhookConflictError("An active webhook with that name already exists") from exc
 
@@ -99,20 +159,10 @@ class AgentWebhookRepository:
         display_name: str | None = None,
         delivery_platform: WebhookDeliveryPlatform | None = None,
         enabled: bool | None = None,
-        signing_secret_encrypted: str | None = None,
     ) -> AgentWebhook:
         try:
             with Session(self.delegate.engine, expire_on_commit=False) as session:
-                webhook = session.exec(
-                    select(AgentWebhook)
-                    .where(
-                        col(AgentWebhook.id) == webhook_id,
-                        col(AgentWebhook.retired_at).is_(None),
-                    )
-                    .with_for_update()
-                ).one_or_none()
-                if webhook is None or webhook.revision != expected_revision:
-                    raise AgentWebhookConflictError("Agent Webhook changed; refresh and retry")
+                webhook = self._lock_active(session, webhook_id, expected_revision)
                 if display_name is not None:
                     webhook.display_name = display_name
                 if delivery_platform is not None:
@@ -121,8 +171,6 @@ class AgentWebhookRepository:
                     webhook.enabled = enabled
                 if enabled:
                     webhook.resume()
-                if signing_secret_encrypted is not None:
-                    webhook.signing_secret_encrypted = signing_secret_encrypted
                 webhook.revision += 1
                 webhook.updated_at = datetime.now(UTC)
                 session.add(webhook)
@@ -132,13 +180,33 @@ class AgentWebhookRepository:
         except IntegrityError as exc:
             raise AgentWebhookConflictError("An active webhook with that name already exists") from exc
 
-    def retire(self, webhook_id: UUID, *, expected_revision: int) -> bool:
+    def rotate(
+        self,
+        webhook_id: UUID,
+        *,
+        expected_revision: int,
+        signing_secret_encrypted: str,
+        audit: WebhookAuditActor,
+    ) -> tuple[AgentWebhook, list[UUID]]:
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            webhook = self._lock_active(session, webhook_id, expected_revision)
+            webhook.signing_secret_encrypted = signing_secret_encrypted
+            webhook.revision += 1
+            webhook.updated_at = datetime.now(UTC)
+            session.add(webhook)
+            delivery_ids = self._stage_credential_event(session, webhook, AGENT_WEBHOOK_ROTATED, audit)
+            session.commit()
+            session.refresh(webhook)
+            return webhook, delivery_ids
+
+    def retire(self, webhook_id: UUID, *, expected_revision: int, audit: WebhookAuditActor) -> list[UUID] | None:
+        """Retire the webhook and destroy its credential; None when it was already gone."""
         with Session(self.delegate.engine) as session:
             webhook = session.exec(
                 select(AgentWebhook).where(col(AgentWebhook.id) == webhook_id).with_for_update()
             ).one_or_none()
             if webhook is None or webhook.retired_at is not None:
-                return False
+                return None
             if webhook.revision != expected_revision:
                 raise AgentWebhookConflictError("Agent Webhook changed; refresh and retry")
             now = datetime.now(UTC)
@@ -148,8 +216,23 @@ class AgentWebhookRepository:
             webhook.updated_at = now
             webhook.revision += 1
             session.add(webhook)
+            delivery_ids = self._stage_credential_event(session, webhook, AGENT_WEBHOOK_RETIRED, audit)
             session.commit()
-            return True
+            return delivery_ids
+
+    @staticmethod
+    def _lock_active(session: Session, webhook_id: UUID, expected_revision: int) -> AgentWebhook:
+        webhook = session.exec(
+            select(AgentWebhook)
+            .where(
+                col(AgentWebhook.id) == webhook_id,
+                col(AgentWebhook.retired_at).is_(None),
+            )
+            .with_for_update()
+        ).one_or_none()
+        if webhook is None or webhook.revision != expected_revision:
+            raise AgentWebhookConflictError("Agent Webhook changed; refresh and retry")
+        return webhook
 
     def accept_invocation(
         self,
@@ -170,6 +253,27 @@ class AgentWebhookRepository:
                     or current.revision != webhook.revision
                 ):
                     raise PermissionError("Agent Webhook is no longer active")
+                if external_event_id is not None:
+                    # A repeated event_id returns the original before the rate limit, so a
+                    # caller's retry still gets its duplicate 202.
+                    existing = session.exec(
+                        select(WebhookInvocation).where(
+                            col(WebhookInvocation.webhook_id) == current.id,
+                            col(WebhookInvocation.external_event_id) == external_event_id,
+                        )
+                    ).one_or_none()
+                    if existing is not None:
+                        return existing, True
+                recent = session.scalar(
+                    select(func.count())
+                    .select_from(WebhookInvocation)
+                    .where(
+                        col(WebhookInvocation.webhook_id) == current.id,
+                        col(WebhookInvocation.created_at) >= datetime.now(UTC) - INGRESS_RATE_WINDOW,
+                    )
+                )
+                if (recent or 0) >= INGRESS_RATE_LIMIT:
+                    raise WebhookRateLimitedError("Too many webhook requests")
                 invocation = WebhookInvocation(
                     organization_id=current.organization_id,
                     agent_id=current.agent_id,

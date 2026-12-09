@@ -4,10 +4,10 @@ Related context: [`../agent-webhooks.md`](../agent-webhooks.md), [`../../archite
 
 ## Current state
 
-- Delivered: independent Agent Webhook configuration and signed ingress, idempotent Webhook Invocations, direct native Agent Trigger Job submission for Hermes/OpenClaw, bounded submission retries, explicit failed-submission retry, and the webhook-specific UI.
+- Delivered: independent Agent Webhook configuration and signed or bearer-token ingress, idempotent Webhook Invocations, direct native Agent Trigger Job submission for Hermes/OpenClaw, bounded submission retries, explicit failed-submission retry, and the webhook-specific UI.
 - Removed: the unreleased Communications-backed webhook Platform, event-specific Communication Delivery behavior, and their tests and UI filtering. See the [Communications change log](../communications/CHANGELOG.md).
 - Preserved: Web Chat/Email gateway behavior and the shared runtime protocol remain supported. The adapter uses version 2; version 1 and staging-only version 3 remain accepted for existing consumers. Native chat follows the [fixed transport contract](../../architecture/runtime-and-deployment.md#platform-plugin-boundary).
-- Next: nothing outstanding; per-webhook channel selection stays deferred.
+- Next: a "No channel post" delivery choice. Per-webhook channel selection stays deferred.
 - Blockers: none.
 
 ## Slice history
@@ -45,3 +45,12 @@ Related context: [`../agent-webhooks.md`](../agent-webhooks.md), [`../../archite
 ### 2026-09-23 — Public ingress route
 
 - The API ingress now routes `/agent-hooks/v1` to the API. It previously exposed only `/api` and `/communications/v1/webhooks`, so external callers got Traefik's `404 page not found`.
+
+### 2026-12-09 — Bearer-token authentication
+
+- Added a per-webhook authentication mode, `signed` (default, unchanged) or `token`, fixed at creation. Token mode accepts `Authorization: Bearer <token>`, compared in constant time, so callers that cannot compute an HMAC, such as Jira Automation's "Send web request", can trigger an Agent. Token-mode requests must carry `event_id`. See the [ADR](../../adr/2026-12-09-agent-webhooks-accept-a-per-webhook-bearer-token.md).
+- Tokens are `abwh_` plus 256 random bits, stored encrypted in the existing credential column, and issued, shown once, rotated and destroyed like the signing secret under the same permissions.
+- Ingress now refuses more than 30 new invocations per webhook per minute with `429` and `Retry-After: 60`, in both modes. A repeated `event_id` still returns its duplicate.
+- Webhook credential issue, rotation and retirement are recorded in the Security Audit as `agent_webhook.created`, `.rotated` and `.retired`, in both modes.
+- The UI offers the authentication choice on create, reveals the token once with a bearer `curl` example, and words rotation per mode.
+- Added migration `95f22af4c8b3`. Existing webhooks become `signed`. Its downgrade refuses while token-mode webhooks exist, active or retired; retire and delete them first.

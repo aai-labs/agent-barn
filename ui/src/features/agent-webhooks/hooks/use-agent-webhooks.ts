@@ -20,6 +20,7 @@ import {
   WebhookInvocationSchema,
   type AgentWebhook,
   type PaginatedWebhookInvocations,
+  type WebhookAuthMode,
   type WebhookDeliveryPlatform,
   type WebhookDeliveryPlatformRead,
   type WebhookInvocation,
@@ -117,6 +118,7 @@ export function useAgentWebhookActions() {
     }: {
       agentId: string;
       displayName: string;
+      authMode: WebhookAuthMode;
       deliveryPlatform: WebhookDeliveryPlatform;
     }) => {
       const response = await api.post<AgentWebhook>(

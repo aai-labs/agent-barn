@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 
 import { TEST_ORG_ID } from "../constants";
 import {
+  MOCK_ROTATED_WEBHOOK_TOKEN,
   MOCK_SIGNING_SECRET,
+  MOCK_WEBHOOK_TOKEN,
   mockAgentWebhook,
 } from "../fixtures/agent-webhooks";
 import { AgentWebhooksPage } from "../pages/agent-webhooks-page.po";
@@ -56,6 +58,54 @@ test.describe("Agent Webhooks", () => {
       page.getByRole("heading", { name: "CI pipeline" }),
     ).toBeVisible();
     await expect(page.getByText(MOCK_SIGNING_SECRET)).toHaveCount(0);
+  });
+
+  test("reveals a bearer token once with a header example that needs no signing", async ({
+    page,
+  }) => {
+    const webhooksPage = new AgentWebhooksPage(page);
+
+    await webhooksPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    await webhooksPage.createWebhook("Jira PROJ", { authMode: "token" });
+
+    await expect(webhooksPage.token()).toHaveValue(MOCK_WEBHOOK_TOKEN);
+    await expect(webhooksPage.signingSecret()).toHaveCount(0);
+    await expect(webhooksPage.exampleRequest()).toContainText(
+      `Authorization: Bearer ${MOCK_WEBHOOK_TOKEN}`,
+    );
+    await expect(webhooksPage.exampleRequest()).toContainText('"event_id"');
+    await expect(webhooksPage.exampleRequest()).not.toContainText("openssl");
+    await expect(
+      page.getByText(/event_id: it is required for this webhook/),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "I've copied the token" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Jira PROJ" }),
+    ).toBeVisible();
+    await expect(page.getByText("Bearer token", { exact: true })).toBeVisible();
+    await expect(page.getByText(MOCK_WEBHOOK_TOKEN)).toHaveCount(0);
+  });
+
+  test("rotates a token with token wording and reveals the new one", async ({
+    page,
+  }) => {
+    const webhooksPage = new AgentWebhooksPage(page);
+
+    await webhooksPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    await webhooksPage.createWebhook("Jira PROJ", { authMode: "token" });
+    await page.getByRole("button", { name: "I've copied the token" }).click();
+
+    await page.getByRole("button", { name: "Rotate token" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Rotate the token?" }),
+    ).toBeVisible();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Rotate token" })
+      .click();
+
+    await expect(webhooksPage.token()).toHaveValue(MOCK_ROTATED_WEBHOOK_TOKEN);
   });
 
   test("does not repeat the platform when the connection has the same name", async ({

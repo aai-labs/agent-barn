@@ -28,6 +28,9 @@ AGENT_MANAGED_UPDATE_BACKUP_SKIPPED = "agent.managed_update.backup_skipped"
 AGENT_SECRET_ADDED = "agent.secret.added"
 AGENT_SECRET_UPDATED = "agent.secret.updated"
 AGENT_SECRET_REMOVED = "agent.secret.removed"
+AGENT_WEBHOOK_CREATED = "agent_webhook.created"
+AGENT_WEBHOOK_ROTATED = "agent_webhook.rotated"
+AGENT_WEBHOOK_RETIRED = "agent_webhook.retired"
 AGENT_MEMORY_ENABLED = "agent.memory.enabled"
 AGENT_MEMORY_DISABLED = "agent.memory.disabled"
 AGENT_MEMORY_GRANT_CREATED = "agent.memory_grant.created"
@@ -344,6 +347,24 @@ class AgentSecretChangedPayload(BaseModel):
     provider: str
     label: str
     shared_reference_id: UUID | None
+    actor_display: str
+    subject_display: str
+
+
+class AgentWebhookCredentialChangedPayload(BaseModel):
+    """An Agent Webhook's credential was issued, rotated or destroyed.
+
+    Like AgentSecretChangedPayload, the keys avoid "secret", "credential" and
+    "token" (the registry's sensitive-key filter), and the payload never
+    carries the signing secret or bearer token itself."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    webhook_id: UUID
+    display_name: str
+    auth_mode: str
     actor_display: str
     subject_display: str
 
@@ -1420,6 +1441,16 @@ def build_default_event_registry() -> DomainEventRegistry:
                 event_name=event_name,
                 schema_version=1,
                 payload_model=AgentSecretChangedPayload,
+                handler_names=(SECURITY_AUDIT_HANDLER,),
+                event_scope=EventScope.ORGANIZATION,
+            )
+        )
+    for event_name in (AGENT_WEBHOOK_CREATED, AGENT_WEBHOOK_ROTATED, AGENT_WEBHOOK_RETIRED):
+        registry.register(
+            DomainEventDefinition(
+                event_name=event_name,
+                schema_version=1,
+                payload_model=AgentWebhookCredentialChangedPayload,
                 handler_names=(SECURITY_AUDIT_HANDLER,),
                 event_scope=EventScope.ORGANIZATION,
             )
