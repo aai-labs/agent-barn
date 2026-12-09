@@ -132,23 +132,12 @@ def test_the_plugin_registers_only_the_workflow_tool_without_native_slack(tmp_pa
     assert_that(tool["description"], contains_string("run_page_url"))
 
 
-def test_with_native_slack_the_plugin_also_adds_the_agentbarn_command_for_slack_only(tmp_path: Path):
+def test_with_native_slack_the_plugin_still_adds_no_slash_command(tmp_path: Path):
+    # Slack gives a command to one app per workspace; a person asks the Agent to link instead.
     driven = _drive(tmp_path, [], AGENTBARN_NATIVE_CHANNELS="teams,slack")
 
     assert_that(driven["hooks"], equal_to([]))
-    assert_that(
-        driven["commands"],
-        equal_to(
-            [
-                {
-                    "name": "agentbarn",
-                    "description": "Link your Slack account to Agent Barn",
-                    "channels": ["slack"],
-                    "acceptsArgs": True,
-                }
-            ]
-        ),
-    )
+    assert_that(driven["commands"], equal_to([]))
     assert_that([tool["name"] for tool in driven["tools"]], equal_to(["agentbarn_workflow"]))
 
 
@@ -411,75 +400,6 @@ def test_a_bot_without_its_own_identity_does_not_act_as_the_parent(tmp_path: Pat
     )["results"]
 
     assert_that(_output(result)["error"], contains_string("unavailable"))
-    assert_that(_calls(tmp_path), equal_to([]))
-
-
-# --- /agentbarn link ---
-
-
-def _command(args: str = "link", sender: str | None = "U0456EFGH", channel: str = "slack", **ctx) -> dict:
-    """OpenClaw running the plugin's `/agentbarn` for a Slack slash command."""
-    return {"command": "agentbarn", "ctx": {"channel": channel, "senderId": sender, "args": args, **ctx}}
-
-
-def _agentbarn(tmp_path: Path, step: dict, **env: str):
-    [result] = _drive(tmp_path, [step], AGENTBARN_NATIVE_CHANNELS="slack", **env)["results"]
-    return result
-
-
-@pytest.mark.parametrize("sender", ["U0456EFGH", "slack:u0456efgh"])
-def test_agentbarn_link_has_agent_barn_send_a_link_to_whoever_slack_says_typed_it(tmp_path: Path, sender: str):
-    result = _agentbarn(tmp_path, _command(sender=sender))
-
-    [call] = _calls(tmp_path)
-    assert_that(call["argv"], equal_to(["link-slack", "--user=U0456EFGH"]))
-    assert_that(call["env"], equal_to(_IDENTITY))
-    assert_that(result, equal_to({"text": _SENT}))
-
-
-@pytest.mark.parametrize(
-    "names_the_bot",
-    [{"agentId": _BOT_ID}, {"sessionKey": f"agent:{_BOT_ID}:slack:direct:u0456efgh"}, {"accountId": _BOT_ID}],
-    ids=["agent id", "session key", "slack account"],
-)
-def test_agentbarn_link_for_a_bot_asks_as_that_bot(tmp_path: Path, names_the_bot: dict):
-    pod = _bot_pod(tmp_path)
-
-    _agentbarn(tmp_path, _command(**names_the_bot), BOT_SECRET_ROOT=pod)
-
-    [call] = _calls(tmp_path)
-    assert_that(call["env"]["AGENT_ID"], equal_to(_BOT_ID))
-
-
-def test_agentbarn_link_on_the_default_slack_account_asks_as_the_main_agent(tmp_path: Path):
-    _agentbarn(tmp_path, _command(accountId="default"))
-
-    [call] = _calls(tmp_path)
-    assert_that(call["env"], equal_to(_IDENTITY))
-
-
-def test_agentbarn_link_agent_barn_refused_is_still_answered(tmp_path: Path):
-    result = _agentbarn(tmp_path, _command(), FAKE_WORKFLOW_FAIL="1")
-
-    assert_that(result, equal_to({"text": "Agent Barn could not link your Slack account just now. Try again shortly."}))
-
-
-@pytest.mark.parametrize(
-    ("step", "reply"),
-    [
-        (_command(""), "Type `/agentbarn link`"),
-        (_command("link U0999"), "Type `/agentbarn link`"),
-        (_command("unlink"), "Type `/agentbarn link`"),
-        (_command(channel="msteams"), "works in Slack"),
-        (_command(sender=None), "works in Slack"),
-        (_command(sender="C0123ABCD"), "works in Slack"),
-    ],
-    ids=["no words", "someone else", "another word", "another platform", "no sender", "not a user"],
-)
-def test_anything_but_agentbarn_link_from_a_slack_user_only_explains_it(tmp_path: Path, step: dict, reply: str):
-    result = _agentbarn(tmp_path, step)
-
-    assert_that(result["text"], contains_string(reply))
     assert_that(_calls(tmp_path), equal_to([]))
 
 

@@ -8,8 +8,7 @@
 // the person it answers, which Agent Barn checks with Slack itself.
 //
 // In Slack its `link` action has Agent Barn send the person the run answers a link to link their Slack
-// account. With native Slack it also adds `/agentbarn link`, which does the same for the Slack user who typed
-// it, in apps whose manifest still declares the command; the reply goes to that person only.
+// account.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { join as joinPath } from "node:path";
@@ -32,13 +31,6 @@ const NO_CONVERSATION =
   "Ask them to make the request there, or to use the Workflows page in the dashboard.";
 const UNAVAILABLE = "Agent Barn workflows are unavailable right now, so nothing was confirmed.";
 const NO_ANSWER = "Agent Barn workflows did not answer in time, so whether this happened is unknown. Check before trying again.";
-const COMMAND_NAME = "agentbarn";
-const SLACK_USER = /^[UW][A-Z0-9]{1,63}$/;
-const LINK_TIMEOUT_MS = 60_000;
-const LINK_FAILED = "Agent Barn could not link your Slack account just now. Try again shortly.";
-const COMMAND_HELP =
-  "Type `/agentbarn link` to link your Slack account to Agent Barn, so its Agents here can act for you.";
-const SLACK_ONLY = "`/agentbarn` works in Slack.";
 
 const PARAMETERS = {
   type: "object",
@@ -229,8 +221,7 @@ const textResult = (value) => ({ content: [{ type: "text", text: JSON.stringify(
 
 const text = (value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
 
-// A Slack id as Slack writes it, from OpenClaw's channel-scoped form (`U123` or `slack:U123`), so
-// the grant request and `/agentbarn link` name a person the same way.
+// A Slack id as Slack writes it, from OpenClaw's channel-scoped form (`U123` or `slack:U123`).
 const slackId = (value) => text(value).split(":").pop().toUpperCase();
 
 // How the command names the conversation this run answers; null when it has none. A Slack run
@@ -267,28 +258,6 @@ async function executeTool(ctx, params) {
   }
 }
 
-// The Slack user who typed a command, from OpenClaw's channel-scoped sender id (`U123` or `slack:U123`).
-function slackUser(ctx) {
-  if (text(ctx?.channel).toLowerCase() !== SLACK) return null;
-  const user = slackId(ctx?.senderId ?? ctx?.from);
-  return SLACK_USER.test(user) ? user : null;
-}
-
-// `/agentbarn link`: Agent Barn sends the Slack user who typed it a link, in their own direct messages.
-async function agentbarnCommand(ctx) {
-  const user = slackUser(ctx);
-  if (!user) return { text: SLACK_ONLY };
-  if (text(ctx?.args).split(/\s+/).filter(Boolean).join(" ") !== "link") return { text: COMMAND_HELP };
-  const { ok, output } = await run(agentOf(ctx), ["link-slack", `--user=${user}`], "", {}, LINK_TIMEOUT_MS);
-  let reply = null;
-  try {
-    reply = ok ? JSON.parse(output)?.message : null;
-  } catch {
-    reply = null;
-  }
-  return { text: typeof reply === "string" && reply ? reply : LINK_FAILED };
-}
-
 export default {
   id: "agentbarn-workflows",
   name: "Agent Barn Workflows",
@@ -314,16 +283,5 @@ export default {
       parameters: PARAMETERS,
       execute: (_toolCallId, params) => executeTool(ctx, params),
     }), { name: TOOL });
-    // Slack delivers the command over the app's socket, so only a pod running the Slack app itself gets it.
-    const native = (process.env.AGENTBARN_NATIVE_CHANNELS || "").split(",");
-    if (native.includes(SLACK)) {
-      api.registerCommand({
-        name: COMMAND_NAME,
-        description: "Link your Slack account to Agent Barn",
-        channels: [SLACK],
-        acceptsArgs: true,
-        handler: agentbarnCommand,
-      });
-    }
   },
 };

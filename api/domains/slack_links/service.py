@@ -2,8 +2,8 @@
 
 Agent Barn never receives Slack's events itself: each Agent's Slack app runs in its pod. What
 links a Slack user to a Member is therefore settled with Slack directly, using the Slack
-Connection's own bot token: when a Slack user asks an Agent (or types `/agentbarn link` in an older
-app), Agent Barn itself sends the link into that Slack user's direct messages with the app, so only they get it, and an email match uses the
+Connection's own bot token: when a Slack user asks an Agent to link them, Agent Barn itself sends
+the link into that Slack user's direct messages with the app, so only they get it, and an email match uses the
 profile Slack returns for that user.
 """
 
@@ -27,11 +27,10 @@ from api.domains.communications.repository import CommunicationConnectionReposit
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
 from api.domains.slack_links.models import (
-    SlackCommandReply,
     SlackLinkAsk,
-    SlackLinkCommand,
     SlackLinkMethod,
     SlackLinkRead,
+    SlackLinkReply,
     SlackLinkRequestRead,
     SlackLinkToken,
 )
@@ -159,7 +158,7 @@ class SlackLinkService:
 
     # --- the Agent's side -----------------------------------------------------------------------
 
-    def ask_link(self, agent: Agent, ask: SlackLinkAsk) -> SlackCommandReply:
+    def ask_link(self, agent: Agent, ask: SlackLinkAsk) -> SlackLinkReply:
         """Send a link to the person who asked the Agent for one, once Slack shows they wrote last there.
 
         The runtime names the conversation and the person its turn answers; the check keeps the link
@@ -168,27 +167,26 @@ class SlackLinkService:
         channel_id, user_id = ask.channel_id.upper(), ask.user_id.upper()
         since = datetime.now(UTC) - ASK_WINDOW
         if self.recent_message(agent, channel_id, user_id, ask.thread_ts, since) is None:
-            return SlackCommandReply(message=_NOT_ASKED)
-        return self.request_link(agent, SlackLinkCommand(user_id=user_id))
+            return SlackLinkReply(message=_NOT_ASKED)
+        return self._send_link(agent, user_id)
 
-    def request_link(self, agent: Agent, command: SlackLinkCommand) -> SlackCommandReply:
-        """Send the Slack user the runtime names a one-time link, into their own direct messages.
+    def _send_link(self, agent: Agent, slack_user_id: str) -> SlackLinkReply:
+        """Send a Slack user a one-time link, into their own direct messages.
 
-        They typed `/agentbarn link`, or asked the Agent and `ask_link` checked it. Agent Barn sends the
-        link itself, so it reaches that Slack user and nobody else, whoever the runtime names.
+        Agent Barn sends the link itself, so it reaches that Slack user and nobody else.
         """
         connection, client = self._slack(agent)
         try:
-            user = client.get_user(command.user_id)
+            user = client.get_user(slack_user_id)
         except SlackFetchError:
-            return SlackCommandReply(message=_UNREACHABLE)
+            return SlackLinkReply(message=_UNREACHABLE)
         if user.get("deleted") or user.get("is_bot") or user.get("is_app_user"):
-            return SlackCommandReply(message=_NOT_A_PERSON)
+            return SlackLinkReply(message=_NOT_A_PERSON)
         try:
             team_id, team_name = self._workspace(connection, client)
         except SlackFetchError:
-            return SlackCommandReply(message=_UNREACHABLE)
-        identity = SlackIdentity(team_id, team_name, command.user_id, self._user_name(user))
+            return SlackLinkReply(message=_UNREACHABLE)
+        identity = SlackIdentity(team_id, team_name, slack_user_id, self._user_name(user))
         token = secrets.token_urlsafe(32)
         now = datetime.now(UTC)
         self.repository.create_request(
@@ -201,11 +199,11 @@ class SlackLinkService:
         # The secret rides in the fragment, which browsers never send to a server.
         url = f"{self.config.web_app_url.rstrip('/')}/dashboard/{agent.organization_id}/slack-link#{token}"
         try:
-            client.post_message(client.open_dm(command.user_id), _DM.format(url=url))
+            client.post_message(client.open_dm(slack_user_id), _DM.format(url=url))
         except Exception:
             logger.warning("Could not send a Slack link to a user of Agent %s", agent.id, exc_info=True)
-            return SlackCommandReply(message=_NO_DM)
-        return SlackCommandReply(message=_SENT)
+            return SlackLinkReply(message=_NO_DM)
+        return SlackLinkReply(message=_SENT)
 
     def recent_message(
         self, agent: Agent, channel_id: str, user_id: str, thread_ts: str | None, since: datetime

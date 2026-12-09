@@ -7,18 +7,14 @@ Member who wrote there moments ago. Hermes binds an API-server turn's tools to i
 Communications adapter records which conversation each run belongs to and the tool looks it up.
 
 In Slack its `link` action has Agent Barn send the person the turn answers a link to link their Slack
-account. With native Slack it also adds `/agentbarn link`, which does the same for the Slack user who
-typed it, in apps whose manifest still declares the command; the reply goes to that person only.
+account.
 """
 
-import asyncio
-import contextvars
 import json
 import logging
 import os
 import re
 import subprocess
-from functools import wraps
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -37,17 +33,6 @@ _NO_CONVERSATION = (
     "Workflows can only be managed for a person who asked in Agent Barn Web Chat or in Slack. "
     "Ask them to make the request there, or to use the Workflows page in the dashboard."
 )
-_COMMAND = "agentbarn"
-_COMMAND_DESCRIPTION = "Link your Slack account to Agent Barn"
-_SLACK_USER = re.compile(r"[UW][A-Z0-9]{1,63}")
-_LINK_TIMEOUT_SECONDS = 60
-_COMMAND_HELP = "Type `/agentbarn link` to link your Slack account to Agent Barn, so its Agents here can act for you."
-_SLACK_ONLY = "`/agentbarn` works in Slack."
-_LINK_FAILED = "Agent Barn could not link your Slack account just now. Try again shortly."
-# Who sent the event being dispatched. Hermes calls a plugin command with its arguments only, in the
-# same dispatch that ran pre_gateway_dispatch with the event, so the hook leaves the sender here.
-_slack_sender: contextvars.ContextVar[str | None] = contextvars.ContextVar("agentbarn_slack_sender", default=None)
-
 _SCHEMA = {
     "name": _TOOL,
     "description": (
@@ -287,54 +272,6 @@ def _handle_tool(args: dict, **_) -> str:
         return json.dumps({"result": output})
 
 
-def _on_pre_gateway_dispatch(event=None, **_):
-    """Remember who sent a Slack event, for `/agentbarn` later in the same dispatch; never changes it."""
-    source = getattr(event, "source", None)
-    platform = getattr(getattr(source, "platform", None), "value", None)
-    user = getattr(source, "user_id", None)
-    _slack_sender.set(str(user).upper() if platform == "slack" and user else None)
-
-
-async def _agentbarn_command(raw_args: str = "") -> str:
-    """`/agentbarn link`: Agent Barn sends the Slack user who typed it a link, in their own direct messages."""
-    user = _slack_sender.get()
-    if not user or not _SLACK_USER.fullmatch(user):
-        return _SLACK_ONLY
-    if (raw_args or "").split() != ["link"]:
-        return _COMMAND_HELP
-    ok, output = await asyncio.to_thread(_run, ["link-slack", f"--user={user}"], "", {}, _LINK_TIMEOUT_SECONDS)
-    try:
-        reply = json.loads(output).get("message") if ok else None
-    except (ValueError, AttributeError):
-        reply = None
-    return reply if isinstance(reply, str) and reply else _LINK_FAILED
-
-
-def _keep_the_command_among_slacks_slashes() -> None:
-    """Put `/agentbarn` right after `/hermes` in the slash commands Hermes registers with Slack.
-
-    Hermes registers at most 50 and fills them with its own commands before any plugin's, so a
-    plugin command would never reach Slack. The adapter reads `slack_native_slashes` when it
-    connects, after plugins load. A private Hermes API: check it whenever the Hermes image changes.
-    """
-    try:
-        from hermes_cli import commands  # ty: ignore[unresolved-import]
-    except ImportError:
-        return
-    original = commands.slack_native_slashes
-    if getattr(original, "agentbarn", False):
-        return
-    limit = getattr(commands, "_SLACK_MAX_SLASH_COMMANDS", 50)
-
-    @wraps(original)
-    def slack_native_slashes():
-        entries = [entry for entry in original() if entry[0] != _COMMAND]
-        return [*entries[:1], (_COMMAND, _COMMAND_DESCRIPTION, "link"), *entries[1:]][:limit]
-
-    slack_native_slashes.agentbarn = True  # ty: ignore[unresolved-attribute]
-    commands.slack_native_slashes = slack_native_slashes
-
-
 def register(ctx):
     identity = _identity()
     if not (identity.get("AGENT_ID") and identity.get("INGEST_URL") and identity.get("INGEST_API_KEY")):
@@ -347,8 +284,3 @@ def register(ctx):
         description=_SCHEMA["description"],
         emoji="🔁",
     )
-    # Only a gateway that runs the Slack app itself gets Slack's slash commands.
-    if os.environ.get("SLACK_APP_TOKEN") or _profile_env().get("SLACK_APP_TOKEN"):
-        ctx.register_hook("pre_gateway_dispatch", _on_pre_gateway_dispatch)
-        ctx.register_command(_COMMAND, _agentbarn_command, description=_COMMAND_DESCRIPTION, args_hint="link")
-        _keep_the_command_among_slacks_slashes()

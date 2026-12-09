@@ -1,4 +1,4 @@
-"""Slack Links: a Slack user is linked to a Member through `/agentbarn link`, or by a verified email."""
+"""Slack Links: a Slack user is linked to a Member by asking an Agent in Slack, or by a verified email."""
 
 import json
 import re
@@ -171,12 +171,14 @@ def auth(context) -> dict:
     return {"Authorization": f"Bearer {context.access_token}"}
 
 
-def ask(context, user: str = "U1", **extra):
-    """The Agent's runtime reports that this Slack user typed `/agentbarn link`."""
+def ask(context, user: str = "U1"):
+    """This Slack user asks the Agent, in their own DM with its app, to link their account."""
+    channel = f"D{user}"
+    context.slack.says(user, "link my Slack account", channel=channel, at=datetime.now(UTC))
     return context.ingest_client.post(
-        f"/ingest/v1/agents/{context.agent.id}/slack-links/requests",
+        f"/ingest/v1/agents/{context.agent.id}/slack-links/asks",
         headers={"Authorization": f"Bearer {INGEST_KEY}"},
-        json={"user_id": user, **extra},
+        json={"channel_id": channel, "user_id": user},
     )
 
 
@@ -207,13 +209,13 @@ def service(context) -> SlackLinkService:
     return context.injector.get(SlackLinkService)
 
 
-# --- /agentbarn link ------------------------------------------------------------------------------------------
+# --- linking from Slack --------------------------------------------------------------------------------------
 
 
-def test_the_command_sends_that_slack_user_a_link_and_opening_it_links_them() -> None:
+def test_asking_sends_that_slack_user_a_link_and_opening_it_links_them() -> None:
     with given(GIVEN) as context:
         context.slack.person("U1")
-        with when("U1 types /agentbarn link to the Agent's app"):
+        with when("U1 asks the Agent to link their account"):
             response = ask(context)
         with then("Agent Barn itself sends the link into U1's direct messages and says so"):
             assert_that(response.status_code, equal_to(200), response.text)
@@ -265,7 +267,8 @@ def test_only_a_person_s_own_slack_account_gets_a_link(extra: dict) -> None:
 
 def test_a_slack_user_slack_does_not_know_gets_no_link() -> None:
     with given(GIVEN) as context:
-        assert_that(ask(context, "U404").json()["message"], contains_string("could not reach Slack"))
+        # U7 may message the Agent, but Slack does not know them.
+        assert_that(ask(context, "U7").json()["message"], contains_string("could not reach Slack"))
         assert_that(context.slack.posted, has_length(0))
 
 
@@ -337,22 +340,11 @@ def test_links_made_at_the_same_moment_in_one_workspace_leave_one_active_link() 
 def test_a_wrong_agent_key_is_refused() -> None:
     with given(GIVEN) as context:
         response = context.ingest_client.post(
-            f"/ingest/v1/agents/{context.agent.id}/slack-links/requests",
+            f"/ingest/v1/agents/{context.agent.id}/slack-links/asks",
             headers={"Authorization": "Bearer wrong"},
-            json={"user_id": "U1"},
+            json={"channel_id": "D1", "user_id": "U1"},
         )
         assert_that(response.status_code, equal_to(401))
-
-
-@pytest.mark.parametrize("body", [{"user_id": "U1", "channel_id": "D1"}, {"user_id": "u1"}, {"user_id": "C1"}])
-def test_the_runtime_names_only_who_typed_the_command(body: dict) -> None:
-    with given(GIVEN) as context:
-        response = context.ingest_client.post(
-            f"/ingest/v1/agents/{context.agent.id}/slack-links/requests",
-            headers={"Authorization": f"Bearer {INGEST_KEY}"},
-            json=body,
-        )
-        assert_that(response.status_code, equal_to(422))
 
 
 # --- asking the Agent ------------------------------------------------------------------------------------------

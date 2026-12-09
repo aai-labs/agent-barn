@@ -15,7 +15,7 @@ from api.infrastructure.postgres.models import BaseModel
 class SlackLinkMethod(str, enum.Enum):
     # The Slack user's workspace email matched the Member's verified email.
     EMAIL = "EMAIL"
-    # The Slack user asked with `/agentbarn link`, and the Member opened the link Agent Barn sent them.
+    # The Slack user asked in Slack (an Agent, or once `/agentbarn link`), and the Member opened the link sent them.
     COMMAND = "COMMAND"
 
 
@@ -69,7 +69,7 @@ class SlackLink(BaseModel, table=True):
 
 
 class SlackLinkRequest(BaseModel, table=True):
-    """A Slack user's `/agentbarn link`: the one-time, short-lived link Agent Barn sent them in Slack.
+    """A Slack user's request to link: the one-time, short-lived link Agent Barn sent them in Slack.
 
     The Slack user is the one Agent Barn sent the link to, in their direct messages with the
     Agent's app; whichever Member opens it while signed in is linked to them. Only the link's
@@ -107,13 +107,6 @@ class SlackLinkRead(DTO):
     created_at: datetime
 
 
-class SlackLinkCommand(DTO):
-    """Who typed `/agentbarn link` to the Agent's Slack app; Agent Barn sends the link to that Slack user only."""
-
-    model_config = ConfigDict(extra="forbid")
-    user_id: str = Field(min_length=1, max_length=64, pattern=r"^[UW][A-Z0-9]+$")
-
-
 class SlackLinkAsk(DTO):
     """A person who asked the Agent in Slack to link their account, and the conversation they asked in.
 
@@ -127,7 +120,7 @@ class SlackLinkAsk(DTO):
     thread_ts: str | None = Field(default=None, max_length=32, pattern=r"^\d+\.\d+$")
 
 
-class SlackCommandReply(DTO):
+class SlackLinkReply(DTO):
     # What to tell the person in Slack, only them.
     message: str
 

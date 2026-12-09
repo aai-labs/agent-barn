@@ -267,15 +267,7 @@ def test_a_slack_turn_asks_for_its_grant_by_channel_person_and_thread(platform: 
     )
 
 
-def test_link_slack_names_who_typed_the_command_and_needs_no_grant(platform: _Platform) -> None:
-    result = platform.run("link-slack", "--user=U42", session=None)
-    assert_that(result.returncode, equal_to(0), result.stderr)
-    [call] = platform.calls
-    assert_that(call, has_entries(path=f"/agents/{_AGENT}/slack-links/requests", body={"user_id": "U42"}))
-    assert_that(call["grant"], equal_to(None))
-
-
-def test_link_slack_without_a_user_passes_on_the_slack_turn_s_own_person_and_conversation(platform: _Platform) -> None:
+def test_link_slack_passes_on_the_slack_turn_s_own_person_and_conversation(platform: _Platform) -> None:
     slack = {"AGENTBARN_SLACK_CHANNEL": "C123", "AGENTBARN_SLACK_USER": "U42", "AGENTBARN_SLACK_THREAD_TS": "1.2"}
     result = platform.run("link-slack", session=None, extra=slack)
     assert_that(result.returncode, equal_to(0), result.stderr)
@@ -290,7 +282,7 @@ def test_link_slack_without_a_user_passes_on_the_slack_turn_s_own_person_and_con
     )
 
 
-def test_link_slack_without_a_user_works_only_in_slack(platform: _Platform) -> None:
+def test_link_slack_works_only_in_slack(platform: _Platform) -> None:
     result = platform.run("link-slack")
     assert_that(result.returncode, equal_to(1))
     assert_that(result.stderr, contains_string("only in Slack"))

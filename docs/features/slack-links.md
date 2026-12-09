@@ -70,23 +70,16 @@ A Slack user who is not matched (or a Member who wants another Slack user) links
    Slack again afterwards.
 
 Whoever opens the link while signed in becomes that Slack user for the Organization's Agents in
-that workspace, so the message says not to share it. A link made this way or with the command is
-stored with method `COMMAND` and shown as "Linked from Slack".
+that workspace, so the message says not to share it. A link made this way (or with the
+`/agentbarn link` command it replaced) is stored with method `COMMAND` and shown as "Linked from
+Slack".
 
-## `/agentbarn link` in older Slack apps
+## No slash command
 
-Slack apps made from a manifest before 2026-12-09 declare `/agentbarn`; new manifests declare no
-slash command, because Slack gives a command to only one app per workspace and each Agent's app
-would take it from the last one installed. Both runtimes still answer it: their
-`agentbarn-workflows` plugin adds `/agentbarn` when the pod runs the Slack app itself (native
-Slack), and answers it before any model sees it, in a reply only the person sees.
-`/agentbarn link` runs `agentbarn-workflow link-slack --user=<slack user id>`, which asks
-`POST /ingest/v1/agents/{agent_id}/slack-links/requests` with `{user_id}`, and steps 2 to 4 follow;
-anything else explains the command. Hermes calls plugin commands with their arguments only, so its
-`pre_gateway_dispatch` hook keeps the Slack sender of the event for the command in the same
-dispatch. OpenClaw passes the sender to the command and runs it as the Bot whose Slack app
-received it. A workspace admin can remove the command from older apps to stop them taking it
-from one another; asking the Agent keeps working without it.
+Agent Barn has no Slack slash command. Slack gives a command to only one app per workspace, so an
+Agent's app declaring one takes it from the Agent installed before it. Apps made from a manifest
+before 2026-12-09 still declare `/agentbarn`, which nothing answers any more: remove it, and the
+`commands` scope, under the app's Slash Commands and OAuth & Permissions settings.
 
 ## Managing links
 

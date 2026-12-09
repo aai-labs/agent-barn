@@ -273,11 +273,10 @@ def main() -> int:
     )
     decide.add_argument("run_id")
     decide.add_argument("--decision", required=True, choices=("approve", "changes", "reject"))
-    link = commands.add_parser(
+    commands.add_parser(
         "link-slack",
         help="Slack only: Agent Barn sends the person who asked in this conversation a link to link their account.",
     )
-    link.add_argument("--user", help="After `/agentbarn link`: the Slack user who typed the command.")
     args = parser.parse_args()
 
     agent_id = os.environ.get("AGENT_ID", "")
@@ -316,14 +315,10 @@ def main() -> int:
         return urllib.request.Request(target, data=data, headers=headers, method=method)
 
     if args.command == "link-slack":
-        # Agent Barn sends the link to that Slack user itself, so naming someone else only reaches them.
-        if args.user:
-            ok, reply = fetch(request(f"{agent_url}/slack-links/requests", "POST", {"user_id": args.user}))
-        elif slack.get("channel_id") and slack.get("user_id"):
-            # Asked in a Slack turn: Agent Barn checks with Slack that this person asked here.
-            ok, reply = fetch(request(f"{agent_url}/slack-links/asks", "POST", slack))
-        else:
+        # Agent Barn checks with Slack that this person asked here, then sends the link to them only.
+        if not (slack.get("channel_id") and slack.get("user_id")):
             return fail(LINK_SLACK_ONLY)
+        ok, reply = fetch(request(f"{agent_url}/slack-links/asks", "POST", slack))
         if not ok:
             return fail(reply)
         print(json.dumps(reply))
