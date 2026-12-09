@@ -790,6 +790,30 @@ def test_a_move_interrupted_while_recovering_resumes_the_recovery():
             assert_that(agent.agent_storage_size_id, none())
 
 
+def test_a_recovery_resumed_after_its_restore_finished_keeps_that_restore():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        cluster = _Cluster(context, content_bytes=1 * GIB, restores=("failed", "running"))
+        config = context.injector.get(Config)
+        config.restore_point_restore_timeout_seconds = 0
+        _move(context, _small(context), restart=True)
+        assert_that(_stored_agent(context).storage_move_step, equal_to(StorageMoveStep.RECOVERING))
+        config.restore_point_restore_timeout_seconds = 60
+        volumes_created = list(cluster.agent_claims_created)
+        restores_started = len(cluster.restore_envs)
+
+        with when("the recovery's restore finishes after the move stopped waiting, and it is resumed"):
+            cluster.finish_running_restores()
+            _resume(context)
+
+        with then("it keeps the volume and the files that restore put back, and the Agent runs again"):
+            assert_that(cluster.agent_claims_created, equal_to(volumes_created))
+            assert_that(len(cluster.restore_envs), equal_to(restores_started))
+            assert_that(cluster.agent_volume_request, equal_to(_OLD_CLAIM))
+            agent = _stored_agent(context)
+            assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+            assert_that(agent.storage_move_outcome, equal_to(StorageMoveOutcome.MOVE_FAILED))
+
+
 # --- the sweep that finishes moves nobody is running ---------------------------------------
 
 

@@ -248,16 +248,35 @@ class StorageMoveService:
         previous_size = agent.provisioned_storage_bytes
         if previous_size is None:
             raise RuntimeError(f"The storage move of agent {agent.id} does not know the volume's old size")
-        self.agents.replace_volume(agent.id, previous_size)
-        failure = self._restore_backup(agent, actor, actor_display)
-        if failure is not None:
-            raise RuntimeError(f"The storage move of agent {agent.id} could not recover: {failure}")
+        if not self._earlier_recovery_restored(agent):
+            self.agents.replace_volume(agent.id, previous_size)
+            failure = self._restore_backup(agent, actor, actor_display)
+            if failure is not None:
+                raise RuntimeError(f"The storage move of agent {agent.id} could not recover: {failure}")
         if agent.storage_move_restart:
             self.agents.start_for_storage_move(agent.id, actor)
         self.repository.finish_storage_move(
             agent.id, StorageMoveOutcome.MOVE_FAILED, failure_reason=agent.storage_move_failure_reason
         )
         return True
+
+    def _earlier_recovery_restored(self, agent: Agent) -> bool:
+        """Whether a recovery an earlier attempt started has put the files back, so they are kept.
+
+        The move only reaches RECOVERING once its own restore has ended, so a restore still running
+        here is the recovery's, onto the volume already put back at its old size. Replacing that
+        volume first would delete it under the Job. Waiting that runs out raises: it may yet end.
+        """
+        backup_id = agent.storage_move_restore_point_id
+        if backup_id is None or not self.restore_points.storage_move_restore_running(agent.id, backup_id):
+            return False
+        earlier = self.restore_points.wait_until_terminal(
+            agent.id,
+            backup_id,
+            timeout_seconds=self.config.restore_point_restore_timeout_seconds,
+            on_poll=self._beat(agent.id),
+        )
+        return earlier.status == RestorePointStatus.READY
 
     def _restore_backup(self, agent: Agent, actor: ActorIdentity, actor_display: str) -> str | None:
         """Restore the move's backup onto the Agent's volume. None when it succeeded, else why

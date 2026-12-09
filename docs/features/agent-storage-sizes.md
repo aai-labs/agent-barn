@@ -44,7 +44,7 @@ A Kubernetes volume claim can be enlarged but never shrunk, so a size smaller th
 
 - `SUCCEEDED`. If the Agent did not come up again, the files are on the new volume, the backup is kept and the reason says so.
 - `BACKUP_FAILED` or `TOO_LARGE`: the volume was never touched. The Agent runs again if it was running, and any backup is removed.
-- `MOVE_FAILED`: the new volume was refused or the restore failed. `RECOVERING` puts the volume back at its old size, restores the backup onto it and starts the Agent again if it was running.
+- `MOVE_FAILED`: the new volume was refused or the restore failed. `RECOVERING` puts the volume back at its old size, restores the backup onto it and starts the Agent again if it was running. Resumed while the backup is still being restored, it waits for that restore, the recovery's own onto the volume already put back, and keeps it if it succeeded rather than replace the volume under it.
 
 **Interrupted.** Only a definite failure changes course. Anything in doubt, such as a Job still running when the wait ends, a volume still being deleted, or a recovery that fails too, stops the move where it is with the backup kept, so nothing is undone on a guess and the Agent never starts on an empty volume. The task refreshes `storage_move_heartbeat_at` while it waits and clears it when it stops for any reason. A step with no heartbeat, or one older than `STORAGE_MOVE_STALE_SECONDS` (120), is interrupted. `POST /api/v1/organizations/{id}/agents/{agent_id}/storage-move/finish` (under `agent.size.manage`) and `POST /api/v1/platform/agents/{agent_id}/storage-move/finish` resume it from the step it reached (`202`); a running move, or none, is refused (`409`).
 

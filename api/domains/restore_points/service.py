@@ -699,6 +699,11 @@ class RestorePointService:
         row = self.repository.get_by_id(restore_point_id)
         return row is not None and row.agent_id == agent_id
 
+    def storage_move_restore_running(self, agent_id: UUID, restore_point_id: UUID) -> bool:
+        """Whether a move's backup is being restored now, by a restore an earlier attempt started."""
+        row = self.repository.get_by_id(restore_point_id)
+        return row is not None and row.agent_id == agent_id and row.status == RestorePointStatus.RESTORING
+
     def restore_for_storage_move(
         self, agent_id: UUID, restore_point_id: UUID, actor: ActorIdentity, actor_display: str
     ) -> None:
