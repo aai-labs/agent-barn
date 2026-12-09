@@ -377,6 +377,10 @@ hooks directly. Shared setup lives in
   subprocess against a throwaway HTTP listener, following the same
   subprocess-and-real-HTTP pattern as `../../api/tests/unit/test_healthz_server_metrics.py`.
   `node` is required; a missing `node` MUST fail rather than skip.
+- `agentbarn-live` has no hooks: `../../api/tests/fixtures/openclaw_live_driver.mjs`
+  hands it a fake `runtime.events.onAgentEvent` and replays OpenClaw agent events,
+  and `../../api/tests/unit/test_openclaw_live_plugin.py` asserts what it posts to a
+  throwaway listener standing in for the adapter.
 - The healthz `/metrics` tests run both runtimes' scripts over a fake cgroup directory
   (`HEALTHZ_CGROUP_ROOT`) and compare their output, so the two cannot drift.
   `../../api/tests/integration/test_resource_usage_prometheus_contract.py` goes further:

@@ -19,6 +19,10 @@ from api.infrastructure.email.models import Email, EmailTemplate, EmailTemplateA
 logger = logging.getLogger(__name__)
 
 
+def _days(days: int | None) -> str:
+    return "1 day" if days == 1 else f"{days} days"
+
+
 @singleton
 @inject
 @dataclass
@@ -201,8 +205,13 @@ class EmailService:
         receiver_name: str | None,
         agent_name: str,
         lifecycle_action: str,
+        idle_days: int | None = None,
+        link: str | None = None,
     ) -> None:
-        """Unlike the other send methods this propagates `EmailSendingException` rather than
+        """`idle_days` marks a stop made by idle autostop: the email says why, and that the Agent
+        answers nothing until someone starts it again at `link`.
+
+        Unlike the other send methods this propagates `EmailSendingException` rather than
         swallowing it. `AgentLifecycleEmailHandler` runs under the delivery framework and
         needs the retryable/terminal distinction to pick its retry behaviour; collapsing
         every failure to `False` made it retry payload errors that can never succeed."""
@@ -216,13 +225,19 @@ class EmailService:
 
         email_template = EmailTemplate(
             file_name="agent-lifecycle-template.mjml",
-            subject=f"Agent {agent_name} {lifecycle_action}",
+            subject=(
+                f"Agent {agent_name} stopped after {_days(idle_days)} unused"
+                if idle_days is not None
+                else f"Agent {agent_name} {lifecycle_action}"
+            ),
             receiver_name=receiver_name,
             receiver_email=receiver_email,
             attributes=[
                 EmailTemplateAttribute(name="user_name", value=receiver_name or receiver_email),
                 EmailTemplateAttribute(name="agent_name", value=agent_name),
                 EmailTemplateAttribute(name="lifecycle_action", value=lifecycle_action),
+                EmailTemplateAttribute(name="idle_window", value=_days(idle_days) if idle_days is not None else ""),
+                EmailTemplateAttribute(name="link", value=link or ""),
             ],
         )
         try:

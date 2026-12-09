@@ -2,15 +2,17 @@ import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 from uuid import uuid4
+
+from redis.exceptions import RedisError
 
 from api.core.config import Config
 from api.domains.auth.models import CurrentUserContext
 from api.domains.communications.models import CommunicationDeliveryStatus
 from api.domains.conversations.models import MessageDirection
 from api.domains.rbac.catalog import PermissionKey
-from api.domains.web_chat.models import WebChatMessageRead
+from api.domains.web_chat.models import WebChatMessageRead, WebChatThreadRead
 from api.domains.web_chat.service import WebChatService
 from api.infrastructure.communication_signals import (
     CommunicationSignal,
@@ -37,6 +39,8 @@ def test_stream_updates_authorizes_before_returning_async_stream() -> None:
         gateway=Mock(),
         signals=cast(CommunicationSignalBus, signals),
         usage=Mock(),
+        artifacts=Mock(),
+        titles=Mock(),
     )
 
     stream = service.stream_updates(agent_id, context, "thread-1")
@@ -71,6 +75,8 @@ def test_stream_updates_does_not_create_a_connection_for_a_read() -> None:
         gateway=Mock(),
         signals=cast(CommunicationSignalBus, signals),
         usage=Mock(),
+        artifacts=Mock(),
+        titles=Mock(),
     )
 
     stream = service.stream_updates(agent_id, context, "thread-1")
@@ -143,6 +149,8 @@ def test_stream_updates_uses_incremental_reads_and_targeted_status_refreshes() -
         gateway=Mock(),
         signals=cast(CommunicationSignalBus, signals),
         usage=Mock(),
+        artifacts=Mock(),
+        titles=Mock(),
     )
 
     with (
@@ -175,4 +183,160 @@ def test_stream_updates_uses_incremental_reads_and_targeted_status_refreshes() -
         connection_id=connection_id,
         channel_id=str(user_id),
         thread_id="thread-1",
+    )
+
+
+def _service(agent_id, connection_id, signals, authorization: Mock | None = None) -> WebChatService:
+    authorization = authorization or Mock()
+    authorization.require_action.return_value = SimpleNamespace(id=agent_id, organization_id=uuid4())
+    connections = Mock()
+    connections.get_active_by_platform_key.return_value = SimpleNamespace(id=connection_id)
+    return WebChatService(
+        config=cast(Config, SimpleNamespace(agent_token_encryption_key="key")),
+        authorization=authorization,
+        connections=connections,
+        web_chat_repository=Mock(),
+        gateway=Mock(),
+        signals=cast(CommunicationSignalBus, signals),
+        usage=Mock(),
+        artifacts=Mock(),
+        titles=Mock(),
+    )
+
+
+def _message(content: str) -> WebChatMessageRead:
+    return WebChatMessageRead(
+        id=uuid4(),
+        direction=MessageDirection.INBOUND,
+        content=content,
+        occurred_at=datetime.now(UTC),
+        delivery_status=CommunicationDeliveryStatus.SUCCEEDED,
+    )
+
+
+def test_a_resumed_stream_replays_every_page_from_its_cursor() -> None:
+    agent_id = uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+    signals = Mock()
+    signals.latest_cursor_async = AsyncMock(return_value="10-0")
+    signals.wait_async = AsyncMock(return_value=("10-0", []))
+    service = _service(agent_id, uuid4(), signals)
+    cursor_id = uuid4()
+    first, second, third = _message("first"), _message("second"), _message("third")
+
+    with (
+        patch("api.domains.web_chat.service.MESSAGE_PAGE_LIMIT", 2),
+        patch.object(service, "_list_messages_for_connection", side_effect=[[first, second], [third]]) as list_messages,
+    ):
+        stream = service.stream_updates(agent_id, context, "thread-1", from_id=cursor_id)
+
+        async def read_frames() -> list[str]:
+            return [await stream.__anext__() for _ in range(4)]
+
+        frames = asyncio.run(read_frames())
+
+    assert frames == [
+        f"data: {first.model_dump_json()}\n\n",
+        f"data: {second.model_dump_json()}\n\n",
+        f"data: {third.model_dump_json()}\n\n",
+        ": keep-alive\n\n",
+    ]
+    assert [(call.kwargs.get("from_id"), call.kwargs["after_id"]) for call in list_messages.call_args_list] == [
+        (cursor_id, None),
+        (None, second.id),
+    ]
+
+
+def test_the_thread_list_stream_sends_the_list_only_when_it_changes() -> None:
+    agent_id = uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+    wakeup = [CommunicationSignal(type=CommunicationSignalType.DELIVERY_AVAILABLE)]
+    signals = Mock()
+    signals.latest_cursor_async = AsyncMock(return_value="10-0")
+    signals.wait_async = AsyncMock(side_effect=[("11-0", wakeup), ("12-0", wakeup), ("12-0", [])])
+    authorization = Mock()
+    service = _service(agent_id, uuid4(), signals, authorization)
+    first = WebChatThreadRead(
+        thread_id="a", title="A", last_message_id=uuid4(), last_occurred_at=None, last_content=None
+    )
+    second = first.model_copy(update={"thread_id": "b", "title": "B"})
+
+    with patch.object(service, "_threads_for_connection", side_effect=[[first], [first], [second, first]]):
+        stream = service.stream_threads(agent_id, context)
+        authorization.require_action.assert_called_once_with(context, agent_id, PermissionKey.ACTIVITY_READ)
+
+        async def read_frames() -> list[str]:
+            return [await stream.__anext__() for _ in range(3)]
+
+        frames = asyncio.run(read_frames())
+
+    assert frames == [
+        f"data: [{first.model_dump_json()}]\n\n",
+        f"data: [{second.model_dump_json()},{first.model_dump_json()}]\n\n",
+        ": keep-alive\n\n",
+    ]
+
+
+def test_the_thread_list_stream_resends_an_unchanged_list_after_a_chat_list_change() -> None:
+    agent_id = uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+    changed = [CommunicationSignal(type=CommunicationSignalType.THREADS_CHANGED)]
+    signals = Mock()
+    signals.latest_cursor_async = AsyncMock(return_value="10-0")
+    signals.wait_async = AsyncMock(side_effect=[("11-0", changed), ("12-0", [])])
+    service = _service(agent_id, uuid4(), signals, Mock())
+    only = WebChatThreadRead(
+        thread_id="a", title="A", last_message_id=uuid4(), last_occurred_at=None, last_content=None
+    )
+
+    with patch.object(service, "_threads_for_connection", side_effect=[[only], [only]]):
+        stream = service.stream_threads(agent_id, context)
+
+        async def read_frames() -> list[str]:
+            return [await stream.__anext__() for _ in range(3)]
+
+        frames = asyncio.run(read_frames())
+
+    assert frames == [
+        f"data: [{only.model_dump_json()}]\n\n",
+        f"data: [{only.model_dump_json()}]\n\n",
+        ": keep-alive\n\n",
+    ]
+
+
+def test_a_failed_title_request_does_not_fail_a_restore_or_its_wakeup() -> None:
+    agent_id, connection_id = uuid4(), uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+    signals = Mock()
+    service = _service(agent_id, connection_id, signals)
+    cast(Mock, service.titles).request.side_effect = RuntimeError("database unavailable")
+
+    service.restore_thread(agent_id, "a", context)
+
+    cast(Mock, service.web_chat_repository).restore_thread_if_deleted.assert_called_once()
+    assert signals.publish.call_args_list == [
+        call(agent_id, CommunicationSignal(type=CommunicationSignalType.THREADS_CHANGED))
+    ]
+
+
+def test_renaming_archiving_and_restoring_a_chat_wake_the_chat_lists() -> None:
+    agent_id, connection_id = uuid4(), uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+    signals = Mock()
+    signals.publish.side_effect = [None, None, RedisError("down")]
+    service = _service(agent_id, connection_id, signals)
+    repository = cast(Mock, service.web_chat_repository)
+    repository.list_threads.return_value = []
+    repository.list_thread_metadata.return_value = {}
+
+    service.rename_thread(agent_id, "a", "Renamed", context)
+    service.delete_thread(agent_id, "a", context)
+    service.restore_thread(agent_id, "a", context)
+
+    assert (
+        signals.publish.call_args_list
+        == [call(agent_id, CommunicationSignal(type=CommunicationSignalType.THREADS_CHANGED))] * 3
+    )
+    cast(Mock, service.titles).request.assert_called_once_with(
+        connection_id=connection_id, channel_id=str(context.user.id), thread_id="a"
     )

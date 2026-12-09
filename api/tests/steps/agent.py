@@ -57,6 +57,8 @@ class MockK8sModule(Module):
         mock.get_pod_image.return_value = None
         # A MagicMock cannot be compared with an int, and a fresh pod has not restarted.
         mock.get_pod_restart_count.return_value = 0
+        # Creating a claim returns it, as the cluster does, so its requested size reads.
+        mock.create_pvc.side_effect = lambda namespace, manifest: manifest
         return mock
 
 
@@ -89,6 +91,7 @@ def there_is_an_agent(
     agent_type: AgentType = AgentType.OPENCLAW,
     soul_md: str = "# Soul\n\nTest soul.",
     tools_md: str = DEFAULT_TOOLS_MD,
+    agents_md: str = DEFAULT_AGENTS_MD,
     bot_token: str | None = None,
     created_by_user_id: UUID | None = None,
     creator_membership_id: UUID | None = None,
@@ -111,7 +114,7 @@ def there_is_an_agent(
             identity_md="# Identity\n\nTest identity.",
             user_md=DEFAULT_USER_MD,
             tools_md=tools_md,
-            agents_md=DEFAULT_AGENTS_MD,
+            agents_md=agents_md,
             boot_md=DEFAULT_BOOT_MD,
             bootstrap_md=DEFAULT_BOOTSTRAP_MD,
             heartbeat_md=DEFAULT_HEARTBEAT_MD,

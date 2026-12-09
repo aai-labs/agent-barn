@@ -14,6 +14,44 @@ export class AgentDetailPage {
     await this.page.goto(`/dashboard/${TEST_ORG_ID}/agents/${agentId}?tab=chat`);
   }
 
+  /** Chooses files with the Chat composer's paperclip. */
+  async attachChatFiles(files: { name: string; mimeType: string; buffer: Buffer }[]) {
+    const chooser = this.page.waitForEvent("filechooser");
+    await this.page.getByRole("button", { name: "Attach files" }).click();
+    await (await chooser).setFiles(files);
+  }
+
+  chatComposer(): Locator {
+    return this.page.getByPlaceholder("Send a message...");
+  }
+
+  /** The chat list a phone opens from the Chat tab's header. */
+  chatListSheet(): Locator {
+    return this.page.getByRole("dialog", { name: "Chats" });
+  }
+
+  async openChatListSheet() {
+    await this.page.getByRole("button", { name: "Chats", exact: true }).click();
+  }
+
+  /** The rail beside the open chat with one tick per message the viewer sent. */
+  promptNavigator(): Locator {
+    return this.page.getByRole("navigation", { name: "Your messages" });
+  }
+
+  promptTick(preview: string): Locator {
+    return this.promptNavigator().getByRole("button", { name: `Go to your message: ${preview}`, exact: true });
+  }
+
+  /** A message in the open chat, sent or received, by part of its text. */
+  chatMessage(text: string): Locator {
+    return this.page.locator("[data-message-id]").filter({ hasText: text });
+  }
+
+  async goToPrompt(preview: string) {
+    await this.promptTick(preview).click();
+  }
+
   async openFocusedActivity(agentId: string) {
     await this.page.goto(`/dashboard/${TEST_ORG_ID}/agents/${agentId}?tab=activity` +
       "&from=2026-09-10T00:00:00Z&to=2026-09-13T00:00:00Z" +
@@ -149,6 +187,14 @@ export class AgentDetailPage {
 
   pendingModelRestartButton(): Locator {
     return this.page.getByTestId("agent-pending-model-restart");
+  }
+
+  agentsMdLimitBanner(): Locator {
+    return this.page.getByTestId("agent-agents-md-limit-banner");
+  }
+
+  agentsMdLimitTemplateLink(): Locator {
+    return this.page.getByTestId("agent-agents-md-limit-template-link");
   }
 
   updateOutcome(): Locator {

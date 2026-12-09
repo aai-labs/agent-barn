@@ -133,8 +133,12 @@ def check_agent_storage_class() -> None:
 
 
 def start_minutes(schedule: str) -> set[int]:
-    minute, *rest = schedule.split()
-    assert rest == ["*"] * 4, f"expected a schedule that only varies by minute, got {schedule!r}"
+    minute, hour, *rest = schedule.split()
+    # A daily CronJob fixes its hour too; it is counted on its minute in every hour, which
+    # can only overstate the load on that minute.
+    assert (hour == "*" or hour.isdigit()) and rest == ["*"] * 3, (
+        f"expected a schedule that only varies by minute, or by minute at a fixed hour, got {schedule!r}"
+    )
     match = re.fullmatch(r"(\*|\d+)(?:-(\d+))?(?:/(\d+))?", minute)
     assert match, f"unsupported minute field in {schedule!r}"
     start, end, step = match.groups()
@@ -159,7 +163,7 @@ def main() -> None:
     check_deploy_passthrough()
     check_agent_storage_class()
     cronjobs = {document["metadata"]["name"]: document for document in render() if document["kind"] == "CronJob"}
-    assert len(cronjobs) == 12, f"expected all 12 CronJobs to render, got {sorted(cronjobs)}"
+    assert len(cronjobs) == 13, f"expected all 13 CronJobs to render, got {sorted(cronjobs)}"
     check_cronjob_load(cronjobs)
     for name in ("restore-points-test-restore-point-schedule", "restore-points-test-restore-point-reconciliation"):
         spec = cronjobs[name]["spec"]

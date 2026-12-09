@@ -585,6 +585,10 @@ export class AgentDataSupport {
   /** The main Web Chat thread reads as these messages; sending and the stream do nothing. */
   async interceptWebChatHistory(messages: Record<string, unknown>[]) {
     await this.page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route, request) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(request.url()).pathname;
       const history = path.endsWith("/messages") && request.method() === "GET";
       await route.fulfill({
@@ -603,6 +607,10 @@ export class AgentDataSupport {
     prompt?: typeof mockWebChatApprovalPrompt;
   }) {
     await this.page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route, request) => {
+      if (new URL(route.request().url()).pathname.endsWith("/details")) {
+        await route.fallback();
+        return;
+      }
       const path = new URL(request.url()).pathname;
       if (path.endsWith("/messages") && request.method() === "POST") {
         await answer(route, request);
@@ -943,6 +951,33 @@ export class AgentDataSupport {
         current_logs_available: true, previous_logs_available: true, ...body,
       }) });
     });
+  }
+
+  /** When idle autostop would stop the Agent; `stopsAfter` null means it won't. */
+  async interceptGetAgentIdleAutostopRequest({
+    agentId = MOCK_AGENT_ID,
+    stopsAfter,
+    idleDays = 7,
+  }: {
+    agentId?: string;
+    stopsAfter: string | null;
+    idleDays?: number;
+  }) {
+    const requests = { count: 0 };
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/idle-autostop`, async (route) => {
+      requests.count += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          enabled: true,
+          idle_days: idleDays,
+          last_used_at: stopsAfter ? new Date(Date.parse(stopsAfter) - idleDays * 86_400_000).toISOString() : null,
+          stops_after: stopsAfter,
+        }),
+      });
+    });
+    return requests;
   }
 
   async interceptGetAgentHealthRequest({

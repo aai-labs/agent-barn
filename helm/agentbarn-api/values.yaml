@@ -144,6 +144,10 @@ agentImagePullSecret: "registry-pull-secret"
 
 # StorageClass for agent pod PVCs. Empty falls through to the cluster default.
 storageClass: ""
+# Whether that storage holds a volume to the size it asks for. local-path does not;
+# Ceph RBD and cloud disks do. False makes the product warn that Agents can store
+# more than their storage size.
+storageEnforcesSize: false
 
 # Agent Restore Points. The capture/restore Job runs the API's own image, wired
 # from registryPrefix/image above so it can never be a different build than the
@@ -239,6 +243,29 @@ anomalyChecks:
   # Every 15 minutes, five after each cost sync starts, so the LLM figures it reads
   # are as fresh as they get. Only Organizations that turned detection on are read.
   schedule: "11-59/15 * * * *"
+
+agentIdleAutostop:
+  enabled: true
+  # Once a day, at 03:02 UTC, when the fewest people are using Agents. An Agent can
+  # therefore run up to a day past its window before it is stopped.
+  schedule: "2 3 * * *"
+  # The platform policy until a Platform Administrator saves one: whether running Agents
+  # nobody uses are stopped, and after how many days at most (1 to 90). Whole days,
+  # because the sweep runs once a day.
+  defaultEnabled: true
+  defaultIdleDays: 7
+
+activityReview:
+  enabled: true
+  # A pass a minute; a busy pass can take longer, so the probe allows several.
+  heartbeatMaxAgeSeconds: 600
+  resources:
+    requests:
+      memory: 192Mi
+      cpu: 50m
+    limits:
+      memory: 384Mi
+      cpu: 500m
 
 tierSweep:
   enabled: true

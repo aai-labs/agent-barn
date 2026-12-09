@@ -1,6 +1,13 @@
 import type { BadgeVariant } from "@/components/badge";
 
-import type { AnomalyCategory, AnomalySeverity, AnomalySignal, RateSignal, Sensitivity } from "./schemas";
+import type {
+  ActivityKind,
+  AnomalyCategory,
+  AnomalySeverity,
+  AnomalySignal,
+  RateSignal,
+  Sensitivity,
+} from "./schemas";
 
 export const anomaliesKey = {
   all: ["anomalies"] as const,
@@ -38,6 +45,14 @@ export const SIGNAL_LABELS: Record<AnomalySignal, string> = {
   NEW_INTEGRATION: "New integration",
   NEW_INTEGRATION_ACTION: "New action on an integration",
   NEW_DESTINATION: "New destination",
+  RISKY_ACTIVITY: "Risky activity",
+};
+
+/** Risky activity is named by what it was. */
+export const ACTIVITY_LABELS: Record<ActivityKind, string> = {
+  TOOL_CALL: "Risky tool call",
+  INBOUND_MESSAGE: "Concerning message received",
+  OUTBOUND_MESSAGE: "Concerning message sent",
 };
 
 export const CATEGORY_LABELS: Record<AnomalyCategory, string> = {
@@ -46,6 +61,9 @@ export const CATEGORY_LABELS: Record<AnomalyCategory, string> = {
   MORE_WORK: "More work than usual",
   NEW_CAPABILITY: "Expected new use",
   RISKY_ACTION: "Risky action",
+  DATA_LEAK: "Data leak",
+  PROMPT_INJECTION: "Prompt injection",
+  ORDINARY_WORK: "Ordinary work",
   OTHER: "Other",
 };
 

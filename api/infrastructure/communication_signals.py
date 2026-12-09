@@ -25,6 +25,7 @@ class CommunicationSignalType(str, enum.Enum):
     DELIVERY_AVAILABLE = "delivery_available"
     DELIVERY_CANCELLED = "delivery_cancelled"
     MESSAGE_CHANGED = "message_changed"
+    THREADS_CHANGED = "threads_changed"
 
 
 @dataclass(frozen=True)

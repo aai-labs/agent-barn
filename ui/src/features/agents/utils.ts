@@ -26,6 +26,7 @@ export const agentsKey = {
     [..._agentsKeyBase.all, "name-suggestion", orgApiBase, openingId] as const,
   diagnostics: (org: string, id: string) => [..._agentsKeyBase.detail(id), "diagnostics", org] as const,
   health: (id: string) => [..._agentsKeyBase.detail(id), "health"] as const,
+  idleAutostop: (id: string) => [..._agentsKeyBase.detail(id), "idle-autostop"] as const,
   bots: (id: string) => [..._agentsKeyBase.detail(id), "bots"] as const,
   configuration: (id: string) => [..._agentsKeyBase.detail(id), "configuration"] as const,
   llmBudget: (id: string) => [..._agentsKeyBase.detail(id), "llm-budget"] as const,
@@ -51,6 +52,10 @@ export const agentsKey = {
     [..._agentsKeyBase.detail(agentId), "web-chat-messages", threadId] as const,
   webChatThreads: (agentId: string) =>
     [..._agentsKeyBase.detail(agentId), "web-chat-threads"] as const,
+  webChatThread: (agentId: string, threadId?: string) =>
+    [..._agentsKeyBase.detail(agentId), "web-chat-thread", ...(threadId === undefined ? [] : [threadId])] as const,
+  webChatArchivedThreads: (agentId: string) =>
+    [..._agentsKeyBase.detail(agentId), "web-chat-archived-threads"] as const,
   logs: (id: string) => [..._agentsKeyBase.detail(id), "logs"] as const,
   restorePoints: (id: string) => [..._agentsKeyBase.detail(id), "restore-points"] as const,
   slackChannels: (id: string) => [..._agentsKeyBase.detail(id), "slack-channels"] as const,

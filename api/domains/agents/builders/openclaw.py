@@ -7,6 +7,7 @@ from uuid import UUID
 
 from kubernetes import client
 
+from api.domains.agents.models import BOT_LIVE_BASE_PORT
 from api.domains.agents.restore_point_job import RUNTIME_OPENCLAW
 from api.domains.communications.models import ConversationLocation
 from api.domains.communications.plugins.agentbarn_telegram import (
@@ -48,6 +49,7 @@ _TELEMETRY_PUSH = _SCRIPTS / "plugins" / "telemetry-push"
 _OBSERVER = _SCRIPTS / "plugins" / "agentbarn-observer"
 _BOT_ENV = _SCRIPTS / "plugins" / "agentbarn-bot-env"
 _TASKS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-tasks"
+_LIVE_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-live"
 _WORKFLOWS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-workflows"
 _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
 
@@ -55,12 +57,21 @@ _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
 # the same value with no way to override it, so the runtime must not be moved
 # off it. The in-pod communications adapter is pointed here to match.
 OPENCLAW_GATEWAY_PORT = 18789
+OPENCLAW_LIVE_PORT = 8083
 
 # The agent workspace on the persistent volume; OpenClaw attaches local files from here.
 # The OpenClaw config, the legacy-migration script, and the file-delivery policy all use it.
 OPENCLAW_WORKSPACE_DIR = "/home/node/.openclaw/workspace"
 OPENCLAW_STATE_DIR = "/home/node/.openclaw"
 MAIN_AGENT_ID = "main"
+# OpenClaw injects each bootstrap file (AGENTS.md, SOUL.md, MEMORY.md...) into the
+# prompt up to a per-file limit and silently keeps only the head, the tail and a digest
+# of the middle of a longer one. Its 20,000 default is too tight: the sections Agent
+# Barn appends to AGENTS.md alone take ~17,000, so a modest Template already lost
+# rules from its middle. The total cap rises with it so a full AGENTS.md does not crowd
+# SOUL.md and MEMORY.md out of their share.
+OPENCLAW_BOOTSTRAP_MAX_CHARS = 40_000
+OPENCLAW_BOOTSTRAP_TOTAL_MAX_CHARS = 80_000
 MULTI_AGENT_RUNTIME_MODEL = "openclaw/main"
 BOT_KEY_DIR = "/tmp/agentbarn-keys"
 DEFAULT_ACCOUNT_ID = "default"
@@ -100,6 +111,9 @@ OBSERVER_PLUGIN_JSON: str = (_OBSERVER / "openclaw.plugin.json").read_text()
 TASKS_PLUGIN_INDEX_JS: str = (_TASKS_PLUGIN / "index.js").read_text()
 TASKS_PLUGIN_PACKAGE_JSON: str = (_TASKS_PLUGIN / "package.json").read_text()
 TASKS_PLUGIN_JSON: str = (_TASKS_PLUGIN / "openclaw.plugin.json").read_text()
+LIVE_PLUGIN_INDEX_JS: str = (_LIVE_PLUGIN / "index.js").read_text()
+LIVE_PLUGIN_PACKAGE_JSON: str = (_LIVE_PLUGIN / "package.json").read_text()
+LIVE_PLUGIN_JSON: str = (_LIVE_PLUGIN / "openclaw.plugin.json").read_text()
 WORKFLOWS_PLUGIN_INDEX_JS: str = (_WORKFLOWS_PLUGIN / "index.js").read_text()
 WORKFLOWS_PLUGIN_PACKAGE_JSON: str = (_WORKFLOWS_PLUGIN / "package.json").read_text()
 WORKFLOWS_PLUGIN_JSON: str = (_WORKFLOWS_PLUGIN / "openclaw.plugin.json").read_text()
@@ -107,6 +121,7 @@ LISTEN_IN_INDEX_JS: str = (_LISTEN_IN / "index.js").read_text()
 LISTEN_IN_PACKAGE_JSON: str = (_LISTEN_IN / "package.json").read_text()
 LISTEN_IN_PLUGIN_JSON: str = (_LISTEN_IN / "openclaw.plugin.json").read_text()
 COMMUNICATIONS_RUNTIME_ADAPTER_PY: str = (_COMMON_SCRIPTS / "communications-runtime-adapter.py").read_text()
+COMMUNICATIONS_LIVE_EVENTS_PY: str = (_COMMON_SCRIPTS / "communications_live_events.py").read_text()
 RETIRE_MESSAGING_PY: str = (_COMMON_SCRIPTS / "retire-messaging.py").read_text()
 AGENT_TRIGGER_SERVER_PY: str = (_COMMON_SCRIPTS / "agent-trigger-server.py").read_text()
 FILE_SYNC_PY: str = (_COMMON_SCRIPTS / "file-sync.py").read_text()
@@ -140,6 +155,8 @@ def _openclaw_config_core(
                     "primary": model,
                 },
                 "heartbeat": {"every": "0m", "target": "none"},
+                "bootstrapMaxChars": OPENCLAW_BOOTSTRAP_MAX_CHARS,
+                "bootstrapTotalMaxChars": OPENCLAW_BOOTSTRAP_TOTAL_MAX_CHARS,
             }
         },
         "channels": channels,
@@ -155,12 +172,20 @@ def _openclaw_config_core(
         # multi-user Agent would carry one person's private conversation into the next.
         "session": {"dmScope": "per-channel-peer"},
         "plugins": {
-            "allow": ["memory-core", "active-memory", "telemetry-push", "agentbarn-tasks", "agentbarn-workflows"],
+            "allow": [
+                "memory-core",
+                "active-memory",
+                "telemetry-push",
+                "agentbarn-tasks",
+                "agentbarn-workflows",
+                "agentbarn-live",
+            ],
             "load": {
                 "paths": [
                     "/home/node/.openclaw/local-plugins/telemetry-push",
                     "/home/node/.openclaw/local-plugins/agentbarn-tasks",
                     "/home/node/.openclaw/local-plugins/agentbarn-workflows",
+                    "/home/node/.openclaw/local-plugins/agentbarn-live",
                 ]
             },
             "slots": {"memory": "memory-core"},
@@ -191,6 +216,7 @@ def _openclaw_config_core(
                 },
                 # Only a tool, built per run with the session key; no hooks.
                 "agentbarn-workflows": {"enabled": True},
+                "agentbarn-live": {"enabled": True},
             },
         },
         "gateway": {
@@ -431,6 +457,10 @@ def multi_agent_gateway_config(parent: dict, bots: Sequence[OpenClawBot], parent
     plugins["entries"]["agentbarn-bot-env"] = {
         "enabled": True,
         "config": {"parentNames": sorted(parent_env_names), "platforms": platforms},
+    }
+    plugins["entries"]["agentbarn-live"] = {
+        "enabled": True,
+        "config": {"agentPorts": {str(bot.id): BOT_LIVE_BASE_PORT + bot.slot for bot in bots}},
     }
     plugins["entries"]["active-memory"]["config"]["agents"] = [MAIN_AGENT_ID, *(str(bot.id) for bot in bots)]
     hindsight = plugins["entries"]["hindsight-openclaw"]
@@ -751,6 +781,9 @@ def build_config_map(
         data["agentbarn-tasks-index.js"] = TASKS_PLUGIN_INDEX_JS
         data["agentbarn-tasks-package.json"] = TASKS_PLUGIN_PACKAGE_JSON
         data["agentbarn-tasks-plugin.json"] = TASKS_PLUGIN_JSON
+        data["agentbarn-live-index.js"] = LIVE_PLUGIN_INDEX_JS
+        data["agentbarn-live-package.json"] = LIVE_PLUGIN_PACKAGE_JSON
+        data["agentbarn-live-plugin.json"] = LIVE_PLUGIN_JSON
         data["agentbarn-workflows-index.js"] = WORKFLOWS_PLUGIN_INDEX_JS
         data["agentbarn-workflows-package.json"] = WORKFLOWS_PLUGIN_PACKAGE_JSON
         data["agentbarn-workflows-plugin.json"] = WORKFLOWS_PLUGIN_JSON
@@ -758,6 +791,7 @@ def build_config_map(
         data["agentbarn-listen-in-package.json"] = LISTEN_IN_PACKAGE_JSON
         data["agentbarn-listen-in-plugin.json"] = LISTEN_IN_PLUGIN_JSON
         data["communications-runtime-adapter.py"] = COMMUNICATIONS_RUNTIME_ADAPTER_PY
+        data["communications_live_events.py"] = COMMUNICATIONS_LIVE_EVENTS_PY
         data["agent-trigger-server.py"] = AGENT_TRIGGER_SERVER_PY
         data["retire-messaging.py"] = RETIRE_MESSAGING_PY
         data["file-sync.py"] = FILE_SYNC_PY
@@ -812,6 +846,7 @@ def build_secret_runtime(
             "RUNTIME_API_URL": f"http://127.0.0.1:{OPENCLAW_GATEWAY_PORT}",
             "RUNTIME_MODEL": "openclaw/default",
             "RUNTIME_KIND": "openclaw",
+            "AGENTBARN_LIVE_PORT": str(OPENCLAW_LIVE_PORT),
             "AGENT_TRIGGER_RECEIPT_PATH": "/home/node/.openclaw/agent-trigger-receipts.sqlite3",
             "LITELLM_API_KEY": litellm_api_key,
             "LITELLM_BASE_URL": litellm_base_url,

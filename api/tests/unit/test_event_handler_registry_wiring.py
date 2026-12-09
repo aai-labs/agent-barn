@@ -62,7 +62,7 @@ from api.domains.organizations.event_handlers import OrganizationBudgetEmailHand
 def _build_production_handler_registry() -> EventHandlerRegistry:
     return EventHandlerRegistry(
         [
-            AgentLifecycleEmailHandler(repository=Mock(), email_service=Mock()),
+            AgentLifecycleEmailHandler(repository=Mock(), email_service=Mock(), config=Mock()),
             SecurityAuditProjection(repository=Mock()),
             OrganizationBudgetEmailHandler(repository=Mock(), email_service=Mock()),
             OrganizationTrialExpiryHandler(repository=Mock(), event_delivery_dispatcher=Mock()),

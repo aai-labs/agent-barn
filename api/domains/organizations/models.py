@@ -273,6 +273,8 @@ class PlatformOrganizationRead(PydanticBaseModel):
     # The Agent Sizes it may choose beyond the default, which is never listed. Empty: it
     # cannot choose. See docs/features/agent-sizes.md.
     agent_size_ids: list[UUID] = Field(default_factory=list)
+    # Likewise the Agent Storage Sizes. See docs/features/agent-storage-sizes.md.
+    agent_storage_size_ids: list[UUID] = Field(default_factory=list)
     trial_expired_at: datetime | None = None
     # Its own Agent limit; None when it follows the default.
     agent_limit: int | None = None

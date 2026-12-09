@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { AgentSizeOptionSchema } from "@/features/agent-sizes/schemas";
+import { AgentStorageSizeOptionSchema } from "@/features/agent-storage-sizes/schemas";
 import { OrganizationRoleSchema } from "@/features/organizations/schemas";
 import { SkillScopeSchema } from "@/features/skills/schemas";
 
@@ -123,6 +124,12 @@ export const AgentManagedUpdateSchema = z.object({
   failureReason: z.string().nullish(),
 });
 
+/** A running Agent's AGENTS.md is longer than its runtime injects whole. */
+export const AgentsMdOverLimitSchema = z.object({
+  characters: z.number().int(),
+  limit: z.number().int(),
+});
+
 export const AgentSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -152,12 +159,22 @@ export const AgentSchema = z.object({
   pendingSize: z.boolean().default(false),
   /** A Platform Administrator set the size; the Organization cannot change it. */
   agentSizeSetByPlatform: z.boolean().default(false),
+  /** The stored storage choice; null follows the platform default. */
+  agentStorageSizeId: z.string().uuid().nullable().default(null),
+  /** The storage size it gets now: its chosen one, else the default. */
+  agentStorageSize: AgentStorageSizeOptionSchema.nullable().default(null),
+  /** A Platform Administrator set the storage size; the Organization cannot change it. */
+  agentStorageSizeSetByPlatform: z.boolean().default(false),
+  /** What its volume asks for, as last read; null until it has started. */
+  provisionedStorageBytes: z.number().int().nullable().default(null),
   /** True when a running Agent's pod was built from older platform code or images. */
   updateAvailable: z.boolean().default(false),
   /** A managed update is running; lifecycle actions are refused until it ends. */
   updateInProgress: z.boolean().default(false),
   /** How the last managed update ended; cleared when the next one starts. */
   lastManagedUpdate: AgentManagedUpdateSchema.nullish(),
+  /** Set only while a running Agent's AGENTS.md is over its runtime's limit, so part of it is cut. */
+  agentsMdOverLimit: AgentsMdOverLimitSchema.nullish(),
   approvalMode: z.enum(["manual", "auto", "off"]).default("auto"),
   verboseMode: z.boolean().default(false),
   /** The Agent's own Hermes turn limit; null follows the platform default. */
@@ -315,6 +332,14 @@ export const WebChatApprovalSchema = z.object({
   choiceLabels: z.record(z.string(), z.string()).default({}),
 });
 
+export const WebChatAttachmentSchema = z.object({
+  id: z.string().uuid(),
+  filename: z.string(),
+  contentType: z.string(),
+  size: z.number(),
+  available: z.boolean(),
+});
+
 export const WebChatMessageSchema = z.object({
   id: z.string().uuid(),
   direction: z.enum(["INBOUND", "OUTBOUND"]),
@@ -333,13 +358,18 @@ export const WebChatMessageSchema = z.object({
   // Additive during a rolling API deployment; new responses include null when
   // no terminal error exists, while an older replica may omit the field.
   errorMessage: z.string().nullable().optional(),
+  liveText: z.string().nullish(),
+  liveStatus: z.string().nullish(),
+  attachments: z.array(WebChatAttachmentSchema).default([]),
 });
 
 export const WebChatThreadSchema = z.object({
   threadId: z.string(),
   title: z.string(),
+  lastMessageId: z.string().uuid().nullish(),
   lastOccurredAt: z.string().nullable(),
   lastContent: z.string().nullable(),
+  archived: z.boolean().default(false),
 });
 
 export const ConversationsCursorSchema = z.object({
@@ -481,6 +511,7 @@ export type AgentOverrideVersion = z.infer<typeof AgentOverrideVersionSchema>;
 export type AgentConfiguration = z.infer<typeof AgentConfigurationSchema>;
 export type WebChatMessage = z.infer<typeof WebChatMessageSchema>;
 export type WebChatApproval = z.infer<typeof WebChatApprovalSchema>;
+export type WebChatAttachment = z.infer<typeof WebChatAttachmentSchema>;
 export type WebChatThread = z.infer<typeof WebChatThreadSchema>;
 export type ConversationMessage = z.infer<typeof ConversationMessageSchema>;
 export type ConversationChannel = z.infer<typeof ConversationChannelSchema>;
@@ -735,3 +766,15 @@ export const AgentRuntimeDiagnosticsSchema = z.object({
   previousLogsAvailable: z.boolean(),
 });
 export type AgentRuntimeDiagnostics = z.infer<typeof AgentRuntimeDiagnosticsSchema>;
+
+/** When idle autostop would stop an Agent nobody uses from now on. */
+export const AgentIdleAutostopSchema = z.object({
+  enabled: z.boolean(),
+  idleDays: z.number(),
+  lastUsedAt: z.string().datetime({ offset: true }).nullable(),
+  // Null when it won't be stopped for being idle. The daily check stops it at its first run
+  // from then.
+  stopsAfter: z.string().datetime({ offset: true }).nullable(),
+});
+
+export type AgentIdleAutostop = z.infer<typeof AgentIdleAutostopSchema>;

@@ -2,6 +2,7 @@
 
 import { XIcon } from "@/components/icons";
 import { AgentSizeSelect } from "@/features/agent-sizes/components/agent-size-select";
+import { AgentStorageSizeSelect } from "@/features/agent-storage-sizes/components/agent-storage-size-select";
 import {
   Select,
   SelectContent,
@@ -48,6 +49,9 @@ export function HireFormDialog({ onClose, onHired }: HireDialogProps) {
     sizeChoices,
     agentSizeId,
     setAgentSizeId,
+    storageChoices,
+    agentStorageSizeId,
+    setAgentStorageSizeId,
     selectedSkillIds,
     setSelectedSkillIds,
     skillCredentials,
@@ -111,6 +115,16 @@ export function HireFormDialog({ onClose, onHired }: HireDialogProps) {
               sizes={sizeChoices}
               value={agentSizeId ?? sizeChoices.find((size) => size.isDefault)?.id ?? ""}
               onChange={(size) => setAgentSizeId(size.isDefault ? null : size.id)}
+              disabled={pending}
+            />
+          </FormField>
+        )}
+        {storageChoices && (
+          <FormField label="Storage" hint="You can give it more later. Storage only grows.">
+            <AgentStorageSizeSelect
+              sizes={storageChoices}
+              value={agentStorageSizeId ?? storageChoices.find((size) => size.isDefault)?.id ?? ""}
+              onChange={(size) => setAgentStorageSizeId(size.isDefault ? null : size.id)}
               disabled={pending}
             />
           </FormField>

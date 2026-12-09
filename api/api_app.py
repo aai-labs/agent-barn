@@ -25,12 +25,17 @@ from api.core.utils import create_injector
 from api.domains.activity.routes import activity_router
 from api.domains.agent_memory.platform_routes import platform_memory_router
 from api.domains.agent_memory.routes import agent_memory_router, memory_grants_router, organization_memory_router
-from api.domains.agent_settings.platform_routes import platform_default_model_router
+from api.domains.agent_settings.platform_routes import platform_default_model_router, platform_idle_autostop_router
 from api.domains.agent_settings.routes import agent_settings_router
 from api.domains.agent_sizes.routes import (
     organization_agent_sizes_router,
     platform_agent_sizes_router,
     platform_organization_agent_sizes_router,
+)
+from api.domains.agent_storage_sizes.routes import (
+    organization_agent_storage_sizes_router,
+    platform_agent_storage_sizes_router,
+    platform_organization_agent_storage_sizes_router,
 )
 from api.domains.agent_tasks.routes import agent_tasks_router, tasks_router
 from api.domains.agent_webhooks.routes import agent_webhook_ingress_router, agent_webhooks_router
@@ -188,10 +193,12 @@ def create_app(injector: Injector | None = None):
     app_v1.include_router(workflow_runtime_router)
     subapi.include_router(agent_settings_router)
     subapi.include_router(platform_default_model_router)
+    subapi.include_router(platform_idle_autostop_router)
     subapi.include_router(anomalies_router)
     subapi.include_router(platform_memory_router)
     subapi.include_router(platform_llm_providers_router)
     subapi.include_router(platform_agent_sizes_router)
+    subapi.include_router(platform_agent_storage_sizes_router)
     subapi.include_router(platform_tiers_router)
     subapi.include_router(platform_organization_tier_router)
     subapi.include_router(organization_tier_holds_router)
@@ -199,8 +206,10 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(organization_subscription_router)
     subapi.include_router(platform_subscription_router)
     subapi.include_router(platform_organization_agent_sizes_router)
+    subapi.include_router(platform_organization_agent_storage_sizes_router)
     subapi.include_router(platform_agents_router)
     subapi.include_router(organization_agent_sizes_router)
+    subapi.include_router(organization_agent_storage_sizes_router)
     subapi.include_router(platform_trial_settings_router)
     subapi.include_router(onboarding_router)
     subapi.include_router(billing_router)

@@ -24,6 +24,7 @@ from api.domains.communications.models import (
     NormalizedCommunicationEnvelope,
     RuntimeDeliveryRead,
     RuntimeDeliveryResult,
+    RuntimeLeaseRenewal,
     RuntimeReplyCreate,
 )
 from api.domains.communications.operations import CommunicationOperationalRepository
@@ -134,6 +135,7 @@ class CommunicationsGatewayService:
         return delivery.model_copy(
             update={
                 "progress_updates": plugin.supports_progress_updates,
+                "live_updates": plugin.supports_live_updates,
                 "envelope": delivery.envelope.model_copy(update={"text": prompt}),
             }
         )
@@ -215,7 +217,7 @@ class CommunicationsGatewayService:
         delivery_id: UUID,
         *,
         awaiting_input: bool = False,
-    ) -> bool:
+    ) -> RuntimeLeaseRenewal | None:
         if agent.status != AgentStatus.RUNNING:
             raise RuntimeError("Agent is not running")
         return self.delivery_repository.renew_runtime_delivery_lease(
@@ -223,6 +225,15 @@ class CommunicationsGatewayService:
             agent_id=agent.id,
             awaiting_input=awaiting_input,
         )
+
+    def set_runtime_live(self, agent: Agent, delivery_id: UUID, text: str | None, status: str | None) -> bool:
+        if not self.delivery_repository.set_live(delivery_id, agent_id=agent.id, text=text, status=status):
+            return False
+        self._publish_signal(
+            agent.id,
+            CommunicationSignal(type=CommunicationSignalType.MESSAGE_CHANGED, delivery_id=delivery_id),
+        )
+        return True
 
     def enqueue_runtime_reply(
         self,
@@ -235,13 +246,11 @@ class CommunicationsGatewayService:
             source_delivery_id=source_delivery_id,
             reply=reply,
         )
-        self._publish_signal(
-            agent.id,
-            CommunicationSignal(
-                type=CommunicationSignalType.MESSAGE_CHANGED,
-                delivery_id=delivery_id,
-            ),
-        )
+        for changed_id in (delivery_id, source_delivery_id):
+            self._publish_signal(
+                agent.id,
+                CommunicationSignal(type=CommunicationSignalType.MESSAGE_CHANGED, delivery_id=changed_id),
+            )
         return delivery_id
 
     def _accept_admitted_payload(

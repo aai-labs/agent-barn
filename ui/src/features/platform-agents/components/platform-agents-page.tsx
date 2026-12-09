@@ -2,14 +2,21 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Building, Loader2, Lock, Play, RotateCcw } from "lucide-react";
+import { Building, ChevronDown, Cpu, HardDrive, Loader2, Lock, Play, RotateCcw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { Badge, type BadgeVariant } from "@/components/badge";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ListPageHeader } from "@/components/list-page-header";
 import { OrganizationCombobox } from "@/components/organization-combobox";
 import { describeSize } from "@/features/agent-sizes/utils";
+import { describeStorageSize, formatStorage } from "@/features/agent-storage-sizes/utils";
 import { useLoadMoreOnScroll } from "@/hooks/use-load-more-on-scroll";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
@@ -18,6 +25,7 @@ import { useRestartPlatformAgent } from "../hooks/use-restart-platform-agent";
 import type { PlatformAgent } from "../schemas";
 import { groupByOrganization } from "../utils";
 import { OverrideAgentSizeDialog } from "./override-agent-size-dialog";
+import { OverrideAgentStorageDialog } from "./override-agent-storage-dialog";
 
 const STATUS_VARIANTS: Record<string, BadgeVariant> = { RUNNING: "ok", ERROR: "danger" };
 
@@ -37,6 +45,9 @@ export function PlatformAgentsPage() {
   const [organization, setOrganization] = useState<{ id: string; name: string } | null>(null);
   // Each opening gets a fresh dialog, keyed on this count.
   const [overriding, setOverriding] = useState<{ agent: PlatformAgent; opening: number } | null>(null);
+  const [overridingStorage, setOverridingStorage] = useState<{ agent: PlatformAgent; opening: number } | null>(
+    null,
+  );
   const [restarting, setRestarting] = useState<PlatformAgent | null>(null);
   const restart = useRestartPlatformAgent();
   const { agents, total, hasNextPage, fetchNextPage, isFetchingNextPage, isLoading, error, refetch } =
@@ -49,12 +60,14 @@ export function PlatformAgentsPage() {
 
   const open = (agent: PlatformAgent) =>
     setOverriding((current) => ({ agent, opening: (current?.opening ?? 0) + 1 }));
+  const openStorage = (agent: PlatformAgent) =>
+    setOverridingStorage((current) => ({ agent, opening: (current?.opening ?? 0) + 1 }));
 
   return (
     <div data-testid="platform-agents-page">
       <ListPageHeader
         title="Agents"
-        description="Every agent on the platform, by organization, with the CPU and memory it runs on."
+        description="Every agent on the platform, by organization, with the CPU, memory and storage it has."
         count={total}
         noun="agent"
         onSearch={setSearch}
@@ -119,13 +132,14 @@ export function PlatformAgentsPage() {
                 </span>
               </div>
               {/* Fixed columns, so every Organization's table lines up with the others. */}
-              <table className="w-full min-w-[44rem] table-fixed border-collapse text-[0.84rem]">
+              <table className="w-full min-w-[56rem] table-fixed border-collapse text-[0.84rem]">
                 <colgroup>
+                  <col className="w-[18%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[25%]" />
+                  <col className="w-[17%]" />
                   <col className="w-[22%]" />
-                  <col className="w-[11%]" />
-                  <col className="w-[11%]" />
-                  <col className="w-[32%]" />
-                  <col className="w-[24%]" />
                 </colgroup>
                 <thead>
                   <tr className="text-left text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
@@ -133,6 +147,7 @@ export function PlatformAgentsPage() {
                     <th className="px-4 py-2.5 font-medium">Runtime</th>
                     <th className="px-4 py-2.5 font-medium">Status</th>
                     <th className="px-4 py-2.5 font-medium">CPU &amp; memory</th>
+                    <th className="px-4 py-2.5 font-medium">Storage</th>
                     <th className="px-4 py-2.5" aria-label="Actions" />
                   </tr>
                 </thead>
@@ -142,6 +157,7 @@ export function PlatformAgentsPage() {
                       key={agent.id}
                       agent={agent}
                       onOverride={() => open(agent)}
+                      onOverrideStorage={() => openStorage(agent)}
                       onRestart={() => {
                         restart.reset();
                         setRestarting(agent);
@@ -163,6 +179,15 @@ export function PlatformAgentsPage() {
             </div>
           )}
         </div>
+      )}
+
+      {overridingStorage && (
+        <OverrideAgentStorageDialog
+          key={overridingStorage.opening}
+          agent={overridingStorage.agent}
+          open
+          onOpenChange={(isOpen) => !isOpen && setOverridingStorage(null)}
+        />
       )}
 
       {overriding && (
@@ -210,10 +235,12 @@ export function PlatformAgentsPage() {
 function AgentRow({
   agent,
   onOverride,
+  onOverrideStorage,
   onRestart,
 }: {
   agent: PlatformAgent;
   onOverride: () => void;
+  onOverrideStorage: () => void;
   onRestart: () => void;
 }) {
   const running = agent.status === "RUNNING";
@@ -249,15 +276,25 @@ function AgentRow({
         )}
       </td>
       <td className="px-4 py-3">
-        <div className="flex flex-wrap justify-end gap-1.5">
-          <button
-            type="button"
-            className="af-btn af-btn-sm"
-            onClick={onOverride}
-            aria-label={`Override size of ${agent.name}`}
-          >
-            Override size
-          </button>
+        <StorageCell agent={agent} />
+      </td>
+      <td className="px-4 py-3">
+        <div className="flex justify-end gap-1.5">
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="af-btn af-btn-sm" aria-label={`Override ${agent.name}`}>
+                Override <ChevronDown size={13} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuItem onSelect={onOverride}>
+                <Cpu size={14} /> CPU &amp; memory
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onOverrideStorage}>
+                <HardDrive size={14} /> Storage
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <button
             type="button"
             // Prominent while a size is waiting on it.
@@ -270,5 +307,34 @@ function AgentRow({
         </div>
       </td>
     </tr>
+  );
+}
+
+/** The storage size an Agent gets, and what its volume really has when that differs. */
+function StorageCell({ agent }: { agent: PlatformAgent }) {
+  const size = agent.agentStorageSize;
+  const has = agent.provisionedStorageBytes;
+  if (!size) return <span style={{ color: "var(--ink-4)" }}>—</span>;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-1.5" style={{ color: "var(--ink-2)" }}>
+        <span data-testid="platform-agent-storage">{describeStorageSize(size)}</span>
+        {agent.agentStorageSizeId === null && (
+          <span className="text-[0.78rem]" style={{ color: "var(--ink-4)" }}>
+            (default)
+          </span>
+        )}
+        {agent.agentStorageSizeSetByPlatform && (
+          <Badge variant="accent" title="Set by a platform administrator; the organization can't change it">
+            <Lock size={10} /> Set by platform
+          </Badge>
+        )}
+      </div>
+      {has !== null && has !== size.storageBytes && (
+        <div className="mt-0.5 text-[0.72rem]" style={{ color: "var(--ink-4)" }}>
+          Has {formatStorage(has)}
+        </div>
+      )}
+    </>
   );
 }

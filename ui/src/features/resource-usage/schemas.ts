@@ -202,7 +202,7 @@ export const PlatformResourceUsageSchema = z.object({
 });
 export type PlatformResourceUsage = z.infer<typeof PlatformResourceUsageSchema>;
 
-/** One Agent's last-day usage on the Platform page: the Organization panel's figures. */
+/** One Agent's usage over the page's range on the Platform page: the Organization panel's figures. */
 export const PlatformAgentResourceUsageSchema = AgentResourceUsageSchema.omit({ agentId: true });
 export type PlatformAgentResourceUsage = z.infer<typeof PlatformAgentResourceUsageSchema>;
 

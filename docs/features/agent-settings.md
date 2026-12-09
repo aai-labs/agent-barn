@@ -46,6 +46,10 @@ The Organization settings **Models** tab presents the default and allowed models
 
 Nothing is written to any Agent. The next `start_agent` for an inheriting Agent resolves the new default and renders it into the runtime configuration. Agents with an explicit `model` are untouched at every step.
 
+### Idle autostop
+
+`idle_autostop_enabled` and `idle_autostop_days` (1 to 90, whole days because the sweep runs daily) choose whether the [idle autostop](agents.md#idle-autostop) sweep stops the Organization's running Agents nobody uses, and after how many days. Each is nullable and NULL follows the platform's, which Platform Administrators set (until they do, `AGENT_IDLE_AUTOSTOP_ENABLED` / `AGENT_IDLE_AUTOSTOP_DAYS`, default on, 7 days). While the platform has it on, its days are a ceiling: a save turning it off, or choosing more days, is refused with 400, and a longer window saved earlier is held to the platform's when read ([how the two combine](agents.md#idle-autostop)). Reads add `effective_idle_autostop_enabled` and `effective_idle_autostop_days`, what the next sweep applies, and `platform_idle_autostop_enabled` and `platform_idle_autostop_days`, the platform's. A save needs `organization.update` like every Agent Setting, emits `organization.agent_settings.changed` per changed setting with `inheriting_agent_count` set to every Agent of the Organization, and stops or starts nothing itself. Organization settings → **Idle Agents** shows and edits it.
+
 ### Platform default model
 
 The platform default model is the model an Organization without its own default follows. It is one `platform_agent_settings` row (`id` 1, `model`, `updated_at`, `updated_by`); with no row it is `AGENT_DEFAULT_MODEL`. Once a row is saved, `AGENT_DEFAULT_MODEL` is no longer read, and there is no way back to it: a deploy that changes the variable changes nothing. Saving the model the variable names while no row exists still saves a row and records the event, pinning that model. The routes are under `require_platform_admin`:

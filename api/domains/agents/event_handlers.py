@@ -6,6 +6,7 @@ from uuid import UUID
 
 from injector import inject
 
+from api.core.config import Config
 from api.domains.agents.repository import AgentRepository
 from api.domains.events.catalog import (
     AGENT_LIFECYCLE_EMAIL_HANDLER,
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 class AgentLifecycleEmailHandler:
     repository: AgentRepository
     email_service: EmailService
+    config: Config
 
     name: ClassVar[str] = AGENT_LIFECYCLE_EMAIL_HANDLER
     supported_events: ClassVar[Sequence[SupportedEvent]] = (
@@ -51,6 +53,13 @@ class AgentLifecycleEmailHandler:
             raise TerminalEventHandlerError("Agent lifecycle event requires an Organization")
         agent_name = str(event.payload["agent_name"])
         action = "started" if event.event_name == AGENT_STARTED else "stopped"
+        # Only a stop made by idle autostop carries it; that email says why and links to the Agent.
+        idle_days = event.payload.get("idle_days") if event.event_name == AGENT_STOPPED else None
+        link = (
+            f"{self.config.web_app_url}/dashboard/{event.organization_id}/agents/{agent_id}"
+            if idle_days is not None
+            else None
+        )
         recipients = self.repository.find_lifecycle_email_recipients(agent_id, event.organization_id)
         # A retry re-runs this handler from scratch; skip recipients already notified for
         # this delivery so a retry (after some recipients failed) doesn't resend to the
@@ -66,6 +75,8 @@ class AgentLifecycleEmailHandler:
                     receiver_name=recipient.full_name,
                     agent_name=agent_name,
                     lifecycle_action=action,
+                    idle_days=idle_days,
+                    link=link,
                 )
             except RetryableEmailSendingException:
                 retryable_recipients.append(recipient.email)

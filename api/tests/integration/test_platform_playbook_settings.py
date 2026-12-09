@@ -20,6 +20,7 @@ from api.domains.llm_providers.models import (
 )
 from api.domains.playbooks.platform_models import PlatformPlaybookSettings
 from api.infrastructure.crypto import encrypt_token
+from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError, LiteLLMModelPrice
 from api.infrastructure.openrouter.client import OpenRouterClient, OpenRouterError
 from api.tests.core.givenpy import given, then, when
 from api.tests.steps.agent import TEST_ENCRYPTION_KEY
@@ -28,9 +29,20 @@ from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_u
 
 BASE = "/api/v1/platform/settings/playbooks"
 CATALOG = [
-    {"id": "openai/gpt-4.1-mini", "name": "GPT-4.1 mini", "output_modalities": ["text"]},
-    {"id": "anthropic/claude-sonnet", "name": "Claude Sonnet", "output_modalities": ["text"]},
-    {"id": "image/only", "name": "Image model", "output_modalities": ["image"]},
+    {
+        "id": "openai/gpt-4.1-mini",
+        "name": "GPT-4.1 mini",
+        "output_modalities": ["text"],
+        "supported_parameters": ["response_format"],
+    },
+    {
+        "id": "anthropic/claude-sonnet",
+        "name": "Claude Sonnet",
+        "output_modalities": ["text"],
+        "supported_parameters": ["tools", "response_format"],
+    },
+    {"id": "text/no-json", "name": "No JSON", "output_modalities": ["text"], "supported_parameters": ["tools"]},
+    {"id": "image/only", "name": "Image model", "output_modalities": ["image"], "supported_parameters": []},
 ]
 TEST_OPENROUTER_KEY = "sk-or-v1-test-key"
 ANTHROPIC_MODEL = "claude-haiku-4-5"
@@ -65,6 +77,18 @@ def the_model_catalog_is(models):
     return step
 
 
+def _price(key: str, *, json_answers: bool) -> LiteLLMModelPrice:
+    return LiteLLMModelPrice(
+        key=key,
+        mode="chat",
+        input_cost_per_token=Decimal("0.000001"),
+        output_cost_per_token=Decimal("0.000005"),
+        cache_read_input_token_cost=None,
+        cache_creation_input_token_cost=None,
+        supports_response_schema=json_answers,
+    )
+
+
 def a_connection(
     provider_type: ProviderType,
     name: str,
@@ -73,8 +97,12 @@ def a_connection(
     *,
     keyed=True,
     platform_features=True,
+    json_answers: bool | None = True,
 ):
     def step(context):
+        context.injector.get(LiteLLMClient).get_model_prices.return_value = (
+            {} if json_answers is None else {model_id: _price(model_id, json_answers=json_answers)}
+        )
         with Session(context.postgres_delegate.engine) as session:
             connection = LlmProviderConnection(
                 slug=provider_type.value,
@@ -146,12 +174,12 @@ def test_the_deployment_default_applies_until_a_model_is_chosen():
             assert_that(response.json(), has_entries(model="openrouter/openai/gpt-4.1-mini", updated_at=None))
 
 
-def test_the_catalog_offers_only_text_models():
+def test_the_catalog_offers_only_text_models_that_answer_in_json():
     with given(playbooks_api_setup(a_platform_admin_without_membership(), the_model_catalog_is(CATALOG))) as context:
         with when("a Platform Administrator lists the models"):
             response = context.client.get(BASE + "/models", headers=_auth(context))
 
-        with then("image-only models are left out"):
+        with then("image-only models and models without JSON answers are left out"):
             assert_that(
                 [item["value"] for item in response.json()],
                 contains_exactly("openrouter/openai/gpt-4.1-mini", "openrouter/anthropic/claude-sonnet"),
@@ -181,7 +209,13 @@ def test_choosing_a_model_persists_it_with_one_audit_event():
 
 
 @pytest.mark.parametrize(
-    "model", ["openrouter/image/only", "openrouter/unknown/model", "litellm/openrouter/openai/gpt-4.1-mini"]
+    "model",
+    [
+        "openrouter/image/only",
+        "openrouter/text/no-json",
+        "openrouter/unknown/model",
+        "litellm/openrouter/openai/gpt-4.1-mini",
+    ],
 )
 def test_unsupported_models_are_refused(model):
     with given(playbooks_api_setup(a_platform_admin_without_membership(), the_model_catalog_is(CATALOG))) as context:
@@ -248,6 +282,47 @@ def test_a_connection_with_platform_features_off_or_without_a_key_is_left_out(pl
         with then("the connection's model is neither listed nor saved"):
             assert_that(listed.json(), equal_to(OPENROUTER_OPTIONS))
             assert_that(saved.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
+            assert_that(_stored(context), none())
+            assert_that(_changed_events(context), has_length(0))
+
+
+@pytest.mark.parametrize("json_answers", [False, None], ids=["no_structured_responses", "not_in_the_map"])
+def test_a_stored_model_without_structured_responses_is_neither_listed_nor_saved(json_answers):
+    with given(
+        playbooks_api_setup(
+            a_platform_admin_without_membership(),
+            a_connection(
+                ProviderType.ANTHROPIC, "Anthropic", OrganizationAccess.ALL, ANTHROPIC_MODEL, json_answers=json_answers
+            ),
+            the_model_catalog_is(CATALOG),
+        )
+    ) as context:
+        with when("a Platform Administrator lists the models and saves Anthropic's model"):
+            listed = context.client.get(BASE + "/models", headers=_auth(context))
+            saved = context.client.put(BASE, headers=_auth(context), json={"model": ANTHROPIC_CHOICE})
+
+        with then("the model is neither listed nor saved"):
+            assert_that(listed.json(), equal_to(OPENROUTER_OPTIONS))
+            assert_that(saved.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
+            assert_that(_stored(context), none())
+            assert_that(_changed_events(context), has_length(0))
+
+
+def test_an_unreadable_model_map_leaves_stored_models_out_and_refuses_saving_one():
+    with given(
+        playbooks_api_setup(
+            a_platform_admin_without_membership(), anthropic_open_to_all(), the_model_catalog_is(CATALOG)
+        )
+    ) as context:
+        context.injector.get(LiteLLMClient).get_model_prices.side_effect = LiteLLMError("map down")
+
+        with when("a Platform Administrator lists the models and saves Anthropic's model"):
+            listed = context.client.get(BASE + "/models", headers=_auth(context))
+            saved = context.client.put(BASE, headers=_auth(context), json={"model": ANTHROPIC_CHOICE})
+
+        with then("only OpenRouter's models are listed and the save fails without changing the setting"):
+            assert_that(listed.json(), equal_to(OPENROUTER_OPTIONS))
+            assert_that(saved.status_code, equal_to(status.HTTP_503_SERVICE_UNAVAILABLE))
             assert_that(_stored(context), none())
             assert_that(_changed_events(context), has_length(0))
 

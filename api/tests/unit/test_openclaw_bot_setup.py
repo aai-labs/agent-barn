@@ -10,6 +10,7 @@ import pytest
 
 from api.domains.agents.builders import build_openclaw_gateway_config, native_discord_channel, native_telegram_channel
 from api.domains.agents.builders.openclaw import START_SH, OpenClawBot, multi_agent_gateway_config
+from api.domains.agents.models import BOT_LIVE_BASE_PORT
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "domains/agents/scripts/openclaw"
 SETUP = SCRIPTS / "bot-setup.py"
@@ -363,6 +364,7 @@ def test_a_helper_runs_as_its_bot_through_the_parents_gateway(pod):
     assert env["RUNTIME_API_KEY"] == env["OPENCLAW_GATEWAY_TOKEN"] == PARENT_TOKEN
     assert env["RUNTIME_MODEL"] == f"openclaw/{BOT_B}"
     assert env["RUNTIME_SESSION_PREFIX"] == f"agent:{BOT_B}:"
+    assert env["AGENTBARN_LIVE_PORT"] == str(BOT_LIVE_BASE_PORT + 2)
     assert env["AGENT_TRIGGER_PORT"] == "8102"
     assert env["AGENT_TRIGGER_RECEIPT_PATH"] == str(pod.state / "bots" / BOT_B / "agent-trigger-receipts.sqlite3")
     assert env["ARTIFACT_UPLOAD_ROOTS"] == str(pod.state / f"workspace-{BOT_B}")
@@ -443,6 +445,18 @@ def _init(tmp_path: Path, existing: dict, overlay: dict) -> dict:
     )
     subprocess.run(["node", str(script)], check=True, capture_output=True)
     return json.loads((state / "openclaw.json").read_text())
+
+
+def test_the_bootstrap_limits_reach_a_saved_config_and_every_bot(tmp_path):
+    saved = _overlay([])
+    saved["agents"]["defaults"].update(bootstrapMaxChars=20_000, bootstrapTotalMaxChars=60_000)
+
+    merged = _init(tmp_path, saved, _overlay(_bots()))
+
+    # Bots set no override of their own, so they inherit the gateway defaults.
+    assert merged["agents"]["defaults"]["bootstrapMaxChars"] == 40_000
+    assert merged["agents"]["defaults"]["bootstrapTotalMaxChars"] == 80_000
+    assert all("bootstrapMaxChars" not in entry for entry in merged["agents"]["entries"].values())
 
 
 def test_the_first_bot_makes_the_saved_config_multi_agent(tmp_path):

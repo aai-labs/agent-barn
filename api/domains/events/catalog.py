@@ -60,6 +60,7 @@ PLATFORM_PLAYBOOK_MODEL_CHANGED = "platform.playbook_model.changed"
 PLATFORM_DEFAULT_MODEL_CHANGED = "platform.default_model.changed"
 PLATFORM_DECISION_MODEL_CHANGED = "platform.decision_model.changed"
 PLATFORM_ANOMALY_DETECTION_CHANGED = "platform.anomaly_detection.changed"
+PLATFORM_IDLE_AUTOSTOP_CHANGED = "platform.idle_autostop.changed"
 PLATFORM_LLM_PROVIDER_CREATED = "platform.llm_provider.created"
 PLATFORM_LLM_PROVIDER_CHANGED = "platform.llm_provider.changed"
 PLATFORM_LLM_PROVIDER_DELETED = "platform.llm_provider.deleted"
@@ -72,6 +73,9 @@ PLATFORM_RESOURCE_LIMITS_CHANGED = "platform.resource_limits.changed"
 PLATFORM_AGENT_SIZE_CREATED = "platform.agent_size.created"
 PLATFORM_AGENT_SIZE_CHANGED = "platform.agent_size.changed"
 PLATFORM_AGENT_SIZE_DELETED = "platform.agent_size.deleted"
+PLATFORM_AGENT_STORAGE_SIZE_CREATED = "platform.agent_storage_size.created"
+PLATFORM_AGENT_STORAGE_SIZE_CHANGED = "platform.agent_storage_size.changed"
+PLATFORM_AGENT_STORAGE_SIZE_DELETED = "platform.agent_storage_size.deleted"
 PLATFORM_TIER_CREATED = "platform.tier.created"
 PLATFORM_TIER_CHANGED = "platform.tier.changed"
 PLATFORM_TIER_DELETED = "platform.tier.deleted"
@@ -98,6 +102,8 @@ ORGANIZATION_LLM_BUDGET_CHANGED = "organization.llm_budget.changed"
 ORGANIZATION_TRIAL_ENDED = "organization.trial.ended"
 ORGANIZATION_AGENT_SIZES_CHANGED = "organization.agent_sizes.changed"
 AGENT_AGENT_SIZE_CHANGED = "agent.agent_size.changed"
+ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED = "organization.agent_storage_sizes.changed"
+AGENT_AGENT_STORAGE_SIZE_CHANGED = "agent.agent_storage_size.changed"
 ORGANIZATION_TRIAL_EXPIRED = "organization.trial.expired"
 ORGANIZATION_AGENT_LIMIT_CHANGED = "organization.agent_limit.changed"
 ORGANIZATION_TIER_CHANGED = "organization.tier.changed"
@@ -240,6 +246,9 @@ class AgentLifecyclePayload(BaseModel):
     previous_status: str
     new_status: str
     runtime: str
+    # Set only on a stop made by idle autostop: the Organization's idle window, in days, that
+    # the Agent went unused for. Optional in version 1, so events recorded before it stay valid.
+    idle_days: int | None = None
 
 
 class AgentTemplateOverrideDraftSavedPayload(BaseModel):
@@ -712,6 +721,46 @@ class AgentAgentSizeChangedPayload(BaseModel):
     subject_display: str
 
 
+class OrganizationAgentStorageSizesChangedPayload(BaseModel):
+    """The Agent Storage Sizes an Organization may choose, before and after, set by the platform.
+
+    The platform default is always choosable and never listed. Names travel with the ids so
+    the record still reads after a size is renamed or deleted; an empty list means the
+    Organization cannot choose.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_storage_size_ids: list[UUID]
+    agent_storage_size_names: list[str]
+    previous_agent_storage_size_ids: list[UUID]
+    previous_agent_storage_size_names: list[str]
+    actor_display: str
+    subject_display: str
+
+
+class AgentAgentStorageSizeChangedPayload(BaseModel):
+    """An Agent's chosen storage size before and after. A None id (and name) means the Agent
+    follows the platform default.
+
+    `by_platform` marks a Platform Administrator's override: setting a size locks it for
+    the Organization, and None clears the override.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    agent_storage_size_id: UUID | None
+    agent_storage_size_name: str | None
+    previous_agent_storage_size_id: UUID | None
+    previous_agent_storage_size_name: str | None
+    by_platform: bool = False
+    actor_display: str
+    subject_display: str
+
+
 class AgentLlmBudgetChangedPayload(BaseModel):
     """An Agent's own limit before and after; None follows the Organization default.
 
@@ -752,6 +801,19 @@ class PlatformAnomalyDetectionChangedPayload(BaseModel):
 
     enabled: bool
     previous_enabled: bool
+    actor_display: str
+    subject_display: str
+
+
+class PlatformIdleAutostopChangedPayload(BaseModel):
+    """Idle autostop for the platform turned on or off, or its longest window changed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    previous_enabled: bool
+    max_idle_days: int
+    previous_max_idle_days: int
     actor_display: str
     subject_display: str
 
@@ -858,9 +920,10 @@ class OrganizationAgentSettingsChangedPayload(BaseModel):
 
     organization_id: UUID
     setting: str
-    # A model slug, or an amount for the default Agent spend limit.
-    previous: str | float | None
-    current: str | float | None
+    # A model slug, an amount for the default Agent spend limit, or an idle autostop
+    # switch or window in days. bool and int come first so neither is read as a float.
+    previous: bool | int | str | float | None
+    current: bool | int | str | float | None
     inheriting_agent_count: int
     # Set when the change followed from another one (a lower Organization limit
     # pulling the default Agent limit down) rather than being asked for directly.
@@ -1027,6 +1090,22 @@ class PlatformAgentSizePayload(BaseModel):
     cpu_limit_millicores: int
     memory_request_bytes: int
     memory_limit_bytes: int
+    enabled: bool
+    is_default: bool
+
+
+class PlatformAgentStorageSizePayload(BaseModel):
+    """A size added to or removed from the Agent Storage Size catalog, with every value it had.
+
+    The subject is the size (`SYSTEM`, the size's id); `subject_display` is its name.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    actor_user_id: UUID
+    actor_display: str
+    subject_display: str
+    storage_bytes: int
     enabled: bool
     is_default: bool
 
@@ -1271,6 +1350,8 @@ def build_default_event_registry() -> DomainEventRegistry:
         (ORGANIZATION_TRIAL_ENDED, OrganizationTrialEndedPayload),
         (ORGANIZATION_AGENT_SIZES_CHANGED, OrganizationAgentSizesChangedPayload),
         (AGENT_AGENT_SIZE_CHANGED, AgentAgentSizeChangedPayload),
+        (ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED, OrganizationAgentStorageSizesChangedPayload),
+        (AGENT_AGENT_STORAGE_SIZE_CHANGED, AgentAgentStorageSizeChangedPayload),
         (ORGANIZATION_AGENT_LIMIT_CHANGED, OrganizationAgentLimitChangedPayload),
         (ORGANIZATION_TIER_CHANGED, OrganizationTierChangedPayload),
         (ORGANIZATION_TIER_HOLDS_CHANGED, OrganizationTierHoldsChangedPayload),
@@ -1621,6 +1702,26 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_scope=EventScope.PLATFORM,
         )
     )
+    for event_name in (PLATFORM_AGENT_STORAGE_SIZE_CREATED, PLATFORM_AGENT_STORAGE_SIZE_DELETED):
+        registry.register(
+            DomainEventDefinition(
+                event_name=event_name,
+                schema_version=1,
+                payload_model=PlatformAgentStorageSizePayload,
+                handler_names=(SECURITY_AUDIT_HANDLER,),
+                event_scope=EventScope.PLATFORM,
+            )
+        )
+    # One changed field of one storage size, recorded as the Agent Size catalog records its own.
+    registry.register(
+        DomainEventDefinition(
+            event_name=PLATFORM_AGENT_STORAGE_SIZE_CHANGED,
+            schema_version=1,
+            payload_model=PlatformAgentSizeChangedPayload,
+            handler_names=(SECURITY_AUDIT_HANDLER,),
+            event_scope=EventScope.PLATFORM,
+        )
+    )
     for event_name in (PLATFORM_TIER_CREATED, PLATFORM_TIER_DELETED):
         registry.register(
             DomainEventDefinition(
@@ -1645,6 +1746,15 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_name=PLATFORM_ANOMALY_DETECTION_CHANGED,
             schema_version=1,
             payload_model=PlatformAnomalyDetectionChangedPayload,
+            handler_names=(SECURITY_AUDIT_HANDLER,),
+            event_scope=EventScope.PLATFORM,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=PLATFORM_IDLE_AUTOSTOP_CHANGED,
+            schema_version=1,
+            payload_model=PlatformIdleAutostopChangedPayload,
             handler_names=(SECURITY_AUDIT_HANDLER,),
             event_scope=EventScope.PLATFORM,
         )

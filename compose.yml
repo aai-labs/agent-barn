@@ -339,6 +339,23 @@ services:
     volumes:
       - ./api:/app/api
 
+  activity-review:
+    profiles: [k3d]
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    restart: unless-stopped
+    command: ["python", "-c", "from api.domains.anomalies.reviews import main; main()", "--watch"]
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      <<: *unprivileged-env
+    volumes:
+      - ./api:/app/api
+
   tier-sweep:
     profiles: [k3d]
     build:
@@ -351,6 +368,31 @@ services:
         condition: service_healthy
       litellm:
         condition: service_started
+    env_file:
+      - .env
+    environment:
+      <<: *unprivileged-env
+      LITELLM_BASE_URL: ${API_LITELLM_BASE_URL:-http://litellm:4000}
+      K8S_KUBECONFIG_PATH: ${API_K8S_KUBECONFIG_PATH:-${K8S_KUBECONFIG_PATH-}}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./api:/app/api
+      - ./.k3d:/app/.k3d:ro
+
+  # Not started by ./run.sh: a local Agent left a week would be stopped under you. Start it
+  # with `docker compose --profile k3d up agent-autostop`, or one pass with
+  # `make run-agent-autostop`.
+  agent-autostop:
+    profiles: [k3d]
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    restart: unless-stopped
+    command: ["python", "-c", "from api.domains.agents.idle_autostop import main; main()", "--watch"]
+    depends_on:
+      db:
+        condition: service_healthy
     env_file:
       - .env
     environment:

@@ -20,6 +20,10 @@ Revision `921deb774e01` joins staging's file-sync and workflow re-run histories
 (`63c0e8364607` and `c7d4e2a91b58`) into one head. It has no schema or data
 operations, and preserves both parent histories on upgrade and downgrade.
 
+Revision `8675909cee82` joins the Web Chat refresh history (`3d7a9e2c5b14`) with
+staging's activity review history (`c5a1e7d3b9f2`) into one head. It has no schema or
+data operations, and preserves both parent histories on upgrade and downgrade.
+
 Migration `b91a73e42c60` removes the unused global `aai-zoho-mail` built-in Skill
 left behind by Zoho provider retirement. It runs automatically on upgrade and
 does nothing on installations without that lineage (including new installs).
@@ -670,6 +674,19 @@ that Agent. Only a run that cannot check at all (no database) fails the Job. Loc
 `anomaly-checks` service every 15 minutes; `make run-anomaly-checks` runs one pass from the
 host.
 
+## Activity review
+
+The `activity-review` Deployment (`activityReview` chart values) has the decision model
+review each opted-in Agent's new tool calls and messages every minute
+([Activity review](../features/anomaly-detection.md#activity-review)). One replica,
+`Recreate` on rollout, so two never review the same activity. It loops every 60 seconds
+and touches `/tmp/activity-review-heartbeat` after each pass; the liveness probe restarts
+it when that is more than `heartbeatMaxAgeSeconds` (600) old. It needs only the API's
+Secret (the database and LiteLLM), no cluster access. An Agent whose review fails is
+logged and retried next pass; after an hour of failures the review moves past that
+Agent's backlog with a warning. Locally, `./run.sh` runs it as Compose's
+`activity-review` service; `make run-activity-review` runs one pass from the host.
+
 ## Tier subscriptions and the Tier sweep
 
 Paid Tiers are kept by subscriptions ([Tiers](../features/tiers.md#subscriptions)). Stripe
@@ -693,6 +710,34 @@ Each change to an Organization's subscription holds a transaction-level advisory
 connection of its own for as long as it calls Stripe or stops Agents, so a transaction-pooling
 proxy is fine; the transaction turns `idle_in_transaction_session_timeout` off for itself, and
 a database-wide setting doesn't end it.
+
+## Idle autostop
+
+The `agent-autostop` CronJob (`agentIdleAutostop` chart values, daily at 03:02 UTC) stops
+running Agents nobody has used for their Organization's idle window
+([Agents](../features/agents.md#idle-autostop)). Like the Tier sweep it needs the API's
+Secret and the cluster access to stop Agents. `agentIdleAutostop.enabled: false` removes
+the CronJob, which turns autostop off everywhere whatever Organizations chose.
+
+The platform policy is set by Platform Administrators in Platform settings → Idle Agents.
+While it is on, its days are the most any Organization gets. Until one saves it, it is two
+optional settings in the shared API Secret, from the chart values
+`agentIdleAutostop.defaultEnabled` and `agentIdleAutostop.defaultIdleDays`; once saved,
+these no longer apply:
+
+| Setting | Meaning |
+| --- | --- |
+| `AGENT_IDLE_AUTOSTOP_ENABLED` | Whether idle Agents are stopped. Empty or unset is `true`. |
+| `AGENT_IDLE_AUTOSTOP_DAYS` | Days unused before an Agent is stopped, 1 to 90. Empty or unset is `7`. |
+
+A run fails (exits non-zero) only when it stopped nothing and at least one Agent or Organization
+failed, which points at the run itself: cluster access or the database. A failing `agent-autostop`
+CronJob means idle Agents are not being stopped anywhere; its logs name each failure. Single
+failures are logged and retried by the next day's run without failing the Job.
+
+Locally `./run.sh` does not start it, so a development Agent is not stopped under you;
+`docker compose --profile k3d up agent-autostop` runs it once a day and
+`make run-agent-autostop` runs one pass from the host.
 
 ## Staging environment
 
@@ -886,7 +931,7 @@ That editorial process does not change tag, image, or deployment rules.
   `agent-farm` is labelled `privileged` by `k8s/agent-farm-user.yaml`; namespaces created
   out-of-band, including `agent-farm-staging`, inherit whatever the cluster defaults to.
 - **On `local-path`, restore points are node-local and unreplicated.** Each restore point gets
-  its own PVC sized by `RESTORE_POINT_SIZE`, provisioned on the node holding the Agent's
+  its own PVC, as large as the Agent's storage plus a margin (a tenth and 512Mi) and at least `RESTORE_POINT_SIZE`, provisioned on the node holding the Agent's
   volume. They do not survive loss of that node, and they consume real node disk — the bounds
   are `RESTORE_POINT_MAX_PER_AGENT` and `RESTORE_POINT_SCHEDULED_MAX_PER_AGENT`, which are per
   Agent and not per Organization. With scheduled snapshots on, plan for up to

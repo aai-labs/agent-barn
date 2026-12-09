@@ -62,6 +62,7 @@ def seed(engine, *, bulk=False):
     table = Table("communication_connection", MetaData(), autoload_with=engine)
     organization_table = Table("organization", MetaData(), autoload_with=engine)
     agent_table = Table("agent", MetaData(), autoload_with=engine)
+    delivery_table = Table("communication_delivery", MetaData(), autoload_with=engine)
     with Session(engine) as session:
         organizations = [Organization(name="Retirement A"), Organization(name="Retirement B")]
         # Seed the historical schema without projecting later spend-limit columns.
@@ -138,8 +139,15 @@ def seed(engine, *, bulk=False):
                             request_digest="d" * 64,
                             envelope={"historical": "preserved payload"},
                         )
-                        session.add(delivery)
-                        session.flush()
+                        session.connection().execute(
+                            delivery_table.insert().values(
+                                **{
+                                    key: value
+                                    for key, value in delivery.model_dump().items()
+                                    if key in delivery_table.c
+                                }
+                            )
+                        )
                         session.add(
                             CommunicationJournalEntry(
                                 organization_id=organization.id,
@@ -150,18 +158,21 @@ def seed(engine, *, bulk=False):
                                 stage=CommunicationJournalStage.QUEUED,
                             )
                         )
-                        rows.append((platform, status, delivery.model_dump()))
+                        rows.append((platform, status, delivery.id))
         if bulk:
-            template = session.get(CommunicationDelivery, rows[0][2]["id"])
-            assert template is not None
+            template = delivery_history(session.connection())[rows[0][2]]
             for _ in range(1001):
-                data = template.model_dump()
-                data.update(id=uuid7(), idempotency_key=uuid4().hex, submission_key=uuid4().hex)
-                delivery = CommunicationDelivery(**data)
-                session.add(delivery)
-                rows.append(("slack", CommunicationDeliveryStatus.PENDING, delivery.model_dump()))
+                data = {**template, "id": uuid7(), "idempotency_key": uuid4().hex, "submission_key": uuid4().hex}
+                session.connection().execute(delivery_table.insert().values(**data))
+                rows.append(("slack", CommunicationDeliveryStatus.PENDING, data["id"]))
+        history = delivery_history(session.connection())
         session.commit()
-        return rows
+        return [(platform, status, history[delivery_id]) for platform, status, delivery_id in rows]
+
+
+def delivery_history(connection):
+    table = Table("communication_delivery", MetaData(), autoload_with=connection)
+    return {row["id"]: dict(row) for row in connection.execute(table.select()).mappings()}
 
 
 def connection_history(engine):
@@ -179,21 +190,23 @@ def test_migration_cancels_only_native_live_work_and_preserves_history(retiremen
         messages = {row.id: row.model_dump() for row in session.exec(select(AgentChatMessage)).all()}
         prior_journal_ids = {row.id for row in session.exec(select(CommunicationJournalEntry)).all()}
     command.upgrade(database.config, REVISION)
+    with database.engine.connect() as connection:
+        deliveries = delivery_history(connection)
     with Session(database.engine) as session:
         for platform, old_status, original in originals:
-            delivery = session.get(CommunicationDelivery, original["id"])
+            delivery = deliveries.get(original["id"])
             assert delivery is not None
             changed = platform in {"slack", "discord", "telegram", "teams"} and old_status in {
                 CommunicationDeliveryStatus.PENDING,
                 CommunicationDeliveryStatus.PROCESSING,
             }
             if changed:
-                assert delivery.status == CommunicationDeliveryStatus.CANCELLED
-                assert delivery.completed_at is not None
-                assert delivery.cancel_requested_at is not None
-                assert delivery.claimed_at is None and delivery.lease_expires_at is None
-                assert delivery.awaiting_input is False
-                assert delivery.last_error_code == "NATIVE_GATEWAY_RETIRED"
+                assert delivery["status"] == CommunicationDeliveryStatus.CANCELLED
+                assert delivery["completed_at"] is not None
+                assert delivery["cancel_requested_at"] is not None
+                assert delivery["claimed_at"] is None and delivery["lease_expires_at"] is None
+                assert delivery["awaiting_input"] is False
+                assert delivery["last_error_code"] == "NATIVE_GATEWAY_RETIRED"
                 for field in (
                     "envelope",
                     "message_id",
@@ -203,9 +216,9 @@ def test_migration_cancels_only_native_live_work_and_preserves_history(retiremen
                     "attempt_count",
                     "available_at",
                 ):
-                    assert getattr(delivery, field) == original[field]
+                    assert delivery[field] == original[field]
             else:
-                assert delivery.model_dump() == original
+                assert delivery == original
         assert connection_history(database.engine) == original_connections
         assert {row.id: row.model_dump() for row in session.exec(select(AgentChatMessage)).all()} == messages
         entries = session.exec(select(CommunicationJournalEntry)).all()
@@ -222,7 +235,7 @@ def test_migration_cancels_only_native_live_work_and_preserves_history(retiremen
         assert all(
             row.stage == CommunicationJournalStage.POLICY_REJECTED and row.disposition is None for row in retirement
         )
-        after = {row.id: row.model_dump() for row in session.exec(select(CommunicationDelivery)).all()}
+        after = deliveries
         after_journal = {row.id: row.model_dump() for row in entries}
     migration = importlib.import_module("api.migrations.versions.72c4a9e1b6d8_retire_native_gateway_work")
     with database.engine.begin() as connection:
@@ -230,8 +243,9 @@ def test_migration_cancels_only_native_live_work_and_preserves_history(retiremen
             migration.upgrade()
     command.downgrade(database.config, PREVIOUS_REVISION)
     command.upgrade(database.config, REVISION)
+    with database.engine.connect() as connection:
+        assert delivery_history(connection) == after
     with Session(database.engine) as session:
-        assert {row.id: row.model_dump() for row in session.exec(select(CommunicationDelivery)).all()} == after
         assert {
             row.id: row.model_dump() for row in session.exec(select(CommunicationJournalEntry)).all()
         } == after_journal
@@ -253,11 +267,11 @@ def test_retirement_rolls_back_delivery_changes_when_journaling_fails(retirement
 
     with pytest.raises(IntegrityError):
         command.upgrade(database.config, REVISION)
+    with database.engine.connect() as connection:
+        deliveries = delivery_history(connection)
+    for _, _, original in originals:
+        assert deliveries.get(original["id"]) == original
     with Session(database.engine) as session:
-        for _, _, original in originals:
-            delivery = session.get(CommunicationDelivery, original["id"])
-            assert delivery is not None
-            assert delivery.model_dump() == original
         assert not any(
             entry.error_code == "NATIVE_GATEWAY_RETIRED"
             for entry in session.exec(select(CommunicationJournalEntry)).all()
