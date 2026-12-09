@@ -323,6 +323,8 @@ the optional release pauses physical cleanup.
 
 The UI chart's ingress also sends `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` on the UI host to the API Service (chart 0.7.0), so MCP apps find the OAuth metadata; other `/.well-known` paths stay with the UI. Both metadata documents and every OAuth URL use `MCP_PUBLIC_BASE_URL`, or `WEB_APP_URL` when it is empty.
 
+`MCP_PUBLIC_BASE_URL` is optional. Helmfile reads it from the environment into the API chart's `mcpPublicBaseUrl` (chart 0.25.0), which the chart Secret passes to the API pods; `.env.spec` and `.env.deploy.spec` list it commented out. Set it only when AI apps must reach the install at an address other than `WEB_APP_URL`, and route `/api` and the two `/.well-known/oauth-*` paths on that host to the API Service, as the UI host does. `deploy.yml` and `deploy-public.yml` don't pass it, so staging and production use `WEB_APP_URL`. Changing it changes every Organization's MCP Endpoint URL and the OAuth issuer that apps are given.
+
 The chart always deploys `agentbarn-api-oauth-purge` hourly with `Forbid` concurrency
 and a 280-second pod deadline. It holds only the product database URL and disables
 service-account token mounting; see [Connected Apps](../features/connected-apps.md#cleanup).

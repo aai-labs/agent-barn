@@ -8,7 +8,7 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 
 - Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents; configuration tools; Workflow tools; OAuth client registration, metadata documents, authorization data and cleanup; authorize endpoint and consent page; return to the requesting page after login; token and revocation endpoints, OAuth discovery, and Connected App tokens at the MCP endpoint; Connected Apps listing and revocation on the account page; the "Connect an AI app" panel with each Organization's MCP URL.
 - In transition: none.
-- Next: none in this epic. Still to check on staging, outside it: Claude.ai and Claude Code completing OAuth sign-in end to end, and whether `send_message`'s 25-second wait fits Claude's tool-call timeout and Traefik's response timeout.
+- Next: the review follow-up that moves the "Connect an AI app" panel from the account page to each Organization's Settings. Still to check on staging, outside it: Claude.ai and Claude Code completing OAuth sign-in end to end, and whether `send_message`'s 25-second wait fits Claude's tool-call timeout and Traefik's response timeout.
 - Blockers: none.
 
 ## Changes
@@ -87,3 +87,26 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 ### 2026-12-09 — staging merge (AF-500)
 
 - Changed: the Connected Apps migration now follows staging's head `b6e1d4a8c372`; API chart 0.24.0 → 0.25.0, since staging's AF-500 also shipped as 0.24.0; `oauth-purge` runs at minute 47, because minute 23 would start four CronJobs; the chart check expects 15 CronJobs.
+
+### 2026-12-09 — review fixes ([PR #479](https://github.com/aai-labs/agent-barn/pull/479))
+
+- Changed, by review finding:
+  - #1: every web app page sends `X-Frame-Options: DENY`; the consent and login pages also send `frame-ancestors 'none'`.
+  - #2: `send_message` returns only the replies to the message it sent, and reads the turn again on every wakeup, so a reply that lands before the wait starts is not missed.
+  - #3: a test proves a password change ends a live Connected App access token.
+  - #4: the PR description gains a "How to review" section.
+  - #5: per-process rate limits on OAuth registration (burst 20, then one per 10 seconds) and authorization (burst 30, then one per second), answered with `429` and `Retry-After`.
+  - #6: a code exchange takes an advisory lock per person, Organization and app before revoking older grants, so two codes redeemed at once leave one live grant.
+  - #7: `start_workflow_run` without `version_id` reuses the version of the run already started with that `client_request_id`.
+  - #8: `update_agent` gains `reset_model` and `reset_max_turns`; `edit_configuration` gains `clear_description`.
+  - #9: Google sign-in errors, `/signup` and onboarding keep the page to return to; onboarding keeps it in the tab through the Stripe return.
+  - #10: a repeated `?next=` no longer breaks `/login`.
+  - #11: a `grant_types` list holding non-strings is `400 invalid_client_metadata`, not `500`.
+  - #12: every broken authorization request shows the error page; only the person's own answer goes back to the app.
+  - #13: an unknown or purged client is told its registration expired and to connect again.
+  - #14: `MCP_PUBLIC_BASE_URL` reaches the API through the chart value `mcpPublicBaseUrl` and Helmfile; the deploy workflows leave it empty.
+  - #15: `httpx2` is a direct API dependency.
+  - #16: `delete_agent` checks `confirm_name` again inside the lifecycle lock; `edit_configuration` refuses with `409` a draft another request started meanwhile.
+  - #17: the read-only grant test asserts the refusal text.
+  - #18: a read-only Connected App is refused with "This app was connected with read-only access".
+- Follow-up: the "Connect an AI app" panel moves to Organization Settings.

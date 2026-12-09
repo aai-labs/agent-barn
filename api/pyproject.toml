@@ -29,6 +29,7 @@ dependencies = [
     "markdown-it-py>=4.2.0",
     "pyyaml>=6.0.3",
     "httpx>=0.28.1",
+    "httpx2>=2.18.1",
     "dramatiq[redis,watch]>=2.2.0",
     "redis>=8.1.0",
     "prometheus-fastapi-instrumentator>=8.1.0",

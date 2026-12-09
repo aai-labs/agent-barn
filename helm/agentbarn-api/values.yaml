@@ -32,6 +32,8 @@ platformAdminFullName: "Super User"
 agentTokenEncryptionKey: ""
 environment: ""
 webAppUrl: ""
+# Optional: the base of the Agent Barn MCP Endpoint and its OAuth URLs. Empty uses webAppUrl.
+mcpPublicBaseUrl: ""
 
 # Transactional email (invites, password reset, verification) via Cloudflare Email
 # Sending. Leave blank to disable email delivery — the app logs a warning and no-ops
