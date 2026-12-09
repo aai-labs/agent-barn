@@ -46,7 +46,9 @@ Someone a page sent to sign in arrives at `/onboarding?next={path}` (see
 [Identity and Organizations](identity-and-organizations.md#authentication-flows)). Once completion is recorded, every
 exit opens that page instead of the dashboard, Web Chat or the ready screen, and a finished user
 opening onboarding is sent there too. The tab keeps it in session storage until then, so it
-survives the return from Stripe, whose address no longer carries it.
+survives the return from Stripe, whose address no longer carries it. A `next` that points back
+into onboarding, as signing in again partway through gives, is replaced by its own `next`, or
+dropped in favour of the page kept earlier: onboarding never returns to itself.
 
 1. **Choose how to start**. Quick start is recommended and preselected. Build my own
    lets the user choose their Agent's name, runtime, template and model; it is offered only

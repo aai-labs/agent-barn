@@ -114,3 +114,14 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 ### 2026-12-09 — review follow-up: AI apps in Organization Settings
 
 - Changed: the "Connect an AI app" panel moved from the account page to a new Organization Settings section, AI apps (`?tab=ai-apps`), open to every Member. On the account page and Platform pages, which have no Organization in the address, it showed whichever Organization was visited last. Now it always shows the Organization in the address. The account page's Connected Apps section points there.
+
+### 2026-12-09 — second review round ([PR #479](https://github.com/aai-labs/agent-barn/pull/479))
+
+- Changed:
+  - `edit_configuration` refuses with `409` a `draft_updated_at` sent after that draft was published or discarded, instead of applying the edit to a new draft.
+  - Onboarding never returns to itself: a `next` pointing into onboarding gives way to its own `next`, in Google sign-in's landing and in the web app. Signing in again partway through no longer leaves it on "Finishing your setup".
+  - The Connected Apps doc says refresh-token reuse is detected only until the cleanup job deletes the spent token once it expires, 30 days after it was issued.
+- Follow-ups:
+  - keep spent refresh tokens until their Connected App is revoked;
+  - two simultaneous first sign-ins for a new metadata-URL client can collide on its `client_id` (`500` once per app);
+  - `send_message` reads the chat signal cursor before its wait budget starts.

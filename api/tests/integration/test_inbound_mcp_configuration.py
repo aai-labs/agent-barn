@@ -71,6 +71,25 @@ def test_edit_starts_a_draft_and_later_edits_need_its_current_token():
         assert_that(read["draft"]["soul_md"], equal_to("# Second"))
 
 
+def test_an_edit_carrying_the_token_of_a_draft_published_since_is_refused():
+    with _setup(there_is_an_agent(), there_is_a_personal_api_key()) as context:
+        draft = _on_agent(context, "edit_configuration", soul_md="# Read")["structuredContent"]["draft"]
+        _on_agent(
+            context, "edit_configuration", soul_md="# Published", draft_updated_at=draft["updated_at"], publish=True
+        )
+        stale = _on_agent(
+            context, "edit_configuration", soul_md="# Stale", draft_updated_at=draft["updated_at"], publish=True
+        )
+        rest = context.client.get(
+            f"/api/v1/organizations/{context.organization.id}/agents/{context.agent.id}/configuration",
+            headers={"Authorization": f"Bearer {context.access_token}"},
+        ).json()
+
+        assert_that(_error(stale), contains_string("published or discarded"))
+        assert_that(_on_agent(context, "get_agent_configuration")["structuredContent"]["draft"], none())
+        assert_that(len(rest["override_versions"]), equal_to(1))
+
+
 def test_a_published_version_is_selected_only_once_the_agent_is_stopped():
     with _setup(there_is_an_agent(status=AgentStatus.RUNNING), there_is_a_personal_api_key()) as context:
         published = _on_agent(context, "edit_configuration", soul_md="# Published", publish=True)["structuredContent"]

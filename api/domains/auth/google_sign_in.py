@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID, uuid7
 
 import jwt
@@ -64,6 +64,7 @@ _STATE_TYPE = "google_sign_in_state"
 # The pages a sign-in can start from, and so return to on failure.
 SIGN_IN_ORIGINS = ("signup", "login")
 MAX_RETURN_PATH_LENGTH = 2048
+ONBOARDING_PATH = "/onboarding"
 
 
 class SignInError(StrEnum):
@@ -111,6 +112,16 @@ def safe_return_path(path: str | None) -> str | None:
     ):
         return None
     return path
+
+
+def _outside_onboarding(path: str | None) -> str | None:
+    """The page to return to once onboarding is done: a path back into onboarding gives way to its own next."""
+    while path is not None:
+        parts = urlsplit(path)
+        if parts.path.rstrip("/") != ONBOARDING_PATH:
+            return path
+        path = safe_return_path(parse_qs(parts.query).get("next", [None])[0])
+    return None
 
 
 def _with_query(url: str, **values: str | None) -> str:
@@ -236,7 +247,7 @@ class GoogleSignInService:
         # The web app trades the refresh cookie for an access token on its first request.
         onboarding = user.signed_up_at is not None and user.onboarding_completed_at is None
         if onboarding:
-            landing = _with_query("/onboarding", tier=read.tier_key, next=return_path)
+            landing = _with_query(ONBOARDING_PATH, tier=read.tier_key, next=_outside_onboarding(return_path))
         else:
             landing = return_path or "/dashboard"
         return SignInOutcome(redirect_url=f"{self.config.web_app_url}{landing}", refresh_token=refresh_token)

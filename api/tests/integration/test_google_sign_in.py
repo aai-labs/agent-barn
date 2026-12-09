@@ -6,6 +6,7 @@ import hashlib
 import threading
 from datetime import UTC, datetime
 from decimal import Decimal
+from urllib.parse import quote
 
 import pytest
 from hamcrest import assert_that, empty, equal_to, has_entries, has_length, is_not, none, not_none
@@ -268,6 +269,7 @@ def test_a_returning_user_goes_back_to_the_page_that_sent_them_to_sign_in(next_p
 
 
 CONSENT = "/oauth/consent?request=abc"
+ONBOARDING_RETURNING_TO_CONSENT = f"/onboarding?next={quote(CONSENT, safe='')}"
 
 
 def test_someone_new_sent_to_sign_in_goes_through_onboarding_with_the_page_to_return_to():
@@ -275,6 +277,22 @@ def test_someone_new_sent_to_sign_in_goes_through_onboarding_with_the_page_to_re
         response = finish_google_sign_in(context, origin="login", next_path=CONSENT)
 
         assert_that(redirect_target(response), equal_to((ONBOARDING, {"next": CONSENT})))
+
+
+@pytest.mark.parametrize(
+    ("next_path", "query"),
+    [
+        ("/onboarding", {}),
+        ("/onboarding?tier=pro", {}),
+        (ONBOARDING_RETURNING_TO_CONSENT, {"next": CONSENT}),
+        (f"/onboarding/?next={quote(ONBOARDING_RETURNING_TO_CONSENT, safe='')}", {"next": CONSENT}),
+    ],
+)
+def test_onboarding_is_never_the_page_onboarding_returns_to(next_path, query):
+    with given(_setup()) as context:
+        response = finish_google_sign_in(context, origin="login", next_path=next_path)
+
+        assert_that(redirect_target(response), equal_to((ONBOARDING, query)))
 
 
 def test_a_cancelled_sign_in_keeps_the_page_to_return_to():

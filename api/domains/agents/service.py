@@ -314,6 +314,9 @@ RESTORE_POINT_IN_FLIGHT_DETAIL = (
 
 OVERRIDE_DRAFT_EXISTS_DETAIL = "This Agent already has an Override Draft; pass its updated_at as draft_updated_at"
 CONFIRM_NAME_MISMATCH_DETAIL = "confirm_name does not match the Agent's name"
+OVERRIDE_DRAFT_GONE_DETAIL = (
+    "The Override Draft was published or discarded after you read it; read the configuration again"
+)
 
 MANAGED_UPDATE_BACKUP_LABEL = "Automatic backup before managed update"
 SKIP_BACKUP_NOT_OFFERED_DETAIL = "Updating without a backup is only possible right after an update's backup failed."
@@ -2019,6 +2022,8 @@ class AgentService:
         org_id = self._org_id(context)
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         if self.override_repository.get_draft(agent.id, org_id) is None:
+            if data.draft_updated_at is not None:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=OVERRIDE_DRAFT_GONE_DETAIL)
             self.usage.check(org_id, UsageAction.CUSTOMIZE_AGENT)
             started, created = self._create_override_draft(agent, org_id, context)
             if not created:

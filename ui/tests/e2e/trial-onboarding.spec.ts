@@ -578,6 +578,45 @@ test.describe("Trial onboarding", () => {
     expect(completions).toHaveLength(1);
   });
 
+  test("onboarding sent back to itself finishes on the dashboard instead of staying put", async ({ page }) => {
+    const data = await signedInTrialUser(page);
+    await data.onboarding.interceptGetOnboarding();
+    await data.onboarding.interceptCompleteOnboarding([204], { required: false });
+    const wizard = new OnboardingPage(page);
+
+    await page.goto(`/onboarding?next=${encodeURIComponent("/onboarding")}`);
+    await wizard.laterAction().click();
+
+    await page.waitForURL(`/dashboard/${TRIAL_ORG_ID}`);
+  });
+
+  test("a page to return to wrapped in onboarding is still where onboarding ends", async ({ page }) => {
+    const data = await signedInTrialUser(page);
+    await data.onboarding.interceptGetOnboarding();
+    await data.onboarding.interceptCompleteOnboarding([204], { required: false });
+    const wizard = new OnboardingPage(page);
+    const wrapped = `/onboarding?next=${encodeURIComponent(RETURN_TO)}`;
+
+    await page.goto(`/onboarding?next=${encodeURIComponent(wrapped)}`);
+    await wizard.laterAction().click();
+
+    await page.waitForURL(RETURN_TO);
+  });
+
+  test("signing in again partway through onboarding keeps the page to return to", async ({ page }) => {
+    const data = await signedInTrialUser(page);
+    await data.onboarding.interceptGetOnboarding();
+    await data.onboarding.interceptCompleteOnboarding([204], { required: false });
+    const wizard = new OnboardingPage(page);
+
+    await page.goto(`/onboarding?next=${encodeURIComponent(RETURN_TO)}`);
+    await expect(wizard.laterAction()).toBeVisible();
+    await page.goto(`/onboarding?next=${encodeURIComponent("/onboarding")}`);
+    await wizard.laterAction().click();
+
+    await page.waitForURL(RETURN_TO);
+  });
+
   test("a finished user who opens onboarding lands on the dashboard", async ({ page }) => {
     const data = await signedInTrialUser(page);
     await data.onboarding.interceptGetOnboarding(onboarding({ required: false, completed_at: "2026-10-07T12:05:00Z" }));
