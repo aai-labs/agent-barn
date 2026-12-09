@@ -6,9 +6,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 
 ## Current state
 
-- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls.
+- Delivered: per-Organization MCP endpoint authenticated with Personal API Keys; read-only tool filtering; `list_agents`; chat tools over Web Chat; read tools for Agent details, Tasks, conversations and tool calls; manage tools to start, stop, update, create and delete Agents.
 - In transition: none.
-- Next: manage tools to start, stop, update, create and delete Agents (slice 4).
+- Next: configuration tools (slice 5).
 - Blockers: none.
 
 ## Changes
@@ -30,3 +30,9 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 - Delivered: `get_agent`, `list_agent_tasks`, `get_agent_task`, `list_conversation_channels`, `get_conversation`, `list_tool_calls`, each calling the service behind its REST route.
 - Changed: none outside `inbound_mcp`.
 - Follow-up: manage tools (slice 4).
+
+### 2026-12-09 — slice 4
+
+- Delivered: `start_agent`, `stop_agent`, `update_agent`, `list_templates`, `create_agent`, `delete_agent`; delete requires the Agent's exact name.
+- Changed: none outside `inbound_mcp`.
+- Follow-up: configuration tools (slice 5).

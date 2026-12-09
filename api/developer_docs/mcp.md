@@ -19,6 +19,9 @@ Tools:
 - `list_agent_tasks`, `get_agent_task`: an Agent's Tasks.
 - `list_conversation_channels`, `get_conversation`: the Agent's conversations on its connected platforms.
 - `list_tool_calls`: the tools the Agent called.
+- `list_templates`, `create_agent`: create a stopped Agent from a template.
+- `start_agent`, `stop_agent`, `update_agent`: run and change an Agent.
+- `delete_agent`: delete an Agent; `confirm_name` must be its exact name.
 - `send_message`: send a message to a running Agent and wait up to `wait_seconds` (max 25) for its reply. Omit `chat_id` to start a new chat; pass the returned `chat_id` to continue it. A `pending` status means the Agent is still working; read the reply later with `get_messages`.
 - `get_messages`, `list_chats`: read your chats with an Agent. They are the same chats as the Agent's Chat tab.
 - `stop_generation`: stop the Agent's current reply in a chat.

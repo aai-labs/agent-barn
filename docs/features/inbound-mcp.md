@@ -26,6 +26,11 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 | `list_agent_tasks`, `get_agent_task` | read-only | `task.read` |
 | `list_conversation_channels`, `get_conversation` | read-only | `activity.read` |
 | `list_tool_calls` | read-only | `activity.read` |
+| `list_templates` | read-only | `template.read` (Organization) |
+| `start_agent`, `stop_agent` | write | `agent.lifecycle.manage` |
+| `update_agent` | write | `agent.update` |
+| `create_agent` | write | as `POST agents` |
+| `delete_agent` | write, destructive | `agent.delete` |
 | `send_message` | write | `agent.update`, then `activity.read` to wait for the reply |
 | `get_messages` | read-only | `activity.read` |
 | `list_chats` | read-only | `activity.read` |
@@ -35,6 +40,13 @@ Tools call the same domain services as the REST API, so Membership, Agent Access
 
 - Each read tool returns what its REST route returns for the same Agent: `GET agents/{agent_id}`, the Agent's Tasks routes, the Conversations channel and channel-messages routes, and `GET agents/{agent_id}/tool-calls`. MCP pages are capped at 100 items.
 - `get_conversation` does not refuse the Web Chat Connection, like its REST route ([Web Chat](web-chat.md#conversations-are-per-member)).
+
+## Manage tools
+
+- `update_agent` changes only the name, model, command approval mode, verbose mode and turn limit, and only the fields passed. A running Agent refuses it with `409` unless `restart` is true, as for `PATCH agents/{agent_id}`.
+- `create_agent` takes a template, model and the same settings, never credentials, secrets or skills. It provisions the Agent's artifact bucket in the same call, where the REST route runs that as a background task.
+- `delete_agent` requires `confirm_name` to equal the Agent's exact name, else `422`. This check is the endpoint's own rule, in `manage_tools.py`.
+- `list_templates` returns each template's key, name, source, latest version and description, without its Markdown.
 
 ## Chat
 
