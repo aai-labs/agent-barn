@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { chunkedBase64, toBase64 } from "../src/payload.js";
+import { payloadFor } from "./support.mjs";
+
+const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
+const CONTRACT_PAYLOAD = path("../contract/inbound-payload.json");
+
+// contract/inbound-payload.json is generated, never hand-written. After changing
+// buildPayload or contract/inbound.eml, regenerate it with: UPDATE_CONTRACT=1 pnpm test
+test("the contract payload is what buildPayload makes of the contract message", async () => {
+  const payload = await payloadFor(path("../contract/inbound.eml"));
+  if (process.env.UPDATE_CONTRACT) fs.writeFileSync(CONTRACT_PAYLOAD, `${JSON.stringify(payload, null, 2)}\n`);
+
+  assert.deepEqual(payload, JSON.parse(fs.readFileSync(CONTRACT_PAYLOAD, "utf8")));
+});
+
+test("an attached email is forwarded and an image the body embeds is named as left out", async () => {
+  const payload = await payloadFor(path("../contract/inbound.eml"));
+
+  assert.deepEqual(
+    payload.attachments.map((file) => [file.filename, file.content_type]),
+    [["Quote.eml", "message/rfc822"]],
+  );
+  assert.match(Buffer.from(payload.attachments[0].content, "base64").toString(), /Team plan: 40 EUR per seat/);
+  assert.deepEqual(payload.skipped_attachments, [
+    { filename: "logo.png", content_type: "image/png", reason: "embedded" },
+  ]);
+});
+
+test("a file attached inside multipart/related with a Content-ID is still forwarded", async () => {
+  const payload = await payloadFor(path("fixtures/related-pdf.eml"));
+
+  assert.deepEqual(payload.attachments, [
+    { filename: "q.pdf", content_type: "application/pdf", content: "JVBERi0x" },
+  ]);
+  assert.deepEqual(payload.skipped_attachments, []);
+});
+
+test("bytes of every length encode to standard base64 on either path", () => {
+  for (const length of [0, 1, 2, 3, 24575, 24576, 24577, 100_000]) {
+    const bytes = crypto.randomBytes(length);
+    const expected = bytes.toString("base64");
+
+    assert.equal(chunkedBase64(new Uint8Array(bytes)), expected);
+    assert.equal(toBase64(new Uint8Array(bytes)), expected);
+  }
+});
+
+for (const encoder of ["native", "chunked"]) {
+  test(`an 8 MiB attachment is forwarded intact within a Worker isolate's 128 MB heap (${encoder} base64)`, () => {
+    const run = spawnSync(
+      process.execPath,
+      ["--max-old-space-size=128", path("large-attachment.mjs"), "8", encoder],
+      { encoding: "utf8" },
+    );
+
+    assert.equal(run.status, 0, run.stderr.slice(0, 2000));
+  });
+}

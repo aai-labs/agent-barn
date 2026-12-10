@@ -51,6 +51,11 @@ REFUSED_FILES_HEADER = (
     "The sender also attached these files, which could not be kept, so you cannot open them. "
     "Tell the sender which ones and why:"
 )
+EMBEDDED_ATTACHMENTS_METADATA_KEY = "embedded_attachments"
+EMBEDDED_FILES_HEADER = (
+    "Images shown inside the message body, such as a signature logo or a pasted screenshot, are not delivered "
+    "to you. Mention them only if the sender refers to one. This message has:"
+)
 
 
 class EmailValidationConfig(Protocol):
@@ -202,6 +207,9 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
         refused = str(envelope.provider_metadata.get(REFUSED_ATTACHMENTS_METADATA_KEY) or "")
         if refused:
             sections.append("\n".join([REFUSED_FILES_HEADER, *(f"- {line}" for line in refused.splitlines())]))
+        embedded = str(envelope.provider_metadata.get(EMBEDDED_ATTACHMENTS_METADATA_KEY) or "")
+        if embedded:
+            sections.append("\n".join([EMBEDDED_FILES_HEADER, *(f"- {line}" for line in embedded.splitlines())]))
         return "\n\n".join(sections)
 
     def send(

@@ -42,6 +42,11 @@ jobs:
       - name: Install dependencies
         working-directory: workers/email-inbound
         run: pnpm install --frozen-lockfile
+      # Plain `node --test`, no test framework: payload shape against the contract
+      # fixture, and a large attachment within a Worker isolate's heap.
+      - name: Test the Worker
+        working-directory: workers/email-inbound
+        run: pnpm test
       # `deploy --dry-run` bundles and resolves vars without contacting Cloudflare,
       # so this needs no credentials and works on pull requests from forks. Every
       # deployable environment is checked: a fault confined to one env block would

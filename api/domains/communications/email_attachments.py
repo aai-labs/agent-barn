@@ -29,11 +29,14 @@ from api.domains.rbac.policy import AuthorizationScope
 logger = logging.getLogger(__name__)
 
 MAX_EMAIL_ATTACHMENTS = 10
+# Names only, so a message cannot grow the prompt without bound.
+MAX_NAMED_SKIPPED = 20
 FILENAME_LIMIT = 255
 MEDIA_TYPE = re.compile(r"^[\w.+-]+/[\w.+-]+$")
 FALLBACK_MEDIA_TYPE = "application/octet-stream"
 # mimetypes has no entry for an attached email, the case this was built for.
 EXTENSIONS = {"message/rfc822": ".eml"}
+UNREADABLE = "the file could not be read from the email"
 
 
 @dataclass
@@ -41,6 +44,8 @@ class EmailAttachments:
     stored: list[CommunicationAttachment] = field(default_factory=list)
     # "filename: reason" for each file the Agent was sent but cannot open.
     refused: list[str] = field(default_factory=list)
+    # Names of images the body embeds, which the Worker leaves behind as layout.
+    embedded: list[str] = field(default_factory=list)
 
 
 @inject
@@ -51,9 +56,15 @@ class EmailAttachmentStore:
     buckets: ArtifactBucketRepository
     provisioner: ArtifactBucketProvisioner
 
-    def store(self, agent_id: UUID, organization_id: UUID, raw: Any) -> EmailAttachments:
-        entries = [entry for entry in raw if isinstance(entry, dict)] if isinstance(raw, list) else []
+    def store(self, agent_id: UUID, organization_id: UUID, raw: Any, skipped: Any = None) -> EmailAttachments:
+        entries = _entries(raw)
         result = EmailAttachments()
+        for index, entry in enumerate(_entries(skipped)[:MAX_NAMED_SKIPPED], start=len(entries) + 1):
+            filename = _filename(entry.get("filename"), _media_type(entry.get("content_type")), index)
+            if entry.get("reason") == "embedded":
+                result.embedded.append(filename)
+            else:
+                result.refused.append(f"{filename}: {UNREADABLE}")
         if not entries:
             return result
         self._ensure_storage(agent_id, organization_id)
@@ -66,7 +77,7 @@ class EmailAttachmentStore:
                 continue
             content = _decode(entry.get("content"))
             if content is None:
-                result.refused.append(f"{filename}: the file could not be read from the email")
+                result.refused.append(f"{filename}: {UNREADABLE}")
                 continue
             try:
                 result.stored.append(self._keep(agent_id, scope, filename, media_type, content))
@@ -115,6 +126,10 @@ class EmailAttachmentStore:
             logger.warning(
                 "Email attachment storage provisioning failed for Agent %s (%s)", agent_id, type(exc).__name__
             )
+
+
+def _entries(raw: Any) -> list[dict[str, Any]]:
+    return [entry for entry in raw if isinstance(entry, dict)] if isinstance(raw, list) else []
 
 
 def _decode(raw: Any) -> bytes | None:

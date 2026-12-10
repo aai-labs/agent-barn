@@ -1,5 +1,7 @@
 import base64
+import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 from uuid import UUID
@@ -21,7 +23,7 @@ from api.domains.communications.models import (
     CommunicationDeliveryStatus,
     CommunicationDirection,
 )
-from api.domains.communications.plugins.email import INBOUND_FRAMING, REFUSED_FILES_HEADER
+from api.domains.communications.plugins.email import EMBEDDED_FILES_HEADER, INBOUND_FRAMING, REFUSED_FILES_HEADER
 from api.domains.communications.plugins.web import ATTACHED_FILES_HEADER
 from api.domains.conversations.models import AgentChatMessage
 from api.infrastructure.crypto import encrypt_token
@@ -391,6 +393,9 @@ def test_email_address_cannot_admit_work_to_a_native_connection() -> None:
         assert _deliveries(context) == []
 
 
+CONTRACT_PAYLOAD = (
+    Path(__file__).resolve().parents[3] / "workers" / "email-inbound" / "contract" / "inbound-payload.json"
+)
 ATTACHED_EMAIL = b"From: Sales <sales@vendor.test>\nSubject: Quote\n\nTeam plan: 40 EUR per seat per month.\n"
 
 
@@ -562,3 +567,26 @@ def test_an_agent_without_file_storage_has_it_provisioned_by_its_first_attachmen
             provisioner.process_agent.assert_called_once_with(context.agent.id, context.agent.organization_id)
             # The stub provisioner leaves the bucket pending, so the file is reported, not lost silently.
             assert_that(_claimed_prompt(context), contains_string("- quote.pdf: Agent file storage is initializing"))
+
+
+def test_the_workers_own_payload_delivers_its_file_and_names_what_the_worker_left_out() -> None:
+    with given(_ATTACHMENT_GIVEN) as context:
+        address = _create_email_connection(context)
+        _storage_is_ready(context)
+        contract = json.loads(CONTRACT_PAYLOAD.read_text(encoding="utf-8"))
+
+        with when("the payload the Worker builds from the contract message arrives, plus a part it could not read"):
+            contract["skipped_attachments"].append(
+                {"filename": "scan.tiff", "content_type": "image/tiff", "reason": "unreadable"}
+            )
+            _post(context, {**contract, "to": address})
+
+        with then("the attached email is a file, the embedded logo is named as not delivered, the other as refused"):
+            [artifact] = _artifacts(context)
+            assert_that((artifact.filename, artifact.content_type), equal_to(("Quote.eml", "message/rfc822")))
+            prompt = _claimed_prompt(context)
+            assert_that(prompt, contains_string(f"{EMBEDDED_FILES_HEADER}\n- logo.png"))
+            assert_that(
+                prompt,
+                contains_string(f"{REFUSED_FILES_HEADER}\n- scan.tiff: the file could not be read from the email"),
+            )

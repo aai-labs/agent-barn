@@ -34,7 +34,10 @@ from api.domains.communications.plugins.base import (
     InboundAdmissionResult,
     PlatformSettings,
 )
-from api.domains.communications.plugins.email import REFUSED_ATTACHMENTS_METADATA_KEY
+from api.domains.communications.plugins.email import (
+    EMBEDDED_ATTACHMENTS_METADATA_KEY,
+    REFUSED_ATTACHMENTS_METADATA_KEY,
+)
 from api.domains.communications.plugins.registry import PlatformPluginRegistry
 from api.domains.communications.repository import CommunicationConnectionRepository
 from api.domains.communications.transport import require_gateway_transport
@@ -382,13 +385,18 @@ class CommunicationsGatewayService:
         # cannot write into the Agent's storage.
         def with_attachments(envelope: NormalizedCommunicationEnvelope) -> NormalizedCommunicationEnvelope:
             files = self.email_attachments.store(
-                connection.agent_id, connection.organization_id, payload.get("attachments")
+                connection.agent_id,
+                connection.organization_id,
+                payload.get("attachments"),
+                payload.get("skipped_attachments"),
             )
-            if not files.stored and not files.refused:
+            if not files.stored and not files.refused and not files.embedded:
                 return envelope
             metadata = dict(envelope.provider_metadata)
             if files.refused:
                 metadata[REFUSED_ATTACHMENTS_METADATA_KEY] = "\n".join(files.refused)
+            if files.embedded:
+                metadata[EMBEDDED_ATTACHMENTS_METADATA_KEY] = "\n".join(files.embedded)
             return envelope.model_copy(update={"attachments": files.stored, "provider_metadata": metadata})
 
         return self._accept_admitted_payload(connection, plugin, settings, payload, with_attachments)
