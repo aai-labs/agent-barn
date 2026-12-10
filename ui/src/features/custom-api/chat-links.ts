@@ -1,12 +1,10 @@
-/** A link an Agent sent so a person adds, or replaces the key of, one of its connections. */
-export type ConnectionChatLink = {
-  /** The page's path and query on this web app, carrying only `name`, `base_url` or `connection`. */
-  href: string;
-  /** The connection whose key is replaced; set only on a replace link. */
-  connection: string | null;
-  name: string | null;
-  baseUrl: string | null;
-};
+import type { ConnectionLinkTarget } from "./components/connection-link-flow";
+
+/**
+ * A link an Agent sent so a person adds, or replaces the key of, one of its connections: only
+ * what the connect page reads from it (`connection`, `name`, `base_url`), and the link as written.
+ */
+export type ConnectionChatLink = ConnectionLinkTarget & { url: string };
 
 /** The most cards one message shows; further links stay plain links. */
 export const MAX_CONNECTION_LINK_CARDS = 3;
@@ -34,8 +32,8 @@ function cleanBaseUrl(value: string | null): string | null {
  * holds, in order and once each.
  *
  * The Agent builds the link from the configured web app address (`connect_policy_md`), so a link
- * to another host, Organization or Agent is not this page and stays a plain link. The card's link
- * keeps only the parameters the page reads, so nothing else the text carried travels with it.
+ * to another host, Organization or Agent is not this page and stays a plain link. Only the
+ * parameters the page reads are kept, so nothing else the link carried reaches the card.
  */
 export function connectionLinksIn(
   text: string,
@@ -58,15 +56,24 @@ export function connectionLinksIn(
     const connection = url.searchParams.get("connection")?.trim() || null;
     const name = connection ? null : url.searchParams.get("name")?.trim() || null;
     const baseUrl = connection ? null : cleanBaseUrl(url.searchParams.get("base_url"));
-    const query = new URLSearchParams();
-    if (connection) query.set("connection", connection);
-    if (name) query.set("name", name);
-    if (baseUrl) query.set("base_url", baseUrl);
-    const search = query.toString().replace(/\+/g, "%20");
-    const href = `/connect/${organizationId}/${agentId}${search ? `?${search}` : ""}`;
-
-    if (!found.some((seen) => seen.href === href)) found.push({ href, connection, name, baseUrl });
+    const link = { url: match[0], connection, name, baseUrl };
+    const same = (seen: ConnectionChatLink) =>
+      seen.connection === connection && seen.name === name && seen.baseUrl === baseUrl;
+    if (!found.some(same)) found.push(link);
     if (found.length === MAX_CONNECTION_LINK_CARDS) break;
   }
   return found;
+}
+
+/**
+ * `text` without the lines that hold only one of `links`, as the Agent is told to send it: the
+ * card stands in for it. A link inside a sentence or behind link text stays where it is.
+ */
+export function withoutConnectionLinkLines(text: string, links: ConnectionChatLink[]): string {
+  if (!links.length) return text;
+  const urls = new Set(links.map((link) => link.url));
+  const kept = text
+    .split("\n")
+    .filter((line) => !urls.has(line.trim().replace(/^<(.*)>$/, "$1")));
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }

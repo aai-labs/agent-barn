@@ -43,7 +43,7 @@ import { cn } from "@/lib/utils";
 import { ShareThreadDialog } from "@/features/shared-transcripts/components/share-thread-dialog";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
-import { connectionLinksIn } from "@/features/custom-api/chat-links";
+import { connectionLinksIn, withoutConnectionLinkLines } from "@/features/custom-api/chat-links";
 import {
   CONNECTION_LINK_DATA_PART,
   ConnectionLinkChatCardRenderer,
@@ -81,7 +81,8 @@ const WebChatAgentIdContext = createContext("");
 
 /**
  * Each workflow or run page, and each of this Agent's connection pages, that the Agent's message
- * links to becomes a card under it.
+ * links to becomes a card under it. A connection link on a line of its own is left out of the
+ * text, since its card stands in for it.
  */
 function convertMessageIn(organizationId: string, agentId: string) {
   // The Agent's connection link names this web app's own address; any other host is not the page.
@@ -105,7 +106,7 @@ function convertMessage(
     id: message.id,
     role: assistant ? "assistant" : "user",
     content: [
-      { type: "text", text: message.content },
+      { type: "text", text: withoutConnectionLinkLines(message.content, connectionLinks) },
       ...cards.map((link) => ({ type: "data" as const, name: WORKFLOW_LINK_DATA_PART, data: link })),
       ...connectionLinks.map((link) => ({ type: "data" as const, name: CONNECTION_LINK_DATA_PART, data: link })),
       ...(message.approval
@@ -258,7 +259,7 @@ function ChatThread({
           onAnswer={answerApproval}
         />
         <WorkflowChatCardRenderer organizationId={organizationId} />
-        <ConnectionLinkChatCardRenderer />
+        <ConnectionLinkChatCardRenderer agentId={agentId} />
         <div ref={threadRef} className="@container relative h-full">
           <Thread
             components={{ UserMessage: WebChatUserMessage, ComposerAttachment: WebChatComposerAttachment }}

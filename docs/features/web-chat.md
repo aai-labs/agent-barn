@@ -122,7 +122,8 @@ or as "Unavailable" once it is no longer available
 (`../../ui/src/features/agents/components/web-chat-attachments.tsx`).
 
 An Agent's link to its own connection page (`/connect/{organization}/{agent}`) shows under
-its message as a card with **Add key** or **Replace key**; see
+its message as a card, in place of the bare link, whose **Add key** or **Replace key** opens the
+connection form in a dialog over the chat; see
 [Connecting from chat](integrations.md#connecting-from-chat).
 
 The Chat tab does not show the Agent page's "Messaging setup" card, which every other
