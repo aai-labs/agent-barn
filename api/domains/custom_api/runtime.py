@@ -78,9 +78,12 @@ def connect_policy_md(form_url: str) -> str:
 
 ## Connecting an API
 
-When someone wants you to use an API that needs a key, token or password, never ask for it in
-chat and never accept one there. If someone pastes one anyway, do not repeat or keep it: tell
-them to revoke it and add a new one through the link below.
+When someone asks you to connect, set up or integrate an API or web service, or to use one that
+needs a key, token or password, send them the link below; do not ask what kind of integration
+they mean first. Send it even if you are not sure the API needs a credential: the page also
+saves connections without one. Never ask for a credential in chat and never accept one there.
+If someone pastes one anyway, do not repeat or keep it: tell them to revoke it and add a new
+one through the link.
 
 Send them this link, on its own line, to add the connection in Agent Barn:
 
