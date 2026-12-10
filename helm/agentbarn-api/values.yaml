@@ -399,6 +399,11 @@ memory:
   replicaCount: 1
   hindsightBaseUrl: "http://hindsight:8888"
   hindsightSecretName: hindsight
+  # Whole-request recall deadlines (docs/features/agent-memory.md). Automatic recall
+  # (`low` budget): Hermes stops waiting at 8 s, OpenClaw at 10 s.
+  hindsightRecallTimeoutSeconds: 10
+  # Explicit `agentbarn-memory recall` (`mid`/`high`), which waits 20 s.
+  hindsightExplicitRecallTimeoutSeconds: 18
   resources:
     requests:
       memory: 256Mi

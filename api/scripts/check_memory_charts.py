@@ -42,6 +42,13 @@ def main() -> None:
     assert local["environment"]["HINDSIGHT_ENABLE_CP"] == "false"
     assert local["environment"]["HINDSIGHT_API_TENANT_EXTENSION"].endswith(":ApiKeyTenantExtension")
     assert "env_file" not in services["memory"]
+    assert (
+        services["memory"]["environment"]["HINDSIGHT_RECALL_TIMEOUT_SECONDS"]
+        == "${HINDSIGHT_RECALL_TIMEOUT_SECONDS:-10}"
+    )
+    assert services["memory"]["environment"]["HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS"] == (
+        "${HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS:-18}"
+    )
     assert "AGENT_TOKEN_ENCRYPTION_KEY" not in services["memory"]["environment"]
     for name in ("api", "worker", "communications"):
         assert services[name]["environment"]["HINDSIGHT_LITELLM_API_KEY"] == ""
@@ -123,7 +130,13 @@ def main() -> None:
                     "PLATFORM_ADMIN_CREDENTIALS",
                     "HINDSIGHT_BASE_URL",
                     "HINDSIGHT_API_KEY",
+                    "HINDSIGHT_RECALL_TIMEOUT_SECONDS",
+                    "HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS",
                 }
+                gateway_env = {entry["name"]: entry.get("value") for entry in pod["containers"][0]["env"]}
+                # Automatic recall: runtimes stop waiting at 8-10 s. Explicit recall waits 20 s.
+                assert gateway_env["HINDSIGHT_RECALL_TIMEOUT_SECONDS"] == "10"
+                assert gateway_env["HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS"] == "18"
                 assert pod["automountServiceAccountToken"] is False
                 assert len(key_env) == 1
                 assert key_env[0]["valueFrom"]["secretKeyRef"] == {
@@ -173,6 +186,8 @@ def main() -> None:
     assert pod["automountServiceAccountToken"] is False
     container = pod["containers"][0]
     assert container["image"] == "ghcr.io/vectorize-io/hindsight:0.10.2"
+    assert container["resources"]["requests"]["cpu"] == "1000m"
+    assert container["resources"]["limits"]["cpu"] == "4000m"
     assert container["command"] == [
         "/app/api/.venv/bin/python",
         "/opt/agentbarn/start_hindsight.py",
