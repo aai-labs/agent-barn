@@ -6,15 +6,17 @@ import { ChevronDown, ChevronLeft } from "lucide-react";
 
 import { LogoMark } from "@/components/logo-mark";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { ChatThreadList } from "@/features/agents/components/chat-tab";
 import { usePlatformView } from "@/features/organizations/hooks/use-platform-view";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
 import { useContextPanel } from "../hooks/use-context-panel";
-import { PanelGroups, PanelHeader, PanelLink } from "./context-panel";
+import { agentListTab, PanelGroups, PanelHeader, PanelLink } from "./context-panel";
 
 /**
  * The phone's top bar. Where the page has a navigation panel, the bar names the
- * context and the current section, and opens the panel's sections as a sheet.
+ * context and the current section, and opens the panel's sections as a sheet. On an
+ * Agent's Chat the sheet lists its chats above the sections.
  */
 export function MobileTopBar() {
   const panel = useContextPanel();
@@ -82,6 +84,11 @@ export function MobileTopBar() {
             <SheetTitle>{panel.title} sections</SheetTitle>
           </SheetHeader>
           <PanelHeader panel={panel} />
+          {panel.agent && agentListTab(panel) === "chat" && (
+            <div className="-mx-1.5 flex flex-shrink-0 flex-col pb-2" style={{ borderBottom: "1px solid var(--line)" }}>
+              <ChatThreadList agentId={panel.agent.id} onOpenThread={() => setOpen(false)} />
+            </div>
+          )}
           <nav aria-label={panel.title} className="[&_a]:min-h-11">
             <PanelGroups panel={panel} onNavigate={() => setOpen(false)} />
             {panel.footer && (

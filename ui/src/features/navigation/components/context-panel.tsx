@@ -24,15 +24,8 @@ export function ContextPanel() {
   const panel = useContextPanel();
   if (!panel) return null;
 
-  // Chat and Conversations take the whole page, so their thread and channel lists take
-  // the panel's place. What the panel shows follows the route alone.
-  const items = panel.groups.flatMap((group) => group.items);
-  const activeKey = items.find((item) => item.active)?.key;
-  const overview = items.find((item) => item.key === "about");
-  const listTab =
-    panel.agent && overview && (activeKey === "chat" || activeKey === "conversations")
-      ? activeKey
-      : null;
+  const overview = panel.groups.flatMap((group) => group.items).find((item) => item.key === "about");
+  const listTab = agentListTab(panel);
 
   return (
     <aside
@@ -68,6 +61,19 @@ export function ContextPanel() {
       )}
     </aside>
   );
+}
+
+/**
+ * The Agent section whose thread or channel list takes the panel's place: Chat and
+ * Conversations take the whole page. It follows the route alone.
+ */
+export function agentListTab(panel: ContextPanelModel): "chat" | "conversations" | null {
+  const items = panel.groups.flatMap((group) => group.items);
+  const activeKey = items.find((item) => item.active)?.key;
+  const hasOverview = items.some((item) => item.key === "about");
+  return panel.agent && hasOverview && (activeKey === "chat" || activeKey === "conversations")
+    ? activeKey
+    : null;
 }
 
 /**
