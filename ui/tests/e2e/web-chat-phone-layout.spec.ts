@@ -43,4 +43,25 @@ test.describe("Web Chat on a phone", () => {
     await expect(sheet).toBeHidden();
     await expect(page).toHaveURL(/thread=main/);
   });
+
+  test("the section menu lists the chats while Chat is open", async ({ page }) => {
+    await agentPage.gotoChat(MOCK_AGENT_ID);
+    const menu = page.getByRole("dialog", { name: /sections$/ });
+    const openMenu = () => page.locator("header").getByRole("button", { name: /Chat/ }).click();
+
+    await openMenu();
+    await menu.getByRole("button", { name: /^Main chat/ }).click();
+    await expect(menu).toBeHidden();
+    await expect(page).toHaveURL(/thread=main/);
+
+    await openMenu();
+    await menu.getByRole("button", { name: "New chat" }).click();
+    await expect(menu).toBeHidden();
+    await expect(page).not.toHaveURL(/thread=main/);
+
+    await agentPage.goto(MOCK_AGENT_ID);
+    await page.locator("header").getByRole("button", { name: /Overview/ }).click();
+    await expect(menu.getByRole("link", { name: "Chat", exact: true })).toBeVisible();
+    await expect(menu.getByRole("button", { name: "New chat" })).toHaveCount(0);
+  });
 });

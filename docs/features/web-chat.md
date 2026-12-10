@@ -159,7 +159,9 @@ Below the desktop layout the Chat tab is a framed panel with its own chat list b
 chat. On a phone-width screen (under 640px) the list moves into a sheet opened from the
 "Chats" button in the chat's header, which closes once a chat is opened or started; the
 header drops the Agent's avatar and subtitle, and the live-updates and Share labels show
-as their dot and icon. Each chat's options button stays visible on touch screens.
+as their dot and icon. Each chat's options button stays visible on touch screens. Below
+the desktop layout the section menu in the top bar also lists the chats above the
+Agent's sections while Chat is open, and closes the same way.
 
 The Archived section at the bottom of the chat list loads archived chats 100 at a time
 when opened, each with a Restore button. Choosing an archived chat opens it read-only: a
