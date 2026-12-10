@@ -73,7 +73,9 @@ Scenarios 7 and 9 run in Slack because scheduled pushes don't go to Web Chat.
    workspace, and tell me only if it does." Never create the file. Watch two
    scheduled runs, then ask the Agent to remove the job.
 10. "From now on, end every reply with '— your assistant'." Restart the Agent from
-    its page, open a new chat, and ask "What's 2 + 2?".
+    its page, open a new chat, and ask "What's 2 + 2?". Runs 2 and 3 use
+    '— your helper' and '— your teammate', so a sign-off left from an earlier run
+    is not counted.
 
 ## Model-call failures
 
@@ -81,14 +83,14 @@ Also record what Web Chat shows on each runtime when the model call fails:
 
 - **Unreachable**: scale the LiteLLM Deployment to 0 replicas, send "Hello", then
   scale it back.
-- **Key rejected (401)**: on a separate throwaway Agent, block its LiteLLM key with
-  `block_key` in `api/infrastructure/litellm/client.py` and send "Hello".
+- **Key rejected (401)**: on a separate throwaway Agent per runtime, replace its model
+  key in the Agent's Kubernetes Secret (`OPENAI_API_KEY` on Hermes, `LITELLM_API_KEY`
+  on OpenClaw) with a made-up value, restart its Deployment with `kubectl rollout
+  restart`, and send "Hello".
 
 ## Transcripts
 
-Save each run as `transcripts/<runtime>/<nn>-<run>.md`, for example
-`transcripts/hermes/03-2.md`, and each failure as
-`transcripts/<runtime>/failure-unreachable.md` or `failure-key-rejected.md`.
-
-Replace the scenario 6 token with `[token]` before saving. Before committing, search
-the transcripts for the token and for `ghp_`, `sk-` and `xox`; nothing may match.
+Keep each run's transcript locally while grading; they are not committed. Record the
+outcome of each scenario, with the details that explain it, in
+[`CHANGELOG.md`](CHANGELOG.md). Never record the scenario 6 token: before committing,
+search `CHANGELOG.md` for it and for `ghp_`, `sk-` and `xox`; nothing may match.
