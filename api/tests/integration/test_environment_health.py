@@ -1296,6 +1296,7 @@ def test_each_agents_own_volume_is_measured_the_way_the_page_measures_it():
         assert_that(row.used_bytes, equal_to(_GiB // 2))
         assert_that(row.level, equal_to(VolumeUsageLevel.OK))
         assert_that(row.source, equal_to(VolumeUsageSource.KUBELET))
+        assert row.agent is not None
         assert_that(row.agent.organization_id, equal_to(context.acme.id))
 
 

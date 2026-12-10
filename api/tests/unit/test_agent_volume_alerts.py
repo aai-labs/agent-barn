@@ -9,6 +9,7 @@ when an alert goes out.
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
@@ -17,6 +18,7 @@ from hamcrest import assert_that, contains_exactly, equal_to, none, not_none
 
 from api.domains.agents.event_handlers import AgentVolumeEmailHandler
 from api.domains.agents.models import AgentStatus
+from api.domains.agents.repository import AgentRepository
 from api.domains.agents.volume_alerts import AgentVolumeAlertService
 from api.domains.environment_health.models import (
     AgentRefRead,
@@ -105,7 +107,7 @@ def _service(agents, *readings) -> tuple[AgentVolumeAlertService, FakeAgentRepos
     environment_health = MagicMock()
     environment_health.agent_volume_usage.side_effect = list(readings)
     service = AgentVolumeAlertService(
-        repository=repository,
+        repository=cast(AgentRepository, repository),
         environment_health=environment_health,
         event_delivery_dispatcher=MagicMock(),
     )
@@ -213,7 +215,9 @@ def test_a_failed_measurement_records_nothing():
     environment_health = MagicMock()
     environment_health.agent_volume_usage.side_effect = RuntimeError("Prometheus request failed")
     service = AgentVolumeAlertService(
-        repository=repository, environment_health=environment_health, event_delivery_dispatcher=MagicMock()
+        repository=cast(AgentRepository, repository),
+        environment_health=environment_health,
+        event_delivery_dispatcher=MagicMock(),
     )
     with pytest.raises(RuntimeError):
         service.check_volume_alerts()
