@@ -241,7 +241,8 @@ HTTP header names.
 and creates connections; `/{connection_id}` updates or deletes one. Visibility uses
 the accessible-Agent repository query. Writes require `agent.update` and
 `agent.secret.manage`, the Agent lifecycle lock, and no managed update or blocking
-restore. Ordinary writes require a stopped Agent. Identifiers cannot be changed.
+restore. Ordinary writes require a stopped Agent, except isolated connections saved to a
+running Agent (see [Connecting from chat](#connecting-from-chat)). Identifiers cannot be changed.
 Updates preserve omitted auth/header fields. An auth object must explicitly name
 its type; omitted secret values retain their saved value only for the same auth
 type. A submitted headers list replaces the list; an omitted value retains a saved
@@ -260,6 +261,39 @@ header values. A namespaced manifest removes the previous Custom API entries bef
 installing current values, including after isolation, auth/header changes and
 connection deletion. Built-in integration entries are preserved. Old managed
 Kubernetes Secrets are replaced on start.
+
+### Connecting from chat
+
+People never give an Agent a credential in chat. Every Agent that is not an Agent Bot is told
+in its `AGENTS.md` to send a link to the page `/connect/{organization}/{agent}` instead.
+That page stands alone, outside the dashboard shell, so it loads only the Agent and its
+connections; signed out, it sends the person to `/login?next=…` and back. The link may fill in the
+name and base URL (`?name=&base_url=`), or name an existing connection
+(`?connection=IDENTIFIER`) to replace its credential. The link never carries a
+credential and grants nothing: the page uses the signed-in person's own session and the
+ordinary create and apply routes, so it says plainly when they lack `agent.update` or
+`agent.secret.manage`. Connections saved there are always isolated.
+
+An isolated connection created, or changed without changing its isolation, on a running
+Agent with a `ready` integration runtime joins that runtime without a restart. This works
+because the gateway reads the credential on every request. The save, the connection's
+binding to the current generation and its entry in the runtime's bindings snapshot are
+written in one transaction, or not at all if the generation changed meanwhile.
+
+- A changed credential takes effect on the next request. The pod keeps its gateway token
+  unless the base URL changed.
+- A new connection, or a new base URL, is marked `sync` in the snapshot and has no gateway
+  token until the Agent runs `python3 /app/config/agentbarn_custom_api.py sync`. That
+  command calls `POST /ingest/v1/agents/{agent}/custom-api/sync` with the Agent's ingest
+  key. Each call issues fresh tokens for the `sync` connections, which retires the earlier
+  ones, and returns only the gateway token, the profile and the paths, never a
+  credential. The command records the store entries in the start manifest, stores the
+  tokens one at a time (aai-cli does not lock its store), and replaces `config.toml` in
+  one rename. A container restart reinstalls the start configuration, so the command can
+  be run again. The next Agent start rebuilds everything from Agent Barn.
+
+Deletions, isolation changes, direct connections and Agent Bots still apply on a
+restart, as before.
 
 ### OAuth2 client credentials
 

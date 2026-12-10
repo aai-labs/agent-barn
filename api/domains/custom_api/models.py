@@ -138,3 +138,21 @@ class CustomApiConnectionsApply(DTO):
     updates: list[CustomApiConnectionChange] = Field(default_factory=list, max_length=100)
     deletes: list[UUID] = Field(default_factory=list, max_length=100)
     restart: bool = False
+
+
+class CustomApiSyncConnection(DTO):
+    slug: str
+    name: str
+    base_url: str
+    profile: str
+    secret_name: str
+    # The connection's gateway token, never its credential; sent only to the Agent's own pod.
+    token: str
+    profile_toml: str
+
+
+class CustomApiSyncRead(DTO):
+    config_path: str
+    manifest_path: str
+    connections: list[CustomApiSyncConnection]
+    usage: str

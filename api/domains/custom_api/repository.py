@@ -76,6 +76,57 @@ class CustomApiRepository:
                 return None
             return row
 
+    def apply_to_running(
+        self,
+        agent_id: UUID,
+        generation: UUID,
+        changes: list[tuple[CustomApiConnection, str]],
+        bindings: dict,
+        actor: ActorIdentity,
+        actor_display: str,
+        keep_token: set[UUID],
+    ) -> list[UUID] | None:
+        """Save connections into the running generation and its snapshot together, or nothing.
+
+        None when the generation is no longer the ready one, so a start or stop that won the
+        race is never handed a connection it did not provision.
+        """
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            runtime = session.exec(
+                select(AgentIntegrationRuntime).where(AgentIntegrationRuntime.agent_id == agent_id).with_for_update()
+            ).first()
+            if runtime is None or runtime.generation != generation or runtime.state != "ready":
+                return None
+            deliveries: list[UUID] = []
+            for row, operation in changes:
+                if row.id in keep_token:
+                    # Read under the runtime lock: a sync may have issued a newer token meanwhile.
+                    row.token_hash = session.exec(
+                        select(CustomApiConnection.token_hash).where(CustomApiConnection.id == row.id)
+                    ).one()
+                deliveries.extend(self._stage_change(session, row, actor, actor_display, operation))
+            runtime.bindings = {**runtime.bindings, **bindings}
+            session.add(runtime)
+            session.commit()
+            return deliveries
+
+    def issue_sync_tokens(self, agent_id: UUID, generation: UUID, token_hashes: dict[UUID, str]) -> bool:
+        """Store the tokens a sync issued, only while that generation is still the Agent's runtime."""
+        with Session(self.delegate.engine) as session:
+            runtime = session.exec(
+                select(AgentIntegrationRuntime).where(AgentIntegrationRuntime.agent_id == agent_id).with_for_update()
+            ).first()
+            if runtime is None or runtime.generation != generation:
+                return False
+            for connection_id, token_hash in token_hashes.items():
+                row = session.get(CustomApiConnection, connection_id)
+                if row is None or row.generation != generation:
+                    return False
+                row.token_hash = token_hash
+                session.add(row)
+            session.commit()
+            return True
+
     def mutate_with_event(
         self, row: CustomApiConnection, actor: ActorIdentity, actor_display: str, operation: str
     ) -> list[UUID]:
