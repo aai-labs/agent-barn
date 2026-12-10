@@ -18,6 +18,7 @@ from api.domains.connected_apps.service import OAuthClientService
 
 DOCUMENT_URL = "https://app.example/oauth/client.json"
 CLAUDE_DOCUMENT_URL = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+CHATGPT_DOCUMENT_URL = "https://chatgpt.com/oauth/client.json"
 
 
 @pytest.mark.parametrize(
@@ -70,6 +71,11 @@ def test_other_redirects_are_refused(redirect_uris: object) -> None:
     [
         None,
         {"redirect_uris": ["https://app.example/cb"], "token_endpoint_auth_method": "client_secret_basic"},
+        {
+            "redirect_uris": ["https://app.example/cb"],
+            "token_endpoint_auth_method": "private_key_jwt",
+            "token_endpoint_auth_methods_supported": ["private_key_jwt"],
+        },
         {"redirect_uris": ["https://app.example/cb"], "grant_types": ["implicit"]},
         {"redirect_uris": ["https://app.example/cb"], "grant_types": ["authorization_code", {}]},
         {"redirect_uris": ["https://app.example/cb"], "grant_types": [["authorization_code"]]},
@@ -115,6 +121,29 @@ def test_claudes_metadata_document_is_accepted_with_only_the_grant_types_agent_b
     checked = parse_metadata_document(CLAUDE_DOCUMENT_URL, json.dumps(document).encode())
 
     assert (checked.client_name, checked.grant_types) == ("Claude", ["authorization_code", "refresh_token"])
+
+
+def test_chatgpts_metadata_document_is_accepted_as_a_public_client() -> None:
+    document = {
+        "client_id": CHATGPT_DOCUMENT_URL,
+        "client_uri": "https://chatgpt.com/",
+        "redirect_uris": ["https://chatgpt.com/connector_platform_oauth_redirect"],
+        "client_name": "ChatGPT",
+        "logo_uri": "https://persistent.oaistatic.com/sonic/misc/openai-logo.png",
+        "token_endpoint_auth_method": "private_key_jwt",
+        "token_endpoint_auth_methods_supported": ["none", "private_key_jwt"],
+        "grant_types": ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+        "response_types": ["code"],
+        "token_endpoint_auth_signing_alg": "RS256",
+        "jwks_uri": "https://chatgpt.com/oauth/jwks.json",
+    }
+
+    checked = parse_metadata_document(CHATGPT_DOCUMENT_URL, json.dumps(document).encode())
+
+    assert (checked.client_name, checked.redirect_uris) == (
+        "ChatGPT",
+        ["https://chatgpt.com/connector_platform_oauth_redirect"],
+    )
 
 
 @pytest.mark.parametrize(
