@@ -70,6 +70,7 @@ line-length = 120
 "domains/agents/scripts/agentbarn_memory.py" = "py312"
 "domains/agents/scripts/agentbarn_task.py" = "py312"
 "domains/agents/scripts/agentbarn_workflow.py" = "py312"
+"domains/agents/scripts/agentbarn_custom_api.py" = "py312"
 "domains/agents/scripts/file-sync.py" = "py312"
 "domains/agents/scripts/agentbarn_artifacts.py" = "py312"
 

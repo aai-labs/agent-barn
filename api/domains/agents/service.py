@@ -215,7 +215,13 @@ from api.domains.credential_gateway.models import gateway_token_env_var
 from api.domains.credential_gateway.service import CredentialGatewayService
 from api.domains.custom_api.models import CustomApiConnection
 from api.domains.custom_api.repository import CustomApiRepository
-from api.domains.custom_api.runtime import connection_snapshot, materialize_custom_api
+from api.domains.custom_api.runtime import (
+    SYNC_TOOL,
+    aai_cli_locations,
+    connect_policy_md,
+    connection_snapshot,
+    materialize_custom_api,
+)
 from api.domains.events import ActorIdentity, ActorIdentityType, EventDeliveryDispatcher, resolve_actor_identity
 from api.domains.events.catalog import (
     AGENT_SECRET_ADDED,
@@ -3559,13 +3565,7 @@ class AgentService:
             )
             for provider, content in decrypted.items()
         ]
-        aai_home = "/opt/data" if agent.agent_type == AgentType.HERMES else "/home/node"
-        aai_store_dir = None if agent.agent_type == AgentType.HERMES else "/home/node/.openclaw/aai-cli"
-        if agent.parent_agent_id is not None and agent.agent_type == AgentType.HERMES:
-            aai_home = f"/opt/data/profiles/{agent.id}"
-        elif agent.parent_agent_id is not None:
-            aai_home = f"/home/node/.openclaw/bots/{agent.id}"
-            aai_store_dir = f"{aai_home}/aai-cli"
+        aai_home, aai_store_dir = aai_cli_locations(agent)
         gog_home_dir = "/home/hermes" if agent.agent_type == AgentType.HERMES else "/home/node"
         gog_shim_home_dir = None
         if agent.parent_agent_id is not None:
@@ -3885,6 +3885,12 @@ class AgentService:
             )
 
         config_map.data["AGENTS.md"] += custom_artifacts.policy_md + mcp_runtime.policy_md(mcp_servers)
+        if agent.parent_agent_id is None:
+            # Bots share their parent's pod; their connections still apply on a restart.
+            config_map.data["agentbarn_custom_api.py"] = SYNC_TOOL
+            config_map.data["AGENTS.md"] += connect_policy_md(
+                f"{self.config.web_app_url.rstrip('/')}/dashboard/{org_id}/agents/{agent.id}/custom-api"
+            )
         agents_md_chars = len(config_map.data["AGENTS.md"])
         if not preflight and agent.agent_type == AgentType.OPENCLAW and agents_md_chars > OPENCLAW_BOOTSTRAP_MAX_CHARS:
             # OpenClaw truncates the file's middle without an error, so the Agent would

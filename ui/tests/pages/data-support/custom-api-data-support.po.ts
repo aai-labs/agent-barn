@@ -32,7 +32,10 @@ export class CustomApiDataSupport {
       loadError?: boolean;
       failStartOnce?: boolean;
       withGithub?: boolean;
-
+      /** The saved connection is already isolated in the running Agent. */
+      isolatedConnection?: boolean;
+      /** Opens the page an Agent links to from chat instead, with this query string. */
+      connectionLink?: string;
     } = {},
   ) {
     const data = new DataSupport(this.page);
@@ -80,7 +83,7 @@ export class CustomApiDataSupport {
     });
     let connections: Record<string, unknown>[] = options.empty
       ? []
-      : [{ ...mockCustomApiConnection }];
+      : [{ ...mockCustomApiConnection, ...(options.isolatedConnection ? { isolated: true, applied_isolated: true } : {}) }];
     await this.page.route(
       `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/custom-api-connections**`,
       async (route) => {
@@ -159,7 +162,9 @@ export class CustomApiDataSupport {
       },
     );
     await this.page.goto(
-      `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration?section=keys`,
+      options.connectionLink === undefined
+        ? `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration?section=keys`
+        : `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/custom-api${options.connectionLink}`,
     );
   }
 }

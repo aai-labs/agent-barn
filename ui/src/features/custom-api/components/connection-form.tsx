@@ -29,12 +29,15 @@ export function ConnectionForm({
   value,
   onChange,
   prefix,
+  isolationLocked = false,
 }: {
   agent: Agent;
   connection?: CustomApiConnection;
   value: CustomApiWrite;
   onChange: (value: CustomApiWrite) => void;
   prefix: string;
+  /** Always isolated, without the choice: the credential never reaches the Agent. */
+  isolationLocked?: boolean;
 }) {
   const { name, baseUrl, isolated, headers, auth } = value;
   const authType = auth.type;
@@ -240,7 +243,12 @@ export function ConnectionForm({
           savedHeaders={connection?.headers}
           setHeaders={(headers) => onChange({ ...value, headers })}
         />
-        <IntegrationIsolationControl agent={agent} isolated={alwaysIsolated || isolated} onChange={setIsolated} secret={{
+        {isolationLocked ? (
+          <p className="text-sm text-muted-foreground">
+            Credentials stay in Agent Barn. This Agent sends requests through
+            the credential gateway and never receives them.
+          </p>
+        ) : <IntegrationIsolationControl agent={agent} isolated={alwaysIsolated || isolated} onChange={setIsolated} secret={{
           provider: "custom_api", secretName: name || "Custom API", isolation: {
             desired: alwaysIsolated || isolated, applied: connection?.appliedIsolated,
             pending: connection?.pendingApply ?? true, switchAvailable: !alwaysIsolated,
@@ -252,7 +260,7 @@ export function ConnectionForm({
               ? "The client secret stays in Agent Barn, which obtains the access tokens; this Agent sends requests through the credential gateway."
               : "Credentials stay in Agent Barn. This Agent sends requests through the credential gateway.",
           },
-        }} />
+        }} />}
     </div>
   );
 }

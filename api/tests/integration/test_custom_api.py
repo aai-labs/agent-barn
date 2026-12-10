@@ -312,6 +312,9 @@ def test_start_and_apply_restart_replace_custom_api_credentials_without_persisti
         assert_that(json.dumps(config_map), not_(contains_string("fixture-private-token")))
         assert_that("agentbarn_api.py" in config_map, is_(False))
         assert_that(config_map["AGENTS.md"], contains_string("aai-cli --profile custom-api-CONNECTION_ID"))
+        form = f"/dashboard/{context.organization.id}/agents/{context.agent.id}/custom-api"
+        assert_that(config_map["AGENTS.md"], contains_string(form))
+        assert_that(config_map["agentbarn_custom_api.py"], contains_string("def install("))
         profiles = tomllib.loads(config_map["aai-cli-config.toml"])["profiles"]
         assert_that(profiles["custom-api-inventory"]["auth_type"], equal_to("none"))
         assert_that(config_map["aai-cli-setup.sh"], contains_string("custom-api-secrets.list"))
@@ -763,3 +766,201 @@ def test_oauth2_connection_is_isolated_only_verified_on_save_and_authenticated_b
         gateway.post("/gateway/v1/custom-api/request", headers=headers, json=body)
         assert_that(upstream.exchanges, has_length(exchanged + 1))
         assert_that(upstream.api_calls[-1]["authorization"], equal_to(f"Bearer minted-{exchanged + 1}"))
+
+
+INGEST_KEY = "fixture-ingest-key"
+
+
+def _running_with_a_ready_runtime(context):
+    """A started Agent whose pod reported ready: the generation a running save can join."""
+    from api.infrastructure.crypto import encrypt_token
+
+    repository = context.injector.get(CustomApiRepository)
+    integrations = context.injector.get(IntegrationRepository)
+    rows = repository.runtime_connections(context.agent.id)
+    generation = integrations.begin(context.agent.id, connection_snapshot(rows))
+    materialize_custom_api(rows, TEST_ENCRYPTION_KEY, "http://gateway.test", repository, generation.generation)
+    integrations.set_state(context.agent.id, "ready")
+    agents = context.injector.get(AgentRepository)
+    agent = agents.get_by_id(context.agent.id)
+    agent.status = AgentStatus.RUNNING
+    agent.ingest_key_encrypted = encrypt_token(INGEST_KEY, TEST_ENCRYPTION_KEY)
+    agents.save(agent)
+    context.agent = agent
+    return generation.generation
+
+
+def _sync(context):
+    from starlette.testclient import TestClient
+
+    from api.ingest_app import create_ingest_app
+
+    return TestClient(create_ingest_app(context.injector)).post(
+        f"/ingest/v1/agents/{context.agent.id}/custom-api/sync", headers={"Authorization": f"Bearer {INGEST_KEY}"}
+    )
+
+
+class _RecordingUpstream:
+    seen: ClassVar[list[str | None]] = []
+    status = 200
+
+    def __init__(self, *_args):
+        pass
+
+    def request(self, method, path, body=None, headers=None):
+        self.seen.append((headers or {}).get("authorization"))
+
+    def getresponse(self):
+        return self
+
+    def read(self, _limit):
+        return b'{"ok": true}'
+
+    def close(self):
+        pass
+
+
+def test_isolated_connection_joins_a_running_agent_without_restart_and_the_agent_syncs_it(monkeypatch):
+    from starlette.testclient import TestClient
+
+    from api.domains.custom_api import request as engine
+    from api.gateway_app import create_gateway_app
+    from api.infrastructure.kubernetes.client import KubernetesClient
+
+    monkeypatch.setattr(engine, "public_addresses", lambda *_args: ["8.8.8.8"])
+    monkeypatch.setattr(engine, "PinnedHTTPSConnection", _RecordingUpstream)
+    _RecordingUpstream.seen = []
+    with given(_GIVEN) as context:
+        generation = _running_with_a_ready_runtime(context)
+
+        created = _create(context, isolated=True)
+
+        assert_that(created.status_code, equal_to(201))
+        assert_that(context.injector.get(KubernetesClient).delete_deployment.called, is_(False))
+        agent = context.injector.get(AgentRepository).get_by_id(context.agent.id)
+        assert_that(agent.status, equal_to(AgentStatus.RUNNING))
+        runtime = context.injector.get(IntegrationRepository).runtime(context.agent.id)
+        assert_that(runtime.generation, equal_to(generation))
+        assert_that(runtime.bindings["custom_api:inventory"]["sync"], is_(True))
+        assert_that(created.json()["pending_apply"], is_(False))
+
+        synced = _sync(context)
+
+        assert_that(synced.status_code, equal_to(200))
+        body = synced.json()
+        assert_that(body["connections"], has_length(1))
+        connection = body["connections"][0]
+        assert_that(json.dumps(body), not_(contains_string("fixture-private-token")))
+        assert_that(json.dumps(body), not_(contains_string("fixture-secret-header")))
+        profile = tomllib.loads(connection["profile_toml"])["profiles"]["custom-api-inventory"]
+        assert_that(profile["auth_type"], equal_to("none"))
+        assert_that(profile["gateway_token_secret"], equal_to(connection["secret_name"]))
+        assert_that(body["config_path"], equal_to("/home/node/.config/aai-cli/config.toml"))
+
+        gateway = TestClient(create_gateway_app(context.injector))
+        request = {"url": "https://api.example.com/v1/items"}
+        token = {"Authorization": "Bearer " + connection["token"]}
+        assert_that(
+            gateway.post("/gateway/v1/custom-api/request", headers=token, json=request).status_code, equal_to(200)
+        )
+        assert_that(_RecordingUpstream.seen[-1], equal_to("Bearer fixture-private-token"))
+
+        rekeyed = context.client.post(
+            _path(context, "/" + created.json()["id"] + "/apply"),
+            headers=_headers(context),
+            json={"auth": {"type": "bearer", "token": "fixture-rotated-token"}},
+        )
+
+        assert_that(rekeyed.status_code, equal_to(200))
+        assert_that(context.injector.get(KubernetesClient).delete_deployment.called, is_(False))
+        # The pod's token keeps working; the gateway reads the new credential on the next request.
+        assert_that(
+            gateway.post("/gateway/v1/custom-api/request", headers=token, json=request).status_code, equal_to(200)
+        )
+        assert_that(_RecordingUpstream.seen[-1], equal_to("Bearer fixture-rotated-token"))
+
+        resynced = _sync(context).json()["connections"][0]["token"]
+        assert_that(
+            gateway.post("/gateway/v1/custom-api/request", headers=token, json=request).status_code, equal_to(403)
+        )
+        fresh = {"Authorization": "Bearer " + resynced}
+        assert_that(
+            gateway.post("/gateway/v1/custom-api/request", headers=fresh, json=request).status_code, equal_to(200)
+        )
+
+
+def test_rekeying_a_connection_from_the_last_start_keeps_its_token_and_needs_no_sync():
+    with given(_GIVEN) as context:
+        created = _create(context, isolated=True).json()
+        _running_with_a_ready_runtime(context)
+        repository = context.injector.get(CustomApiRepository)
+        token_hash = repository.runtime_connections(context.agent.id)[0].token_hash
+
+        rekeyed = context.client.post(
+            _path(context, "/" + created["id"] + "/apply"),
+            headers=_headers(context),
+            json={"auth": {"type": "bearer", "token": "fixture-rotated-token"}},
+        )
+
+        assert_that(rekeyed.status_code, equal_to(200))
+        assert_that(repository.runtime_connections(context.agent.id)[0].token_hash, equal_to(token_hash))
+        assert_that(_sync(context).json()["connections"], has_length(0))
+
+
+@pytest.mark.parametrize("isolated", [False, True])
+def test_running_agent_still_needs_a_restart_for_direct_connections_and_deletions(isolated):
+    from api.infrastructure.kubernetes.client import KubernetesClient
+
+    with given(_GIVEN) as context:
+        existing = _create(context, slug="existing", isolated=True).json()
+        _running_with_a_ready_runtime(context)
+
+        if isolated:
+            response = context.client.delete(_path(context, "/" + existing["id"]), headers=_headers(context))
+        else:
+            response = _create(context, isolated=False)
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(context.injector.get(KubernetesClient).delete_deployment.called, is_(False))
+        assert_that(
+            [row.slug for row in context.injector.get(CustomApiRepository).runtime_connections(context.agent.id)],
+            equal_to(["existing"]),
+        )
+
+
+def test_sync_refuses_a_wrong_ingest_key_and_a_stopped_agent():
+    with given(_GIVEN) as context:
+        _running_with_a_ready_runtime(context)
+        from starlette.testclient import TestClient
+
+        from api.ingest_app import create_ingest_app
+
+        wrong = TestClient(create_ingest_app(context.injector)).post(
+            f"/ingest/v1/agents/{context.agent.id}/custom-api/sync", headers={"Authorization": "Bearer wrong"}
+        )
+        assert_that(wrong.status_code, equal_to(401))
+        context.injector.get(IntegrationRepository).set_state(context.agent.id, "stopped")
+        assert_that(_sync(context).status_code, equal_to(409))
+
+
+def test_switching_a_direct_connection_to_isolated_on_a_running_agent_still_needs_a_restart():
+    from api.infrastructure.kubernetes.client import KubernetesClient
+
+    with given(_GIVEN) as context:
+        direct = _create(context, isolated=False).json()
+        _running_with_a_ready_runtime(context)
+        integrations = context.injector.get(IntegrationRepository)
+        before = integrations.runtime(context.agent.id).bindings
+
+        response = context.client.post(
+            _path(context, "/" + direct["id"] + "/apply"),
+            headers=_headers(context),
+            json={"isolated": True, "auth": {"type": "bearer", "token": "fixture-rotated-token"}},
+        )
+
+        assert_that(response.status_code, equal_to(409))
+        assert_that(context.injector.get(KubernetesClient).delete_deployment.called, is_(False))
+        assert_that(integrations.runtime(context.agent.id).bindings, equal_to(before))
+        assert_that(
+            context.injector.get(CustomApiRepository).runtime_connections(context.agent.id)[0].isolated, is_(False)
+        )
