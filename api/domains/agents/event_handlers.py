@@ -211,9 +211,11 @@ _GiB = 1024**3
 
 def _format_size(size: int) -> str:
     """ "300 MiB", "4.5 GiB", as the Agent's page shows how much its files take."""
-    if size >= _GiB:
+    mebibytes = max(1, round(size / _MiB))
+    # Just under a gibibyte rounds up to 1024 MiB: that is 1 GiB.
+    if mebibytes >= 1024:
         return f"{round(size / _GiB, 1):g} GiB"
-    return f"{max(1, round(size / _MiB))} MiB"
+    return f"{mebibytes} MiB"
 
 
 @inject
@@ -282,7 +284,13 @@ class AgentVolumeEmailHandler:
                 logger.exception("Unexpected error sending agent volume alert")
                 retryable.append(email)
                 continue
-            self.repository.record_lifecycle_email_recipient_notified(context.delivery_id, email)
+            try:
+                self.repository.record_lifecycle_email_recipient_notified(context.delivery_id, email)
+            except Exception:
+                # Sent but not remembered: carry on with the others, and retry. The retry may
+                # email this one again, which beats leaving everyone after them unemailed.
+                logger.exception("Could not record an agent volume alert as sent")
+                retryable.append(email)
 
         if retryable:
             raise RetryableEventHandlerError(f"{len(retryable)} agent volume alert(s) failed transiently")
@@ -294,6 +302,9 @@ class AgentVolumeEmailHandler:
         used = int(payload["used_bytes"])
         size = used + int(payload["available_bytes"])
         percent = round(float(payload["used_ratio"]) * 100)
+        if payload["level"] != "critical":
+            # Rounding must not make a warning read as the critical level's 90%.
+            percent = min(percent, 89)
         headline = (
             f"{agent_name} is almost out of storage"
             if payload["level"] == "critical"
