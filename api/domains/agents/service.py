@@ -3889,7 +3889,7 @@ class AgentService:
             # Bots share their parent's pod; their connections still apply on a restart.
             config_map.data["agentbarn_custom_api.py"] = SYNC_TOOL
             config_map.data["AGENTS.md"] += connect_policy_md(
-                f"{self.config.web_app_url.rstrip('/')}/dashboard/{org_id}/agents/{agent.id}/custom-api"
+                f"{self.config.web_app_url.rstrip('/')}/connect/{org_id}/{agent.id}"
             )
         agents_md_chars = len(config_map.data["AGENTS.md"])
         if not preflight and agent.agent_type == AgentType.OPENCLAW and agents_md_chars > OPENCLAW_BOOTSTRAP_MAX_CHARS:

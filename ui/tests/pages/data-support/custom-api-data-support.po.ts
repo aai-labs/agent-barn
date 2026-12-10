@@ -36,10 +36,18 @@ export class CustomApiDataSupport {
       isolatedConnection?: boolean;
       /** Opens the page an Agent links to from chat instead, with this query string. */
       connectionLink?: string;
+      /** No session: the page sends the person to log in first. */
+      signedOut?: boolean;
     } = {},
   ) {
     const data = new DataSupport(this.page);
-    await data.auth.interceptRefreshRequest();
+    if (options.signedOut) {
+      await this.page.route("**/api/v1/auth/refresh", (route) => route.fulfill({ status: 401, json: { detail: "Expired" } }));
+      await data.auth.interceptLogoutRequest();
+      await data.auth.interceptLoginRequest();
+    } else {
+      await data.auth.interceptRefreshRequest();
+    }
     await data.users.interceptGetUserContextRequest();
     await data.users.interceptGetOrganizationsRequest();
     await data.agents.interceptGetAgentConfigurationRequest();
@@ -164,7 +172,7 @@ export class CustomApiDataSupport {
     await this.page.goto(
       options.connectionLink === undefined
         ? `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration?section=keys`
-        : `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/custom-api${options.connectionLink}`,
+        : `/connect/${TEST_ORG_ID}/${MOCK_AGENT_ID}${options.connectionLink}`,
     );
   }
 }

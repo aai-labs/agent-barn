@@ -312,7 +312,7 @@ def test_start_and_apply_restart_replace_custom_api_credentials_without_persisti
         assert_that(json.dumps(config_map), not_(contains_string("fixture-private-token")))
         assert_that("agentbarn_api.py" in config_map, is_(False))
         assert_that(config_map["AGENTS.md"], contains_string("aai-cli --profile custom-api-CONNECTION_ID"))
-        form = f"/dashboard/{context.organization.id}/agents/{context.agent.id}/custom-api"
+        form = f"/connect/{context.organization.id}/{context.agent.id}"
         assert_that(config_map["AGENTS.md"], contains_string(form))
         assert_that(config_map["agentbarn_custom_api.py"], contains_string("def install("))
         profiles = tomllib.loads(config_map["aai-cli-config.toml"])["profiles"]

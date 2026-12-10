@@ -265,8 +265,9 @@ Kubernetes Secrets are replaced on start.
 ### Connecting from chat
 
 People never give an Agent a credential in chat. Every Agent that is not an Agent Bot is told
-in its `AGENTS.md` to send a link to the page
-`/dashboard/{organization}/agents/{agent}/custom-api` instead. The link may fill in the
+in its `AGENTS.md` to send a link to the page `/connect/{organization}/{agent}` instead.
+That page stands alone, outside the dashboard shell, so it loads only the Agent and its
+connections; signed out, it sends the person to `/login?next=…` and back. The link may fill in the
 name and base URL (`?name=&base_url=`), or name an existing connection
 (`?connection=IDENTIFIER`) to replace its credential. The link never carries a
 credential and grants nothing: the page uses the signed-in person's own session and the
