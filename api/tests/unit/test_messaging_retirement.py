@@ -307,3 +307,16 @@ def test_invalid_explicit_job_target_does_not_fall_back_to_a_home(monkeypatch, d
     monkeypatch.setenv("SLACK_HOME_CHANNEL", "C_HOME")
     job = {"deliver": deliver, "origin": {"platform": "slack", "chat_id": "C1"}}
     assert _retirement().needs_repair("hermes", job)
+
+
+def test_hermes_webhook_jobs_without_a_channel_post_are_not_reported_for_repair():
+    # A pending "No channel post" Agent Webhook one-shot, as the trigger listener creates it.
+    job = {
+        "name": "agentbarn-hook-0199f1d2000070008000000000000001-1",
+        "deliver": "local",
+        "origin": {"platform": "api_server", "chat_id": "api"},
+        "state": "scheduled",
+    }
+
+    assert _retirement().needs_repair("hermes", job) is False
+    assert _retirement().needs_repair("hermes", {**job, "name": "nightly-report"}) is True

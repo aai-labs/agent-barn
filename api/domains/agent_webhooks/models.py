@@ -69,8 +69,10 @@ class AgentWebhook(BaseModel, table=True):
         default=WebhookAuthMode.SIGNED,
         sa_column=Column(sa.String(16), nullable=False, server_default=WebhookAuthMode.SIGNED.value),
     )
-    delivery_platform: WebhookDeliveryPlatform = SqlField(
-        sa_column=Column(sa.String(16), nullable=False),
+    # None means "No channel post": the runtime keeps the final text and posts it nowhere.
+    delivery_platform: WebhookDeliveryPlatform | None = SqlField(
+        default=None,
+        sa_column=Column(sa.String(16), nullable=True),
     )
     enabled: bool = SqlField(
         default=True,
@@ -171,7 +173,8 @@ class AgentWebhookCreate(PydanticBaseModel):
     model_config = ConfigDict(extra="forbid")
 
     display_name: str = Field(min_length=1, max_length=255)
-    delivery_platform: WebhookDeliveryPlatform
+    # Required but nullable: "No channel post" is an explicit null, never an omission.
+    delivery_platform: WebhookDeliveryPlatform | None
     auth_mode: WebhookAuthMode = WebhookAuthMode.SIGNED
     enabled: bool = True
 
@@ -190,6 +193,7 @@ class AgentWebhookUpdate(PydanticBaseModel):
 
     revision: int = Field(ge=1)
     display_name: str | None = Field(default=None, min_length=1, max_length=255)
+    # An explicit null switches to "No channel post"; leaving the field out keeps the current choice.
     delivery_platform: WebhookDeliveryPlatform | None = None
     enabled: bool | None = None
 
@@ -216,7 +220,7 @@ class AgentWebhookRead(PydanticBaseModel):
     agent_id: UUID
     display_name: str
     auth_mode: WebhookAuthMode
-    delivery_platform: WebhookDeliveryPlatform
+    delivery_platform: WebhookDeliveryPlatform | None
     enabled: bool
     suspended_at: datetime | None = None
     suspension_reason: SuspensionReason | None = None

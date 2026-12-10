@@ -26,6 +26,7 @@ from api.domains.agent_webhooks.models import (
 )
 from api.domains.agent_webhooks.repository import (
     INGRESS_RATE_WINDOW,
+    UNSET,
     AgentWebhookConflictError,
     AgentWebhookRepository,
     WebhookAuditActor,
@@ -117,7 +118,8 @@ class AgentWebhookService:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         self.authorization.require_action_for_visible(context, agent, PermissionKey.AGENT_SECRET_MANAGE)
         self.usage.check(agent.organization_id, UsageAction.ENABLE_WEBHOOK)
-        self._require_delivery_platform(agent_id, payload.delivery_platform.value)
+        if payload.delivery_platform is not None:
+            self._require_delivery_platform(agent_id, payload.delivery_platform.value)
         credential = _new_credential(payload.auth_mode)
         webhook = AgentWebhook(
             organization_id=agent.organization_id,
@@ -149,14 +151,15 @@ class AgentWebhookService:
             self._raise_not_found(webhook_id)
         if payload.enabled and not webhook.enabled:
             self.usage.check(agent.organization_id, UsageAction.ENABLE_WEBHOOK)
-        if payload.delivery_platform is not None:
+        delivery_changed = "delivery_platform" in payload.model_fields_set
+        if delivery_changed and payload.delivery_platform is not None:
             self._require_delivery_platform(agent_id, payload.delivery_platform.value)
         try:
             updated = self.repository.update(
                 webhook_id,
                 expected_revision=payload.revision,
                 display_name=payload.display_name.strip() if payload.display_name is not None else None,
-                delivery_platform=payload.delivery_platform,
+                delivery_platform=payload.delivery_platform if delivery_changed else UNSET,
                 enabled=payload.enabled,
             )
             return self._read(updated)
@@ -321,7 +324,8 @@ class AgentWebhookService:
 
     def _dispatch(self, webhook: AgentWebhook, invocation: WebhookInvocation) -> WebhookInvocation:
         platform_key = webhook.delivery_platform
-        if self._delivery_platform_error(invocation.agent_id, platform_key) is None:
+        # "No channel post" needs no Connection, so it can never be DELIVERY_CHANNEL_UNAVAILABLE.
+        if platform_key is None or self._delivery_platform_error(invocation.agent_id, platform_key) is None:
             result = self.dispatcher.dispatch(webhook, invocation)
         else:
             result = WebhookDispatchResult(

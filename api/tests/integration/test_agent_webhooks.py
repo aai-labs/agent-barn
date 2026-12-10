@@ -95,9 +95,10 @@ def _webhooks_url(context, agent_id=None) -> str:
 
 
 def _create_webhook(
-    context, name: str = "Jira automation", platform: str = "slack", auth_mode: str | None = None
+    context, name: str = "Jira automation", platform: str | None = "slack", auth_mode: str | None = None
 ) -> dict:
-    _ensure_native_connection(context, platform)
+    if platform is not None:
+        _ensure_native_connection(context, platform)
     body = {"display_name": name, "delivery_platform": platform}
     if auth_mode is not None:
         body["auth_mode"] = auth_mode
@@ -836,3 +837,109 @@ def test_credential_lifecycle_writes_one_security_audit_record_each_without_the_
             serialized = json.dumps(record.details)
             for credential in credentials:
                 assert_that(credential in serialized, is_(False))
+
+
+# No channel post
+
+
+def test_a_webhook_without_a_channel_post_needs_no_connection() -> None:
+    with given(_GIVEN) as context:
+        created = _create_webhook(context, platform=None, auth_mode="token")
+
+        assert_that(created["delivery_platform"], none())
+        detail = context.client.get(f"{_webhooks_url(context)}/{created['id']}", headers=_auth(context)).json()
+        assert_that(detail["delivery_platform"], none())
+
+
+def test_create_still_requires_an_explicit_delivery_choice() -> None:
+    with given(_GIVEN) as context:
+        response = context.client.post(_webhooks_url(context), json={"display_name": "Jira"}, headers=_auth(context))
+
+        assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT))
+
+
+def test_a_no_post_invocation_dispatches_a_null_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    with given(_GIVEN) as context:
+        webhook = _create_webhook(context, platform=None, auth_mode="token")
+        _set_trigger_key(context)
+        calls: list[dict] = []
+
+        def accept_trigger(method, url, **kwargs):
+            calls.append(kwargs)
+            return httpx.Response(202, json={"native_job_id": "native-job-7"})
+
+        monkeypatch.setattr("api.domains.agent_webhooks.dispatch.httpx.request", accept_trigger)
+        response = _fire_token(
+            context,
+            webhook["id"],
+            {"event_id": "e-1", "prompt": "Reply on PROJ-1"},
+            authorization=f"Bearer {webhook['token']}",
+        )
+
+        invocation = _invocation(context, response.json()["invocation_id"])
+        assert_that(invocation.status, equal_to(WebhookInvocationStatus.SUBMITTED))
+        assert_that(invocation.last_error_code, none())
+        submitted = json.loads(calls[0]["content"])
+        assert_that("delivery_platform" in submitted, is_(True))
+        assert_that(submitted["delivery_platform"], none())
+
+
+def test_an_agent_on_an_old_listener_fails_a_no_post_dispatch_visibly(monkeypatch: pytest.MonkeyPatch) -> None:
+    with given(_GIVEN) as context:
+        webhook = _create_webhook(context, platform=None, auth_mode="token")
+        _set_trigger_key(context)
+        monkeypatch.setattr(
+            "api.domains.agent_webhooks.dispatch.httpx.request",
+            lambda *args, **kwargs: httpx.Response(400, json={"error": "invalid trigger"}),
+        )
+
+        response = _fire_token(
+            context, webhook["id"], {"event_id": "e-1", "prompt": "Hi"}, authorization=f"Bearer {webhook['token']}"
+        )
+
+        invocation = _invocation(context, response.json()["invocation_id"])
+        assert_that(invocation.status, equal_to(WebhookInvocationStatus.DISPATCH_FAILED))
+        assert_that(invocation.last_error_code, equal_to("AGENT_REJECTED_TRIGGER"))
+        assert_that(invocation.last_error_message, equal_to("invalid trigger"))
+
+
+def test_switching_to_no_post_and_back_rechecks_the_connection() -> None:
+    with given(_GIVEN) as context:
+        webhook = _create_webhook(context)
+        url = f"{_webhooks_url(context)}/{webhook['id']}"
+
+        to_none = context.client.patch(
+            url, json={"revision": webhook["revision"], "delivery_platform": None}, headers=_auth(context)
+        )
+        assert_that(to_none.status_code, equal_to(status.HTTP_200_OK))
+        assert_that(to_none.json()["delivery_platform"], none())
+
+        renamed = context.client.patch(
+            url, json={"revision": to_none.json()["revision"], "display_name": "Jira PROJ"}, headers=_auth(context)
+        )
+        assert_that(renamed.json()["delivery_platform"], none())
+
+        no_discord = context.client.patch(
+            url, json={"revision": renamed.json()["revision"], "delivery_platform": "discord"}, headers=_auth(context)
+        )
+        assert_that(no_discord.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+
+        back = context.client.patch(
+            url, json={"revision": renamed.json()["revision"], "delivery_platform": "slack"}, headers=_auth(context)
+        )
+        assert_that(back.status_code, equal_to(status.HTTP_200_OK))
+        assert_that(back.json()["delivery_platform"], equal_to("slack"))
+
+
+def test_changing_delivery_needs_only_agent_update() -> None:
+    with given(_GIVEN) as context:
+        webhook = _create_webhook(context)
+        _use_agent_updater_without_secret_management(context)
+
+        response = context.client.patch(
+            f"{_webhooks_url(context)}/{webhook['id']}",
+            json={"revision": webhook["revision"], "delivery_platform": None},
+            headers=_auth(context),
+        )
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK))

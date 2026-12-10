@@ -11,7 +11,10 @@ export class AgentWebhooksPage {
 
   async createWebhook(
     name: string,
-    { authMode = "signed" }: { authMode?: "signed" | "token" } = {},
+    {
+      authMode = "signed",
+      delivery = /Acme Slack/,
+    }: { authMode?: "signed" | "token"; delivery?: RegExp } = {},
   ) {
     await this.page.getByRole("button", { name: "Add webhook" }).click();
     await this.page.getByLabel("Webhook name").fill(name);
@@ -22,7 +25,7 @@ export class AgentWebhooksPage {
     await this.page
       .getByRole("combobox", { name: "Deliver results to" })
       .click();
-    await this.page.getByRole("option", { name: /Acme Slack/ }).click();
+    await this.page.getByRole("option", { name: delivery }).click();
     await this.page.getByRole("button", { name: /create webhook/i }).click();
   }
 

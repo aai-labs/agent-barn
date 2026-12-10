@@ -81,3 +81,34 @@ def test_downgrade_refuses_while_token_webhooks_exist(isolated_database):  # noq
     columns = [column["name"] for column in inspect(engine).get_columns("agent_webhook")]
     assert_that(columns, is_not(has_item("auth_mode")))
     engine.dispose()
+
+
+OPTIONAL_DELIVERY_REVISION = "674049c8fbbd"
+
+
+def test_downgrade_refuses_while_no_post_webhooks_exist(isolated_database):  # noqa: F811
+    config = _config()
+    command.upgrade(config, OPTIONAL_DELIVERY_REVISION)
+    engine = create_engine(isolated_database)
+    with engine.begin() as connection:
+        _drop_agent_foreign_key(connection)
+        _insert_webhook(connection, "CI pipeline")
+        connection.execute(
+            text(
+                "INSERT INTO agent_webhook (id, created_at, updated_at, organization_id, agent_id, display_name, "
+                "delivery_platform, signing_secret_encrypted) "
+                "VALUES (:id, now(), now(), :organization_id, :agent_id, 'Jira', NULL, 'ciphertext')"
+            ),
+            {"id": uuid7(), "organization_id": uuid7(), "agent_id": uuid7()},
+        )
+
+    with pytest.raises(RuntimeError, match='"No channel post" exist'):
+        command.downgrade(config, AUTH_MODE_REVISION)
+
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM agent_webhook WHERE delivery_platform IS NULL"))
+    command.downgrade(config, AUTH_MODE_REVISION)
+
+    columns = {column["name"]: column for column in inspect(engine).get_columns("agent_webhook")}
+    assert_that(columns["delivery_platform"]["nullable"], equal_to(False))
+    engine.dispose()

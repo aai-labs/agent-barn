@@ -19,7 +19,8 @@ export const AgentWebhookSchema = z.object({
   agentId: z.string().uuid(),
   displayName: z.string(),
   authMode: WebhookAuthModeSchema,
-  deliveryPlatform: WebhookDeliveryPlatformSchema,
+  // Null means No channel post: the Agent replies through its own tools.
+  deliveryPlatform: WebhookDeliveryPlatformSchema.nullable(),
   enabled: z.boolean(),
   revision: z.number().int().positive(),
   webhookUrl: z.string().url().nullable(),
