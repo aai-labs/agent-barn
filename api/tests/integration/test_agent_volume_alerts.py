@@ -102,6 +102,19 @@ def test_a_volume_that_empties_rearms_and_alerts_again_when_it_fills():
         assert_that([alert.payload["level"] for alert in _alerts(context)], contains_exactly("warning", "warning"))
 
 
+def test_the_pass_never_moves_when_the_agent_was_last_changed():
+    # `updated_at` guards a person's saves against each other; a pass is not an edit.
+    with given([*_BASE_GIVEN, _two_organizations("vol-upd-a@example.com", "vol-upd-b@example.com")]) as context:
+        before = _agent(context, context.ada.id).updated_at
+        _ada_at(context, 0.92)
+
+        context.injector.get(AgentVolumeAlertService).check_volume_alerts()
+
+        ada = _agent(context, context.ada.id)
+        assert_that(ada.volume_alerted_level, equal_to("critical"))
+        assert_that(ada.updated_at, equal_to(before))
+
+
 def test_only_the_volume_columns_can_be_written_by_the_pass():
     with given([*_BASE_GIVEN, _two_organizations("vol-cols-a@example.com", "vol-cols-b@example.com")]) as context:
         with pytest.raises(ValueError, match="name"):
@@ -149,6 +162,21 @@ def test_each_change_to_the_switch_is_audited_once():
             if event.payload["setting"] == "volume_alerts_enabled"
         ]
         assert_that(event.payload, has_entries(previous=None, current=False))
+
+
+def test_turning_on_emails_that_were_never_off_records_no_change():
+    with given(_given()) as context:
+        response = _put(context, volume_alerts_enabled=True)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(
+            [
+                event
+                for event in events_named(context, ORGANIZATION_AGENT_SETTINGS_CHANGED)
+                if event.payload["setting"] == "volume_alerts_enabled"
+            ],
+            equal_to([]),
+        )
 
 
 # --- the Agent's page --------------------------------------------------------------------

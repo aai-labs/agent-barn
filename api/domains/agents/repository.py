@@ -70,6 +70,7 @@ from api.domains.events.catalog import (
     AGENT_UPDATED,
     EVENT_REGISTRY,
 )
+from api.domains.events.models import DomainEventEnvelope
 from api.domains.events.repository import OutboxMessageRepository
 from api.domains.integrations.isolation import default_isolation, isolation_read
 from api.domains.integrations.models import AgentIntegrationIsolation, AgentIntegrationRuntime
@@ -230,15 +231,41 @@ class AgentRepository:
         }
     )
 
-    def record_volume_state(self, agent_id: UUID, **values: object) -> None:
-        """Write only the volume columns, so the pass never overwrites a change made to the
-        Agent while it ran."""
+    def record_volume_state(
+        self, agent_id: UUID, *, event: DomainEventEnvelope | None = None, **values: object
+    ) -> list[UUID]:
+        """Write only the volume columns, and stage `event` in the same transaction, returning
+        its deliveries to dispatch once committed.
+
+        Only those columns, so the pass never overwrites a change made to the Agent while it
+        ran; and not `updated_at`, which says when a person last changed the Agent and guards
+        their saves against each other: a pass every 10 minutes must not look like an edit.
+        """
         unknown = set(values) - self._VOLUME_STATE_COLUMNS
         if unknown:
             raise ValueError(f"not volume state columns: {sorted(unknown)}")
         with Session(self.delegate.engine) as session:
-            session.exec(sa.update(Agent).where(col(Agent.id) == agent_id).values(**values))
+            session.exec(
+                sa.update(Agent).where(col(Agent.id) == agent_id).values(**values, updated_at=col(Agent.updated_at))
+            )
+            delivery_ids: list[UUID] = []
+            if event is not None:
+                self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+                delivery_ids = self.outbox_repository.delivery_ids_for_event(session, event.event_id)
             session.commit()
+        return delivery_ids
+
+    def forget_volume_state(self, agent_id: UUID) -> None:
+        """Forget how full the Agent's volume was and the alert it raised, as once the volume
+        is replaced. Unmeasured until the next pass."""
+        self.record_volume_state(
+            agent_id,
+            volume_used_bytes=None,
+            volume_available_bytes=None,
+            volume_measured_at=None,
+            volume_not_measured=None,
+            volume_alerted_level=None,
+        )
 
     def list_llm_budget_targets(self, organization_id: UUID | None = None, *, with_key: bool = True) -> list[Agent]:
         """Live Agents for spend-limit work: by default only those holding a key a

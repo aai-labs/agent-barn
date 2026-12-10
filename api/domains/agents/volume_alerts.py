@@ -15,9 +15,9 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from injector import inject, singleton
-from sqlmodel import Session
 
 from api.core.utils import create_injector
+from api.domains.agent_settings.lookup import AgentSettingsLookupService
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import AgentRepository
 from api.domains.environment_health.models import NotMeasuredReason, VolumeUsageLevel, VolumeUsageRead
@@ -30,6 +30,7 @@ from api.domains.events import (
     SubjectIdentityType,
 )
 from api.domains.events.catalog import AGENT_VOLUME_NEARLY_FULL, EVENT_REGISTRY
+from api.domains.events.models import DomainEventEnvelope
 
 logger = logging.getLogger(__name__)
 
@@ -51,70 +52,87 @@ class AgentVolumeCrossing:
     used_ratio: float
 
 
+class VolumeAlertPassError(RuntimeError):
+    """Some Agents could not be recorded; the rest were. The Job fails so it shows."""
+
+
 @inject
 @singleton
 @dataclass
 class AgentVolumeAlertService:
     repository: AgentRepository
-    # Composed as a service, never through its repository.
+    # Composed as services, never through their repositories.
     environment_health: EnvironmentHealthService
     event_delivery_dispatcher: EventDeliveryDispatcher
+    agent_settings_lookup: AgentSettingsLookupService
 
     def check_volume_alerts(self) -> list[AgentVolumeCrossing]:
         """Record every live Agent's volume, and publish each that reached a higher level.
 
         A failed measurement raises before anything is recorded: read as "not measured" it
-        would clear every figure at once. A level is recorded only once its alert is staged;
-        the other order loses an alert whose publish failed instead of delaying it.
+        would clear every figure at once. Each Agent's figures, its alert and the level it was
+        alerted at are one write, so a failure can delay an alert but never send it twice; a
+        failure on one Agent leaves the others recorded, and the pass fails afterwards.
         """
         usage = self.environment_health.agent_volume_usage()
         now = datetime.now(UTC)
         fired: list[AgentVolumeCrossing] = []
+        failed = 0
         for agent in self.repository.list_volume_alert_targets():
-            row = usage.get(agent.id)
-            values = _figures(row, now)
-            if row is not None and _is_current(row) and row.level == VolumeUsageLevel.OK:
-                values["volume_alerted_level"] = None
-            crossing = _crossing(agent, row)
-            if crossing is not None and self._publish(crossing):
-                values["volume_alerted_level"] = crossing.level
+            try:
+                crossing = self._record(agent, usage.get(agent.id), now)
+            except Exception:
+                logger.exception("Failed to record the volume of Agent %s", agent.id)
+                failed += 1
+                continue
+            if crossing is not None:
                 fired.append(crossing)
-            self.repository.record_volume_state(agent.id, **values)
         if fired:
             logger.info("Agent volumes reached a new level: %s", len(fired))
+        if failed:
+            raise VolumeAlertPassError(f"{failed} Agent volume(s) could not be recorded")
         return fired
 
-    def _publish(self, crossing: AgentVolumeCrossing) -> bool:
-        try:
-            with Session(self.repository.delegate.engine, expire_on_commit=False) as session:
-                event = EVENT_REGISTRY.build_event(
-                    event_name=AGENT_VOLUME_NEARLY_FULL,
-                    schema_version=1,
-                    occurred_at=datetime.now(UTC),
-                    organization_id=crossing.organization_id,
-                    actor=ActorIdentity(type=ActorIdentityType.SYSTEM, id="volume-alerts"),
-                    subject=SubjectIdentity(
-                        type=SubjectIdentityType.AGENT, id=crossing.agent_id, organization_id=crossing.organization_id
-                    ),
-                    correlation_id=uuid4(),
-                    payload={
-                        "organization_id": crossing.organization_id,
-                        "agent_id": crossing.agent_id,
-                        "level": crossing.level,
-                        "used_bytes": crossing.used_bytes,
-                        "available_bytes": crossing.available_bytes,
-                        "used_ratio": crossing.used_ratio,
-                        "subject_display": crossing.agent_name,
-                    },
-                )
-                self.repository.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
-                delivery_ids = self.repository.outbox_repository.delivery_ids_for_event(session, event.event_id)
-                session.commit()
+    def _record(self, agent: Agent, row: VolumeUsageRead | None, now: datetime) -> AgentVolumeCrossing | None:
+        values = _figures(row, now)
+        if row is not None and _is_current(row) and row.level == VolumeUsageLevel.OK:
+            values["volume_alerted_level"] = None
+        crossing = _crossing(agent, row)
+        # While the Organization has the emails off nothing is alerted, and nothing recorded
+        # as alerted: turning them back on then reports a volume that is already full.
+        if crossing is not None and not self.agent_settings_lookup.volume_alerts_enabled(agent.organization_id):
+            crossing = None
+        event = None
+        if crossing is not None:
+            values["volume_alerted_level"] = crossing.level
+            event = _event(crossing)
+        delivery_ids = self.repository.record_volume_state(agent.id, event=event, **values)
+        if delivery_ids:
             self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
-        except Exception:
-            logger.exception("Failed to publish the volume alert for Agent %s", crossing.agent_id)
-            return False
-        return True
+        return crossing
+
+
+def _event(crossing: AgentVolumeCrossing) -> DomainEventEnvelope:
+    return EVENT_REGISTRY.build_event(
+        event_name=AGENT_VOLUME_NEARLY_FULL,
+        schema_version=1,
+        occurred_at=datetime.now(UTC),
+        organization_id=crossing.organization_id,
+        actor=ActorIdentity(type=ActorIdentityType.SYSTEM, id="volume-alerts"),
+        subject=SubjectIdentity(
+            type=SubjectIdentityType.AGENT, id=crossing.agent_id, organization_id=crossing.organization_id
+        ),
+        correlation_id=uuid4(),
+        payload={
+            "organization_id": crossing.organization_id,
+            "agent_id": crossing.agent_id,
+            "level": crossing.level,
+            "used_bytes": crossing.used_bytes,
+            "available_bytes": crossing.available_bytes,
+            "used_ratio": crossing.used_ratio,
+            "subject_display": crossing.agent_name,
+        },
+    )
 
 
 def _is_current(row: VolumeUsageRead) -> bool:
