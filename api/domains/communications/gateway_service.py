@@ -384,6 +384,10 @@ class CommunicationsGatewayService:
         # Files are kept only once the sender is admitted, so a refused sender
         # cannot write into the Agent's storage.
         def with_attachments(envelope: NormalizedCommunicationEnvelope) -> NormalizedCommunicationEnvelope:
+            # The sender's server retries with the same Message-ID when the Worker
+            # fails after this API accepted; its files are already kept.
+            if self.delivery_repository.inbound_exists(connection.id, envelope.provider_message_id):
+                return envelope
             files = self.email_attachments.store(
                 connection.agent_id,
                 connection.organization_id,

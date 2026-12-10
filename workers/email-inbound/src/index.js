@@ -3,7 +3,8 @@ import PostalMime from "postal-mime";
 import { buildPayload } from "./payload.js";
 
 const MAX_INBOUND_BYTES = 25 * 1024 * 1024;
-const REQUEST_TIMEOUT_MS = 15_000;
+// Longer than the API's own deadline for storing attachments, so the API answers first.
+const REQUEST_TIMEOUT_MS = 60_000;
 
 // Agent Barn owns every admission decision — sender policy, automated-mail guards,
 // threading. This Worker only parses and forwards, so the rules stay in the Python
@@ -22,24 +23,24 @@ export default {
     const parsed = await PostalMime.parse(message.raw);
     const payload = buildPayload(parsed, message.to, message.headers);
 
-    let response;
-    try {
-      response = await fetch(env.INBOUND_URL, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${env.EMAIL_INBOUND_SECRET}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-    } catch (cause) {
-      // Reject rather than swallow: the sender gets a bounce they can act on,
-      // instead of the message disappearing with no trace on either side.
-      message.setReject(`Could not reach Agent Barn: ${cause}`);
-      return;
+    // A timeout, a network error or a 5xx is thrown, never rejected: Cloudflare then
+    // answers the sending server with a temporary 4xx and it retries. The API may
+    // still have accepted the message, and it drops the retry by Message-ID, so the
+    // sender gets neither a bounce for mail that arrived nor two replies.
+    const response = await fetch(env.INBOUND_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.EMAIL_INBOUND_SECRET}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (response.status >= 500) {
+      throw new Error(`Agent Barn is unavailable (HTTP ${response.status})`);
     }
 
+    // A 4xx will not change on a retry, so the sender gets a bounce they can act on.
     if (!response.ok) {
       message.setReject(`Agent Barn rejected the message (HTTP ${response.status})`);
     }

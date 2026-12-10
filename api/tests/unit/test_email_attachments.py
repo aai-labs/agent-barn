@@ -1,6 +1,56 @@
+import base64
+import threading
+from types import SimpleNamespace
+from unittest.mock import Mock
+from uuid import uuid4
+
 import pytest
 
-from api.domains.communications.email_attachments import _decode, _filename, _media_type
+from api.domains.communications import email_attachments
+from api.domains.communications.email_attachments import (
+    NOT_IN_TIME,
+    EmailAttachmentStore,
+    _decode,
+    _filename,
+    _media_type,
+)
+
+
+def _file(filename: str, content: bytes = b"%PDF") -> dict[str, str]:
+    return {
+        "filename": filename,
+        "content_type": "application/pdf",
+        "content": base64.b64encode(content).decode("ascii"),
+    }
+
+
+def _store() -> tuple[EmailAttachmentStore, Mock]:
+    """A store over storage that keeps every file; the returned Mock is the Artifact service."""
+    artifacts = Mock()
+    artifacts.create.side_effect = lambda agent_id, scope, payload: SimpleNamespace(id=uuid4(), payload=payload)
+    artifacts.publish.side_effect = lambda artifact_id, agent_id, scope, content: SimpleNamespace(
+        id=artifact_id, content_type="application/pdf", filename="kept.pdf", size=len(content)
+    )
+    buckets = Mock()
+    buckets.status.return_value = SimpleNamespace(state="READY")
+    return EmailAttachmentStore(artifacts=artifacts, buckets=buckets, provisioner=Mock()), artifacts
+
+
+def test_files_not_stored_before_the_deadline_are_refused_and_the_rest_are_not_started(monkeypatch) -> None:
+    store, artifacts = _store()
+    monkeypatch.setattr(email_attachments, "STORE_DEADLINE_SECONDS", 0.2)
+    storage_answers = threading.Event()
+    publish = artifacts.publish.side_effect
+    artifacts.publish.side_effect = lambda *args: storage_answers.wait(10) and publish(*args)
+
+    try:
+        files = store.store(uuid4(), uuid4(), [_file("slow.pdf"), _file("next.pdf")])
+    finally:
+        storage_answers.set()
+
+    assert files.stored == []
+    assert files.refused == [f"slow.pdf: {NOT_IN_TIME}", f"next.pdf: {NOT_IN_TIME}"]
+    assert artifacts.create.call_count == 1
 
 
 @pytest.mark.parametrize(

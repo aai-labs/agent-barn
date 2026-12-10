@@ -245,6 +245,20 @@ class CommunicationDeliveryRepository:
                 envelope=NormalizedCommunicationEnvelope.model_validate(delivery.envelope),
             )
 
+    def inbound_exists(self, connection_id: UUID, idempotency_key: str) -> bool:
+        """Whether this provider message was already accepted, so a retry can skip its own preparation."""
+        with Session(self.delegate.engine) as session:
+            return (
+                session.exec(
+                    select(CommunicationDelivery.id).where(
+                        col(CommunicationDelivery.connection_id) == connection_id,
+                        col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
+                        col(CommunicationDelivery.idempotency_key) == idempotency_key,
+                    )
+                ).first()
+                is not None
+            )
+
     def find_active_inbound_delivery(
         self,
         *,

@@ -590,3 +590,20 @@ def test_the_workers_own_payload_delivers_its_file_and_names_what_the_worker_lef
                 prompt,
                 contains_string(f"{REFUSED_FILES_HEADER}\n- scan.tiff: the file could not be read from the email"),
             )
+
+
+def test_a_retried_message_is_answered_once_and_its_files_are_not_stored_again() -> None:
+    with given(_ATTACHMENT_GIVEN) as context:
+        address = _create_email_connection(context)
+        _storage_is_ready(context)
+        _post(context, _payload(address, attachments=[_attachment("quote.pdf", "application/pdf", b"%PDF first")]))
+
+        with when("the sender's server delivers the same Message-ID again"):
+            response = _post(
+                context, _payload(address, attachments=[_attachment("quote.pdf", "application/pdf", b"%PDF again")])
+            )
+
+        with then("it is recognised as the same message before any file is stored"):
+            assert_that(response.json()["accepted"][0]["duplicate"], is_(True))
+            assert_that(_deliveries(context), has_length(1))
+            assert_that([artifact.size for artifact in _artifacts(context)], equal_to([len(b"%PDF first")]))

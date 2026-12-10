@@ -11,7 +11,10 @@ import hashlib
 import logging
 import mimetypes
 import re
+import time
 import unicodedata
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -37,6 +40,13 @@ FALLBACK_MEDIA_TYPE = "application/octet-stream"
 # mimetypes has no entry for an attached email, the case this was built for.
 EXTENSIONS = {"message/rfc822": ".eml"}
 UNREADABLE = "the file could not be read from the email"
+# The Worker waits 60 seconds for this API. Storing must give up well before that,
+# or the sender's server is told to retry a message that is about to be accepted.
+STORE_DEADLINE_SECONDS = 25.0
+NOT_IN_TIME = "it could not be stored in time, so the sender should send it again"
+# A storage call cannot be interrupted, so each runs on a worker the request stops
+# waiting for at the deadline. A file that lands after it is unreferenced and expires.
+_workers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="email-attachment")
 
 
 @dataclass
@@ -67,7 +77,11 @@ class EmailAttachmentStore:
                 result.refused.append(f"{filename}: {UNREADABLE}")
         if not entries:
             return result
-        self._ensure_storage(agent_id, organization_id)
+        deadline = time.monotonic() + STORE_DEADLINE_SECONDS
+        try:
+            _within(deadline, self._ensure_storage, agent_id, organization_id)
+        except TimeoutError:
+            pass
         scope = AuthorizationScope(organization_id=organization_id)
         for index, entry in enumerate(entries, start=1):
             media_type = _media_type(entry.get("content_type"))
@@ -80,7 +94,9 @@ class EmailAttachmentStore:
                 result.refused.append(f"{filename}: {UNREADABLE}")
                 continue
             try:
-                result.stored.append(self._keep(agent_id, scope, filename, media_type, content))
+                result.stored.append(_within(deadline, self._keep, agent_id, scope, filename, media_type, content))
+            except TimeoutError:
+                result.refused.append(f"{filename}: {NOT_IN_TIME}")
             except HTTPException as exc:
                 result.refused.append(f"{filename}: {exc.detail}")
             except Exception as exc:
@@ -126,6 +142,13 @@ class EmailAttachmentStore:
             logger.warning(
                 "Email attachment storage provisioning failed for Agent %s (%s)", agent_id, type(exc).__name__
             )
+
+
+def _within[T](deadline: float, call: Callable[..., T], *args: Any) -> T:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError
+    return _workers.submit(call, *args).result(timeout=remaining)
 
 
 def _entries(raw: Any) -> list[dict[str, Any]]:
