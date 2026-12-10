@@ -5,17 +5,20 @@ health scenarios' mocks.
 """
 
 import pytest
+from fastapi import status
 from hamcrest import assert_that, contains_exactly, equal_to, has_entries, none, not_none
 from kubernetes.client.exceptions import ApiException
 from sqlmodel import Session, col, select
 
+from api.domains.agent_settings.lookup import AgentSettingsLookupService
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import AgentRepository
 from api.domains.agents.volume_alerts import AgentVolumeAlertService
-from api.domains.events.catalog import AGENT_VOLUME_NEARLY_FULL
+from api.domains.events.catalog import AGENT_VOLUME_NEARLY_FULL, ORGANIZATION_AGENT_SETTINGS_CHANGED
 from api.domains.events.models import OutboxMessage
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given
+from api.tests.integration.test_agent_settings import _SETTINGS, _auth, _given
 from api.tests.integration.test_environment_health import (
     _BASE_GIVEN,
     _agent_labels,
@@ -28,6 +31,7 @@ from api.tests.integration.test_environment_health import (
     _two_organizations,
     _volume_gauges,
 )
+from api.tests.integration.test_spend_limits import events_named
 
 
 def _session(context) -> Session:
@@ -100,3 +104,45 @@ def test_only_the_volume_columns_can_be_written_by_the_pass():
         with pytest.raises(ValueError, match="name"):
             context.injector.get(AgentRepository).record_volume_state(context.ada.id, name="Eve")
         assert_that(_agent(context, context.ada.id).name, equal_to("Ada"))
+
+
+# --- the Organization's switch ----------------------------------------------------------
+
+
+def _put(context, **settings):
+    return context.client.put(_SETTINGS, json=settings, headers=_auth(context))
+
+
+def _emails_on(context) -> bool:
+    return context.injector.get(AgentSettingsLookupService).volume_alerts_enabled(context.organization.id)
+
+
+def test_volume_emails_are_on_until_an_organization_turns_them_off():
+    with given(_given()) as context:
+        read = context.client.get(_SETTINGS, headers=_auth(context)).json()
+        assert_that(read, has_entries(volume_alerts_enabled=None, effective_volume_alerts_enabled=True))
+        assert_that(_emails_on(context), equal_to(True))
+
+        response = _put(context, volume_alerts_enabled=False)
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(response.json(), has_entries(volume_alerts_enabled=False, effective_volume_alerts_enabled=False))
+        assert_that(_emails_on(context), equal_to(False))
+
+        response = _put(context, volume_alerts_enabled=None)
+
+        assert_that(response.json(), has_entries(volume_alerts_enabled=None, effective_volume_alerts_enabled=True))
+        assert_that(_emails_on(context), equal_to(True))
+
+
+def test_each_change_to_the_switch_is_audited_once():
+    with given(_given()) as context:
+        _put(context, volume_alerts_enabled=False)
+        _put(context, volume_alerts_enabled=False)
+
+        (event,) = [
+            event
+            for event in events_named(context, ORGANIZATION_AGENT_SETTINGS_CHANGED)
+            if event.payload["setting"] == "volume_alerts_enabled"
+        ]
+        assert_that(event.payload, has_entries(previous=None, current=False))

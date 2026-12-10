@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 import pytest
 from hamcrest import assert_that, contains_exactly, equal_to, none, not_none
 
+from api.domains.agents.event_handlers import AgentVolumeEmailHandler
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.volume_alerts import AgentVolumeAlertService
 from api.domains.environment_health.models import (
@@ -25,6 +26,10 @@ from api.domains.environment_health.models import (
     VolumeUsageRead,
     VolumeUsageSource,
 )
+from api.domains.events.catalog import AGENT_VOLUME_NEARLY_FULL
+from api.domains.events.handlers import RetryableEventHandlerError, TerminalEventHandlerError
+from api.domains.rbac.catalog import PermissionKey
+from api.infrastructure.email.exceptions import RetryableEmailSendingException
 
 _GiB = 1024**3
 _ORGANIZATION_ID = uuid4()
@@ -226,3 +231,120 @@ def test_the_alert_carries_the_agent_and_its_figures():
     assert_that(crossing.agent_name, equal_to("Ada"))
     assert_that(crossing.used_bytes, equal_to(int(0.92 * _GiB)))
     assert_that(crossing.used_ratio, equal_to(0.92))
+
+
+# --- the email -------------------------------------------------------------------------
+
+
+def _handler(
+    *, recipients=(("owner@example.com", "Olu"), ("admin@example.com", None)), on=True, deleted=False, already=()
+):
+    repository = MagicMock()
+    repository.get_by_id.return_value = None if deleted else SimpleNamespace(id=uuid4(), name="Ada")
+    repository.find_notified_lifecycle_email_recipients.return_value = set(already)
+    organizations = MagicMock()
+    organizations.get_name.return_value = "Acme"
+    organizations.recipients_with_permission.return_value = list(recipients)
+    settings = MagicMock()
+    settings.volume_alerts_enabled.return_value = on
+    config = MagicMock(web_app_url="https://app.example.com")
+    return AgentVolumeEmailHandler(
+        repository=repository,
+        email_service=MagicMock(),
+        organization_lookup=organizations,
+        agent_settings_lookup=settings,
+        config=config,
+    )
+
+
+def _event(level="warning", used=int(0.8 * 20 * _GiB), size=20 * _GiB):
+    return MagicMock(
+        event_name=AGENT_VOLUME_NEARLY_FULL,
+        organization_id=_ORGANIZATION_ID,
+        payload={
+            "organization_id": str(_ORGANIZATION_ID),
+            "agent_id": "01a0a1ce-0000-7000-8000-00000000a9e7",
+            "level": level,
+            "used_bytes": used,
+            "available_bytes": size - used,
+            "used_ratio": used / size,
+            "subject_display": "Ada",
+        },
+    )
+
+
+def _sent(handler) -> list[dict]:
+    return [call.kwargs for call in handler.email_service.send_agent_volume_email.call_args_list]
+
+
+def test_those_who_can_change_its_storage_are_told_an_agent_is_running_low():
+    handler = _handler()
+    handler.handle(_event(), MagicMock())
+    handler.organization_lookup.recipients_with_permission.assert_called_once_with(
+        _ORGANIZATION_ID, PermissionKey.AGENT_SIZE_MANAGE
+    )
+    emails = _sent(handler)
+    assert_that([email["receiver_email"] for email in emails], equal_to(["owner@example.com", "admin@example.com"]))
+    assert_that(emails[0]["headline"], equal_to("Ada is running low on storage"))
+    assert_that(
+        emails[0]["body"],
+        equal_to(
+            "Ada in Acme has used 80% of its storage (16 GiB of 20 GiB). "
+            "Once it's full, Ada can't save anything new. You can give it more storage in its settings."
+        ),
+    )
+    assert_that(
+        emails[0]["link"],
+        equal_to(
+            f"https://app.example.com/dashboard/{_ORGANIZATION_ID}/agents/"
+            "01a0a1ce-0000-7000-8000-00000000a9e7/configuration?section=profile"
+        ),
+    )
+    assert_that(emails[0]["reason"], equal_to("You received this because you can change Agents' storage in Acme."))
+
+
+def test_a_nearly_full_volume_says_so_and_rounds_small_figures_to_mib():
+    handler = _handler()
+    handler.handle(_event("critical", used=int(0.95 * _GiB), size=_GiB), MagicMock())
+    (email, _) = _sent(handler)
+    assert_that(email["headline"], equal_to("Ada is almost out of storage"))
+    assert_that(email["body"].startswith("Ada in Acme has used 95% of its storage (973 MiB of 1 GiB)."), equal_to(True))
+
+
+def test_an_organization_that_turned_the_emails_off_gets_none():
+    handler = _handler(on=False)
+    handler.handle(_event(), MagicMock())
+    assert_that(_sent(handler), equal_to([]))
+
+
+def test_an_agent_deleted_since_is_not_emailed_about():
+    handler = _handler(deleted=True)
+    handler.handle(_event(), MagicMock())
+    assert_that(_sent(handler), equal_to([]))
+
+
+def test_a_retry_skips_whoever_was_already_emailed():
+    handler = _handler(already=["owner@example.com"])
+    handler.handle(_event(), MagicMock())
+    assert_that([email["receiver_email"] for email in _sent(handler)], equal_to(["admin@example.com"]))
+
+
+def test_a_send_that_may_succeed_later_is_retried_and_the_rest_still_sent():
+    handler = _handler()
+    handler.email_service.send_agent_volume_email.side_effect = [
+        RetryableEmailSendingException("busy", email="owner@example.com"),
+        None,
+    ]
+    with pytest.raises(RetryableEventHandlerError):
+        handler.handle(_event(), MagicMock())
+    handler.repository.record_lifecycle_email_recipient_notified.assert_called_once()
+    assert_that(
+        handler.repository.record_lifecycle_email_recipient_notified.call_args.args[1], equal_to("admin@example.com")
+    )
+
+
+def test_an_event_without_an_organization_cannot_be_delivered():
+    event = _event()
+    event.organization_id = None
+    with pytest.raises(TerminalEventHandlerError):
+        _handler().handle(event, MagicMock())

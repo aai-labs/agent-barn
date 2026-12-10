@@ -136,6 +136,7 @@ AGENT_LIFECYCLE_EMAIL_HANDLER = "agent.lifecycle_email.notification"
 ORGANIZATION_LLM_BUDGET_EMAIL_HANDLER = "organization.llm_budget_email.notification"
 ORGANIZATION_TRIAL_EXPIRY_HANDLER = "organization.trial_expiry.projection"
 AGENT_LLM_BUDGET_EMAIL_HANDLER = "agent.llm_budget_email.notification"
+AGENT_VOLUME_EMAIL_HANDLER = "agent.volume_email.notification"
 AGENT_ANOMALY_ALERT_EMAIL_HANDLER = "agent.anomaly_alert_email.notification"
 AGENT_ANOMALY_QUARANTINE_HANDLER = "agent.anomaly_quarantine.action"
 PRODUCT_ANALYTICS_HANDLER = "product_analytics.posthog"
@@ -1581,6 +1582,7 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_name=AGENT_VOLUME_NEARLY_FULL,
             schema_version=1,
             payload_model=AgentVolumeNearlyFullPayload,
+            handler_names=(AGENT_VOLUME_EMAIL_HANDLER,),
             event_scope=EventScope.ORGANIZATION,
         )
     )

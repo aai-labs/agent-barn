@@ -11,6 +11,7 @@ from api.domains.agent_settings.lookup import AgentSettingsLookupService
 from api.domains.agent_settings.models import (
     IDLE_AUTOSTOP_DAYS_SETTING,
     IDLE_AUTOSTOP_ENABLED_SETTING,
+    VOLUME_ALERTS_ENABLED_SETTING,
     AgentSettingsRead,
     AgentSettingsUpdate,
     DefaultModelSource,
@@ -89,7 +90,28 @@ class AgentSettingsService:
         for setting in (IDLE_AUTOSTOP_ENABLED_SETTING, IDLE_AUTOSTOP_DAYS_SETTING):
             if setting in updated:
                 self._update_idle_autostop(organization_id, setting, updated[setting], context)
+        if VOLUME_ALERTS_ENABLED_SETTING in updated:
+            self._update_volume_alerts(organization_id, updated[VOLUME_ALERTS_ENABLED_SETTING], context)
         return self._read(organization_id, context)
+
+    def _update_volume_alerts(self, organization_id: UUID, candidate: bool | None, context: CurrentUserContext) -> None:
+        """Whether storage emails go out; None turns them back on. Read when each email is
+        sent, so turning them off also stops one already queued."""
+        settings = self.repository.get_for_org(organization_id)
+        previous = settings.volume_alerts_enabled if settings else None
+        if candidate == previous:
+            return
+        inheriting, override = self.agent_repository.count_by_model_source(organization_id)
+        result = self.repository.set_volume_alerts_with_event(
+            organization_id,
+            candidate,
+            previous=previous,
+            agent_count=inheriting + override,
+            actor=resolve_actor_identity(context, organization_id),
+            actor_display=context.user.full_name or context.user.email,
+            subject_display=self.organization_lookup.get_name(organization_id),
+        )
+        self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
 
     def _require_within_platform_idle_autostop(self, updated: dict) -> None:
         """While the platform has idle autostop on, an Organization may choose a shorter window but
@@ -306,6 +328,8 @@ class AgentSettingsService:
             effective_idle_autostop_days=autostop.idle_days,
             platform_idle_autostop_enabled=platform_autostop.enabled,
             platform_idle_autostop_days=platform_autostop.max_idle_days,
+            volume_alerts_enabled=settings.volume_alerts_enabled if settings else None,
+            effective_volume_alerts_enabled=self.lookup.volume_alerts_enabled(organization_id),
             updated_at=settings.updated_at if settings else None,
         )
 

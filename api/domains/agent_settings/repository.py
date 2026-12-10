@@ -11,6 +11,7 @@ from api.domains.agent_settings.models import (
     DEFAULT_MODEL_SETTING,
     IDLE_AUTOSTOP_DAYS_SETTING,
     IDLE_AUTOSTOP_ENABLED_SETTING,
+    VOLUME_ALERTS_ENABLED_SETTING,
     OrganizationAgentSettings,
 )
 from api.domains.events import ActorIdentity, EventDelivery, SubjectIdentity, SubjectIdentityType
@@ -111,6 +112,30 @@ class AgentSettingsRepository:
         return self._set_with_event(
             organization_id,
             setting,
+            value,
+            previous=previous,
+            inheriting_agent_count=agent_count,
+            actor=actor,
+            actor_display=actor_display,
+            subject_display=subject_display,
+        )
+
+    def set_volume_alerts_with_event(
+        self,
+        organization_id: UUID,
+        value: bool | None,
+        *,
+        previous: bool | None,
+        agent_count: int,
+        actor: ActorIdentity,
+        actor_display: str,
+        subject_display: str,
+    ) -> AgentSettingsChangeResult:
+        """Persists whether storage emails go out, and stages its change Event atomically.
+        `agent_count` is every Agent of the Organization, since the emails cover them all."""
+        return self._set_with_event(
+            organization_id,
+            VOLUME_ALERTS_ENABLED_SETTING,
             value,
             previous=previous,
             inheriting_agent_count=agent_count,
