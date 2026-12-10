@@ -1,7 +1,7 @@
 """Record how full each Agent's volume is and the level last alerted
 
 Revision ID: d3a7c5e91f42
-Revises: a7c3e9f41b28
+Revises: c4b2e7f19d30
 Create Date: 2026-12-10
 
 AF-543. The volume alerts CronJob records each Agent's volume figures for its storage tile and
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "d3a7c5e91f42"
-down_revision: str | Sequence[str] | None = "a7c3e9f41b28"
+down_revision: str | Sequence[str] | None = "c4b2e7f19d30"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
