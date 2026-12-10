@@ -223,6 +223,9 @@ def _openclaw_config_core(
             "auth": {"mode": "token"},
             "http": {"endpoints": {"chatCompletions": {"enabled": True}}},
         },
+        # The gateway loads internal hooks only when `hooks.internal` is configured, so without this the
+        # bundled boot-md hook never runs BOOT.md. A named entry is an allowlist: no other hook is discovered.
+        "hooks": {"internal": {"entries": {"boot-md": {"enabled": True}}}},
     }
 
 
