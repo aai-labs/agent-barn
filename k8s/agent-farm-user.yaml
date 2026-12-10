@@ -58,7 +58,7 @@ rules:
   # already grants this — the rule below matters for local/dev clusters
   # where this file is the only grant.
   - apiGroups: [""]
-    resources: ["pods", "services", "endpoints"]
+    resources: ["pods", "services", "endpoints", "persistentvolumeclaims"]
     verbs: ["get", "list", "watch"]
   # Agent Restore Points run capture/restore as batch Jobs, and read the Job
   # pod's logs to recover the archive manifest and any failure reason. On the
