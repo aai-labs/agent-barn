@@ -503,9 +503,6 @@ def native_slack_channel(settings: dict, home_channel: ConversationLocation | No
         # recordings (an hour of MP3 is ~60-90 MB). A ~50 MB recording was verified on the
         # 1 GiB pod; a file near 100 MB is still to be checked in staging.
         "mediaMaxMb": 100,
-        # Native commands carry the agentbarn-workflows plugin's `/agentbarn`. Slack delivers only the
-        # commands the app's manifest declares, and skills stay off the slash menu.
-        "commands": {"native": True, "nativeSkills": False},
     }
     if channel["groupPolicy"] == "allowlist":
         channel["channels"] = {channel_id: {"enabled": True} for channel_id in settings.get("channel_ids") or []}

@@ -28,7 +28,7 @@ from api.domains.communications.plugins.registry import PlatformPluginRegistry
 from api.domains.communications.plugins.web import WebPlatformPlugin
 from api.domains.communications.repository import CommunicationConnectionRepository
 from api.domains.rbac.catalog import PermissionKey
-from api.domains.slack_links.service import LINK_COMMAND, SlackLinkService
+from api.domains.slack_links.service import SlackLinkService
 from api.domains.users.organization_users.repository import OrganizationUserRepository
 from api.domains.users.repository import UserRepository
 
@@ -38,7 +38,12 @@ TOKEN_TYPE = "chat_grant"
 MESSAGE_WINDOW = timedelta(minutes=30)
 GRANT_LIFETIME = timedelta(minutes=15)
 _SESSION_MARKER = "connection:"
-_NO_MEMBER = "No Member has messaged this Agent in this conversation recently"
+# Where the Agent is not talking with a Member, it can only send the person to where it would be.
+_ASK_THERE = (
+    "Agent Barn acts only for a Member who asked in Agent Barn Web Chat or in Slack: ask them to make the "
+    "request there, or to use the dashboard."
+)
+_NO_MEMBER = f"No Member has messaged this Agent in this conversation recently. {_ASK_THERE}"
 _OPEN = (
     "This Agent acts for Members only while every one of its Connections, and its Bots' and Parent Agent's, "
     "admits only chosen people. {platforms} lets anyone talk to it: ask someone who can edit the Agent to "
@@ -122,8 +127,8 @@ class ChatGrantService:
         membership = self.slack_links.member_for(agent, slack_user_id)
         if membership is None or membership.user_id is None:
             raise ChatGrantRejected(
-                "This Slack user is not linked to a Member of this Agent's Organization. They can link their "
-                f"Slack account by typing {LINK_COMMAND} here in Slack."
+                "This Slack user is not linked to a Member of this Agent's Organization. Offer to link their Slack "
+                "account: the `link` action has Agent Barn send them a link."
             )
         # In a DM a top-level message has no thread; in a channel the news of its work goes in its thread.
         thread = slack.thread_ts or (None if channel_id.startswith("D") else message["ts"])
@@ -197,7 +202,7 @@ class ChatGrantService:
     def _ordering_key(session_key: str) -> str:
         _, marker, rest = session_key.partition(_SESSION_MARKER)
         if not marker or rest.count(":") < 2:
-            raise ChatGrantRejected("This conversation cannot carry a Member's authority")
+            raise ChatGrantRejected(f"This conversation cannot carry a Member's authority. {_ASK_THERE}")
         return rest
 
     @staticmethod

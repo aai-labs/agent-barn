@@ -145,6 +145,15 @@ def test_confirm_passes_on_the_person_s_reply_to_a_proposal(tmp_path: Path) -> N
     assert_that(plugin.tool(action="proposal", proposal_id="p1"), has_entries(argv=["proposal", "--", "p1"]))
 
 
+def test_link_has_agent_barn_send_the_person_the_slack_turn_answers_a_link(tmp_path: Path) -> None:
+    plugin = _Plugin(
+        tmp_path,
+        {"HERMES_SESSION_PLATFORM": "slack", "HERMES_SESSION_CHAT_ID": "C123", "HERMES_SESSION_USER_ID": "U42"},
+    )
+    result = plugin.tool(action="link")
+    assert_that(result, has_entries(argv=["link-slack"], slack=["C123", "U42", None]))
+
+
 def test_a_retried_create_names_its_request_id(tmp_path: Path) -> None:
     plugin = _Plugin(tmp_path, {"HERMES_SESSION_CHAT_ID": _CONVERSATION})
     result = plugin.tool(action="create", workflow={"name": "W", "steps": ["x"]}, request_id="r1")
@@ -175,63 +184,9 @@ def test_an_id_that_looks_like_an_option_stays_an_id(tmp_path: Path) -> None:
     assert_that(plugin.tool(action="show", workflow_id="-h"), has_entries(argv=["show", "--", "-h"]))
 
 
-class _Platform:
-    """Stands in for Hermes's Platform enum: a hashable value."""
-
-    def __init__(self, value: str) -> None:
-        self.value = value
-
-
-def _event(platform: str = "slack", user_id: str | None = "u42"):
-    source = types.SimpleNamespace(platform=_Platform(platform), chat_type="group", chat_id="C1", user_id=user_id)
-    return types.SimpleNamespace(source=source, text="/agentbarn link", message_id="1779000000.000100")
-
-
-def test_without_native_slack_there_is_no_agentbarn_command(tmp_path: Path) -> None:
-    plugin = _Plugin(tmp_path, {})
+@pytest.mark.parametrize("env", [{}, {"SLACK_APP_TOKEN": "xapp-1"}], ids=["no Slack", "native Slack"])
+def test_the_plugin_adds_no_slash_command(tmp_path: Path, env: dict) -> None:
+    # Slack gives a command to one app per workspace; a person asks the Agent to link instead.
+    plugin = _Plugin(tmp_path, {}, **env)
     plugin.ctx.register_command.assert_not_called()
     plugin.ctx.register_hook.assert_not_called()
-
-
-def test_agentbarn_link_has_agent_barn_send_a_link_to_whoever_slack_says_typed_it(tmp_path: Path) -> None:
-    import asyncio
-
-    plugin = _Plugin(tmp_path, {}, SLACK_APP_TOKEN="xapp-1")
-    [name, command] = plugin.ctx.register_command.call_args.args
-    assert_that(name, equal_to("agentbarn"))
-    hook = plugin.ctx.register_hook.call_args.args[1]
-
-    async def dispatch(event, args: str) -> str:
-        # Hermes runs the hook and then the command in the same dispatch.
-        with patch.dict(os.environ, plugin.env, clear=True):
-            assert_that(hook(event=event, gateway=None), equal_to(None))
-            return await command(args)
-
-    async def scenario():
-        assert_that(await dispatch(_event(), "link"), equal_to("ran link-slack --user=U42"))
-        assert_that(await dispatch(_event(), ""), contains_string("Type `/agentbarn link`"))
-        assert_that(await dispatch(_event(), "link someone-else"), contains_string("Type `/agentbarn link`"))
-        assert_that(await dispatch(_event("telegram"), "link"), contains_string("works in Slack"))
-        assert_that(await dispatch(_event(user_id=None), "link"), contains_string("works in Slack"))
-
-    asyncio.run(asyncio.wait_for(scenario(), 30))
-
-
-def test_the_command_keeps_a_place_among_the_slashes_hermes_registers_with_slack(tmp_path: Path) -> None:
-    builtins = [("hermes", "Talk to Hermes", ""), *[(f"cmd{index}", "", "") for index in range(49)]]
-    commands = types.ModuleType("hermes_cli.commands")
-    commands._SLACK_MAX_SLASH_COMMANDS = 50  # ty: ignore[unresolved-attribute]
-    commands.slack_native_slashes = lambda: list(builtins)  # ty: ignore[unresolved-attribute]
-    hermes_cli = types.ModuleType("hermes_cli")
-    hermes_cli.commands = commands  # ty: ignore[unresolved-attribute]
-    with patch.dict(sys.modules, {"hermes_cli": hermes_cli, "hermes_cli.commands": commands}):
-        # A Bot's gateway loads the plugin again in the same image; the command is still listed once.
-        for directory in (tmp_path / "pod", tmp_path / "bot"):
-            directory.mkdir()
-            _Plugin(directory, {}, SLACK_APP_TOKEN="xapp-1")
-        slashes = commands.slack_native_slashes()
-    names = [name for name, _description, _hint in slashes]
-    # Hermes's own catch-all stays first, and the cap still holds.
-    assert_that(names[:2], equal_to(["hermes", "agentbarn"]))
-    assert_that(len(names), equal_to(50))
-    assert_that(names.count("agentbarn"), equal_to(1))

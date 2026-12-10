@@ -510,8 +510,6 @@ def test_native_slack_channel_maps_connection_policy() -> None:
     # Meeting recordings run well past OpenClaw's 20 MB default; an hour of MP3 is ~60-90 MB.
     assert unset["mediaMaxMb"] == 100
     assert unset["defaultTo"] == "channel:__agentbarn_no_home_channel__"
-    # Native commands carry the plugin's /agentbarn; skills stay off Slack's slash menu.
-    assert unset["commands"] == {"native": True, "nativeSkills": False}
 
 
 def test_native_discord_channel_maps_global_gates_to_every_guild() -> None:
