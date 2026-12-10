@@ -44,10 +44,23 @@ spec:
                 - python
                 - -c
                 - "from api.domains.agents.volume_alerts import main; main()"
+              # Only what the pass reads: the database and Prometheus credentials in the
+              # API secret, the cluster, and Prometheus. Not the API's whole environment:
+              # artifact storage and the LiteLLM key stay with the services that use them.
               envFrom:
-                {{- include "agentbarn-api.apiEnvFrom" . | nindent 16 }}
+                - secretRef:
+                    name: {{ .Values.secretName }}
               env:
-                {{- include "agentbarn-api.apiEnv" . | nindent 16 }}
+                - name: K8S_NAMESPACE
+                  value: {{ .Release.Namespace }}
+                - name: K8S_KUBECONFIG_PATH
+                  value: /etc/kubeconfig/kubeconfig
+                - name: PROMETHEUS_URL
+                  value: {{ .Values.prometheus.url | quote }}
+                - name: PROMETHEUS_USERNAME
+                  value: {{ .Values.prometheus.username | quote }}
+                - name: KUBELET_STATS_ENABLED
+                  value: {{ .Values.kubeletStats.enabled | quote }}
               volumeMounts:
                 - name: kubeconfig
                   mountPath: /etc/kubeconfig
