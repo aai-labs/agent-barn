@@ -79,6 +79,11 @@ From a spike on 2026-11-11 against OpenClaw `2026.8.2` in local k3d: a real Open
 
 ## Changes
 
+### 2026-12-10 — The Platform Agents page lists Parent Agents and names their Bots
+
+- Fixed: the Platform Agents page listed each Bot as an Agent of its own, with size and storage overrides the API refuses on a Bot and a Restart that restarts its Parent Agent's pod, and counted it in the Organization's Agents.
+- Now `GET /platform/agents` lists Parent Agents only, each with its live `bots`, and a search matches a Bot's name too. A row names its Bots ("2 bots · Lawyer, Sales"), the Organization header counts both, and Restart says the Bots restart with it.
+
 ### 2026-12-10 — The Bot Limit is a setting
 
 - Changed: a Parent Agent could hold at most 5 Bots, fixed in code (`MAX_BOTS_PER_PARENT`), with no way for a Platform Administrator to change it or for an Owner to see why the sixth was refused.
@@ -94,7 +99,6 @@ From a spike on 2026-11-11 against OpenClaw `2026.8.2` in local k3d: a real Open
 
 - Fixed: the Team page showed a parent's Bots only as "N bots" text, so an Organization Admin who counted the platform's Agents page (which lists Bots as Agents) found the Bots missing from their team.
 - Now a card fans the Bots' faces out behind the parent's avatar and names them, and a list row opens to a row per Bot with its own status, model, channels and activity (opened rows kept in the URL). Search and filters match Bots too, opening the parent on the match. The team's health read includes running Bots, split into requests of 100 Agents, the API's limit.
-- Follow-up: the Platform Agents page still lists Bots as ordinary Agents.
 
 ### 2026-11-19 — AF-445 — A Bot's scheduled run can end its own schedule
 

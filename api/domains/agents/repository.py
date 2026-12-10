@@ -35,6 +35,7 @@ from api.domains.agents.models import (
     ManagedUpdateOutcome,
     PlatformAgentIdentity,
     PlatformAgentRow,
+    PlatformBotRow,
     PlatformFailedAgent,
     SecretProvider,
     StorageMoveOutcome,
@@ -2529,18 +2530,29 @@ class AgentRepository:
         search: str | None,
         pagination: Pagination,
     ) -> tuple[list[PlatformAgentRow], int]:
-        """A page of live Agents across every Organization, and how many there are in all.
+        """A page of live Parent Agents across every Organization, and how many there are in all.
 
         Platform-wide by design, for the Platform Agents page behind `require_platform_admin`.
+        Bots are left out: they run in their Parent Agent's pod, whose size, storage and
+        restart are the Parent Agent's (`find_platform_bots` reads them for its row).
         Ordered by Organization name, then Agent name, so a page reads as consecutive
-        Organization groups. `search` matches the Agent's or the Organization's name.
+        Organization groups. `search` matches the Agent's, one of its live Bots', or the
+        Organization's name.
         """
-        query = self._platform_agent_rows()
+        query = self._platform_agent_rows().where(col(Agent.parent_agent_id).is_(None))
         if organization_id is not None:
             query = query.where(col(Agent.organization_id) == organization_id)
         if search:
             pattern = f"%{search}%"
-            query = query.where(or_(col(Agent.name).ilike(pattern), col(Organization.name).ilike(pattern)))
+            bot = aliased(Agent)
+            a_bot_matches = exists().where(
+                col(bot.parent_agent_id) == col(Agent.id),
+                col(bot.deleted_at).is_(None),
+                col(bot.name).ilike(pattern),
+            )
+            query = query.where(
+                or_(col(Agent.name).ilike(pattern), col(Organization.name).ilike(pattern), a_bot_matches)
+            )
         total_query = sa.select(func.count()).select_from(query.order_by(None).subquery())
         page_query = (
             query.order_by(
@@ -2556,6 +2568,18 @@ class AgentRepository:
             total = connection.execute(total_query).scalar_one()
             rows = [PlatformAgentRow(*row) for row in connection.execute(page_query).all()]
         return rows, total
+
+    def find_platform_bots(self, parent_ids: Collection[UUID]) -> list[PlatformBotRow]:
+        """The live Bots of these Parent Agents, each with its parent, in slot order."""
+        if not parent_ids:
+            return []
+        query = (
+            sa.select(col(Agent.id), col(Agent.name), col(Agent.status), col(Agent.parent_agent_id))
+            .where(col(Agent.parent_agent_id).in_(list(parent_ids)), col(Agent.deleted_at).is_(None))
+            .order_by(col(Agent.parent_agent_id), col(Agent.bot_slot))
+        )
+        with self.delegate.engine.connect() as connection:
+            return [PlatformBotRow(*row) for row in connection.execute(query).all()]
 
     def get_platform_agent(self, agent_id: UUID) -> PlatformAgentRow | None:
         """One live Agent as the Platform Agents page reads it; None when absent or deleted."""

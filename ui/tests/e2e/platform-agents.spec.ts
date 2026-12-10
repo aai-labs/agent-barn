@@ -140,6 +140,24 @@ test.describe("Platform Agents (platform_admin)", () => {
     await expect(agentsPage.row(REPORTER.id)).toContainText("running");
   });
 
+  test("a parent agent's row names its bots, which are not listed as agents", async ({ page }) => {
+    const parent = mockPlatformAgent({
+      bots: [
+        { id: "33333333-3333-4333-8333-0000000000b1", name: "Lawyer", status: "RUNNING" },
+        { id: "33333333-3333-4333-8333-0000000000b2", name: "Sales", status: "STOPPED" },
+      ],
+    });
+    await new PlatformAgentDataSupport(page).intercept({ agents: [parent, REPORTER] });
+    await agentsPage.goto();
+
+    await expect(agentsPage.organization("AAI Labs")).toContainText("2 agents · 2 bots");
+    await expect(agentsPage.row(parent.id).getByTestId("platform-agent-bots")).toHaveText("2 bots · Lawyer, Sales");
+    await expect(agentsPage.row(REPORTER.id).getByTestId("platform-agent-bots")).toHaveCount(0);
+
+    await agentsPage.row(parent.id).getByRole("button", { name: "Restart Sally" }).click();
+    await expect(page.getByRole("dialog")).toContainText("It stops and starts again on Standard, with its 2 bots.");
+  });
+
   test("searches by agent or organization name", async ({ page }) => {
     const { listQueries } = await new PlatformAgentDataSupport(page).intercept({
       agents: [OVERRIDDEN, REPORTER, SALLY],

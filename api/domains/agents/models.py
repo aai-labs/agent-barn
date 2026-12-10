@@ -2247,6 +2247,23 @@ class PlatformAgentRow(NamedTuple):
     storage_move_failure_reason: str | None
 
 
+class PlatformBotRow(NamedTuple):
+    """A Bot as its Parent Agent's row on the Platform Agents page names it."""
+
+    id: UUID
+    name: str
+    status: AgentStatus
+    parent_agent_id: UUID
+
+
+class PlatformBotRead(PydanticBaseModel):
+    """A Bot named on its Parent Agent's row on the Platform Agents page."""
+
+    id: UUID
+    name: str
+    status: AgentStatus
+
+
 class PlatformAgentRead(PydanticBaseModel):
     """One Agent on the Platform Agents page, as Platform Oversight Data.
 
@@ -2273,6 +2290,8 @@ class PlatformAgentRead(PydanticBaseModel):
     provisioned_storage_bytes: int | None = None
     #: A move of its data to another size: running, interrupted, or how the last one ended.
     storage_move: AgentStorageMoveRead | None = None
+    #: Its live Bots, in slot order; they run in its pod. Only the list fills them in.
+    bots: list[PlatformBotRead] = Field(default_factory=list)
 
 
 class AgentRuntimeDiagnosticsRead(PydanticBaseModel):
