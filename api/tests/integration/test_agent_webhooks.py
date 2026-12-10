@@ -122,8 +122,12 @@ def _fire(context, webhook_id: str, secret: str, body: dict, *, timestamp: int |
     )
 
 
-def _fire_token(context, webhook_id: str, body: dict, *, authorization: str | None) -> httpx.Response:
-    headers = {"X-AgentBarn-Webhook-Version": "1", "Content-Type": "application/json"}
+def _fire_token(
+    context, webhook_id: str, body: dict, *, authorization: str | None, version: str | None = "1"
+) -> httpx.Response:
+    headers = {"Content-Type": "application/json"}
+    if version is not None:
+        headers["X-AgentBarn-Webhook-Version"] = version
     if authorization is not None:
         headers["Authorization"] = authorization
     return context.client.post(f"/agent-hooks/v1/{webhook_id}", json=body, headers=headers)
@@ -578,6 +582,31 @@ def test_token_mode_requires_an_event_id() -> None:
 
         assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
         assert_that(response.json()["detail"], equal_to("event_id is required for this webhook"))
+        assert_that(_invocation_count(context), equal_to(0))
+
+
+@pytest.mark.parametrize(
+    ("version", "detail"),
+    [
+        (None, "Missing X-AgentBarn-Webhook-Version header. Send X-AgentBarn-Webhook-Version: 1."),
+        ("2", "Unsupported X-AgentBarn-Webhook-Version '2'. Supported: 1."),
+    ],
+    ids=["missing", "unsupported"],
+)
+def test_a_missing_or_unsupported_version_header_is_named_in_the_error(version, detail) -> None:
+    with given(_GIVEN) as context:
+        webhook = _create_webhook(context, auth_mode="token")
+
+        response = _fire_token(
+            context,
+            webhook["id"],
+            {"event_id": "e-1", "prompt": "Hi"},
+            authorization=f"Bearer {webhook['token']}",
+            version=version,
+        )
+
+        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+        assert_that(response.json()["detail"], equal_to(detail))
         assert_that(_invocation_count(context), equal_to(0))
 
 
