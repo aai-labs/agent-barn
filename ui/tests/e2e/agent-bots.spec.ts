@@ -457,7 +457,7 @@ test.describe("Bot pages", () => {
 test.describe("Home with bots", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  const openHome = async (page: Page, bots: unknown[], agent: typeof parent = parent) => {
+  const openHome = async (page: Page, bots: unknown[], agent: typeof parent = parent, query = "") => {
     const { data } = await setUp(page, agent, bots);
     await data.organizations.interceptGetOrganizationLlmBudget();
     const everyone = [agent, ...bots];
@@ -471,7 +471,7 @@ test.describe("Home with bots", () => {
         botRequests.push(request.url());
       }
     });
-    await page.goto(`/dashboard/${TEST_ORG_ID}`);
+    await page.goto(`/dashboard/${TEST_ORG_ID}${query}`);
     return { card: page.getByRole("link", { name: "View Front Desk" }), botRequests };
   };
 
@@ -507,6 +507,98 @@ test.describe("Home with bots", () => {
 
     await expect(card).toContainText("2 bots");
     expect(botRequests).toEqual([]);
+  });
+
+  test("a parent's card fans its bots out behind its avatar and names them", async ({ page }) => {
+    const { card } = await openHome(page, [sales, lawyer]);
+
+    await expect(card).toContainText("2 bots · Sales, Lawyer");
+    await expect(card.getByTestId("bot-fan")).toContainText("SA");
+    await expect(card.getByTestId("bot-fan")).not.toContainText("+");
+  });
+
+  test("more than two bots fan out as one face and a count", async ({ page }) => {
+    const { card } = await openHome(page, [sales, lawyer, bot(NEW_BOT_ID, "Researcher")]);
+
+    await expect(card).toContainText("3 bots · Sales, Lawyer, Researcher");
+    await expect(card.getByTestId("bot-fan")).toContainText("+2");
+  });
+
+  const switchToList = async (page: Page) => {
+    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();
+  };
+  const botsOf = (page: Page) => page.getByRole("list", { name: "Front Desk's bots" });
+  const toggle = (page: Page, action: "Show" | "Hide") => page.getByRole("button", { name: `${action} Front Desk's bots` });
+
+  test("the list opens a parent to show its bots as rows, and keeps them open across a reload", async ({ page }) => {
+    await openHome(page, [sales, { ...lawyer, status: "ERROR" }]);
+    await switchToList(page);
+    await expect(page.getByRole("link", { name: "View Front Desk" })).toContainText("2 bots · 1 needs attention");
+    await expect(botsOf(page)).toHaveCount(0);
+
+    await toggle(page, "Show").click();
+    await expect(toggle(page, "Hide")).toHaveAttribute("aria-expanded", "true");
+    const rows = botsOf(page).getByRole("listitem");
+    await expect(rows).toHaveCount(2);
+    await expect(botsOf(page).getByRole("link", { name: "View Sales" })).toHaveAttribute("href", `/dashboard/${TEST_ORG_ID}/agents/${SALES_ID}`);
+    await expect(botsOf(page).getByRole("link", { name: "View Lawyer" })).toContainText("Needs attention");
+    await expect(page).toHaveURL(new RegExp(`[?&]bots=${MOCK_AGENT_ID}`));
+
+    await page.reload();
+    await expect(botsOf(page).getByRole("listitem")).toHaveCount(2);
+
+    await toggle(page, "Hide").click();
+    await expect(botsOf(page)).toHaveCount(0);
+    await expect(page).not.toHaveURL(/bots=/);
+  });
+
+  test("an opened parent's bots fit a phone-width list", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 900 });
+    await openHome(page, [sales, lawyer], parent, `?bots=${MOCK_AGENT_ID}`);
+    await switchToList(page);
+    await expect(botsOf(page).getByRole("listitem")).toHaveCount(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("team-list-bots.png"), fullPage: true });
+  });
+
+  test("search and filters find a bot inside its parent, which opens on the match", async ({ page }) => {
+    await openHome(page, [sales, { ...lawyer, status: "ERROR" }]);
+    await page.getByRole("searchbox", { name: "Search displayed teammates" }).fill("Law");
+    // The grid keeps the parent's card, as its bot matched.
+    await expect(page.getByRole("link", { name: "View Front Desk" })).toBeVisible();
+
+    await switchToList(page);
+    await expect(page.getByRole("link", { name: "View Front Desk" })).toContainText("1 matching bot");
+    await expect(botsOf(page).getByRole("listitem")).toHaveCount(1);
+    await expect(botsOf(page).getByRole("link", { name: "View Lawyer" })).toBeVisible();
+    await expect(toggle(page, "Hide")).toBeDisabled();
+
+    await page.getByRole("searchbox", { name: "Search displayed teammates" }).fill("");
+    await expect(botsOf(page)).toHaveCount(0);
+
+    // The parent is idle; only its bot needs attention.
+    await page.getByRole("combobox", { name: "Status", exact: true }).click();
+    await page.getByRole("option", { name: "Needs attention", exact: true }).click();
+    await expect(botsOf(page).getByRole("listitem")).toHaveCount(1);
+    await expect(botsOf(page).getByRole("link", { name: "View Lawyer" })).toBeVisible();
+    await page.getByRole("combobox", { name: "Status", exact: true }).click();
+    await page.getByRole("option", { name: "Working", exact: true }).click();
+    await expect(page.getByText("No teammates match", { exact: true })).toBeVisible();
+  });
+
+  test("reads the bots' health in the team's one request, so a running bot's row says how it is", async ({ page }) => {
+    const healthRequests: URL[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith("/agents/health")) healthRequests.push(url);
+    });
+    await openHome(page, [{ ...sales, status: "RUNNING" }, lawyer], { ...parent, status: "RUNNING" }, `?bots=${MOCK_AGENT_ID}`);
+    await switchToList(page);
+
+    await expect(botsOf(page).getByRole("link", { name: "View Sales" })).toContainText("Working");
+    await expect(botsOf(page).getByRole("link", { name: "View Lawyer" })).toContainText("Idle");
+    expect(healthRequests.length).toBeGreaterThan(0);
+    expect(healthRequests[0].searchParams.getAll("agent_ids").sort()).toEqual([MOCK_AGENT_ID, SALES_ID].sort());
   });
 });
 

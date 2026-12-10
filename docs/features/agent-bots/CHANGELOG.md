@@ -79,6 +79,12 @@ From a spike on 2026-11-11 against OpenClaw `2026.8.2` in local k3d: a real Open
 
 ## Changes
 
+### 2026-12-10 — Bots show on the Team page
+
+- Fixed: the Team page showed a parent's Bots only as "N bots" text, so an Organization Admin who counted the platform's Agents page (which lists Bots as Agents) found the Bots missing from their team.
+- Now a card fans the Bots' faces out behind the parent's avatar and names them, and a list row opens to a row per Bot with its own status, model, channels and activity (opened rows kept in the URL). Search and filters match Bots too, opening the parent on the match. The team's health read includes running Bots, split into requests of 100 Agents, the API's limit.
+- Follow-up: the Platform Agents page still lists Bots as ordinary Agents.
+
 ### 2026-11-19 — AF-445 — A Bot's scheduled run can end its own schedule
 
 - Fixed: in local k3d, a Bot asked in Web Chat for "every minute, 3 quotes, then delete the schedule" could not delete it. Each run's `automations list` returned no jobs, so the run said the schedule was removed and set its Task done; the Tasks plugin put it back in progress, and the job kept running. `agentbarn-bot-env` pinned the job's unrouted delivery to the Bot's account, while OpenClaw recorded the job's owner account from the Web Chat turn, which has none (`default`). OpenClaw runs a job under its delivery account and lets a run list, read or remove its own job only when that matches the owner account. The Parent Agent was unaffected: both are `default`, and its run removed its job and finished its Task.
