@@ -389,6 +389,7 @@ class CommunicationsGatewayService:
             if self.delivery_repository.inbound_exists(connection.id, envelope.provider_message_id):
                 return envelope
             files = self.email_attachments.store(
+                connection.id,
                 connection.agent_id,
                 connection.organization_id,
                 payload.get("attachments"),

@@ -60,6 +60,8 @@ ANALYTICS_ENABLED=true
 # with `openssl rand -hex 32` and set the same value as a Wrangler secret on the Worker.
 AGENT_EMAIL_DOMAIN=
 EMAIL_INBOUND_SECRET=
+# Bytes of emailed files one agent address may store in any 24 hours (default 100 MiB); 0 keeps none.
+EMAIL_ATTACHMENT_DAILY_BYTES=104857600
 
 # Optional: Agent Barn's own Telegram bot, shared by every Organization. Unset hides
 # the Agent Barn Telegram platform; bring-your-own Telegram is unaffected. Create the

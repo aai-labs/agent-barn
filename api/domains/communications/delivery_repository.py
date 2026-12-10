@@ -259,6 +259,23 @@ class CommunicationDeliveryRepository:
                 is not None
             )
 
+    def inbound_attachment_bytes_since(self, connection_id: UUID, since: datetime) -> int:
+        """Bytes of files the Connection's accepted inbound messages have carried since `since`."""
+        with Session(self.delegate.engine) as session:
+            total = session.connection().execute(
+                sa.text(
+                    "SELECT COALESCE(SUM((file->>'size_bytes')::bigint), 0) "
+                    "FROM communication_delivery AS delivery "
+                    "CROSS JOIN LATERAL jsonb_array_elements("
+                    "CASE WHEN jsonb_typeof(delivery.envelope->'attachments') = 'array' "
+                    "THEN delivery.envelope->'attachments' ELSE '[]'::jsonb END) AS file "
+                    "WHERE delivery.connection_id = :connection_id AND delivery.direction = :direction "
+                    "AND delivery.created_at >= :since"
+                ),
+                {"connection_id": connection_id, "direction": CommunicationDirection.INBOUND.value, "since": since},
+            )
+            return int(total.scalar_one())
+
     def find_active_inbound_delivery(
         self,
         *,

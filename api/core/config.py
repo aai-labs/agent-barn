@@ -40,6 +40,9 @@ class Config(BaseSettings):
     agent_email_domain: str = ""
     agent_email_mailbox: str = "agent"
     email_inbound_secret: str = ""
+    # Bytes of emailed files one Email Connection may store in any 24 hours; 0 keeps none.
+    # An open sender policy lets anyone write into the Agent's storage, so this bounds it.
+    email_attachment_daily_bytes: int = Field(default=100 * 1024 * 1024, ge=0)
 
     environment: str = "local"
     web_app_url: str = "http://localhost:3000"

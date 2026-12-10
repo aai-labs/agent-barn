@@ -17,14 +17,15 @@ from api.domains.artifacts.buckets import bucket_name
 from api.domains.artifacts.models import Artifact, ArtifactBucket
 from api.domains.artifacts.provisioning import ArtifactBucketProvisioner
 from api.domains.artifacts.storage import ArtifactDownload, ArtifactStorage
+from api.domains.communications.email_attachments import OVER_BUDGET
 from api.domains.communications.models import (
     CommunicationConnection,
     CommunicationDelivery,
     CommunicationDeliveryStatus,
     CommunicationDirection,
 )
+from api.domains.communications.plugins.base import ATTACHED_FILES_HEADER
 from api.domains.communications.plugins.email import EMBEDDED_FILES_HEADER, INBOUND_FRAMING, REFUSED_FILES_HEADER
-from api.domains.communications.plugins.web import ATTACHED_FILES_HEADER
 from api.domains.conversations.models import AgentChatMessage
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -428,22 +429,27 @@ class _ArtifactStorageModule(Module):
         return Mock(spec=ArtifactBucketProvisioner)
 
 
-_ATTACHMENT_GIVEN = [
-    set_env_variable(
-        {
-            "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
-            "LITELLM_BASE_URL": "http://litellm:4000",
-            "LITELLM_SECRET_NAME": "litellm",
-            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
-            "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
-            "AGENT_EMAIL_DOMAIN": "agents.agentbarn.test",
-            "EMAIL_INBOUND_SECRET": INBOUND_SECRET,
-            "ARTIFACT_S3_ENDPOINT_URL": "http://garage.invalid",
-        }
-    ),
-    prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule(), _ArtifactStorageModule()]),
-    *_GIVEN[2:],
-]
+def _attachment_given(**environment: str) -> list:
+    return [
+        set_env_variable(
+            {
+                "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
+                "LITELLM_BASE_URL": "http://litellm:4000",
+                "LITELLM_SECRET_NAME": "litellm",
+                "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
+                "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
+                "AGENT_EMAIL_DOMAIN": "agents.agentbarn.test",
+                "EMAIL_INBOUND_SECRET": INBOUND_SECRET,
+                "ARTIFACT_S3_ENDPOINT_URL": "http://garage.invalid",
+                **environment,
+            }
+        ),
+        prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule(), _ArtifactStorageModule()]),
+        *_GIVEN[2:],
+    ]
+
+
+_ATTACHMENT_GIVEN = _attachment_given()
 
 
 def _storage_is_ready(context) -> None:
@@ -555,18 +561,77 @@ def test_a_file_that_cannot_be_kept_is_named_to_the_agent_with_the_reason() -> N
 def test_an_agent_without_file_storage_has_it_provisioned_by_its_first_attachment() -> None:
     with given(_ATTACHMENT_GIVEN) as context:
         address = _create_email_connection(context)
+        engine = context.injector.get(PostgresRepositoryDelegate).engine
+
+        def provision(agent_id: UUID, organization_id: UUID) -> None:
+            with Session(engine) as session:
+                bucket = session.exec(select(ArtifactBucket).where(col(ArtifactBucket.agent_id) == agent_id)).one()
+                bucket.state = "READY"
+                session.add(bucket)
+                session.commit()
+
+        provisioner = context.injector.get(ArtifactBucketProvisioner)
+        provisioner.process_agent.side_effect = provision
 
         with when("an attachment arrives before the agent ever had storage"):
             _post(context, _payload(address, attachments=[_attachment("quote.pdf", "application/pdf", b"%PDF")]))
 
-        with then("storage is requested and provisioned inline, and the message is still delivered"):
-            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
-                [bucket] = session.exec(select(ArtifactBucket)).all()
-            assert_that(bucket.agent_id, equal_to(context.agent.id))
-            provisioner = context.injector.get(ArtifactBucketProvisioner)
+        with then("storage is requested and provisioned inline, and the file is kept in it"):
             provisioner.process_agent.assert_called_once_with(context.agent.id, context.agent.organization_id)
-            # The stub provisioner leaves the bucket pending, so the file is reported, not lost silently.
-            assert_that(_claimed_prompt(context), contains_string("- quote.pdf: Agent file storage is initializing"))
+            [artifact] = _artifacts(context)
+            assert_that((artifact.state, artifact.bucket), equal_to(("READY", bucket_name(context.agent.id))))
+            assert_that(context.injector.get(ArtifactStorage).objects[artifact.object_key], equal_to(b"%PDF"))
+            assert_that(
+                _claimed_prompt(context), contains_string(f"- quote.pdf (application/pdf, 4 bytes): id {artifact.id}")
+            )
+
+
+def test_a_file_arriving_while_storage_cannot_be_provisioned_is_named_not_lost() -> None:
+    with given(_ATTACHMENT_GIVEN) as context:
+        address = _create_email_connection(context)
+
+        with when("an attachment arrives and provisioning does not finish"):
+            response = _post(
+                context, _payload(address, attachments=[_attachment("quote.pdf", "application/pdf", b"%PDF")])
+            )
+
+        with then("the message is still delivered, naming the file with a reason the sender can act on"):
+            assert_that(response.status_code, equal_to(status.HTTP_202_ACCEPTED))
+            assert_that(_artifacts(context), empty())
+            assert_that(
+                _claimed_prompt(context),
+                contains_string("- quote.pdf: file storage was unavailable, so the sender should send it again later"),
+            )
+
+
+def test_an_agent_address_keeps_no_more_emailed_bytes_in_a_day_than_its_budget() -> None:
+    with given(_attachment_given(EMAIL_ATTACHMENT_DAILY_BYTES="10")) as context:
+        address = _create_email_connection(context)
+        _storage_is_ready(context)
+        _post(context, _payload(address, attachments=[_attachment("first.pdf", "application/pdf", b"123456")]))
+
+        with when("a second message would take the address past its daily budget"):
+            response = _post(
+                context,
+                _payload(
+                    address,
+                    message_id="<second@acme.test>",
+                    attachments=[
+                        _attachment("second.pdf", "application/pdf", b"abcdef"),
+                        _attachment("small.pdf", "application/pdf", b"abcd"),
+                    ],
+                ),
+            )
+
+        with then("the file that does not fit is refused by name and the message is still delivered"):
+            assert_that(response.status_code, equal_to(status.HTTP_202_ACCEPTED))
+            assert_that(
+                sorted(artifact.filename for artifact in _artifacts(context)), equal_to(["first.pdf", "small.pdf"])
+            )
+            assert_that(_deliveries(context), has_length(2))
+            first_message, second_message = _claimed_prompt(context), _claimed_prompt(context)
+            assert_that(first_message, not_(contains_string(REFUSED_FILES_HEADER)))
+            assert_that(second_message, contains_string(f"{REFUSED_FILES_HEADER}\n- second.pdf: {OVER_BUDGET}"))
 
 
 def test_the_workers_own_payload_delivers_its_file_and_names_what_the_worker_left_out() -> None:

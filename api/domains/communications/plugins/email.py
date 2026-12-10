@@ -20,8 +20,8 @@ from api.domains.communications.plugins.base import (
     InboundAdmissionResult,
     PlatformCredentials,
     PlatformSettings,
+    attached_files_section,
 )
-from api.domains.communications.plugins.web import ATTACHED_FILES_HEADER
 from api.infrastructure.email.client import EmailClient
 from api.infrastructure.email.models import Email
 
@@ -103,8 +103,8 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
         "What the agent can do\n"
         "• The agent can only reply to someone who wrote to it first. It cannot start a conversation or add "
         "another recipient.\n"
-        "• Files attached to an email reach the agent, up to 10 per email and 25 MB in total. "
-        "Replies are plain text and carry no attachments."
+        "• Files attached to an email reach the agent, up to 10 per email. A whole email may be 25 MB, which "
+        "leaves about 18 MB for its files. Replies are plain text and carry no attachments."
     )
     capabilities = frozenset(
         {
@@ -198,18 +198,13 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
         )
         sections = [message]
         if envelope.attachments:
-            files = [
-                f"- {attachment.filename or 'file'} ({attachment.media_type}, {attachment.size_bytes or 0} bytes): "
-                f"id {attachment.id}"
-                for attachment in envelope.attachments
-            ]
-            sections.append("\n".join([ATTACHED_FILES_HEADER, *files]))
+            sections.append(attached_files_section(envelope.attachments))
         refused = str(envelope.provider_metadata.get(REFUSED_ATTACHMENTS_METADATA_KEY) or "")
         if refused:
-            sections.append("\n".join([REFUSED_FILES_HEADER, *(f"- {line}" for line in refused.splitlines())]))
+            sections.append("\n".join([REFUSED_FILES_HEADER, *(f"- {line}" for line in refused.split("\n"))]))
         embedded = str(envelope.provider_metadata.get(EMBEDDED_ATTACHMENTS_METADATA_KEY) or "")
         if embedded:
-            sections.append("\n".join([EMBEDDED_FILES_HEADER, *(f"- {line}" for line in embedded.splitlines())]))
+            sections.append("\n".join([EMBEDDED_FILES_HEADER, *(f"- {line}" for line in embedded.split("\n"))]))
         return "\n\n".join(sections)
 
     def send(
