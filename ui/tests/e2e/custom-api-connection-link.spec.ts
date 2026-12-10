@@ -84,7 +84,8 @@ test.describe("Custom API connection link from chat", () => {
       actions: mockAgentAllowedActions.filter((action) => action !== "agent.secret.manage"),
       connectionLink: "?name=FreeAPI",
     });
-    await expect(page.getByRole("alert").filter({ hasText: "You can't add connections to Maya" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "You don't have permission to add connections to Maya" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Go to your dashboard" })).toHaveAttribute("href", "/dashboard");
     await page.screenshot({ path: test.info().outputPath("connection-link-no-access.png"), fullPage: true });
     await expect(page.getByLabel("API token")).toHaveCount(0);
     expect(data.requests).toHaveLength(0);
@@ -98,11 +99,13 @@ test.describe("Custom API connection link from chat", () => {
       route.fulfill({ status: 404, json: { detail: "Agent not found" } }),
     );
     await page.goto(elsewhere);
-    await expect(page.getByRole("alert").filter({ hasText: "You can't add connections to this Agent" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "You don't have permission to add connections to this Agent" })).toBeVisible();
     // The Organization fallback would redirect once the stores settle; give it the chance.
     await page.waitForLoadState("networkidle");
     expect(new URL(page.url()).pathname).toBe(new URL(elsewhere, page.url()).pathname);
-    await expect(page.getByRole("alert").filter({ hasText: "You can't add connections to this Agent" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "You don't have permission to add connections to this Agent" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Go to your dashboard" })).toHaveAttribute("href", "/dashboard");
+    await page.screenshot({ path: test.info().outputPath("connection-link-not-a-member.png"), fullPage: true });
   });
 
   test("says when the link names a connection this Agent does not have", async ({ page }) => {

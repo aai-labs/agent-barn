@@ -76,13 +76,16 @@ function AgentCard({ agent }: { agent: Agent }) {
   );
 }
 
-function Notice({ title, children }: { title: string; children: ReactNode }) {
+function Notice({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <div role="alert" className="flex flex-col gap-2">
-      <h1 className="m-0 text-[22px] font-semibold tracking-tight">{title}</h1>
-      <p className="m-0" style={{ color: "var(--ink-3)" }}>
-        {children}
-      </p>
+    <div className="flex flex-col gap-4">
+      <div role="alert" className="flex flex-col gap-2">
+        <h1 className="m-0 text-[22px] font-semibold tracking-tight">{title}</h1>
+        <p className="m-0" style={{ color: "var(--ink-3)" }}>
+          {children}
+        </p>
+      </div>
+      {action}
     </div>
   );
 }
@@ -113,7 +116,14 @@ export function ConnectionLinkPage({ agentId }: { agentId: string }) {
     );
   } else if (error || !agent || !allowed) {
     body = (
-      <Notice title={agent ? `You can't add connections to ${agent.name}` : "You can't add connections to this Agent"}>
+      <Notice
+        title={`You don't have permission to add connections to ${agent?.name ?? "this Agent"}`}
+        action={
+          <Link href="/dashboard" className="af-btn self-start no-underline">
+            Go to your dashboard
+          </Link>
+        }
+      >
         Only people who can edit the Agent and manage its secrets in Agent Barn can do this. Ask one of them to open
         this link, or to give you that access.
       </Notice>
