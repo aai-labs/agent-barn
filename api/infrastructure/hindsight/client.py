@@ -21,7 +21,7 @@ class HindsightResponse:
 def _ssl_context() -> ssl.SSLContext:
     # httpx builds a verifying context per client (~3 ms); the gateway makes a client
     # per request on its event loop, so build it once.
-    return httpx.create_ssl_context()
+    return httpx.create_ssl_context(trust_env=False)
 
 
 @inject
