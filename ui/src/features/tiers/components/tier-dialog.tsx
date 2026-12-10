@@ -340,7 +340,7 @@ export function TierDialog({
               id="tier-agent-limit"
               label="Agents"
               error={shownError("agentLimit")}
-              help="How many live agents an organization on this tier may run."
+              help="How many live agents an organization on this tier may run. Bots don't count toward it."
             >
               <input
                 id="tier-agent-limit"

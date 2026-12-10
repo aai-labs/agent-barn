@@ -75,7 +75,7 @@ export function PlatformOrganizationSettings() {
             <p className="mb-0 mt-2 text-sm" style={{ color: "var(--ink-3)" }}>
               How many agents an organization may run, unless you&apos;ve set its own limit. Trials follow the
               trial setting instead. An organization already over a lower limit keeps its agents but can&apos;t
-              hire more.
+              hire more. Bots don&apos;t count toward it.
             </p>
           </div>
         ) : (

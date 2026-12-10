@@ -27,7 +27,7 @@ import { useBots } from "@/features/agents/hooks/use-bots";
 import { useModels } from "@/features/agents/hooks/use-models";
 import { agentStatus } from "@/features/agents/components/status-line";
 import type { Agent } from "@/features/agents/schemas";
-import { canAgent, currentModelOf } from "@/features/agents/utils";
+import { canAgent, currentModelOf, MAX_BOTS_PER_PARENT } from "@/features/agents/utils";
 
 import { useCachedAgent, useCachedAgentHealth } from "../hooks/use-cached-agent";
 import { useContextPanel } from "../hooks/use-context-panel";
@@ -40,7 +40,6 @@ import { UserMenu } from "./user-menu";
 // Query parameters that name a place inside the page rather than one Agent's thing, so
 // they carry over to another Agent. A thread or channel id is one Agent's and does not.
 const PORTABLE_PARAMS = ["tab", "section", "range"];
-const MAX_BOTS_PER_PARENT = 5;
 
 /**
  * The desktop path bar: where you are, as a path you can switch at each step. The
@@ -238,7 +237,12 @@ function BotSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string;
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="bottom" align="start" sideOffset={6} className="w-64">
-          <DropdownMenuLabel>Bots</DropdownMenuLabel>
+          <DropdownMenuLabel className="flex items-baseline justify-between">
+            Bots
+            <span className="text-[12px] font-normal" style={{ color: "var(--ink-4)" }}>
+              {bots.length} of {MAX_BOTS_PER_PARENT}
+            </span>
+          </DropdownMenuLabel>
           {[parent, ...bots].map((candidate) => (
             <DropdownMenuItem
               key={candidate.id}
@@ -272,6 +276,7 @@ function BotSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string;
       {adding && (
         <NewBotDialog
           parent={parent}
+          botCount={bots.length}
           onClose={() => setAdding(false)}
           onAdded={(bot) => {
             setAdding(false);

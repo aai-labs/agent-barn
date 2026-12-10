@@ -12,7 +12,9 @@ import {
 
 import { useHireAgentForm, type HiredAgent } from "../hooks/use-hire-agent-form";
 import type { Agent } from "../schemas";
-import { canAgent } from "../utils";
+import { formatMemory } from "@/features/agent-sizes/utils";
+
+import { canAgent, MAX_BOTS_PER_PARENT } from "../utils";
 import { AgentErrorBanner } from "./agent-error-banner";
 import { BotTrustNotice } from "./bot-trust-notice";
 import { CredentialErrorAlert } from "./credential-error-alert";
@@ -22,10 +24,13 @@ import { ModelChoice } from "./model-choice";
 
 export function NewBotDialog({
   parent,
+  botCount,
   onClose,
   onAdded,
 }: {
   parent: Agent;
+  /** How many Bots the parent holds now. */
+  botCount: number;
   onClose: () => void;
   onAdded: (bot: HiredAgent) => void;
 }) {
@@ -72,6 +77,12 @@ export function NewBotDialog({
           <h2 className="m-0 text-xl font-semibold tracking-tight">Add a bot</h2>
           <p className="mb-0 mt-1 text-sm" style={{ color: "var(--ink-3)" }}>
             It runs inside {parent.name}&apos;s gateway. Chat with it on the web, then connect its own Slack or Telegram.
+          </p>
+          <p className="mb-0 mt-2 text-[12.5px]" style={{ color: "var(--ink-3)" }} data-testid="bot-allowance">
+            Bot {botCount + 1} of {MAX_BOTS_PER_PARENT}. Bots don&apos;t count toward your agent limit, but they share{" "}
+            {parent.name}&apos;s memory
+            {parent.agentSize ? <> ({formatMemory(parent.agentSize.memoryLimitBytes)})</> : null}, so an agent with
+            several bots may need a larger size.
           </p>
         </div>
         <button

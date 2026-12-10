@@ -120,6 +120,15 @@ test.describe("Agent Bots switcher", () => {
     await expect(page.getByRole("menuitem", { name: "New bot" })).toHaveCount(0);
   });
 
+  test("the switcher says how many of the five bots the parent holds", async ({ page }) => {
+    await setUp(page);
+    await goto(page);
+
+    await switcher(page).click();
+
+    await expect(page.getByRole("menu")).toContainText("2 of 5");
+  });
+
   test("a parent with five bots cannot add another", async ({ page }) => {
     const five = [1, 2, 3, 4, 5].map((n) => bot(`66666666-6666-4666-8666-66666666670${n}`, `Bot ${n}`));
     await setUp(page, parent, five);
@@ -133,6 +142,30 @@ test.describe("Agent Bots switcher", () => {
 
 test.describe("New bot dialog", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("says which of the five bots this is, and that bots share the parent's memory", async ({ page }) => {
+    const GIB = 1024 ** 3;
+    const sized = {
+      ...parent,
+      agent_size: {
+        id: "77777777-7777-4777-8777-777777777777",
+        name: "Default",
+        cpu_request_millicores: 250,
+        cpu_limit_millicores: 1000,
+        memory_request_bytes: GIB / 2,
+        memory_limit_bytes: GIB,
+        is_default: true,
+      },
+    };
+    await setUp(page, sized);
+    await goto(page);
+
+    await openNewBot(page);
+
+    const allowance = page.getByTestId("bot-allowance");
+    await expect(allowance).toContainText("Bot 3 of 5. Bots don't count toward your agent limit");
+    await expect(allowance).toContainText("share Front Desk's memory (1 GiB)");
+  });
 
   test("adds a bot to a stopped parent without restarting it", async ({ page }) => {
     const { created } = await setUp(page);

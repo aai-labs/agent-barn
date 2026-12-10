@@ -92,7 +92,7 @@ Each Bot keeps its own SOUL and instructions, sessions, model and LiteLLM key, s
 
 ## UI
 
-- Opening an Agent shows the Parent Agent. A switcher in the path bar (`Organization / Parent Agent / Bot`) lists the Parent Agent, its Bots with their status, and New bot. Switching keeps the current tab.
+- Opening an Agent shows the Parent Agent. A switcher in the path bar (`Organization / Parent Agent / Bot`) lists the Parent Agent, its Bots with their status, and New bot. The switcher says how many of the 5 Bots the Parent Agent holds ("2 of 5"), and the New bot dialog which one the new Bot will be, that Bots take no place in the Agent Limit, and that they share the Parent Agent's memory (its Agent Size). Switching keeps the current tab.
 - Bot pages show the Bot's own Overview, Chat, Conversations, Tasks, Memory, Tool calls, Artifacts, Playbooks, Activity, Costs and settings.
 - An "Agent" menu group holds Logs, Resource usage, File sync, Restore points and Size, and always acts on the Parent Agent. Every Agent on either runtime shows it, with or without Bots.
 - Home shows the Parent Agent with its Bot count.
