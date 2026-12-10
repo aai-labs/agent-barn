@@ -83,6 +83,8 @@ spec:
                   key: HINDSIGHT_API_TENANT_API_KEY
             - name: HINDSIGHT_RECALL_TIMEOUT_SECONDS
               value: {{ .Values.memory.hindsightRecallTimeoutSeconds | required "memory.hindsightRecallTimeoutSeconds is required" | quote }}
+            - name: HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS
+              value: {{ .Values.memory.hindsightExplicitRecallTimeoutSeconds | required "memory.hindsightExplicitRecallTimeoutSeconds is required" | quote }}
           readinessProbe:
             httpGet: {path: /health, port: memory}
           livenessProbe:

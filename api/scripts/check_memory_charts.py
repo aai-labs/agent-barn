@@ -42,6 +42,13 @@ def main() -> None:
     assert local["environment"]["HINDSIGHT_ENABLE_CP"] == "false"
     assert local["environment"]["HINDSIGHT_API_TENANT_EXTENSION"].endswith(":ApiKeyTenantExtension")
     assert "env_file" not in services["memory"]
+    assert (
+        services["memory"]["environment"]["HINDSIGHT_RECALL_TIMEOUT_SECONDS"]
+        == "${HINDSIGHT_RECALL_TIMEOUT_SECONDS:-10}"
+    )
+    assert services["memory"]["environment"]["HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS"] == (
+        "${HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS:-18}"
+    )
     assert "AGENT_TOKEN_ENCRYPTION_KEY" not in services["memory"]["environment"]
     for name in ("api", "worker", "communications"):
         assert services[name]["environment"]["HINDSIGHT_LITELLM_API_KEY"] == ""
@@ -124,10 +131,12 @@ def main() -> None:
                     "HINDSIGHT_BASE_URL",
                     "HINDSIGHT_API_KEY",
                     "HINDSIGHT_RECALL_TIMEOUT_SECONDS",
+                    "HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS",
                 }
                 gateway_env = {entry["name"]: entry.get("value") for entry in pod["containers"][0]["env"]}
-                # Between Hermes' 8 s automatic-recall join and the 20 s explicit recall wait.
+                # Automatic recall: runtimes stop waiting at 8-10 s. Explicit recall waits 20 s.
                 assert gateway_env["HINDSIGHT_RECALL_TIMEOUT_SECONDS"] == "10"
+                assert gateway_env["HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS"] == "18"
                 assert pod["automountServiceAccountToken"] is False
                 assert len(key_env) == 1
                 assert key_env[0]["valueFrom"]["secretKeyRef"] == {

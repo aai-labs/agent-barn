@@ -1,4 +1,5 @@
 import json
+import select
 import socket
 import threading
 import time
@@ -21,7 +22,14 @@ def memory_gateway_is_ready():
         context.backend_response = {"accepted": True}
         # Path suffix -> seconds the stand-in waits before answering; released at teardown.
         context.backend_delays = {}
+        # Path suffix -> seconds over which the body is sent a byte at a time.
+        context.backend_trickles = {}
+        # Monotonic times at which the gateway closed a delayed upstream request.
+        context.backend_disconnects = []
         released = threading.Event()
+
+        def for_path(settings, path):
+            return next((seconds for suffix, seconds in settings.items() if path.endswith(suffix)), 0)
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -40,14 +48,33 @@ def memory_gateway_is_ready():
                         "payload": json.loads(body) if body else None,
                     }
                 )
-                delay = next((s for suffix, s in context.backend_delays.items() if self.path.endswith(suffix)), 0)
-                if delay and released.wait(delay):
+                if not self.wait(for_path(context.backend_delays, self.path)):
                     return
-                self.send_response(context.backend_status)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("X-Backend-Secret", "must-not-forward")
-                self.end_headers()
-                self.wfile.write(json.dumps(context.backend_response).encode())
+                content = json.dumps(context.backend_response).encode()
+                trickle = for_path(context.backend_trickles, self.path)
+                try:
+                    self.send_response(context.backend_status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("X-Backend-Secret", "must-not-forward")
+                    self.end_headers()
+                    if not trickle:
+                        self.wfile.write(content)
+                    for byte in content if trickle else b"":
+                        if released.wait(trickle / len(content)):
+                            return
+                        self.wfile.write(bytes([byte]))
+                except OSError:
+                    pass  # The gateway already gave up on this response.
+
+            def wait(self, seconds):
+                """False when the gateway closed the request or the scenario ended first."""
+                deadline = time.monotonic() + seconds
+                while time.monotonic() < deadline and not released.is_set():
+                    readable, _, _ = select.select([self.connection], [], [], 0.05)
+                    if readable and not self.connection.recv(1, socket.MSG_PEEK):
+                        context.backend_disconnects.append(time.monotonic())
+                        return False
+                return not released.is_set()
 
             def log_message(self, format: str, *args: object) -> None:
                 pass

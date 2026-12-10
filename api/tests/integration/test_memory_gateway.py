@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 from uuid import uuid7
 
+import httpx
 import pytest
 from hamcrest import assert_that, contains_exactly, empty, equal_to, has_entries, is_not, none
 
@@ -13,7 +14,7 @@ from api.domains.agents.models import Agent, AgentStatus
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
-from api.tests.helpers.memory_backend import memory_gateway_is_ready
+from api.tests.helpers.memory_backend import memory_gateway_is_ready, memory_viewer_is_served
 from api.tests.steps.agent import there_is_an_agent
 from api.tests.steps.agent_memory import agent_memory_api_setup, memory_is_enabled, two_agents
 
@@ -298,30 +299,93 @@ def test_upstream_errors_do_not_expose_backend_content_or_headers():
             assert_that(response.headers.get("X-Backend-Secret"), none())
 
 
-def test_slow_recall_times_out_promptly_while_slow_retain_still_succeeds(monkeypatch):
+def _recall_timeouts(monkeypatch, automatic, explicit):
+    # The scenario setup rebuilds the cached Config, so override it inside the scenario.
+    monkeypatch.setattr(get_config(), "hindsight_recall_timeout_seconds", automatic)
+    monkeypatch.setattr(get_config(), "hindsight_explicit_recall_timeout_seconds", explicit)
+
+
+def _timed(call):
+    started = time.monotonic()
+    response = call()
+    return response, time.monotonic() - started
+
+
+_UNAVAILABLE = {"detail": "Agent Memory backend is unavailable."}
+
+
+def test_recall_times_out_by_budget_while_slow_retain_still_succeeds(monkeypatch):
     with given(
         agent_memory_api_setup(
             there_is_an_agent(status=AgentStatus.RUNNING), memory_is_enabled(), memory_gateway_is_ready()
         )
     ) as context:
-        # The scenario setup rebuilds the cached Config, so override it afterwards.
-        monkeypatch.setattr(get_config(), "hindsight_recall_timeout_seconds", 1)
-        context.backend_response = {"secret": "late recall content"}
-        context.backend_delays = {"/memories/recall": 5, "/memories": 2}
-        with when("Hindsight answers recall after the recall timeout"):
-            started = time.monotonic()
-            recall = _request(context)
-            recall_seconds = time.monotonic() - started
-        with then("the gateway answers its generic upstream error at the recall timeout"):
-            assert_that(recall.status_code, equal_to(502))
-            assert_that(recall.json(), equal_to({"detail": "Agent Memory backend is unavailable."}))
-            assert recall_seconds < 2, recall_seconds
-        with when("Hindsight answers retain later than the recall timeout"):
+        _recall_timeouts(monkeypatch, automatic=1, explicit=3)
+        context.backend_response = {"results": []}
+        context.backend_delays = {"/memories/recall": 2, "/memories": 2}
+        with when("automatic (low budget) recall outlasts its timeout"):
+            automatic, automatic_seconds = _timed(lambda: _request(context, body={"query": "q", "budget": "low"}))
+        with then("the gateway answers its generic upstream error at that timeout"):
+            assert_that(automatic.status_code, equal_to(502))
+            assert_that(automatic.json(), equal_to(_UNAVAILABLE))
+            assert automatic_seconds < 1.8, automatic_seconds
+        with when("explicit (mid and high budget) recall takes as long"):
+            explicit = [_request(context, body={"query": "q", "budget": budget}) for budget in ("mid", "high")]
+        with then("it still returns within the longer explicit-recall timeout"):
+            assert_that([response.status_code for response in explicit], equal_to([200, 200]))
+        with when("retain takes longer than the automatic-recall timeout"):
             context.backend_response = {"accepted": True}
             retain = _request(context, "memories", {"items": [{"content": "fact"}]})
         with then("retain keeps the general timeout and succeeds"):
             assert_that(retain.status_code, equal_to(200))
             assert_that(retain.json(), equal_to({"accepted": True}))
+
+
+def test_recall_timeout_bounds_a_slowly_streamed_response(monkeypatch):
+    with given(
+        agent_memory_api_setup(
+            there_is_an_agent(status=AgentStatus.RUNNING), memory_is_enabled(), memory_gateway_is_ready()
+        )
+    ) as context:
+        _recall_timeouts(monkeypatch, automatic=1, explicit=1)
+        context.backend_response = {"results": [], "padding": "x" * 20}
+        # Every byte arrives well inside the timeout; only the whole response is late.
+        context.backend_trickles = {"/memories/recall": 4}
+        with when("Hindsight streams its recall answer slower than the timeout"):
+            response, seconds = _timed(lambda: _request(context, body={"query": "q", "budget": "low"}))
+        with then("the gateway gives up at the timeout"):
+            assert_that(response.status_code, equal_to(502))
+            assert_that(response.json(), equal_to(_UNAVAILABLE))
+            assert seconds < 1.8, seconds
+
+
+def test_agent_disconnect_closes_the_upstream_recall(monkeypatch):
+    with given(
+        agent_memory_api_setup(
+            there_is_an_agent(status=AgentStatus.RUNNING),
+            memory_is_enabled(),
+            memory_gateway_is_ready(),
+            memory_viewer_is_served(),
+        )
+    ) as context:
+        # Far beyond the test, so only the disconnect can end the upstream request.
+        _recall_timeouts(monkeypatch, automatic=30, explicit=30)
+        context.backend_delays = {"/memories/recall": 20}
+        with when("the Agent stops waiting for a slow recall, as Hermes and OpenClaw do"):
+            with pytest.raises(httpx.ReadTimeout):
+                httpx.post(
+                    f"http://127.0.0.1:{context.viewer_port}{_BASE}/memories/recall",
+                    json={"query": "q", "budget": "low"},
+                    headers=_headers(context),
+                    timeout=1,
+                )
+            gave_up = time.monotonic()
+            deadline = gave_up + 5
+            while not context.backend_disconnects and time.monotonic() < deadline:
+                time.sleep(0.05)
+        with then("the gateway closes its Hindsight request too"):
+            assert_that(context.backend_disconnects, is_not(empty()))
+            assert context.backend_disconnects[0] - gave_up < 1.5, context.backend_disconnects[0] - gave_up
 
 
 def test_each_start_rotates_memory_key_and_stop_revokes_access():

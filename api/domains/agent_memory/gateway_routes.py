@@ -1,8 +1,8 @@
+import asyncio
 import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from fastapi.concurrency import run_in_threadpool
 from fastapi_injector import Injected
 
 from api.domains.agent_memory.gateway_models import MemoryAccess
@@ -36,5 +36,22 @@ async def memory_request(
             payload = json.loads(body) if body else None
         except ValueError, UnicodeDecodeError:
             raise HTTPException(422, "Invalid Agent Memory request.") from None
-    result = await run_in_threadpool(service.forward, access, request.method, path, payload)
+    forwarding = asyncio.ensure_future(service.forward(access, request.method, path, payload))
+    watcher = asyncio.ensure_future(_cancel_on_disconnect(request, forwarding))
+    try:
+        result = await forwarding
+    except asyncio.CancelledError:
+        if not watcher.done():
+            raise
+        # Nobody is left to read this; the upstream request was already closed.
+        return Response(status_code=499)
+    finally:
+        watcher.cancel()
     return Response(content=result.content, status_code=result.status_code, media_type="application/json")
+
+
+async def _cancel_on_disconnect(request: Request, forwarding: asyncio.Future) -> None:
+    """Runtimes abandon slow recalls (Hermes at 8 s, OpenClaw at 10 s); stop Hindsight too."""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+    forwarding.cancel()

@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import logging
 import re
@@ -5,6 +6,7 @@ from dataclasses import dataclass
 from uuid import uuid4, uuid5
 
 from fastapi import HTTPException
+from fastapi.concurrency import run_in_threadpool
 from injector import inject, singleton
 from pydantic import ValidationError
 
@@ -23,6 +25,8 @@ from api.infrastructure.hindsight.client import HindsightClient, HindsightRespon
 logger = logging.getLogger(__name__)
 _BANK_PATH = re.compile(r"^v1/default/banks/[^/]+/(memories/recall|memories|reflect)$")
 _OPERATION_PATH = re.compile(r"^v1/default/banks/[^/]+/operations/[^/]+$")
+# Logged when the Agent disconnects before Hindsight answers (nginx's convention).
+_CLIENT_CLOSED = 499
 
 
 @inject
@@ -49,7 +53,9 @@ class MemoryGatewayService:
     def accepts_payload(method: str, path: str) -> bool:
         return method == "POST" and (path == "organization-memory" or _BANK_PATH.fullmatch(path) is not None)
 
-    def forward(self, access: MemoryAccess, method: str, path: str, payload: object) -> HindsightResponse:
+    async def forward(self, access: MemoryAccess, method: str, path: str, payload: object) -> HindsightResponse:
+        """Database checks run in the threadpool; the Hindsight call stays on the event loop
+        so cancelling this coroutine (the Agent disconnected) also cancels the upstream request."""
         match = _BANK_PATH.fullmatch(path)
         endpoint = match.group(1) if match else "blocked"
         code = 403
@@ -70,8 +76,13 @@ class MemoryGatewayService:
                         "async": True,
                     },
                 )
-                self.spend_policy.require_available(access.organization_id)
-                self.client.request("POST", f"/v1/default/banks/org-{access.organization_id}/memories", rewritten)
+                await run_in_threadpool(self.spend_policy.require_available, access.organization_id)
+                await self.client.arequest(
+                    "POST",
+                    f"/v1/default/banks/org-{access.organization_id}/memories",
+                    rewritten,
+                    timeout=self.config.hindsight_request_timeout_seconds,
+                )
                 code = 202
                 return HindsightResponse(202, b'{"status":"accepted"}')
             if method == "GET" and path == "health":
@@ -79,21 +90,21 @@ class MemoryGatewayService:
                 return HindsightResponse(200, b'{"status":"ok"}')
             if method == "GET" and path == "version":
                 endpoint = "version"
-                result = self.client.request("GET", "/version", None)
+                result = await self.client.arequest(
+                    "GET", "/version", None, timeout=self.config.hindsight_request_timeout_seconds
+                )
             elif method == "GET" and _OPERATION_PATH.fullmatch(path):
                 endpoint = "operations"
                 raise HTTPException(404, "Memory operation not found.")
             elif method == "POST" and match:
                 rewritten = self._rewrite(access, endpoint, payload)
                 if endpoint in {"memories", "reflect"}:
-                    self.spend_policy.require_available(access.organization_id)
-                result = self.client.request(
+                    await run_in_threadpool(self.spend_policy.require_available, access.organization_id)
+                result = await self.client.arequest(
                     "POST",
                     f"/v1/default/banks/org-{access.organization_id}/{endpoint}",
                     rewritten,
-                    # Callers abandon recall well before the general timeout; the
-                    # threadpool worker is not cancelled on disconnect.
-                    timeout=self.config.hindsight_recall_timeout_seconds if endpoint == "memories/recall" else None,
+                    timeout=self._timeout(endpoint, rewritten),
                 )
             else:
                 raise HTTPException(403, "Agent Memory operation is not allowed.")
@@ -101,6 +112,9 @@ class MemoryGatewayService:
             return result
         except HTTPException as exc:
             code = exc.status_code
+            raise
+        except asyncio.CancelledError:
+            code = _CLIENT_CLOSED
             raise
         finally:
             if endpoint == "health":
@@ -114,6 +128,15 @@ class MemoryGatewayService:
                 ",".join(access.readable_tags),
                 code,
             )
+
+    def _timeout(self, endpoint: str, rewritten: dict) -> float:
+        if endpoint != "memories/recall":
+            return self.config.hindsight_request_timeout_seconds
+        # Automatic recall is `low` and runtimes stop waiting at 8-10 s; explicit
+        # `agentbarn-memory recall` (`mid`/`high`) waits 20 s.
+        if rewritten["budget"] == "low":
+            return self.config.hindsight_recall_timeout_seconds
+        return self.config.hindsight_explicit_recall_timeout_seconds
 
     @staticmethod
     def _rewrite(access: MemoryAccess, endpoint: str, payload: object) -> dict:

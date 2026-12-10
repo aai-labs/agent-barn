@@ -4,6 +4,7 @@ These prove what the stand-in tests assume: the tag filter applies before `total
 counted, search and pagination run inside that filter, and an absent bank is a 404.
 """
 
+import asyncio
 import json
 from uuid import uuid4
 
@@ -119,16 +120,18 @@ def test_explicit_recall_finds_another_agents_fact_only_while_its_grant_is_curre
 
         def recall():
             access = gateway.authenticate(f"Bearer {context.memory_key}")
-            response = gateway.forward(
-                access,
-                "POST",
-                "v1/default/banks/agentbarn/memories/recall",
-                {
-                    "query": "Billing invoice currency",
-                    "budget": "mid",
-                    "max_tokens": 4096,
-                    "types": ["world", "experience", "observation"],
-                },
+            response = asyncio.run(
+                gateway.forward(
+                    access,
+                    "POST",
+                    "v1/default/banks/agentbarn/memories/recall",
+                    {
+                        "query": "Billing invoice currency",
+                        "budget": "mid",
+                        "max_tokens": 4096,
+                        "types": ["world", "experience", "observation"],
+                    },
+                )
             )
             return json.loads(response.content)["results"]
 
@@ -331,21 +334,25 @@ def test_organization_grants_control_shared_memories_in_the_agent_tab_including_
         # The real recall boundary accepts the gateway's compound scopes too.
         gateway = context.injector.get(MemoryGatewayService)
         access = gateway.authenticate(f"Bearer {context.memory_key}")
-        recall = gateway.forward(
-            access,
-            "POST",
-            "v1/default/banks/forged/memories/recall",
-            {"query": "Organization shared convention", "types": ["world", "experience"], "budget": "high"},
+        recall = asyncio.run(
+            gateway.forward(
+                access,
+                "POST",
+                "v1/default/banks/forged/memories/recall",
+                {"query": "Organization shared convention", "types": ["world", "experience"], "budget": "high"},
+            )
         )
         recalled = json.loads(recall.content)["results"]
         assert_that(any("scope:team" in row["tags"] for row in recalled), equal_to(True))
         delegate.delete(grant)
         access = gateway.authenticate(f"Bearer {context.memory_key}")
-        recall = gateway.forward(
-            access,
-            "POST",
-            "v1/default/banks/forged/memories/recall",
-            {"query": "Organization shared convention", "types": ["world", "experience"], "budget": "high"},
+        recall = asyncio.run(
+            gateway.forward(
+                access,
+                "POST",
+                "v1/default/banks/forged/memories/recall",
+                {"query": "Organization shared convention", "types": ["world", "experience"], "budget": "high"},
+            )
         )
         assert_that(
             all("scope:team" not in row["tags"] for row in json.loads(recall.content)["results"]), equal_to(True)
