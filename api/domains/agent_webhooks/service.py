@@ -232,8 +232,11 @@ class AgentWebhookService:
             self._verify_token(webhook, authorization)
         else:
             self._verify_signature(webhook, raw_body, signature, timestamp)
+        if not version:
+            # Name the header: an HTTP tool's rule editor (e.g. Jira Automation) is where callers usually miss it.
+            raise ValueError(f"Missing {VERSION_HEADER} header. Send {VERSION_HEADER}: {WEBHOOK_CONTRACT_VERSION}.")
         if version != WEBHOOK_CONTRACT_VERSION:
-            raise ValueError(f"Unsupported webhook contract version {version!r}. Supported: 1.")
+            raise ValueError(f"Unsupported {VERSION_HEADER} {version!r}. Supported: {WEBHOOK_CONTRACT_VERSION}.")
         validated = WebhookInvocationCreate.model_validate(payload)
         if webhook.auth_mode == WebhookAuthMode.TOKEN and validated.event_id is None:
             # No timestamp window bounds a bearer request, so replay is made a no-op instead.

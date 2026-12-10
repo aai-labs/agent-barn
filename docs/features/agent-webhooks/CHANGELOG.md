@@ -61,4 +61,5 @@ Related context: [`../agent-webhooks.md`](../agent-webhooks.md), [`../../archite
 - Ingress now refuses more than 30 new invocations per webhook per minute with `429` and `Retry-After: 60`, in both modes. A repeated `event_id` still returns its duplicate.
 - Webhook credential issue, rotation and retirement are recorded in the Security Audit as `agent_webhook.created`, `.rotated` and `.retired`, in both modes.
 - The UI offers the authentication choice on create, reveals the token once with a bearer `curl` example, and words rotation per mode.
+- A missing or unsupported `X-AgentBarn-Webhook-Version` is now rejected with a 400 that names the header, instead of `Unsupported webhook contract version ''`. A real Jira Automation rule hit this when the header was left out.
 - Added migration `95f22af4c8b3`. Existing webhooks become `signed`. Its downgrade refuses while token-mode webhooks exist, active or retired; retire and delete them first.
