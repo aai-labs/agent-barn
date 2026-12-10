@@ -17,6 +17,8 @@ import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 
 import { useTierActions } from "../hooks/use-tiers";
 import type { Tier, TierActivation, TierValues } from "../schemas";
+import { MAX_BOT_LIMIT } from "@/features/agents/utils";
+
 import { ACTIVATION_LABELS, MAX_AGENT_LIMIT, MAX_AMOUNT_USD, TIER_FEATURES, TIER_PLATFORMS } from "../utils";
 
 const AMOUNT = /^\d+(\.\d{1,2})?$/;
@@ -33,13 +35,14 @@ type Draft = {
   monthlyUsage: string;
   oneTimeCredit: string;
   agentLimit: string;
+  botLimit: string;
   everyPlatform: boolean;
   platforms: string[];
   features: string[];
   contactUrl: string;
 };
 
-type FieldKey = "key" | "name" | "price" | "monthlyUsage" | "oneTimeCredit" | "agentLimit" | "platforms" | "contactUrl";
+type FieldKey = "key" | "name" | "price" | "monthlyUsage" | "oneTimeCredit" | "agentLimit" | "botLimit" | "platforms" | "contactUrl";
 
 function draftOf(tier: Tier | null): Draft {
   if (!tier) {
@@ -53,6 +56,7 @@ function draftOf(tier: Tier | null): Draft {
       monthlyUsage: "",
       oneTimeCredit: "0",
       agentLimit: "1",
+      botLimit: "5",
       everyPlatform: true,
       platforms: [],
       features: TIER_FEATURES.filter((feature) => feature.key !== "priority_support").map((feature) => feature.key),
@@ -69,6 +73,7 @@ function draftOf(tier: Tier | null): Draft {
     monthlyUsage: tier.monthlyUsageUsd,
     oneTimeCredit: tier.oneTimeCreditUsd,
     agentLimit: String(tier.agentLimit),
+    botLimit: String(tier.botLimit),
     everyPlatform: tier.allowedPlatformKeys === null,
     platforms: tier.allowedPlatformKeys ?? [],
     features: tier.features,
@@ -119,6 +124,11 @@ function parse(draft: Draft, creating: boolean): { values: TierValues | null; er
     errors.agentLimit = `Enter a whole number of agents from 1 to ${MAX_AGENT_LIMIT}.`;
   }
 
+  const botLimit = WHOLE.test(draft.botLimit.trim()) ? Number(draft.botLimit.trim()) : Number.NaN;
+  if (!(botLimit >= 0 && botLimit <= MAX_BOT_LIMIT)) {
+    errors.botLimit = `Enter a whole number of bots from 0 to ${MAX_BOT_LIMIT}.`;
+  }
+
   if (!draft.everyPlatform && draft.platforms.length === 0) {
     errors.platforms = "Choose at least one platform, or allow every platform.";
   }
@@ -138,6 +148,7 @@ function parse(draft: Draft, creating: boolean): { values: TierValues | null; er
       monthlyUsageUsd: (monthlyUsage ?? 0).toFixed(2),
       oneTimeCreditUsd: (oneTimeCredit ?? 0).toFixed(2),
       agentLimit: limit,
+      botLimit,
       allowedPlatformKeys: draft.everyPlatform ? null : draft.platforms,
       features: draft.features,
       contactUrl: visible.contactUrl ? contactUrl : null,
@@ -350,6 +361,22 @@ export function TierDialog({
                 value={draft.agentLimit}
                 onChange={(event) => change({ agentLimit: event.target.value })}
                 aria-invalid={!!shownError("agentLimit")}
+              />
+            </Field>
+            <Field
+              id="tier-bot-limit"
+              label="Bots per agent"
+              error={shownError("botLimit")}
+              help="How many bots each agent may hold, unless the organization has its own limit. Bots share their agent's memory."
+            >
+              <input
+                id="tier-bot-limit"
+                type="text"
+                inputMode="numeric"
+                className="af-input w-full"
+                value={draft.botLimit}
+                onChange={(event) => change({ botLimit: event.target.value })}
+                aria-invalid={!!shownError("botLimit")}
               />
             </Field>
           </div>

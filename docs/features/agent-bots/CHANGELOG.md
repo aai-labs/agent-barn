@@ -79,6 +79,12 @@ From a spike on 2026-11-11 against OpenClaw `2026.8.2` in local k3d: a real Open
 
 ## Changes
 
+### 2026-12-10 — The Bot Limit is a setting
+
+- Changed: a Parent Agent could hold at most 5 Bots, fixed in code (`MAX_BOTS_PER_PARENT`), with no way for a Platform Administrator to change it or for an Owner to see why the sixth was refused.
+- Now the Bot Limit is layered like the Agent Limit: the Organization's own (`PUT /platform/organizations/{id}/bot-limit`, audited as `organization.bot_limit.changed`), its Tier's `bot_limit`, else the platform's `default_bot_limit` (5). Each is 0–10, since a Bot's slot names its ports; the slot check now allows 1–10 (`c4b2e7f19d30`). The Organization read carries the limit in force for the switcher and New bot dialog. Lowering it keeps existing Bots.
+- Follow-up: more than 10 Bots per Parent Agent needs a new port layout.
+
 ### 2026-12-10 — Bots take no place in the Agent Limit
 
 - Fixed: every Bot counted toward the Organization's Agent Limit, so an Organization limited to 10 Agents could run, say, 2 Agents with 4 Bots each and no more, though Bots add no pod.

@@ -108,7 +108,6 @@ class ManagedUpdateOutcome(str, enum.Enum):
 # answer at all; the upper one keeps a runaway run inside one spend-limit window.
 MAX_TURNS_MIN = 1
 MAX_TURNS_MAX = 500
-MAX_BOTS_PER_PARENT = 5
 AGENT_TRIGGER_PORT = 8082
 BOT_TRIGGER_BASE_PORT = 8100
 BOT_LIVE_BASE_PORT = 8110
@@ -651,7 +650,7 @@ class Agent(BaseModel, table=True):
             ondelete="CASCADE",
         ),
         sa.CheckConstraint("(parent_agent_id IS NULL) = (bot_slot IS NULL)", name="ck_agent_bot_slot_with_parent"),
-        sa.CheckConstraint("bot_slot IS NULL OR bot_slot BETWEEN 1 AND 5", name="ck_agent_bot_slot_range"),
+        sa.CheckConstraint("bot_slot IS NULL OR bot_slot BETWEEN 1 AND 10", name="ck_agent_bot_slot_range"),
         sa.CheckConstraint("parent_agent_id IS NULL OR parent_agent_id <> id", name="ck_agent_not_own_parent"),
         sa.Index(
             "uq_agent_live_bot_slot",

@@ -9,7 +9,7 @@ A **Bot** is a full Agent created from its **Parent Agent**'s page. It has its o
 - Same runtime. A Bot takes its Parent Agent's runtime, Hermes or OpenClaw, and a Parent Agent and its Bots never mix runtimes.
 - One level. A Bot cannot have Bots, and a Parent Agent is never itself a Bot.
 - A Bot belongs to its Parent Agent's Organization, and its parent link never changes.
-- At most 5 Bots per Parent Agent. Bots take no place in the Organization's Agent Limit: they run in their Parent Agent's pod, so an Organization limited to one Agent can still give it Bots. Tier Holds hold Parent Agents only; a held Parent Agent's Bots stop with it.
+- At most the Organization's [Bot Limit](identity-and-organizations.md#bot-limit) of Bots per Parent Agent (5 unless a Platform Administrator sets another, 10 at most). Bots take no place in the Organization's Agent Limit: they run in their Parent Agent's pod, so an Organization limited to one Agent can still give it Bots. Tier Holds hold Parent Agents only; a held Parent Agent's Bots stop with it.
 - The Parent Agent is the first bot: it keeps its own profile or agent, Template and Connections.
 - Bots appear only inside their Parent Agent. Home and Agent lists show Parent Agents; a Bot keeps its own Agent id and URL. `GET /organizations/{organization_id}/agents?include_bots=true` also returns the Bots the caller can read, each with its `parent_agent_id`. Home (the Team page) uses it once to show each card's Bots and each list row's Bot rows ([Agents](agents.md)), the Organization Tasks page to name and filter by Bots, and the workflow Run dialog and editor to offer a Bot to run as or as the default Agent.
 
@@ -92,7 +92,7 @@ Each Bot keeps its own SOUL and instructions, sessions, model and LiteLLM key, s
 
 ## UI
 
-- Opening an Agent shows the Parent Agent. A switcher in the path bar (`Organization / Parent Agent / Bot`) lists the Parent Agent, its Bots with their status, and New bot. The switcher says how many of the 5 Bots the Parent Agent holds ("2 of 5"), and the New bot dialog which one the new Bot will be, that Bots take no place in the Agent Limit, and that they share the Parent Agent's memory (its Agent Size). Switching keeps the current tab.
+- Opening an Agent shows the Parent Agent. A switcher in the path bar (`Organization / Parent Agent / Bot`) lists the Parent Agent, its Bots with their status, and New bot. The switcher says how many Bots the Parent Agent holds of the Bot Limit in force ("2 of 5"), and the New bot dialog which one the new Bot will be, that Bots take no place in the Agent Limit, and that they share the Parent Agent's memory (its Agent Size). Switching keeps the current tab.
 - Bot pages show the Bot's own Overview, Chat, Conversations, Tasks, Memory, Tool calls, Artifacts, Playbooks, Activity, Costs and settings.
 - An "Agent" menu group holds Logs, Resource usage, File sync, Restore points and Size, and always acts on the Parent Agent. Every Agent on either runtime shows it, with or without Bots.
 - Home shows the Parent Agent with its Bot count.

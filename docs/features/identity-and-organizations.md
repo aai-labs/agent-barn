@@ -101,6 +101,21 @@ place. Lowering the limit never removes Agents and holds none by itself; it only
 hires. Only a Tier holds Agents. Members read the limit in force on the Organization read, which the hire dialog
 uses to say so before the form.
 
+### Bot Limit
+
+Every Organization also has a Bot Limit: how many live Bots each of its Parent Agents may
+hold ([Agent Bots](agent-bots.md)). It is layered like the Agent Limit: the Organization's own
+`bot_limit` when a Platform Administrator has set one (`PUT
+/platform/organizations/{id}/bot-limit`, the **Bots** card on the Platform Organization page,
+audited as `organization.bot_limit.changed`), otherwise its Tier's `bot_limit`, otherwise the
+platform's `default_bot_limit` (the same Organizations settings, 5 until saved). There is no
+trial layer: a trial is on the Free Tier. Every layer is 0 to 10, as a Bot's slot names its
+ports (trigger `8100 + slot`, OpenClaw live `8110 + slot`); more needs a new port layout. It
+is checked when a Bot is added. Lowering it never removes or holds Bots; a Parent Agent over
+it keeps them and can't add another. Members read the limit in force as `bot_limit` on the
+Organization read, which the Bot switcher and New bot dialog use; the Platform read carries
+the Organization's own `bot_limit` and `bot_limit_in_force`.
+
 ## Source map
 
 | Concern                               | Authoritative source                                                                                                                                                                                                                                                                                  |

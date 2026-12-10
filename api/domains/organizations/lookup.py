@@ -40,6 +40,25 @@ class OrganizationLlmLimit:
 
 
 @dataclass(frozen=True)
+class OrganizationBotLimit:
+    """How many Bots each of an Organization's Parent Agents may hold: its own limit, its
+    Tier's, and the platform's default beneath both. Unlike the Agent Limit there is no
+    trial layer: a trial is on the Free Tier, whose limit applies."""
+
+    own: int | None
+    # The Bot Limit of the Tier it is on; None without a Tier.
+    tier: int | None = None
+
+    def in_force(self, *, default: Callable[[], int]) -> int:
+        """Its own limit, else its Tier's, else the platform's default, read only when it applies."""
+        if self.own is not None:
+            return self.own
+        if self.tier is not None:
+            return self.tier
+        return default()
+
+
+@dataclass(frozen=True)
 class OrganizationCredit:
     """An Organization's credit as of its last spend snapshot."""
 
@@ -138,6 +157,13 @@ class OrganizationLookupService:
             is_trial=organization.is_trial,
             tier=self.usage.summary(organization_id).agent_limit,
         )
+
+    def get_bot_limit(self, organization_id: UUID) -> OrganizationBotLimit | None:
+        """None when the Organization does not exist."""
+        organization = self.repository.get(organization_id)
+        if organization is None:
+            return None
+        return OrganizationBotLimit(own=organization.bot_limit, tier=self.usage.summary(organization_id).bot_limit)
 
     def get_credit(self, organization_id: UUID) -> OrganizationCredit | None:
         """None when the Organization does not exist."""

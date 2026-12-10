@@ -27,7 +27,8 @@ import { useBots } from "@/features/agents/hooks/use-bots";
 import { useModels } from "@/features/agents/hooks/use-models";
 import { agentStatus } from "@/features/agents/components/status-line";
 import type { Agent } from "@/features/agents/schemas";
-import { canAgent, currentModelOf, MAX_BOTS_PER_PARENT } from "@/features/agents/utils";
+import { canAgent, currentModelOf, DEFAULT_BOT_LIMIT } from "@/features/agents/utils";
+import { useOrganization } from "@/features/organizations/hooks/use-organization";
 
 import { useCachedAgent, useCachedAgentHealth } from "../hooks/use-cached-agent";
 import { useContextPanel } from "../hooks/use-context-panel";
@@ -215,9 +216,11 @@ function BotSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string;
   const parentId = current?.parentAgentId ?? agentId;
   const { agent: parent } = useAgent(parentId);
   const { bots } = useBots(parentId, { enabled: current !== undefined });
+  const { organization } = useOrganization(orgId);
   const [adding, setAdding] = useState(false);
   if (!current || !parent) return null;
-  const atLimit = bots.length >= MAX_BOTS_PER_PARENT;
+  const botLimit = organization?.botLimit ?? DEFAULT_BOT_LIMIT;
+  const atLimit = bots.length >= botLimit;
   const label = current.parentAgentId ? current.name : "Main";
 
   return (
@@ -240,7 +243,7 @@ function BotSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string;
           <DropdownMenuLabel className="flex items-baseline justify-between">
             Bots
             <span className="text-[12px] font-normal" style={{ color: "var(--ink-4)" }}>
-              {bots.length} of {MAX_BOTS_PER_PARENT}
+              {bots.length} of {botLimit}
             </span>
           </DropdownMenuLabel>
           {[parent, ...bots].map((candidate) => (
@@ -265,7 +268,7 @@ function BotSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string;
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled={atLimit} onSelect={() => setAdding(true)}>
                 <Plus aria-hidden />
-                <span className="flex-1">{atLimit ? `New bot (${MAX_BOTS_PER_PARENT} max)` : "New bot"}</span>
+                <span className="flex-1">{atLimit ? `New bot (${botLimit} max)` : "New bot"}</span>
               </DropdownMenuItem>
             </>
           )}
@@ -277,6 +280,7 @@ function BotSwitcher({ orgId, agentId, rest }: { orgId: string; agentId: string;
         <NewBotDialog
           parent={parent}
           botCount={bots.length}
+          botLimit={botLimit}
           onClose={() => setAdding(false)}
           onAdded={(bot) => {
             setAdding(false);

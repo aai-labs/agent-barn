@@ -18,7 +18,7 @@ export function useOrganizationSettings() {
     queryFn: async () => (await api.get<OrganizationSettings>(BASE, { schema: OrganizationSettingsSchema })).data,
   });
   const save = useMutation({
-    mutationFn: async (settings: { defaultAgentLimit: number }) =>
+    mutationFn: async (settings: { defaultAgentLimit?: number; defaultBotLimit?: number }) =>
       (await api.put<OrganizationSettings>(BASE, settings, { schema: OrganizationSettingsSchema })).data,
     onSuccess: (data) => client.setQueryData(KEY, data),
   });

@@ -9,6 +9,7 @@ import {
   mockShareSettingsRestricted,
 } from "../pages/data-support/agent-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
+import { org } from "../pages/data-support/organization-data-support.po";
 
 const SALES_ID = "66666666-6666-4666-8666-666666666661";
 const LAWYER_ID = "66666666-6666-4666-8666-666666666662";
@@ -127,6 +128,17 @@ test.describe("Agent Bots switcher", () => {
     await switcher(page).click();
 
     await expect(page.getByRole("menu")).toContainText("2 of 5");
+  });
+
+  test("the organization's own bot limit sets how many bots the parent may hold", async ({ page }) => {
+    const { data } = await setUp(page);
+    await data.organizations.interceptGetOrganization({ organization: org({ id: TEST_ORG_ID, bot_limit: 2 }) });
+    await goto(page);
+
+    await switcher(page).click();
+
+    await expect(page.getByRole("menu")).toContainText("2 of 2");
+    await expect(page.getByRole("menuitem", { name: "New bot (2 max)" })).toHaveAttribute("aria-disabled", "true");
   });
 
   test("a parent with five bots cannot add another", async ({ page }) => {

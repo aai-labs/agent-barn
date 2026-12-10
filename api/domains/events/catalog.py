@@ -108,6 +108,7 @@ ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED = "organization.agent_storage_sizes.cha
 AGENT_AGENT_STORAGE_SIZE_CHANGED = "agent.agent_storage_size.changed"
 ORGANIZATION_TRIAL_EXPIRED = "organization.trial.expired"
 ORGANIZATION_AGENT_LIMIT_CHANGED = "organization.agent_limit.changed"
+ORGANIZATION_BOT_LIMIT_CHANGED = "organization.bot_limit.changed"
 ORGANIZATION_TIER_CHANGED = "organization.tier.changed"
 ORGANIZATION_TIER_HOLDS_CHANGED = "organization.tier_holds.changed"
 ORGANIZATION_SUBSCRIPTION_STARTED = "organization.subscription.started"
@@ -634,6 +635,19 @@ class OrganizationAgentLimitChangedPayload(BaseModel):
     subject_display: str
 
 
+class OrganizationBotLimitChangedPayload(BaseModel):
+    """How many Bots each of an Organization's Parent Agents may hold, before and after;
+    None follows its Tier's or the default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    bot_limit: int | None
+    previous_bot_limit: int | None
+    actor_display: str
+    subject_display: str
+
+
 class OrganizationTierChangedPayload(BaseModel):
     """The Tier an Organization is on, before and after, by key; None is no Tier."""
 
@@ -1134,6 +1148,8 @@ class PlatformTierPayload(BaseModel):
     monthly_usage_usd: float
     one_time_credit_usd: float
     agent_limit: int
+    # Recorded since the Bot Limit; absent from earlier Events.
+    bot_limit: int | None = None
     allowed_platform_keys: list[str] | None
     features: list[str]
     contact_url: str | None
@@ -1379,6 +1395,7 @@ def build_default_event_registry() -> DomainEventRegistry:
         (ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED, OrganizationAgentStorageSizesChangedPayload),
         (AGENT_AGENT_STORAGE_SIZE_CHANGED, AgentAgentStorageSizeChangedPayload),
         (ORGANIZATION_AGENT_LIMIT_CHANGED, OrganizationAgentLimitChangedPayload),
+        (ORGANIZATION_BOT_LIMIT_CHANGED, OrganizationBotLimitChangedPayload),
         (ORGANIZATION_TIER_CHANGED, OrganizationTierChangedPayload),
         (ORGANIZATION_TIER_HOLDS_CHANGED, OrganizationTierHoldsChangedPayload),
         (ORGANIZATION_SUBSCRIPTION_STARTED, OrganizationSubscriptionPayload),

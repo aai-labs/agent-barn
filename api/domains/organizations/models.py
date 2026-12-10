@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -14,6 +14,7 @@ from sqlmodel import CheckConstraint, Field, SQLModel
 from sqlmodel import Field as SqlField
 
 from api.core.config import get_config
+from api.domains.agents.limits import DEFAULT_BOT_LIMIT, MAX_BOT_LIMIT
 from api.domains.usage.models import OrganizationTierRead, TierEntitlementsRead
 from api.infrastructure.litellm.client import ONE_OFF_BUDGET_WINDOW
 from api.infrastructure.postgres.models import BaseModel
@@ -58,6 +59,9 @@ class Organization(BaseModel, table=True):
     # How many Agents it may run, set by a Platform Administrator. NULL follows the
     # default: the trial setting for a trial, the deployment's for any other.
     agent_limit: int | None = Field(default=None, nullable=True)
+    # How many Bots each of its Parent Agents may hold, set by a Platform Administrator.
+    # NULL follows its Tier's, else the platform's default.
+    bot_limit: int | None = Field(default=None, nullable=True)
     # The Tier it is on. NULL: platform-managed, with no Tier restricting it.
     tier_id: UUID | None = Field(default=None, foreign_key="tier.id", nullable=True, ondelete="RESTRICT", index=True)
     # When holds apply to an Organization moved onto its Tier by a migration, unless its
@@ -108,6 +112,7 @@ class Organization(BaseModel, table=True):
         CheckConstraint("length(name) <= 255", name="check_name_length_max"),
         CheckConstraint("llm_budget_usd IS NULL OR llm_budget_usd >= 0", name="check_llm_budget_non_negative"),
         CheckConstraint("agent_limit IS NULL OR agent_limit >= 0", name="check_agent_limit_non_negative"),
+        CheckConstraint("bot_limit IS NULL OR bot_limit BETWEEN 0 AND 10", name="check_bot_limit_in_range"),
         CheckConstraint(
             "llm_own_budget_usd IS NULL OR (llm_own_budget_usd >= 0 AND llm_own_budget_usd <= llm_budget_usd)",
             name="check_llm_own_budget_within_ceiling",
@@ -237,6 +242,8 @@ class OrganizationRead(PydanticBaseModel):
     trial_agent_limit: int | None = None
     # Creation capacity, independent of which Agents this member may read.
     trial_agent_limit_reached: bool = False
+    # How many Bots each Parent Agent may hold: its own, its Tier's or the default.
+    bot_limit: int | None = None
     # The Tier it is on; None when it is platform-managed and unrestricted. Only the single
     # Organization read fills in these three.
     tier: OrganizationTierRead | None = None
@@ -281,6 +288,10 @@ class PlatformOrganizationRead(PydanticBaseModel):
     # The Agent limit in force, own, its Tier's or default; None means no limit. Only the
     # single Organization read fills it in.
     agent_limit_in_force: int | None = None
+    # Its own Bot limit; None when it follows its Tier's or the default.
+    bot_limit: int | None = None
+    # The Bot limit in force. Only the single Organization read fills it in.
+    bot_limit_in_force: int | None = None
     tier_id: UUID | None = None
     tier_assigned_by_platform: bool = False
     # Only the single Organization read fills in these two.
@@ -394,6 +405,15 @@ class OrganizationAgentLimitUpdate(PydanticBaseModel):
     agent_limit: int | None = PydanticField(ge=0, strict=True)
 
 
+class OrganizationBotLimitUpdate(PydanticBaseModel):
+    """How many Bots each of an Organization's Parent Agents may hold; null returns it to
+    its Tier's or the default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bot_limit: int | None = PydanticField(ge=0, le=MAX_BOT_LIMIT, strict=True)
+
+
 class OrganizationTrialEnd(PydanticBaseModel):
     """The spend limit an Organization goes on to when its trial ends."""
 
@@ -449,16 +469,22 @@ class PlatformOrganizationSettings(SQLModel, table=True):
         sa.CheckConstraint(
             "default_agent_limit >= 1", name="ck_platform_organization_settings_default_agent_limit_positive"
         ),
+        sa.CheckConstraint(
+            "default_bot_limit BETWEEN 0 AND 10", name="ck_platform_organization_settings_default_bot_limit_in_range"
+        ),
     )
     id: int = SqlField(default=1, primary_key=True)
     # How many Agents an Organization that is not a trial may run, unless it has its own.
     default_agent_limit: int
+    # How many Bots each Parent Agent may hold, unless its Organization or Tier sets one.
+    default_bot_limit: int = SqlField(default=DEFAULT_BOT_LIMIT, sa_column_kwargs={"server_default": "5"})
     updated_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
     updated_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
 
 
 class OrganizationSettingsRead(PydanticBaseModel):
     default_agent_limit: int
+    default_bot_limit: int = DEFAULT_BOT_LIMIT
     # None until the first save.
     updated_at: datetime | None = None
 
@@ -467,4 +493,14 @@ class OrganizationSettingsUpdate(PydanticBaseModel):
     """Omitting a setting leaves it as it is; none can be removed."""
 
     model_config = ConfigDict(extra="forbid")
-    default_agent_limit: int = PydanticField(ge=1, le=MAX_DEFAULT_AGENT_LIMIT, strict=True)
+    default_agent_limit: int | None = PydanticField(default=None, ge=1, le=MAX_DEFAULT_AGENT_LIMIT, strict=True)
+    default_bot_limit: int | None = PydanticField(default=None, ge=0, le=MAX_BOT_LIMIT, strict=True)
+
+    @model_validator(mode="after")
+    def _none_removed(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("name a setting to change")
+        for setting in self.model_fields_set:
+            if getattr(self, setting) is None:
+                raise ValueError(f"{setting} can't be removed")
+        return self

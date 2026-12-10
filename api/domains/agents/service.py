@@ -91,9 +91,9 @@ from api.domains.agents.exceptions import (
     refuse_on_bot,
 )
 from api.domains.agents.key_models import AgentKeyModelService
+from api.domains.agents.limits import MAX_BOT_LIMIT
 from api.domains.agents.llm_budget import AgentLlmBudgetService
 from api.domains.agents.models import (
-    MAX_BOTS_PER_PARENT,
     PROVIDER_DISPLAY_NAMES,
     Agent,
     AgentAssignedSkillRead,
@@ -1245,11 +1245,11 @@ class AgentService:
                 raise _manual_mixing_refused()
             _refuse_openclaw_bot_firecrawl(parent.agent_type, self._requested_providers(data, parent.organization_id))
             taken = {bot.bot_slot for bot in self.repository.find_live_bots(parent.id)}
-            slot = next((slot for slot in range(1, MAX_BOTS_PER_PARENT + 1) if slot not in taken), None)
-            if slot is None:
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT, f"A Parent Agent can have at most {MAX_BOTS_PER_PARENT} Bots"
-                )
+            bot_limit = self._bot_limit(parent.organization_id)
+            if len(taken) >= bot_limit:
+                raise HTTPException(status.HTTP_409_CONFLICT, f"A Parent Agent can have at most {bot_limit} Bots")
+            # The lowest free slot: under a limit of at most MAX_BOT_LIMIT one is always free.
+            slot = next(slot for slot in range(1, MAX_BOT_LIMIT + 1) if slot not in taken)
             definition = AgentCreate(
                 **dict(data),
                 agent_type=parent.agent_type,
@@ -1257,6 +1257,14 @@ class AgentService:
                 file_sync_enabled=False,
             )
             return self._create_agent(definition, context, parent_agent_id=parent.id, bot_slot=slot)
+
+    def _bot_limit(self, organization_id: UUID) -> int:
+        """How many Bots each of the Organization's Parent Agents may hold: its own limit,
+        its Tier's, else the platform's default. A lower limit keeps the Bots there are."""
+        limits = self.organization_lookup.get_bot_limit(organization_id)
+        if limits is None:
+            return self.organization_settings.default_bot_limit()
+        return limits.in_force(default=self.organization_settings.default_bot_limit)
 
     def _requested_providers(self, data: AgentDefinition, organization_id: UUID) -> set[str]:
         providers = {item.provider.value for item in data.secrets}
