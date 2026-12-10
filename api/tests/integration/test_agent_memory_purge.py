@@ -60,7 +60,7 @@ class Backend(HindsightClient):
         self.calls = []
         self.failure = None
 
-    def request(self, method, path, payload, *, params=None):
+    def request(self, method, path, payload, *, params=None, timeout=None):
         self.calls.append((method, path, params))
         if self.failure:
             raise HTTPException(self.failure, "upstream private error")
@@ -287,7 +287,7 @@ def test_retry_after_partial_document_deletion_removes_only_the_remaining_docume
     class PartialBackend(Backend):
         failed_once = False
 
-        def request(self, method, path, payload, *, params=None):
+        def request(self, method, path, payload, *, params=None, timeout=None):
             if method == "DELETE" and len(self.documents) == 1 and not self.failed_once:
                 self.failed_once = True
                 raise HTTPException(502, "unavailable")

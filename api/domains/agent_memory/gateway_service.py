@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from injector import inject, singleton
 from pydantic import ValidationError
 
+from api.core.config import Config
 from api.domains.agent_memory.gateway_models import (
     MemoryAccess,
     MemoryRecall,
@@ -31,6 +32,7 @@ class MemoryGatewayService:
     repository: AgentMemoryRepository
     client: HindsightClient
     spend_policy: MemorySpendPolicy
+    config: Config
 
     def authenticate(self, authorization: str | None) -> MemoryAccess:
         if not authorization:
@@ -86,7 +88,12 @@ class MemoryGatewayService:
                 if endpoint in {"memories", "reflect"}:
                     self.spend_policy.require_available(access.organization_id)
                 result = self.client.request(
-                    "POST", f"/v1/default/banks/org-{access.organization_id}/{endpoint}", rewritten
+                    "POST",
+                    f"/v1/default/banks/org-{access.organization_id}/{endpoint}",
+                    rewritten,
+                    # Callers abandon recall well before the general timeout; the
+                    # threadpool worker is not cancelled on disconnect.
+                    timeout=self.config.hindsight_recall_timeout_seconds if endpoint == "memories/recall" else None,
                 )
             else:
                 raise HTTPException(403, "Agent Memory operation is not allowed.")

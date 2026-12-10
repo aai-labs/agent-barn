@@ -27,13 +27,18 @@ class HindsightClient:
         payload: dict | None,
         *,
         params: Sequence[tuple[str, str]] | None = None,
+        timeout: float | None = None,
     ) -> HindsightResponse:
-        """`params` are built by the gateway; client query strings are never forwarded."""
+        """`params` are built by the gateway; client query strings are never forwarded.
+
+        `timeout` overrides `hindsight_request_timeout_seconds` for this request.
+        """
         if not self.config.hindsight_base_url or not self.config.hindsight_api_key:
             raise HTTPException(503, "Agent Memory backend is not configured.")
         try:
             # No environment proxy, redirect, runtime headers, or client query parameters.
-            with httpx.Client(timeout=self.config.hindsight_request_timeout_seconds, trust_env=False) as client:
+            timeout = self.config.hindsight_request_timeout_seconds if timeout is None else timeout
+            with httpx.Client(timeout=timeout, trust_env=False) as client:
                 response = client.request(
                     method,
                     self.config.hindsight_base_url.rstrip("/") + path,

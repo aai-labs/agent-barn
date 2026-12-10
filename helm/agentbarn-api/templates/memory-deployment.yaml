@@ -81,6 +81,8 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.memory.hindsightSecretName | required "memory.hindsightSecretName is required" }}
                   key: HINDSIGHT_API_TENANT_API_KEY
+            - name: HINDSIGHT_RECALL_TIMEOUT_SECONDS
+              value: {{ .Values.memory.hindsightRecallTimeoutSeconds | required "memory.hindsightRecallTimeoutSeconds is required" | quote }}
           readinessProbe:
             httpGet: {path: /health, port: memory}
           livenessProbe:

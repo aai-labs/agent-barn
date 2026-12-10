@@ -123,7 +123,11 @@ def main() -> None:
                     "PLATFORM_ADMIN_CREDENTIALS",
                     "HINDSIGHT_BASE_URL",
                     "HINDSIGHT_API_KEY",
+                    "HINDSIGHT_RECALL_TIMEOUT_SECONDS",
                 }
+                gateway_env = {entry["name"]: entry.get("value") for entry in pod["containers"][0]["env"]}
+                # Between Hermes' 8 s automatic-recall join and the 20 s explicit recall wait.
+                assert gateway_env["HINDSIGHT_RECALL_TIMEOUT_SECONDS"] == "10"
                 assert pod["automountServiceAccountToken"] is False
                 assert len(key_env) == 1
                 assert key_env[0]["valueFrom"]["secretKeyRef"] == {

@@ -154,6 +154,9 @@ class Config(BaseSettings):
     hindsight_base_url: str = ""
     hindsight_api_key: str = ""
     hindsight_request_timeout_seconds: int = Field(default=120, ge=1, le=600)
+    # Gateway recall only: above Hermes' 8 s automatic-recall join, below the 20 s
+    # `agentbarn-memory recall` wait, so abandoned recalls stop holding a worker.
+    hindsight_recall_timeout_seconds: int = Field(default=10, ge=1, le=600)
     communications_base_url: str = (
         "http://agentbarn-api-communications.agent-farm.svc.cluster.local:8002/communications/v1"
     )

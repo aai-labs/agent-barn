@@ -226,6 +226,8 @@ Kubernetes network reachability still relies on cluster policy and backend auth.
 
 The gateway sends only its own Hindsight bearer credential upstream and does not follow redirects or environment proxies. Upstream errors become generic errors without backend content or headers. Request logs contain Agent, Organization, canonical bank/endpoint, effective access tags, and status; memory content, client paths, and credentials are excluded.
 
+Recall is forwarded with `HINDSIGHT_RECALL_TIMEOUT_SECONDS` (default 10; Helm `memory.hindsightRecallTimeoutSeconds`). It sits above Hermes' 8-second automatic-recall wait and below the 20-second `agentbarn-memory recall` wait, because a client disconnect does not cancel the forwarding worker. A recall that exceeds it returns the generic 502 `Agent Memory backend is unavailable.` Retain, reflect, Organization Memory writes, and viewer requests keep `HINDSIGHT_REQUEST_TIMEOUT_SECONDS` (default 120). Both are per-phase httpx timeouts, so they bound the wait for a response that arrives in one piece.
+
 Organization suspension is not a current lifecycle state, so there is no suspension gate. Organization model costs are attributed through LiteLLM. Retain and reflect return 429 when combined observed runtime and memory spend reaches the Organization limit, or 503 when capped-Organization accounting data is unavailable or stale. Recall remains available. See [Costs](costs.md#organization-llm-budgets) for the authoritative spend-limit contract and its accounting delay. Deployment and credential rotation belong to [`operations.md`](../guidelines/operations.md#agent-memory-deployment).
 
 ## Runtime integration

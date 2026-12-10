@@ -19,6 +19,9 @@ def memory_gateway_is_ready():
         context.backend_requests = []
         context.backend_status = 200
         context.backend_response = {"accepted": True}
+        # Path suffix -> seconds the stand-in waits before answering; released at teardown.
+        context.backend_delays = {}
+        released = threading.Event()
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -37,6 +40,9 @@ def memory_gateway_is_ready():
                         "payload": json.loads(body) if body else None,
                     }
                 )
+                delay = next((s for suffix, s in context.backend_delays.items() if self.path.endswith(suffix)), 0)
+                if delay and released.wait(delay):
+                    return
                 self.send_response(context.backend_status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("X-Backend-Secret", "must-not-forward")
@@ -58,6 +64,7 @@ def memory_gateway_is_ready():
             context.memory_client = TestClient(create_memory_app(context.injector))
 
         def close_gateway():
+            released.set()
             context.memory_client.close()
             server.shutdown()
             server.server_close()

@@ -399,6 +399,9 @@ memory:
   replicaCount: 1
   hindsightBaseUrl: "http://hindsight:8888"
   hindsightSecretName: hindsight
+  # Gateway recall timeout: above Hermes' 8 s automatic-recall wait, below the 20 s
+  # `agentbarn-memory recall` wait. Retain and reflect keep the 120 s default.
+  hindsightRecallTimeoutSeconds: 10
   resources:
     requests:
       memory: 256Mi
