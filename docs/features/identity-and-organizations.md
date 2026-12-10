@@ -84,7 +84,8 @@ The UI resolves Organization View from `/dashboard/[orgId]`; Platform View lives
 
 ### Agent Limit
 
-Every Organization has an Agent Limit: how many live Agents it may run. It is the
+Every Organization has an Agent Limit: how many live Agents it may run. Bots
+take no place in it, as they run in their Parent Agent's pod ([Agent Bots](agent-bots.md)). It is the
 Organization's own `agent_limit` when a Platform Administrator has set one
 (`PUT /platform/organizations/{id}/agent-limit`, audited as
 `organization.agent_limit.changed`), otherwise its [Tier](tiers.md#an-organizations-tier)'s

@@ -1313,7 +1313,8 @@ class AgentService:
             self.usage.check(org_id, UsageAction.ADD_INTEGRATION)
         # Checked again under a lock when the Agent is stored; checked here too so a
         # refused create never allocates a LiteLLM key.
-        limits = self.organization_lookup.get_agent_limit(org_id)
+        # A Bot runs in its Parent Agent's pod and takes no place in the Agent Limit.
+        limits = self.organization_lookup.get_agent_limit(org_id) if parent_agent_id is None else None
         agent_limit = (
             limits.in_force(
                 trial_limit=self.trial_settings.agent_limit, default=self.organization_settings.default_agent_limit

@@ -13,7 +13,7 @@ from pydantic import BaseModel as PydanticBaseModel
 from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlmodel import Column, Enum, Index
+from sqlmodel import Column, Enum, Index, col
 from sqlmodel import Field as SqlField
 
 from api.domains.agent_sizes.models import AgentSizeOption
@@ -988,6 +988,18 @@ STORAGE_MOVE_STALE_SECONDS = 120
 # then leaves it for someone to finish.
 STORAGE_MOVE_ABANDONED_SECONDS = 900
 STORAGE_MOVE_MAX_AUTOMATIC_RESUMES = 3
+
+
+def takes_agent_limit_place(organization_id: UUID) -> tuple:
+    """SQL predicates for the Agents that take a place in an Organization's Agent Limit: its
+    live Parent Agents that aren't on hold. A Bot runs in its Parent Agent's pod, so it takes
+    none, and a held Agent gives its place up."""
+    return (
+        col(Agent.organization_id) == organization_id,
+        col(Agent.deleted_at).is_(None),
+        col(Agent.suspended_at).is_(None),
+        col(Agent.parent_agent_id).is_(None),
+    )
 
 
 def pod_agent_id(agent: Agent) -> UUID:

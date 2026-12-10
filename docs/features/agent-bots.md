@@ -9,7 +9,7 @@ A **Bot** is a full Agent created from its **Parent Agent**'s page. It has its o
 - Same runtime. A Bot takes its Parent Agent's runtime, Hermes or OpenClaw, and a Parent Agent and its Bots never mix runtimes.
 - One level. A Bot cannot have Bots, and a Parent Agent is never itself a Bot.
 - A Bot belongs to its Parent Agent's Organization, and its parent link never changes.
-- At most 5 Bots per Parent Agent. Each Bot counts toward the Organization's Agent limit, so an Organization limited to one Agent cannot add Bots.
+- At most 5 Bots per Parent Agent. Bots take no place in the Organization's Agent Limit: they run in their Parent Agent's pod, so an Organization limited to one Agent can still give it Bots. Tier Holds hold Parent Agents only; a held Parent Agent's Bots stop with it.
 - The Parent Agent is the first bot: it keeps its own profile or agent, Template and Connections.
 - Bots appear only inside their Parent Agent. Home and Agent lists show Parent Agents; a Bot keeps its own Agent id and URL. `GET /organizations/{organization_id}/agents?include_bots=true` also returns the Bots the caller can read, each with its `parent_agent_id`. Home (the Team page) uses it once to show each card's Bots and each list row's Bot rows ([Agents](agents.md)), the Organization Tasks page to name and filter by Bots, and the workflow Run dialog and editor to offer a Bot to run as or as the default Agent.
 

@@ -65,6 +65,20 @@ def agents_named(*names: str, status: AgentStatus = AgentStatus.STOPPED):
     return step
 
 
+def bots_of(parent_name: str, *names: str):
+    """Bots of an Agent `agents_named` made, created after everything before them."""
+
+    def step(context):
+        parent = context.agents[parent_name]
+        for slot, name in enumerate(names, start=1):
+            there_is_an_agent(name=name, parent_agent_id=parent.id, bot_slot=slot, agent_type=parent.agent_type)(
+                context
+            )
+            context.agents[name] = context.agent
+
+    return step
+
+
 def stored(context, agent_name: str) -> Agent:
     from sqlmodel import Session
 
@@ -130,6 +144,36 @@ def test_a_lower_tier_holds_and_stops_the_newest_agents():
                 has_entries(reason="tier", held_agent_ids=[str(context.agents["Newest"].id)], released_agent_ids=[]),
             )
             assert_that(read_organization(context, context.owner_token), has_entries(over_tier=False))
+
+
+def test_a_lower_tier_holds_parent_agents_only_as_bots_take_no_place():
+    with given(_setup(agents_named("Oldest"), bots_of("Oldest", "Sales", "Lawyer"), agents_named("Newest"))) as context:
+        with when("the Organization, with two Agents and two Bots, is put on Free"):
+            put_on(context, "free")
+
+        with then("the oldest Agent and its Bots are kept and only the newest Agent is held"):
+            for kept in ("Oldest", "Sales", "Lawyer"):
+                assert_that(stored(context, kept).suspended_at, is_(none()))
+            assert_that(stored(context, "Newest").suspended_at, is_(not_none()))
+            assert_that(read_organization(context, context.owner_token), has_entries(over_tier=False))
+
+
+def test_a_bot_held_before_bots_took_no_place_is_released_at_the_limit():
+    def sales_was_held(context):
+        sales = stored(context, "Sales")
+        sales.suspend(SuspensionReason.TIER, datetime.now(UTC))
+        context.injector.get(PostgresRepositoryDelegate).save(sales)
+
+    with given(_setup(agents_named("Oldest"), bots_of("Oldest", "Sales"))) as context:
+        put_on(context, "free")
+        sales_was_held(context)
+
+        response = context.client.post(
+            holds_url(context, f"/agents/{context.agents['Sales'].id}/release"), headers=as_owner(context)
+        )
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(stored(context, "Sales").suspended_at, is_(none()))
 
 
 def test_a_held_agent_cannot_start():

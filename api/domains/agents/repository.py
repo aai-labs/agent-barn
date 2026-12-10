@@ -39,6 +39,7 @@ from api.domains.agents.models import (
     SecretProvider,
     StorageMoveOutcome,
     StorageMoveStep,
+    takes_agent_limit_place,
 )
 from api.domains.artifacts.models import ArtifactBucket
 from api.domains.communications.email_address_repository import release_agent_email_addresses
@@ -470,20 +471,9 @@ class AgentRepository:
             ]
 
     def count_toward_agent_limit(self, org_id: UUID) -> int:
-        """Live Agents that take a place in the Agent Limit: a suspended Agent doesn't."""
+        """Agents that take a place in the Agent Limit (`takes_agent_limit_place`)."""
         with Session(self.delegate.engine) as session:
-            return (
-                session.scalar(
-                    select(func.count())
-                    .select_from(Agent)
-                    .where(
-                        col(Agent.organization_id) == org_id,
-                        col(Agent.deleted_at).is_(None),
-                        col(Agent.suspended_at).is_(None),
-                    )
-                )
-                or 0
-            )
+            return session.scalar(select(func.count()).select_from(Agent).where(*takes_agent_limit_place(org_id))) or 0
 
     def find_live_ids_by_org(self, org_id: UUID) -> list[UUID]:
         """Ids of an Organization's non-deleted Agents, oldest first. Unscoped: for
@@ -1146,13 +1136,7 @@ class AgentRepository:
                     {"lock_key": f"agent-limit:{agent.organization_id}"},
                 )
                 live = session.scalar(
-                    select(func.count())
-                    .select_from(Agent)
-                    .where(
-                        col(Agent.organization_id) == agent.organization_id,
-                        col(Agent.deleted_at).is_(None),
-                        col(Agent.suspended_at).is_(None),
-                    )
+                    select(func.count()).select_from(Agent).where(*takes_agent_limit_place(agent.organization_id))
                 )
                 if (live or 0) >= agent_limit:
                     raise AgentLimitReached(agent_limit)

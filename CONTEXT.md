@@ -41,7 +41,7 @@ The one-off Model Spend Limit a new Trial Organization starts with: the Free Tie
 _Avoid_: free credits, balance, allowance
 
 **Agent Limit**:
-How many live Agents an Organization may run: its own, when a Platform Administrator has set one, otherwise its Tier's, otherwise the trial setting for a Trial Organization or the deployment's default for any other. Lowering it never removes Agents; it only refuses new hires.
+How many live Parent Agents an Organization may run (a Bot runs in its Parent Agent's pod and takes no place): its own, when a Platform Administrator has set one, otherwise its Tier's, otherwise the trial setting for a Trial Organization or the deployment's default for any other. Lowering it never removes Agents; it only refuses new hires.
 _Avoid_: seat count, agent quota, plan size
 
 **Tier**:

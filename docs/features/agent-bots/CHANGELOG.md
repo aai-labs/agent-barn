@@ -79,6 +79,11 @@ From a spike on 2026-11-11 against OpenClaw `2026.8.2` in local k3d: a real Open
 
 ## Changes
 
+### 2026-12-10 — Bots take no place in the Agent Limit
+
+- Fixed: every Bot counted toward the Organization's Agent Limit, so an Organization limited to 10 Agents could run, say, 2 Agents with 4 Bots each and no more, though Bots add no pod.
+- Now only live Parent Agents that aren't on hold take a place (`takes_agent_limit_place`), in hiring, the Organization read's `agent_limit_reached`, `over_tier` and Tier Holds. Adding a Bot never meets the limit. Holds pick Parent Agents only, and a Bot held earlier can be released without a place.
+
 ### 2026-12-10 — Bots show on the Team page
 
 - Fixed: the Team page showed a parent's Bots only as "N bots" text, so an Organization Admin who counted the platform's Agents page (which lists Bots as Agents) found the Bots missing from their team.
