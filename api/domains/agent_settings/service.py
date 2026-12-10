@@ -99,7 +99,8 @@ class AgentSettingsService:
         sent, so turning them off also stops one already queued."""
         settings = self.repository.get_for_org(organization_id)
         previous = settings.volume_alerts_enabled if settings else None
-        if candidate == previous:
+        # On and unset both mean on: switching between them changes nothing worth recording.
+        if (candidate is not False) == (previous is not False):
             return
         inheriting, override = self.agent_repository.count_by_model_source(organization_id)
         result = self.repository.set_volume_alerts_with_event(

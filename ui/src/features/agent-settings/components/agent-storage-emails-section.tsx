@@ -60,7 +60,7 @@ export function AgentStorageEmailsPanel({ canEdit }: { canEdit: boolean }) {
     >
       {isLoading || !settings ? (
         <div className="flex items-center gap-2 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
-          <Loader2 size={15} className="animate-spin" /> Loading Agent defaults…
+          <Loader2 size={15} className="animate-spin" /> Loading storage emails…
         </div>
       ) : editing && canEdit ? (
         <div className="flex max-w-xl flex-col gap-4">
