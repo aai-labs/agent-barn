@@ -2096,6 +2096,11 @@
   ],
   [
     "PUT",
+    "/platform/organizations/{organization_id}/bot-limit",
+    "set_organization_bot_limit_platform_organizations__organization_id__bot_limit_put"
+  ],
+  [
+    "PUT",
     "/platform/organizations/{organization_id}/llm-budget",
     "set_organization_llm_budget_platform_organizations__organization_id__llm_budget_put"
   ],

@@ -79,6 +79,27 @@ From a spike on 2026-11-11 against OpenClaw `2026.8.2` in local k3d: a real Open
 
 ## Changes
 
+### 2026-12-10 — The Platform Agents page lists Parent Agents and names their Bots
+
+- Fixed: the Platform Agents page listed each Bot as an Agent of its own, with size and storage overrides the API refuses on a Bot and a Restart that restarts its Parent Agent's pod, and counted it in the Organization's Agents.
+- Now `GET /platform/agents` lists Parent Agents only, each with its live `bots`, and a search matches a Bot's name too. A row names its Bots ("2 bots · Lawyer, Sales"), the Organization header counts both, and Restart says the Bots restart with it.
+
+### 2026-12-10 — The Bot Limit is a setting
+
+- Changed: a Parent Agent could hold at most 5 Bots, fixed in code (`MAX_BOTS_PER_PARENT`), with no way for a Platform Administrator to change it or for an Owner to see why the sixth was refused.
+- Now the Bot Limit is layered like the Agent Limit: the Organization's own (`PUT /platform/organizations/{id}/bot-limit`, audited as `organization.bot_limit.changed`), its Tier's `bot_limit`, else the platform's `default_bot_limit` (5). Each is 0–10, since a Bot's slot names its ports; the slot check now allows 1–10 (`c4b2e7f19d30`). The Organization read carries the limit in force for the switcher and New bot dialog. Lowering it keeps existing Bots.
+- Follow-up: more than 10 Bots per Parent Agent needs a new port layout.
+
+### 2026-12-10 — Bots take no place in the Agent Limit
+
+- Fixed: every Bot counted toward the Organization's Agent Limit, so an Organization limited to 10 Agents could run, say, 2 Agents with 4 Bots each and no more, though Bots add no pod.
+- Now only live Parent Agents that aren't on hold take a place (`takes_agent_limit_place`), in hiring, the Organization read's `agent_limit_reached`, `over_tier` and Tier Holds. Adding a Bot never meets the limit. Holds pick Parent Agents only, and a Bot held earlier can be released without a place.
+
+### 2026-12-10 — Bots show on the Team page
+
+- Fixed: the Team page showed a parent's Bots only as "N bots" text, so an Organization Admin who counted the platform's Agents page (which lists Bots as Agents) found the Bots missing from their team.
+- Now a card fans the Bots' faces out behind the parent's avatar and names them, and a list row opens to a row per Bot with its own status, model, channels and activity (opened rows kept in the URL). Search and filters match Bots too, opening the parent on the match. The team's health read includes running Bots, split into requests of 100 Agents, the API's limit.
+
 ### 2026-11-19 — AF-445 — A Bot's scheduled run can end its own schedule
 
 - Fixed: in local k3d, a Bot asked in Web Chat for "every minute, 3 quotes, then delete the schedule" could not delete it. Each run's `automations list` returned no jobs, so the run said the schedule was removed and set its Task done; the Tasks plugin put it back in progress, and the job kept running. `agentbarn-bot-env` pinned the job's unrouted delivery to the Bot's account, while OpenClaw recorded the job's owner account from the Web Chat turn, which has none (`default`). OpenClaw runs a job under its delivery account and lets a run list, read or remove its own job only when that matches the owner account. The Parent Agent was unaffected: both are `default`, and its run removed its job and finished its Task.

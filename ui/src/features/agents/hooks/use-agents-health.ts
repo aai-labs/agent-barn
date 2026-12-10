@@ -9,6 +9,9 @@ import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organ
 import { AgentHealthSchema, type AgentHealth } from "../schemas";
 import { agentsKey } from "../utils";
 
+/** The most `agent_ids` the API's health route takes in one request. */
+const HEALTH_BATCH_LIMIT = 100;
+
 const AgentHealthItemsSchema = z.array(AgentHealthSchema.extend({ agentId: z.string().uuid() }));
 
 /**
@@ -25,24 +28,31 @@ export function useAgentsHealth(agentIds: string[], refetchIntervalMs: number) {
   useQuery({
     queryKey: [...agentsKey.all, "health-batch", orgApiBase, ids],
     queryFn: async () => {
-      // One agent_ids parameter per Agent, as the API reads a list.
-      const query = new URLSearchParams(ids.map((id) => ["agent_ids", id]));
-      let response;
+      // One agent_ids parameter per Agent, as the API reads a list, and at most as many
+      // per request as it accepts; a larger team, Bots included, takes a request per chunk.
+      const chunks: string[][] = [];
+      for (let start = 0; start < ids.length; start += HEALTH_BATCH_LIMIT) chunks.push(ids.slice(start, start + HEALTH_BATCH_LIMIT));
+      let items: z.infer<typeof AgentHealthItemsSchema>;
       try {
-        response = await api.get<z.infer<typeof AgentHealthItemsSchema>>(
-          `${orgApiBase}/agents/health?${query.toString()}`,
-          { schema: AgentHealthItemsSchema },
+        const responses = await Promise.all(
+          chunks.map((chunk) =>
+            api.get<z.infer<typeof AgentHealthItemsSchema>>(
+              `${orgApiBase}/agents/health?${new URLSearchParams(chunk.map((id) => ["agent_ids", id])).toString()}`,
+              { schema: AgentHealthItemsSchema },
+            ),
+          ),
         );
+        items = responses.flatMap((response) => response.data);
       } catch (error) {
         // Unknown now, rather than the last answer: each Agent reads as an error, as a
         // failed request of its own used to.
         for (const id of ids) queryClient.setQueryData<AgentHealth>(agentsKey.health(id), { status: "error" });
         throw error;
       }
-      for (const { agentId, ...health } of response.data) {
+      for (const { agentId, ...health } of items) {
         queryClient.setQueryData<AgentHealth>(agentsKey.health(agentId), health);
       }
-      return response.data;
+      return items;
     },
     enabled: ids.length > 0,
     refetchInterval: refetchIntervalMs,

@@ -21,6 +21,7 @@ type PlatformAgent = {
   agent_storage_size_set_by_platform?: boolean;
   provisioned_storage_bytes?: number | null;
   storage_move?: Record<string, unknown> | null;
+  bots?: { id: string; name: string; status: string }[];
 };
 
 function option({
