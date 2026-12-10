@@ -167,6 +167,13 @@ export const AgentSchema = z.object({
   agentStorageSizeSetByPlatform: z.boolean().default(false),
   /** What its volume asks for, as last read; null until it has started. */
   provisionedStorageBytes: z.number().int().nullable().default(null),
+  /** How full its volume was when last measured, as `df` counts it; null when it could not be
+   *  (why in volumeNotMeasured) or before it was first measured. */
+  volumeUsedBytes: z.number().int().nullable().default(null),
+  volumeAvailableBytes: z.number().int().nullable().default(null),
+  /** When: for a stopped Agent, the last figure it reported before it stopped. */
+  volumeMeasuredAt: z.string().nullable().default(null),
+  volumeNotMeasured: z.enum(["not_mounted", "size_not_enforced", "no_reading"]).nullable().catch(null).default(null),
   /** A move of its files to another storage size: running, interrupted, or how the last one ended. */
   storageMove: AgentStorageMoveSchema.nullish(),
   /** True when a running Agent's pod was built from older platform code or images. */

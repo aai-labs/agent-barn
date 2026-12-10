@@ -4,6 +4,8 @@ its row and stages one event per level reached. The decisions are covered in
 health scenarios' mocks.
 """
 
+from datetime import UTC, datetime
+
 import pytest
 from fastapi import status
 from hamcrest import assert_that, contains_exactly, equal_to, has_entries, none, not_none
@@ -18,7 +20,7 @@ from api.domains.events.catalog import AGENT_VOLUME_NEARLY_FULL, ORGANIZATION_AG
 from api.domains.events.models import OutboxMessage
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given
-from api.tests.integration.test_agent_settings import _SETTINGS, _auth, _given
+from api.tests.integration.test_agent_settings import _AGENTS, _SETTINGS, _auth, _given
 from api.tests.integration.test_environment_health import (
     _BASE_GIVEN,
     _agent_labels,
@@ -32,6 +34,7 @@ from api.tests.integration.test_environment_health import (
     _volume_gauges,
 )
 from api.tests.integration.test_spend_limits import events_named
+from api.tests.steps.agent import there_is_an_agent
 
 
 def _session(context) -> Session:
@@ -146,3 +149,35 @@ def test_each_change_to_the_switch_is_audited_once():
             if event.payload["setting"] == "volume_alerts_enabled"
         ]
         assert_that(event.payload, has_entries(previous=None, current=False))
+
+
+# --- the Agent's page --------------------------------------------------------------------
+
+
+def test_an_agent_shows_how_full_its_volume_was_last_measured():
+    with given([*_given(), there_is_an_agent()]) as context:
+        url = f"{_AGENTS}/{context.agent.id}"
+        unmeasured = context.client.get(url, headers=_auth(context)).json()
+        measured_at = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
+        context.injector.get(AgentRepository).record_volume_state(
+            context.agent.id,
+            volume_used_bytes=800,
+            volume_available_bytes=200,
+            volume_measured_at=measured_at,
+            volume_not_measured=None,
+        )
+        measured = context.client.get(url, headers=_auth(context)).json()
+
+        assert_that(
+            unmeasured,
+            has_entries(volume_used_bytes=None, volume_available_bytes=None, volume_measured_at=None),
+        )
+        assert_that(
+            measured,
+            has_entries(
+                volume_used_bytes=800,
+                volume_available_bytes=200,
+                volume_measured_at="2026-12-10T09:00:00Z",
+                volume_not_measured=None,
+            ),
+        )

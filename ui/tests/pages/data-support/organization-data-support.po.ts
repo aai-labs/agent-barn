@@ -39,6 +39,8 @@ export function agentSettings(overrides: Record<string, unknown> = {}) {
     effective_idle_autostop_days: 7,
     platform_idle_autostop_enabled: true,
     platform_idle_autostop_days: 7,
+    volume_alerts_enabled: null,
+    effective_volume_alerts_enabled: true,
     updated_at: null,
     ...overrides,
   };
@@ -463,6 +465,14 @@ export class OrganizationDataSupport {
             ...current,
             default_agent_llm_budget_usd: amount,
             effective_default_agent_llm_budget_usd: amount ?? 25,
+          };
+        }
+        if ("volume_alerts_enabled" in body) {
+          // Null turns them back on: they are on until an organization turns them off.
+          current = {
+            ...current,
+            volume_alerts_enabled: body.volume_alerts_enabled,
+            effective_volume_alerts_enabled: body.volume_alerts_enabled !== false,
           };
         }
         if ("idle_autostop_enabled" in body) current = { ...current, idle_autostop_enabled: body.idle_autostop_enabled };

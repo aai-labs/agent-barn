@@ -7,6 +7,7 @@ import { MemoryItemsViewer } from "@/features/agent-memory/components/memory-ite
 import { MemoryAccessPanel } from "@/features/agent-memory/components/memory-access-panel";
 import { AgentDefaultsPanel } from "@/features/agent-settings/components/agent-defaults-panel";
 import { AgentIdleAutostopPanel } from "@/features/agent-settings/components/agent-idle-autostop-section";
+import { AgentStorageEmailsPanel } from "@/features/agent-settings/components/agent-storage-emails-section";
 import { ConnectAiAppPanel } from "@/features/connected-apps/components/connect-ai-app-panel";
 import { UnusualActivityPanel } from "@/features/anomalies/components/unusual-activity-panel";
 import { useAnomalyAvailability } from "@/features/anomalies/hooks/use-anomaly-availability";
@@ -60,7 +61,12 @@ export default function SettingsPage() {
             </div>
           }
         >
-          {section.key === "agents" && <AgentDefaultsPanel canEdit={canManage} />}
+          {section.key === "agents" && (
+            <div className="flex flex-col gap-6">
+              <AgentDefaultsPanel canEdit={canManage} />
+              <AgentStorageEmailsPanel canEdit={canManage} />
+            </div>
+          )}
           {section.key === "spend-limits" && <SpendLimitsPanel />}
           {section.key === "idle-agents" && <AgentIdleAutostopPanel canEdit={canManage} />}
           {section.key === "templates" && (

@@ -1,3 +1,4 @@
+import { meterTone } from "@/features/resource-usage/utils";
 import { ApiError } from "@/shared/api/error/errors";
 
 export const agentStorageSizesKey = {
@@ -21,6 +22,31 @@ export const MAX_STORAGE_GIB = 1024;
 /** "20 GiB". Sizes are always whole GiB. */
 export function formatStorage(bytes: number): string {
   return `${Math.round(bytes / GIB)} GiB`;
+}
+
+/** How full an Agent's storage was when last measured, at the meters' thresholds: "warning"
+ *  from 75%, "critical" from 90%, as its emails and the Environment health page say. */
+export type StorageUsage = {
+  usedBytes: number;
+  totalBytes: number;
+  percent: number;
+  level: "ok" | "warning" | "critical";
+};
+
+export function storageUsage(agent: {
+  volumeUsedBytes: number | null;
+  volumeAvailableBytes: number | null;
+}): StorageUsage | null {
+  const { volumeUsedBytes: used, volumeAvailableBytes: available } = agent;
+  if (used === null || available === null || used + available <= 0) return null;
+  const ratio = used / (used + available);
+  const tone = meterTone(ratio);
+  return {
+    usedBytes: used,
+    totalBytes: used + available,
+    percent: Math.round(ratio * 100),
+    level: tone === "err" ? "critical" : tone === "warn" ? "warning" : "ok",
+  };
 }
 
 /** "Large · 20 GiB". */

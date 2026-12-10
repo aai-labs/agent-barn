@@ -2130,6 +2130,13 @@ class AgentRead(PydanticBaseModel):
     agent_storage_size_set_by_platform: bool = False
     #: What its volume asks for, as last read; null until it has started.
     provisioned_storage_bytes: int | None = None
+    #: How full its volume was when last measured, as `df` counts it; both null when it
+    #: could not be, with why in `volume_not_measured`, or before it was first measured.
+    volume_used_bytes: int | None = None
+    volume_available_bytes: int | None = None
+    #: When: for a stopped Agent, the last figure it reported before it stopped.
+    volume_measured_at: datetime | None = None
+    volume_not_measured: str | None = None
     update_available: bool = False
     #: A managed update is running. Lifecycle and restore point actions are
     #: refused until it ends; a client polls until this goes back to false.
