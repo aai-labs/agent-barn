@@ -12,7 +12,7 @@ import { agentsKey } from "../utils";
 /** The most `agent_ids` the API's health route takes in one request. */
 const HEALTH_BATCH_LIMIT = 100;
 
-const AgentHealthItemsSchema =z.array(AgentHealthSchema.extend({ agentId: z.string().uuid() }));
+const AgentHealthItemsSchema = z.array(AgentHealthSchema.extend({ agentId: z.string().uuid() }));
 
 /**
  * The health of every Agent a list page shows, in one request per poll instead of one

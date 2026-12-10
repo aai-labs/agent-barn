@@ -176,6 +176,23 @@ def test_a_bot_held_before_bots_took_no_place_is_released_at_the_limit():
         assert_that(stored(context, "Sales").suspended_at, is_(none()))
 
 
+def test_the_holds_read_leaves_out_bots_unless_one_is_still_held():
+    # The panel counts every Agent it lists as kept or held, so an unheld Bot listed would
+    # take a place the Organization has, and block releasing a held Agent.
+    with given(_setup(agents_named("Oldest"), bots_of("Oldest", "Sales", "Lawyer"), agents_named("Newest"))) as context:
+        put_on(context, "free")
+        lawyer = stored(context, "Lawyer")
+        lawyer.suspend(SuspensionReason.TIER, datetime.now(UTC))
+        context.injector.get(PostgresRepositoryDelegate).save(lawyer)
+
+        response = context.client.get(holds_url(context), headers=as_owner(context))
+
+        assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
+        assert_that(
+            sorted(agent["name"] for agent in response.json()["agents"]), equal_to(["Lawyer", "Newest", "Oldest"])
+        )
+
+
 def test_a_held_agent_cannot_start():
     with given(_setup(agents_named("Oldest", "Newest"))) as context:
         put_on(context, "free")

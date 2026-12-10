@@ -21,8 +21,9 @@ export const OrganizationSchema = z.object({
   // How many agents a trial may run; only the organization read carries it.
   trialAgentLimit: z.number().int().nullable().optional(),
   trialAgentLimitReached: z.boolean().optional(),
-  // How many bots each of its agents may hold; only the organization read carries it.
-  botLimit: z.number().int().optional(),
+  // How many bots each of its agents may hold. The organization read gives the limit in
+  // force; a create or update reads the organization's own, null when it follows the default.
+  botLimit: z.number().int().nullable().optional(),
   // The tier it is on, null when it has none; only the organization read carries these three.
   tier: OrganizationTierSchema.nullable().optional(),
   entitlements: TierEntitlementsSchema.nullable().optional(),
