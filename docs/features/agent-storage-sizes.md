@@ -70,6 +70,14 @@ At every start, `AgentService._ensure_volume` resolves the Agent's storage size 
 
 A restore point's own volume holds the Agent's storage and a margin: the larger of its storage size and what its volume asks for, a tenth more and 512Mi, rounded up to 256Mi (a 1 GiB Agent gets 1792Mi, a 20 GiB one 23040Mi), and at least `RESTORE_POINT_SIZE`. The margin lets an archive of a full volume of incompressible data fit where sizes are enforced, since tar pads every file and the volume's own filesystem keeps space for itself (`RestorePointService._backup_volume_size`, `archive_volume_bytes`). Each one counts toward a namespace storage quota.
 
+## How full it is
+
+The `volume-alerts` CronJob (`volumeAlerts` in the API chart, every ten minutes; `make run-volume-alerts` runs it by hand, `--watch` keeps it going locally) measures every live Agent's volume the way [environment health](environment-health.md) does (`EnvironmentHealthService.agent_volume_usage`) and records it on the Agent: `volume_used_bytes` and `volume_available_bytes` as `df` counts them, `volume_measured_at`, and, when it could not be measured, why in `volume_not_measured` (`not_mounted`, `size_not_enforced`, `no_reading`). A stopped Agent keeps the last figure it reported, with when. A pass whose measurement fails records nothing, rather than clearing every figure. It writes only those columns.
+
+The Storage tile says how much is used ("300 MiB of 1 GiB used", "… when it last ran" for a stopped Agent), and the Agent page warns from 75% and again from 90%, with a link to the tile for whoever holds `agent.size.manage`. The UI applies the meters' thresholds (`METER_WARN_RATIO`, `METER_CRITICAL_RATIO`), the same as environment health's.
+
+**Emails.** A running Agent whose volume reaches a level it has not been alerted at, warning (75%) or critical (90%), publishes `agent.volume.nearly_full`, and `volume_alerted_level` records it once the Event is staged; a publish that fails is tried again on the next pass. A volume back below 75% clears it, so filling again alerts again. A stopped Agent's last figure and a volume that can't be measured never alert, and leave the level as it was. `AgentVolumeEmailHandler` emails whoever holds `agent.size.manage` (Owners and Admins), with a link to the Agent's storage, unless the Organization turned the emails off (`volume_alerts_enabled` in Agent Settings, Settings → Agents → Storage emails; on until turned off) or the Agent was deleted since; both are read at send time. Turning `volumeAlerts.enabled` off stops the CronJob, so the emails and the figures stop for the whole deployment. Slack hears of the same volumes from the monitoring chart's `AgentVolumeNearlyFull` rule ([operations](../guidelines/operations.md)).
+
 ## Storage that doesn't enforce sizes
 
 `STORAGE_ENFORCES_SIZE` (deploy setting, default `false`; Helm `storageEnforcesSize`; GitHub Variables per environment: `STORAGE_ENFORCES_SIZE` for production, `STAGING_STORAGE_ENFORCES_SIZE` for staging, `PUBLIC_STORAGE_ENFORCES_SIZE` for public hosted deploys) says whether the Agents' storage class (`AGENT_STORAGE_CLASS`, else `STORAGE_CLASS`; the API reads it as `STORAGE_CLASS`) holds a volume to the size it asks for. The API cannot read StorageClasses on a tenant cluster, so whoever deploys says so. While it is false, Platform Settings → Agent storage and the Organization card warn that sizes are not limits, and an Agent's Storage tile says it can store more. `GET /api/v1/platform/agent-storage-sizes/enforcement` and `OrganizationAgentStorageSizesRead.sizes_enforced` carry it.
@@ -84,7 +92,7 @@ On local-path the size is a label: the volume can fill the node's disk whatever 
 
 ## Events
 
-`platform.agent_storage_size.created`, `.changed` (one per field that moved; a default switch records both sides in one correlation) and `.deleted`, Platform scope, Security Audit. See [domain events](domain-events.md).
+`platform.agent_storage_size.created`, `.changed` (one per field that moved; a default switch records both sides in one correlation) and `.deleted`, Platform scope, Security Audit. `agent.volume.nearly_full`, Organization scope, carries the Agent, the level and its figures, and is emailed. Turning the storage emails off or on is `organization.agent_settings.changed` with `setting: volume_alerts_enabled`. See [domain events](domain-events.md).
 
 ## Source map
 
@@ -98,6 +106,9 @@ On local-path the size is a label: the volume can fill the node's disk whatever 
 | An Agent's choice, whether it needs a move | `../../api/domains/agents/repository.py` (`set_agent_storage_size_with_event`) |
 | Asking for, claiming and finishing a move | `../../api/domains/agents/service.py` (`set_agent_storage_size`, `request_storage_move`, `finish_storage_move`), `../../api/domains/agents/repository.py` (`claim_storage_move`, `resume_storage_move`, `find_abandoned_storage_moves`) |
 | Finishing moves nobody is running | `../../api/domains/agents/storage_move_resume.py`, `../../helm/agentbarn-api/templates/storage-move-resume-cronjob.yaml` |
+| How full each Agent's volume is, and its alerts | `../../api/domains/agents/volume_alerts.py`, `../../helm/agentbarn-api/templates/volume-alerts-cronjob.yaml` |
+| Storage emails | `../../api/domains/agents/event_handlers.py` (`AgentVolumeEmailHandler`), `../../api/infrastructure/email/templates/agent-volume-template.mjml` |
+| Storage usage on the Agent page | `../../ui/src/features/agents/components/agent-storage-tile.tsx`, `../../ui/src/features/agents/components/agent-storage-full-notice.tsx` |
 | Running a move | `../../api/domains/agents/storage_move.py` |
 | The move's backup, measuring its files, ownership on a new volume | `../../api/domains/restore_points/service.py` (`capture_for_storage_move`, `restore_for_storage_move`, `discard_storage_move_backup`), `../../api/domains/agents/restore_point_job.py` |
 | Creating and enlarging the volume | `../../api/domains/agents/service.py` (`_ensure_volume`), `../../api/domains/agents/builders/common.py` (`build_pvc`) |
