@@ -25,7 +25,7 @@ from api.infrastructure.hindsight.client import HindsightClient, HindsightRespon
 logger = logging.getLogger(__name__)
 _BANK_PATH = re.compile(r"^v1/default/banks/[^/]+/(memories/recall|memories|reflect)$")
 _OPERATION_PATH = re.compile(r"^v1/default/banks/[^/]+/operations/[^/]+$")
-# Logged when the Agent disconnects before Hindsight answers (nginx's convention).
+# Logged when forwarding is cancelled, normally because the Agent disconnected (nginx's convention).
 _CLIENT_CLOSED = 499
 
 
@@ -53,9 +53,14 @@ class MemoryGatewayService:
     def accepts_payload(method: str, path: str) -> bool:
         return method == "POST" and (path == "organization-memory" or _BANK_PATH.fullmatch(path) is not None)
 
+    @staticmethod
+    def cancels_on_disconnect(method: str, path: str) -> bool:
+        match = _BANK_PATH.fullmatch(path)
+        return method == "POST" and match is not None and match.group(1) == "memories/recall"
+
     async def forward(self, access: MemoryAccess, method: str, path: str, payload: object) -> HindsightResponse:
         """Database checks run in the threadpool; the Hindsight call stays on the event loop
-        so cancelling this coroutine (the Agent disconnected) also cancels the upstream request."""
+        so cancelling this coroutine also closes the upstream request."""
         match = _BANK_PATH.fullmatch(path)
         endpoint = match.group(1) if match else "blocked"
         code = 403
@@ -129,7 +134,7 @@ class MemoryGatewayService:
                 code,
             )
 
-    def _timeout(self, endpoint: str, rewritten: dict) -> float:
+    def _timeout(self, endpoint: str, rewritten: dict) -> int:
         if endpoint != "memories/recall":
             return self.config.hindsight_request_timeout_seconds
         # Automatic recall is `low` and runtimes stop waiting at 8-10 s; explicit

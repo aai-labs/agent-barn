@@ -1,12 +1,14 @@
 import asyncio
 import json
-from typing import Annotated
+from collections.abc import Coroutine
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi_injector import Injected
 
 from api.domains.agent_memory.gateway_models import MemoryAccess
 from api.domains.agent_memory.gateway_service import MemoryGatewayService
+from api.infrastructure.hindsight.client import HindsightResponse
 
 memory_gateway_router = APIRouter()
 
@@ -36,22 +38,39 @@ async def memory_request(
             payload = json.loads(body) if body else None
         except ValueError, UnicodeDecodeError:
             raise HTTPException(422, "Invalid Agent Memory request.") from None
-    forwarding = asyncio.ensure_future(service.forward(access, request.method, path, payload))
-    watcher = asyncio.ensure_future(_cancel_on_disconnect(request, forwarding))
-    try:
+    forwarding = service.forward(access, request.method, path, payload)
+    # Only read-only recall is dropped with its caller. Writes keep running, as before,
+    # so a runtime that stops waiting never loses a retain or an Organization save.
+    if not service.cancels_on_disconnect(request.method, path):
         result = await forwarding
-    except asyncio.CancelledError:
-        if not watcher.done():
-            raise
+    elif (result := await _unless_disconnected(request, forwarding)) is None:
         # Nobody is left to read this; the upstream request was already closed.
         return Response(status_code=499)
-    finally:
-        watcher.cancel()
     return Response(content=result.content, status_code=result.status_code, media_type="application/json")
 
 
-async def _cancel_on_disconnect(request: Request, forwarding: asyncio.Future) -> None:
-    """Runtimes abandon slow recalls (Hermes at 8 s, OpenClaw at 10 s); stop Hindsight too."""
+async def _unless_disconnected(
+    request: Request, forwarding: Coroutine[Any, Any, HindsightResponse]
+) -> HindsightResponse | None:
+    """OpenClaw aborts automatic recall at 10 s; close the gateway's Hindsight request too.
+
+    Returns None when the Agent disconnected first.
+    """
+    task = asyncio.ensure_future(forwarding)
+    disconnected = asyncio.ensure_future(_disconnect(request))
+    try:
+        await asyncio.wait({task, disconnected}, return_when=asyncio.FIRST_COMPLETED)
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
+    finally:
+        disconnected.cancel()
+    if not task.done():
+        task.cancel()
+        await asyncio.wait({task})
+    return None if task.cancelled() else task.result()
+
+
+async def _disconnect(request: Request) -> None:
     while (await request.receive())["type"] != "http.disconnect":
         pass
-    forwarding.cancel()
