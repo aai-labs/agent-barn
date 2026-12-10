@@ -1,19 +1,28 @@
+import base64
+from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import Mock
 from uuid import UUID
 
 from fastapi import status
-from hamcrest import assert_that, empty, equal_to, has_length, is_, not_
+from hamcrest import assert_that, contains_string, empty, equal_to, has_length, is_, not_
+from injector import Module, provider, singleton
 from sqlmodel import Session, col, select
 
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.repository import AgentRepository
+from api.domains.artifacts.buckets import bucket_name
+from api.domains.artifacts.models import Artifact, ArtifactBucket
+from api.domains.artifacts.provisioning import ArtifactBucketProvisioner
+from api.domains.artifacts.storage import ArtifactDownload, ArtifactStorage
 from api.domains.communications.models import (
     CommunicationConnection,
     CommunicationDelivery,
     CommunicationDeliveryStatus,
     CommunicationDirection,
 )
-from api.domains.communications.plugins.email import INBOUND_FRAMING
+from api.domains.communications.plugins.email import INBOUND_FRAMING, REFUSED_FILES_HEADER
+from api.domains.communications.plugins.web import ATTACHED_FILES_HEADER
 from api.domains.conversations.models import AgentChatMessage
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -380,3 +389,176 @@ def test_email_address_cannot_admit_work_to_a_native_connection() -> None:
             assert response.status_code == status.HTTP_202_ACCEPTED
             assert response.json() == {"accepted": []}
         assert _deliveries(context) == []
+
+
+ATTACHED_EMAIL = b"From: Sales <sales@vendor.test>\nSubject: Quote\n\nTeam plan: 40 EUR per seat per month.\n"
+
+
+class _RecordingArtifactStorage(ArtifactStorage):
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+
+    def put(self, artifact: Artifact, content: bytes) -> None:
+        self.objects[artifact.object_key] = content
+
+    def issue_download(self, artifact: Artifact, seconds: int) -> str:
+        raise AssertionError("Email ingress never signs downloads")
+
+    def download(self, artifact: Artifact, access: str) -> ArtifactDownload:
+        raise AssertionError("Email ingress never streams files")
+
+    def delete(self, artifact: Artifact) -> None:
+        raise AssertionError("Email ingress never deletes files")
+
+
+class _ArtifactStorageModule(Module):
+    @provider
+    @singleton
+    def provide_artifact_storage(self) -> ArtifactStorage:
+        return _RecordingArtifactStorage()
+
+    @provider
+    @singleton
+    def provide_bucket_provisioner(self) -> ArtifactBucketProvisioner:
+        return Mock(spec=ArtifactBucketProvisioner)
+
+
+_ATTACHMENT_GIVEN = [
+    set_env_variable(
+        {
+            "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
+            "LITELLM_BASE_URL": "http://litellm:4000",
+            "LITELLM_SECRET_NAME": "litellm",
+            "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
+            "AGENT_LITELLM_BASE_URL": "http://litellm:4000",
+            "AGENT_EMAIL_DOMAIN": "agents.agentbarn.test",
+            "EMAIL_INBOUND_SECRET": INBOUND_SECRET,
+            "ARTIFACT_S3_ENDPOINT_URL": "http://garage.invalid",
+        }
+    ),
+    prepare_injector(modules=[MockK8sModule(), MockLiteLLMModule(), _ArtifactStorageModule()]),
+    *_GIVEN[2:],
+]
+
+
+def _storage_is_ready(context) -> None:
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        session.add(
+            ArtifactBucket(
+                organization_id=context.agent.organization_id,
+                agent_id=context.agent.id,
+                name=bucket_name(context.agent.id),
+                access_key=f"key-{context.agent.id.hex}",
+                secret_key_encrypted="unused",
+                state="READY",
+                retry_at=datetime.now(UTC),
+            )
+        )
+        session.commit()
+
+
+def _attachment(filename: str, content_type: str, content: bytes | str) -> dict[str, str]:
+    encoded = content if isinstance(content, str) else base64.b64encode(content).decode("ascii")
+    return {"filename": filename, "content_type": content_type, "content": encoded}
+
+
+def _artifacts(context) -> list[Artifact]:
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        return list(session.exec(select(Artifact)).all())
+
+
+def _claimed_prompt(context) -> str:
+    response = context.communications_client.post(
+        f"/communications/v1/agents/{context.agent.id}/deliveries/claim",
+        headers=_runtime_auth(context),
+    )
+    assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+    return response.json()["envelope"]["text"]
+
+
+def test_an_attached_email_reaches_the_runtime_as_a_file_it_can_retrieve() -> None:
+    with given(_ATTACHMENT_GIVEN) as context:
+        address = _create_email_connection(context)
+        _storage_is_ready(context)
+
+        with when("a message arrives with an email attached to it"):
+            response = _post(
+                context, _payload(address, attachments=[_attachment("Quote.eml", "message/rfc822", ATTACHED_EMAIL)])
+            )
+
+        with then("the attached email is kept as the agent's file and named to the runtime by its id"):
+            assert_that(response.status_code, equal_to(status.HTTP_202_ACCEPTED))
+            [artifact] = _artifacts(context)
+            assert_that(
+                (artifact.state, artifact.filename, artifact.content_type, artifact.agent_id),
+                equal_to(("READY", "Quote.eml", "message/rfc822", context.agent.id)),
+            )
+            storage = context.injector.get(ArtifactStorage)
+            assert_that(storage.objects[artifact.object_key], equal_to(ATTACHED_EMAIL))
+            prompt = _claimed_prompt(context)
+            assert_that(prompt, contains_string("What does the team plan cost?"))
+            assert_that(
+                prompt,
+                contains_string(
+                    f"{ATTACHED_FILES_HEADER}\n- Quote.eml (message/rfc822, {len(ATTACHED_EMAIL)} bytes): "
+                    f"id {artifact.id}"
+                ),
+            )
+
+
+def test_a_refused_sender_cannot_write_files_into_the_agents_storage() -> None:
+    with given(_ATTACHMENT_GIVEN) as context:
+        address = _create_email_connection(context, allowed_senders=["@trusted.test"])
+        _storage_is_ready(context)
+
+        with when("a sender outside the allowlist attaches a file"):
+            _post(context, _payload(address, attachments=[_attachment("Quote.eml", "message/rfc822", ATTACHED_EMAIL)]))
+
+        with then("nothing is stored and nothing is delivered"):
+            assert_that(_artifacts(context), empty())
+            assert_that(context.injector.get(ArtifactStorage).objects, empty())
+            assert_that(_deliveries(context), empty())
+
+
+def test_a_file_that_cannot_be_kept_is_named_to_the_agent_with_the_reason() -> None:
+    with given(_ATTACHMENT_GIVEN) as context:
+        address = _create_email_connection(context)
+        _storage_is_ready(context)
+
+        with when("one attachment is readable and one is not"):
+            _post(
+                context,
+                _payload(
+                    address,
+                    attachments=[
+                        _attachment("quote.pdf", "application/pdf", b"%PDF-1.7 quote"),
+                        _attachment("broken.docx", "application/msword", "not base64!"),
+                    ],
+                ),
+            )
+
+        with then("the readable file is delivered and the other is named so the reply can say so"):
+            [artifact] = _artifacts(context)
+            prompt = _claimed_prompt(context)
+            assert_that(prompt, contains_string(f"- quote.pdf (application/pdf, 14 bytes): id {artifact.id}"))
+            assert_that(
+                prompt,
+                contains_string(f"{REFUSED_FILES_HEADER}\n- broken.docx: the file could not be read from the email"),
+            )
+
+
+def test_an_agent_without_file_storage_has_it_provisioned_by_its_first_attachment() -> None:
+    with given(_ATTACHMENT_GIVEN) as context:
+        address = _create_email_connection(context)
+
+        with when("an attachment arrives before the agent ever had storage"):
+            _post(context, _payload(address, attachments=[_attachment("quote.pdf", "application/pdf", b"%PDF")]))
+
+        with then("storage is requested and provisioned inline, and the message is still delivered"):
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                [bucket] = session.exec(select(ArtifactBucket)).all()
+            assert_that(bucket.agent_id, equal_to(context.agent.id))
+            provisioner = context.injector.get(ArtifactBucketProvisioner)
+            provisioner.process_agent.assert_called_once_with(context.agent.id, context.agent.organization_id)
+            # The stub provisioner leaves the bucket pending, so the file is reported, not lost silently.
+            assert_that(_claimed_prompt(context), contains_string("- quote.pdf: Agent file storage is initializing"))

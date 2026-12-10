@@ -19,7 +19,21 @@ export function buildPayload(parsed, envelopeTo, headers) {
     precedence: header(headers, "precedence"),
     list_id: header(headers, "list-id"),
     received_at: receivedAt(parsed.date),
+    attachments: attachmentList(parsed.attachments),
   };
+}
+
+// Parsed with attachmentEncoding "base64", so `content` is already a string.
+// Images an HTML body embeds by Content-ID (signature logos) are part of the
+// layout, not files the sender attached, so they stay behind.
+function attachmentList(raw) {
+  return (raw ?? [])
+    .filter((attachment) => !attachment.related && typeof attachment.content === "string")
+    .map((attachment) => ({
+      filename: attachment.filename ?? "",
+      content_type: attachment.mimeType ?? "",
+      content: attachment.content,
+    }));
 }
 
 function referenceList(raw) {

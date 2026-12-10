@@ -1,0 +1,145 @@
+"""Keep the files an email carries as Agent Artifacts, so the Runtime can open them.
+
+The ingress Worker forwards each attachment's bytes base64-encoded. They are only
+stored after the sender has been admitted, and a file that cannot be kept is named
+to the Agent with the reason instead of vanishing, so its reply stays truthful.
+"""
+
+import base64
+import binascii
+import hashlib
+import logging
+import mimetypes
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import UUID
+
+from fastapi import HTTPException
+from injector import inject, singleton
+
+from api.domains.artifacts.buckets import ArtifactBucketRepository
+from api.domains.artifacts.models import ArtifactCreate
+from api.domains.artifacts.provisioning import ArtifactBucketProvisioner
+from api.domains.artifacts.service import ArtifactService
+from api.domains.communications.models import CommunicationAttachment
+from api.domains.rbac.policy import AuthorizationScope
+
+logger = logging.getLogger(__name__)
+
+MAX_EMAIL_ATTACHMENTS = 10
+FILENAME_LIMIT = 255
+MEDIA_TYPE = re.compile(r"^[\w.+-]+/[\w.+-]+$")
+FALLBACK_MEDIA_TYPE = "application/octet-stream"
+# mimetypes has no entry for an attached email, the case this was built for.
+EXTENSIONS = {"message/rfc822": ".eml"}
+
+
+@dataclass
+class EmailAttachments:
+    stored: list[CommunicationAttachment] = field(default_factory=list)
+    # "filename: reason" for each file the Agent was sent but cannot open.
+    refused: list[str] = field(default_factory=list)
+
+
+@inject
+@singleton
+@dataclass
+class EmailAttachmentStore:
+    artifacts: ArtifactService
+    buckets: ArtifactBucketRepository
+    provisioner: ArtifactBucketProvisioner
+
+    def store(self, agent_id: UUID, organization_id: UUID, raw: Any) -> EmailAttachments:
+        entries = [entry for entry in raw if isinstance(entry, dict)] if isinstance(raw, list) else []
+        result = EmailAttachments()
+        if not entries:
+            return result
+        self._ensure_storage(agent_id, organization_id)
+        scope = AuthorizationScope(organization_id=organization_id)
+        for index, entry in enumerate(entries, start=1):
+            media_type = _media_type(entry.get("content_type"))
+            filename = _filename(entry.get("filename"), media_type, index)
+            if index > MAX_EMAIL_ATTACHMENTS:
+                result.refused.append(f"{filename}: only the first {MAX_EMAIL_ATTACHMENTS} files of an email are kept")
+                continue
+            content = _decode(entry.get("content"))
+            if content is None:
+                result.refused.append(f"{filename}: the file could not be read from the email")
+                continue
+            try:
+                result.stored.append(self._keep(agent_id, scope, filename, media_type, content))
+            except HTTPException as exc:
+                result.refused.append(f"{filename}: {exc.detail}")
+            except Exception as exc:
+                logger.warning("Email attachment storage failed for Agent %s (%s)", agent_id, type(exc).__name__)
+                result.refused.append(f"{filename}: file storage is unavailable")
+        return result
+
+    def _keep(
+        self, agent_id: UUID, scope: AuthorizationScope, filename: str, media_type: str, content: bytes
+    ) -> CommunicationAttachment:
+        created = self.artifacts.create(
+            agent_id,
+            scope,
+            ArtifactCreate(
+                filename=filename,
+                content_type=media_type,
+                size=len(content),
+                checksum=hashlib.sha256(content).hexdigest(),
+            ),
+        )
+        published = self.artifacts.publish(created.id, agent_id, scope, content)
+        return CommunicationAttachment(
+            id=str(published.id),
+            media_type=published.content_type,
+            filename=published.filename,
+            size_bytes=published.size,
+        )
+
+    def _ensure_storage(self, agent_id: UUID, organization_id: UUID) -> None:
+        """Agents created before storage was provisioned at creation have no bucket yet.
+
+        Provisioning inline lets their first emailed file land instead of being refused.
+        """
+        row = self.buckets.status(agent_id, organization_id)
+        if row is not None and row.state == "READY":
+            return
+        try:
+            if row is None:
+                self.buckets.reserve(agent_id, organization_id)
+            self.provisioner.process_agent(agent_id, organization_id)
+        except Exception as exc:
+            # Each file then reports storage as initializing to the Agent.
+            logger.warning(
+                "Email attachment storage provisioning failed for Agent %s (%s)", agent_id, type(exc).__name__
+            )
+
+
+def _decode(raw: Any) -> bytes | None:
+    if not isinstance(raw, str):
+        return None
+    try:
+        return base64.b64decode(raw, validate=True)
+    except binascii.Error, ValueError:
+        return None
+
+
+def _media_type(raw: Any) -> str:
+    value = str(raw or "").strip().lower()
+    return value if len(value) <= 128 and MEDIA_TYPE.match(value) else FALLBACK_MEDIA_TYPE
+
+
+def _filename(raw: Any, media_type: str, index: int) -> str:
+    # Senders' clients may put a path in the name; only its last segment is a filename.
+    name = re.split(r"[/\\]", str(raw or ""))[-1]
+    name = "".join(c for c in name if unicodedata.category(c) not in {"Cc", "Cf"}).strip()
+    if name in {"", ".", ".."}:
+        extension = EXTENSIONS.get(media_type) or mimetypes.guess_extension(media_type) or ""
+        name = f"attachment-{index}{extension}"
+    if len(name) > FILENAME_LIMIT:
+        stem, dot, extension = name.rpartition(".")
+        keep = extension if dot and len(extension) < 16 else ""
+        name = (stem if keep else name)[: FILENAME_LIMIT - len(keep) - 1] + (f".{keep}" if keep else "")
+    return name

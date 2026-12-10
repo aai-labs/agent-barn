@@ -19,7 +19,7 @@ export default {
       return;
     }
 
-    const parsed = await PostalMime.parse(message.raw);
+    const parsed = await PostalMime.parse(message.raw, { attachmentEncoding: "base64" });
     const payload = buildPayload(parsed, message.to, message.headers);
 
     let response;

@@ -40,6 +40,16 @@ Confirmed against Cloudflare's documentation while planning; recorded here becau
 
 ## Changes
 
+### 2026-12-10 — Files attached to an email reach the Agent — PR pending
+
+- Delivered: Attachments sent to an Agent's address now reach it. The Worker parses with `attachmentEncoding: "base64"` and forwards each attached file as `{filename, content_type, content}`. The API keeps each one as an Artifact of the Agent, after the sender is admitted, and the runtime prompt lists it under the same `agentbarn-artifacts retrieve <id>` header Web Chat uses. An attached email (`message/rfc822`) arrives as its own `.eml` file.
+- Fixed: A prod report (Eric the Tender Guy, 2026-12-10) looked like an Agent that stopped replying after an email with a `.eml` attachment. Prod records show it answered every message ("no file arrived on my side"); the Worker had dropped the attachment without trace, because it forwarded only the body text. PDF, image and Word attachments were dropped the same way.
+- Changed: A file that cannot be kept (unreadable encoding, over `ARTIFACT_MAX_BYTES`, storage unavailable, beyond 10 per email) is named to the Agent with its reason, so its reply can say which file failed instead of claiming nothing was attached.
+- Changed: An Agent created before storage was provisioned at creation gets its bucket requested and provisioned inline by its first attachment. 38 prod Agents had no bucket on 2026-12-10.
+- Notes: Images an HTML body embeds by `Content-ID` (signature logos) are left out, since they are layout, not files the sender chose to attach. The Worker's existing 25 MB raw-message limit still bounds the request; base64 makes the JSON body about a third larger.
+- Notes: `contract/inbound.eml` now carries an attached email and an inline logo, and `contract/inbound-payload.json` was regenerated from it by running the Worker's `buildPayload`.
+- Follow-up: The Worker must be deployed (`deploy.yml` publishes it after the cluster) for prod to forward attachments; until then the API accepts payloads without `attachments` unchanged.
+
 ### 2026-09-30 — AF-349 — One email domain per cluster — PR pending
 
 - Delivered: Prod has its own domain, `agents-prod.agentbarn.dev`, served by a new `agentbarn-email-inbound-prod` Worker posting to `api.agentbarn.k8s.aai-labs.com`. Prod and cloud were both minting addresses on `agents.agentbarn.dev` — `AGENT_EMAIL_DOMAIN` and `PUBLIC_AGENT_EMAIL_DOMAIN` held the same value — but a domain carries one Email Routing rule, and it names cloud's Worker. Every address prod issued was delivered to cloud, resolved against cloud's database, not found, and answered `202` with an empty acceptance. The Worker rejects only on non-2xx, so Email Routing logged "handled" and prod was never in the path.

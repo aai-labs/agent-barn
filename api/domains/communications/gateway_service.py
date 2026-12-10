@@ -1,6 +1,6 @@
 import logging
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -14,6 +14,7 @@ from api.domains.agents.repository import AgentRepository
 from api.domains.communications.addressing import extract_local_part
 from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
 from api.domains.communications.email_address_repository import AgentEmailAddressRepository
+from api.domains.communications.email_attachments import EmailAttachmentStore
 from api.domains.communications.error_details import normalize_communication_error
 from api.domains.communications.models import (
     AcceptedCommunicationRead,
@@ -33,6 +34,7 @@ from api.domains.communications.plugins.base import (
     InboundAdmissionResult,
     PlatformSettings,
 )
+from api.domains.communications.plugins.email import REFUSED_ATTACHMENTS_METADATA_KEY
 from api.domains.communications.plugins.registry import PlatformPluginRegistry
 from api.domains.communications.repository import CommunicationConnectionRepository
 from api.domains.communications.transport import require_gateway_transport
@@ -55,6 +57,7 @@ class CommunicationsGatewayService:
     delivery_repository: CommunicationDeliveryRepository
     connection_repository: CommunicationConnectionRepository
     email_addresses: AgentEmailAddressRepository
+    email_attachments: EmailAttachmentStore
     plugins: PlatformPluginRegistry
     signals: CommunicationSignalBus
     operations: CommunicationOperationalRepository | None = None
@@ -259,6 +262,7 @@ class CommunicationsGatewayService:
         plugin: GatewayDeliveryPlugin,
         settings: PlatformSettings,
         payload: dict[str, Any],
+        prepare: Callable[[NormalizedCommunicationEnvelope], NormalizedCommunicationEnvelope] | None = None,
     ) -> list[AcceptedCommunicationRead]:
         self._record_journal(
             connection,
@@ -281,7 +285,7 @@ class CommunicationsGatewayService:
         envelopes = list(admission)
         accepted: list[AcceptedCommunicationRead] = []
         for envelope in envelopes:
-            result = self.accept_inbound(connection.id, envelope)
+            result = self.accept_inbound(connection.id, prepare(envelope) if prepare else envelope)
             accepted.append(result)
         return accepted
 
@@ -373,4 +377,18 @@ class CommunicationsGatewayService:
             return []
         plugin = self.plugins.require_delivery("email")
         settings = plugin.settings_model.model_validate(connection.settings)
-        return self._accept_admitted_payload(connection, plugin, settings, payload)
+
+        # Files are kept only once the sender is admitted, so a refused sender
+        # cannot write into the Agent's storage.
+        def with_attachments(envelope: NormalizedCommunicationEnvelope) -> NormalizedCommunicationEnvelope:
+            files = self.email_attachments.store(
+                connection.agent_id, connection.organization_id, payload.get("attachments")
+            )
+            if not files.stored and not files.refused:
+                return envelope
+            metadata = dict(envelope.provider_metadata)
+            if files.refused:
+                metadata[REFUSED_ATTACHMENTS_METADATA_KEY] = "\n".join(files.refused)
+            return envelope.model_copy(update={"attachments": files.stored, "provider_metadata": metadata})
+
+        return self._accept_admitted_payload(connection, plugin, settings, payload, with_attachments)
