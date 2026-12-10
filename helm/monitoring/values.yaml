@@ -348,6 +348,13 @@ prometheus:
             # Agent's volume. An Agent's claim shares its Service's `app` name.
             # No claim series (kube-state-metrics can't read claims) means no
             # alert, as environment health shows such a volume not measured.
+            # The bound is the claim's request: what a volume was actually given
+            # is on its PersistentVolume, which is cluster-scoped and not
+            # readable by a tenant. Storage that gives a volume far more than it
+            # asked for (a provider's minimum size above 1.25x the request) is
+            # therefore never alerted here, while environment health, which
+            # reads the claim's capacity, and the Organization's emails still
+            # see it.
             - alert: AgentVolumeNearlyFull
               expr: >-
                 (
