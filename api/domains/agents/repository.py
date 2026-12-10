@@ -212,6 +212,34 @@ class AgentRepository:
             ).all()
             return [(row[0], row[1], row[2]) for row in rows]
 
+    def list_volume_alert_targets(self) -> list[Agent]:
+        """Every live Agent, for the volume alerts pass (AF-543). Platform-wide by design: a
+        system pass, never a request."""
+        with Session(self.delegate.engine) as session:
+            query = select(Agent).where(col(Agent.deleted_at).is_(None)).order_by(col(Agent.created_at).asc())
+            return list(session.exec(query).all())
+
+    # The only columns the volume alerts pass writes.
+    _VOLUME_STATE_COLUMNS = frozenset(
+        {
+            "volume_used_bytes",
+            "volume_available_bytes",
+            "volume_measured_at",
+            "volume_not_measured",
+            "volume_alerted_level",
+        }
+    )
+
+    def record_volume_state(self, agent_id: UUID, **values: object) -> None:
+        """Write only the volume columns, so the pass never overwrites a change made to the
+        Agent while it ran."""
+        unknown = set(values) - self._VOLUME_STATE_COLUMNS
+        if unknown:
+            raise ValueError(f"not volume state columns: {sorted(unknown)}")
+        with Session(self.delegate.engine) as session:
+            session.exec(sa.update(Agent).where(col(Agent.id) == agent_id).values(**values))
+            session.commit()
+
     def list_llm_budget_targets(self, organization_id: UUID | None = None, *, with_key: bool = True) -> list[Agent]:
         """Live Agents for spend-limit work: by default only those holding a key a
         limit can be written onto, or every live Agent for an overview.
