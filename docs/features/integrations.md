@@ -274,6 +274,17 @@ credential and grants nothing: the page uses the signed-in person's own session 
 ordinary create and apply routes, so it says plainly when they lack `agent.update` or
 `agent.secret.manage`. Connections saved there are always isolated.
 
+In Web Chat, the link shows under the Agent's message as a card
+(`ui/src/features/custom-api/components/connection-link-chat-card.tsx`): the name and base URL
+from the link, a note that the key is entered in Agent Barn and never in chat, and **Add key**,
+or **Replace key** for a `?connection=` link, which opens the page in a new tab. Only a link to
+this Agent in this Organization, on the host the web app is served from, becomes a card; any
+other stays a plain link, as it does on every other channel. The card is built from the link
+alone and grants nothing: its button carries only `name`, `base_url` (without any user name or
+password) and `connection`, and the page checks permissions when it opens. A link cannot say
+whether the API needs a key, so a new connection's button always reads **Add key**; for an API
+without one, the person chooses no authentication on the page.
+
 An isolated connection created, or changed without changing its isolation, on a running
 Agent with a `ready` integration runtime joins that runtime without a restart. This works
 because the gateway reads the credential on every request. The save, the connection's
