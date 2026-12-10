@@ -186,6 +186,8 @@ def main() -> None:
     assert pod["automountServiceAccountToken"] is False
     container = pod["containers"][0]
     assert container["image"] == "ghcr.io/vectorize-io/hindsight:0.10.2"
+    assert container["resources"]["requests"]["cpu"] == "1000m"
+    assert container["resources"]["limits"]["cpu"] == "4000m"
     assert container["command"] == [
         "/app/api/.venv/bin/python",
         "/opt/agentbarn/start_hindsight.py",

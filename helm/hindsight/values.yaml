@@ -20,13 +20,14 @@ reranker:
   maxCandidatesLow: 60
   maxCandidatesMid: 100
   bucketBatching: true
+# Recall reranking is CPU-bound; let it burst to 4 cores on a 1-core reservation.
 resources:
   requests:
     memory: 2Gi
-    cpu: 500m
+    cpu: 1000m
   limits:
     memory: 4Gi
-    cpu: 2000m
+    cpu: 4000m
 
 runtimeServiceKey: ""
 
