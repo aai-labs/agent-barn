@@ -154,28 +154,27 @@ class CommunicationDeliveryRepository:
                 message_id = cast(UUID, inserted_message[0])
 
             existing = session.exec(
-                select(CommunicationDelivery)
-                .where(
+                select(CommunicationDelivery).where(
                     col(CommunicationDelivery.connection_id) == connection_id,
                     col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
                     col(CommunicationDelivery.idempotency_key) == envelope.provider_message_id,
                 )
-                # The backfill rewrites the whole envelope, so nothing else may write it
-                # between this read and the commit: a held message's release would be lost.
-                .with_for_update()
             ).one_or_none()
             if existing is not None:
-                self._backfill_delivery_names(existing, envelope)
-                session.commit()
-                return HeldInbound(
-                    AcceptedCommunicationRead(
-                        message_id=message_id,
-                        delivery_id=existing.id,
-                        status=existing.status,
-                        duplicate=True,
-                    ),
-                    None,
+                accepted = AcceptedCommunicationRead(
+                    message_id=message_id,
+                    delivery_id=existing.id,
+                    status=existing.status,
+                    duplicate=True,
                 )
+                adds_names = self._adds_names(existing.envelope, envelope)
+                # The delivery row is never waited for while this transaction has the
+                # Connection row: a reply being queued holds the delivery and then needs
+                # the Connection, and the two would deadlock.
+                session.commit()
+                if adds_names:
+                    self._backfill_delivery(accepted.delivery_id, envelope)
+                return HeldInbound(accepted, None)
 
             available_at = now
             if hold is not None:
@@ -1178,6 +1177,29 @@ class CommunicationDeliveryRepository:
             .returning(cast(Any, AgentChatMessage.id))
         )
         return cast(UUID, session.exec(update).one()[0])
+
+    @staticmethod
+    def _adds_names(stored: dict[str, Any], envelope: NormalizedCommunicationEnvelope) -> bool:
+        return any(
+            (stored.get(part) or {}).get("display_name") is None and name is not None
+            for part, name in (("sender", envelope.sender.display_name), ("location", envelope.location.display_name))
+        )
+
+    def _backfill_delivery(self, delivery_id: UUID, envelope: NormalizedCommunicationEnvelope) -> None:
+        """Backfill names on a delivery in a transaction that locks nothing but its row.
+
+        The backfill rewrites the whole envelope, so the row is locked from the read
+        to the write: a held message's release in between would otherwise be lost.
+        """
+        with Session(self.delegate.engine) as session:
+            delivery = session.exec(
+                select(CommunicationDelivery).where(col(CommunicationDelivery.id) == delivery_id).with_for_update()
+            ).one_or_none()
+            if delivery is None:
+                return
+            self._backfill_delivery_names(delivery, envelope)
+            session.add(delivery)
+            session.commit()
 
     @staticmethod
     def _backfill_delivery_names(

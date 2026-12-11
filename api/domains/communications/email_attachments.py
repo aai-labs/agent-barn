@@ -14,7 +14,7 @@ import re
 import threading
 import time
 import unicodedata
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
@@ -197,14 +197,17 @@ class EmailAttachmentStore:
         # request stops waiting for at the deadline. Each email has its own, so a slow
         # one never makes another's files late.
         worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="email-attachment")
+        calls: list[Future[CommunicationAttachment]] = []
         try:
-            calls = [worker.submit(self._keep, deadline, agent_id, scope, file) for file in pending]
-        except BaseException:
-            worker.shutdown(wait=False, cancel_futures=True)
-            _workers.release()
-            raise
-        # The worker is given back when its last call has really ended, which for a
-        # call still running at the deadline is later than this request.
+            for file in pending:
+                calls.append(worker.submit(self._keep, deadline, agent_id, scope, file))
+        except Exception as exc:
+            # The files handed over so far go on; the rest were never started.
+            logger.warning("Email attachment storage could not start for Agent %s (%s)", agent_id, type(exc).__name__)
+        for file in pending[len(calls) :]:
+            file.refusal = UNAVAILABLE
+        # The worker is given back when the last call handed to it has really ended,
+        # which for a call still running at the deadline is later than this request.
         left, counting = [len(calls)], threading.Lock()
 
         def ended(_call: object) -> None:
@@ -213,6 +216,8 @@ class EmailAttachmentStore:
                 if left[0] == 0:
                     _workers.release()
 
+        if not calls:
+            _workers.release()
         for call in calls:
             call.add_done_callback(ended)
         try:
@@ -220,7 +225,7 @@ class EmailAttachmentStore:
         finally:
             # Files not started never are. The one being stored finishes on its own.
             worker.shutdown(wait=False, cancel_futures=True)
-        for file, call in zip(pending, calls, strict=True):
+        for file, call in zip(pending, calls, strict=False):
             if call.cancelled():
                 file.refusal = NOT_IN_TIME
             elif not call.done():

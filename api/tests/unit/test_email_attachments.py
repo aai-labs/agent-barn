@@ -144,6 +144,52 @@ def test_emails_whose_storage_hangs_keep_their_workers_so_later_ones_are_refused
     assert [file.filename for file in _stored(store, [_file("later.pdf")]).stored] == ["4-bytes.pdf"]
 
 
+def test_a_file_that_cannot_be_handed_to_the_worker_is_refused_uncharged_and_the_worker_stays_taken(
+    monkeypatch,
+) -> None:
+    store, artifacts, _ = _store()
+    monkeypatch.setattr(email_attachments, "STORE_DEADLINE_SECONDS", 0.1)
+    monkeypatch.setattr(email_attachments, "_workers", threading.BoundedSemaphore(1))
+    storage_answers, exited = threading.Event(), threading.Event()
+    publish = artifacts.publish.side_effect
+
+    def slow_publish(*args):
+        try:
+            storage_answers.wait(10)
+            return publish(*args)
+        finally:
+            exited.set()
+
+    artifacts.publish.side_effect = slow_publish
+
+    class FailingOnTheSecondFile(email_attachments.ThreadPoolExecutor):
+        submitted = 0
+
+        def submit(self, fn, /, *args, **kwargs):
+            self.submitted += 1
+            if self.submitted == 2:
+                raise RuntimeError("can't start new thread")
+            return super().submit(fn, *args, **kwargs)
+
+    monkeypatch.setattr(email_attachments, "ThreadPoolExecutor", FailingOnTheSecondFile)
+
+    try:
+        files = _stored(store, [_file("first.pdf"), _file("second.pdf")])
+        taken_while_storing = not email_attachments._workers.acquire(blocking=False)
+    finally:
+        storage_answers.set()
+
+    assert files.refused == [f"first.pdf: {NOT_IN_TIME}", f"second.pdf: {UNAVAILABLE}"]
+    # Only first.pdf may still land.
+    assert files.held_bytes == 4
+    assert taken_while_storing
+    assert exited.wait(5)
+    deadline = time.monotonic() + 5
+    while not (freed := email_attachments._workers.acquire(blocking=False)) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert freed
+
+
 def test_only_the_first_ten_files_of_an_email_are_kept() -> None:
     store, artifacts, _ = _store()
 

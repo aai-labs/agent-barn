@@ -12,6 +12,7 @@ from hamcrest import (
     equal_to,
     greater_than,
     has_entries,
+    instance_of,
     is_,
     none,
     not_,
@@ -20,6 +21,7 @@ from sqlmodel import Session, col, select
 from starlette.testclient import TestClient
 
 from api.domains.agents.models import AgentStatus, AgentType
+from api.domains.communications import delivery_repository
 from api.domains.communications.delivery_repository import (
     CommunicationDeliveryCancelledError,
     CommunicationDeliveryRepository,
@@ -295,6 +297,62 @@ def test_a_retry_that_supplies_a_name_cannot_undo_the_release_of_a_held_message(
             assert_that(
                 (stored["text"], stored["provider_metadata"], stored["sender"]["display_name"]),
                 equal_to(("with files", {"held_file_bytes": 12}, "Person One")),
+            )
+
+
+def test_a_retry_naming_the_sender_and_a_runtime_reply_to_the_same_message_do_not_deadlock(monkeypatch) -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        connection_id = _create_connection(context)
+        repository = context.injector.get(CommunicationDeliveryRepository)
+        nameless = _envelope("provider-1").model_copy(update={"sender": CommunicationSender(id="person-one")})
+        accepted = repository.accept_inbound(connection_id=connection_id, envelope=nameless)
+        replying = threading.local()
+        has_the_delivery, resume = threading.Event(), threading.Event()
+        check_transport = delivery_repository.require_gateway_transport
+
+        def paused_for_the_reply(platform_key: str) -> None:
+            if getattr(replying, "here", False):
+                has_the_delivery.set()
+                assert resume.wait(10)
+            check_transport(platform_key)
+
+        monkeypatch.setattr(delivery_repository, "require_gateway_transport", paused_for_the_reply)
+        outcome: dict[str, object] = {}
+
+        def reply() -> None:
+            replying.here = True
+            try:
+                outcome["reply"] = repository.enqueue_runtime_reply(
+                    agent_id=context.agent.id,
+                    source_delivery_id=accepted.delivery_id,
+                    reply=RuntimeReplyCreate(idempotency_key="reply-1", text="hello back"),
+                )
+            except Exception as exc:
+                outcome["reply"] = exc
+
+        def retry() -> None:
+            try:
+                outcome["retry"] = repository.accept_inbound(
+                    connection_id=connection_id, envelope=_envelope("provider-1")
+                )
+            except Exception as exc:
+                outcome["retry"] = exc
+
+        with when("a retry arrives while a reply holds the message, and the reply then needs the Connection"):
+            threads = [threading.Thread(target=reply), threading.Thread(target=retry)]
+            threads[0].start()
+            assert has_the_delivery.wait(5)
+            threads[1].start()
+            threads[1].join(timeout=0.5)
+            resume.set()
+            for thread in threads:
+                thread.join(20)
+
+        with then("both go through: the reply is queued and the message has the sender's name"):
+            assert_that(outcome["reply"], instance_of(UUID))
+            assert_that(getattr(outcome["retry"], "duplicate", outcome["retry"]), is_(True))
+            assert_that(
+                _delivery(context, accepted.delivery_id).envelope["sender"]["display_name"], equal_to("Person One")
             )
 
 
