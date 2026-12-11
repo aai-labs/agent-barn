@@ -56,9 +56,6 @@ class OrganizationAgentSettings(BaseModel, table=True):
     # held to the platform's window.
     idle_autostop_enabled: bool | None = SqlField(default=None, nullable=True)
     idle_autostop_days: int | None = SqlField(default=None, nullable=True)
-    # Whether Owners and Admins are emailed when an Agent's storage is close to full
-    # (AF-543). NULL is on: the emails are on until an Organization turns them off.
-    volume_alerts_enabled: bool | None = SqlField(default=None, nullable=True)
 
 
 class PlatformAgentSettings(SQLModel, table=True):
@@ -116,7 +113,6 @@ DEFAULT_MODEL_SETTING = "default_model"
 DEFAULT_AGENT_LLM_BUDGET_SETTING = "default_agent_llm_budget_usd"
 IDLE_AUTOSTOP_ENABLED_SETTING = "idle_autostop_enabled"
 IDLE_AUTOSTOP_DAYS_SETTING = "idle_autostop_days"
-VOLUME_ALERTS_ENABLED_SETTING = "volume_alerts_enabled"
 
 
 class AgentSettingsRead(PydanticBaseModel):
@@ -149,9 +145,6 @@ class AgentSettingsRead(PydanticBaseModel):
     # window longer than `platform_idle_autostop_days`.
     platform_idle_autostop_enabled: bool
     platform_idle_autostop_days: int
-    # Storage emails: the Organization's own choice (None is on), and whether they go out.
-    volume_alerts_enabled: bool | None = None
-    effective_volume_alerts_enabled: bool = True
     updated_at: datetime | None
 
 
@@ -167,8 +160,6 @@ class AgentSettingsUpdate(PydanticBaseModel):
     # Idle autostop, same semantics: an explicit null follows the platform, omitted leaves it.
     idle_autostop_enabled: bool | None = None
     idle_autostop_days: int | None = Field(default=None, ge=IDLE_AUTOSTOP_MIN_DAYS, le=IDLE_AUTOSTOP_MAX_DAYS)
-    # Storage emails, same semantics: an explicit null turns them back on, omitted leaves it.
-    volume_alerts_enabled: bool | None = None
 
 
 class IdleAutostopPolicy(PydanticBaseModel):

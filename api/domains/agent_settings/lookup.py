@@ -30,12 +30,6 @@ class AgentSettingsLookupService:
     platform_idle_autostop_repository: PlatformIdleAutostopRepository
     config: Config
 
-    def volume_alerts_enabled(self, organization_id: UUID) -> bool:
-        """Whether the Organization's Owners and Admins are emailed when an Agent's storage is
-        close to full: on unless the Organization turned it off."""
-        settings = self.repository.get_for_org(organization_id)
-        return settings is None or settings.volume_alerts_enabled is not False
-
     def get_default_model(self, organization_id: UUID) -> str | None:
         """The Organization's own default, or None when it follows the platform."""
         settings = self.repository.get_for_org(organization_id)

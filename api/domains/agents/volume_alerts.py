@@ -17,7 +17,6 @@ from uuid import UUID, uuid4
 from injector import inject, singleton
 
 from api.core.utils import create_injector
-from api.domains.agent_settings.lookup import AgentSettingsLookupService
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import AgentRepository
 from api.domains.environment_health.models import NotMeasuredReason, VolumeUsageLevel, VolumeUsageRead
@@ -64,7 +63,6 @@ class AgentVolumeAlertService:
     # Composed as services, never through their repositories.
     environment_health: EnvironmentHealthService
     event_delivery_dispatcher: EventDeliveryDispatcher
-    agent_settings_lookup: AgentSettingsLookupService
 
     def check_volume_alerts(self) -> list[AgentVolumeCrossing]:
         """Record every live Agent's volume, and publish each that reached a higher level.
@@ -98,10 +96,6 @@ class AgentVolumeAlertService:
         if row is not None and _is_current(row) and row.level == VolumeUsageLevel.OK:
             values["volume_alerted_level"] = None
         crossing = _crossing(agent, row)
-        # While the Organization has the emails off nothing is alerted, and nothing recorded
-        # as alerted: turning them back on then reports a volume that is already full.
-        if crossing is not None and not self.agent_settings_lookup.volume_alerts_enabled(agent.organization_id):
-            crossing = None
         event = None
         if crossing is not None:
             values["volume_alerted_level"] = crossing.level

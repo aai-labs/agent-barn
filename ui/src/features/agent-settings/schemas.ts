@@ -26,9 +26,6 @@ export const AgentSettingsSchema = z.object({
   // longer than platformIdleAutostopDays.
   platformIdleAutostopEnabled: z.boolean(),
   platformIdleAutostopDays: z.number(),
-  // Storage emails: the organization's own choice (null is on), and whether they go out.
-  volumeAlertsEnabled: z.boolean().nullable().default(null),
-  effectiveVolumeAlertsEnabled: z.boolean().default(true),
   updatedAt: z.string().nullable(),
 });
 
@@ -41,7 +38,6 @@ export const AgentSettingsUpdateSchema = z.object({
   defaultAgentLlmBudgetUsd: z.number().nullable().optional(),
   idleAutostopEnabled: z.boolean().nullable().optional(),
   idleAutostopDays: z.number().nullable().optional(),
-  volumeAlertsEnabled: z.boolean().nullable().optional(),
 });
 
 export type AgentSettingsUpdate = z.infer<typeof AgentSettingsUpdateSchema>;

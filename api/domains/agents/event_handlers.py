@@ -7,7 +7,6 @@ from uuid import UUID
 from injector import inject
 
 from api.core.config import Config
-from api.domains.agent_settings.lookup import AgentSettingsLookupService
 from api.domains.agents.repository import AgentRepository
 from api.domains.events.catalog import (
     AGENT_LIFECYCLE_EMAIL_HANDLER,
@@ -225,14 +224,12 @@ class AgentVolumeEmailHandler:
     full ("warning") or nearly full ("critical"), once per level (volume_alerts.py, AF-543).
 
     The audience is whoever `agent.size.manage` reaches: the people who can give it more.
-    Whether the Organization wants these emails is read here, so turning them off also stops
-    one already queued; so is the Agent, so one deleted since is not written about.
+    The Agent is read here, so one deleted since is not written about.
     """
 
     repository: AgentRepository
     email_service: EmailService
     organization_lookup: OrganizationLookupService
-    agent_settings_lookup: AgentSettingsLookupService
     config: Config
 
     name: ClassVar[str] = AGENT_VOLUME_EMAIL_HANDLER
@@ -242,8 +239,6 @@ class AgentVolumeEmailHandler:
         if event.organization_id is None:
             raise TerminalEventHandlerError("Agent volume alert requires an Organization")
         organization_id = event.organization_id
-        if not self.agent_settings_lookup.volume_alerts_enabled(organization_id):
-            return
         agent_id = UUID(str(event.payload["agent_id"]))
         if self.repository.get_by_id(agent_id) is None:
             return

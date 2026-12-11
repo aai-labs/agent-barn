@@ -111,18 +111,15 @@ def _not_measured(agent, reason: NotMeasuredReason) -> VolumeUsageRead:
     )
 
 
-def _service(agents, *readings, emails_on=True) -> tuple[AgentVolumeAlertService, FakeAgentRepository]:
+def _service(agents, *readings) -> tuple[AgentVolumeAlertService, FakeAgentRepository]:
     """A pass per reading: each is what environment health measures on that pass."""
     repository = FakeAgentRepository(agents)
     environment_health = MagicMock()
     environment_health.agent_volume_usage.side_effect = list(readings)
-    agent_settings = MagicMock()
-    agent_settings.volume_alerts_enabled.return_value = emails_on
     service = AgentVolumeAlertService(
         repository=cast(AgentRepository, repository),
         environment_health=environment_health,
         event_delivery_dispatcher=MagicMock(),
-        agent_settings_lookup=agent_settings,
     )
     return service, repository
 
@@ -230,15 +227,6 @@ def test_one_agent_that_cannot_be_written_does_not_stop_the_others():
     assert_that(repository.events, has_length(1))
 
 
-def test_while_an_organization_has_storage_emails_off_nothing_is_alerted_or_recorded_as_alerted():
-    # So turning them back on reports a volume that is already full.
-    ada = _agent()
-    service, repository = _service([ada], {ada.id: _measured(ada, 0.95)}, emails_on=False)
-    assert_that(service.check_volume_alerts(), equal_to([]))
-    assert_that((ada.volume_alerted_level, repository.events), equal_to((None, [])))
-    assert_that(ada.volume_used_bytes, equal_to(int(0.95 * _GiB)))
-
-
 def test_a_failed_measurement_records_nothing():
     ada = _agent(alerted="warning")
     repository = FakeAgentRepository([ada])
@@ -248,7 +236,6 @@ def test_a_failed_measurement_records_nothing():
         repository=cast(AgentRepository, repository),
         environment_health=environment_health,
         event_delivery_dispatcher=MagicMock(),
-        agent_settings_lookup=MagicMock(),
     )
     with pytest.raises(RuntimeError):
         service.check_volume_alerts()
@@ -274,23 +261,18 @@ def test_the_alert_carries_the_agent_and_its_figures():
 # --- the email -------------------------------------------------------------------------
 
 
-def _handler(
-    *, recipients=(("owner@example.com", "Olu"), ("admin@example.com", None)), on=True, deleted=False, already=()
-):
+def _handler(*, recipients=(("owner@example.com", "Olu"), ("admin@example.com", None)), deleted=False, already=()):
     repository = MagicMock()
     repository.get_by_id.return_value = None if deleted else SimpleNamespace(id=uuid4(), name="Ada")
     repository.find_notified_lifecycle_email_recipients.return_value = set(already)
     organizations = MagicMock()
     organizations.get_name.return_value = "Acme"
     organizations.recipients_with_permission.return_value = list(recipients)
-    settings = MagicMock()
-    settings.volume_alerts_enabled.return_value = on
     config = MagicMock(web_app_url="https://app.example.com")
     return AgentVolumeEmailHandler(
         repository=repository,
         email_service=MagicMock(),
         organization_lookup=organizations,
-        agent_settings_lookup=settings,
         config=config,
     )
 
@@ -347,12 +329,6 @@ def test_a_nearly_full_volume_says_so_and_rounds_small_figures_to_mib():
     (email, _) = _sent(handler)
     assert_that(email["headline"], equal_to("Ada is almost out of storage"))
     assert_that(email["body"].startswith("Ada in Acme has used 95% of its storage (973 MiB of 1 GiB)."), equal_to(True))
-
-
-def test_an_organization_that_turned_the_emails_off_gets_none():
-    handler = _handler(on=False)
-    handler.handle(_event(), MagicMock())
-    assert_that(_sent(handler), equal_to([]))
 
 
 def test_an_agent_deleted_since_is_not_emailed_about():
