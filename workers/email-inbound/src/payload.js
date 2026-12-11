@@ -40,20 +40,44 @@ function isEmbedded(attachment, shown) {
   return attachment.disposition === "inline" || shown.has(contentId(attachment.contentId));
 }
 
+// One identifier per part, exactly as written: Content-IDs are case-sensitive (RFC 2557 §8.2).
 function contentId(raw) {
-  return raw.trim().replace(/^<|>$/g, "").toLowerCase();
+  return raw.trim().replace(/^<|>$/g, "");
 }
 
-// Every Content-ID the HTML body shows, whole: `cid:photo@x.test.other` must not
-// also claim the part whose ID is `photo@x.test`.
+// A `cid:` URL as HTML can hold it: an attribute value in double quotes, in single
+// quotes or bare, or a stylesheet `url()` in any of the three. The quoting decides
+// where it ends, so an apostrophe inside double quotes is part of the URL.
+const CID_URLS = new RegExp(
+  [
+    String.raw`=\s*"\s*cid:([^"]*)"`,
+    String.raw`=\s*'\s*cid:([^']*)'`,
+    String.raw`=\s*cid:([^\s"'>]+)`,
+    String.raw`url\(\s*"\s*cid:([^"]*)"`,
+    String.raw`url\(\s*'\s*cid:([^']*)'`,
+    String.raw`url\(\s*cid:([^\s"')]+)`,
+  ].join("|"),
+  "gi",
+);
+const ENTITIES = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
+
+function unescapeHtml(text) {
+  return text.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(amp|quot|apos|lt|gt));/gi, (_, decimal, hex, named) =>
+    named ? ENTITIES[named.toLowerCase()] : String.fromCodePoint(Number.parseInt(decimal ?? hex, decimal ? 10 : 16)),
+  );
+}
+
+// The Content-ID each `cid:` URL in the HTML body names: the URL taken whole and
+// percent-decoded once (RFC 2392 §2). `cid:photo@x.test.other` does not also name
+// the part `photo@x.test`, and `cid:a%2Fb` names `a/b`, not a part called `a%2Fb`.
 function shownContentIds(html) {
   const shown = new Set();
-  for (const [, reference] of String(html ?? "").matchAll(/cid:([^"'\s<>)]+)/gi)) {
-    shown.add(contentId(reference));
+  for (const match of String(html ?? "").matchAll(CID_URLS)) {
+    const url = unescapeHtml(match.slice(1).find((group) => group !== undefined)).trim();
     try {
-      shown.add(contentId(decodeURIComponent(reference)));
+      shown.add(decodeURIComponent(url));
     } catch {
-      // Not percent-encoded after all; the literal form above stands.
+      shown.add(url);
     }
   }
   return shown;

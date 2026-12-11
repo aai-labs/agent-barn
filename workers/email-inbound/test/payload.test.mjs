@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { chunkedBase64, toBase64 } from "../src/payload.js";
-import { payloadFor } from "./support.mjs";
+import { messageShowingImages, payloadFor } from "./support.mjs";
 
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 const CONTRACT_PAYLOAD = path("../contract/inbound-payload.json");
@@ -62,6 +62,45 @@ test("an image is layout only when the body shows its whole Content-ID, not one 
     { filename: "logo.png", content_type: "image/png", reason: "embedded" },
   ]);
 });
+
+// [what the body holds, the images beside it, which are layout, which are files]
+for (const [name, html, images, embedded, forwarded] of [
+  [
+    "an apostrophe inside a double-quoted reference is part of the Content-ID",
+    `<img src="cid:O'Neil@x.test">`,
+    [["logo.png", "O'Neil@x.test"]],
+    ["logo.png"],
+    [],
+  ],
+  [
+    "a percent-encoded reference names the one part it decodes to",
+    `<img src="cid:photo%2Fx@x.test">`,
+    [["shown.png", "photo/x@x.test"], ["file.png", "photo%2Fx@x.test"]],
+    ["shown.png"],
+    ["file.png"],
+  ],
+  [
+    "Content-IDs that differ only in case are different parts",
+    `<img src="cid:Photo@x.test">`,
+    [["shown.png", "Photo@x.test"], ["file.png", "photo@x.test"]],
+    ["shown.png"],
+    ["file.png"],
+  ],
+  [
+    "single-quoted, unquoted, stylesheet and entity-escaped references are all read whole",
+    `<img src='cid:a"b@x.test'><img src=CID:c@x.test><p style="background:url('cid:d@x.test')"><img src="cid:e&amp;f@x.test">`,
+    [["a.png", 'a"b@x.test'], ["c.png", "c@x.test"], ["d.png", "d@x.test"], ["e.png", "e&f@x.test"], ["file.png", "a@x.test"]],
+    ["a.png", "c.png", "d.png", "e.png"],
+    ["file.png"],
+  ],
+]) {
+  test(`${name}`, async () => {
+    const payload = await payloadFor(messageShowingImages(html, images));
+
+    assert.deepEqual(payload.skipped_attachments.map((file) => [file.filename, file.reason]), embedded.map((file) => [file, "embedded"]));
+    assert.deepEqual(payload.attachments.map((file) => file.filename), forwarded);
+  });
+}
 
 test("bytes of every length encode to standard base64 on either path", () => {
   for (const length of [0, 1, 2, 3, 24575, 24576, 24577, 100_000]) {
