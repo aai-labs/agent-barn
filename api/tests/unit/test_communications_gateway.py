@@ -75,6 +75,7 @@ def _service(
         delivery_repository=deliveries,
         connection_repository=connections,
         email_addresses=Mock(),
+        email_attachments=Mock(),
         plugins=plugins,
         signals=Mock(),
         operations=operations,
