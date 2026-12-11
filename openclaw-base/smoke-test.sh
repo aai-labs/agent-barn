@@ -29,10 +29,22 @@ check tini           tini -h
 check pdftotext      pdftotext -v
 
 # Chromium is deliberately absent -- web access goes through the shared firecrawl
-# service. Assert the absence so a future change cannot quietly reintroduce a
-# ~1.5GB per-agent browser, and so the 1Gi memory limit stays viable (a gateway
-# idles near 240MiB; launching chromium and loading two pages measured 573MiB).
+# service, and an Agent with Browser turned on installs Chrome for Testing into its
+# own volume at start. Assert the absence so a future change cannot quietly put a
+# ~1.5GB browser into every Agent's image.
 check no-chromium sh -c '! command -v chromium >/dev/null 2>&1 && [ ! -d /opt/playwright ]'
+
+# The shared libraries that Chrome for Testing loads (docs/features/agent-browser.md).
+# Without libglib it fails at launch with "libglib-2.0.so.0: cannot open shared object file".
+check browser-libraries sh -c '
+    for lib in libglib-2.0.so.0 libnss3.so libnspr4.so libatk-1.0.so.0 libatk-bridge-2.0.so.0 \
+               libdbus-1.so.3 libcups.so.2 libxkbcommon.so.0 libasound.so.2 libgbm.so.1 \
+               libXcomposite.so.1 libXdamage.so.1 libXfixes.so.3 libXrandr.so.2 \
+               libpango-1.0.so.0 libcairo.so.2 libX11.so.6 libxcb.so.1 libXext.so.6 libexpat.so.1; do
+        ldconfig -p | grep -q "$lib" || { echo "missing $lib"; exit 1; }
+    done
+    [ -d /usr/share/fonts/truetype/liberation ]
+'
 
 # The telemetry-push plugin correlates a reply to its chat through sessionKey /
 # runId, and pairs tool results through toolCallId. OpenClaw exposes hook names

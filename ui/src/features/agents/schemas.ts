@@ -79,6 +79,8 @@ export const AgentPermissionKeySchema = z.enum([
   "cost.read",
   // Held by Organization Owners and Admins through their role; no Agent Access Role grants it.
   "agent.size.manage",
+  // Held by Organization Owners and Admins through their role, like the size.
+  "agent.browser.manage",
   "task.read",
 ]);
 
@@ -159,6 +161,12 @@ export const AgentSchema = z.object({
   pendingSize: z.boolean().default(false),
   /** A Platform Administrator set the size; the Organization cannot change it. */
   agentSizeSetByPlatform: z.boolean().default(false),
+  /** The Organization turned Browser on; it applies at the next start. */
+  browserEnabled: z.boolean().default(false),
+  /** True when a restart would give a running Agent a browser, or take it away. */
+  pendingBrowser: z.boolean().default(false),
+  /** Browser is on, but the Agent's size has too little memory, so it starts without one. */
+  browserSizeTooSmall: z.boolean().default(false),
   /** The stored storage choice; null follows the platform default. */
   agentStorageSizeId: z.string().uuid().nullable().default(null),
   /** The storage size it gets now: its chosen one, else the default. */

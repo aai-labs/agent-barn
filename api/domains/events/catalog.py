@@ -107,6 +107,7 @@ ORGANIZATION_AGENT_SIZES_CHANGED = "organization.agent_sizes.changed"
 AGENT_AGENT_SIZE_CHANGED = "agent.agent_size.changed"
 ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED = "organization.agent_storage_sizes.changed"
 AGENT_AGENT_STORAGE_SIZE_CHANGED = "agent.agent_storage_size.changed"
+AGENT_BROWSER_CHANGED = "agent.browser.changed"
 ORGANIZATION_TRIAL_EXPIRED = "organization.trial.expired"
 ORGANIZATION_AGENT_LIMIT_CHANGED = "organization.agent_limit.changed"
 ORGANIZATION_BOT_LIMIT_CHANGED = "organization.bot_limit.changed"
@@ -719,6 +720,19 @@ class OrganizationAgentSizesChangedPayload(BaseModel):
     agent_size_names: list[str]
     previous_agent_size_ids: list[UUID]
     previous_agent_size_names: list[str]
+    actor_display: str
+    subject_display: str
+
+
+class AgentBrowserChangedPayload(BaseModel):
+    """An Agent's Browser setting before and after. It applies at the Agent's next start."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    browser_enabled: bool
+    previous_browser_enabled: bool
     actor_display: str
     subject_display: str
 
@@ -1418,6 +1432,7 @@ def build_default_event_registry() -> DomainEventRegistry:
         (AGENT_AGENT_SIZE_CHANGED, AgentAgentSizeChangedPayload),
         (ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED, OrganizationAgentStorageSizesChangedPayload),
         (AGENT_AGENT_STORAGE_SIZE_CHANGED, AgentAgentStorageSizeChangedPayload),
+        (AGENT_BROWSER_CHANGED, AgentBrowserChangedPayload),
         (ORGANIZATION_AGENT_LIMIT_CHANGED, OrganizationAgentLimitChangedPayload),
         (ORGANIZATION_BOT_LIMIT_CHANGED, OrganizationBotLimitChangedPayload),
         (ORGANIZATION_TIER_CHANGED, OrganizationTierChangedPayload),

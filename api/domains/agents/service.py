@@ -39,6 +39,12 @@ from api.domains.agents.aai_cli_artifacts import (
 )
 from api.domains.agents.aai_cli_skills import build_skills_manifest
 from api.domains.agents.authorization import AgentAuthorization
+from api.domains.agents.browser import (
+    BROWSER_MIN_MEMORY_LIMIT_BYTES,
+    browser_applies,
+    browser_is_pending,
+    size_holds_browser,
+)
 from api.domains.agents.builders import (
     HERMES_DEFAULT_MAX_TURNS,
     HERMES_WORKSPACE_DIR,
@@ -174,6 +180,7 @@ from api.domains.agents.provisioning_errors import (
 from api.domains.agents.repository import (
     AgentRepository,
     AgentSizeSetByPlatform,
+    AgentSizeTooSmallForBrowser,
     AgentSizeUnavailable,
     AgentStorageSizeSetByPlatform,
     AgentStorageSizeTooSmall,
@@ -344,6 +351,7 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     """Mark a stopped Agent STOPPED, or ERROR with `failure`, with nothing running."""
     agent.running_model = ""
     agent.running_resources = None
+    agent.running_browser = None
     agent.running_agents_md_chars = None
     agent.running_config_digest = ""
     if failure is None:
@@ -369,6 +377,19 @@ class _ModelFields(TypedDict):
     effective_model: str
     running_model: str
     pending_model: str
+
+
+def _browser_fields(agent: Agent, size: AgentSize) -> dict[str, bool]:
+    """The Browser setting as `AgentRead` reports it, against the size the Agent starts on."""
+    if agent.parent_agent_id is not None:
+        return {"browser_enabled": False, "pending_browser": False, "browser_size_too_small": False}
+    return {
+        "browser_enabled": agent.browser_enabled,
+        "pending_browser": browser_is_pending(
+            agent.running_browser, browser_applies(agent.agent_type, agent.browser_enabled, size)
+        ),
+        "browser_size_too_small": agent.browser_enabled and not size_holds_browser(size),
+    }
 
 
 def _model_fields(agent: Agent, effective_default_model: str) -> _ModelFields:
@@ -448,6 +469,41 @@ def _size_set_by_platform() -> HTTPException:
     )
 
 
+_BROWSER_MEMORY_GIB = BROWSER_MIN_MEMORY_LIMIT_BYTES // 1024**3
+
+
+def _browser_needs_memory(size_name: str, bigger: AgentSize | None, *, set_by_platform: bool) -> HTTPException:
+    """Turning Browser on for an Agent on a size without the memory a browser needs."""
+    if set_by_platform:
+        then = "A platform administrator set this agent's size; ask them for a bigger one."
+    elif bigger is not None:
+        then = f"Choose {bigger.name} or bigger for this agent first."
+    else:
+        then = "None of the sizes your organization can choose has enough; ask a platform administrator."
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=f"Browser needs a size with at least {_BROWSER_MEMORY_GIB} GiB of memory, and {size_name} has less. {then}",
+    )
+
+
+def _size_too_small_for_browser(size_name: str) -> HTTPException:
+    """Choosing a size without the memory a browser needs for an Agent with Browser on."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=(
+            f"This agent has Browser on, which needs at least {_BROWSER_MEMORY_GIB} GiB of memory, "
+            f"and {size_name} has less. Turn Browser off first."
+        ),
+    )
+
+
+def _browser_unsupported() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Browser is available on OpenClaw agents only.",
+    )
+
+
 NO_INTERRUPTED_STORAGE_MOVE_DETAIL = "This agent has no interrupted storage move to finish."
 
 # Hands a claimed storage move to whatever runs it: `StorageMoveService.run`, scheduled as a
@@ -519,6 +575,8 @@ class _AssembledAgent:
     env_names: frozenset[str]
     tool_env_names: frozenset[str]
     overlay: dict | None = None
+    # The start gives the pod a browser (see browser.py).
+    browser: bool = False
 
 
 @dataclass(frozen=True)
@@ -672,6 +730,22 @@ class AgentService:
             PermissionKey.AGENT_SIZE_MANAGE,
             detail="You don't have permission to choose an agent's size.",
         )
+
+    def _require_browser_manage(self, context: CurrentUserContext, org_id: UUID) -> None:
+        self.authorization.policy.require(
+            context,
+            org_id,
+            PermissionKey.AGENT_BROWSER_MANAGE,
+            detail="You don't have permission to change an agent's browser.",
+        )
+
+    def _smallest_size_for_browser(self, org_id: UUID) -> AgentSize | None:
+        """The size with the least memory the Organization can choose that holds a browser."""
+        fits = sorted(
+            (size for size in self.agent_sizes.choosable(org_id) if size_holds_browser(size)),
+            key=lambda size: (size.memory_limit_bytes, size.sort_order),
+        )
+        return fits[0] if fits else None
 
     def _size_to_store(self, agent_size_id: UUID | None, org_id: UUID) -> UUID | None:
         """The `agent_size_id` to store for a size someone asked for.
@@ -964,6 +1038,7 @@ class AgentService:
             agent_size=to_option(size),
             pending_size=agent.parent_agent_id is None and size_is_pending(agent.running_resources, size),
             agent_size_set_by_platform=agent.agent_size_set_by_platform,
+            **_browser_fields(agent, size),
             agent_storage_size_id=agent.agent_storage_size_id,
             agent_storage_size=to_storage_option(storage_size),
             agent_storage_size_set_by_platform=agent.agent_storage_size_set_by_platform,
@@ -1555,6 +1630,10 @@ class AgentService:
             # withdrawn succeeds as the no-op it is.
             return self._get_agent_read(agent, context)
         to_store = self._size_to_store(agent_size_id, agent.organization_id)
+        if agent.browser_enabled:
+            chosen = self.agent_sizes.resolve(to_store)
+            if not size_holds_browser(chosen):
+                raise _size_too_small_for_browser(chosen.name)
         with self.repository.lifecycle_lock(agent.id) as acquired:
             if not acquired:
                 raise HTTPException(
@@ -1573,8 +1652,65 @@ class AgentService:
             except AgentSizeSetByPlatform:
                 # A Platform Administrator set it after the check above.
                 raise _size_set_by_platform() from None
+            except AgentSizeTooSmallForBrowser as refused:
+                # Browser was turned on after the check above.
+                raise _size_too_small_for_browser(refused.size_name) from None
         if result is None:
             # Deleted between the visibility check and the write.
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found")
+        self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
+        return self._get_agent_read(result.agent, context)
+
+    def set_agent_browser(self, agent_id: UUID, enabled: bool, context: CurrentUserContext) -> AgentRead:
+        """Turn Browser on or off for the Agent's next start.
+
+        Never stops or restarts the Agent: a running Agent reads `pending_browser` until its
+        next start. Turning it on needs a size with the memory a browser takes. Holds the
+        lifecycle lock, as choosing a size does, since a start or stop can save the whole row.
+        """
+        agent = self.authorization.require_action(
+            context,
+            agent_id,
+            PermissionKey.AGENT_BROWSER_MANAGE,
+            detail="You don't have permission to change this agent's browser.",
+        )
+        refuse_on_bot(agent)
+        # The Organization grant, which the Agent check above takes for granted from an
+        # Owner or Admin role.
+        self._require_browser_manage(context, agent.organization_id)
+        if enabled == agent.browser_enabled:
+            return self._get_agent_read(agent, context)
+        if enabled and agent.agent_type != AgentType.OPENCLAW:
+            raise _browser_unsupported()
+        if enabled:
+            size = self.agent_sizes.resolve(agent.agent_size_id)
+            if not size_holds_browser(size):
+                raise _browser_needs_memory(
+                    size.name,
+                    self._smallest_size_for_browser(agent.organization_id),
+                    set_by_platform=agent.agent_size_set_by_platform,
+                )
+        with self.repository.lifecycle_lock(agent.id) as acquired:
+            if not acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Agent {agent.id} has a lifecycle operation already in progress",
+                )
+            try:
+                result = self.repository.set_agent_browser_with_event(
+                    agent,
+                    enabled,
+                    actor=resolve_actor_identity(context, agent.organization_id),
+                    actor_display=context.user.full_name or context.user.email,
+                )
+            except AgentSizeTooSmallForBrowser as refused:
+                # The size changed after the check above.
+                raise _browser_needs_memory(
+                    refused.size_name,
+                    self._smallest_size_for_browser(agent.organization_id),
+                    set_by_platform=refused.set_by_platform,
+                ) from None
+        if result is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found")
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return self._get_agent_read(result.agent, context)
@@ -3266,6 +3402,8 @@ class AgentService:
         agent.running_model = assembled.effective_model
         # Likewise the resources, so a size changed while it runs reads as pending.
         agent.running_resources = size_resources(assembled.size)
+        # And the browser, so turning it on or off while it runs reads as pending.
+        agent.running_browser = assembled.browser
         agent.running_agents_md_chars = len(assembled.config_map.data["AGENTS.md"])
         if agent.agent_type == AgentType.HERMES:
             agent.running_config_digest = agent_runtime_config_digest(
@@ -3362,6 +3500,9 @@ class AgentService:
         # it has none, read at every start so a changed size reaches the Agent the next time
         # it starts.
         size = self.agent_sizes.resolve(agent.agent_size_id)
+        # Read at every start too, against the size it starts on. A Bot shares its parent's
+        # pod and has no setting of its own.
+        browser = browser_applies(agent.agent_type, agent.browser_enabled, size)
         resources = container_resources(
             cpu_request_millicores=size.cpu_request_millicores,
             cpu_limit_millicores=size.cpu_limit_millicores,
@@ -3885,6 +4026,7 @@ class AgentService:
                 bootstrap_md=rendered.bootstrap_md,
                 heartbeat_md=rendered.heartbeat_md,
                 openclaw_config_overlay=overlay,
+                browser_enabled=browser,
                 aai_cli_config_toml=aai_config_toml,
                 aai_cli_setup_sh=aai_setup_sh,
                 gog_setup_sh=gog_setup_sh,
@@ -3927,6 +4069,7 @@ class AgentService:
             env_names=frozenset(secret.string_data),
             tool_env_names=tool_env_names,
             overlay=overlay,
+            browser=browser,
         )
 
     def _persist_started(self, agent: Agent, actor: ActorIdentity, previous_status: str) -> Agent:

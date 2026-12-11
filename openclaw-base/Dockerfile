@@ -55,14 +55,27 @@ RUN uv python install 3.12 && \
     ln -sf "$(uv python find 3.12)" /usr/local/bin/python3 && \
     chmod -R o+rX /opt/python
 
-# Chromium is deliberately absent. Web access goes through the shared firecrawl
-# service, which every agent already resolves (service.py gates on fc_api_key and
-# fc_base_url; helmfile wires FIRECRAWL_API_KEY into agentFirecrawlApiKey and
-# values.yaml defaults agentFirecrawlBaseUrl to the ClusterIP), so a per-agent
-# browser is redundant. It is also what makes the 1Gi memory limit viable: a
-# gateway idles near 240MiB, but launching chromium and loading two real pages
-# measured 573MiB in-pod, which a 1Gi cap cannot absorb alongside V8's heap.
-# Removing it drops ~1.47GB from the image.
+# The shared libraries and fonts a headless Chrome needs, but no browser: Chromium
+# stays out of the image. Web access goes through the shared firecrawl service
+# (service.py gates on fc_api_key and fc_base_url; helmfile wires
+# FIRECRAWL_API_KEY into agentFirecrawlApiKey and values.yaml defaults
+# agentFirecrawlBaseUrl to the ClusterIP). Launching chromium and loading two
+# real pages measured 573MiB in-pod, which a 1Gi cap cannot absorb alongside
+# V8's heap, and leaving the browser out kept ~1.47GB off the image.
+#
+# An Agent whose Organization turns on Browser (docs/features/agent-browser.md)
+# gets agent-browser and Chrome for Testing installed into its own volume at
+# start, and needs a size with at least a 2Gi memory limit. Those need these
+# libraries; without them Chrome fails on libglib-2.0.so.0. Measured on
+# node:22-bookworm-slim (2026-12-09) they add 52MB, so every Agent carries them
+# and there is still one image per runtime.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    apt-get update && \
+    apt-get install -y --no-install-recommends \
+      libglib2.0-0 libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libdbus-1-3 \
+      libcups2 libxkbcommon0 libasound2 libgbm1 libxcomposite1 libxdamage1 \
+      libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 libx11-6 libxcb1 libxext6 \
+      libexpat1 fonts-liberation fonts-noto-color-emoji
 
 RUN npm install -g openclaw@2026.8.2
 

@@ -327,6 +327,10 @@ _Avoid_: mailbox, alias, inbox
 A named amount of CPU and memory, as a request and a limit, from the platform-wide catalog Platform Administrators keep. Every Agent runs on one: the size its Organization chose for it, or the catalog's default. A Platform Administrator decides which sizes each Organization may choose, and its Owners and Admins choose among them; a Platform Administrator may also set one Agent's size, which its Organization then cannot change. Values are chosen from the catalog, never typed in per Agent.
 _Avoid_: preset (a Template word), plan, tier, instance type
 
+**Agent Browser**:
+An Agent's Browser setting: when its Organization's Owners or Admins turn it on, an OpenClaw Agent on a size with at least 2Gi of memory installs agent-browser and Chrome onto its volume at its next start and is told how to use them. It controls that install and the instructions, not whether the Agent may run a browser.
+_Avoid_: browser permission, Chromium (the image carries none)
+
 **Template**:
 A versioned Markdown configuration lineage used to create and run agents. Predefined templates are Platform Resources; custom templates belong to one Organization.
 _Avoid_: prompt, preset
