@@ -57,12 +57,13 @@ export function messageWithAttachment(bytes, filename = "f.pdf") {
   );
 }
 
-// An HTML message with images beside it, each `[filename, Content-ID]` and neither inline nor attachment.
-export function messageShowingImages(html, images) {
+// An HTML message with images beside it, each `[filename, Content-ID]`.
+export function messageShowingImages(html, images, disposition) {
   const parts = images.flatMap(([filename, contentId]) => [
     "--M",
     `Content-Type: image/png; name=${filename}`,
     `Content-ID: <${contentId}>`,
+    ...(disposition ? [`Content-Disposition: ${disposition}; filename=${filename}`] : []),
     "Content-Transfer-Encoding: base64",
     "",
     "iVBORw0KGgo=",

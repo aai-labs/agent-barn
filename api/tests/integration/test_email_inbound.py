@@ -26,7 +26,7 @@ from api.domains.communications.models import (
     CommunicationDirection,
 )
 from api.domains.communications.plugins.base import ATTACHED_FILES_HEADER
-from api.domains.communications.plugins.email import EMBEDDED_FILES_HEADER, INBOUND_FRAMING, REFUSED_FILES_HEADER
+from api.domains.communications.plugins.email import INBOUND_FRAMING, REFUSED_FILES_HEADER
 from api.domains.conversations.models import AgentChatMessage
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -654,11 +654,11 @@ def test_the_workers_own_payload_delivers_its_file_and_names_what_the_worker_lef
             )
             _post(context, {**contract, "to": address})
 
-        with then("the attached email is a file, the embedded logo is named as not delivered, the other as refused"):
-            [artifact] = _artifacts(context)
-            assert_that((artifact.filename, artifact.content_type), equal_to(("Quote.eml", "message/rfc822")))
+        with then("the attached email and the logo the body shows are both files, and the other is refused"):
+            files = sorted((artifact.filename, artifact.content_type) for artifact in _artifacts(context))
+            assert_that(files, equal_to([("Quote.eml", "message/rfc822"), ("logo.png", "image/png")]))
             prompt = _claimed_prompt(context)
-            assert_that(prompt, contains_string(f"{EMBEDDED_FILES_HEADER}\n- logo.png"))
+            assert_that(prompt, contains_string("- logo.png (image/png, 8 bytes): id "))
             assert_that(
                 prompt,
                 contains_string(f"{REFUSED_FILES_HEADER}\n- scan.tiff: the file could not be read from the email"),

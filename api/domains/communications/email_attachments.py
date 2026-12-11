@@ -29,10 +29,7 @@ from api.domains.artifacts.models import ArtifactCreate
 from api.domains.artifacts.service import ArtifactService
 from api.domains.communications.delivery_repository import HELD_FILE_BYTES_KEY, InboundHold
 from api.domains.communications.models import CommunicationAttachment, NormalizedCommunicationEnvelope
-from api.domains.communications.plugins.email import (
-    EMBEDDED_ATTACHMENTS_METADATA_KEY,
-    REFUSED_ATTACHMENTS_METADATA_KEY,
-)
+from api.domains.communications.plugins.email import REFUSED_ATTACHMENTS_METADATA_KEY
 from api.domains.rbac.policy import AuthorizationScope
 
 logger = logging.getLogger(__name__)
@@ -85,8 +82,6 @@ class EmailFiles:
     files: list[_File] = field(default_factory=list)
     # Parts the Worker could not read, which never had bytes to store.
     unreadable: list[str] = field(default_factory=list)
-    # Names of images the body embeds, which the Worker leaves behind as layout.
-    embedded: list[str] = field(default_factory=list)
 
     @property
     def pending(self) -> list[_File]:
@@ -120,14 +115,12 @@ class EmailFiles:
 
     def on(self, envelope: NormalizedCommunicationEnvelope) -> NormalizedCommunicationEnvelope:
         """The message as the Agent should get it now, with its files and what became of the rest."""
-        stored, refused, embedded = self.stored, self.refused, self.embedded[:MAX_NAMED_FILES]
-        if not stored and not refused and not embedded:
+        stored, refused = self.stored, self.refused
+        if not stored and not refused:
             return envelope
         metadata = dict(envelope.provider_metadata)
         if refused:
             metadata[REFUSED_ATTACHMENTS_METADATA_KEY] = "\n".join(refused)
-        if embedded:
-            metadata[EMBEDDED_ATTACHMENTS_METADATA_KEY] = "\n".join(embedded)
         if self.held_bytes:
             metadata[HELD_FILE_BYTES_KEY] = self.held_bytes
         return envelope.model_copy(update={"attachments": stored, "provider_metadata": metadata})
@@ -147,7 +140,7 @@ class EmailAttachmentStore:
         result = EmailFiles()
         for index, entry in enumerate(_entries(skipped), start=len(entries) + 1):
             filename = _filename(entry.get("filename"), _media_type(entry.get("content_type")), index)
-            (result.embedded if entry.get("reason") == "embedded" else result.unreadable).append(filename)
+            result.unreadable.append(filename)
         unusable = self._unusable(agent_id, organization_id) if entries else None
         for index, entry in enumerate(entries, start=1):
             media_type = _media_type(entry.get("content_type"))

@@ -20,20 +20,22 @@ test("the contract payload is what buildPayload makes of the contract message", 
   assert.deepEqual(payload, JSON.parse(fs.readFileSync(CONTRACT_PAYLOAD, "utf8")));
 });
 
-test("an attached email is forwarded and an image the body embeds is named as left out", async () => {
+test("an attached email and an image the body shows are both forwarded, and the body itself is not", async () => {
   const payload = await payloadFor(path("../contract/inbound.eml"));
 
   assert.deepEqual(
     payload.attachments.map((file) => [file.filename, file.content_type]),
-    [["Quote.eml", "message/rfc822"]],
+    [
+      ["logo.png", "image/png"],
+      ["Quote.eml", "message/rfc822"],
+    ],
   );
-  assert.match(Buffer.from(payload.attachments[0].content, "base64").toString(), /Team plan: 40 EUR per seat/);
-  assert.deepEqual(payload.skipped_attachments, [
-    { filename: "logo.png", content_type: "image/png", reason: "embedded" },
-  ]);
+  assert.match(Buffer.from(payload.attachments[1].content, "base64").toString(), /Team plan: 40 EUR per seat/);
+  assert.deepEqual(payload.skipped_attachments, []);
+  assert.match(payload.text, /What does the team plan cost\?/);
 });
 
-test("a file attached inside multipart/related with a Content-ID is still forwarded", async () => {
+test("a file attached inside multipart/related with a Content-ID is forwarded", async () => {
   const payload = await payloadFor(path("fixtures/related-pdf.eml"));
 
   assert.deepEqual(payload.attachments, [
@@ -42,7 +44,7 @@ test("a file attached inside multipart/related with a Content-ID is still forwar
   assert.deepEqual(payload.skipped_attachments, []);
 });
 
-test("a named file with a Content-ID outside multipart/related is a file, not layout", async () => {
+test("a named file with a Content-ID outside multipart/related is forwarded", async () => {
   const payload = await payloadFor(path("fixtures/mixed-pdf-content-id.eml"));
 
   assert.deepEqual(payload.attachments, [
@@ -51,54 +53,22 @@ test("a named file with a Content-ID outside multipart/related is a file, not la
   assert.deepEqual(payload.skipped_attachments, []);
 });
 
-test("an image is layout only when the body shows its whole Content-ID, not one that starts the same", async () => {
-  const payload = await payloadFor(path("fixtures/cid-prefix.eml"));
-
-  assert.deepEqual(
-    payload.attachments.map((file) => file.filename),
-    ["holiday.png"],
-  );
-  assert.deepEqual(payload.skipped_attachments, [
-    { filename: "logo.png", content_type: "image/png", reason: "embedded" },
-  ]);
-});
-
-// [what the body holds, the images beside it, which are layout, which are files]
-for (const [name, html, images, embedded, forwarded] of [
-  [
-    "an apostrophe inside a double-quoted reference is part of the Content-ID",
-    `<img src="cid:O'Neil@x.test">`,
-    [["logo.png", "O'Neil@x.test"]],
-    ["logo.png"],
-    [],
-  ],
-  [
-    "a percent-encoded reference names the one part it decodes to",
-    `<img src="cid:photo%2Fx@x.test">`,
-    [["shown.png", "photo/x@x.test"], ["file.png", "photo%2Fx@x.test"]],
-    ["shown.png"],
-    ["file.png"],
-  ],
-  [
-    "Content-IDs that differ only in case are different parts",
-    `<img src="cid:Photo@x.test">`,
-    [["shown.png", "Photo@x.test"], ["file.png", "photo@x.test"]],
-    ["shown.png"],
-    ["file.png"],
-  ],
-  [
-    "single-quoted, unquoted, stylesheet and entity-escaped references are all read whole",
-    `<img src='cid:a"b@x.test'><img src=CID:c@x.test><p style="background:url('cid:d@x.test')"><img src="cid:e&amp;f@x.test">`,
-    [["a.png", 'a"b@x.test'], ["c.png", "c@x.test"], ["d.png", "d@x.test"], ["e.png", "e&f@x.test"], ["file.png", "a@x.test"]],
-    ["a.png", "c.png", "d.png", "e.png"],
-    ["file.png"],
-  ],
+// Nothing in the HTML decides what is a file: each of these once dropped a file or failed the message.
+for (const [name, html] of [
+  ["an image the body shows by its Content-ID", `<img src="cid:photo@x.test">`],
+  ["an image whose Content-ID only appears in alt text", `<img alt="cid:photo@x.test" src="https://x.test/a.png">`],
+  ["an image named by an entity-escaped stylesheet URL", `<style>p { background: url("cid:photo&amp;@x.test") }</style>`],
+  ["a body with a character reference outside Unicode", `<img src="cid:&#99999999;@x.test">`],
+  ["a body with no reference to the image at all", `<p>photo attached</p>`],
 ]) {
-  test(`${name}`, async () => {
-    const payload = await payloadFor(messageShowingImages(html, images));
+  test(`${name} is forwarded as a file`, async () => {
+    const payload = await payloadFor(messageShowingImages(html, [["photo.png", "photo@x.test"]], "inline"));
 
-    assert.deepEqual(payload.skipped_attachments.map((file) => [file.filename, file.reason]), embedded.map((file) => [file, "embedded"]));
-    assert.deepEqual(payload.attachments.map((file) => file.filename), forwarded);
+    assert.deepEqual(
+      payload.attachments.map((file) => [file.filename, file.content_type]),
+      [["photo.png", "image/png"]],
+    );
+    assert.deepEqual(payload.skipped_attachments, []);
   });
 }
 
