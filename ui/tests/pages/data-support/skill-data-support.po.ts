@@ -340,10 +340,16 @@ export class SkillDataSupport {
   async interceptGetSkillDraftRequest({
     skillId = MOCK_CUSTOM_SKILL_ID,
     status = 200,
+    waitForReply,
+    description = null,
+    requiredProviders = [],
     files = [{ path: "SKILL.md", content: "# My tool" }],
   }: {
     skillId?: string;
     status?: number;
+    waitForReply?: Promise<void>;
+    description?: string | null;
+    requiredProviders?: string[];
     files?: { path: string; content: string }[];
   } = {}) {
     await this.page.route(`**/api/v1/organizations/*/skills/${skillId}/draft`, async (route) => {
@@ -351,6 +357,7 @@ export class SkillDataSupport {
         await route.fallback();
         return;
       }
+      await waitForReply;
       if (status >= 400) {
         await route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ detail: "No draft" }) });
         return;
@@ -361,8 +368,8 @@ export class SkillDataSupport {
         body: JSON.stringify({
           skill_id: skillId,
           files,
-          description: null,
-          required_providers: [],
+          description,
+          required_providers: requiredProviders,
           created_at: "2026-01-01T00:00:00Z",
           updated_at: "2026-01-01T00:00:00Z",
         }),
@@ -373,10 +380,14 @@ export class SkillDataSupport {
   async interceptStartSkillDraftRequest({
     skillId = MOCK_CUSTOM_SKILL_ID,
     status = 201,
+    description = null,
+    requiredProviders = [],
     files = [{ path: "SKILL.md", content: "# My tool" }],
   }: {
     skillId?: string;
     status?: number;
+    description?: string | null;
+    requiredProviders?: string[];
     files?: { path: string; content: string }[];
   } = {}) {
     await this.page.route(`**/api/v1/organizations/*/skills/${skillId}/draft*`, async (route) => {
@@ -393,8 +404,8 @@ export class SkillDataSupport {
             : JSON.stringify({
                 skill_id: skillId,
                 files,
-                description: null,
-                required_providers: [],
+                description,
+                required_providers: requiredProviders,
                 created_at: "2026-01-01T00:00:00Z",
                 updated_at: "2026-01-01T00:00:00Z",
               }),
@@ -542,10 +553,14 @@ export class SkillDataSupport {
   async interceptUpdateSkillDraftRequest({
     skillId = MOCK_CUSTOM_SKILL_ID,
     status = 200,
+    description = null,
+    requiredProviders = [],
     files = [{ path: "SKILL.md", content: "# My tool" }],
   }: {
     skillId?: string;
     status?: number;
+    description?: string | null;
+    requiredProviders?: string[];
     files?: { path: string; content: string }[];
   } = {}) {
     await this.page.route(`**/api/v1/organizations/*/skills/${skillId}/draft*`, async (route) => {
@@ -562,8 +577,8 @@ export class SkillDataSupport {
             : JSON.stringify({
                 skill_id: skillId,
                 files,
-                description: null,
-                required_providers: [],
+                description,
+                required_providers: requiredProviders,
                 created_at: "2026-01-01T00:00:00Z",
                 updated_at: "2026-01-01T00:00:00Z",
               }),

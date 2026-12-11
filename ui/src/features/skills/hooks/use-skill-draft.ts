@@ -31,5 +31,6 @@ export function useSkillDraft(skillId: string | null, enabled: boolean, scope: S
     draft: query.data,
     isLoading: query.isPending,
     error: query.error,
+    refetch: query.refetch,
   };
 }
