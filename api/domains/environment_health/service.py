@@ -31,6 +31,7 @@ from api.domains.environment_health.models import (
     HealthLevel,
     IdleAgentRead,
     ListTotalsRead,
+    PlatformVolumeUsageRead,
     RolloutState,
     ScheduledBackupsRead,
     SourceState,
@@ -251,6 +252,7 @@ class EnvironmentHealthService:
                 restarts_read = pool.submit(repository.restart_history, at=now, window_days=RESTART_WINDOW_DAYS)
                 agent_volumes_read = pool.submit(repository.agent_volumes, at=now)
                 last_agent_volumes_read = pool.submit(repository.last_agent_volumes, at=now)
+                platform_volumes_read = pool.submit(repository.platform_volumes, at=now)
             peaks_read = pool.submit(self.platform_usage_service.namespace_peaks, now, window_hours=PEAK_WINDOW_HOURS)
             usage_read = pool.submit(self.platform_usage_service.namespace_capacity, now)
 
@@ -275,6 +277,7 @@ class EnvironmentHealthService:
             events = settle(EnvironmentSource.EVENTS, events_read)
 
             alert_samples = runtime_samples = restart_samples = agent_volume_samples = last_volume_samples = None
+            platform_volume_samples = None
             if not prometheus:
                 sources[EnvironmentSource.PROMETHEUS] = SourceState.NOT_CONFIGURED
             else:
@@ -284,6 +287,7 @@ class EnvironmentHealthService:
                 runtime_samples = query(runtime_read, "runtime health")
                 restart_samples = query(restarts_read, "restart history")
                 agent_volume_samples = query(agent_volumes_read, "agent volume usage")
+                platform_volume_samples = query(platform_volumes_read, "platform volume usage")
                 # Only a stopped Agent's figure depends on it, so a failure leaves monitoring available.
                 try:
                     last_volume_samples = last_agent_volumes_read.result()
@@ -328,6 +332,7 @@ class EnvironmentHealthService:
                     kubelet_summaries=kubelet_summaries,
                     agent_samples=agent_volume_samples or [],
                     last_samples=last_volume_samples or [],
+                    platform_samples=platform_volume_samples or [],
                 )
             }
         )
@@ -445,6 +450,7 @@ class EnvironmentHealthService:
         kubelet_summaries: list[object],
         agent_samples: list[PrometheusSample],
         last_samples: list[PrometheusSample],
+        platform_samples: list[PrometheusSample] | None = None,
     ) -> list[VolumeUsageRead]:
         return volume_usage.volume_usage(
             claims,
@@ -453,6 +459,45 @@ class EnvironmentHealthService:
             kubelet=volume_usage.kubelet_volume_stats(kubelet_summaries, self.repository.namespace),
             agent=volume_usage.agent_volume_stats(agent_samples, pods),
             last=volume_usage.last_agent_volume_stats(last_samples, claims),
+            platform=volume_usage.platform_volume_stats(platform_samples or []),
+        )
+
+    def platform_volume_usage(self) -> PlatformVolumeUsageRead:
+        """How full the platform's own volumes are, measured as the page measures them, and the
+        disk of each node whose volumes are on storage that doesn't enforce sizes (AF-544).
+
+        For the platform storage alerts. The kubelet is optional, as on the page. A failed read of
+        the pods, the claims or the platform's figures raises: read as "not measured" it would
+        look like every volume emptying at once.
+        """
+        now = datetime.now(UTC)
+        repository = self.repository
+        with ThreadPoolExecutor(max_workers=_KUBELET_WORKERS, thread_name_prefix="platform-volumes") as pool:
+            pods_read = pool.submit(repository.pods)
+            claims_read = pool.submit(repository.volume_claims)
+            prometheus = repository.prometheus_configured
+            agent_read = pool.submit(repository.agent_volumes, at=now) if prometheus else None
+            platform_read = pool.submit(repository.platform_volumes, at=now) if prometheus else None
+            pods = pods_read.result()
+            claims = claims_read.result()
+            kubelet_reads = (
+                {
+                    node: pool.submit(repository.kubelet_summary, address)
+                    for node, address in sorted(volume_usage.kubelet_addresses(pods).items())
+                }
+                if repository.kubelet_stats_enabled
+                else None
+            )
+            agent_samples = agent_read.result() if agent_read is not None else []
+            platform_samples = platform_read.result() if platform_read is not None else []
+            kubelet_summaries = _kubelet_summaries(kubelet_reads, {}) if kubelet_reads is not None else []
+        kubelet = volume_usage.kubelet_volume_stats(kubelet_summaries, repository.namespace)
+        agent = volume_usage.agent_volume_stats(agent_samples, pods)
+        platform = volume_usage.platform_volume_stats(platform_samples)
+        rows = volume_usage.volume_usage(claims, {}, pods, kubelet=kubelet, agent=agent, last={}, platform=platform)
+        return PlatformVolumeUsageRead(
+            volumes=[row for row in rows if row.group == VolumeGroup.INFRASTRUCTURE],
+            nodes=volume_usage.node_disks(claims, pods, kubelet=kubelet, agent=agent, platform=platform),
         )
 
     def _idle_agents(
