@@ -38,6 +38,16 @@ __all__ = [
     "store_providers_for",
 ]
 
+_GATEWAY_NOTE = "reached through Agent Barn, which holds its credential, so this machine has none"
+_REFUSED_ACCESS_MD = (
+    "If an aai-cli command fails with `auth_error` or reports HTTP 401 or 403, that "
+    "integration's credential was rejected or does not allow the action. Do not retry it, "
+    "look for another route, or ask for a credential in chat. Tell the person which "
+    "integration refused and what you were trying to do, using its line above where that "
+    'explains the refusal, and share the Integrations settings link from "Working with '
+    'people" so someone who can edit you can reconnect it or extend its access.\n'
+)
+
 
 def _aai_cli_plugins() -> tuple[AaiCliPlugin, ...]:
     """Every aai-cli provider, in fixed SecretProvider order."""
@@ -158,6 +168,7 @@ def build_local_tools_policy_md(mounted_skill_names: Iterable[str]) -> str:
 
 def build_integrations_policy_md(
     decrypted: Mapping[SecretProvider, SecretContent],
+    gateway_providers: frozenset[SecretProvider] = frozenset(),
 ) -> str:
     """Render the concise integrations + policy block injected into agents_md.
 
@@ -170,8 +181,10 @@ def build_integrations_policy_md(
     a bare slug left agents unable to connect a user's question to the profile that
     answers it — and a read-the-file pointer to the on-demand skill docs. Full command
     syntax stays in the per-service
-    ``./skills/aai-<integration>/SKILL.md`` files and TOOLS.md. Returns "" when no
-    integrations are configured.
+    ``./skills/aai-<integration>/SKILL.md`` files and TOOLS.md. A provider in
+    ``gateway_providers`` is reached through the credential gateway, and its line says so.
+    The block ends with what a refused credential means. Returns "" when no integrations
+    are configured.
     """
     if not (decrypted.keys() & set(PROFILE_SLUGS)):
         return ""
@@ -196,8 +209,10 @@ def build_integrations_policy_md(
         if content is None or plugin is None:
             continue
         line = plugin.aai_cli_policy_line(content)
-        capability = plugin.aai_cli_capability_for(content)
-        lines.append(f"{line} — {capability}" if capability else line)
+        notes = [plugin.aai_cli_capability_for(content), _GATEWAY_NOTE if provider in gateway_providers else None]
+        details = "; ".join(note for note in notes if note)
+        lines.append(f"{line} — {details}" if details else line)
+    lines.append("\n" + _REFUSED_ACCESS_MD)
     return "\n".join(lines) + "\n"
 
 

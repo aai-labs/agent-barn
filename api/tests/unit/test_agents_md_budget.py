@@ -28,7 +28,7 @@ from api.domains.mcp_servers import runtime as mcp_runtime
 from api.domains.mcp_servers.models import OrganizationMcpServer
 from api.infrastructure.crypto import encrypt_token
 
-# Everything enabled measures about 19,500 characters.
+# Everything enabled measures about 20,100 characters.
 PLATFORM_SECTIONS_BUDGET = 21_000
 # A production Template's own AGENTS.md has reached about 12,000 characters.
 TEMPLATE_ROOM = 19_000
@@ -48,7 +48,7 @@ def _service_sections() -> str:
         email="team@example.com", services=list(_SERVICE_GUIDE), refresh_token="r", read_only=True
     )
     return (
-        build_integrations_policy_md({SecretProvider.JIRA: jira})
+        build_integrations_policy_md({SecretProvider.JIRA: jira}, frozenset({SecretProvider.JIRA}))
         + build_gog_policy_md(google, isolated=True)
         + build_local_tools_policy_md(CREDENTIAL_FREE_TOOLS)
         + build_platform_policy_md(
