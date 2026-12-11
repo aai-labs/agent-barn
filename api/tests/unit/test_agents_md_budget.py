@@ -28,10 +28,10 @@ from api.domains.mcp_servers import runtime as mcp_runtime
 from api.domains.mcp_servers.models import OrganizationMcpServer
 from api.infrastructure.crypto import encrypt_token
 
-# Everything enabled measures about 17,200 characters.
-PLATFORM_SECTIONS_BUDGET = 18_000
+# Everything enabled measures about 19,500 characters.
+PLATFORM_SECTIONS_BUDGET = 21_000
 # A production Template's own AGENTS.md has reached about 12,000 characters.
-TEMPLATE_ROOM = 22_000
+TEMPLATE_ROOM = 19_000
 
 _AGENT_ID = UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 _ORG_ID = UUID("11111111-2222-3333-4444-555555555555")
@@ -51,7 +51,11 @@ def _service_sections() -> str:
         build_integrations_policy_md({SecretProvider.JIRA: jira})
         + build_gog_policy_md(google, isolated=True)
         + build_local_tools_policy_md(CREDENTIAL_FREE_TOOLS)
-        + build_platform_policy_md(workspace_dir=OPENCLAW_WORKSPACE_DIR)
+        + build_platform_policy_md(
+            workspace_dir=OPENCLAW_WORKSPACE_DIR,
+            can_deliver_files=True,
+            settings_url=f"https://agentbarn.example.com/dashboard/{_ORG_ID}/agents/{_AGENT_ID}/configuration?section=keys",
+        )
     )
 
 

@@ -223,7 +223,7 @@ published only when someone asks for one, when attaching fails, and in every wor
 step, whose checkpoints record the published file. Agents without such a Connection
 always deliver a download link, since gateway-owned Connections send text only.
 Each variant of the section is kept under 1,000 characters: the platform's appended sections share
-an 18,000-character budget within OpenClaw's 40,000-character AGENTS.md limit (see
+a 21,000-character budget within OpenClaw's 40,000-character AGENTS.md limit (see
 [runtime and deployment](../architecture/runtime-and-deployment.md)), and a longer total
 leaves only a digest of the middle of an Agent's own template. Workflow checkpoints record published
 IDs/checksums themselves, so the instructions do not ask the model to carry them.

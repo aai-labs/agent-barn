@@ -3777,7 +3777,14 @@ class AgentService:
             rendered.agents_md
             + artifacts.policy_md
             + build_local_tools_policy_md(s.name for s in mounted_skills)
-            + build_platform_policy_md(workspace_dir=workspace_dir if chat_attachments else None)
+            + build_platform_policy_md(
+                workspace_dir=workspace_dir if chat_attachments else None,
+                can_deliver_files=chat_attachments or bool(self.config.artifact_s3_endpoint_url),
+                settings_url=(
+                    f"{self.config.web_app_url.rstrip('/')}/dashboard/{org_id}/agents/{agent.id}"
+                    "/configuration?section=keys"
+                ),
+            )
         )
 
         tool_env_names = frozenset(artifacts.env) | frozenset(custom_artifacts.env)
