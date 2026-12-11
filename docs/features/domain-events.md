@@ -60,7 +60,7 @@ AF-219 ships the first concrete events as RBAC audit inputs and usage examples:
 - `agent.general_access.changed` — emitted when an Agent's General Access role changes.
 - `agent.created` — emitted after an Agent is successfully created.
 - `agent.started` — emitted after an Agent transitions to `RUNNING`.
-- `agent.stopped` — emitted after an Agent transitions to `STOPPED`. A stop made by [idle autostop](agents.md#idle-autostop) also carries `idle_days`, the window the Agent went unused for; it is an optional field added in version 1, so events recorded before it stay valid.
+- `agent.stopped` — emitted after an Agent transitions to `STOPPED`. A stop made by [idle autostop](agents.md#idle-autostop) also carries `idle_days`, the window the Agent went unused for; it is an optional field added in version 1, so events recorded before it stay valid. A stop a person asked for with the Stop action (`POST .../agents/{agent_id}/stop`) carries `requested: true`; stops made to restart, update or move the Agent under a person's name do not.
 - `platform.user_privilege.granted` — emitted atomically when Platform Privilege is granted.
 - `platform.user_privilege.revoked` — emitted atomically when Platform Privilege is revoked.
 - `platform.agent_size.created` / `platform.agent_size.deleted` — emitted atomically when a Platform Administrator adds a size to the Agent Size catalog or removes one, carrying the size's name as `subject_display` and all of its values (CPU and memory requests and limits, `enabled`, `is_default`). The subject is the `SYSTEM` size row.
@@ -78,10 +78,11 @@ AF-381 (prepaid credit) adds, all projected by `security_audit.projection`:
 - `organization.trial.ended` is also emitted when a credit purchase converts a trial (actor: the payment system, `actor_display` "Credit purchase").
 - `organization.trial.expired` — emitted once when a trial runs out of credit; it then no longer counts toward the cap on active trials. Emitted by the `organization.trial_expiry.projection` Event Handler, which handles `organization.llm_budget.exhausted` (alongside the budget email and product analytics handlers).
 - `organization.agent_limit.changed` — emitted atomically when a Platform Administrator sets or clears an Organization's own Agent limit, with the previous and current limit (`null` follows the default).
+- `organization.bot_limit.changed` — the same for an Organization's own [Bot Limit](identity-and-organizations.md#bot-limit) (`bot_limit`, `previous_bot_limit`; `null` follows its Tier's or the default). Goes to Security Audit.
 - `platform.billing_settings.changed` — emitted atomically when a Platform Administrator changes a billing setting (`payments_enabled`, `min_purchase_usd`, `max_purchase_usd`, `purchase_fee_percent`), one event per setting that moved, same payload shape as `platform.trial_settings.changed`.
 - `platform.anomaly_detection.changed` — emitted atomically when a Platform Administrator turns [anomaly detection](anomaly-detection.md#when-detection-runs) on or off for the platform, carrying `enabled` and `previous_enabled`. The subject is the `SYSTEM` setting (`platform-anomaly-detection`). Not emitted when a save leaves it as it was. Goes to Security Audit.
 - `platform.idle_autostop.changed` — emitted atomically when a Platform Administrator saves [idle autostop](agents.md#idle-autostop) for the platform with a change, carrying `enabled`, `max_idle_days` and their `previous_` values (the first save compares with the configured ones). The subject is the `SYSTEM` setting (`platform-idle-autostop`). Goes to Security Audit.
-- `platform.organization_settings.changed` — the same, for the platform's Organization settings (`default_agent_limit`).
+- `platform.organization_settings.changed` — the same, for the platform's Organization settings (`default_agent_limit`, `default_bot_limit`).
 - `platform.credit_purchase.unapplied` — emitted when a paid credit purchase arrives for an Organization that no longer runs on Credit, so nothing was granted; carries the payment reference, the credit, the amount paid and the reason (for example, the amount paid doesn't match the checkout we created), and names the Organization in `subject_display` (a Platform event carries no Organization id). Also emitted for a paid session that doesn't match a checkout we created.
 
 Tiers add, all projected by `security_audit.projection` (see [Tiers](tiers.md)):
@@ -154,6 +155,8 @@ Agent Settings add the Platform-scoped `platform.default_model.changed` event, v
 AF-273 adds Communications operational events as Organization-scoped audit inputs:
 
 - `communication.connection.health.changed` — emitted when a Connection's observed provider health changes.
+
+`communication.connection.created` records a member connecting an Agent to a channel (`POST .../agents/{agent_id}/connections`), with the Member as actor and the Agent as subject. `CommunicationConnectionRepository.create` stages it in the Connection's own transaction. The payload carries `agent_id`, `connection_id`, `platform_key`, the Agent's `runtime`, the Connection's `subject_display`, and `first_in_organization` (no earlier Connection in the Organization, retired ones included and Web Chat aside), never settings or credentials. Two simultaneous first Connections can both be marked first. Web Chat's built-in Connection emits nothing. It is delivered by the outbox reconciler, and its only intended handler is `product_analytics.posthog`.
 - `communication.connection.reconnect.requested` — emitted when an authorized user requests one Connection reconnect.
 - `communication.delivery.dead_lettered` — emitted when a Communication Delivery exhausts its bounded automatic attempts.
 - `communication.delivery.retry.requested` — emitted when an authorized user requeues one dead-lettered outbound Delivery.
@@ -163,7 +166,7 @@ These events carry scoped resource IDs, lifecycle status, attempt/error metadata
 
 RBAC, Platform Privilege, and the AF-167 events above are intended for the `security_audit.projection` Event Handler, which persists deletion-independent Security Audit Records. Agent start/stop events are intended for the `agent.lifecycle_email.notification` Event Handler, which emails the Agent Creator and users with Agent Owner access, de-duplicated by email.
 
-`agent.created`, `agent.updated`, `agent.started`, `agent.stopped`, `agent.deleted`, `organization.member.added`, `organization.member.removed`, `organization.role.changed`, `organization.ownership_transferred`, and `organization.llm_budget.exhausted` are also intended for the `product_analytics.posthog` Event Handler. That handler forwards them to PostHog when analytics is enabled. See [`product-analytics.md`](product-analytics.md).
+`agent.created`, `agent.updated`, `agent.started`, `agent.stopped`, `agent.deleted`, `organization.member.added`, `organization.member.removed`, `organization.role.changed`, `organization.ownership_transferred`, `organization.llm_budget.exhausted`, `organization.subscription.changed`, `organization.mcp_server.created`, `agent.memory.enabled`, `agent.file_sync.enabled`, `shared_transcript.created` and `playbook.extraction.requested` are also intended for the `product_analytics.posthog` Event Handler. That handler forwards them to PostHog when analytics is enabled. See [`product-analytics.md`](product-analytics.md).
 
 ## Delivery worker contract
 

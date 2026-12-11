@@ -50,6 +50,16 @@ Related context: [Domain Events](../domain-events.md), [Identity and Organizatio
 
 ## Changes
 
+### 2026-12-11 — Activation, usage and churn events
+
+- Delivered: the handler maps each Domain Event to the PostHog events it sends, so one event can send derived ones (`uuid5(event_id, name)`).
+  - `agent.configured` with every `agent.updated`; `agent.paused` with an `agent.stopped` a person asked for (`AgentLifecyclePayload` gains optional `requested`, set only by `AgentService.stop_agent`).
+  - `subscription.cancelled` and `subscription.downgraded` from `organization.subscription.changed` (`cancel_scheduled`, `downgrade_scheduled`). The subscription payload gains optional `scheduled_tier_id`.
+  - `feature.used` with `feature_name` from memory, file sync, shared transcripts, playbook extraction and MCP server creation.
+- Delivered: `communication.connection.created`, staged when a member adds a Connection, sends `agent.deployed`, and `integration.connected` for the Organization's first.
+- Delivered: the hourly CronJob also sends `agent.first_run.completed` (an Agent's first stored reply) and `user.activation.completed` (a user's first Agent to complete a first run), attributed to the Agent's creator.
+- Declined: per-message `agent.message.sent` and `agent.message.received`; `agent.messages.counted` covers per-Agent volume.
+
 ### 2026-10-15 — AF-374 — Google sign-up events
 
 - Delivered: `GoogleSignInService._sign_up` stages two events in the transaction that creates the User, the trial Organization and the Owner Membership:

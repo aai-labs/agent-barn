@@ -20,6 +20,7 @@ from api.domains.communications.plugins.base import (
     InboundAdmissionResult,
     PlatformCredentials,
     PlatformSettings,
+    attached_files_section,
 )
 from api.infrastructure.email.client import EmailClient
 from api.infrastructure.email.models import Email
@@ -45,6 +46,11 @@ QUOTED_HISTORY_PATTERNS = (
     re.compile(r"^_{10,}\s*$"),
 )
 REPLY_PREFIX = re.compile(r"^re:\s", re.IGNORECASE)
+REFUSED_ATTACHMENTS_METADATA_KEY = "refused_attachments"
+REFUSED_FILES_HEADER = (
+    "The sender also attached these files, which could not be kept, so you cannot open them. "
+    "Tell the sender which ones and why:"
+)
 
 
 class EmailValidationConfig(Protocol):
@@ -92,13 +98,15 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
         "What the agent can do\n"
         "• The agent can only reply to someone who wrote to it first. It cannot start a conversation or add "
         "another recipient.\n"
-        "• Replies are plain text. Attachments are not sent or received."
+        "• Files attached to an email reach the agent, up to 10 per email, counting images shown in its body. A whole email may be 25 MB, which "
+        "leaves about 18 MB for its files. Replies are plain text and carry no attachments."
     )
     capabilities = frozenset(
         {
             PlatformCapability.WEBHOOK_INGRESS,
             PlatformCapability.MANAGED_ADDRESS,
             PlatformCapability.THREADS,
+            PlatformCapability.ATTACHMENTS,
         }
     )
     settings_model = EmailSettings
@@ -177,12 +185,19 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
         )
 
     def runtime_prompt(self, envelope: NormalizedCommunicationEnvelope) -> str:
-        return _readable_message(
+        message = _readable_message(
             envelope.sender.id or "",
             envelope.sender.display_name,
             str(envelope.provider_metadata.get("subject") or ""),
             envelope.text,
         )
+        sections = [message]
+        if envelope.attachments:
+            sections.append(attached_files_section(envelope.attachments))
+        refused = str(envelope.provider_metadata.get(REFUSED_ATTACHMENTS_METADATA_KEY) or "")
+        if refused:
+            sections.append("\n".join([REFUSED_FILES_HEADER, *(f"- {line}" for line in refused.split("\n"))]))
+        return "\n\n".join(sections)
 
     def send(
         self,

@@ -49,8 +49,8 @@ senderEmail: ""
 # See docs/features/product-analytics.md.
 analyticsEnabled: true
 
-# Hourly message counts per Agent, platform and direction (no content), sent for the
-# previous closed hour. The CronJob exists only while analyticsEnabled is "true".
+# Hourly message counts per Agent, platform and direction (no content), and first runs
+# and activations, sent for the previous closed hour. The CronJob exists only while analyticsEnabled is "true".
 analyticsMessageCounts:
   schedule: "15 * * * *"
 

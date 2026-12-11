@@ -84,9 +84,12 @@ service is set up on this machine and even when someone pastes its credential:
 
 {settings_url}
 
-Everything below is only for an API with no integration. When someone wants you to use such an
-API and it needs a key, token or password, never ask for it in chat and never accept one there. If someone pastes one anyway, do not repeat or keep it: tell
-them to revoke it and add a new one through the link below.
+Everything below is only for an API or web service with no integration.
+When someone asks you to connect, set up or integrate one, or to use one that needs a key,
+token or password, send them the link below; do not ask what kind of integration they mean first.
+Send it even if you are not sure the API needs a credential: the page also saves connections
+without one. Never ask for a credential in chat and never accept one there. If someone pastes
+one anyway, do not repeat or keep it: tell them to revoke it and add a new one through the link.
 
 Send them this link, on its own line, to add the connection in Agent Barn:
 

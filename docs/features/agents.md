@@ -186,9 +186,17 @@ dashboard grid and opens the hiring dialog with a click or keyboard activation.
 It remains available when the team is empty or search has no matches. Teammate
 cards truncate long names to one line (the full name shows on hover), and their last-active footers stay at the bottom. Cards do not show a pending model; the Agent detail page does (see [Agent settings](agent-settings.md)).
 
-The Team page reads every page of the team's summaries (with Bots, which show on
-their parent's card), so its counts, search and filters cover the whole team,
-not a first page. The team shows as cards (the default) or as a list, one row
+The Team page reads every page of the team's summaries (with Bots), so its
+counts, search and filters cover the whole team, not a first page. Bots show
+inside their Parent Agent, never as teammates of their own: a card fans up to two
+Bot faces out behind the parent's avatar (one and a "+N" past two) and names them
+under the model, and a list row opens with a chevron to a row per Bot, with its
+own status, model, channels and last activity, each linking to the Bot. Opened
+rows live in the URL (`bots`, the Parent Agent ids). Search and filters match a
+Bot as well as its parent: a parent stays when either matches, and when a Bot
+does, its list row is held open on just the matching Bots. The header's counts
+are Parent Agents only. The team's health is one request per 100 Agents, Bots
+included; a Bot's pod is its parent's, so the API probes it once. The team shows as cards (the default) or as a list, one row
 per teammate with the card's status, model, runtime and channels, and last
 activity in columns; the list has no hire card, since the header's Hire agent
 button stays. The browser remembers the view (local storage). Filters on the

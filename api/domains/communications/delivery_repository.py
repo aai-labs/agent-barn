@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -50,6 +51,36 @@ class CommunicationDeliveryCancelledError(RuntimeError):
     pass
 
 
+# Where an inbound envelope's provider metadata records the bytes of files it holds
+# against its Connection's storage budget.
+HELD_FILE_BYTES_KEY = "held_file_bytes"
+
+
+@dataclass(frozen=True)
+class InboundHold:
+    """Accept a message whose files are still being stored, without delivering it yet.
+
+    Its place and its bytes are taken in the transaction that holds the Connection
+    row: a retry of the same message finds it accepted and stores nothing, and no
+    other message to the Connection can count on the same budget. The Runtime
+    cannot claim it before `release_held_inbound`, or before `duration` has passed
+    since that transaction took the row if release never comes.
+    """
+
+    duration: timedelta
+    budget_window: timedelta
+    # Given the bytes the Connection's messages hold within `budget_window`, the message to hold.
+    reserve: Callable[[int], NormalizedCommunicationEnvelope]
+
+
+@dataclass(frozen=True)
+class HeldInbound:
+    accepted: AcceptedCommunicationRead
+    # Names the hold this acceptance placed, for `release_held_inbound`. None when the
+    # message had been accepted before: nothing was held or reserved for it this time.
+    until: datetime | None
+
+
 _BLOCKING_OUTBOUND_STATUSES = (
     CommunicationDeliveryStatus.PENDING,
     CommunicationDeliveryStatus.PROCESSING,
@@ -70,6 +101,23 @@ class CommunicationDeliveryRepository:
         connection_id: UUID,
         envelope: NormalizedCommunicationEnvelope,
     ) -> AcceptedCommunicationRead:
+        return self._accept_inbound(connection_id, envelope, None).accepted
+
+    def accept_held_inbound(
+        self,
+        *,
+        connection_id: UUID,
+        envelope: NormalizedCommunicationEnvelope,
+        hold: InboundHold,
+    ) -> HeldInbound:
+        return self._accept_inbound(connection_id, envelope, hold)
+
+    def _accept_inbound(
+        self,
+        connection_id: UUID,
+        envelope: NormalizedCommunicationEnvelope,
+        hold: InboundHold | None,
+    ) -> HeldInbound:
         now = datetime.now(UTC)
         with Session(self.delegate.engine) as session:
             connection = session.exec(
@@ -101,7 +149,9 @@ class CommunicationDeliveryRepository:
             inserted_message = session.exec(message_insert).one_or_none()
             duplicate = inserted_message is None
             if inserted_message is None:
-                message_id = self._backfill_message_names(session, connection_id, envelope)
+                # From here the envelope carries the names the canonical message ended up
+                # with, so a delivery backfilled from it can never disagree with the message.
+                message_id, envelope = self._backfill_message_names(session, connection_id, envelope)
             else:
                 message_id = cast(UUID, inserted_message[0])
 
@@ -113,15 +163,31 @@ class CommunicationDeliveryRepository:
                 )
             ).one_or_none()
             if existing is not None:
-                self._backfill_delivery_names(existing, envelope)
-                session.commit()
-                return AcceptedCommunicationRead(
+                accepted = AcceptedCommunicationRead(
                     message_id=message_id,
                     delivery_id=existing.id,
                     status=existing.status,
                     duplicate=True,
                 )
+                adds_names = self._adds_names(existing.envelope, envelope)
+                # The delivery row is never waited for while this transaction has the
+                # Connection row: a reply being queued holds the delivery and then needs
+                # the Connection, and the two would deadlock.
+                session.commit()
+                if adds_names:
+                    self._backfill_delivery(accepted.delivery_id, envelope)
+                return HeldInbound(accepted, None)
 
+            available_at = now
+            if hold is not None:
+                # The hold runs from here, not from when the caller asked: waiting for the
+                # Connection row must not use up the time the caller has to store files.
+                held_at = datetime.now(UTC)
+                # The caller builds the held message from the one it was sent; the names
+                # the canonical message already has stay.
+                held = hold.reserve(self._held_file_bytes(session, connection_id, held_at - hold.budget_window))
+                envelope = held.model_copy(update={"sender": envelope.sender, "location": envelope.location})
+                available_at = held_at + hold.duration
             delivery_status = (
                 CommunicationDeliveryStatus.PENDING
                 if agent.status == AgentStatus.RUNNING
@@ -136,7 +202,7 @@ class CommunicationDeliveryRepository:
                 status=delivery_status,
                 idempotency_key=envelope.provider_message_id,
                 ordering_key=self.ordering_key(connection_id, envelope),
-                available_at=now,
+                available_at=available_at,
                 completed_at=now if delivery_status == CommunicationDeliveryStatus.UNAVAILABLE else None,
                 last_error_code="AGENT_STOPPED" if delivery_status == CommunicationDeliveryStatus.UNAVAILABLE else None,
                 last_error_message="Agent was not running when the message arrived"
@@ -159,11 +225,14 @@ class CommunicationDeliveryRepository:
                 )
             session.commit()
             session.refresh(delivery)
-            return AcceptedCommunicationRead(
-                message_id=message_id,
-                delivery_id=delivery.id,
-                status=delivery.status,
-                duplicate=duplicate,
+            return HeldInbound(
+                AcceptedCommunicationRead(
+                    message_id=message_id,
+                    delivery_id=delivery.id,
+                    status=delivery.status,
+                    duplicate=duplicate,
+                ),
+                delivery.available_at if hold is not None else None,
             )
 
     def claim_next_inbound(
@@ -244,6 +313,59 @@ class CommunicationDeliveryRepository:
                 attempt_count=delivery.attempt_count,
                 envelope=NormalizedCommunicationEnvelope.model_validate(delivery.envelope),
             )
+
+    def release_held_inbound(
+        self, delivery_id: UUID, held_until: datetime, envelope: NormalizedCommunicationEnvelope
+    ) -> bool:
+        """Deliver a held message as `envelope`, under the names the delivery already has.
+
+        Those are the canonical message's, or one a retry supplied meanwhile. The
+        caller's names only fill a gap.
+
+        False once the Runtime has had it: the hold lapsed and it was claimed as it
+        stood, so what the Agent was told stays, and so does any retry backoff.
+        """
+        with Session(self.delegate.engine) as session:
+            delivery = session.exec(
+                select(CommunicationDelivery)
+                .where(
+                    col(CommunicationDelivery.id) == delivery_id,
+                    col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
+                    col(CommunicationDelivery.available_at) == held_until,
+                    col(CommunicationDelivery.attempt_count) == 0,
+                )
+                .with_for_update()
+            ).one_or_none()
+            if delivery is None:
+                return False
+            released = envelope.model_dump(mode="json")
+            for part in ("sender", "location"):
+                known = (delivery.envelope.get(part) or {}).get("display_name")
+                if known is not None:
+                    released[part]["display_name"] = known
+            delivery.envelope = released
+            delivery.available_at = datetime.now(UTC)
+            session.add(delivery)
+            session.commit()
+            return True
+
+    @staticmethod
+    def _held_file_bytes(session: Session, connection_id: UUID, since: datetime) -> int:
+        """Bytes of files the Connection's inbound messages accepted since `since` hold against its budget."""
+        total = session.connection().execute(
+            sa.text(
+                "SELECT COALESCE(SUM((envelope->'provider_metadata'->>:key)::bigint), 0) "
+                "FROM communication_delivery "
+                "WHERE connection_id = :connection_id AND direction = :direction AND created_at >= :since"
+            ),
+            {
+                "key": HELD_FILE_BYTES_KEY,
+                "connection_id": connection_id,
+                "direction": CommunicationDirection.INBOUND.value,
+                "since": since,
+            },
+        )
+        return int(total.scalar_one())
 
     def find_active_inbound_delivery(
         self,
@@ -1041,7 +1163,7 @@ class CommunicationDeliveryRepository:
         session: Session,
         connection_id: UUID,
         envelope: NormalizedCommunicationEnvelope,
-    ) -> UUID:
+    ) -> tuple[UUID, NormalizedCommunicationEnvelope]:
         """Backfill names on a duplicate delivery's existing message row.
 
         Runs only on the conflict path (a provider retry of an already-durable
@@ -1049,6 +1171,9 @@ class CommunicationDeliveryRepository:
         keeps any already-known name and only fills a column that is still
         NULL, so a retry can supply a name the first attempt lacked without
         ever clearing a name a prior attempt already resolved.
+
+        Returns the message id and the envelope under the names the row now has:
+        when two retries name a sender differently, the first to get here decides.
         """
         update = (
             sa.update(AgentChatMessage)
@@ -1060,9 +1185,42 @@ class CommunicationDeliveryRepository:
                 sender_name=sa.func.coalesce(col(AgentChatMessage.sender_name), envelope.sender.display_name),
                 channel_name=sa.func.coalesce(col(AgentChatMessage.channel_name), envelope.location.display_name),
             )
-            .returning(cast(Any, AgentChatMessage.id))
+            .returning(
+                cast(Any, AgentChatMessage.id),
+                cast(Any, AgentChatMessage.sender_name),
+                cast(Any, AgentChatMessage.channel_name),
+            )
         )
-        return cast(UUID, session.exec(update).one()[0])
+        message_id, sender_name, channel_name = session.exec(update).one()
+        return cast(UUID, message_id), envelope.model_copy(
+            update={
+                "sender": envelope.sender.model_copy(update={"display_name": sender_name}),
+                "location": envelope.location.model_copy(update={"display_name": channel_name}),
+            }
+        )
+
+    @staticmethod
+    def _adds_names(stored: dict[str, Any], envelope: NormalizedCommunicationEnvelope) -> bool:
+        return any(
+            (stored.get(part) or {}).get("display_name") is None and name is not None
+            for part, name in (("sender", envelope.sender.display_name), ("location", envelope.location.display_name))
+        )
+
+    def _backfill_delivery(self, delivery_id: UUID, envelope: NormalizedCommunicationEnvelope) -> None:
+        """Backfill names on a delivery in a transaction that locks nothing but its row.
+
+        The backfill rewrites the whole envelope, so the row is locked from the read
+        to the write: a held message's release in between would otherwise be lost.
+        """
+        with Session(self.delegate.engine) as session:
+            delivery = session.exec(
+                select(CommunicationDelivery).where(col(CommunicationDelivery.id) == delivery_id).with_for_update()
+            ).one_or_none()
+            if delivery is None:
+                return
+            self._backfill_delivery_names(delivery, envelope)
+            session.add(delivery)
+            session.commit()
 
     @staticmethod
     def _backfill_delivery_names(

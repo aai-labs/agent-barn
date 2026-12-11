@@ -1,0 +1,19 @@
+From: a@x.test
+To: b@y.test
+Subject: Fwd: quote
+Message-ID: <m@x>
+Content-Type: multipart/mixed; boundary=M
+
+--M
+Content-Type: text/plain
+
+Forwarding the quote.
+--M
+Content-Type: message/rfc822
+
+From: Sales <sales@vendor.test>
+Subject: Quote
+Content-Type: text/plain
+
+Team plan: 40 EUR per seat per month.
+--M--

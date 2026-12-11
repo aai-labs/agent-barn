@@ -56,6 +56,13 @@ Product analytics forwards selected Domain Events to PostHog, in the Agent Barn 
 | `agent.created`, `agent.deleted` | `agent_id`, `runtime` |
 | `agent.started`, `agent.stopped` | `agent_id`, `runtime`, `previous_status`, `new_status` |
 | `agent.updated` | `agent_id`, `changed_fields` (field names only) |
+| `agent.configured` | Same as `agent.updated`, sent alongside it for every settings edit |
+| `agent.paused` | `agent_id`, `runtime`; sent alongside `agent.stopped` only when a person used the Stop action (`requested` on the stop payload). Stops made to restart, update or move an Agent, idle autostop and tier-hold sweeps are not pauses |
+| `agent.deployed` | `agent_id`, `connection_id`, `channel` (platform key), `runtime`; from `communication.connection.created`, once per Connection a member adds. Web Chat is not a deployment |
+| `integration.connected` | Same as `agent.deployed`; only for the Organization's first Connection ever (retired ones count, Web Chat does not) |
+| `subscription.cancelled` | `subscription_id`, `tier_id`, `provider`; from `organization.subscription.changed` with `change = cancel_scheduled`, an Owner cancelling in Agent Barn. Known gap: a cancellation made in Stripe's portal has a System actor and is not sent |
+| `subscription.downgraded` | `subscription_id`, `tier_id` (the current Tier), `scheduled_tier_id` (the lower Tier), `provider`; from `change = downgrade_scheduled`. Same Stripe-portal gap |
+| `feature.used` | `feature_name`, plus `agent_id` when the feature belongs to an Agent. `agent_memory` (`agent.memory.enabled`), `file_sync` (`agent.file_sync.enabled`), `shared_transcript` (`shared_transcript.created`), `playbook_extraction` (`playbook.extraction.requested`), `mcp_server` (`organization.mcp_server.created`) |
 | `organization.member.added`, `organization.member.removed` | `membership_id`, `role` |
 | `organization.role.changed` | `membership_id`, `previous_role`, `new_role` |
 | `organization.ownership_transferred` | `previous_owner_membership_id`, `new_owner_membership_id` |
@@ -70,6 +77,8 @@ Product analytics forwards selected Domain Events to PostHog, in the Agent Barn 
 | `user.logged_in` | `method` (`password` or `google`); platform-scoped, so installation group only. A Google sign-in counts only for an existing, verified account; a Google sign-in that creates the account or enrolls an invitee is a sign-up, not a login. Failed logins, token refresh and API-key requests are not logins |
 | `user.signed_up` | `method`; platform-scoped. `google` for a Google self-signup, which also sends `organization.created` for the new trial Organization (`is_trial = true`). `invite` for an invitee's first enrollment, by accepting the invitation (`POST /auth/set-password` on a user whose email is not yet verified) or by signing in with Google. Known gap: an invitee who first gets in through forgot-password never emits it |
 
+Events in this table derived from another Domain Event (`agent.configured`, `agent.paused`, `agent.deployed`, `integration.connected`, `subscription.*`, `feature.used`) use `uuid5(event_id, <event name>)` as their `uuid`, so a redelivery repeats them. The source Domain Event is sent under its own name only where the table lists it.
+
 The common set is `source`, `installation_id`, `installation_name`, `installation_environment`, `$groups`, `$geoip_disable`, and `$lib`. Organization-scoped events add `organization_id` and `is_trial`.
 
 ## Message counts
@@ -82,6 +91,18 @@ An hourly CronJob (`analytics-message-counts`, at minute 15) sends one `agent.me
 - **Ids:** `uuid` is `uuid5(Installation id, "<agent>:<platform>:<direction>:<hour>")` and `timestamp` is the hour start. A re-run of the same hour resends identical ids, which PostHog de-duplicates eventually.
 - **Gating:** the CronJob exists only when the chart's `analyticsEnabled` is `"true"`. The code also sends nothing unless analytics is enabled.
 - **Known gap:** a missed run loses that hour. There is no backfill.
+
+## First runs and activation
+
+The same CronJob, after the counts, sends activation events from `ConversationRepository.first_replies`:
+
+- **`agent.first_run.completed`**: an Agent's first successful end-to-end run, meaning the first reply (`OUTBOUND` message) Agent Barn stored for it, on any channel including Web Chat. Sent once per Agent, in the hour that reply was stored.
+- **`user.activation.completed`**: the activation criterion is that an Agent the user created has completed its first run. Sent once per user, with the first such Agent, and never again for their later Agents.
+- **Person:** the Agent's creator (`created_by_user_id`). An Agent with no recorded creator sends neither event.
+- **Properties:** `agent_id`, `runtime`, `channel` (the platform key of the first reply), `organization_id`, the installation properties and both groups. No `is_trial`. Never message content.
+- **Ids:** `uuid` is `uuid5(Installation id, "<event>:<agent id or user id>")` and `timestamp` is when the first reply was stored.
+- **Known gaps:** a missed hourly run loses those first runs for good, because the next hour sees the earlier reply. Agents and users whose first reply came before this shipped never send them.
+- **Not sent:** per-message `agent.message.sent` and `agent.message.received`. `agent.messages.counted` already gives per-Agent volume by direction; one event per message would add an outbox write and a PostHog event to every message.
 
 ## Installation
 
@@ -104,7 +125,7 @@ Human actors are identified by UUID, never by email or full name. UUID-based tra
 | PostHog batch client | `../../api/infrastructure/posthog/` |
 | Configuration | `../../api/core/config.py` |
 | Event subscription | `../../api/domains/events/catalog.py` |
-| Tests | `../../api/tests/integration/test_product_analytics_handler.py`, `../../api/tests/unit/test_posthog_client.py`, `../../api/tests/unit/test_config_analytics.py`, `../../api/tests/unit/test_event_handler_registry_wiring.py` |
+| Tests | `../../api/tests/integration/test_product_analytics_handler.py`, `../../api/tests/integration/test_message_counts.py`, `../../api/tests/unit/test_posthog_client.py`, `../../api/tests/unit/test_config_analytics.py`, `../../api/tests/unit/test_event_handler_registry_wiring.py` |
 | Delivery state | [`product-analytics/CHANGELOG.md`](product-analytics/CHANGELOG.md) |
 
 ## Change impact

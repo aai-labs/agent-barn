@@ -28,6 +28,7 @@ function tier(overrides: Partial<TierJson> & Pick<TierJson, "id" | "key" | "name
     monthly_usage_usd: "0.00",
     one_time_credit_usd: "0.00",
     agent_limit: 1,
+    bot_limit: 5,
     allowed_platform_keys: null,
     features: [],
     contact_url: null,
@@ -80,6 +81,7 @@ const SEEDED: TierJson[] = [
     activation: "none",
     sort_order: 1000,
     agent_limit: 0,
+    bot_limit: 0,
     allowed_platform_keys: [],
     is_system: true,
   }),
@@ -168,6 +170,7 @@ test.describe("Platform tiers (platform_admin)", () => {
     await dialog.getByLabel("Monthly usage (USD)").fill("250");
     await dialog.getByLabel("One-time credit (USD)").fill("10");
     await dialog.getByLabel("Agents", { exact: true }).fill("10");
+    await dialog.getByLabel("Bots per agent").fill("8");
     await dialog.getByLabel("Every platform").click();
     await dialog.getByLabel("Slack").click();
     await dialog.getByLabel("Web Chat").click();
@@ -184,6 +187,7 @@ test.describe("Platform tiers (platform_admin)", () => {
       monthly_usage_usd: "250.00",
       one_time_credit_usd: "10.00",
       agent_limit: 10,
+      bot_limit: 8,
       allowed_platform_keys: ["slack", "web"],
       contact_url: null,
     });

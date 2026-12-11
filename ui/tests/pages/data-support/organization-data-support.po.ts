@@ -406,10 +406,17 @@ export class OrganizationDataSupport {
       const method = route.request().method();
       if (method === "PATCH") {
         state.payload = route.request().postDataJSON();
-        if (status < 400) state.name = (state.payload as { name: string }).name;
-        await route.fulfill({ status, json: status >= 400 ? { detail } : org({ name: state.name }) });
+        // A PATCH sends only what changed; an allowed-models save carries no name.
+        const name = (state.payload as { name?: string }).name;
+        if (status < 400 && name !== undefined) state.name = name;
+        // As the API does: a PATCH reads the Organization's own Bot limit, null when it
+        // follows its Tier's or the default; only the GET fills in the limit in force.
+        await route.fulfill({
+          status,
+          json: status >= 400 ? { detail } : org({ name: state.name, bot_limit: null }),
+        });
       } else if (method === "GET") {
-        await route.fulfill({ json: org({ name: state.name }) });
+        await route.fulfill({ json: org({ name: state.name, bot_limit: 5 }) });
       } else {
         await route.fallback();
       }

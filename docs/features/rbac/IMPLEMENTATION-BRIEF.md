@@ -222,7 +222,13 @@ Provision action, using the scoped Agent and current Organization. Status reads
 require current `agent.read` visibility. Neither endpoint accepts bucket/key IDs.
 `due` and `operation` use the operator exception from artifact maintenance for
 persisted provisioning requests and deleted owners. There is no Agent-discovery
-scan or separate privileged workload. API background provisioning and artifact
+scan or separate privileged workload. One exception, which ran once: migration
+`e7a3c9b1d5f2` wrote the request Agent creation would have written for each live
+Agent that had no `artifact_bucket` row, because those Agents predate requests at
+creation. It runs from the deploy's migration step, takes the Organization from
+the Agent's own row, skips any Agent that already has a row in any state, makes
+no provider call, and leaves no recurring path behind
+([ADR](../../adr/2026-12-11-legacy-agents-get-storage-from-a-one-time-migration.md)). API background provisioning and artifact
 maintenance receive Garage administrative authority; Agent runtimes and other
 workloads never do. Maintenance validates Organization/Agent/bucket identity and
 retains data keys until all bytes have been purged. Product paths retain current

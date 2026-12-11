@@ -17,7 +17,7 @@ dependencies = [
     "mjml>=0.12.0",
     "psycopg2-binary>=2.9.12",
     "pydantic-settings>=2.14.2",
-    "pyjwt>=2.13.0",
+    "pyjwt>=2.14.0",
     "python-dotenv>=1.2.2",
     "pyhamcrest>=2.1.0",
     "pytest>=9.1.1",
@@ -112,4 +112,13 @@ omit = [
 dev = [
     "ruff>=0.16.1",
     "ty>=0.0.65",
+]
+
+[tool.uv]
+# Security floors for transitive dependencies. These are not direct dependencies, so they
+# cannot be expressed in project.dependencies; a constraint keeps the resolver off versions
+# affected by an advisory without pretending the package is imported directly.
+constraint-dependencies = [
+    # GHSA-6q48-6c7w-9gw2 — certifi <2026.10.18
+    "certifi>=2026.10.18",
 ]

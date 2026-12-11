@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column
 from sqlmodel import Field as SqlField
 
+from api.domains.agents.limits import DEFAULT_BOT_LIMIT, MAX_BOT_LIMIT
 from api.domains.communications.models import CommunicationPlatform
 from api.domains.usage.models import TierActivation
 from api.infrastructure.postgres.models import BaseModel
@@ -73,6 +74,7 @@ TIER_SETTINGS = (
     "monthly_usage_usd",
     "one_time_credit_usd",
     "agent_limit",
+    "bot_limit",
     "allowed_platform_keys",
     "features",
     "contact_url",
@@ -93,6 +95,7 @@ class Tier(BaseModel, table=True):
         sa.CheckConstraint("monthly_usage_usd >= 0", name="ck_tier_monthly_usage_non_negative"),
         sa.CheckConstraint("one_time_credit_usd >= 0", name="ck_tier_one_time_credit_non_negative"),
         sa.CheckConstraint("agent_limit >= 0", name="ck_tier_agent_limit_non_negative"),
+        sa.CheckConstraint("bot_limit BETWEEN 0 AND 10", name="ck_tier_bot_limit_in_range"),
         sa.CheckConstraint("activation <> 'paid' OR price_usd > 0", name="ck_tier_paid_has_price"),
         sa.CheckConstraint("activation IN ('paid', 'contact') OR price_usd = 0", name="ck_tier_unpaid_costs_nothing"),
         sa.CheckConstraint("activation = 'paid' OR monthly_usage_usd = 0", name="ck_tier_monthly_usage_only_paid"),
@@ -138,6 +141,8 @@ class Tier(BaseModel, table=True):
     # Credit granted once, when an Organization first comes onto the Tier.
     one_time_credit_usd: Decimal = SqlField(default=Decimal(0), sa_column=_money())
     agent_limit: int
+    # How many Bots each Parent Agent may hold, unless the Organization has its own limit.
+    bot_limit: int = SqlField(default=DEFAULT_BOT_LIMIT, sa_column_kwargs={"server_default": "5"})
     # Platform keys an Agent may be reached on. None: every Platform.
     allowed_platform_keys: list[str] | None = SqlField(default=None, sa_column=Column(JSONB, nullable=True))
     features: list[str] = SqlField(default_factory=list, sa_column=Column(JSONB, nullable=False, server_default="[]"))
@@ -163,6 +168,7 @@ class TierRead(PydanticBaseModel):
     monthly_usage_usd: Decimal
     one_time_credit_usd: Decimal
     agent_limit: int
+    bot_limit: int
     allowed_platform_keys: list[str] | None
     features: list[str]
     contact_url: str | None
@@ -186,6 +192,7 @@ class PublicTierRead(PydanticBaseModel):
     monthly_usage_usd: Decimal
     one_time_credit_usd: Decimal
     agent_limit: int
+    bot_limit: int
     allowed_platform_keys: list[str] | None
     features: list[str]
     contact_url: str | None
@@ -331,6 +338,7 @@ class TierCreate(_TierFields):
     monthly_usage_usd: Decimal = Field(default=Decimal(0), ge=0, le=MAX_AMOUNT_USD, max_digits=8, decimal_places=2)
     one_time_credit_usd: Decimal = Field(default=Decimal(0), ge=0, le=MAX_AMOUNT_USD, max_digits=8, decimal_places=2)
     agent_limit: int = Field(ge=1, le=MAX_AGENT_LIMIT)
+    bot_limit: int = Field(default=DEFAULT_BOT_LIMIT, ge=0, le=MAX_BOT_LIMIT)
     allowed_platform_keys: list[str] | None = Field(default=None, max_length=50)
     features: list[str] = Field(default_factory=list, max_length=50)
     contact_url: str | None = Field(default=None, max_length=MAX_CONTACT_URL_LENGTH)
@@ -376,6 +384,7 @@ class TierUpdate(_TierFields):
     monthly_usage_usd: Decimal | None = Field(default=None, ge=0, le=MAX_AMOUNT_USD, max_digits=8, decimal_places=2)
     one_time_credit_usd: Decimal | None = Field(default=None, ge=0, le=MAX_AMOUNT_USD, max_digits=8, decimal_places=2)
     agent_limit: int | None = Field(default=None, ge=1, le=MAX_AGENT_LIMIT)
+    bot_limit: int | None = Field(default=None, ge=0, le=MAX_BOT_LIMIT)
     allowed_platform_keys: list[str] | None = Field(default=None, max_length=50)
     features: list[str] | None = Field(default=None, max_length=50)
     contact_url: str | None = Field(default=None, max_length=MAX_CONTACT_URL_LENGTH)
@@ -433,6 +442,7 @@ SEED_TIERS: tuple[dict[str, object], ...] = (
         "monthly_usage_usd": Decimal(0),
         "one_time_credit_usd": Decimal(10),
         "agent_limit": 1,
+        "bot_limit": DEFAULT_BOT_LIMIT,
         "allowed_platform_keys": [CommunicationPlatform.AGENTBARN_TELEGRAM.value, CommunicationPlatform.WEB.value],
         "features": [TierFeature.TEAM.value],
         "contact_url": None,
@@ -449,6 +459,7 @@ SEED_TIERS: tuple[dict[str, object], ...] = (
         "monthly_usage_usd": Decimal(20),
         "one_time_credit_usd": Decimal(10),
         "agent_limit": 1,
+        "bot_limit": DEFAULT_BOT_LIMIT,
         "allowed_platform_keys": None,
         "features": [feature for feature in _EVERY_FEATURE if feature != TierFeature.PRIORITY_SUPPORT.value],
         "contact_url": None,
@@ -465,6 +476,7 @@ SEED_TIERS: tuple[dict[str, object], ...] = (
         "monthly_usage_usd": Decimal(100),
         "one_time_credit_usd": Decimal(10),
         "agent_limit": 4,
+        "bot_limit": DEFAULT_BOT_LIMIT,
         "allowed_platform_keys": None,
         "features": _EVERY_FEATURE,
         "contact_url": None,
@@ -481,6 +493,7 @@ SEED_TIERS: tuple[dict[str, object], ...] = (
         "monthly_usage_usd": Decimal(0),
         "one_time_credit_usd": Decimal(0),
         "agent_limit": 4,
+        "bot_limit": DEFAULT_BOT_LIMIT,
         "allowed_platform_keys": None,
         "features": _EVERY_FEATURE,
         "contact_url": "https://agentbarn.dev/pricing",
@@ -497,6 +510,7 @@ SEED_TIERS: tuple[dict[str, object], ...] = (
         "monthly_usage_usd": Decimal(0),
         "one_time_credit_usd": Decimal(0),
         "agent_limit": 0,
+        "bot_limit": 0,
         "allowed_platform_keys": [],
         "features": [],
         "contact_url": None,

@@ -178,6 +178,7 @@ class SubscriptionRepository:
                     "status": subscription.status,
                     "current_period_end": subscription.current_period_end,
                     "cancel_at_period_end": subscription.cancel_at_period_end,
+                    "scheduled_tier_id": subscription.scheduled_tier_id,
                     "actor_display": actor_display,
                     "subject_display": subject_display,
                     **(details or {}),

@@ -91,9 +91,9 @@ from api.domains.agents.exceptions import (
     refuse_on_bot,
 )
 from api.domains.agents.key_models import AgentKeyModelService
+from api.domains.agents.limits import MAX_BOT_LIMIT
 from api.domains.agents.llm_budget import AgentLlmBudgetService
 from api.domains.agents.models import (
-    MAX_BOTS_PER_PARENT,
     PROVIDER_DISPLAY_NAMES,
     Agent,
     AgentAssignedSkillRead,
@@ -1240,11 +1240,11 @@ class AgentService:
                 raise _manual_mixing_refused()
             _refuse_openclaw_bot_firecrawl(parent.agent_type, self._requested_providers(data, parent.organization_id))
             taken = {bot.bot_slot for bot in self.repository.find_live_bots(parent.id)}
-            slot = next((slot for slot in range(1, MAX_BOTS_PER_PARENT + 1) if slot not in taken), None)
-            if slot is None:
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT, f"A Parent Agent can have at most {MAX_BOTS_PER_PARENT} Bots"
-                )
+            bot_limit = self._bot_limit(parent.organization_id)
+            if len(taken) >= bot_limit:
+                raise HTTPException(status.HTTP_409_CONFLICT, f"A Parent Agent can have at most {bot_limit} Bots")
+            # The lowest free slot: under a limit of at most MAX_BOT_LIMIT one is always free.
+            slot = next(slot for slot in range(1, MAX_BOT_LIMIT + 1) if slot not in taken)
             definition = AgentCreate(
                 **dict(data),
                 agent_type=parent.agent_type,
@@ -1252,6 +1252,14 @@ class AgentService:
                 file_sync_enabled=False,
             )
             return self._create_agent(definition, context, parent_agent_id=parent.id, bot_slot=slot)
+
+    def _bot_limit(self, organization_id: UUID) -> int:
+        """How many Bots each of the Organization's Parent Agents may hold: its own limit,
+        its Tier's, else the platform's default. A lower limit keeps the Bots there are."""
+        limits = self.organization_lookup.get_bot_limit(organization_id)
+        if limits is None:
+            return self.organization_settings.default_bot_limit()
+        return limits.in_force(default=self.organization_settings.default_bot_limit)
 
     def _requested_providers(self, data: AgentDefinition, organization_id: UUID) -> set[str]:
         providers = {item.provider.value for item in data.secrets}
@@ -1308,7 +1316,8 @@ class AgentService:
             self.usage.check(org_id, UsageAction.ADD_INTEGRATION)
         # Checked again under a lock when the Agent is stored; checked here too so a
         # refused create never allocates a LiteLLM key.
-        limits = self.organization_lookup.get_agent_limit(org_id)
+        # A Bot runs in its Parent Agent's pod and takes no place in the Agent Limit.
+        limits = self.organization_lookup.get_agent_limit(org_id) if parent_agent_id is None else None
         agent_limit = (
             limits.in_force(
                 trial_limit=self.trial_settings.agent_limit, default=self.organization_settings.default_agent_limit
@@ -4067,7 +4076,9 @@ class AgentService:
                 exc_info=True,
             )
 
-    def stop_agent(self, agent_id: UUID, context: CurrentUserContext) -> AgentRead:
+    def stop_agent(self, agent_id: UUID, context: CurrentUserContext, *, requested: bool = True) -> AgentRead:
+        """Stop the Agent. `requested` is False when the caller stops it only to start it
+        again, so its `agent.stopped` Event is not recorded as a stop the person asked for."""
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_LIFECYCLE_MANAGE)
         refuse_on_bot(agent)
         actor = resolve_actor_identity(context, agent.organization_id)
@@ -4082,7 +4093,7 @@ class AgentService:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
             _refuse_during_managed_update(current)
             refuse_during_storage_move(current)
-            stopped = self._stop_agent_unchecked(current, actor)
+            stopped = self._stop_agent_unchecked(current, actor, requested=requested)
         return self._get_agent_read(stopped, context)
 
     def restart_to_apply(self, agent_id: UUID, actor: ActorIdentity) -> None:
@@ -4241,10 +4252,12 @@ class AgentService:
         failure: NormalizedAgentProvisioningError | None = None,
         failed_ids: Collection[UUID] = (),
         idle_days: int | None = None,
+        requested: bool = False,
     ) -> Agent:
         """Stop a known Agent after its caller has established authority. The Agent and each of its
         Bots named in `failed_ids` end in ERROR with `failure`; the others stop. `idle_days` marks
-        a stop made by idle autostop, recorded on its `agent.stopped` event."""
+        a stop made by idle autostop, and `requested` one a person asked for with the Stop action,
+        both recorded on its `agent.stopped` event."""
 
         if agent.status != AgentStatus.RUNNING:
             raise HTTPException(
@@ -4277,6 +4290,7 @@ class AgentService:
             previous_status=previous_status,
             new_status=agent.status.value,
             idle_days=idle_days,
+            requested=requested,
         )
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return result.agent

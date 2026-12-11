@@ -5,6 +5,45 @@ Message-ID: <abc123@acme.test>
 In-Reply-To: <root-9f2@agents.agentbarn.test>
 References: <root-9f2@agents.agentbarn.test> <cf-assigned@mail.test>
 Date: Mon, 31 Aug 2026 10:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed"
+
+--mixed
+Content-Type: multipart/related; boundary="related"
+
+--related
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
 Content-Type: text/plain; charset=utf-8
 
-What does the team plan cost?
+What does the team plan cost? The quote is attached.
+
+--alt
+Content-Type: text/html; charset=utf-8
+
+<p>What does the team plan cost? The quote is attached.</p><img src="cid:logo@acme.test">
+
+--alt--
+--related
+Content-Type: image/png; name="logo.png"
+Content-Disposition: inline; filename="logo.png"
+Content-ID: <logo@acme.test>
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgo=
+--related--
+--mixed
+Content-Type: message/rfc822; name="Quote.eml"
+Content-Disposition: attachment; filename="Quote.eml"
+
+From: Sales <sales@vendor.test>
+To: jane@acme.test
+Subject: Quote
+Message-ID: <quote-1@vendor.test>
+Date: Fri, 28 Aug 2026 09:00:00 +0000
+Content-Type: text/plain; charset=utf-8
+
+Team plan: 40 EUR per seat per month.
+
+--mixed--
