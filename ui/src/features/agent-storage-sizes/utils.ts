@@ -41,11 +41,14 @@ export function storageUsage(agent: {
   if (used === null || available === null || used + available <= 0) return null;
   const ratio = used / (used + available);
   const tone = meterTone(ratio);
+  const level = tone === "err" ? "critical" : tone === "warn" ? "warning" : "ok";
+  const percent = Math.round(ratio * 100);
   return {
     usedBytes: used,
     totalBytes: used + available,
-    percent: Math.round(ratio * 100),
-    level: tone === "err" ? "critical" : tone === "warn" ? "warning" : "ok",
+    // Just under the critical level rounds to 90%; a warning never shows the critical figure.
+    percent: level === "warning" ? Math.min(percent, 89) : percent,
+    level,
   };
 }
 

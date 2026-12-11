@@ -483,6 +483,21 @@ test.describe("Organizations choosing Agent storage", () => {
     );
   });
 
+  test("an agent just under the critical level never reads as 90% full", async ({ page }) => {
+    const used = Math.round(0.896 * 20 * GIB);
+    await openOverview(page, {
+      ...movableAgent(),
+      status: "RUNNING",
+      volume_used_bytes: used,
+      volume_available_bytes: 20 * GIB - used,
+      volume_measured_at: "2026-12-10T09:00:00Z",
+    });
+
+    const notice = page.getByTestId("agent-storage-full-notice");
+    await expect(notice).toHaveAttribute("data-level", "warning");
+    await expect(notice).toContainText("Maya has used 89% of its storage (17.9 GiB of 20 GiB).");
+  });
+
   test("someone who can't change storage is told an agent is almost out of it and who can help", async ({ page }) => {
     await openOverview(page, {
       ...mockAgent,
