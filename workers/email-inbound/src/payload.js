@@ -9,6 +9,7 @@ export const PARSE_OPTIONS = { rfc822Attachments: true };
 // changing a key here without changing that file fails the tests on both sides.
 export function buildPayload(parsed, envelopeTo, headers) {
   const sender = parsed.from ?? {};
+  const shown = shownContentIds(parsed.html);
   return {
     to: envelopeTo,
     from: sender.address ?? "",
@@ -23,8 +24,8 @@ export function buildPayload(parsed, envelopeTo, headers) {
     precedence: header(headers, "precedence"),
     list_id: header(headers, "list-id"),
     received_at: receivedAt(parsed.date),
-    attachments: attachmentList(parsed.attachments, parsed.html),
-    skipped_attachments: skippedList(parsed.attachments, parsed.html),
+    attachments: attachmentList(parsed.attachments, shown),
+    skipped_attachments: skippedList(parsed.attachments, shown),
   };
 }
 
@@ -33,16 +34,34 @@ export function buildPayload(parsed, envelopeTo, headers) {
 // pasted screenshots). postal-mime's own `related` flag cannot decide this: in
 // 2.4.4 it is set on every part with a Content-ID, wherever the part sits.
 // Anything marked as an attachment, and any file that is not an image, is a file.
-function isEmbedded(attachment, html) {
+function isEmbedded(attachment, shown) {
   if (attachment.disposition === "attachment" || !attachment.contentId) return false;
   if (!String(attachment.mimeType ?? "").startsWith("image/")) return false;
-  const reference = `cid:${attachment.contentId.replace(/^<|>$/g, "")}`.toLowerCase();
-  return attachment.disposition === "inline" || String(html ?? "").toLowerCase().includes(reference);
+  return attachment.disposition === "inline" || shown.has(contentId(attachment.contentId));
 }
 
-function attachmentList(raw, html) {
+function contentId(raw) {
+  return raw.trim().replace(/^<|>$/g, "").toLowerCase();
+}
+
+// Every Content-ID the HTML body shows, whole: `cid:photo@x.test.other` must not
+// also claim the part whose ID is `photo@x.test`.
+function shownContentIds(html) {
+  const shown = new Set();
+  for (const [, reference] of String(html ?? "").matchAll(/cid:([^"'\s<>)]+)/gi)) {
+    shown.add(contentId(reference));
+    try {
+      shown.add(contentId(decodeURIComponent(reference)));
+    } catch {
+      // Not percent-encoded after all; the literal form above stands.
+    }
+  }
+  return shown;
+}
+
+function attachmentList(raw, shown) {
   return (raw ?? [])
-    .filter((attachment) => !isEmbedded(attachment, html) && bytesOf(attachment.content))
+    .filter((attachment) => !isEmbedded(attachment, shown) && bytesOf(attachment.content))
     .map((attachment) => ({
       filename: attachment.filename ?? "",
       content_type: attachment.mimeType ?? "",
@@ -51,13 +70,13 @@ function attachmentList(raw, html) {
 }
 
 // Every part left behind is named, so the Agent can say what it did not get.
-function skippedList(raw, html) {
+function skippedList(raw, shown) {
   return (raw ?? [])
-    .filter((attachment) => isEmbedded(attachment, html) || !bytesOf(attachment.content))
+    .filter((attachment) => isEmbedded(attachment, shown) || !bytesOf(attachment.content))
     .map((attachment) => ({
       filename: attachment.filename ?? "",
       content_type: attachment.mimeType ?? "",
-      reason: isEmbedded(attachment, html) ? "embedded" : "unreadable",
+      reason: isEmbedded(attachment, shown) ? "embedded" : "unreadable",
     }));
 }
 

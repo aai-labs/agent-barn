@@ -51,6 +51,18 @@ test("a named file with a Content-ID outside multipart/related is a file, not la
   assert.deepEqual(payload.skipped_attachments, []);
 });
 
+test("an image is layout only when the body shows its whole Content-ID, not one that starts the same", async () => {
+  const payload = await payloadFor(path("fixtures/cid-prefix.eml"));
+
+  assert.deepEqual(
+    payload.attachments.map((file) => file.filename),
+    ["holiday.png"],
+  );
+  assert.deepEqual(payload.skipped_attachments, [
+    { filename: "logo.png", content_type: "image/png", reason: "embedded" },
+  ]);
+});
+
 test("bytes of every length encode to standard base64 on either path", () => {
   for (const length of [0, 1, 2, 3, 24575, 24576, 24577, 100_000]) {
     const bytes = crypto.randomBytes(length);
