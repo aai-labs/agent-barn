@@ -1,0 +1,13 @@
+# The volume-stats sidecar's script (files/volume_stats.py, AF-544), run beside the
+# Prometheus server and Alertmanager for the platform volume alerts. The postgres
+# chart ships the same file; tests/volume_stats_test.py fails when they differ.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-volume-stats
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "monitoring.labels" . | nindent 4 }}
+data:
+  volume_stats.py: |
+    {{- .Files.Get "files/volume_stats.py" | nindent 4 }}
