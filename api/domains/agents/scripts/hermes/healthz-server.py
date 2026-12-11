@@ -61,9 +61,6 @@ _LLM_ERROR_MARKER = os.environ.get("AGENTBARN_LLM_ERROR_MARKER", "/tmp/agentbarn
 _MODEL_FAILURE_CODES = {401: "MODEL_KEY_REJECTED", 403: "MODEL_ACCESS_DENIED"}
 _MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
 _UPSTREAM_TIMEOUT = 408
-_RECENT_FAILURES = 32
-_RECENT_FAILURE_SECONDS = 900
-_marker_lock = threading.Lock()
 _ACTIVE_BOTS = os.path.join(os.environ.get("BOT_ENV_DIR", "/run/agentbarn/env"), "active-bots.json")
 
 
@@ -79,36 +76,15 @@ def _api_key(headers) -> str:
 
 def _record_terminal_llm_error(code: str, api_key: str) -> None:
     """Best effort: a failed write costs the person chatting a precise reason, never
-    the response itself. Keeps recent failures so overlapping turns each find theirs."""
+    the response itself."""
     try:
         marker = _llm_error_marker(api_key)
-        now = time.time()
-        with _marker_lock:
-            recent = _recent_failures(marker, now)
-            recent.append({"code": code, "at": now})
-            tmp = f"{marker}.tmp"
-            with open(tmp, "w") as handle:
-                json.dump({"code": code, "at": now, "recent": recent[-_RECENT_FAILURES:]}, handle)
-            os.replace(tmp, marker)
+        tmp = f"{marker}.tmp"
+        with open(tmp, "w") as handle:
+            json.dump({"code": code, "at": time.time()}, handle)
+        os.replace(tmp, marker)
     except OSError:
         pass
-
-
-def _recent_failures(marker: str, now: float) -> list[dict]:
-    try:
-        with open(marker) as handle:
-            recent = json.load(handle).get("recent")
-    except (OSError, ValueError, AttributeError):
-        return []
-    if not isinstance(recent, list):
-        return []
-    return [
-        entry
-        for entry in recent
-        if isinstance(entry, dict)
-        and isinstance(entry.get("at"), (int, float))
-        and now - entry["at"] <= _RECENT_FAILURE_SECONDS
-    ]
 
 
 def _model_failure_code(path: str, status: int | None) -> str | None:

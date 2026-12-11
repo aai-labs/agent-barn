@@ -99,10 +99,11 @@ answers `401`, `MODEL_ACCESS_DENIED` for `403`, and `MODEL_UNAVAILABLE` for a `4
 `5xx`, or when the service cannot be reached. Only `MODEL_UNAVAILABLE` is retried. Only
 failed chat completions are recorded, and the record is read only when the turn has
 already failed, so a call that failed and then succeeded on retry inside a successful
-turn changes nothing. The runtimes give the proxy no way to tell which turn made a call,
-so the record keeps the failures of the last 15 minutes for each model key, and a failed
-turn weighs every one recorded since it started: a spent limit wins, then any
-`MODEL_UNAVAILABLE`, so a turn that overlapped another is retried rather than dropped. Email turns get the same codes; native chat channels are unchanged.
+turn changes nothing. The record holds the latest failure for each model key, and the
+runtimes give the proxy no way to tell which turn made the call. So it is used only for
+a turn during which no other Web Chat or email turn of the Agent ran; a turn that
+overlapped another keeps its own reply or error, and that error is classified as any
+other failure. Email turns get the same codes; native chat channels are unchanged.
 
 ## Attached files
 

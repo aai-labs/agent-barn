@@ -66,21 +66,26 @@ points, follow this section.
 _LONG_WORK_POLICY_MD = """
 **Put long work in a file.**
 - When the full answer would run past about 150 words (a report, an analysis, a
-  comparison, a table), write it to a file and {delivery} In chat, give the gist in
-  under 100 words.
+  comparison, a table), {delivery}
 """
 
 _LONG_WORK_DELIVERY = {
-    (False, True): 'share it as your "Files and download links" section describes.',
+    (False, True): (
+        "write it to a file, share it as your\n"
+        '  "Files and download links" section describes, and give the gist in chat in under\n'
+        "  100 words."
+    ),
     (True, False): (
-        'attach it as "Sending Files" describes when you reply in Slack, Discord or\n'
-        "  Telegram. Where you can't attach it, such as in Web Chat, give the full answer in chat\n"
-        "  instead of a summary."
+        "write it to a file, attach it as\n"
+        '  "Sending Files" describes when you reply in Slack, Discord or Telegram, and give the\n'
+        "  gist in chat in under 100 words. Where you can't attach it, such as in Web Chat,\n"
+        "  give the full answer in chat."
     ),
     (True, True): (
-        'attach it as "Sending Files" describes when you reply in Slack, Discord or\n'
-        '  Telegram. Elsewhere, such as in Web Chat, publish it as "Files and download links"\n'
-        "  describes and send the link."
+        "write it to a file and give the gist\n"
+        "  in chat in under 100 words. In Slack, Discord or Telegram, attach the file as\n"
+        '  "Sending Files" describes. Elsewhere, such as in Web Chat, publish it as\n'
+        '  "Files and download links" describes and send the link.'
     ),
 }
 

@@ -226,21 +226,23 @@ def test_coworker_policy_md_puts_long_work_in_a_file_only_when_files_can_be_sent
 
 def test_coworker_policy_md_with_download_links_only_names_only_that_section():
     md = build_coworker_policy_md(attachments=False, download_links=True, settings_url=_SETTINGS_URL)
-    assert 'share it as your "Files and download links" section describes.' in md
+    assert '"Files and download links" section describes, and give the gist in chat' in md
     assert "Sending Files" not in md
 
 
 def test_coworker_policy_md_with_attachments_only_keeps_the_full_answer_where_it_cannot_attach():
     md = build_coworker_policy_md(attachments=True, download_links=False, settings_url=_SETTINGS_URL)
-    assert 'attach it as "Sending Files" describes' in md
-    assert "Where you can't attach it, such as in Web Chat, give the full answer in chat" in md
+    assert '"Sending Files" describes when you reply in Slack, Discord or Telegram, and give the' in md
+    assert "gist in chat in under 100 words. Where you can't attach it, such as in Web Chat," in md
+    assert "give the full answer in chat." in md
+    assert "In chat, give the gist" not in md
     assert "Files and download links" not in md
 
 
 def test_coworker_policy_md_with_both_publishes_a_link_where_it_cannot_attach():
     md = build_coworker_policy_md(attachments=True, download_links=True, settings_url=_SETTINGS_URL)
-    assert 'attach it as "Sending Files" describes' in md
-    assert 'Elsewhere, such as in Web Chat, publish it as "Files and download links"' in md
+    assert '"Sending Files" describes. Elsewhere, such as in Web Chat, publish it as' in md
+    assert '"Files and download links" describes and send the link.' in md
 
 
 def test_platform_policy_md_takes_attachments_from_the_workspace():

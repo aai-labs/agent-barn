@@ -61,8 +61,6 @@ const LLM_ERROR_MARKER = process.env.AGENTBARN_LLM_ERROR_MARKER || '/tmp/agentba
 const MODEL_FAILURE_CODES = { 401: 'MODEL_KEY_REJECTED', 403: 'MODEL_ACCESS_DENIED' };
 const MODEL_UNAVAILABLE = 'MODEL_UNAVAILABLE';
 const UPSTREAM_TIMEOUT = 408;
-const RECENT_FAILURES = 32;
-const RECENT_FAILURE_SECONDS = 900;
 
 // Best effort: a failed write costs the person chatting a precise reason, never the
 // response itself.
@@ -72,25 +70,11 @@ function llmErrorMarker(authorization) {
   return `${LLM_ERROR_MARKER}.${crypto.createHash('sha256').update(key).digest('hex').slice(0, 16)}`;
 }
 
-function recentFailures(marker, now) {
-  try {
-    const recent = JSON.parse(fs.readFileSync(marker, 'utf8')).recent;
-    if (!Array.isArray(recent)) return [];
-    return recent.filter(
-      (entry) => entry && typeof entry.at === 'number' && now - entry.at <= RECENT_FAILURE_SECONDS,
-    );
-  } catch {
-    return [];
-  }
-}
-
 function recordTerminalLlmError(code, authorization) {
   try {
     const marker = llmErrorMarker(authorization);
-    const now = Date.now() / 1000;
-    const recent = [...recentFailures(marker, now), { code, at: now }].slice(-RECENT_FAILURES);
     const tmp = `${marker}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ code, at: now, recent }));
+    fs.writeFileSync(tmp, JSON.stringify({ code, at: Date.now() / 1000 }));
     fs.renameSync(tmp, marker);
   } catch {
     // Ignored on purpose; see above.

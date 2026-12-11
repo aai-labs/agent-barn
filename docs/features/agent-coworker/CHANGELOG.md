@@ -46,8 +46,9 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
   section applied to any API with a key.
 - Changed after review: the long-work rule names only the way the Agent can send a
   file in the current chat; the template migration's downgrade keeps published versions;
-  an upstream 408 counts as the model being unavailable, and a failed turn that
-  overlapped another is retried rather than dropped; the `AGENTS.md` budget includes
+  the 100-word summary limit applies only where the file is sent; an upstream 408 counts
+  as the model being unavailable, and a turn that overlapped another keeps its own reply
+  or error instead of taking a code from the shared failure record; the `AGENTS.md` budget includes
   "Connecting an API"; a rate-limited integration is not reported as a refused
   credential. The scenario runs above predate these changes.
 - Follow-up: scenario 1 still fails on both runtimes; a Hermes scheduled check made
