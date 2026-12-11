@@ -21,12 +21,7 @@ from api.domains.agents.aai_cli_artifacts import (
 from api.domains.agents.builders import OPENCLAW_BOOTSTRAP_MAX_CHARS, OPENCLAW_WORKSPACE_DIR, build_config_map
 from api.domains.agents.gog_artifacts import _SERVICE_GUIDE, build_gog_policy_md
 from api.domains.agents.models import GoogleWorkspaceContent, SecretProvider, validate_content
-from api.domains.agents.runtime_policy import (
-    build_chat_commands_policy_md,
-    build_file_delivery_policy_md,
-    build_role_scope_policy_md,
-    build_scheduled_runs_policy_md,
-)
+from api.domains.agents.runtime_policy import build_platform_policy_md
 from api.domains.custom_api.models import CustomApiConnection
 from api.domains.custom_api.runtime import materialize_custom_api
 from api.domains.mcp_servers import runtime as mcp_runtime
@@ -56,10 +51,7 @@ def _service_sections() -> str:
         build_integrations_policy_md({SecretProvider.JIRA: jira})
         + build_gog_policy_md(google, isolated=True)
         + build_local_tools_policy_md(CREDENTIAL_FREE_TOOLS)
-        + build_file_delivery_policy_md(OPENCLAW_WORKSPACE_DIR)
-        + build_chat_commands_policy_md()
-        + build_role_scope_policy_md()
-        + build_scheduled_runs_policy_md()
+        + build_platform_policy_md(workspace_dir=OPENCLAW_WORKSPACE_DIR)
     )
 
 

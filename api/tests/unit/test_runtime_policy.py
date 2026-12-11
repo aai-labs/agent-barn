@@ -1,6 +1,7 @@
 from api.domains.agents.runtime_policy import (
     build_chat_commands_policy_md,
     build_file_delivery_policy_md,
+    build_platform_policy_md,
     build_role_scope_policy_md,
     build_scheduled_runs_policy_md,
 )
@@ -161,3 +162,21 @@ def test_scheduled_runs_policy_md_makes_the_final_response_the_send_when_no_tool
     assert "no command or script to\nlook for" in md
     assert "write that message as your final response" in md
     assert "Do not mention the missing tool" in md
+
+
+# --- build_platform_policy_md --------------------------------------------------
+
+
+def test_platform_policy_md_joins_the_blocks_in_a_fixed_order():
+    assert build_platform_policy_md(workspace_dir="/workspace") == (
+        build_file_delivery_policy_md("/workspace")
+        + build_chat_commands_policy_md()
+        + build_role_scope_policy_md()
+        + build_scheduled_runs_policy_md()
+    )
+
+
+def test_platform_policy_md_leaves_out_file_delivery_without_a_workspace():
+    md = build_platform_policy_md(workspace_dir=None)
+    assert "## Sending Files" not in md
+    assert md.startswith(build_chat_commands_policy_md())

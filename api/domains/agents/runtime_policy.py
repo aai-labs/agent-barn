@@ -142,3 +142,17 @@ def build_file_delivery_policy_md(workspace_dir: str | None) -> str:
     attach files; ``None`` when no native chat Connection carries the agent's replies.
     """
     return _FILE_DELIVERY_POLICY_MD.format(workspace=workspace_dir) if workspace_dir else ""
+
+
+def build_platform_policy_md(*, workspace_dir: str | None) -> str:
+    """Render every runtime-neutral block Agent Barn appends to AGENTS.md, in order.
+
+    ``workspace_dir`` is passed to ``build_file_delivery_policy_md``: the runtime's
+    workspace when a native chat Connection carries the agent's replies, else ``None``.
+    """
+    return (
+        build_file_delivery_policy_md(workspace_dir)
+        + build_chat_commands_policy_md()
+        + build_role_scope_policy_md()
+        + build_scheduled_runs_policy_md()
+    )

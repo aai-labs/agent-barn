@@ -180,12 +180,7 @@ from api.domains.agents.repository import (
     AgentStorageSizeUnavailable,
 )
 from api.domains.agents.runtime_digest import agent_runtime_config_digest
-from api.domains.agents.runtime_policy import (
-    build_chat_commands_policy_md,
-    build_file_delivery_policy_md,
-    build_role_scope_policy_md,
-    build_scheduled_runs_policy_md,
-)
+from api.domains.agents.runtime_policy import build_platform_policy_md
 from api.domains.agents.selection import (
     SelectionValidator,
     ensure_approval_mode_supported,
@@ -3782,10 +3777,7 @@ class AgentService:
             rendered.agents_md
             + artifacts.policy_md
             + build_local_tools_policy_md(s.name for s in mounted_skills)
-            + build_file_delivery_policy_md(workspace_dir if chat_attachments else None)
-            + build_chat_commands_policy_md()
-            + build_role_scope_policy_md()
-            + build_scheduled_runs_policy_md()
+            + build_platform_policy_md(workspace_dir=workspace_dir if chat_attachments else None)
         )
 
         tool_env_names = frozenset(artifacts.env) | frozenset(custom_artifacts.env)
