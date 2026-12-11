@@ -46,6 +46,7 @@ from api.domains.communications.plugins.registry import PlatformPluginRegistry
 from api.domains.communications.repository import (
     CommunicationConnectionConflictError,
     CommunicationConnectionRepository,
+    ConnectionCreatedBy,
 )
 from api.domains.communications.transport import NATIVE_PLATFORM_KEYS, platform_transport
 from api.domains.events import resolve_actor_identity
@@ -283,6 +284,10 @@ class CommunicationsService:
             created = self.repository.create(
                 connection,
                 allocate_address=self._address_allocator(plugin, agent) if self._allocates_address(plugin) else None,
+                created_by=ConnectionCreatedBy(
+                    actor=resolve_actor_identity(context, agent.organization_id),
+                    runtime=agent.agent_type,
+                ),
             )
             return self._read(created)
         except CommunicationConnectionConflictError as exc:

@@ -94,7 +94,7 @@ class OnboardingService:
             agent = self._start(agent, trial)
         elif created and agent.status == AgentStatus.RUNNING:
             # Already running without it, so it must start again to use the new one.
-            agent = self._start(self.agents.stop_agent(agent.id, trial), trial)
+            agent = self._start(self.agents.stop_agent(agent.id, trial, requested=False), trial)
         return self._read(trial, agent, connection)
 
     def _ensure_telegram_connection(

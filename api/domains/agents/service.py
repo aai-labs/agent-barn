@@ -4077,7 +4077,9 @@ class AgentService:
                 exc_info=True,
             )
 
-    def stop_agent(self, agent_id: UUID, context: CurrentUserContext) -> AgentRead:
+    def stop_agent(self, agent_id: UUID, context: CurrentUserContext, *, requested: bool = True) -> AgentRead:
+        """Stop the Agent. `requested` is False when the caller stops it only to start it
+        again, so its `agent.stopped` Event is not recorded as a stop the person asked for."""
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_LIFECYCLE_MANAGE)
         refuse_on_bot(agent)
         actor = resolve_actor_identity(context, agent.organization_id)
@@ -4092,7 +4094,7 @@ class AgentService:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
             _refuse_during_managed_update(current)
             refuse_during_storage_move(current)
-            stopped = self._stop_agent_unchecked(current, actor)
+            stopped = self._stop_agent_unchecked(current, actor, requested=requested)
         return self._get_agent_read(stopped, context)
 
     def restart_to_apply(self, agent_id: UUID, actor: ActorIdentity) -> None:
@@ -4251,10 +4253,12 @@ class AgentService:
         failure: NormalizedAgentProvisioningError | None = None,
         failed_ids: Collection[UUID] = (),
         idle_days: int | None = None,
+        requested: bool = False,
     ) -> Agent:
         """Stop a known Agent after its caller has established authority. The Agent and each of its
         Bots named in `failed_ids` end in ERROR with `failure`; the others stop. `idle_days` marks
-        a stop made by idle autostop, recorded on its `agent.stopped` event."""
+        a stop made by idle autostop, and `requested` one a person asked for with the Stop action,
+        both recorded on its `agent.stopped` event."""
 
         if agent.status != AgentStatus.RUNNING:
             raise HTTPException(
@@ -4287,6 +4291,7 @@ class AgentService:
             previous_status=previous_status,
             new_status=agent.status.value,
             idle_days=idle_days,
+            requested=requested,
         )
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return result.agent
