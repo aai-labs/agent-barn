@@ -93,6 +93,7 @@ USER_ONBOARDING_COMPLETED = "user.onboarding.completed"
 TELEGRAM_ACCOUNT_LINKED = "telegram.account.linked"
 TELEGRAM_ACCOUNT_UNLINKED = "telegram.account.unlinked"
 TELEGRAM_FIRST_MESSAGE_RECEIVED = "telegram.first_message.received"
+COMMUNICATION_CONNECTION_CREATED = "communication.connection.created"
 COMMUNICATION_CONNECTION_HEALTH_CHANGED = "communication.connection.health.changed"
 COMMUNICATION_CONNECTION_RECONNECT_REQUESTED = "communication.connection.reconnect.requested"
 COMMUNICATION_DELIVERY_DEAD_LETTERED = "communication.delivery.dead_lettered"
@@ -252,6 +253,9 @@ class AgentLifecyclePayload(BaseModel):
     # Set only on a stop made by idle autostop: the Organization's idle window, in days, that
     # the Agent went unused for. Optional in version 1, so events recorded before it stay valid.
     idle_days: int | None = None
+    # Set only on a stop a person asked for with the Stop action, not one made to restart or
+    # move the Agent. Optional in version 1, so events recorded before it stay valid.
+    requested: bool | None = None
 
 
 class AgentTemplateOverrideDraftSavedPayload(BaseModel):
@@ -690,8 +694,12 @@ class OrganizationSubscriptionPayload(BaseModel):
     status: str
     current_period_end: datetime
     cancel_at_period_end: bool
-    # What changed: "tier", "cancel_scheduled", "cancel_withdrawn"; None otherwise.
+    # What changed: "tier", "cancel_scheduled", "cancel_withdrawn", "downgrade_scheduled",
+    # "downgrade_withdrawn", "tier_assigned"; None otherwise.
     change: str | None = None
+    # The Tier a scheduled downgrade moves to at renewal. Optional in version 1, so events
+    # recorded before it stay valid.
+    scheduled_tier_id: UUID | None = None
     actor_display: str
     subject_display: str
 
@@ -1268,6 +1276,22 @@ class TelegramAccountUnlinkedPayload(BaseModel):
     reason: Literal["user_removed", "relinked", "blocked_bot", "access_lost"]
 
 
+class CommunicationConnectionCreatedPayload(BaseModel):
+    """A member connected an Agent to a channel. Never the Connection's settings or
+    credentials. `first_in_organization` is whether the Organization had no Connection
+    before this one, Web Chat aside."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    connection_id: UUID
+    platform_key: str
+    runtime: str
+    first_in_organization: bool
+    subject_display: str
+
+
 class CommunicationConnectionHealthChangedPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1399,11 +1423,9 @@ def build_default_event_registry() -> DomainEventRegistry:
         (ORGANIZATION_TIER_CHANGED, OrganizationTierChangedPayload),
         (ORGANIZATION_TIER_HOLDS_CHANGED, OrganizationTierHoldsChangedPayload),
         (ORGANIZATION_SUBSCRIPTION_STARTED, OrganizationSubscriptionPayload),
-        (ORGANIZATION_SUBSCRIPTION_CHANGED, OrganizationSubscriptionPayload),
         (ORGANIZATION_SUBSCRIPTION_RENEWED, OrganizationSubscriptionPayload),
         (ORGANIZATION_SUBSCRIPTION_ENDED, OrganizationSubscriptionPayload),
         (ORGANIZATION_TRIAL_EXPIRED, OrganizationTrialExpiredPayload),
-        (ORGANIZATION_MCP_SERVER_CREATED, OrganizationMcpServerChangedPayload),
         (ORGANIZATION_MCP_SERVER_UPDATED, OrganizationMcpServerChangedPayload),
         (ORGANIZATION_MCP_SERVER_DELETED, OrganizationMcpServerChangedPayload),
     ):
@@ -1421,6 +1443,12 @@ def build_default_event_registry() -> DomainEventRegistry:
         (AGENT_UPDATED, AgentUpdatedPayload),
         (AGENT_DELETED, AgentDeletedPayload),
         (ORGANIZATION_OWNERSHIP_TRANSFERRED, OrganizationOwnershipTransferredPayload),
+        (ORGANIZATION_SUBSCRIPTION_CHANGED, OrganizationSubscriptionPayload),
+        (ORGANIZATION_MCP_SERVER_CREATED, OrganizationMcpServerChangedPayload),
+        (AGENT_MEMORY_ENABLED, AgentMemoryChangedPayload),
+        (AGENT_FILE_SYNC_ENABLED, AgentFileSyncChangedPayload),
+        (SHARED_TRANSCRIPT_CREATED, SharedTranscriptChangedPayload),
+        (PLAYBOOK_EXTRACTION_REQUESTED, PlaybookExtractionRequestedPayload),
     ):
         registry.register(
             DomainEventDefinition(
@@ -1469,13 +1497,10 @@ def build_default_event_registry() -> DomainEventRegistry:
         )
     )
     for event_name, payload_model in (
-        (AGENT_MEMORY_ENABLED, AgentMemoryChangedPayload),
         (AGENT_MEMORY_DISABLED, AgentMemoryChangedPayload),
         (AGENT_MEMORY_GRANT_CREATED, AgentMemoryGrantPayload),
         (AGENT_MEMORY_GRANT_REVOKED, AgentMemoryGrantPayload),
-        (AGENT_FILE_SYNC_ENABLED, AgentFileSyncChangedPayload),
         (AGENT_FILE_SYNC_DISABLED, AgentFileSyncChangedPayload),
-        (SHARED_TRANSCRIPT_CREATED, SharedTranscriptChangedPayload),
         (SHARED_TRANSCRIPT_REVOKED, SharedTranscriptChangedPayload),
         (SHARED_TRANSCRIPT_TAKEN_DOWN, SharedTranscriptChangedPayload),
         (SHARED_TRANSCRIPT_RESTORED, SharedTranscriptChangedPayload),
@@ -1489,15 +1514,6 @@ def build_default_event_registry() -> DomainEventRegistry:
                 event_scope=EventScope.ORGANIZATION,
             )
         )
-    registry.register(
-        DomainEventDefinition(
-            event_name=PLAYBOOK_EXTRACTION_REQUESTED,
-            schema_version=1,
-            payload_model=PlaybookExtractionRequestedPayload,
-            handler_names=(SECURITY_AUDIT_HANDLER,),
-            event_scope=EventScope.ORGANIZATION,
-        )
-    )
     for event_name in (ORGANIZATION_MEMBER_ADDED, ORGANIZATION_MEMBER_REMOVED):
         registry.register(
             DomainEventDefinition(
@@ -1886,6 +1902,7 @@ def build_default_event_registry() -> DomainEventRegistry:
         )
     )
     for event_name, payload_model in (
+        (COMMUNICATION_CONNECTION_CREATED, CommunicationConnectionCreatedPayload),
         (TELEGRAM_ACCOUNT_LINKED, TelegramAccountLinkedPayload),
         (TELEGRAM_ACCOUNT_UNLINKED, TelegramAccountUnlinkedPayload),
         (TELEGRAM_FIRST_MESSAGE_RECEIVED, TelegramFirstMessageReceivedPayload),

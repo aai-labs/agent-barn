@@ -12,8 +12,10 @@ from decimal import Decimal
 from fastapi import status
 from hamcrest import assert_that, contains_exactly, equal_to, has_entries, has_length, is_, none, not_none
 from injector import Module, provider, singleton
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
+from api.domains.events.catalog import ORGANIZATION_SUBSCRIPTION_CHANGED
+from api.domains.events.models import OutboxMessage
 from api.domains.organizations.models import CreditGrantKind
 from api.domains.organizations.repository import OrganizationRepository
 from api.domains.rbac.catalog import OrganizationRole
@@ -216,6 +218,21 @@ def subscribed_through_stripe(tier: str = "cloud_1"):
         assert_that(checkout_completed(context).status_code, equal_to(status.HTTP_200_OK))
 
     return step
+
+
+def subscription_changes(context) -> list[dict]:
+    with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+        return [
+            message.payload
+            for message in session.exec(
+                select(OutboxMessage)
+                .where(
+                    OutboxMessage.organization_id == context.organization.id,
+                    OutboxMessage.event_name == ORGANIZATION_SUBSCRIPTION_CHANGED,
+                )
+                .order_by(col(OutboxMessage.created_at))
+            ).all()
+        ]
 
 
 def stored(context) -> OrganizationSubscription:
@@ -472,6 +489,10 @@ def test_a_downgrade_waits_for_the_renewal_then_applies():
             )
             assert_that(stripe(context).scheduled, equal_to({"sub_sched_sub_1": "price_cloud_1"}))
             assert_that(organization(context).tier_id, equal_to(TIER_IDS["cloud_2"]))
+            assert_that(
+                subscription_changes(context)[-1],
+                has_entries(change="downgrade_scheduled", scheduled_tier_id=str(TIER_IDS["cloud_1"])),
+            )
 
         with when("Stripe renews on the smaller price"):
             stripe_has(context, tier="cloud_1", start=END, end=NEXT_END)
