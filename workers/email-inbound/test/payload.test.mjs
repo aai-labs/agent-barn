@@ -53,23 +53,26 @@ test("a named file with a Content-ID outside multipart/related is forwarded", as
   assert.deepEqual(payload.skipped_attachments, []);
 });
 
-// Nothing in the HTML decides what is a file: each of these once dropped a file or failed the message.
-for (const [name, html] of [
-  ["an image the body shows by its Content-ID", `<img src="cid:photo@x.test">`],
-  ["an image whose Content-ID only appears in alt text", `<img alt="cid:photo@x.test" src="https://x.test/a.png">`],
-  ["an image named by an entity-escaped stylesheet URL", `<style>p { background: url("cid:photo&amp;@x.test") }</style>`],
-  ["a body with a character reference outside Unicode", `<img src="cid:&#99999999;@x.test">`],
-  ["a body with no reference to the image at all", `<p>photo attached</p>`],
-]) {
-  test(`${name} is forwarded as a file`, async () => {
-    const payload = await payloadFor(messageShowingImages(html, [["photo.png", "photo@x.test"]], "inline"));
+// Nothing in the HTML decides what is a file: each of these once dropped a file or failed the
+// message. `receipt.png` has the Content-ID the HTML mentions and, in the first run, no disposition.
+for (const disposition of [undefined, "inline"]) {
+  for (const [name, html, contentId] of [
+    ["the body shows by its Content-ID", `<img src="cid:receipt@x.test">`, "receipt@x.test"],
+    ["whose Content-ID only appears in alt text", `<img alt="cid:receipt@x.test" src="https://x.test/a.png">`, "receipt@x.test"],
+    ["a stylesheet names with an entity that is literal there", `<style>p { background: url("cid:receipt&amp;@x.test") }</style>`, "receipt&@x.test"],
+    ["beside a character reference outside Unicode", `<img src="cid:&#99999999;@x.test">`, "receipt@x.test"],
+    ["the body does not mention at all", `<p>receipt attached</p>`, "receipt@x.test"],
+  ]) {
+    test(`an image ${name} is forwarded as a file (${disposition ?? "no"} disposition)`, async () => {
+      const payload = await payloadFor(messageShowingImages(html, [["receipt.png", contentId]], disposition));
 
-    assert.deepEqual(
-      payload.attachments.map((file) => [file.filename, file.content_type]),
-      [["photo.png", "image/png"]],
-    );
-    assert.deepEqual(payload.skipped_attachments, []);
-  });
+      assert.deepEqual(
+        payload.attachments.map((file) => [file.filename, file.content_type]),
+        [["receipt.png", "image/png"]],
+      );
+      assert.deepEqual(payload.skipped_attachments, []);
+    });
+  }
 }
 
 test("bytes of every length encode to standard base64 on either path", () => {
