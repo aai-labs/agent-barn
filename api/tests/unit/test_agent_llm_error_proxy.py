@@ -322,6 +322,48 @@ def test_a_spent_limit_is_recorded_as_such_off_credit(runtime, tmp_path):
 
 
 @pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+@pytest.mark.parametrize(
+    ("upstream_status", "code"),
+    [(401, "MODEL_KEY_REJECTED"), (403, "MODEL_ACCESS_DENIED"), (500, "MODEL_UNAVAILABLE"), (503, "MODEL_UNAVAILABLE")],
+)
+def test_a_failed_model_call_is_recorded_with_its_reason(runtime, upstream_status, code, tmp_path):
+    marker = tmp_path / "marker.json"
+    with (
+        _upstream(upstream_status, {"error": {"message": "upstream text"}}) as target,
+        _proxy(runtime, target, {"AGENTBARN_LLM_ERROR_MARKER": str(marker)}) as proxy,
+    ):
+        status, _ = _post(proxy)
+        recorded = json.loads(marker.read_text())
+    assert_that(status, equal_to(upstream_status))
+    assert_that(recorded["code"], equal_to(code))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_an_unreachable_model_service_is_recorded_as_unavailable(runtime, tmp_path):
+    marker = tmp_path / "marker.json"
+    target = f"http://127.0.0.1:{_free_port()}"
+    with _proxy(runtime, target, {"AGENTBARN_LLM_ERROR_MARKER": str(marker)}) as proxy:
+        status, _ = _post(proxy)
+        recorded = json.loads(marker.read_text())
+    assert_that(status, equal_to(502))
+    assert_that(recorded["code"], equal_to("MODEL_UNAVAILABLE"))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+@pytest.mark.parametrize(
+    ("upstream_status", "path"), [(200, "/chat/completions"), (401, "/models"), (503, "/embeddings")]
+)
+def test_only_failed_chat_completions_are_recorded(runtime, upstream_status, path, tmp_path):
+    marker = tmp_path / "marker.json"
+    with (
+        _upstream(upstream_status, {"error": {"message": "upstream text"}}) as target,
+        _proxy(runtime, target, {"AGENTBARN_LLM_ERROR_MARKER": str(marker)}) as proxy,
+    ):
+        _post(proxy, path)
+    assert_that(marker.exists(), equal_to(False))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
 def test_an_agents_own_limit_running_out_is_rewritten_too(runtime):
     """The key-level rejection names the key's hash; it must not reach the user either."""
     with _upstream(429, KEY_BUDGET_BODY) as target, _proxy(runtime, target) as proxy:

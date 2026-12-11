@@ -92,6 +92,15 @@ reply. Both are `null` once the reply arrives or the turn ends
 ([live updates](../architecture/runtime-and-deployment.md)). An Agent acting for the
 Member it chats with is covered in [Chat grants](chat-grants.md).
 
+When a model call fails during a turn, the Agent's in-pod model proxy records why, the
+same way it records a spent limit ([costs](costs.md)), and the failed turn's
+`error_message` says so in plain words: `MODEL_KEY_REJECTED` when the model service
+answers `401`, `MODEL_ACCESS_DENIED` for `403`, and `MODEL_UNAVAILABLE` for a `5xx` or
+when the service cannot be reached. Only `MODEL_UNAVAILABLE` is retried. Only failed chat
+completions are recorded, and the record is read only when the turn has already failed,
+so a call that failed and then succeeded on retry inside a successful turn changes
+nothing. Email turns get the same codes; native chat channels are unchanged.
+
 ## Attached files
 
 A message's files are the Agent's own [files](agent-artifacts.md), uploaded first through

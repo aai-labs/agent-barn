@@ -58,6 +58,9 @@ const BUDGET_EXHAUSTED_STATUS = 402;
 // message with its own billing text), so the refusal is recorded here and read there.
 const LLM_ERROR_MARKER = process.env.AGENTBARN_LLM_ERROR_MARKER || '/tmp/agentbarn-llm-terminal-error.json';
 
+const MODEL_FAILURE_CODES = { 401: 'MODEL_KEY_REJECTED', 403: 'MODEL_ACCESS_DENIED' };
+const MODEL_UNAVAILABLE = 'MODEL_UNAVAILABLE';
+
 // Best effort: a failed write costs the person chatting a precise reason, never the
 // response itself.
 function llmErrorMarker(authorization) {
@@ -76,6 +79,12 @@ function recordTerminalLlmError(code, authorization) {
     // Ignored on purpose; see above.
   }
 }
+function modelFailureCode(path, status) {
+  if (!String(path || '').split('?')[0].endsWith('/chat/completions')) return null;
+  if (status == null || status >= 500) return MODEL_UNAVAILABLE;
+  return MODEL_FAILURE_CODES[status] || null;
+}
+
 function budgetMessage(body) {
   try {
     const { error } = JSON.parse(body.toString('utf8'));
@@ -430,6 +439,8 @@ if (LITELLM_PROXY_TARGET) {
     };
 
     const upstreamReq = targetModule.request(opts, (upstreamRes) => {
+      const failureCode = modelFailureCode(clientReq.url, upstreamRes.statusCode);
+      if (failureCode) recordTerminalLlmError(failureCode, clientReq.headers.authorization);
       const mapped = TERMINAL_LLM_ERRORS[upstreamRes.statusCode];
       // Only these are buffered alongside the mapped statuses. Everything else must
       // keep streaming, which collecting it here would break.
@@ -479,6 +490,8 @@ if (LITELLM_PROXY_TARGET) {
 
     upstreamReq.on('error', () => {
       if (!clientRes.headersSent && !clientRes.destroyed) {
+        const failureCode = modelFailureCode(clientReq.url, null);
+        if (failureCode) recordTerminalLlmError(failureCode, clientReq.headers.authorization);
         const body = JSON.stringify({
           error: { message: 'LLM proxy upstream unreachable', type: null, param: null, code: '502' }
         });
