@@ -26,6 +26,10 @@ logger = logging.getLogger(__name__)
 _RANK = {None: 0, VolumeUsageLevel.WARNING.value: 1, VolumeUsageLevel.CRITICAL.value: 2}
 _ALERTING = (VolumeUsageLevel.WARNING, VolumeUsageLevel.CRITICAL)
 
+# An alerted volume or node re-arms only once it is back under 70%, below the warning level
+# (75%), as an Agent's does: one hovering around 75% isn't emailed about on every pass.
+REARM_BELOW_RATIO = 0.70
+
 
 @dataclass(frozen=True)
 class PlatformVolumeReading:
@@ -65,7 +69,7 @@ class PlatformVolumeAlertService:
 
     def check_volume_alerts(self) -> list[PlatformVolumeCrossing]:
         """Publish each platform volume and node disk that reached a higher level, and re-arm
-        each back under the warning level, and each volume that is gone.
+        each back under 70%, and each volume that is gone.
 
         A failed measurement raises before anything is recorded: read as "not measured" it
         would look like every volume emptying. An alert and its level are one write, so a
@@ -73,18 +77,18 @@ class PlatformVolumeAlertService:
         alerted, and the pass fails afterwards. A volume that can't be measured neither alerts
         nor re-arms. Nor does a node missing from a pass: a node's disk is only measured while
         a pod on it runs, so a restart would otherwise email the same level again. Nodes aren't
-        readable by a tenant, so a node is re-armed only once it reads under the warning level;
+        readable by a tenant, so a node is re-armed only once it reads under 70%;
         a rebuilt node, its disk empty, does so on its first pass.
         """
         usage = self.environment_health.platform_volume_usage()
         readings = [*(_volume(row) for row in usage.volumes), *(_node(disk) for disk in usage.nodes)]
         alerted = self.repository.alerted_levels()
-        # A volume no longer there, or a volume or node back under the warning level: one by
+        # A volume no longer there, or a volume or node back under 70%: one by
         # the same name, or this one filling again, alerts afresh. A volume's row stays while
         # its pod restarts (as not measured), so a missing volume really is gone.
         present = {reading.key for reading in readings}
         rearmed = {key for key in alerted if key.startswith("volume:") and key not in present}
-        rearmed |= {r.key for r in readings if r.level == VolumeUsageLevel.OK and r.key in alerted}
+        rearmed |= {r.key for r in readings if r.key in alerted and _rearms(r)}
         if rearmed:
             self.repository.forget_alerted_levels(rearmed)
         fired: list[PlatformVolumeCrossing] = []
@@ -108,6 +112,14 @@ class PlatformVolumeAlertService:
         if failed:
             raise PlatformVolumeAlertPassError(f"{failed} platform volume alert(s) could not be recorded")
         return fired
+
+
+def _rearms(reading: PlatformVolumeReading) -> bool:
+    return (
+        reading.level != VolumeUsageLevel.NOT_MEASURED
+        and reading.used_ratio is not None
+        and reading.used_ratio < REARM_BELOW_RATIO
+    )
 
 
 def _payload(crossing: PlatformVolumeCrossing) -> dict[str, object]:

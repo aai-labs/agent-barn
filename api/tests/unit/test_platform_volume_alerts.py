@@ -163,6 +163,17 @@ def test_a_volume_back_under_the_warning_level_is_alerted_again_if_it_fills_agai
     assert_that(_fired(refilled), contains_exactly(("data-postgres-app-0", "warning")))
 
 
+def test_a_volume_or_node_hovering_around_the_warning_level_is_alerted_once():
+    # Re-arming only below 70% keeps one going 75.1% -> 74.9% -> 75.1% from emailing each time.
+    ratios = (0.751, 0.749, 0.751, 0.72, 0.751)
+    service, repository = _service(
+        *(_usage(_volume("data-postgres-app-0", r), nodes=(_disk("node-a", r),)) for r in ratios)
+    )
+    fired = [crossing for _ in ratios for crossing in service.check_volume_alerts()]
+    assert_that(_fired(fired), contains_inanyorder(("data-postgres-app-0", "warning"), ("node-a", "warning")))
+    assert_that(repository.levels, equal_to({"volume:data-postgres-app-0": "warning", "node:node-a": "warning"}))
+
+
 def test_dropping_from_nearly_full_to_close_to_full_is_not_a_new_alert():
     service, repository = _service(
         _usage(_volume("data-postgres-app-0", 0.8)), levels={"volume:data-postgres-app-0": "critical"}
