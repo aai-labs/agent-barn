@@ -149,7 +149,9 @@ class CommunicationDeliveryRepository:
             inserted_message = session.exec(message_insert).one_or_none()
             duplicate = inserted_message is None
             if inserted_message is None:
-                message_id = self._backfill_message_names(session, connection_id, envelope)
+                # From here the envelope carries the names the canonical message ended up
+                # with, so a delivery backfilled from it can never disagree with the message.
+                message_id, envelope = self._backfill_message_names(session, connection_id, envelope)
             else:
                 message_id = cast(UUID, inserted_message[0])
 
@@ -1155,7 +1157,7 @@ class CommunicationDeliveryRepository:
         session: Session,
         connection_id: UUID,
         envelope: NormalizedCommunicationEnvelope,
-    ) -> UUID:
+    ) -> tuple[UUID, NormalizedCommunicationEnvelope]:
         """Backfill names on a duplicate delivery's existing message row.
 
         Runs only on the conflict path (a provider retry of an already-durable
@@ -1163,6 +1165,9 @@ class CommunicationDeliveryRepository:
         keeps any already-known name and only fills a column that is still
         NULL, so a retry can supply a name the first attempt lacked without
         ever clearing a name a prior attempt already resolved.
+
+        Returns the message id and the envelope under the names the row now has:
+        when two retries name a sender differently, the first to get here decides.
         """
         update = (
             sa.update(AgentChatMessage)
@@ -1174,9 +1179,19 @@ class CommunicationDeliveryRepository:
                 sender_name=sa.func.coalesce(col(AgentChatMessage.sender_name), envelope.sender.display_name),
                 channel_name=sa.func.coalesce(col(AgentChatMessage.channel_name), envelope.location.display_name),
             )
-            .returning(cast(Any, AgentChatMessage.id))
+            .returning(
+                cast(Any, AgentChatMessage.id),
+                cast(Any, AgentChatMessage.sender_name),
+                cast(Any, AgentChatMessage.channel_name),
+            )
         )
-        return cast(UUID, session.exec(update).one()[0])
+        message_id, sender_name, channel_name = session.exec(update).one()
+        return cast(UUID, message_id), envelope.model_copy(
+            update={
+                "sender": envelope.sender.model_copy(update={"display_name": sender_name}),
+                "location": envelope.location.model_copy(update={"display_name": channel_name}),
+            }
+        )
 
     @staticmethod
     def _adds_names(stored: dict[str, Any], envelope: NormalizedCommunicationEnvelope) -> bool:

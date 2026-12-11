@@ -356,6 +356,46 @@ def test_a_retry_naming_the_sender_and_a_runtime_reply_to_the_same_message_do_no
             )
 
 
+def test_retries_naming_a_sender_differently_leave_the_message_and_its_delivery_agreeing(monkeypatch) -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        connection_id = _create_connection(context)
+        repository = context.injector.get(CommunicationDeliveryRepository)
+
+        def named(name: str | None) -> NormalizedCommunicationEnvelope:
+            return _envelope("provider-1").model_copy(
+                update={"sender": CommunicationSender(id="person-one", display_name=name)}
+            )
+
+        accepted = repository.accept_inbound(connection_id=connection_id, envelope=named(None))
+        backfill = repository._backfill_delivery
+        first_retry = threading.local()
+        named_the_message, resume = threading.Event(), threading.Event()
+
+        def paused_for_the_first_retry(*args) -> None:
+            if getattr(first_retry, "here", False):
+                named_the_message.set()
+                assert resume.wait(10)
+            backfill(*args)
+
+        monkeypatch.setattr(repository, "_backfill_delivery", paused_for_the_first_retry)
+
+        def retry_as_first() -> None:
+            first_retry.here = True
+            repository.accept_inbound(connection_id=connection_id, envelope=named("First"))
+
+        with when("one retry has named the message, and another with a different name reaches the delivery first"):
+            first = threading.Thread(target=retry_as_first)
+            first.start()
+            assert named_the_message.wait(5)
+            repository.accept_inbound(connection_id=connection_id, envelope=named("Second"))
+            resume.set()
+            first.join(10)
+
+        with then("the delivery carries the name the message was given"):
+            assert_that(_message(context, accepted.message_id).sender_name, equal_to("First"))
+            assert_that(_delivery(context, accepted.delivery_id).envelope["sender"]["display_name"], equal_to("First"))
+
+
 def test_runtime_claim_serializes_one_conversation() -> None:
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         connection_id = _create_connection(context)
