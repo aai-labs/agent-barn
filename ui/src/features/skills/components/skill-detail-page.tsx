@@ -85,7 +85,7 @@ export function SkillDetailPage({
   const [fileError, setFileError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [deletingVersion, setDeletingVersion] = useState<number | null>(null);
-  const [draftApplied, setDraftApplied] = useState(false);
+  const [draftSaved, setDraftSaved] = useState(false);
   const [viewingDraft, setViewingDraft] = useState(false);
 
   const startDraft = useStartSkillDraft(scope);
@@ -100,24 +100,17 @@ export function SkillDetailPage({
 
   // Fetch the persisted draft whenever one is known to exist, so the
   // read-only view can preview it and ?edit=1 can hydrate from it.
-  const { draft: existingDraft } = useSkillDraft(skillId, !!detail?.hasDraft, scope);
+  const { draft: existingDraft, error: draftError, refetch: refetchDraft } = useSkillDraft(
+    skillId, !!detail?.hasDraft, scope,
+  );
 
-  // Seed the auto-opened editor. When the draft query resolves, replace the
-  // editor content with the persisted draft so unpublished edits survive a
-  // reload. Guarded setState during render (the React "adjust state when a
-  // prop arrives" pattern): the initial seed runs once when detail arrives,
-  // and the draft seed runs once when the draft arrives, each guarded by a
-  // distinct condition so user edits are never overwritten.
-  if (editing && localFiles === null && detail) {
-    setLocalFiles(detail.files);
+  // Load a known draft as one snapshot. Showing published fields while its GET
+  // is pending would let a quick Save overwrite staged values.
+  if (editing && localFiles === null && detail && (!detail.hasDraft || existingDraft)) {
+    setLocalFiles(existingDraft?.files ?? detail.files);
     setName(detail.name);
-    setDescription(detail.description ?? "");
-    setSelectedProviders(detail.requiredProviders);
-  }
-  if (editing && existingDraft && localFiles !== null && !draftApplied) {
-    const draftFiles = existingDraft.files.map((f) => ({ path: f.path, content: f.content }));
-    setLocalFiles(draftFiles);
-    setDraftApplied(true);
+    setDescription(existingDraft ? existingDraft.description ?? "" : detail.description ?? "");
+    setSelectedProviders(existingDraft?.requiredProviders ?? detail.requiredProviders);
   }
 
   const latestVersion = versions.length > 0 ? Math.max(...versions.map((v) => v.version)) : (detail?.version ?? 0);
@@ -201,6 +194,7 @@ export function SkillDetailPage({
       : detail.files;
 
   function toggleProvider(value: string) {
+    setDraftSaved(false);
     setSelectedProviders((prev) =>
       prev.includes(value) ? prev.filter((p) => p !== value) : [...prev, value],
     );
@@ -211,8 +205,9 @@ export function SkillDetailPage({
       const draft = await startDraft.mutateAsync(skillId);
       setLocalFiles(draft.files);
       setName(detail!.name);
-      setDescription(detail!.description ?? "");
-      setSelectedProviders(detail!.requiredProviders);
+      setDescription(draft.description ?? "");
+      setSelectedProviders(draft.requiredProviders);
+      setDraftSaved(false);
       setFileError(null);
       setEditing(true);
       setViewingDraft(false);
@@ -223,11 +218,12 @@ export function SkillDetailPage({
     }
   }
 
-  function exitEditing() {
+  function exitEditing(showSavedDraft = false) {
     setEditing(false);
     setLocalFiles(null);
     setFileError(null);
-    setDraftApplied(false);
+    setViewingDraft(showSavedDraft);
+    setDraftSaved(false);
   }
 
   function handleDiscard() {
@@ -271,6 +267,9 @@ export function SkillDetailPage({
         await updateSkill.mutateAsync({ skillId, name: nextName });
       }
       setLocalFiles(draft.files.map((f) => ({ path: f.path, content: f.content })));
+      setDescription(draft.description ?? "");
+      setSelectedProviders(draft.requiredProviders);
+      setDraftSaved(true);
       toast.success(`${nextName} v${(detail!.version ?? 0) + 1} draft saved.`);
     } catch {
       // error rendered via mutationError
@@ -527,56 +526,85 @@ export function SkillDetailPage({
                   Agents currently using this skill will keep running the published version until
                   they are restarted after you publish.
                 </p>
-                <button className="af-btn flex-shrink-0" onClick={exitEditing} disabled={isPending}>
+                <button className="af-btn flex-shrink-0" onClick={() => exitEditing()} disabled={isPending}>
                   <X size={14} /> Close
                 </button>
               </div>
 
-              <div className="px-6 py-6 flex flex-col gap-6">
-                <SkillMetadataFields
-                  name={name}
-                  onNameChange={setName}
-                  description={description}
-                  onDescriptionChange={setDescription}
-                  selectedProviders={selectedProviders}
-                  onToggleProvider={toggleProvider}
-                />
-
-                <section className="flex flex-col gap-3">
-                  <h3 className="text-[14px] font-semibold m-0" style={{ color: "var(--ink)" }}>
-                    Files
-                  </h3>
-                  <SkillFileBrowser
-                    files={localFiles ?? []}
-                    entryPath={detail.entryPath}
-                    onFilesChange={(files) => {
-                      setLocalFiles(files);
-                      setFileError(null);
-                    }}
+              {localFiles === null ? (
+                draftError ? (
+                  <AppErrorState
+                    error={draftError}
+                    title="We couldn't load this draft"
+                    onRetry={() => void refetchDraft()}
+                    retryLabel="Retry"
                   />
-                  {fileError && (
-                    <span className="text-xs" style={{ color: "var(--err)" }}>
-                      {fileError}
-                    </span>
-                  )}
-                </section>
-              </div>
+                ) : (
+                  <p role="status" className="px-6 py-6">Loading draft…</p>
+                )
+              ) : (
+                <>
+                  <fieldset disabled={isPending} className="min-w-0 px-6 py-6 flex flex-col gap-6">
+                    <SkillMetadataFields
+                      name={name}
+                      onNameChange={(value) => {
+                        setName(value);
+                        setDraftSaved(false);
+                      }}
+                      description={description}
+                      onDescriptionChange={(value) => {
+                        setDescription(value);
+                        setDraftSaved(false);
+                      }}
+                      selectedProviders={selectedProviders}
+                      onToggleProvider={toggleProvider}
+                    />
 
-              <div className="border-t px-6 py-4" style={{ borderColor: "var(--line)" }}>
-                <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                  <button className="af-btn af-btn-danger" onClick={handleDiscard} disabled={isPending}>
-                    <Trash2 size={14} /> Discard
-                  </button>
-                  <button className="af-btn" onClick={() => void handleSaveDraft()} disabled={isPending}>
-                    {updateDraft.isPending ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Save size={14} />
-                    )}{" "}
-                    Save draft
-                  </button>
-                </div>
-              </div>
+                    <section className="flex flex-col gap-3">
+                      <h3 className="text-[14px] font-semibold m-0" style={{ color: "var(--ink)" }}>
+                        Files
+                      </h3>
+                      <SkillFileBrowser
+                        files={localFiles}
+                        entryPath={detail.entryPath}
+                        onFilesChange={(files) => {
+                          setLocalFiles(files);
+                          setDraftSaved(false);
+                          setFileError(null);
+                        }}
+                      />
+                      {fileError && (
+                        <span className="text-xs" style={{ color: "var(--err)" }}>
+                          {fileError}
+                        </span>
+                      )}
+                    </section>
+                  </fieldset>
+
+                  <div className="border-t px-6 py-4" style={{ borderColor: "var(--line)" }}>
+                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                      <button className="af-btn af-btn-danger" onClick={handleDiscard} disabled={isPending}>
+                        <Trash2 size={14} /> Discard
+                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button className="af-btn" onClick={() => void handleSaveDraft()} disabled={isPending}>
+                          {updateDraft.isPending ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <Save size={14} />
+                          )}{" "}
+                          Save draft
+                        </button>
+                        {draftSaved && (
+                          <button className="af-btn" onClick={() => exitEditing(true)} disabled={isPending}>
+                            Review draft
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           ) : (
             <div className="af-card overflow-hidden">

@@ -95,6 +95,64 @@ test.describe("Settings — Skill detail page", () => {
     await expect(page.getByRole("button", { name: "Discard" })).toBeVisible();
   });
 
+  for (const entry of ["direct link", "Draft tab"] as const) {
+    test(`recovers staged metadata from the ${entry} and keeps publishing explicit`, async ({ page }) => {
+      const route = `/dashboard/${TEST_ORG_ID}/settings/skills/${MOCK_CUSTOM_SKILL_ID}`;
+      // The edited version adds a provider in one case and clears both fields in the other.
+      const description = entry === "direct link" ? "Staged draft description" : null;
+      const requiredProviders = entry === "direct link" ? ["sharepoint"] : [];
+      const files = [{ path: "SKILL.md", content: "# Staged draft" }];
+      const draft = { description, requiredProviders, files };
+
+      await dataSupportPage.skills.interceptGetSkillFilesRequest({
+        skill: { ...mockCustomSkill, hasDraft: true, description: "Published description", requiredProviders: ["github"] },
+        files: [{ path: "SKILL.md", content: "# Published content" }],
+      });
+      await dataSupportPage.skills.interceptGetSkillVersionsRequest();
+      let finishLoading = () => {};
+      const waitForReply = entry === "direct link" ? new Promise<void>((resolve) => {
+        finishLoading = resolve;
+      }) : undefined;
+      await dataSupportPage.skills.interceptGetSkillDraftRequest({ ...draft, waitForReply });
+      await dataSupportPage.skills.interceptStartSkillDraftRequest(draft);
+      await dataSupportPage.skills.interceptUpdateSkillDraftRequest(draft);
+      let publishCalls = 0;
+      await page.route(`**/api/v1/organizations/*/skills/${MOCK_CUSTOM_SKILL_ID}/draft/publish`, async (route) => {
+        expect(route.request().method()).toBe("POST");
+        publishCalls++;
+        await route.fulfill({ json: { ...mockCustomSkill, version: 2, hasDraft: false } });
+      });
+
+      if (entry === "direct link") {
+        try {
+          await page.goto(`${route}?edit=1`);
+          await expect(page.getByText("Loading draft…")).toBeVisible();
+          await expect(page.getByRole("button", { name: "Save draft" })).not.toBeVisible();
+        } finally {
+          finishLoading();
+        }
+      } else {
+        await page.goto(route);
+        await page.getByRole("button", { name: "Draft", exact: true }).click();
+        await page.getByRole("button", { name: "Edit", exact: true }).click();
+      }
+
+      await expect(page.getByRole("textbox", { name: "Content of SKILL.md" })).toHaveValue(files[0].content);
+      await expect(page.getByRole("textbox", { name: /Description/ })).toHaveValue(description ?? "");
+      const save = page.waitForRequest((request) => request.url().endsWith("/draft") && request.method() === "PATCH");
+      await page.getByRole("button", { name: "Save draft" }).click();
+      expect((await save).postDataJSON()).toMatchObject({ description, required_providers: requiredProviders, files });
+      expect(publishCalls).toBe(0);
+
+      await page.getByRole("button", { name: "Review draft" }).click();
+      await page.getByRole("button", { name: "Publish", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Publish this version" })).toBeVisible();
+      expect(publishCalls).toBe(0);
+      await page.getByRole("button", { name: "Publish this version" }).click();
+      await expect.poll(() => publishCalls).toBe(1);
+    });
+  }
+
   test("custom skill shows Edit and lineage Delete actions", async ({ page }) => {
     await dataSupportPage.skills.interceptGetSkillFilesRequest();
     await dataSupportPage.skills.interceptGetSkillVersionsRequest();
