@@ -524,6 +524,67 @@ def test_aai_cli_seeder_publishes_the_bundled_skill_tree():
             assert_that(paths, has_items(*required_paths))
 
 
+def _legacy_builtin(repository, slug: str, name: str, entry: str):
+    """A built-in as migration b6c7d8e9f0a1 left a pre-Skill-Library archive."""
+    from api.domains.skills.models import Skill, SkillSource
+
+    skill = Skill(
+        organization_id=None,
+        agent_id=None,
+        name=name,
+        slug=slug,
+        root_dir=slug,
+        entry_path="SKILL.md",
+        source=SkillSource.AAI_CLI,
+        required_providers=[],
+    )
+    repository.save(skill)
+    repository.publish_version(skill.id, [("SKILL.md", entry)])
+    return skill
+
+
+def test_aai_cli_seeder_republishes_a_builtin_whose_skill_md_has_no_description():
+    with given(_GIVEN) as context:
+        from api.domains.skills.skill_seeder import entry_declares_description, seed_aai_cli_skills
+
+        repository: SkillRepository = context.injector.get(SkillRepository)
+        legacy = _legacy_builtin(repository, "aai-jira", "Jira", "# aai-cli Jira Skill\n\nUse --profile jira-work.\n")
+
+        with when("the API starts twice"):
+            seed_aai_cli_skills(repository)
+            seed_aai_cli_skills(repository)
+
+        with then("the bundled tree is appended once, keeping the legacy version"):
+            versions = repository.list_versions(legacy.id)
+            assert_that([v.version for v in versions], equal_to([2, 1]))
+            files = {f.path: f.content for f in repository.get_files(versions[0].id)}
+            assert_that(entry_declares_description(files["SKILL.md"]), equal_to(True))
+            assert_that(list(files), has_items("references/command-reference.md"))
+            assert_that(versions[0].description or "", contains_string("Jira"))
+            original = {f.path: f.content for f in repository.get_files(versions[1].id)}
+            assert_that(original["SKILL.md"], starts_with("# aai-cli Jira Skill"))
+
+
+def test_aai_cli_seeder_leaves_a_loadable_curated_builtin_alone():
+    with given(_GIVEN) as context:
+        from api.domains.skills.skill_seeder import seed_aai_cli_skills
+
+        repository: SkillRepository = context.injector.get(SkillRepository)
+        curated = _legacy_builtin(
+            repository,
+            "aai-github",
+            "GitHub",
+            "---\nname: aai-github\ndescription: Curated by a Platform Administrator.\n---\n# GitHub\n",
+        )
+
+        seed_aai_cli_skills(repository)
+
+        versions = repository.list_versions(curated.id)
+        assert_that([v.version for v in versions], equal_to([1]))
+        (entry,) = repository.get_files(versions[0].id)
+        assert_that(entry.content, contains_string("Curated by a Platform Administrator."))
+
+
 def test_platform_admin_can_list_global_skills():
     platform_admin_id = uuid7()
     with given(
