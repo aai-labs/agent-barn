@@ -98,4 +98,5 @@ def test_hermes_loads_the_platform_sections_of_agents_md(tmp_path: Path, isolate
             assert_that(result.returncode, equal_to(0), result.stderr)
             assert_that(result.stdout, is_not(contains_string("BLOCKED")))
             assert_that(result.stdout, contains_string("## Working with people"))
-            assert_that(result.stdout, contains_string("If an aai-cli command fails with `auth_error`"))
+            assert_that(result.stdout, contains_string("If an aai-cli command fails with `rate_limited`"))
+            assert_that(result.stdout, contains_string("`auth_error` or reports HTTP 401 or 403"))
