@@ -30,7 +30,7 @@ def _run_turn(monkeypatch, adapter, turn) -> tuple[list[str], list[dict]]:
     def fake_http_request(method, url, *, headers, payload=None, **_):
         if "/renew" in url:
             return {"cancel_requested": False}
-        if url.endswith("/complete"):
+        if url.endswith("/complete") and payload is not None:
             completions.append(payload)
         elif payload and "text" in payload:
             replies.append(payload["text"])
