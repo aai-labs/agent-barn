@@ -115,9 +115,16 @@ and commits READY. Storage failure leaves the Agent usable for text with a durab
 retryable request. Failed Agent creation rolls back its request before provider I/O.
 Deliberately disabled storage creates no request.
 
-Existing Agents are never discovered by a background scan. Their Artifacts view shows
-**Artifact Storage Not Provisioned** and a **Provision** action for people with
-`agent.update`. `GET .../artifacts/storage` requires current `agent.read` access;
+Existing Agents are never discovered by a background scan. Agents that predate
+requests at creation were given theirs once, by migration `e7a3c9b1d5f2`: on upgrade
+it writes a PENDING request for every live Agent with no `artifact_bucket` row, and
+maintenance provisions them over its next passes
+([ADR](../adr/2026-12-11-legacy-agents-get-storage-from-a-one-time-migration.md)).
+It skips Agents that already have a row in any state, and it writes the request even
+where storage is not configured, where the row stays inert until it is. An Agent that
+still has no request, such as one created while storage was not configured, shows
+**Artifact Storage Not Provisioned** in its Artifacts view and a **Provision** action
+for people with `agent.update`. `GET .../artifacts/storage` requires current `agent.read` access;
 `POST .../artifacts/storage` requires current `agent.update` and returns 202 after
 persisting an explicit request. The same post-response work starts provisioning.
 Concurrent/repeated requests preserve the same bucket/key identity. READY requests
@@ -151,7 +158,8 @@ isolation does not mean isolation between processes serving different Agents.
 There is no ambient AWS/workload-identity fallback.
 
 Provisioning requests originate only from the existing authorized Agent-create
-flow or the explicit authorized Provision endpoint. Bounded recovery and reclamation run in
+flow or the explicit authorized Provision endpoint, and from the one-time migration
+above for Agents that predate both. Bounded recovery and reclamation run in
 the existing artifact-purge worker under the operator-background exception in the
 RBAC brief. See [operations](../guidelines/garage.md) for private credential wiring.
 This revision assumes no existing shared-bucket files: no shared-bucket byte
