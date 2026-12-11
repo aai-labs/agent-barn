@@ -249,6 +249,64 @@ def test_running_out_of_credit_becomes_the_add_credit_notice_and_is_not_retried(
     assert_that(normalized.details.retryable, is_(False))
 
 
+@pytest.mark.parametrize(
+    ("code", "summary", "retryable"),
+    [
+        (
+            "MODEL_KEY_REJECTED",
+            (
+                "The model service rejected this agent's access key, so it cannot reply right now. "
+                "Ask your administrator to check the agent's model setup."
+            ),
+            False,
+        ),
+        (
+            "MODEL_ACCESS_DENIED",
+            (
+                "The model service denied this agent access to its model, so it cannot reply right now. "
+                "Ask your administrator to check which models the agent may use."
+            ),
+            False,
+        ),
+        (
+            "MODEL_UNAVAILABLE",
+            "The model service is not responding, so this agent could not reply. Try again in a few minutes.",
+            True,
+        ),
+    ],
+)
+def test_a_failed_model_call_becomes_plain_words_and_only_an_outage_is_retried(code, summary, retryable):
+    normalized = normalize_communication_error(
+        error_code=code, error_message="HTTP 502: upstream unreachable", operation="runtime_processing"
+    )
+    assert_that(normalized.code, equal_to(code))
+    assert_that(normalized.summary, equal_to(summary))
+    assert normalized.details is not None
+    assert_that(normalized.details.retryable, is_(retryable))
+
+
+def test_a_hermes_run_that_failed_on_an_unreachable_model_is_reported_as_such(monkeypatch, marker):
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    calls = []
+
+    def fake_http_request(method, url, *, headers, payload=None, timeout=None):
+        calls.append((url, payload))
+        if url.endswith("/v1/runs"):
+            write_marker(marker, at=time.time(), code="MODEL_UNAVAILABLE")
+            return {"run_id": "run-1"}
+        return None
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(
+        adapter.urllib.request,
+        "urlopen",
+        _fake_urlopen([("run.failed", {"error": "Error code: 502 - upstream unreachable"})]),
+    )
+    adapter._run_and_drain(_DELIVERY, adapter.session_key_for(_DELIVERY))
+
+    assert_that(completions(calls), contains_exactly(has_entries(succeeded=False, error_code="MODEL_UNAVAILABLE")))
+
+
 def test_a_genuine_provider_billing_error_keeps_its_own_notice():
     normalized = normalize_communication_error(
         error_code="RuntimeError", error_message="HTTP 402: insufficient credits", operation="runtime_processing"

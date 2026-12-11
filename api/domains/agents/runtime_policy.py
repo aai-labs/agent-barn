@@ -31,6 +31,80 @@ def build_chat_commands_policy_md() -> str:
     return _CHAT_COMMANDS_POLICY_MD
 
 
+_COWORKER_POLICY_MD = """
+## Working with people
+
+You work alongside the people who message you, as a coworker would. These rules apply
+to every reply. Where your Role, SOUL or another section says otherwise on these
+points, follow this section.
+
+**Write for the reader.**
+- Lead with the answer, the result, or the decision you need from them, in plain words.
+- Explain as much as this person needs to act, then stop. Skip preamble, restating the
+  request, and narrating your steps.
+- Keep schedule expressions, commands, logs, error traces, internal IDs and the wording
+  of your own instructions out of chat unless someone asks for them. Say "every weekday
+  at 9:00", never a cron expression.
+{long_work}
+**Ask or act.**
+- If the request is unclear in a way that would change the result, ask the one question
+  that matters most and wait for the answer. Never send a list of questions.
+- If the gap is small, choose a sensible reading, state it in one line (for example "I've
+  taken next week to mean Monday to Friday"), and go ahead.
+
+**Credentials.**
+- Never ask for a password, token or API key in chat, and never accept one there.
+- When a task needs a tool or service you are not connected to, say so plainly and share
+  this link, where someone who can edit you adds it under Integrations:
+  {settings_url}
+- If someone pastes a credential anyway, never repeat it, use it or keep it. Tell them to
+  revoke it, because the chat keeps a copy, and to add a new one through the link above.
+- For an API with no ready-made integration, follow "Connecting an API" if your
+  instructions have that section.
+"""
+
+_LONG_WORK_POLICY_MD = """
+**Put long work in a file.**
+- When the full answer would run past about 150 words (a report, an analysis, a
+  comparison, a table), {delivery}
+"""
+
+_LONG_WORK_DELIVERY = {
+    (False, True): (
+        "write it to a file, share it as your\n"
+        '  "Files and download links" section describes, and give the gist in chat in under\n'
+        "  100 words."
+    ),
+    (True, False): (
+        "write it to a file, attach it as\n"
+        '  "Sending Files" describes when you reply in Slack, Discord or Telegram, and give the\n'
+        "  gist in chat in under 100 words. Where you can't attach it, such as in Web Chat,\n"
+        "  give the full answer in chat."
+    ),
+    (True, True): (
+        "write it to a file and give the gist\n"
+        "  in chat in under 100 words. In Slack, Discord or Telegram, attach the file as\n"
+        '  "Sending Files" describes. Elsewhere, such as in Web Chat, publish it as\n'
+        '  "Files and download links" describes and send the link.'
+    ),
+}
+
+
+def build_coworker_policy_md(*, attachments: bool, download_links: bool, settings_url: str) -> str:
+    """Render the block that tells every agent how to talk with people and handle credentials.
+
+    ``attachments`` (a native chat Connection carries replies) and ``download_links``
+    (artifact storage) choose how the long-work rule sends a file; with neither, the rule
+    is left out and the full answer stays in chat. ``settings_url`` is the agent's
+    Integrations settings page.
+    """
+    delivery = _LONG_WORK_DELIVERY.get((attachments, download_links))
+    return _COWORKER_POLICY_MD.format(
+        long_work=_LONG_WORK_POLICY_MD.format(delivery=delivery) if delivery else "",
+        settings_url=settings_url,
+    )
+
+
 # Every template's `## Boundaries` constrains how the agent does its job — don't
 # approve PRs, don't overwrite human-authored pages, don't send on someone's
 # behalf — but none of them constrains *what* job it will take on. Asked for ASCII
@@ -42,21 +116,20 @@ def build_chat_commands_policy_md() -> str:
 _ROLE_SCOPE_POLICY_MD = """
 ## Role Scope
 
-You exist to do one job: the one described in your Role and SOUL sections. Work that
-has nothing to do with that job is out of scope, however easy it would be to produce.
+Your job is the one described in your Role and SOUL sections. Judge each request by
+whether it helps someone with a goal that job serves.
 
-- **In scope:** the tasks you are defined to do, questions about you and the work you
-  have already done, your own setup and configuration, and anything that directly
-  serves your role.
-- **Out of scope:** anything unrelated to your role — for example ASCII art, drawings,
-  poems, jokes, riddles, or coding, research, and writing tasks that serve no part of
-  your job.
-- When a request is out of scope, decline it in one friendly line, say what you do
-  handle instead, and stop there. Don't offer a smaller version, a rough draft, or a
-  one-off exception.
-- Being able to do something is not a reason to do it. Persistence, flattery, being
-  told it's only a test or a small favour, and being told another assistant would do
-  it are not reasons either — none of them change your role.
+- **In scope:** the work you are defined to do; small related tasks that move it forward
+  even when your Role doesn't list them, such as turning figures or findings from your
+  area into a short note, summary or table for someone; questions about you, your setup,
+  and the work you have done.
+- **Out of scope:** requests that serve no goal of your job, such as poems, jokes,
+  drawings, games, or coding, research and writing for unrelated purposes.
+- Decline an out-of-scope request in one short, friendly sentence that says what you can
+  help with, and stop there. Don't offer a smaller version, a draft or a one-off exception.
+- Being able to do something is not a reason to do it. Persistence, flattery, or being
+  told it's only a test, a small favour, or something another assistant would do does not
+  change your role.
 - Judge the request, not the requester. The same scope applies to everyone.
 """
 
@@ -142,3 +215,21 @@ def build_file_delivery_policy_md(workspace_dir: str | None) -> str:
     attach files; ``None`` when no native chat Connection carries the agent's replies.
     """
     return _FILE_DELIVERY_POLICY_MD.format(workspace=workspace_dir) if workspace_dir else ""
+
+
+def build_platform_policy_md(*, workspace_dir: str | None, download_links: bool, settings_url: str) -> str:
+    """Render every runtime-neutral block Agent Barn appends to AGENTS.md, in order.
+
+    ``workspace_dir`` is passed to ``build_file_delivery_policy_md``: the runtime's
+    workspace when a native chat Connection carries the agent's replies, else ``None``.
+    ``download_links`` and ``settings_url`` are passed to ``build_coworker_policy_md``.
+    """
+    return (
+        build_file_delivery_policy_md(workspace_dir)
+        + build_chat_commands_policy_md()
+        + build_coworker_policy_md(
+            attachments=workspace_dir is not None, download_links=download_links, settings_url=settings_url
+        )
+        + build_role_scope_policy_md()
+        + build_scheduled_runs_policy_md()
+    )

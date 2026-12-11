@@ -351,18 +351,33 @@ if os.environ.get("GATEWAY_MULTIPLEX_PROFILES") == "1":
 elif os.environ.get("RUNTIME_SESSION_PREFIX"):
     _LLM_ERROR_MARKER += "." + hashlib.sha256(os.environ.get("LITELLM_API_KEY", "").encode()).hexdigest()[:16]
 _TURN_STARTED: dict[str, float] = {}
+_OVERLAPPED_TURNS: set[str] = set()
+_TURNS_LOCK = threading.Lock()
 
 
 def _mark_turn_started(delivery_id: str) -> None:
-    _TURN_STARTED[delivery_id] = time.time()
+    with _TURNS_LOCK:
+        if _TURN_STARTED:
+            _OVERLAPPED_TURNS.update(_TURN_STARTED)
+            _OVERLAPPED_TURNS.add(delivery_id)
+        _TURN_STARTED[delivery_id] = time.time()
+
+
+def _mark_turn_ended(delivery_id: str) -> None:
+    with _TURNS_LOCK:
+        _TURN_STARTED.pop(delivery_id, None)
+        _OVERLAPPED_TURNS.discard(delivery_id)
 
 
 def _terminal_llm_error(delivery_id: str) -> str | None:
     """The code the proxy recorded during this delivery's turn, if any. A record from
-    before the turn began belongs to an earlier one and is ignored."""
-    started = _TURN_STARTED.get(delivery_id)
-    if started is None:
-        return None
+    before the turn began belongs to an earlier one and is ignored. The record does not
+    say which turn made the call, so a turn that overlapped another ignores it and keeps
+    its own reply or error."""
+    with _TURNS_LOCK:
+        started = _TURN_STARTED.get(delivery_id)
+        if started is None or delivery_id in _OVERLAPPED_TURNS:
+            return None
     try:
         with open(_LLM_ERROR_MARKER) as handle:
             recorded = json.load(handle)
@@ -409,7 +424,7 @@ def complete_delivery(delivery_id: str, *, succeeded: bool, error: Exception | N
         completion = _CANCELLED_COMPLETION
     elif error is not None:
         completion = {**_failure(delivery_id, error), "succeeded": succeeded}
-    _TURN_STARTED.pop(delivery_id, None)
+    _mark_turn_ended(delivery_id)
     http_request(
         "POST",
         f"{COMMUNICATIONS_URL}/agents/{AGENT_ID}/deliveries/{delivery_id}/complete",
@@ -625,7 +640,7 @@ def run_delivery_chat_completions(delivery: dict) -> None:
             completion = {"succeeded": True}
     except Exception as exc:
         completion = _CANCELLED_COMPLETION if IN_FLIGHT.is_cancel_requested(delivery_id) else _failure(delivery_id, exc)
-    _TURN_STARTED.pop(delivery_id, None)
+    _mark_turn_ended(delivery_id)
     try:
         http_request(
             "POST",

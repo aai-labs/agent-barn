@@ -180,12 +180,7 @@ from api.domains.agents.repository import (
     AgentStorageSizeUnavailable,
 )
 from api.domains.agents.runtime_digest import agent_runtime_config_digest
-from api.domains.agents.runtime_policy import (
-    build_chat_commands_policy_md,
-    build_file_delivery_policy_md,
-    build_role_scope_policy_md,
-    build_scheduled_runs_policy_md,
-)
+from api.domains.agents.runtime_policy import build_platform_policy_md
 from api.domains.agents.selection import (
     SelectionValidator,
     ensure_approval_mode_supported,
@@ -3787,14 +3782,18 @@ class AgentService:
         chat_attachments = any(
             c is not None for c in (native_slack, native_discord, native_telegram, agentbarn_telegram)
         )
+        settings_url = (
+            f"{self.config.web_app_url.rstrip('/')}/dashboard/{org_id}/agents/{agent.id}/configuration?section=keys"
+        )
         agents_md = (
             rendered.agents_md
             + artifacts.policy_md
             + build_local_tools_policy_md(s.name for s in mounted_skills)
-            + build_file_delivery_policy_md(workspace_dir if chat_attachments else None)
-            + build_chat_commands_policy_md()
-            + build_role_scope_policy_md()
-            + build_scheduled_runs_policy_md()
+            + build_platform_policy_md(
+                workspace_dir=workspace_dir if chat_attachments else None,
+                download_links=bool(self.config.artifact_s3_endpoint_url),
+                settings_url=settings_url,
+            )
         )
 
         tool_env_names = frozenset(artifacts.env) | frozenset(custom_artifacts.env)
@@ -3898,7 +3897,7 @@ class AgentService:
             # Bots share their parent's pod; their connections still apply on a restart.
             config_map.data["agentbarn_custom_api.py"] = SYNC_TOOL
             config_map.data["AGENTS.md"] += connect_policy_md(
-                f"{self.config.web_app_url.rstrip('/')}/connect/{org_id}/{agent.id}"
+                f"{self.config.web_app_url.rstrip('/')}/connect/{org_id}/{agent.id}", settings_url
             )
         agents_md_chars = len(config_map.data["AGENTS.md"])
         if not preflight and agent.agent_type == AgentType.OPENCLAW and agents_md_chars > OPENCLAW_BOOTSTRAP_MAX_CHARS:

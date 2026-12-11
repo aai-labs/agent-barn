@@ -15,8 +15,8 @@ repos mapped and USER.md's **Repos to document** is also empty):
 
 Ensure the two recurring cron jobs exist. Create any that are missing (creation is
 idempotent):
-- **doc-scan** — daily (`0 6 * * *`)
-- **weekly-digest** — weekly, default Monday 09:00 (`0 9 * * MON`)
+- **doc-scan** — daily at 06:00
+- **weekly-digest** — weekly, by default every Monday at 09:00
 
 ## 3. Event Handling
 

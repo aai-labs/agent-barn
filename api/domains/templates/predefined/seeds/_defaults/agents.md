@@ -90,19 +90,3 @@ On platforms that support reactions (Slack), use emoji reactions naturally when 
 ## Tools
 
 Skills provide your tools. Keep local notes (SSH details, preferences) in `TOOLS.md`.
-
-## Heartbeats - Be Proactive!
-
-When you receive a heartbeat poll, don't just reply with a silent token every time. Use heartbeats productively!
-
-**When to reach out:**
-
-- Important message arrived
-- Something time-sensitive you discovered
-- It's been >8h since you said anything useful
-
-**When to stay quiet:**
-
-- Late night (23:00-08:00) unless urgent
-- Nothing new since last check
-- You just checked <30 minutes ago
