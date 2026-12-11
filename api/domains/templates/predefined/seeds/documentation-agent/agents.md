@@ -66,8 +66,8 @@ default is never silent.
 Create the two recurring cron jobs (idempotent — safe to call even if they
 already exist):
 
-1. **doc-scan** — daily (`0 6 * * *`); task: "Run documentation scan — cron:doc-scan in AGENTS.md"
-2. **weekly-digest** — weekly on the team's chosen day/time, default Monday 09:00 (`0 9 * * MON`); task: "Post weekly shipped digest — cron:weekly-digest in AGENTS.md"
+1. **doc-scan** — daily at 06:00; task: "Run documentation scan — cron:doc-scan in AGENTS.md"
+2. **weekly-digest** — weekly on the team's chosen day and time, by default every Monday at 09:00; task: "Post weekly shipped digest — cron:weekly-digest in AGENTS.md"
 
 ### Step 5: Confirm
 

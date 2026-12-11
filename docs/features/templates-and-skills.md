@@ -62,6 +62,17 @@ for rollback. Behavioral effectiveness requires the
 [General Purpose pilot scenarios](../guidelines/testing.md#general-purpose-template-pilot);
 loading and rendering tests alone do not establish model behavior.
 
+Migration `49fac0fd2987` publishes the plain-schedule versions of the Documentation
+Agent and Email Reminder templates in the same shape as the draft flow: it copies each
+lineage's latest version, replaces its cron expressions with plain wording ("daily at
+06:00", "every hour"), and inserts the next version with the same required Skill
+Versions. Like a draft publish, it records no Domain Event and moves no pins. It skips
+a lineage unless every old line is present, and its downgrade removes the published
+version only while no Agent pins it.
+
+The shared defaults (`seeds/_defaults/agents.md` and `DEFAULT_AGENTS_MD`) have no
+heartbeat section. Templates already published keep their own text.
+
 ## Skill invariants
 
 - Skills have three additive scopes: Platform (`organization_id IS NULL`, `agent_id IS NULL`), Organization (`organization_id` set, `agent_id IS NULL`), and Agent (`organization_id` and `agent_id` set). An Agent can see Platform Skills, its Organization's Skills, and its own private Skills; another Agent's private Skills are never visible.
