@@ -9,7 +9,9 @@ metadata:
     app.kubernetes.io/component: volume-alerts
 spec:
   # Records how full each Agent's volume is and alerts its Organization once it reaches a
-  # level it has not been alerted at (AF-543, api/domains/agents/volume_alerts.py).
+  # level it has not been alerted at (AF-543, api/domains/agents/volume_alerts.py), then
+  # alerts Platform Administrators about the platform's own volumes and node disks
+  # (AF-544, api/domains/environment_health/volume_alerts.py).
   schedule: {{ .Values.volumeAlerts.schedule | quote }}
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 300

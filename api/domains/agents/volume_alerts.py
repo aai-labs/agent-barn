@@ -4,7 +4,8 @@ Organization once it reaches a level it has not been alerted at.
 Run by the volume alerts CronJob. Each Agent's volume is measured by environment health, as its
 page measures it, so the levels (warning at 75%, critical at 90%) and what counts as not
 measured are the page's own. Slack hears of the same volumes from the monitoring chart's
-`AgentVolumeNearlyFull` rule; this pass is the Organization's side.
+`AgentVolumeNearlyFull` rule; this pass is the Organization's side. The same CronJob then runs
+the platform's pass (environment_health/volume_alerts.py, AF-544): see `run_volume_alerts`.
 """
 
 import argparse
@@ -14,13 +15,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from injector import inject, singleton
+from injector import Injector, inject, singleton
 
 from api.core.utils import create_injector
 from api.domains.agents.models import Agent
 from api.domains.agents.repository import AgentRepository
 from api.domains.environment_health.models import NotMeasuredReason, VolumeUsageLevel, VolumeUsageRead
 from api.domains.environment_health.service import EnvironmentHealthService
+from api.domains.environment_health.volume_alerts import PlatformVolumeAlertService
 from api.domains.events import (
     ActorIdentity,
     ActorIdentityType,
@@ -180,9 +182,26 @@ def _crossing(agent: Agent, row: VolumeUsageRead | None) -> AgentVolumeCrossing 
     )
 
 
+def run_volume_alerts(injector: Injector) -> None:
+    """One run of the CronJob: the Agents' pass, then the platform's (AF-544). A failed pass
+    doesn't keep the other from running; the run fails afterwards so the Job shows it."""
+    failures: list[Exception] = []
+    for pass_ in (AgentVolumeAlertService, PlatformVolumeAlertService):
+        try:
+            injector.get(pass_).check_volume_alerts()
+        except Exception as error:
+            logger.exception("The %s pass failed", pass_.__name__)
+            failures.append(error)
+    if failures:
+        raise failures[0]
+
+
 def main() -> None:
     """The `volume-alerts` CronJob, or `--watch` for local development."""
-    parser = argparse.ArgumentParser(description="Record how full each Agent's volume is and alert its Organization.")
+    parser = argparse.ArgumentParser(
+        description="Record how full each Agent's volume is and alert its Organization, then alert "
+        "Platform Administrators of platform volumes."
+    )
     parser.add_argument(
         "--watch", action="store_true", help="Run immediately and every 10 minutes for local development."
     )
@@ -191,7 +210,7 @@ def main() -> None:
     while True:
         started = time.monotonic()
         try:
-            create_injector().get(AgentVolumeAlertService).check_volume_alerts()
+            run_volume_alerts(create_injector())
         except Exception:
             if not args.watch:
                 raise
