@@ -1,10 +1,23 @@
 name: Email inbound Worker
 
 on:
-  # Reusable only -- called by ci.yml (pull requests, deploy: false), by
-  # deploy.yml (staging only, deploy: true), and by deploy-public.yml (release
-  # tags, deploy: true). Each publish runs after its own cluster deploy, so the
-  # cluster already holds the secret the Worker is about to present.
+  # Called by ci.yml (pull requests, deploy: false), by deploy.yml (staging and
+  # main, deploy: true), and by deploy-public.yml (release tags, deploy: true).
+  # Each publish runs after its own cluster deploy, so the cluster already holds
+  # the secret the Worker is about to present.
+  #
+  # Also runnable by hand ("Run workflow") to publish only the Worker, without
+  # rebuilding every image through Deploy to k3s. It uploads the same GitHub
+  # secret the cluster received on its last deploy, and only from the branch that
+  # environment deploys from (staging -> staging, prod -> main).
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Worker environment to publish
+        required: true
+        type: choice
+        options: [staging, prod]
+        default: staging
   workflow_call:
     inputs:
       deploy:
@@ -63,10 +76,23 @@ jobs:
 
   publish:
     name: Publish
-    if: inputs.deploy
+    if: inputs.deploy || github.event_name == 'workflow_dispatch'
     needs: [check]
     runs-on: ubuntu-latest
     steps:
+      # A hand-run publish must ship the code its cluster runs: staging from the
+      # staging branch, prod from main. Anything else could put an unmerged Worker
+      # in front of a cluster that does not understand its payload.
+      - name: Check the branch matches the environment
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          REF: ${{ github.ref }}
+        run: |
+          case "$ENVIRONMENT:$REF" in
+            staging:refs/heads/staging|prod:refs/heads/main) ;;
+            *) echo "::error::'$ENVIRONMENT' publishes only from its own branch (staging -> staging, prod -> main), not $REF."; exit 1 ;;
+          esac
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.ref }}
