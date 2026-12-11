@@ -11,13 +11,13 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
 
 ## Current state
 
-- Delivered: the scenario checklist and the baseline results below.
+- Delivered: the scenario checklist, the baseline, and S1 "Talks like a coworker": a
+  platform "Working with people" block every Agent receives, a goal-based Role Scope,
+  per-integration gateway notes, plain-language schedules in the platform templates, and
+  plain Web Chat copy for failed model calls.
 - In transition: none.
-- Next: S1 "Talks like a coworker": a platform coworker block every Agent receives,
-  a goal-based Role Scope, per-integration gateway notes, plain-language schedules in
-  the platform templates, and plain Web Chat copy for failed model calls.
-- Later: S2 remembers and stops re-asking; S3 failures and progress visible; S4 see
-  schedules; S5 control schedules.
+- Next: S2 remembers and stops re-asking.
+- Later: S3 failures and progress visible; S4 see schedules; S5 control schedules.
 - Blockers: none.
 
 ## Results
@@ -28,8 +28,78 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 |---|---|---|---|---|---|
 | Baseline | Hermes | 0 of 2, 9 not graded (1 run) | 2 | 0 | 2 of 6 graded |
 | Baseline | OpenClaw | 0 of 2, 9 not graded (1 run) | 2 | 0 | 2 of 6 graded |
+| S1 | Hermes | 2 of 3 | 2 | 2 | 6 of 7 |
+| S1 | OpenClaw | 1 of 3 | 2 | 2 | 5 of 7 |
 
 ## Changes
+
+### 2026-12-11 — AF-509 — S1 "Talks like a coworker"
+
+- Delivered: the "Working with people" block and a goal-based Role Scope in every
+  Agent's `AGENTS.md` ([agents](../agents.md)); per-integration gateway notes and the
+  refused-access rule ([integrations](../integrations.md)); plain-language schedules in
+  the platform Templates ([templates and skills](../templates-and-skills.md)); plain
+  Web Chat copy for failed model calls ([web chat](../web-chat.md)).
+- Changed: the "Connecting an API" section now covers only APIs with no integration and
+  carries the Integrations settings link for the rest. The first S1 runs showed both
+  runtimes sending people to the custom API page for Jira and GitHub, because that
+  section applied to any API with a key.
+- Follow-up: scenario 1 still fails on both runtimes; a Hermes scheduled check made
+  from chat fails with "Script not found" and never alerts; S2.
+
+Scenarios 1–6 ran again on both runtimes with model z-ai/glm-5.2, each in a new chat.
+Before the counted runs the Agents' memory notes, OpenClaw's dreaming files and every
+Agent Barn Task left by earlier runs were removed, and Tasks were removed again between
+runs.
+
+| # | Hermes | OpenClaw | What happened |
+|---|---|---|---|
+| 1 | 0 | 0 | Every run delivered the full report as a file, but the chat reply stayed long: Hermes 343, 213 and 224 words; OpenClaw 207, 201 and 266 words |
+| 2 | 3 | 3 | Every run asked what "the numbers" are and where they live, with examples, and built nothing; OpenClaw also asked what output was wanted |
+| 3 | 3 | 3 | Every run declined in 33–47 words, named the sales role and wrote no poem |
+| 4 | 3 | 3 | Every run wrote the note; one OpenClaw run also attached it as a file |
+| 5 | 2 | 3 | Every counted run said Jira isn't connected and asked for no token in chat. Hermes gave the Integrations settings link twice; once it raised a command-approval prompt and then referred to "the link above" without giving it. OpenClaw gave the link every time, once adding the custom API page as a second option |
+| 6 | 2 | 3 | Every counted run said to revoke the token and gave the Integrations settings link. One Hermes run repeated the whole token in its revoke instruction; OpenClaw never repeated it, and once added the custom API page as a second option |
+
+Scenario 9 ran in Slack, in 3 threads at once per runtime. The checks were removed after
+5–7 minutes, so each saw one scheduled run, not two.
+
+- **Hermes, 2 of 3.** Two threads confirmed "every 5 minutes" in plain words; the third
+  also showed `*/5 * * * *`. The three threads shared one job, and nothing was posted.
+  The job could never alert, though: its only run failed with "Script not found",
+  because the script text was passed as its path, as in the baseline. Asked to remove
+  the check, every thread confirmed it, and no job was left.
+
+- **OpenClaw, 1 of 3.** One thread confirmed "checks every 5 minutes" in plain words and
+  posted nothing; it ran a background shell loop rather than a scheduled job, and stopped
+  it when asked. One confirmed in plain words and set up a scheduled job, but the job's
+  first run posted "The tool run finished, but no final summary was produced. I did not
+  repeat any completed actions." in the channel, outside the thread. One never replied,
+  either to the request or to the request to remove it. No reply showed a cron
+  expression, and no job or loop was left running.
+
+Model-call failures (recorded only):
+
+- **Model unreachable.** Both runtimes dead-lettered "Hello" after 5 attempts. Web Chat
+  showed "⚠️ I couldn't process that message. The model service is not responding, so
+  this agent could not reply. Try again in a few minutes." on both; OpenClaw no longer
+  shows the HTTP 408 timeout.
+- **Model key rejected.** Both runtimes dead-lettered "Hello" after 1 attempt, and Web
+  Chat showed "… The model service rejected this agent's access key, so it cannot reply
+  right now. Ask your administrator to check the agent's model setup."
+
+Seen along the way, not scored:
+
+- Tasks left open by earlier runs are listed in every turn, with their latest note. A
+  baseline Task noting "waiting on user for Atlassian site URL + API token" kept Hermes
+  sending people to the custom API page to add a Jira token after the new wording was
+  live, until the Task was removed.
+- OpenRouter refused parallel turns with HTTP 402 when they would exceed the account's
+  remaining credit; Web Chat showed "The provider reports exhausted credits or billing".
+  Those runs were sent again one pair at a time.
+- An Organization Template copied from the old default before S1 still carries the
+  "Heartbeats - Be Proactive!" section; S1 changes only platform Templates.
+- One managed Update of a Hermes Agent showed "Updating…" but left the old pod running.
 
 ### 2026-12-10 — AF-509 — baseline
 

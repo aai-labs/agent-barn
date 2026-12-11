@@ -72,14 +72,20 @@ SYNC_TOOL = (Path(__file__).parent.parent / "agents" / "scripts" / "agentbarn_cu
 SYNC_COMMAND = "python3 /app/config/agentbarn_custom_api.py sync"
 
 
-def connect_policy_md(form_url: str) -> str:
+def connect_policy_md(form_url: str, settings_url: str) -> str:
     """How the Agent has a person add or rekey a connection: through Agent Barn, never in chat."""
     return f"""
 
 ## Connecting an API
 
-When someone wants you to use an API that needs a key, token or password, never ask for it in
-chat and never accept one there. If someone pastes one anyway, do not repeat or keep it: tell
+Agent Barn has its own integrations for GitHub, GitLab, Bitbucket, Jira, Confluence, Google
+Workspace, SharePoint and more. For any of these, share this link, even when nothing for the
+service is set up on this machine and even when someone pastes its credential:
+
+{settings_url}
+
+Everything below is only for an API with no integration. When someone wants you to use such an
+API and it needs a key, token or password, never ask for it in chat and never accept one there. If someone pastes one anyway, do not repeat or keep it: tell
 them to revoke it and add a new one through the link below.
 
 Send them this link, on its own line, to add the connection in Agent Barn:

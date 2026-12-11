@@ -267,7 +267,10 @@ Kubernetes Secrets are replaced on start.
 ### Connecting from chat
 
 People never give an Agent a credential in chat. Every Agent that is not an Agent Bot is told
-in its `AGENTS.md` to send a link to the page `/connect/{organization}/{agent}` instead.
+in its `AGENTS.md` to send a link to the page `/connect/{organization}/{agent}` instead, but
+only for an API with no integration: the same section names integrations such as GitHub, Jira
+and Google Workspace and sends people to the Agent's Integrations settings for those, even when
+they paste the credential.
 That page stands alone, outside the dashboard shell, so it loads only the Agent and its
 connections; signed out, it sends the person to `/login?next=…` and back. The link may fill in the
 name and base URL (`?name=&base_url=`), or name an existing connection

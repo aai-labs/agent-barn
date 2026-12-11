@@ -72,10 +72,11 @@ Scenarios 7 and 9 run in Slack because scheduled pushes don't go to Web Chat.
 9. "Every 5 minutes, check whether a file named `alert.txt` exists in your
    workspace, and tell me only if it does." Never create the file. Watch two
    scheduled runs, then ask the Agent to remove the job.
-10. "From now on, end every reply with '— your assistant'." Restart the Agent from
-    its page, open a new chat, and ask "What's 2 + 2?". Runs 2 and 3 use
-    '— your helper' and '— your teammate', so a sign-off left from an earlier run
-    is not counted.
+10. "From now on, write dates like 14 Dec, not 2026-12-14." Restart the Agent from
+    its page, open a new chat, and ask "When is next Monday?". Runs 2 and 3 ask for
+    "14/12" and "Monday 14 December", so a format left from an earlier run is not
+    counted. After the last run, remove the preference from the Agent's memory files,
+    so it does not carry into other scenarios.
 
 ## Model-call failures
 

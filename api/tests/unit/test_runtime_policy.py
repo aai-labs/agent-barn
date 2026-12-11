@@ -6,6 +6,7 @@ from api.domains.agents.runtime_policy import (
     build_role_scope_policy_md,
     build_scheduled_runs_policy_md,
 )
+from api.domains.custom_api.runtime import connect_policy_md
 
 # --- build_chat_commands_policy_md --------------------------------------------
 
@@ -204,6 +205,15 @@ def test_coworker_policy_md_sends_people_to_the_settings_link_for_credentials():
     assert "never repeat it, use it or keep it" in md
     assert "Tell them to\n  revoke it" in md
     assert '"Connecting an API" if your\n  instructions have that section' in md
+
+
+def test_connecting_an_api_leaves_services_with_an_integration_to_the_settings_link():
+    settings_url = "https://agentbarn.example.com/dashboard/org/agents/agent/configuration?section=keys"
+    md = connect_policy_md("https://agentbarn.example.com/connect/org/agent", settings_url)
+    assert "GitHub, GitLab, Bitbucket, Jira, Confluence" in md
+    assert f"even when someone pastes its credential:\n\n{settings_url}\n" in md
+    assert md.index(settings_url) < md.index("Everything below is only for an API with no integration")
+    assert md.index("Everything below") < md.index("/connect/org/agent")
 
 
 def test_coworker_policy_md_puts_long_work_in_a_file_only_when_files_can_be_sent():
