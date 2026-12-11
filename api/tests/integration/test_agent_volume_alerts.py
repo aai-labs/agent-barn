@@ -5,6 +5,7 @@ health scenarios' mocks.
 """
 
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 import pytest
 from hamcrest import assert_that, contains_exactly, equal_to, has_entries, none, not_none
@@ -110,6 +111,38 @@ def test_the_pass_never_moves_when_the_agent_was_last_changed():
         ada = _agent(context, context.ada.id)
         assert_that(ada.volume_alerted_level, equal_to("critical"))
         assert_that(ada.updated_at, equal_to(before))
+
+
+def test_a_pass_that_read_an_agent_before_its_storage_move_finished_writes_nothing_back():
+    with given([*_BASE_GIVEN, _two_organizations("vol-move-a@example.com", "vol-move-b@example.com")]) as context:
+        _ada_at(context, 0.95)
+        repository = context.injector.get(AgentRepository)
+        read_before_the_move = repository.list_volume_alert_targets()
+        # The move finishes between the pass's read and its write.
+        repository.record_provisioned_storage(context.ada.id, 2 * _GiB)
+        repository.forget_volume_state(context.ada.id)
+
+        with patch.object(repository, "list_volume_alert_targets", return_value=read_before_the_move):
+            context.injector.get(AgentVolumeAlertService).check_volume_alerts()
+
+        ada = _agent(context, context.ada.id)
+        assert_that(ada.volume_used_bytes, none())
+        assert_that(ada.volume_alerted_level, none())
+        assert_that(_alerts(context), equal_to([]))
+
+
+def test_a_bot_is_never_recorded_by_the_pass():
+    # Bots share their Agent's volume and are never measured on their own.
+    with given([*_BASE_GIVEN, _two_organizations("vol-bot-a@example.com", "vol-bot-b@example.com")]) as context:
+        _ada_at(context, 0.5)
+        there_is_an_agent(name="Bot", organization_id=context.acme.id, parent_agent_id=context.ada.id, bot_slot=1)(
+            context
+        )
+        bot = context.agent
+
+        context.injector.get(AgentVolumeAlertService).check_volume_alerts()
+
+        assert_that(_agent(context, bot.id).volume_not_measured, none())
 
 
 def test_only_the_volume_columns_can_be_written_by_the_pass():

@@ -46,14 +46,18 @@ class FakeAgentRepository:
     events: list = field(default_factory=list)
     # Agent ids whose next write fails, as a database error would.
     failing: set[UUID] = field(default_factory=set)
+    # Agent ids whose volume was replaced since the pass read them.
+    moved: set[UUID] = field(default_factory=set)
 
     def list_volume_alert_targets(self) -> list[SimpleNamespace]:
         return self.agents
 
-    def record_volume_state(self, agent_id: UUID, *, event=None, **values) -> list[UUID]:
+    def record_volume_state(self, agent_id: UUID, *, as_of=None, event=None, **values) -> list[UUID] | None:
         if agent_id in self.failing:
             self.failing.discard(agent_id)
             raise RuntimeError("connection reset")
+        if as_of is not None and agent_id in self.moved:
+            return None
         self.writes.append((agent_id, values))
         agent = next(agent for agent in self.agents if agent.id == agent_id)
         for name, value in values.items():
@@ -157,7 +161,7 @@ def test_a_volume_straight_to_critical_is_alerted_once_at_critical():
     assert_that(service.check_volume_alerts(), equal_to([]))
 
 
-def test_dropping_back_below_the_warning_level_rearms_the_alert():
+def test_dropping_back_below_70_percent_rearms_the_alert():
     ada = _agent()
     service, _ = _service(
         [ada], {ada.id: _measured(ada, 0.8)}, {ada.id: _measured(ada, 0.5)}, {ada.id: _measured(ada, 0.8)}
@@ -166,6 +170,25 @@ def test_dropping_back_below_the_warning_level_rearms_the_alert():
     assert_that(service.check_volume_alerts(), equal_to([]))
     assert_that(ada.volume_alerted_level, none())
     assert_that(_levels(service.check_volume_alerts()), contains_exactly("warning"))
+
+
+def test_a_volume_hovering_around_the_warning_level_is_alerted_once():
+    # Re-arming only below 70% keeps a volume going 75.1% -> 74.9% -> 75.1% from emailing each time.
+    ada = _agent()
+    service, _ = _service([ada], *({ada.id: _measured(ada, ratio)} for ratio in (0.751, 0.749, 0.751, 0.72, 0.751)))
+    fired = [crossing for _ in range(5) for crossing in service.check_volume_alerts()]
+    assert_that(_levels(fired), contains_exactly("warning"))
+    assert_that(ada.volume_alerted_level, equal_to("warning"))
+
+
+def test_a_volume_replaced_while_the_pass_ran_is_neither_recorded_nor_alerted():
+    # A storage move that finished mid-pass forgot the old volume; its figures must not come back.
+    ada = _agent()
+    service, repository = _service([ada], {ada.id: _measured(ada, 0.95)})
+    repository.moved.add(ada.id)
+    assert_that(service.check_volume_alerts(), equal_to([]))
+    assert_that(repository.events, equal_to([]))
+    assert_that(ada.volume_alerted_level, none())
 
 
 def test_a_volume_that_cannot_be_measured_is_recorded_as_such_and_never_rearms():

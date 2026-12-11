@@ -217,7 +217,12 @@ class AgentRepository:
         """Every live Agent, for the volume alerts pass (AF-543). Platform-wide by design: a
         system pass, never a request."""
         with Session(self.delegate.engine) as session:
-            query = select(Agent).where(col(Agent.deleted_at).is_(None)).order_by(col(Agent.created_at).asc())
+            # Not bots: they share their Agent's volume and are never measured on their own.
+            query = (
+                select(Agent)
+                .where(col(Agent.deleted_at).is_(None), col(Agent.parent_agent_id).is_(None))
+                .order_by(col(Agent.created_at).asc())
+            )
             return list(session.exec(query).all())
 
     # The only columns the volume alerts pass writes.
@@ -232,22 +237,40 @@ class AgentRepository:
     )
 
     def record_volume_state(
-        self, agent_id: UUID, *, event: DomainEventEnvelope | None = None, **values: object
-    ) -> list[UUID]:
+        self,
+        agent_id: UUID,
+        *,
+        as_of: Agent | None = None,
+        event: DomainEventEnvelope | None = None,
+        **values: object,
+    ) -> list[UUID] | None:
         """Write only the volume columns, and stage `event` in the same transaction, returning
         its deliveries to dispatch once committed.
 
         Only those columns, so the pass never overwrites a change made to the Agent while it
         ran; and not `updated_at`, which says when a person last changed the Agent and guards
         their saves against each other: a pass every 10 minutes must not look like an edit.
+
+        With `as_of`, the Agent as the pass read it, nothing is written or staged, and None is
+        returned, if its volume was replaced since: a storage move that finished meanwhile
+        forgot the old volume, whose figures and alert must not come back.
         """
         unknown = set(values) - self._VOLUME_STATE_COLUMNS
         if unknown:
             raise ValueError(f"not volume state columns: {sorted(unknown)}")
+        conditions = [col(Agent.id) == agent_id]
+        if as_of is not None:
+            conditions += [
+                col(Agent.provisioned_storage_bytes).is_not_distinct_from(as_of.provisioned_storage_bytes),
+                col(Agent.storage_move_step).is_not_distinct_from(as_of.storage_move_step),
+            ]
         with Session(self.delegate.engine) as session:
-            session.exec(
-                sa.update(Agent).where(col(Agent.id) == agent_id).values(**values, updated_at=col(Agent.updated_at))
+            result = session.exec(
+                sa.update(Agent).where(*conditions).values(**values, updated_at=col(Agent.updated_at))
             )
+            if as_of is not None and result.rowcount == 0:
+                session.rollback()
+                return None
             delivery_ids: list[UUID] = []
             if event is not None:
                 self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)

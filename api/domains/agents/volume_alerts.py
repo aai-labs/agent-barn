@@ -39,6 +39,10 @@ WATCH_INTERVAL_SECONDS = 600
 # Higher is fuller; an alert goes out only for a level above the one last alerted.
 _RANK = {None: 0, VolumeUsageLevel.WARNING.value: 1, VolumeUsageLevel.CRITICAL.value: 2}
 
+# An alerted volume re-arms only once it is back under 70%, below the warning level (75%), so
+# one hovering around 75% isn't emailed about on every pass that it edges over.
+REARM_BELOW_RATIO = 0.70
+
 
 @dataclass(frozen=True)
 class AgentVolumeCrossing:
@@ -93,14 +97,17 @@ class AgentVolumeAlertService:
 
     def _record(self, agent: Agent, row: VolumeUsageRead | None, now: datetime) -> AgentVolumeCrossing | None:
         values = _figures(row, now)
-        if row is not None and _is_current(row) and row.level == VolumeUsageLevel.OK:
+        if row is not None and _rearms(row):
             values["volume_alerted_level"] = None
         crossing = _crossing(agent, row)
         event = None
         if crossing is not None:
             values["volume_alerted_level"] = crossing.level
             event = _event(crossing)
-        delivery_ids = self.repository.record_volume_state(agent.id, event=event, **values)
+        delivery_ids = self.repository.record_volume_state(agent.id, as_of=agent, event=event, **values)
+        if delivery_ids is None:
+            logger.info("Agent %s's volume was replaced during the pass; measured afresh next time", agent.id)
+            return None
         if delivery_ids:
             self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
         return crossing
@@ -132,6 +139,10 @@ def _event(crossing: AgentVolumeCrossing) -> DomainEventEnvelope:
 def _is_current(row: VolumeUsageRead) -> bool:
     """A reading of now, not a stopped Agent's last figure: only that one can be filling."""
     return row.last_measured_at is None and row.level != VolumeUsageLevel.NOT_MEASURED
+
+
+def _rearms(row: VolumeUsageRead) -> bool:
+    return _is_current(row) and row.used_ratio is not None and row.used_ratio < REARM_BELOW_RATIO
 
 
 def _figures(row: VolumeUsageRead | None, now: datetime) -> dict[str, object]:
