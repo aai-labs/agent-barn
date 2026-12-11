@@ -23,18 +23,19 @@ from api.domains.agents.gog_artifacts import _SERVICE_GUIDE, build_gog_policy_md
 from api.domains.agents.models import GoogleWorkspaceContent, SecretProvider, validate_content
 from api.domains.agents.runtime_policy import build_platform_policy_md
 from api.domains.custom_api.models import CustomApiConnection
-from api.domains.custom_api.runtime import materialize_custom_api
+from api.domains.custom_api.runtime import connect_policy_md, materialize_custom_api
 from api.domains.mcp_servers import runtime as mcp_runtime
 from api.domains.mcp_servers.models import OrganizationMcpServer
 from api.infrastructure.crypto import encrypt_token
 
-# Everything enabled measures about 20,100 characters.
-PLATFORM_SECTIONS_BUDGET = 21_000
+# Everything enabled, "Connecting an API" included, measures about 22,500 characters.
+PLATFORM_SECTIONS_BUDGET = 23_000
 # A production Template's own AGENTS.md has reached about 12,000 characters.
-TEMPLATE_ROOM = 19_000
+TEMPLATE_ROOM = 17_000
 
 _AGENT_ID = UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 _ORG_ID = UUID("11111111-2222-3333-4444-555555555555")
+_SETTINGS_URL = f"https://agentbarn.example.com/dashboard/{_ORG_ID}/agents/{_AGENT_ID}/configuration?section=keys"
 
 
 def _service_sections() -> str:
@@ -53,14 +54,15 @@ def _service_sections() -> str:
         + build_local_tools_policy_md(CREDENTIAL_FREE_TOOLS)
         + build_platform_policy_md(
             workspace_dir=OPENCLAW_WORKSPACE_DIR,
-            can_deliver_files=True,
-            settings_url=f"https://agentbarn.example.com/dashboard/{_ORG_ID}/agents/{_AGENT_ID}/configuration?section=keys",
+            download_links=True,
+            settings_url=_SETTINGS_URL,
         )
     )
 
 
 def _connection_sections() -> str:
-    """What AgentService appends after the builder: one Custom API connection and one MCP server."""
+    """What AgentService appends after the builder for a parent Agent: one Custom API
+    connection, one MCP server and the "Connecting an API" section."""
     key = Fernet.generate_key().decode()
     connection = CustomApiConnection(
         agent_id=_AGENT_ID,
@@ -77,7 +79,11 @@ def _connection_sections() -> str:
         url="https://mcp.example.com",
         credentials_encrypted="unused",
     )
-    return materialize_custom_api([connection], key, "", MagicMock()).policy_md + mcp_runtime.policy_md([server])
+    return (
+        materialize_custom_api([connection], key, "", MagicMock()).policy_md
+        + mcp_runtime.policy_md([server])
+        + connect_policy_md(f"https://agentbarn.example.com/connect/{_ORG_ID}/{_AGENT_ID}", _SETTINGS_URL)
+    )
 
 
 def test_platform_sections_of_agents_md_stay_within_their_budget() -> None:

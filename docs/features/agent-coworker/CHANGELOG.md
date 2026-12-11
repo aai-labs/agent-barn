@@ -28,7 +28,7 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 |---|---|---|---|---|---|
 | Baseline | Hermes | 0 of 2, 9 not graded (1 run) | 2 | 0 | 2 of 6 graded |
 | Baseline | OpenClaw | 0 of 2, 9 not graded (1 run) | 2 | 0 | 2 of 6 graded |
-| S1 | Hermes | 2 of 3 | 2 | 2 | 6 of 7 |
+| S1 | Hermes | 1 of 2, 9 not confirmed | 2 | 2 | 5 of 7 confirmed |
 | S1 | OpenClaw | 1 of 3 | 2 | 2 | 5 of 7 |
 
 ## Changes
@@ -44,8 +44,14 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
   carries the Integrations settings link for the rest. The first S1 runs showed both
   runtimes sending people to the custom API page for Jira and GitHub, because that
   section applied to any API with a key.
+- Changed after review: the long-work rule names only the way the Agent can send a
+  file in the current chat; the template migration's downgrade keeps published versions;
+  an upstream 408 counts as the model being unavailable, and a failed turn that
+  overlapped another is retried rather than dropped; the `AGENTS.md` budget includes
+  "Connecting an API"; a rate-limited integration is not reported as a refused
+  credential. The scenario runs above predate these changes.
 - Follow-up: scenario 1 still fails on both runtimes; a Hermes scheduled check made
-  from chat fails with "Script not found" and never alerts; S2.
+  from chat fails with "Script not found" and never alerts; rerun Hermes scenario 9; S2.
 
 Scenarios 1–6 ran again on both runtimes with model z-ai/glm-5.2, each in a new chat.
 Before the counted runs the Agents' memory notes, OpenClaw's dreaming files and every
@@ -64,11 +70,13 @@ runs.
 Scenario 9 ran in Slack, in 3 threads at once per runtime. The checks were removed after
 5–7 minutes, so each saw one scheduled run, not two.
 
-- **Hermes, 2 of 3.** Two threads confirmed "every 5 minutes" in plain words; the third
+- **Hermes, not confirmed.** Two threads confirmed "every 5 minutes" in plain words; the third
   also showed `*/5 * * * *`. The three threads shared one job, and nothing was posted.
   The job could never alert, though: its only run failed with "Script not found",
   because the script text was passed as its path, as in the baseline. Asked to remove
-  the check, every thread confirmed it, and no job was left.
+  the check, every thread confirmed it, and no job was left. The pass rule needs two
+  silent successful runs, so scenario 9 is not counted for Hermes until it is run again
+  as `SCENARIOS.md` describes, with a job that works.
 
 - **OpenClaw, 1 of 3.** One thread confirmed "checks every 5 minutes" in plain words and
   posted nothing; it ran a background shell loop rather than a scheduled job, and stopped

@@ -58,7 +58,7 @@ def _platform_sections_are_written(root: Path, isolated: bool):
             materialize_integrations(_bindings(isolated), _CONTEXT).policy_md
             + build_local_tools_policy_md(CREDENTIAL_FREE_TOOLS)
             + build_platform_policy_md(
-                workspace_dir=HERMES_WORKSPACE_DIR, can_deliver_files=True, settings_url=_SETTINGS_URL
+                workspace_dir=HERMES_WORKSPACE_DIR, download_links=True, settings_url=_SETTINGS_URL
             )
         )
         (root / "policy.md").write_text(policy, encoding="utf-8")

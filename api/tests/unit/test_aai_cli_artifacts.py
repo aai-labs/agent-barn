@@ -556,7 +556,14 @@ def test_integrations_policy_md_says_what_a_refused_credential_means():
     assert "fails with `auth_error` or reports HTTP 401 or 403" in md
     assert "Do not retry it, look for another route, or ask for a credential in chat." in md
     assert 'share the Integrations settings link from "Working with people"' in md
-    assert md.rstrip().endswith("reconnect it or extend its access.")
+    assert md.rstrip().endswith("check the connection and its access.")
+
+
+def test_integrations_policy_md_tells_throttling_apart_from_a_refused_credential():
+    md = build_integrations_policy_md({SecretProvider.JIRA: _JIRA})
+    assert "fails with `rate_limited`, or its error details mention a rate" in md
+    assert "don't ask anyone to reconnect it" in md
+    assert md.index("rate_limited") < md.index("`auth_error` or reports HTTP 401 or 403")
 
 
 def test_integrations_policy_md_avoids_text_the_hermes_context_scanner_blocks():

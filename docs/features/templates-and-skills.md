@@ -67,8 +67,8 @@ Agent and Email Reminder templates in the same shape as the draft flow: it copie
 lineage's latest version, replaces its cron expressions with plain wording ("daily at
 06:00", "every hour"), and inserts the next version with the same required Skill
 Versions. Like a draft publish, it records no Domain Event and moves no pins. It skips
-a lineage unless every old line is present, and its downgrade removes the published
-version only while no Agent pins it.
+a lineage unless every old line is present. Its downgrade keeps the published versions,
+because Agents, forked Templates and Restore Points may already refer to them.
 
 The shared defaults (`seeds/_defaults/agents.md` and `DEFAULT_AGENTS_MD`) have no
 heartbeat section. Templates already published keep their own text.

@@ -35,6 +35,12 @@ EMAIL_AGENTS_V1 = """### Step 3: Create the cron job
 - `4h` → `0 */4 * * *`
 - `daily` → `0 9 * * *`
 """
+EMAIL_AGENTS_V2 = """### Step 3: Create the cron job
+
+- `hourly` → every hour
+- `4h` → every 4 hours
+- `daily` → every day at 09:00
+"""
 
 
 @pytest.fixture
@@ -66,16 +72,23 @@ def database_before_plain_schedules(monkeypatch):
         admin_engine.dispose()
 
 
-def _template(connection, key: str, *, agents_md: str, boot_md: str = "boot") -> UUID:
+def _template(connection, key: str, *, agents_md: str, boot_md: str = "boot", version: int = 1) -> UUID:
     template_id = uuid7()
     connection.execute(
         text(
             "INSERT INTO platform_template (id, created_at, updated_at, template_key, template_name, version, "
             "description, soul_md, identity_md, user_md, tools_md, agents_md, boot_md, bootstrap_md, heartbeat_md) "
-            "VALUES (:id, :now, :now, :key, :key, 1, 'description', 'soul', 'identity', 'user', 'tools', "
+            "VALUES (:id, :now, :now, :key, :key, :version, 'description', 'soul', 'identity', 'user', 'tools', "
             ":agents_md, :boot_md, 'bootstrap', 'heartbeat')"
         ),
-        {"id": template_id, "now": datetime.now(UTC), "key": key, "agents_md": agents_md, "boot_md": boot_md},
+        {
+            "id": template_id,
+            "now": datetime.now(UTC),
+            "key": key,
+            "version": version,
+            "agents_md": agents_md,
+            "boot_md": boot_md,
+        },
     )
     return template_id
 
@@ -179,26 +192,24 @@ def test_migration_does_nothing_on_an_empty_database(database_before_plain_sched
         assert_that(list(connection.execute(text("SELECT id FROM platform_template"))), empty())
 
 
-def test_downgrade_removes_only_the_versions_the_migration_published(database_before_plain_schedules):
+def test_downgrade_keeps_every_published_version(database_before_plain_schedules):
     database = database_before_plain_schedules
     with database.engine.begin() as connection:
         doc_v1 = _template(connection, "documentation-agent", agents_md=DOC_AGENTS_V1, boot_md=DOC_BOOT_V1)
         _required_skill(connection, doc_v1, None)
         _template(connection, "email-reminder", agents_md=EMAIL_AGENTS_V1)
+        _template(connection, "email-reminder", agents_md=EMAIL_AGENTS_V2, version=2)
 
     command.upgrade(database.config, CURRENT_REVISION)
-    with database.engine.begin() as connection:
-        connection.execute(
-            text(
-                "UPDATE platform_template SET soul_md = 'edited after publish' WHERE template_key = 'email-reminder' AND version = 2"
-            )
-        )
+    with database.engine.connect() as connection:
+        published_doc_v2 = _versions(connection, "documentation-agent")[1]
     command.downgrade(database.config, PRE_MIGRATION_REVISION)
 
     with database.engine.connect() as connection:
-        assert_that([row.version for row in _versions(connection, "documentation-agent")], equal_to([1]))
+        assert_that([row.version for row in _versions(connection, "documentation-agent")], equal_to([1, 2]))
+        assert_that(_versions(connection, "documentation-agent")[1].id, equal_to(published_doc_v2.id))
+        assert_that(len(_skills(connection, published_doc_v2.id)), equal_to(1))
         assert_that([row.version for row in _versions(connection, "email-reminder")], equal_to([1, 2]))
-        assert_that(len(_skills(connection, doc_v1)), equal_to(1))
 
 
 def test_seed_files_already_carry_the_plain_schedules():

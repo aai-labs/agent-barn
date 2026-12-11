@@ -180,26 +180,26 @@ _FORBIDDEN = ("curl ", "AF_GATEWAY", "Authorization", "Bearer", "$")
 
 
 def test_coworker_policy_md_takes_precedence_over_template_wording():
-    md = build_coworker_policy_md(can_deliver_files=False, settings_url=_SETTINGS_URL)
+    md = build_coworker_policy_md(attachments=False, download_links=False, settings_url=_SETTINGS_URL)
     assert "## Working with people" in md
     assert "Where your Role, SOUL or another section says otherwise on these\npoints, follow this section." in md
 
 
 def test_coworker_policy_md_keeps_internals_out_of_chat():
-    md = build_coworker_policy_md(can_deliver_files=False, settings_url=_SETTINGS_URL)
+    md = build_coworker_policy_md(attachments=False, download_links=False, settings_url=_SETTINGS_URL)
     assert "never a cron expression" in md
     assert "logs, error traces, internal IDs" in md
 
 
 def test_coworker_policy_md_asks_one_question_or_states_the_assumption():
-    md = build_coworker_policy_md(can_deliver_files=False, settings_url=_SETTINGS_URL)
+    md = build_coworker_policy_md(attachments=False, download_links=False, settings_url=_SETTINGS_URL)
     assert "ask the one question\n  that matters most" in md
     assert "Never send a list of questions." in md
     assert "state it in one line" in md
 
 
 def test_coworker_policy_md_sends_people_to_the_settings_link_for_credentials():
-    md = build_coworker_policy_md(can_deliver_files=False, settings_url=_SETTINGS_URL)
+    md = build_coworker_policy_md(attachments=False, download_links=False, settings_url=_SETTINGS_URL)
     assert f"\n  {_SETTINGS_URL}\n" in md
     assert "never accept one there" in md
     assert "never repeat it, use it or keep it" in md
@@ -217,15 +217,39 @@ def test_connecting_an_api_leaves_services_with_an_integration_to_the_settings_l
 
 
 def test_coworker_policy_md_puts_long_work_in_a_file_only_when_files_can_be_sent():
-    with_files = build_coworker_policy_md(can_deliver_files=True, settings_url=_SETTINGS_URL)
-    without_files = build_coworker_policy_md(can_deliver_files=False, settings_url=_SETTINGS_URL)
+    with_files = build_coworker_policy_md(attachments=True, download_links=True, settings_url=_SETTINGS_URL)
+    without_files = build_coworker_policy_md(attachments=False, download_links=False, settings_url=_SETTINGS_URL)
     assert "**Put long work in a file.**" in with_files
     assert "under 100 words" in with_files
     assert "long work" not in without_files.lower()
 
 
+def test_coworker_policy_md_with_download_links_only_names_only_that_section():
+    md = build_coworker_policy_md(attachments=False, download_links=True, settings_url=_SETTINGS_URL)
+    assert 'share it as your "Files and download links" section describes.' in md
+    assert "Sending Files" not in md
+
+
+def test_coworker_policy_md_with_attachments_only_keeps_the_full_answer_where_it_cannot_attach():
+    md = build_coworker_policy_md(attachments=True, download_links=False, settings_url=_SETTINGS_URL)
+    assert 'attach it as "Sending Files" describes' in md
+    assert "Where you can't attach it, such as in Web Chat, give the full answer in chat" in md
+    assert "Files and download links" not in md
+
+
+def test_coworker_policy_md_with_both_publishes_a_link_where_it_cannot_attach():
+    md = build_coworker_policy_md(attachments=True, download_links=True, settings_url=_SETTINGS_URL)
+    assert 'attach it as "Sending Files" describes' in md
+    assert 'Elsewhere, such as in Web Chat, publish it as "Files and download links"' in md
+
+
+def test_platform_policy_md_takes_attachments_from_the_workspace():
+    without_chat = build_platform_policy_md(workspace_dir=None, download_links=True, settings_url=_SETTINGS_URL)
+    assert "Sending Files" not in without_chat
+
+
 def test_coworker_policy_md_is_runtime_neutral():
-    md = build_coworker_policy_md(can_deliver_files=True, settings_url=_SETTINGS_URL)
+    md = build_coworker_policy_md(attachments=True, download_links=True, settings_url=_SETTINGS_URL)
     assert "Hermes" not in md
     assert "OpenClaw" not in md
 
@@ -234,22 +258,22 @@ def test_coworker_policy_md_is_runtime_neutral():
 
 
 def test_platform_policy_md_joins_the_blocks_in_a_fixed_order():
-    assert build_platform_policy_md(workspace_dir="/workspace", can_deliver_files=True, settings_url=_SETTINGS_URL) == (
+    assert build_platform_policy_md(workspace_dir="/workspace", download_links=True, settings_url=_SETTINGS_URL) == (
         build_file_delivery_policy_md("/workspace")
         + build_chat_commands_policy_md()
-        + build_coworker_policy_md(can_deliver_files=True, settings_url=_SETTINGS_URL)
+        + build_coworker_policy_md(attachments=True, download_links=True, settings_url=_SETTINGS_URL)
         + build_role_scope_policy_md()
         + build_scheduled_runs_policy_md()
     )
 
 
 def test_platform_policy_md_leaves_out_file_delivery_without_a_workspace():
-    md = build_platform_policy_md(workspace_dir=None, can_deliver_files=False, settings_url=_SETTINGS_URL)
+    md = build_platform_policy_md(workspace_dir=None, download_links=False, settings_url=_SETTINGS_URL)
     assert "## Sending Files" not in md
     assert md.startswith(build_chat_commands_policy_md())
 
 
 def test_platform_policy_md_avoids_text_the_hermes_context_scanner_blocks():
-    md = build_platform_policy_md(workspace_dir="/workspace", can_deliver_files=True, settings_url=_SETTINGS_URL)
+    md = build_platform_policy_md(workspace_dir="/workspace", download_links=True, settings_url=_SETTINGS_URL)
     for forbidden in _FORBIDDEN:
         assert forbidden not in md

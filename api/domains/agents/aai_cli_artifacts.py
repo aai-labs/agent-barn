@@ -40,12 +40,16 @@ __all__ = [
 
 _GATEWAY_NOTE = "reached through Agent Barn, which holds its credential, so this machine has none"
 _REFUSED_ACCESS_MD = (
-    "If an aai-cli command fails with `auth_error` or reports HTTP 401 or 403, that "
-    "integration's credential was rejected or does not allow the action. Do not retry it, "
-    "look for another route, or ask for a credential in chat. Tell the person which "
-    "integration refused and what you were trying to do, using its line above where that "
-    'explains the refusal, and share the Integrations settings link from "Working with '
-    'people" so someone who can edit you can reconnect it or extend its access.\n'
+    "If an aai-cli command fails with `rate_limited`, or its error details mention a rate "
+    "limit or say to try again later, the service is throttling requests, not refusing the "
+    "credential: wait and try again later, or tell the person it is busy and when to retry, "
+    "and don't ask anyone to reconnect it. Otherwise, if an aai-cli command fails with "
+    "`auth_error` or reports HTTP 401 or 403, that integration refused the action: its "
+    "credential was rejected or lacks access. Do not retry it, look for another route, or ask "
+    "for a credential in chat. Tell the person which integration refused and what you were "
+    "trying to do, using its line above where that explains the refusal, and share the "
+    'Integrations settings link from "Working with people" so someone who can edit you can '
+    "check the connection and its access.\n"
 )
 
 

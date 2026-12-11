@@ -66,19 +66,36 @@ points, follow this section.
 _LONG_WORK_POLICY_MD = """
 **Put long work in a file.**
 - When the full answer would run past about 150 words (a report, an analysis, a
-  comparison, a table), write it to a file and send it the way your "Files and download
-  links" or "Sending Files" section describes. In chat, give the gist in under 100 words.
+  comparison, a table), write it to a file and {delivery} In chat, give the gist in
+  under 100 words.
 """
 
+_LONG_WORK_DELIVERY = {
+    (False, True): 'share it as your "Files and download links" section describes.',
+    (True, False): (
+        'attach it as "Sending Files" describes when you reply in Slack, Discord or\n'
+        "  Telegram. Where you can't attach it, such as in Web Chat, give the full answer in chat\n"
+        "  instead of a summary."
+    ),
+    (True, True): (
+        'attach it as "Sending Files" describes when you reply in Slack, Discord or\n'
+        '  Telegram. Elsewhere, such as in Web Chat, publish it as "Files and download links"\n'
+        "  describes and send the link."
+    ),
+}
 
-def build_coworker_policy_md(*, can_deliver_files: bool, settings_url: str) -> str:
+
+def build_coworker_policy_md(*, attachments: bool, download_links: bool, settings_url: str) -> str:
     """Render the block that tells every agent how to talk with people and handle credentials.
 
-    ``can_deliver_files`` adds the long-work rule, which needs a way to send a file;
-    ``settings_url`` is the agent's Integrations settings page.
+    ``attachments`` (a native chat Connection carries replies) and ``download_links``
+    (artifact storage) choose how the long-work rule sends a file; with neither, the rule
+    is left out and the full answer stays in chat. ``settings_url`` is the agent's
+    Integrations settings page.
     """
+    delivery = _LONG_WORK_DELIVERY.get((attachments, download_links))
     return _COWORKER_POLICY_MD.format(
-        long_work=_LONG_WORK_POLICY_MD if can_deliver_files else "",
+        long_work=_LONG_WORK_POLICY_MD.format(delivery=delivery) if delivery else "",
         settings_url=settings_url,
     )
 
@@ -195,17 +212,19 @@ def build_file_delivery_policy_md(workspace_dir: str | None) -> str:
     return _FILE_DELIVERY_POLICY_MD.format(workspace=workspace_dir) if workspace_dir else ""
 
 
-def build_platform_policy_md(*, workspace_dir: str | None, can_deliver_files: bool, settings_url: str) -> str:
+def build_platform_policy_md(*, workspace_dir: str | None, download_links: bool, settings_url: str) -> str:
     """Render every runtime-neutral block Agent Barn appends to AGENTS.md, in order.
 
     ``workspace_dir`` is passed to ``build_file_delivery_policy_md``: the runtime's
     workspace when a native chat Connection carries the agent's replies, else ``None``.
-    ``can_deliver_files`` and ``settings_url`` are passed to ``build_coworker_policy_md``.
+    ``download_links`` and ``settings_url`` are passed to ``build_coworker_policy_md``.
     """
     return (
         build_file_delivery_policy_md(workspace_dir)
         + build_chat_commands_policy_md()
-        + build_coworker_policy_md(can_deliver_files=can_deliver_files, settings_url=settings_url)
+        + build_coworker_policy_md(
+            attachments=workspace_dir is not None, download_links=download_links, settings_url=settings_url
+        )
         + build_role_scope_policy_md()
         + build_scheduled_runs_policy_md()
     )

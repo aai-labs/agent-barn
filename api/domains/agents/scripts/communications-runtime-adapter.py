@@ -358,8 +358,10 @@ def _mark_turn_started(delivery_id: str) -> None:
 
 
 def _terminal_llm_error(delivery_id: str) -> str | None:
-    """The code the proxy recorded during this delivery's turn, if any. A record from
-    before the turn began belongs to an earlier one and is ignored."""
+    """The code the proxy recorded during this delivery's turn, if any. Records from
+    before the turn began belong to an earlier one and are ignored. Overlapping turns
+    share the record, so a permanent code is used only when no failure during the turn
+    was temporary."""
     started = _TURN_STARTED.get(delivery_id)
     if started is None:
         return None
@@ -370,17 +372,30 @@ def _terminal_llm_error(delivery_id: str) -> str | None:
         return None
     if not isinstance(recorded, dict):
         return None
-    try:
-        recorded_at = float(recorded.get("at") or 0)
-    except (TypeError, ValueError):
-        # Anything the file can hold must leave the turn's own error standing.
+    recent = recorded.get("recent")
+    entries = recent if isinstance(recent, list) else [recorded]
+    codes = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            recorded_at = float(entry.get("at") or 0)
+        except (TypeError, ValueError):
+            continue
+        code = entry.get("code")
+        if recorded_at >= started and isinstance(code, str) and code:
+            codes.append(code)
+    if not codes:
         return None
-    if recorded_at < started:
-        return None
-    code = recorded.get("code")
-    return code if isinstance(code, str) and code else None
+    spent = [code for code in codes if code in _SPENT_CODES]
+    if spent:
+        return spent[-1]
+    if _MODEL_UNAVAILABLE in codes:
+        return _MODEL_UNAVAILABLE
+    return codes[-1]
 
 
+_MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
 _SPENT_CODES = frozenset({"SPEND_LIMIT_REACHED", "CREDIT_EXHAUSTED"})
 
 

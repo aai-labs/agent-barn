@@ -3791,7 +3791,7 @@ class AgentService:
             + build_local_tools_policy_md(s.name for s in mounted_skills)
             + build_platform_policy_md(
                 workspace_dir=workspace_dir if chat_attachments else None,
-                can_deliver_files=chat_attachments or bool(self.config.artifact_s3_endpoint_url),
+                download_links=bool(self.config.artifact_s3_endpoint_url),
                 settings_url=settings_url,
             )
         )

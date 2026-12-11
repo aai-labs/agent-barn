@@ -324,7 +324,13 @@ def test_a_spent_limit_is_recorded_as_such_off_credit(runtime, tmp_path):
 @pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
 @pytest.mark.parametrize(
     ("upstream_status", "code"),
-    [(401, "MODEL_KEY_REJECTED"), (403, "MODEL_ACCESS_DENIED"), (500, "MODEL_UNAVAILABLE"), (503, "MODEL_UNAVAILABLE")],
+    [
+        (401, "MODEL_KEY_REJECTED"),
+        (403, "MODEL_ACCESS_DENIED"),
+        (408, "MODEL_UNAVAILABLE"),
+        (500, "MODEL_UNAVAILABLE"),
+        (503, "MODEL_UNAVAILABLE"),
+    ],
 )
 def test_a_failed_model_call_is_recorded_with_its_reason(runtime, upstream_status, code, tmp_path):
     marker = tmp_path / "marker.json"

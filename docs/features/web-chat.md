@@ -95,11 +95,14 @@ Member it chats with is covered in [Chat grants](chat-grants.md).
 When a model call fails during a turn, the Agent's in-pod model proxy records why, the
 same way it records a spent limit ([costs](costs.md)), and the failed turn's
 `error_message` says so in plain words: `MODEL_KEY_REJECTED` when the model service
-answers `401`, `MODEL_ACCESS_DENIED` for `403`, and `MODEL_UNAVAILABLE` for a `5xx` or
-when the service cannot be reached. Only `MODEL_UNAVAILABLE` is retried. Only failed chat
-completions are recorded, and the record is read only when the turn has already failed,
-so a call that failed and then succeeded on retry inside a successful turn changes
-nothing. Email turns get the same codes; native chat channels are unchanged.
+answers `401`, `MODEL_ACCESS_DENIED` for `403`, and `MODEL_UNAVAILABLE` for a `408`, a
+`5xx`, or when the service cannot be reached. Only `MODEL_UNAVAILABLE` is retried. Only
+failed chat completions are recorded, and the record is read only when the turn has
+already failed, so a call that failed and then succeeded on retry inside a successful
+turn changes nothing. The runtimes give the proxy no way to tell which turn made a call,
+so the record keeps the failures of the last 15 minutes for each model key, and a failed
+turn weighs every one recorded since it started: a spent limit wins, then any
+`MODEL_UNAVAILABLE`, so a turn that overlapped another is retried rather than dropped. Email turns get the same codes; native chat channels are unchanged.
 
 ## Attached files
 

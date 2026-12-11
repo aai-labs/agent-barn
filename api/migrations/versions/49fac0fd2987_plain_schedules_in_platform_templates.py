@@ -3,7 +3,8 @@
 Copies the latest Documentation Agent and Email Reminder versions, replaces their cron
 expressions with plain-language schedules, and inserts each as the next version with the
 same required Skill Versions. A template is left alone unless every old line is present,
-so an edited or absent lineage is not touched. Pinned Agents keep their version.
+so an edited or absent lineage is not touched. Pinned Agents keep their version, and the
+downgrade leaves the published versions in place.
 
 Revision ID: 49fac0fd2987
 Revises: e7a3c9b1d5f2
@@ -140,22 +141,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    for template_key, fields in REPLACEMENTS.items():
-        versions = _versions(bind, template_key)
-        if len(versions) < 2:
-            continue
-        latest, previous = versions[0], versions[1]
-        replaced = _replaced(previous, fields)
-        if replaced is None or latest.version != previous.version + 1:
-            continue
-        expected = {column: replaced.get(column, previous._mapping[column]) for column in CONTENT_COLUMNS}
-        if any(latest._mapping[column] != value for column, value in expected.items()):
-            continue
-        pinned = bind.execute(
-            sa.text("SELECT 1 FROM agent WHERE platform_template_id = :id LIMIT 1"), {"id": latest.id}
-        ).first()
-        if pinned is not None:
-            continue
-        bind.execute(sa.text("DELETE FROM platform_template_skill WHERE template_id = :id"), {"id": latest.id})
-        bind.execute(sa.text("DELETE FROM platform_template WHERE id = :id"), {"id": latest.id})
+    """Keeps every published version."""
