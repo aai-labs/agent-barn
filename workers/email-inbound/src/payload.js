@@ -1,5 +1,9 @@
 export const MAX_BODY_CHARS = 100_000;
 
+// Without this postal-mime folds an attached email that carries no
+// Content-Disposition into the body text, and the Agent never gets it as a file.
+export const PARSE_OPTIONS = { rfc822Attachments: true };
+
 // The shape below is a contract with the Python Email Platform Plugin's
 // normalize_inbound. Both sides are pinned to contract/inbound-payload.json;
 // changing a key here without changing that file fails the tests on both sides.
@@ -19,22 +23,26 @@ export function buildPayload(parsed, envelopeTo, headers) {
     precedence: header(headers, "precedence"),
     list_id: header(headers, "list-id"),
     received_at: receivedAt(parsed.date),
-    attachments: attachmentList(parsed.attachments),
-    skipped_attachments: skippedList(parsed.attachments),
+    attachments: attachmentList(parsed.attachments, parsed.html),
+    skipped_attachments: skippedList(parsed.attachments, parsed.html),
   };
 }
 
-// postal-mime marks a part `related` when it sits in multipart/related and
-// carries a Content-ID. Only those the sender did not mark as an attachment are
-// layout (signature logos, pasted screenshots); a file a client attached there
-// is still a file.
-function isEmbedded(attachment) {
-  return Boolean(attachment.related) && attachment.disposition !== "attachment";
+// Layout, not a file the sender chose to attach: an image with a Content-ID that
+// the HTML body shows or the sender's client marked inline (signature logos,
+// pasted screenshots). postal-mime's own `related` flag cannot decide this: in
+// 2.4.4 it is set on every part with a Content-ID, wherever the part sits.
+// Anything marked as an attachment, and any file that is not an image, is a file.
+function isEmbedded(attachment, html) {
+  if (attachment.disposition === "attachment" || !attachment.contentId) return false;
+  if (!String(attachment.mimeType ?? "").startsWith("image/")) return false;
+  const reference = `cid:${attachment.contentId.replace(/^<|>$/g, "")}`.toLowerCase();
+  return attachment.disposition === "inline" || String(html ?? "").toLowerCase().includes(reference);
 }
 
-function attachmentList(raw) {
+function attachmentList(raw, html) {
   return (raw ?? [])
-    .filter((attachment) => !isEmbedded(attachment) && bytesOf(attachment.content))
+    .filter((attachment) => !isEmbedded(attachment, html) && bytesOf(attachment.content))
     .map((attachment) => ({
       filename: attachment.filename ?? "",
       content_type: attachment.mimeType ?? "",
@@ -43,13 +51,13 @@ function attachmentList(raw) {
 }
 
 // Every part left behind is named, so the Agent can say what it did not get.
-function skippedList(raw) {
+function skippedList(raw, html) {
   return (raw ?? [])
-    .filter((attachment) => isEmbedded(attachment) || !bytesOf(attachment.content))
+    .filter((attachment) => isEmbedded(attachment, html) || !bytesOf(attachment.content))
     .map((attachment) => ({
       filename: attachment.filename ?? "",
       content_type: attachment.mimeType ?? "",
-      reason: isEmbedded(attachment) ? "embedded" : "unreadable",
+      reason: isEmbedded(attachment, html) ? "embedded" : "unreadable",
     }));
 }
 

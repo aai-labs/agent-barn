@@ -2,13 +2,13 @@ import fs from "node:fs";
 
 import PostalMime from "postal-mime";
 
-import { buildPayload } from "../src/payload.js";
+import { buildPayload, PARSE_OPTIONS } from "../src/payload.js";
 
 export const CONTRACT_ADDRESS = "agent+tommy-4f2a@agents.agentbarn.test";
 
-// Builds a payload the way the Worker does: default (ArrayBuffer) parsing, then buildPayload.
+// Builds a payload the way the Worker does: its parse options, then buildPayload.
 export async function payloadFor(path, envelopeTo = CONTRACT_ADDRESS) {
-  const parsed = await PostalMime.parse(fs.readFileSync(path));
+  const parsed = await PostalMime.parse(fs.readFileSync(path), PARSE_OPTIONS);
   const headers = new Map(parsed.headers.map((entry) => [entry.key, entry.value]));
   return buildPayload(parsed, envelopeTo, headers);
 }

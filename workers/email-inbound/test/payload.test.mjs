@@ -42,6 +42,15 @@ test("a file attached inside multipart/related with a Content-ID is still forwar
   assert.deepEqual(payload.skipped_attachments, []);
 });
 
+test("a named file with a Content-ID outside multipart/related is a file, not layout", async () => {
+  const payload = await payloadFor(path("fixtures/mixed-pdf-content-id.eml"));
+
+  assert.deepEqual(payload.attachments, [
+    { filename: "q.pdf", content_type: "application/pdf", content: "JVBERi0x" },
+  ]);
+  assert.deepEqual(payload.skipped_attachments, []);
+});
+
 test("bytes of every length encode to standard base64 on either path", () => {
   for (const length of [0, 1, 2, 3, 24575, 24576, 24577, 100_000]) {
     const bytes = crypto.randomBytes(length);
