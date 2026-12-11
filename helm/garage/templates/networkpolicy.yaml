@@ -41,6 +41,14 @@ spec:
               - key: app.kubernetes.io/component
                 operator: In
                 values: [api, artifact-purge]
+        # The monitoring chart's Prometheus scrapes /metrics here, which Garage
+        # serves without a token: its disks' free and total space, for the
+        # platform volume alerts (AF-544). The rest of the admin API needs the
+        # admin token.
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+              app.kubernetes.io/component: server
       ports: [{protocol: TCP, port: 3903}]
   egress:
     - to:

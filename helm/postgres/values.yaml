@@ -30,3 +30,19 @@ resources:
 
 # Extra flags passed to the postgres process (e.g. "-c key=value").
 args: []
+
+# Sidecar serving the data volume's size, use and free space to the monitoring
+# chart's Prometheus (files/volume_stats.py, AF-544), for the platform volume
+# alerts. The image is the one the monitoring chart already pulls, pinned by
+# digest since it runs beside the data. Resources are explicit so the
+# namespace's LimitRange defaults don't apply.
+volumeStats:
+  enabled: true
+  image: python:3.12-alpine@sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612
+  resources:
+    requests:
+      cpu: 5m
+      memory: 16Mi
+    limits:
+      cpu: 50m
+      memory: 48Mi
