@@ -63,13 +63,22 @@ class InboundHold:
     Its place and its bytes are taken in the transaction that holds the Connection
     row: a retry of the same message finds it accepted and stores nothing, and no
     other message to the Connection can count on the same budget. The Runtime
-    cannot claim it before `release_held_inbound`, or `until` if that never comes.
+    cannot claim it before `release_held_inbound`, or before `duration` has passed
+    since that transaction took the row if release never comes.
     """
 
-    until: datetime
-    budget_since: datetime
-    # Given the bytes the Connection's messages hold since `budget_since`, the message to hold.
+    duration: timedelta
+    budget_window: timedelta
+    # Given the bytes the Connection's messages hold within `budget_window`, the message to hold.
     reserve: Callable[[int], NormalizedCommunicationEnvelope]
+
+
+@dataclass(frozen=True)
+class HeldInbound:
+    accepted: AcceptedCommunicationRead
+    # Names the hold this acceptance placed, for `release_held_inbound`. None when the
+    # message had been accepted before: nothing was held or reserved for it this time.
+    until: datetime | None
 
 
 _BLOCKING_OUTBOUND_STATUSES = (
@@ -91,8 +100,24 @@ class CommunicationDeliveryRepository:
         *,
         connection_id: UUID,
         envelope: NormalizedCommunicationEnvelope,
-        hold: InboundHold | None = None,
     ) -> AcceptedCommunicationRead:
+        return self._accept_inbound(connection_id, envelope, None).accepted
+
+    def accept_held_inbound(
+        self,
+        *,
+        connection_id: UUID,
+        envelope: NormalizedCommunicationEnvelope,
+        hold: InboundHold,
+    ) -> HeldInbound:
+        return self._accept_inbound(connection_id, envelope, hold)
+
+    def _accept_inbound(
+        self,
+        connection_id: UUID,
+        envelope: NormalizedCommunicationEnvelope,
+        hold: InboundHold | None,
+    ) -> HeldInbound:
         now = datetime.now(UTC)
         with Session(self.delegate.engine) as session:
             connection = session.exec(
@@ -129,26 +154,36 @@ class CommunicationDeliveryRepository:
                 message_id = cast(UUID, inserted_message[0])
 
             existing = session.exec(
-                select(CommunicationDelivery).where(
+                select(CommunicationDelivery)
+                .where(
                     col(CommunicationDelivery.connection_id) == connection_id,
                     col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
                     col(CommunicationDelivery.idempotency_key) == envelope.provider_message_id,
                 )
+                # The backfill rewrites the whole envelope, so nothing else may write it
+                # between this read and the commit: a held message's release would be lost.
+                .with_for_update()
             ).one_or_none()
             if existing is not None:
                 self._backfill_delivery_names(existing, envelope)
                 session.commit()
-                return AcceptedCommunicationRead(
-                    message_id=message_id,
-                    delivery_id=existing.id,
-                    status=existing.status,
-                    duplicate=True,
+                return HeldInbound(
+                    AcceptedCommunicationRead(
+                        message_id=message_id,
+                        delivery_id=existing.id,
+                        status=existing.status,
+                        duplicate=True,
+                    ),
+                    None,
                 )
 
             available_at = now
             if hold is not None:
-                envelope = hold.reserve(self._held_file_bytes(session, connection_id, hold.budget_since))
-                available_at = hold.until
+                # The hold runs from here, not from when the caller asked: waiting for the
+                # Connection row must not use up the time the caller has to store files.
+                held_at = datetime.now(UTC)
+                envelope = hold.reserve(self._held_file_bytes(session, connection_id, held_at - hold.budget_window))
+                available_at = held_at + hold.duration
             delivery_status = (
                 CommunicationDeliveryStatus.PENDING
                 if agent.status == AgentStatus.RUNNING
@@ -186,11 +221,14 @@ class CommunicationDeliveryRepository:
                 )
             session.commit()
             session.refresh(delivery)
-            return AcceptedCommunicationRead(
-                message_id=message_id,
-                delivery_id=delivery.id,
-                status=delivery.status,
-                duplicate=duplicate,
+            return HeldInbound(
+                AcceptedCommunicationRead(
+                    message_id=message_id,
+                    delivery_id=delivery.id,
+                    status=delivery.status,
+                    duplicate=duplicate,
+                ),
+                delivery.available_at if hold is not None else None,
             )
 
     def claim_next_inbound(
@@ -272,23 +310,34 @@ class CommunicationDeliveryRepository:
                 envelope=NormalizedCommunicationEnvelope.model_validate(delivery.envelope),
             )
 
-    def release_held_inbound(self, delivery_id: UUID, envelope: NormalizedCommunicationEnvelope) -> bool:
-        """Deliver a held message as `envelope`. False once its hold has lapsed: it is the Runtime's as it was."""
-        now = datetime.now(UTC)
+    def release_held_inbound(
+        self, delivery_id: UUID, held_until: datetime, envelope: NormalizedCommunicationEnvelope
+    ) -> bool:
+        """Deliver a held message as `envelope`, keeping any name a retry supplied meanwhile.
+
+        False once the Runtime has had it: the hold lapsed and it was claimed as it
+        stood, so what the Agent was told stays, and so does any retry backoff.
+        """
         with Session(self.delegate.engine) as session:
             delivery = session.exec(
                 select(CommunicationDelivery)
                 .where(
                     col(CommunicationDelivery.id) == delivery_id,
                     col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
-                    col(CommunicationDelivery.available_at) > now,
+                    col(CommunicationDelivery.available_at) == held_until,
+                    col(CommunicationDelivery.attempt_count) == 0,
                 )
                 .with_for_update()
             ).one_or_none()
             if delivery is None:
                 return False
-            delivery.envelope = envelope.model_dump(mode="json")
-            delivery.available_at = now
+            released = envelope.model_dump(mode="json")
+            for part in ("sender", "location"):
+                known = (delivery.envelope.get(part) or {}).get("display_name")
+                if released[part].get("display_name") is None and known is not None:
+                    released[part]["display_name"] = known
+            delivery.envelope = released
+            delivery.available_at = datetime.now(UTC)
             session.add(delivery)
             session.commit()
             return True

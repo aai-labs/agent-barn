@@ -1,3 +1,5 @@
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -143,50 +145,157 @@ def test_inbound_acceptance_is_idempotent() -> None:
             assert_that(duplicate.duplicate, is_(True))
 
 
-def _hold(envelope: NormalizedCommunicationEnvelope, until: datetime, seen: list[int], held_bytes: int) -> InboundHold:
+def _hold(
+    envelope: NormalizedCommunicationEnvelope, seen: list[int], held_bytes: int, seconds: float = 300
+) -> InboundHold:
     def reserve(used: int) -> NormalizedCommunicationEnvelope:
         seen.append(used)
         return envelope.model_copy(update={"provider_metadata": {"held_file_bytes": held_bytes}})
 
-    return InboundHold(until=until, budget_since=datetime.now(UTC) - timedelta(days=1), reserve=reserve)
+    return InboundHold(duration=timedelta(seconds=seconds), budget_window=timedelta(days=1), reserve=reserve)
 
 
 def test_a_held_inbound_message_waits_for_its_release_and_a_retry_reserves_nothing() -> None:
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         connection_id = _create_connection(context)
         repository = context.injector.get(CommunicationDeliveryRepository)
-        later, seen = datetime.now(UTC) + timedelta(minutes=5), []
+        seen: list[int] = []
 
         with when("a message is accepted on hold, retried, and then released with its final content"):
             first = _envelope("provider-1")
             second = _envelope("provider-2").model_copy(
                 update={"location": ConversationLocation(id="C2", type="CHANNEL")}
             )
-            held = repository.accept_inbound(
-                connection_id=connection_id, envelope=first, hold=_hold(first, later, seen, 40)
+            held = repository.accept_held_inbound(
+                connection_id=connection_id, envelope=first, hold=_hold(first, seen, 40)
             )
-            retried = repository.accept_inbound(
-                connection_id=connection_id, envelope=first, hold=_hold(first, later, seen, 40)
+            retried = repository.accept_held_inbound(
+                connection_id=connection_id, envelope=first, hold=_hold(first, seen, 40)
             )
-            other = repository.accept_inbound(
-                connection_id=connection_id,
-                envelope=second,
-                hold=_hold(second, datetime.now(UTC) - timedelta(seconds=1), seen, 0),
-            )
+            other = repository.accept_inbound(connection_id=connection_id, envelope=second)
+            third = _envelope("provider-3")
+            repository.accept_held_inbound(connection_id=connection_id, envelope=third, hold=_hold(third, seen, 0))
             before = repository.claim_next_inbound(agent_id=context.agent.id)
-            final = first.model_copy(update={"text": "with files"})
-            released = repository.release_held_inbound(held.delivery_id, final)
+            assert held.until is not None
+            released = repository.release_held_inbound(
+                held.accepted.delivery_id, held.until, first.model_copy(update={"text": "with files"})
+            )
             after = repository.claim_next_inbound(agent_id=context.agent.id)
-            lapsed = repository.release_held_inbound(other.delivery_id, final)
 
         with then("the retry is the same delivery and took no budget, and the next message sees the bytes held"):
-            assert_that((retried.delivery_id, retried.duplicate), equal_to((held.delivery_id, True)))
+            assert_that(
+                (retried.accepted.delivery_id, retried.accepted.duplicate, retried.until),
+                equal_to((held.accepted.delivery_id, True, None)),
+            )
             assert_that(seen, equal_to([0, 40]))
 
-        with then("the runtime gets the held message only once released, and a lapsed hold is left as it was"):
+        with then("the runtime gets the held message only once it is released"):
             assert_that(before.delivery_id if before else None, equal_to(other.delivery_id))
             assert_that((released, after.envelope.text if after else None), equal_to((True, "with files")))
-            assert_that(lapsed, is_(False))
+
+
+def test_a_hold_runs_from_when_the_connection_was_free_not_from_when_it_was_asked_for() -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        connection_id = _create_connection(context)
+        repository = context.injector.get(CommunicationDeliveryRepository)
+        delegate = context.injector.get(PostgresRepositoryDelegate)
+        envelope = _envelope("provider-1")
+        locked, freed = threading.Event(), []
+
+        def occupy_the_connection() -> None:
+            with Session(delegate.engine) as session:
+                session.exec(
+                    select(CommunicationConnection)
+                    .where(col(CommunicationConnection.id) == connection_id)
+                    .with_for_update()
+                ).one()
+                locked.set()
+                time.sleep(0.6)
+                freed.append(datetime.now(UTC))
+                session.commit()
+
+        with when("a message is accepted on a short hold while another transaction has the Connection"):
+            other = threading.Thread(target=occupy_the_connection)
+            other.start()
+            assert locked.wait(5)
+            held = repository.accept_held_inbound(
+                connection_id=connection_id, envelope=envelope, hold=_hold(envelope, [], 0, seconds=0.5)
+            )
+            other.join()
+
+        with then("the whole hold is still ahead once the message is accepted"):
+            assert held.until is not None
+            assert_that(held.until, greater_than(freed[0] + timedelta(seconds=0.45)))
+
+
+def test_releasing_a_hold_the_runtime_already_worked_through_changes_nothing() -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        connection_id = _create_connection(context)
+        repository = context.injector.get(CommunicationDeliveryRepository)
+        envelope = _envelope("provider-1")
+        held = repository.accept_held_inbound(
+            connection_id=connection_id, envelope=envelope, hold=_hold(envelope, [], 0, seconds=-1)
+        )
+        assert held.until is not None
+
+        with when("the hold lapses, the runtime claims the message and fails it for a retry, then release comes"):
+            final = envelope.model_copy(update={"text": "with files"})
+            claimed = repository.claim_next_inbound(agent_id=context.agent.id)
+            while_claimed = repository.release_held_inbound(held.accepted.delivery_id, held.until, final)
+            repository.complete_runtime_delivery(held.accepted.delivery_id, agent_id=context.agent.id, succeeded=False)
+            backoff = _delivery(context, held.accepted.delivery_id).available_at
+            released = repository.release_held_inbound(held.accepted.delivery_id, held.until, final)
+
+        with then("the release is refused both times, and the retry still waits out its backoff"):
+            assert_that(claimed, is_(not_(none())))
+            assert_that((while_claimed, released), equal_to((False, False)))
+            delivery = _delivery(context, held.accepted.delivery_id)
+            assert_that((delivery.available_at, delivery.envelope["text"]), equal_to((backoff, envelope.text)))
+            assert_that(repository.claim_next_inbound(agent_id=context.agent.id), none())
+
+
+def test_a_retry_that_supplies_a_name_cannot_undo_the_release_of_a_held_message(monkeypatch) -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        connection_id = _create_connection(context)
+        repository = context.injector.get(CommunicationDeliveryRepository)
+        nameless = _envelope("provider-1").model_copy(update={"sender": CommunicationSender(id="person-one")})
+        held = repository.accept_held_inbound(
+            connection_id=connection_id, envelope=nameless, hold=_hold(nameless, [], 40)
+        )
+        assert held.until is not None
+        backfill = CommunicationDeliveryRepository._backfill_delivery_names
+        read, resume = threading.Event(), threading.Event()
+
+        def paused_backfill(delivery, envelope) -> None:
+            read.set()
+            assert resume.wait(10)
+            backfill(delivery, envelope)
+
+        monkeypatch.setattr(CommunicationDeliveryRepository, "_backfill_delivery_names", staticmethod(paused_backfill))
+        final = nameless.model_copy(update={"text": "with files", "provider_metadata": {"held_file_bytes": 12}})
+
+        with when("a retry naming the sender has read the held message, and the release arrives before it writes"):
+            retry = threading.Thread(
+                target=repository.accept_inbound,
+                kwargs={"connection_id": connection_id, "envelope": _envelope("provider-1")},
+            )
+            release = threading.Thread(
+                target=repository.release_held_inbound, args=(held.accepted.delivery_id, held.until, final)
+            )
+            retry.start()
+            assert read.wait(5)
+            release.start()
+            release.join(timeout=0.5)
+            resume.set()
+            retry.join(10)
+            release.join(10)
+
+        with then("the message is the released one, with the name the retry supplied"):
+            stored = _delivery(context, held.accepted.delivery_id).envelope
+            assert_that(
+                (stored["text"], stored["provider_metadata"], stored["sender"]["display_name"]),
+                equal_to(("with files", {"held_file_bytes": 12}, "Person One")),
+            )
 
 
 def test_runtime_claim_serializes_one_conversation() -> None:

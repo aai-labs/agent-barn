@@ -115,6 +115,35 @@ def test_a_storage_call_that_starts_after_the_deadline_stores_nothing() -> None:
     assert artifacts.create.called is False
 
 
+def test_emails_whose_storage_hangs_keep_their_workers_so_later_ones_are_refused_not_piled_up(monkeypatch) -> None:
+    store, artifacts, _ = _store()
+    monkeypatch.setattr(email_attachments, "STORE_DEADLINE_SECONDS", 0.1)
+    monkeypatch.setattr(email_attachments, "_workers", threading.BoundedSemaphore(2))
+    storage_answers = threading.Event()
+    publish = artifacts.publish.side_effect
+    artifacts.publish.side_effect = lambda *args: storage_answers.wait(10) and publish(*args)
+
+    def storing() -> int:
+        return sum(thread.name.startswith("email-attachment") for thread in threading.enumerate())
+
+    before = storing()
+    try:
+        hung = [_stored(store, [_file("slow.pdf")]) for _ in range(2)]
+        refused = _stored(store, [_file("third.pdf")])
+        threads = storing() - before
+    finally:
+        storage_answers.set()
+
+    assert [files.refused for files in hung] == [[f"slow.pdf: {NOT_IN_TIME}"]] * 2
+    assert (refused.refused, refused.held_bytes) == ([f"third.pdf: {UNAVAILABLE}"], 0)
+    assert (threads, artifacts.create.call_count) == (2, 2)
+    # Once the hung calls return, their workers are free again.
+    deadline = time.monotonic() + 5
+    while storing() > before and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert [file.filename for file in _stored(store, [_file("later.pdf")]).stored] == ["4-bytes.pdf"]
+
+
 def test_only_the_first_ten_files_of_an_email_are_kept() -> None:
     store, artifacts, _ = _store()
 

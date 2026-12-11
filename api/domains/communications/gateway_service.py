@@ -12,7 +12,7 @@ from api.core.config import Config
 from api.domains.agents.models import Agent, AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.communications.addressing import extract_local_part
-from api.domains.communications.delivery_repository import CommunicationDeliveryRepository, InboundHold
+from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
 from api.domains.communications.email_address_repository import AgentEmailAddressRepository
 from api.domains.communications.email_attachments import EmailAttachmentStore
 from api.domains.communications.error_details import normalize_communication_error
@@ -65,7 +65,6 @@ class CommunicationsGatewayService:
         self,
         connection_id: UUID,
         envelope: NormalizedCommunicationEnvelope,
-        hold: InboundHold | None = None,
     ) -> AcceptedCommunicationRead:
         connection = self.connection_repository.get_active(connection_id)
         if connection is None or not connection.enabled:
@@ -74,7 +73,6 @@ class CommunicationsGatewayService:
         accepted = self.delivery_repository.accept_inbound(
             connection_id=connection_id,
             envelope=envelope,
-            hold=hold,
         )
         connection = self.connection_repository.get_active(connection_id)
         if connection is not None:
@@ -393,20 +391,26 @@ class CommunicationsGatewayService:
             # The message is accepted first and held back from the Runtime while its
             # files are stored. The sender's server retries with the same Message-ID
             # when the Worker fails after this point, and that retry finds the message
-            # accepted: it reserves nothing and stores nothing.
-            accepted = self.accept_inbound(connection.id, envelope, self.email_attachments.hold(files, envelope))
-            if not files.reserved:
-                return accepted
+            # accepted: nothing is held or reserved for it, and it stores nothing.
+            require_gateway_transport(connection.platform_key)
+            held = self.delivery_repository.accept_held_inbound(
+                connection_id=connection.id,
+                envelope=envelope,
+                hold=self.email_attachments.hold(files, envelope),
+            )
+            available = CommunicationSignal(
+                type=CommunicationSignalType.DELIVERY_AVAILABLE, delivery_id=held.accepted.delivery_id
+            )
+            if held.until is None:
+                self._publish_signal(connection.agent_id, available)
+                return held.accepted
             try:
                 self.email_attachments.store(files, connection.agent_id, connection.organization_id)
             finally:
-                if self.delivery_repository.release_held_inbound(accepted.delivery_id, files.on(envelope)):
-                    self._publish_signal(
-                        connection.agent_id,
-                        CommunicationSignal(
-                            type=CommunicationSignalType.DELIVERY_AVAILABLE, delivery_id=accepted.delivery_id
-                        ),
-                    )
-            return accepted
+                if self.delivery_repository.release_held_inbound(
+                    held.accepted.delivery_id, held.until, files.on(envelope)
+                ):
+                    self._publish_signal(connection.agent_id, available)
+            return held.accepted
 
         return self._accept_admitted_payload(connection, plugin, settings, payload, accept_with_files)

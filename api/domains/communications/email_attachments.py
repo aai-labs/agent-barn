@@ -11,11 +11,12 @@ import hashlib
 import logging
 import mimetypes
 import re
+import threading
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -60,6 +61,10 @@ BUDGET_WINDOW = timedelta(days=1)
 # If this process dies while storing, the message is delivered once its hold lapses,
 # with every file it was still storing named as not stored in time.
 HOLD_DEADLINES = 2
+# Emails whose files this process is storing at once. One whose storage call outlives
+# the deadline keeps its place until the call returns, so hung storage cannot pile up threads.
+MAX_STORING_EMAILS = 8
+_workers = threading.BoundedSemaphore(MAX_STORING_EMAILS)
 
 
 @dataclass
@@ -82,9 +87,6 @@ class EmailFiles:
     unreadable: list[str] = field(default_factory=list)
     # Names of images the body embeds, which the Worker leaves behind as layout.
     embedded: list[str] = field(default_factory=list)
-    # Whether this message took its share of the Connection's budget; a retry of a
-    # message already accepted never does, and stores nothing.
-    reserved: bool = False
 
     @property
     def pending(self) -> list[_File]:
@@ -96,7 +98,6 @@ class EmailFiles:
                 file.refusal = OVER_BUDGET
             else:
                 remaining -= len(file.content)
-        self.reserved = True
 
     @property
     def stored(self) -> list[CommunicationAttachment]:
@@ -168,15 +169,14 @@ class EmailAttachmentStore:
         Until `store` is done the held message names every file as not stored in
         time, which is what the Agent is told if this process never gets there.
         """
-        now = datetime.now(UTC)
 
         def reserve(used: int) -> NormalizedCommunicationEnvelope:
             files.reserve(max(self.config.email_attachment_daily_bytes - used, 0))
             return files.on(envelope)
 
         return InboundHold(
-            until=now + timedelta(seconds=HOLD_DEADLINES * STORE_DEADLINE_SECONDS),
-            budget_since=now - BUDGET_WINDOW,
+            duration=timedelta(seconds=HOLD_DEADLINES * STORE_DEADLINE_SECONDS),
+            budget_window=BUDGET_WINDOW,
             reserve=reserve,
         )
 
@@ -184,6 +184,12 @@ class EmailAttachmentStore:
         """Store the files that were reserved, giving up on any not stored by the deadline."""
         pending = files.pending
         if not pending:
+            return
+        # Refused rather than queued: a file that waited for a worker would be late already.
+        if not _workers.acquire(blocking=False):
+            logger.warning("Email attachment storage is saturated; refusing files for Agent %s", agent_id)
+            for file in pending:
+                file.refusal = UNAVAILABLE
             return
         deadline = time.monotonic() + STORE_DEADLINE_SECONDS
         scope = AuthorizationScope(organization_id=organization_id)
@@ -193,6 +199,23 @@ class EmailAttachmentStore:
         worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="email-attachment")
         try:
             calls = [worker.submit(self._keep, deadline, agent_id, scope, file) for file in pending]
+        except BaseException:
+            worker.shutdown(wait=False, cancel_futures=True)
+            _workers.release()
+            raise
+        # The worker is given back when its last call has really ended, which for a
+        # call still running at the deadline is later than this request.
+        left, counting = [len(calls)], threading.Lock()
+
+        def ended(_call: object) -> None:
+            with counting:
+                left[0] -= 1
+                if left[0] == 0:
+                    _workers.release()
+
+        for call in calls:
+            call.add_done_callback(ended)
+        try:
             wait(calls, timeout=STORE_DEADLINE_SECONDS)
         finally:
             # Files not started never are. The one being stored finishes on its own.

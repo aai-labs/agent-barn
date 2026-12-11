@@ -304,7 +304,7 @@ def test_gateway_journal_failure_does_not_drop_an_event() -> None:
     accepted = service._accept_admitted_payload(connection, plugin, SlackSettings(), {})
 
     assert len(accepted) == 1
-    deliveries.accept_inbound.assert_called_once_with(connection_id=connection.id, envelope=_envelope(), hold=None)
+    deliveries.accept_inbound.assert_called_once_with(connection_id=connection.id, envelope=_envelope())
     plugin.normalize_inbound.assert_called_once()
 
 
