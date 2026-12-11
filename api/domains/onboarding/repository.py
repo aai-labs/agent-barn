@@ -12,12 +12,18 @@ from api.domains.events import ActorIdentity, ActorIdentityType, EventDelivery, 
 from api.domains.events.catalog import EVENT_REGISTRY, PLATFORM_TRIAL_SETTINGS_CHANGED
 from api.domains.events.models import EventScope
 from api.domains.events.repository import OutboxMessageRepository
-from api.domains.onboarding.exceptions import TrialSignupCreditRequired, TrialSignupTierRequired
+from api.domains.onboarding.exceptions import (
+    SignupAllowlistRequired,
+    TrialSignupCreditRequired,
+    TrialSignupTierRequired,
+)
 from api.domains.onboarding.models import (
     TRIAL_SETTINGS_SUBJECT_DISPLAY,
     PlatformTrialSettings,
+    SignupDomainMode,
     TrialGrant,
     TrialSettingsRead,
+    TrialSettingValue,
 )
 from api.domains.usage.plans import OrganizationPlans, TrialTerms
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -65,6 +71,10 @@ class TrialSettingsRepository:
         return TrialSettingsRead(
             self_signup_enabled=row.self_signup_enabled,
             max_active_trials=row.max_active_trials,
+            signup_domain_mode=SignupDomainMode(row.signup_domain_mode),
+            blocked_domains=list(row.blocked_domains),
+            allowed_domains=list(row.allowed_domains),
+            refused_domains_may_subscribe=row.refused_domains_may_subscribe,
             updated_at=row.updated_at,
             **tier_values,
         )
@@ -81,7 +91,7 @@ class TrialSettingsRepository:
 
     def set_settings(
         self,
-        changes: Mapping[str, bool | float | int | None],
+        changes: Mapping[str, TrialSettingValue],
         actor_id: UUID,
         actor_display: str,
     ) -> tuple[TrialSettingsRead, list[UUID]]:
@@ -114,11 +124,17 @@ class TrialSettingsRepository:
                 raise TrialSignupCreditRequired(
                     "Set a trial credit amount greater than $0 before enabling self-signup."
                 )
+            if stored.signup_domain_mode is SignupDomainMode.ALLOWLIST and not stored.allowed_domains:
+                raise SignupAllowlistRequired()
             session.merge(
                 PlatformTrialSettings(
                     id=1,
                     self_signup_enabled=stored.self_signup_enabled,
                     max_active_trials=stored.max_active_trials,
+                    signup_domain_mode=stored.signup_domain_mode,
+                    blocked_domains=stored.blocked_domains,
+                    allowed_domains=stored.allowed_domains,
+                    refused_domains_may_subscribe=stored.refused_domains_may_subscribe,
                     updated_at=now,
                     updated_by=actor_id,
                 )

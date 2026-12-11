@@ -1054,7 +1054,7 @@ class OrganizationTrialExpiredPayload(BaseModel):
 
 class PlatformTrialSettingsChangedPayload(BaseModel):
     """One changed trial setting, named by `setting`, before and after. None is a removed
-    cap on active trials."""
+    cap on active trials; a sign-up domain setting is its mode or its whole list."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1062,8 +1062,8 @@ class PlatformTrialSettingsChangedPayload(BaseModel):
     actor_display: str
     subject_display: str
     setting: str
-    previous: bool | float | None
-    current: bool | float | None
+    previous: bool | float | str | list[str] | None
+    current: bool | float | str | list[str] | None
 
 
 class PlatformCreditPurchaseUnappliedPayload(BaseModel):

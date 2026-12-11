@@ -5,10 +5,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/shared/api";
 import { createQueryKeyStructure } from "@/shared/query-keys";
 
-import { TrialSettingsSchema, type TrialSettings } from "../schemas";
+import { TrialSettingsSchema, type SignupDomainMode, type TrialSettings } from "../schemas";
 
 const BASE = "/api/v1/platform/settings/trial";
 const KEY = createQueryKeyStructure("platform-trial-settings").detail("settings");
+
+export type TrialSettingsChanges = Partial<{
+  selfSignupEnabled: boolean;
+  creditUsd: number;
+  agentLimit: number;
+  maxActiveTrials: number | null;
+  signupDomainMode: SignupDomainMode;
+  blockedDomains: string[];
+  allowedDomains: string[];
+  refusedDomainsMaySubscribe: boolean;
+}>;
 
 export function useTrialSettings() {
   const client = useQueryClient();
@@ -17,7 +28,8 @@ export function useTrialSettings() {
     queryFn: async () => (await api.get<TrialSettings>(BASE, { schema: TrialSettingsSchema })).data,
   });
   const save = useMutation({
-    mutationFn: async (settings: { selfSignupEnabled: boolean; creditUsd: number; agentLimit: number; maxActiveTrials: number | null }) =>
+    // Settings left out stay as they are.
+    mutationFn: async (settings: TrialSettingsChanges) =>
       (await api.put<TrialSettings>(BASE, settings, { schema: TrialSettingsSchema })).data,
     onSuccess: (data) => client.setQueryData(KEY, data),
   });
