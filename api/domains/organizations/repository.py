@@ -223,8 +223,9 @@ class OrganizationRepository:
         return _deduped_recipients(rows)
 
     def find_platform_admin_recipients(self) -> list[tuple[str, str | None]]:
-        """Platform Administrators, for the one budget event that is our problem too:
-        an Organization cut off from model calls is a support ticket inbound."""
+        """Platform Administrators: for the one budget event that is our problem too (an
+        Organization cut off from model calls is a support ticket inbound), and for the
+        platform's own storage filling up (AF-544)."""
         with Session(self.delegate.engine) as session:
             rows = session.exec(select(User.email, User.full_name).where(col(User.is_platform_admin).is_(True))).all()
         return _deduped_recipients(rows)

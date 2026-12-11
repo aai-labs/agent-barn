@@ -285,8 +285,9 @@ storageMoveResume:
 
 volumeAlerts:
   # Emails an Organization's Owners and Admins when one of its Agents' volumes reaches 75%
-  # and again at 90%, and records each Agent's volume for its storage tile (AF-543). Off
-  # here switches the emails off for the whole deployment.
+  # and again at 90%, and records each Agent's volume for its storage tile (AF-543); then
+  # emails Platform Administrators the same way about the platform's own volumes and node
+  # disks (AF-544). Off here switches both off for the whole deployment.
   enabled: true
   # Every ten minutes. Every minute ending in 0 then runs three CronJobs, the most any
   # minute does; a five-minute slot would give some minute a fourth.
