@@ -535,7 +535,10 @@ jobs:
   # is published by deploy-public.yml, which is what deploys api.agentbarn.dev.
   deploy-worker:
     needs: [detect-changes, resolve-env, deploy]
-    if: ${{ needs.detect-changes.outputs.worker == 'true' && needs.deploy.result == 'success' }}
+    # !cancelled(): resolve-env needs every push-* job, and the ones for unchanged
+    # components are always skipped. Without it, that skip propagates here and the
+    # Worker is never published, however its files change.
+    if: ${{ !cancelled() && needs.detect-changes.outputs.worker == 'true' && needs.deploy.result == 'success' }}
     uses: ./.github/workflows/worker.yml
     secrets: inherit
     with:

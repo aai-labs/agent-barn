@@ -404,7 +404,8 @@ jobs:
   # domain set, a missing secret does fail the publish, which is the point.
   deploy-worker:
     needs: [resolve, deploy]
-    if: ${{ needs.deploy.result == 'success' && vars.PUBLIC_AGENT_EMAIL_DOMAIN != '' }}
+    # !cancelled(): a skipped `push` (skip_build) must not skip the Worker publish.
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && vars.PUBLIC_AGENT_EMAIL_DOMAIN != '' }}
     uses: ./.github/workflows/worker.yml
     secrets: inherit
     with:
