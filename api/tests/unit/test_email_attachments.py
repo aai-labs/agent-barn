@@ -1,5 +1,7 @@
 import base64
 import threading
+import time
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import Mock
@@ -11,12 +13,29 @@ from fastapi import HTTPException
 from api.core.config import Config
 from api.domains.communications import email_attachments
 from api.domains.communications.email_attachments import (
+    NOT_CONFIGURED,
     NOT_IN_TIME,
     OVER_BUDGET,
+    UNAVAILABLE,
     EmailAttachmentStore,
+    EmailFiles,
     _decode,
+    _File,
     _filename,
     _media_type,
+)
+from api.domains.communications.models import (
+    CommunicationSender,
+    ConversationLocation,
+    NormalizedCommunicationEnvelope,
+)
+
+_ENVELOPE = NormalizedCommunicationEnvelope(
+    provider_message_id="<m@x.test>",
+    sender=CommunicationSender(id="jane@acme.test"),
+    location=ConversationLocation(id="jane@acme.test", type="DM"),
+    text="hi",
+    occurred_at=datetime(2026, 12, 11, tzinfo=UTC),
 )
 
 
@@ -28,22 +47,18 @@ def _file(filename: str, content: bytes = b"%PDF") -> dict[str, str]:
     }
 
 
-def _store(*, endpoint: str = "http://garage.test", daily_bytes: int = 1000, used_bytes: int = 0):
+def _store(*, endpoint: str = "http://garage.test", daily_bytes: int = 1000, bucket_state: str | None = "READY"):
     """A store over storage that keeps every file; also returns the Artifact service and bucket journal."""
     artifacts = Mock()
-    artifacts.create.side_effect = lambda agent_id, scope, payload: SimpleNamespace(id=uuid4(), payload=payload)
+    artifacts.create.side_effect = lambda agent_id, scope, payload: SimpleNamespace(id=uuid4(), state="UPLOADING")
     artifacts.publish.side_effect = lambda artifact_id, agent_id, scope, content: SimpleNamespace(
         id=artifact_id, content_type="application/pdf", filename=f"{len(content)}-bytes.pdf", size=len(content)
     )
     buckets = Mock()
-    buckets.status.return_value = SimpleNamespace(state="READY")
-    deliveries = Mock()
-    deliveries.inbound_attachment_bytes_since.return_value = used_bytes
+    buckets.status.return_value = SimpleNamespace(state=bucket_state) if bucket_state else None
     store = EmailAttachmentStore(
         artifacts=artifacts,
         buckets=buckets,
-        provisioner=Mock(),
-        deliveries=deliveries,
         config=cast(
             Config,
             SimpleNamespace(
@@ -56,25 +71,48 @@ def _store(*, endpoint: str = "http://garage.test", daily_bytes: int = 1000, use
     return store, artifacts, buckets
 
 
-def _stored(store: EmailAttachmentStore, files: list[dict[str, str]]):
-    return store.store(uuid4(), uuid4(), uuid4(), files)
+def _stored(store: EmailAttachmentStore, files: list[dict[str, str]], used_bytes: int = 0) -> EmailFiles:
+    """What becomes of an email's files once its Connection has already used `used_bytes` of its budget."""
+    received = store.receive(uuid4(), uuid4(), files)
+    store.hold(received, _ENVELOPE).reserve(used_bytes)
+    store.store(received, uuid4(), uuid4())
+    return received
 
 
-def test_files_not_stored_before_the_deadline_are_refused_and_the_rest_are_not_started(monkeypatch) -> None:
+def test_files_not_stored_before_the_deadline_are_refused_and_the_rest_are_never_started(monkeypatch) -> None:
     store, artifacts, _ = _store()
     monkeypatch.setattr(email_attachments, "STORE_DEADLINE_SECONDS", 0.2)
-    storage_answers = threading.Event()
+    storage_answers, stored_late = threading.Event(), threading.Event()
     publish = artifacts.publish.side_effect
-    artifacts.publish.side_effect = lambda *args: storage_answers.wait(10) and publish(*args)
+
+    def slow_publish(*args):
+        storage_answers.wait(10)
+        stored_late.set()
+        return publish(*args)
+
+    artifacts.publish.side_effect = slow_publish
 
     try:
-        files = _stored(store, [_file("slow.pdf"), _file("next.pdf")])
+        files = _stored(store, [_file("slow.pdf", b"x" * 30), _file("next.pdf", b"x" * 50)])
     finally:
         storage_answers.set()
 
     assert files.stored == []
     assert files.refused == [f"slow.pdf: {NOT_IN_TIME}", f"next.pdf: {NOT_IN_TIME}"]
+    # slow.pdf may still land, so its bytes stay counted; next.pdf was never started and never is.
+    assert files.held_bytes == 30
+    assert stored_late.wait(5)
+    time.sleep(0.05)
     assert artifacts.create.call_count == 1
+
+
+def test_a_storage_call_that_starts_after_the_deadline_stores_nothing() -> None:
+    store, artifacts, _ = _store()
+
+    with pytest.raises(TimeoutError):
+        store._keep(time.monotonic() - 1, uuid4(), Mock(), _File("late.pdf", b"%PDF"))
+
+    assert artifacts.create.called is False
 
 
 def test_only_the_first_ten_files_of_an_email_are_kept() -> None:
@@ -85,6 +123,17 @@ def test_only_the_first_ten_files_of_an_email_are_kept() -> None:
     assert len(files.stored) == 10
     assert files.refused == ["11.pdf: only the first 10 files of an email are kept"]
     assert artifacts.create.call_count == 10
+
+
+def test_refused_files_are_named_up_to_a_limit_and_the_rest_are_counted() -> None:
+    store, _, _ = _store()
+
+    files = _stored(store, [_file(f"{number}.pdf") for number in range(1, 41)])
+
+    assert len(files.stored) == 10
+    assert len(files.refused) == 21
+    assert files.refused[19] == "30.pdf: only the first 10 files of an email are kept"
+    assert files.refused[20] == "and 10 more files were not accepted"
 
 
 def test_a_file_storage_fails_on_is_refused_in_the_senders_terms_and_the_others_are_kept() -> None:
@@ -102,6 +151,7 @@ def test_a_file_storage_fails_on_is_refused_in_the_senders_terms_and_the_others_
 
     assert [file.size_bytes for file in files.stored] == [5, 5]
     assert files.refused == ["b.pdf: file storage was unavailable, so the sender should send it again later"]
+    assert files.held_bytes == 10
 
 
 def test_a_file_over_the_artifact_limit_is_refused_with_the_limit() -> None:
@@ -113,22 +163,62 @@ def test_a_file_over_the_artifact_limit_is_refused_with_the_limit() -> None:
     assert files.refused == ["huge.pdf: it is larger than the 25 MB a single file may be"]
 
 
-def test_files_past_the_connections_daily_budget_are_refused_while_smaller_ones_still_fit() -> None:
-    store, _, _ = _store(daily_bytes=1000, used_bytes=900)
+def test_a_file_the_agent_already_holds_is_delivered_without_publishing_it_again() -> None:
+    store, artifacts, _ = _store()
+    held = SimpleNamespace(id=uuid4(), state="READY", content_type="application/pdf", filename="q.pdf", size=4)
+    artifacts.create.side_effect = None
+    artifacts.create.return_value = held
+    artifacts.publish.side_effect = HTTPException(403, "Workflow publication requires the owning runtime credential")
 
-    files = _stored(store, [_file("a.pdf", b"x" * 60), _file("b.pdf", b"x" * 60), _file("c.pdf", b"x" * 40)])
+    files = _stored(store, [_file("q.pdf")])
+
+    assert [(file.id, file.filename, file.size_bytes) for file in files.stored] == [(str(held.id), "q.pdf", 4)]
+    assert files.refused == []
+    assert artifacts.publish.called is False
+
+
+def test_files_past_the_connections_daily_budget_are_refused_while_smaller_ones_still_fit() -> None:
+    store, _, _ = _store(daily_bytes=1000)
+
+    files = _stored(
+        store, [_file("a.pdf", b"x" * 60), _file("b.pdf", b"x" * 60), _file("c.pdf", b"x" * 40)], used_bytes=900
+    )
 
     assert [file.size_bytes for file in files.stored] == [60, 40]
     assert files.refused == [f"b.pdf: {OVER_BUDGET}"]
+    assert files.held_bytes == 100
 
 
-def test_without_artifact_storage_files_are_refused_and_no_bucket_is_reserved() -> None:
+def test_a_message_held_while_its_files_are_stored_names_them_as_not_stored_and_counts_their_bytes() -> None:
+    store, artifacts, _ = _store()
+    received = store.receive(uuid4(), uuid4(), [_file("a.pdf", b"x" * 60)])
+
+    held = store.hold(received, _ENVELOPE).reserve(0)
+
+    assert held.attachments == []
+    assert held.provider_metadata == {"refused_attachments": f"a.pdf: {NOT_IN_TIME}", "held_file_bytes": 60}
+    assert artifacts.create.called is False
+
+
+def test_without_artifact_storage_files_are_refused_and_no_bucket_is_looked_up() -> None:
     store, artifacts, buckets = _store(endpoint="")
-    buckets.status.return_value = None
 
-    files = _stored(store, [_file("a.pdf")])
+    files = store.receive(uuid4(), uuid4(), [_file("a.pdf")])
 
-    assert files.refused == ["a.pdf: this agent cannot receive files"]
+    assert (files.refused, files.pending) == ([f"a.pdf: {NOT_CONFIGURED}"], [])
+    assert (buckets.status.called, artifacts.create.called) == (False, False)
+
+
+@pytest.mark.parametrize(
+    ("bucket_state", "reason"),
+    [(None, NOT_CONFIGURED), ("DELETED", NOT_CONFIGURED), ("PENDING", UNAVAILABLE)],
+)
+def test_an_email_never_requests_storage_for_an_agent_that_has_none(bucket_state, reason) -> None:
+    store, artifacts, buckets = _store(bucket_state=bucket_state)
+
+    files = store.receive(uuid4(), uuid4(), [_file("a.pdf")])
+
+    assert (files.refused, files.pending) == ([f"a.pdf: {reason}"], [])
     assert (buckets.reserve.called, artifacts.create.called) == (False, False)
 
 

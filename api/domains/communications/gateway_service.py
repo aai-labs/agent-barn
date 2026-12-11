@@ -12,7 +12,7 @@ from api.core.config import Config
 from api.domains.agents.models import Agent, AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.communications.addressing import extract_local_part
-from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
+from api.domains.communications.delivery_repository import CommunicationDeliveryRepository, InboundHold
 from api.domains.communications.email_address_repository import AgentEmailAddressRepository
 from api.domains.communications.email_attachments import EmailAttachmentStore
 from api.domains.communications.error_details import normalize_communication_error
@@ -33,10 +33,6 @@ from api.domains.communications.plugins.base import (
     GatewayDeliveryPlugin,
     InboundAdmissionResult,
     PlatformSettings,
-)
-from api.domains.communications.plugins.email import (
-    EMBEDDED_ATTACHMENTS_METADATA_KEY,
-    REFUSED_ATTACHMENTS_METADATA_KEY,
 )
 from api.domains.communications.plugins.registry import PlatformPluginRegistry
 from api.domains.communications.repository import CommunicationConnectionRepository
@@ -69,6 +65,7 @@ class CommunicationsGatewayService:
         self,
         connection_id: UUID,
         envelope: NormalizedCommunicationEnvelope,
+        hold: InboundHold | None = None,
     ) -> AcceptedCommunicationRead:
         connection = self.connection_repository.get_active(connection_id)
         if connection is None or not connection.enabled:
@@ -77,6 +74,7 @@ class CommunicationsGatewayService:
         accepted = self.delivery_repository.accept_inbound(
             connection_id=connection_id,
             envelope=envelope,
+            hold=hold,
         )
         connection = self.connection_repository.get_active(connection_id)
         if connection is not None:
@@ -265,7 +263,7 @@ class CommunicationsGatewayService:
         plugin: GatewayDeliveryPlugin,
         settings: PlatformSettings,
         payload: dict[str, Any],
-        prepare: Callable[[NormalizedCommunicationEnvelope], NormalizedCommunicationEnvelope] | None = None,
+        accept: Callable[[NormalizedCommunicationEnvelope], AcceptedCommunicationRead] | None = None,
     ) -> list[AcceptedCommunicationRead]:
         self._record_journal(
             connection,
@@ -288,7 +286,7 @@ class CommunicationsGatewayService:
         envelopes = list(admission)
         accepted: list[AcceptedCommunicationRead] = []
         for envelope in envelopes:
-            result = self.accept_inbound(connection.id, prepare(envelope) if prepare else envelope)
+            result = accept(envelope) if accept else self.accept_inbound(connection.id, envelope)
             accepted.append(result)
         return accepted
 
@@ -383,25 +381,32 @@ class CommunicationsGatewayService:
 
         # Files are kept only once the sender is admitted, so a refused sender
         # cannot write into the Agent's storage.
-        def with_attachments(envelope: NormalizedCommunicationEnvelope) -> NormalizedCommunicationEnvelope:
-            # The sender's server retries with the same Message-ID when the Worker
-            # fails after this API accepted; its files are already kept.
-            if self.delivery_repository.inbound_exists(connection.id, envelope.provider_message_id):
-                return envelope
-            files = self.email_attachments.store(
-                connection.id,
+        def accept_with_files(envelope: NormalizedCommunicationEnvelope) -> AcceptedCommunicationRead:
+            files = self.email_attachments.receive(
                 connection.agent_id,
                 connection.organization_id,
                 payload.get("attachments"),
                 payload.get("skipped_attachments"),
             )
-            if not files.stored and not files.refused and not files.embedded:
-                return envelope
-            metadata = dict(envelope.provider_metadata)
-            if files.refused:
-                metadata[REFUSED_ATTACHMENTS_METADATA_KEY] = "\n".join(files.refused)
-            if files.embedded:
-                metadata[EMBEDDED_ATTACHMENTS_METADATA_KEY] = "\n".join(files.embedded)
-            return envelope.model_copy(update={"attachments": files.stored, "provider_metadata": metadata})
+            if not files.pending:
+                return self.accept_inbound(connection.id, files.on(envelope))
+            # The message is accepted first and held back from the Runtime while its
+            # files are stored. The sender's server retries with the same Message-ID
+            # when the Worker fails after this point, and that retry finds the message
+            # accepted: it reserves nothing and stores nothing.
+            accepted = self.accept_inbound(connection.id, envelope, self.email_attachments.hold(files, envelope))
+            if not files.reserved:
+                return accepted
+            try:
+                self.email_attachments.store(files, connection.agent_id, connection.organization_id)
+            finally:
+                if self.delivery_repository.release_held_inbound(accepted.delivery_id, files.on(envelope)):
+                    self._publish_signal(
+                        connection.agent_id,
+                        CommunicationSignal(
+                            type=CommunicationSignalType.DELIVERY_AVAILABLE, delivery_id=accepted.delivery_id
+                        ),
+                    )
+            return accepted
 
-        return self._accept_admitted_payload(connection, plugin, settings, payload, with_attachments)
+        return self._accept_admitted_payload(connection, plugin, settings, payload, accept_with_files)

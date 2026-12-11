@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -50,6 +51,27 @@ class CommunicationDeliveryCancelledError(RuntimeError):
     pass
 
 
+# Where an inbound envelope's provider metadata records the bytes of files it holds
+# against its Connection's storage budget.
+HELD_FILE_BYTES_KEY = "held_file_bytes"
+
+
+@dataclass(frozen=True)
+class InboundHold:
+    """Accept a message whose files are still being stored, without delivering it yet.
+
+    Its place and its bytes are taken in the transaction that holds the Connection
+    row: a retry of the same message finds it accepted and stores nothing, and no
+    other message to the Connection can count on the same budget. The Runtime
+    cannot claim it before `release_held_inbound`, or `until` if that never comes.
+    """
+
+    until: datetime
+    budget_since: datetime
+    # Given the bytes the Connection's messages hold since `budget_since`, the message to hold.
+    reserve: Callable[[int], NormalizedCommunicationEnvelope]
+
+
 _BLOCKING_OUTBOUND_STATUSES = (
     CommunicationDeliveryStatus.PENDING,
     CommunicationDeliveryStatus.PROCESSING,
@@ -69,6 +91,7 @@ class CommunicationDeliveryRepository:
         *,
         connection_id: UUID,
         envelope: NormalizedCommunicationEnvelope,
+        hold: InboundHold | None = None,
     ) -> AcceptedCommunicationRead:
         now = datetime.now(UTC)
         with Session(self.delegate.engine) as session:
@@ -122,6 +145,10 @@ class CommunicationDeliveryRepository:
                     duplicate=True,
                 )
 
+            available_at = now
+            if hold is not None:
+                envelope = hold.reserve(self._held_file_bytes(session, connection_id, hold.budget_since))
+                available_at = hold.until
             delivery_status = (
                 CommunicationDeliveryStatus.PENDING
                 if agent.status == AgentStatus.RUNNING
@@ -136,7 +163,7 @@ class CommunicationDeliveryRepository:
                 status=delivery_status,
                 idempotency_key=envelope.provider_message_id,
                 ordering_key=self.ordering_key(connection_id, envelope),
-                available_at=now,
+                available_at=available_at,
                 completed_at=now if delivery_status == CommunicationDeliveryStatus.UNAVAILABLE else None,
                 last_error_code="AGENT_STOPPED" if delivery_status == CommunicationDeliveryStatus.UNAVAILABLE else None,
                 last_error_message="Agent was not running when the message arrived"
@@ -245,36 +272,44 @@ class CommunicationDeliveryRepository:
                 envelope=NormalizedCommunicationEnvelope.model_validate(delivery.envelope),
             )
 
-    def inbound_exists(self, connection_id: UUID, idempotency_key: str) -> bool:
-        """Whether this provider message was already accepted, so a retry can skip its own preparation."""
+    def release_held_inbound(self, delivery_id: UUID, envelope: NormalizedCommunicationEnvelope) -> bool:
+        """Deliver a held message as `envelope`. False once its hold has lapsed: it is the Runtime's as it was."""
+        now = datetime.now(UTC)
         with Session(self.delegate.engine) as session:
-            return (
-                session.exec(
-                    select(CommunicationDelivery.id).where(
-                        col(CommunicationDelivery.connection_id) == connection_id,
-                        col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
-                        col(CommunicationDelivery.idempotency_key) == idempotency_key,
-                    )
-                ).first()
-                is not None
-            )
+            delivery = session.exec(
+                select(CommunicationDelivery)
+                .where(
+                    col(CommunicationDelivery.id) == delivery_id,
+                    col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
+                    col(CommunicationDelivery.available_at) > now,
+                )
+                .with_for_update()
+            ).one_or_none()
+            if delivery is None:
+                return False
+            delivery.envelope = envelope.model_dump(mode="json")
+            delivery.available_at = now
+            session.add(delivery)
+            session.commit()
+            return True
 
-    def inbound_attachment_bytes_since(self, connection_id: UUID, since: datetime) -> int:
-        """Bytes of files the Connection's accepted inbound messages have carried since `since`."""
-        with Session(self.delegate.engine) as session:
-            total = session.connection().execute(
-                sa.text(
-                    "SELECT COALESCE(SUM((file->>'size_bytes')::bigint), 0) "
-                    "FROM communication_delivery AS delivery "
-                    "CROSS JOIN LATERAL jsonb_array_elements("
-                    "CASE WHEN jsonb_typeof(delivery.envelope->'attachments') = 'array' "
-                    "THEN delivery.envelope->'attachments' ELSE '[]'::jsonb END) AS file "
-                    "WHERE delivery.connection_id = :connection_id AND delivery.direction = :direction "
-                    "AND delivery.created_at >= :since"
-                ),
-                {"connection_id": connection_id, "direction": CommunicationDirection.INBOUND.value, "since": since},
-            )
-            return int(total.scalar_one())
+    @staticmethod
+    def _held_file_bytes(session: Session, connection_id: UUID, since: datetime) -> int:
+        """Bytes of files the Connection's inbound messages accepted since `since` hold against its budget."""
+        total = session.connection().execute(
+            sa.text(
+                "SELECT COALESCE(SUM((envelope->'provider_metadata'->>:key)::bigint), 0) "
+                "FROM communication_delivery "
+                "WHERE connection_id = :connection_id AND direction = :direction AND created_at >= :since"
+            ),
+            {
+                "key": HELD_FILE_BYTES_KEY,
+                "connection_id": connection_id,
+                "direction": CommunicationDirection.INBOUND.value,
+                "since": since,
+            },
+        )
+        return int(total.scalar_one())
 
     def find_active_inbound_delivery(
         self,

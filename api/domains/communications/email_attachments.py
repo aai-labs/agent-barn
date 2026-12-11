@@ -13,8 +13,7 @@ import mimetypes
 import re
 import time
 import unicodedata
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -26,17 +25,21 @@ from injector import inject, singleton
 from api.core.config import Config
 from api.domains.artifacts.buckets import ArtifactBucketRepository
 from api.domains.artifacts.models import ArtifactCreate
-from api.domains.artifacts.provisioning import ArtifactBucketProvisioner
 from api.domains.artifacts.service import ArtifactService
-from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
-from api.domains.communications.models import CommunicationAttachment
+from api.domains.communications.delivery_repository import HELD_FILE_BYTES_KEY, InboundHold
+from api.domains.communications.models import CommunicationAttachment, NormalizedCommunicationEnvelope
+from api.domains.communications.plugins.email import (
+    EMBEDDED_ATTACHMENTS_METADATA_KEY,
+    REFUSED_ATTACHMENTS_METADATA_KEY,
+)
 from api.domains.rbac.policy import AuthorizationScope
 
 logger = logging.getLogger(__name__)
 
 MAX_EMAIL_ATTACHMENTS = 10
-# Names only, so a message cannot grow the prompt without bound.
-MAX_NAMED_SKIPPED = 20
+# A message cannot grow the prompt without bound: each list names this many files
+# at most, and the refused list counts the rest.
+MAX_NAMED_FILES = 20
 FILENAME_LIMIT = 255
 MEDIA_TYPE = re.compile(r"^[\w.+-]+/[\w.+-]+$")
 FALLBACK_MEDIA_TYPE = "application/octet-stream"
@@ -54,18 +57,79 @@ UNAVAILABLE = "file storage was unavailable, so the sender should send it again 
 NOT_CONFIGURED = "this agent cannot receive files"
 OVER_BUDGET = "this agent has received as many files by email as it may keep in a day"
 BUDGET_WINDOW = timedelta(days=1)
-# A storage call cannot be interrupted, so each runs on a worker the request stops
-# waiting for at the deadline. A file that lands after it is unreferenced and expires.
-_workers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="email-attachment")
+# If this process dies while storing, the message is delivered once its hold lapses,
+# with every file it was still storing named as not stored in time.
+HOLD_DEADLINES = 2
 
 
 @dataclass
-class EmailAttachments:
-    stored: list[CommunicationAttachment] = field(default_factory=list)
-    # "filename: reason" for each file the Agent was sent but cannot open.
-    refused: list[str] = field(default_factory=list)
+class _File:
+    filename: str
+    content: bytes = b""
+    media_type: str = FALLBACK_MEDIA_TYPE
+    refusal: str | None = None
+    stored: CommunicationAttachment | None = None
+    # Its storage call was still running at the deadline, so its bytes may yet land.
+    unsettled: bool = False
+
+
+@dataclass
+class EmailFiles:
+    """The files one email carries: which the Agent gets, which it does not and why."""
+
+    files: list[_File] = field(default_factory=list)
+    # Parts the Worker could not read, which never had bytes to store.
+    unreadable: list[str] = field(default_factory=list)
     # Names of images the body embeds, which the Worker leaves behind as layout.
     embedded: list[str] = field(default_factory=list)
+    # Whether this message took its share of the Connection's budget; a retry of a
+    # message already accepted never does, and stores nothing.
+    reserved: bool = False
+
+    @property
+    def pending(self) -> list[_File]:
+        return [file for file in self.files if file.stored is None and file.refusal is None]
+
+    def reserve(self, remaining: int) -> None:
+        for file in self.pending:
+            if len(file.content) > remaining:
+                file.refusal = OVER_BUDGET
+            else:
+                remaining -= len(file.content)
+        self.reserved = True
+
+    @property
+    def stored(self) -> list[CommunicationAttachment]:
+        return [file.stored for file in self.files if file.stored is not None]
+
+    @property
+    def refused(self) -> list[str]:
+        """ "filename: reason" for each file the Agent was sent but cannot open."""
+        lines = [f"{name}: {UNREADABLE}" for name in self.unreadable]
+        # A file still waiting is one this process never came back for.
+        lines += [f"{file.filename}: {file.refusal or NOT_IN_TIME}" for file in self.files if file.stored is None]
+        if len(lines) <= MAX_NAMED_FILES:
+            return lines
+        return [*lines[:MAX_NAMED_FILES], f"and {len(lines) - MAX_NAMED_FILES} more files were not accepted"]
+
+    @property
+    def held_bytes(self) -> int:
+        """Bytes this message holds against its Connection's budget: stored, or possibly about to be."""
+        return sum(len(file.content) for file in self.files if file.unsettled or file.refusal is None)
+
+    def on(self, envelope: NormalizedCommunicationEnvelope) -> NormalizedCommunicationEnvelope:
+        """The message as the Agent should get it now, with its files and what became of the rest."""
+        stored, refused, embedded = self.stored, self.refused, self.embedded[:MAX_NAMED_FILES]
+        if not stored and not refused and not embedded:
+            return envelope
+        metadata = dict(envelope.provider_metadata)
+        if refused:
+            metadata[REFUSED_ATTACHMENTS_METADATA_KEY] = "\n".join(refused)
+        if embedded:
+            metadata[EMBEDDED_ATTACHMENTS_METADATA_KEY] = "\n".join(embedded)
+        if self.held_bytes:
+            metadata[HELD_FILE_BYTES_KEY] = self.held_bytes
+        return envelope.model_copy(update={"attachments": stored, "provider_metadata": metadata})
 
 
 @inject
@@ -74,63 +138,93 @@ class EmailAttachments:
 class EmailAttachmentStore:
     artifacts: ArtifactService
     buckets: ArtifactBucketRepository
-    provisioner: ArtifactBucketProvisioner
-    deliveries: CommunicationDeliveryRepository
     config: Config
 
-    def store(
-        self, connection_id: UUID, agent_id: UUID, organization_id: UUID, raw: Any, skipped: Any = None
-    ) -> EmailAttachments:
+    def receive(self, agent_id: UUID, organization_id: UUID, raw: Any, skipped: Any = None) -> EmailFiles:
+        """Name every file of an email and decide which could be stored. Nothing is written yet."""
         entries = _entries(raw)
-        result = EmailAttachments()
-        for index, entry in enumerate(_entries(skipped)[:MAX_NAMED_SKIPPED], start=len(entries) + 1):
+        result = EmailFiles()
+        for index, entry in enumerate(_entries(skipped), start=len(entries) + 1):
             filename = _filename(entry.get("filename"), _media_type(entry.get("content_type")), index)
-            if entry.get("reason") == "embedded":
-                result.embedded.append(filename)
-            else:
-                result.refused.append(f"{filename}: {UNREADABLE}")
-        if not entries:
-            return result
-        deadline = time.monotonic() + STORE_DEADLINE_SECONDS
-        configured = bool(self.config.artifact_s3_endpoint_url)
-        if configured:
-            try:
-                _within(deadline, self._ensure_storage, agent_id, organization_id)
-            except TimeoutError:
-                pass
-        budget = self._remaining_budget(connection_id) if configured else 0
-        scope = AuthorizationScope(organization_id=organization_id)
+            (result.embedded if entry.get("reason") == "embedded" else result.unreadable).append(filename)
+        unusable = self._unusable(agent_id, organization_id) if entries else None
         for index, entry in enumerate(entries, start=1):
             media_type = _media_type(entry.get("content_type"))
-            filename = _filename(entry.get("filename"), media_type, index)
+            file = _File(_filename(entry.get("filename"), media_type, index), media_type=media_type)
+            result.files.append(file)
             if index > MAX_EMAIL_ATTACHMENTS:
-                result.refused.append(f"{filename}: only the first {MAX_EMAIL_ATTACHMENTS} files of an email are kept")
-                continue
-            if not configured:
-                result.refused.append(f"{filename}: {NOT_CONFIGURED}")
-                continue
-            content = _decode(entry.get("content"))
-            if content is None:
-                result.refused.append(f"{filename}: {UNREADABLE}")
-                continue
-            if len(content) > budget:
-                result.refused.append(f"{filename}: {OVER_BUDGET}")
-                continue
-            try:
-                result.stored.append(_within(deadline, self._keep, agent_id, scope, filename, media_type, content))
-                budget -= len(content)
-            except TimeoutError:
-                result.refused.append(f"{filename}: {NOT_IN_TIME}")
-            except HTTPException as exc:
-                result.refused.append(f"{filename}: {self._reason(exc)}")
-            except Exception as exc:
-                logger.warning("Email attachment storage failed for Agent %s (%s)", agent_id, type(exc).__name__)
-                result.refused.append(f"{filename}: {UNAVAILABLE}")
+                file.refusal = f"only the first {MAX_EMAIL_ATTACHMENTS} files of an email are kept"
+            elif unusable:
+                file.refusal = unusable
+            elif (content := _decode(entry.get("content"))) is None:
+                file.refusal = UNREADABLE
+            else:
+                file.content = content
         return result
 
-    def _remaining_budget(self, connection_id: UUID) -> int:
-        used = self.deliveries.inbound_attachment_bytes_since(connection_id, datetime.now(UTC) - BUDGET_WINDOW)
-        return max(self.config.email_attachment_daily_bytes - used, 0)
+    def hold(self, files: EmailFiles, envelope: NormalizedCommunicationEnvelope) -> InboundHold:
+        """Accept the message before its files are stored, with their bytes set against the budget.
+
+        Until `store` is done the held message names every file as not stored in
+        time, which is what the Agent is told if this process never gets there.
+        """
+        now = datetime.now(UTC)
+
+        def reserve(used: int) -> NormalizedCommunicationEnvelope:
+            files.reserve(max(self.config.email_attachment_daily_bytes - used, 0))
+            return files.on(envelope)
+
+        return InboundHold(
+            until=now + timedelta(seconds=HOLD_DEADLINES * STORE_DEADLINE_SECONDS),
+            budget_since=now - BUDGET_WINDOW,
+            reserve=reserve,
+        )
+
+    def store(self, files: EmailFiles, agent_id: UUID, organization_id: UUID) -> None:
+        """Store the files that were reserved, giving up on any not stored by the deadline."""
+        pending = files.pending
+        if not pending:
+            return
+        deadline = time.monotonic() + STORE_DEADLINE_SECONDS
+        scope = AuthorizationScope(organization_id=organization_id)
+        # A storage call cannot be interrupted, so the files are stored on a worker the
+        # request stops waiting for at the deadline. Each email has its own, so a slow
+        # one never makes another's files late.
+        worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="email-attachment")
+        try:
+            calls = [worker.submit(self._keep, deadline, agent_id, scope, file) for file in pending]
+            wait(calls, timeout=STORE_DEADLINE_SECONDS)
+        finally:
+            # Files not started never are. The one being stored finishes on its own.
+            worker.shutdown(wait=False, cancel_futures=True)
+        for file, call in zip(pending, calls, strict=True):
+            if call.cancelled():
+                file.refusal = NOT_IN_TIME
+            elif not call.done():
+                file.refusal, file.unsettled = NOT_IN_TIME, True
+            else:
+                try:
+                    file.stored = call.result()
+                except TimeoutError:
+                    file.refusal = NOT_IN_TIME
+                except HTTPException as exc:
+                    file.refusal = self._reason(exc)
+                except Exception as exc:
+                    logger.warning("Email attachment storage failed for Agent %s (%s)", agent_id, type(exc).__name__)
+                    file.refusal = UNAVAILABLE
+
+    def _unusable(self, agent_id: UUID, organization_id: UUID) -> str | None:
+        """Why this Agent cannot be given files right now, if it cannot.
+
+        Storage is only ever requested by an authorized Provision action
+        (docs/features/rbac/IMPLEMENTATION-BRIEF.md). An email never requests it.
+        """
+        if not self.config.artifact_s3_endpoint_url:
+            return NOT_CONFIGURED
+        bucket = self.buckets.status(agent_id, organization_id)
+        if bucket is None or bucket.state in {"DELETING", "DELETED"}:
+            return NOT_CONFIGURED
+        return None if bucket.state == "READY" else UNAVAILABLE
 
     def _reason(self, refusal: HTTPException) -> str:
         """Say why in the sender's terms; the Artifact API words its errors for an uploading client."""
@@ -139,51 +233,30 @@ class EmailAttachmentStore:
             return f"it is larger than the {megabytes} MB a single file may be"
         return UNAVAILABLE
 
-    def _keep(
-        self, agent_id: UUID, scope: AuthorizationScope, filename: str, media_type: str, content: bytes
-    ) -> CommunicationAttachment:
-        created = self.artifacts.create(
+    def _keep(self, deadline: float, agent_id: UUID, scope: AuthorizationScope, file: _File) -> CommunicationAttachment:
+        # The Agent has been told this file was not stored, so it must not be.
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        kept = self.artifacts.create(
             agent_id,
             scope,
             ArtifactCreate(
-                filename=filename,
-                content_type=media_type,
-                size=len(content),
-                checksum=hashlib.sha256(content).hexdigest(),
+                filename=file.filename,
+                content_type=file.media_type,
+                size=len(file.content),
+                checksum=hashlib.sha256(file.content).hexdigest(),
             ),
         )
-        published = self.artifacts.publish(created.id, agent_id, scope, content)
+        # A file the Agent already holds under this name with these bytes comes back
+        # READY. It needs no bytes, and one a Workflow published would refuse them.
+        if kept.state != "READY":
+            kept = self.artifacts.publish(kept.id, agent_id, scope, file.content)
         return CommunicationAttachment(
-            id=str(published.id),
-            media_type=published.content_type,
-            filename=published.filename,
-            size_bytes=published.size,
+            id=str(kept.id),
+            media_type=kept.content_type,
+            filename=kept.filename,
+            size_bytes=kept.size,
         )
-
-    def _ensure_storage(self, agent_id: UUID, organization_id: UUID) -> None:
-        """Agents created before storage was provisioned at creation have no bucket yet.
-
-        Provisioning inline lets their first emailed file land instead of being refused.
-        """
-        row = self.buckets.status(agent_id, organization_id)
-        if row is not None and row.state == "READY":
-            return
-        try:
-            if row is None:
-                self.buckets.reserve(agent_id, organization_id)
-            self.provisioner.process_agent(agent_id, organization_id)
-        except Exception as exc:
-            # Each file is then refused by name, with storage reported as unavailable.
-            logger.warning(
-                "Email attachment storage provisioning failed for Agent %s (%s)", agent_id, type(exc).__name__
-            )
-
-
-def _within[T](deadline: float, call: Callable[..., T], *args: Any) -> T:
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError
-    return _workers.submit(call, *args).result(timeout=remaining)
 
 
 def _entries(raw: Any) -> list[dict[str, Any]]:

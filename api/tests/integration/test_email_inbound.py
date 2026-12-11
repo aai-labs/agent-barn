@@ -1,10 +1,11 @@
 import base64
+import hashlib
 import json
-from datetime import UTC, datetime
+import threading
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import status
 from hamcrest import assert_that, contains_string, empty, equal_to, has_length, is_, not_
@@ -15,9 +16,9 @@ from api.domains.agents.models import AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.artifacts.buckets import bucket_name
 from api.domains.artifacts.models import Artifact, ArtifactBucket
-from api.domains.artifacts.provisioning import ArtifactBucketProvisioner
 from api.domains.artifacts.storage import ArtifactDownload, ArtifactStorage
-from api.domains.communications.email_attachments import OVER_BUDGET
+from api.domains.communications.email_attachments import NOT_CONFIGURED, OVER_BUDGET
+from api.domains.communications.gateway_service import CommunicationsGatewayService
 from api.domains.communications.models import (
     CommunicationConnection,
     CommunicationDelivery,
@@ -403,8 +404,14 @@ ATTACHED_EMAIL = b"From: Sales <sales@vendor.test>\nSubject: Quote\n\nTeam plan:
 class _RecordingArtifactStorage(ArtifactStorage):
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
+        # Set `answers` to a fresh Event to make storage hang until it is set.
+        self.reached = threading.Semaphore(0)
+        self.answers: threading.Event | None = None
 
     def put(self, artifact: Artifact, content: bytes) -> None:
+        self.reached.release()
+        if self.answers is not None:
+            assert self.answers.wait(20)
         self.objects[artifact.object_key] = content
 
     def issue_download(self, artifact: Artifact, seconds: int) -> str:
@@ -422,11 +429,6 @@ class _ArtifactStorageModule(Module):
     @singleton
     def provide_artifact_storage(self) -> ArtifactStorage:
         return _RecordingArtifactStorage()
-
-    @provider
-    @singleton
-    def provide_bucket_provisioner(self) -> ArtifactBucketProvisioner:
-        return Mock(spec=ArtifactBucketProvisioner)
 
 
 def _attachment_given(**environment: str) -> list:
@@ -558,50 +560,56 @@ def test_a_file_that_cannot_be_kept_is_named_to_the_agent_with_the_reason() -> N
             )
 
 
-def test_an_agent_without_file_storage_has_it_provisioned_by_its_first_attachment() -> None:
-    with given(_ATTACHMENT_GIVEN) as context:
-        address = _create_email_connection(context)
-        engine = context.injector.get(PostgresRepositoryDelegate).engine
-
-        def provision(agent_id: UUID, organization_id: UUID) -> None:
-            with Session(engine) as session:
-                bucket = session.exec(select(ArtifactBucket).where(col(ArtifactBucket.agent_id) == agent_id)).one()
-                bucket.state = "READY"
-                session.add(bucket)
-                session.commit()
-
-        provisioner = context.injector.get(ArtifactBucketProvisioner)
-        provisioner.process_agent.side_effect = provision
-
-        with when("an attachment arrives before the agent ever had storage"):
-            _post(context, _payload(address, attachments=[_attachment("quote.pdf", "application/pdf", b"%PDF")]))
-
-        with then("storage is requested and provisioned inline, and the file is kept in it"):
-            provisioner.process_agent.assert_called_once_with(context.agent.id, context.agent.organization_id)
-            [artifact] = _artifacts(context)
-            assert_that((artifact.state, artifact.bucket), equal_to(("READY", bucket_name(context.agent.id))))
-            assert_that(context.injector.get(ArtifactStorage).objects[artifact.object_key], equal_to(b"%PDF"))
-            assert_that(
-                _claimed_prompt(context), contains_string(f"- quote.pdf (application/pdf, 4 bytes): id {artifact.id}")
-            )
-
-
-def test_a_file_arriving_while_storage_cannot_be_provisioned_is_named_not_lost() -> None:
+def test_an_email_never_provisions_storage_for_an_agent_that_has_none() -> None:
     with given(_ATTACHMENT_GIVEN) as context:
         address = _create_email_connection(context)
 
-        with when("an attachment arrives and provisioning does not finish"):
+        with when("an attachment arrives for an agent whose storage nobody has provisioned"):
             response = _post(
                 context, _payload(address, attachments=[_attachment("quote.pdf", "application/pdf", b"%PDF")])
             )
 
-        with then("the message is still delivered, naming the file with a reason the sender can act on"):
+        with then("no storage is requested, and the message is delivered naming the file it could not keep"):
             assert_that(response.status_code, equal_to(status.HTTP_202_ACCEPTED))
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                assert_that(session.exec(select(ArtifactBucket)).all(), empty())
             assert_that(_artifacts(context), empty())
-            assert_that(
-                _claimed_prompt(context),
-                contains_string("- quote.pdf: file storage was unavailable, so the sender should send it again later"),
+            assert_that(_claimed_prompt(context), contains_string(f"- quote.pdf: {NOT_CONFIGURED}"))
+
+
+def test_a_file_the_agent_already_holds_from_a_workflow_is_delivered_not_refused() -> None:
+    with given(_ATTACHMENT_GIVEN) as context:
+        address = _create_email_connection(context)
+        _storage_is_ready(context)
+        content = b"%PDF report"
+        with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+            held = Artifact(
+                organization_id=context.agent.organization_id,
+                agent_id=context.agent.id,
+                filename="report.pdf",
+                content_type="application/pdf",
+                size=len(content),
+                checksum=hashlib.sha256(content).hexdigest(),
+                state="READY",
+                bucket=bucket_name(context.agent.id),
+                object_key="workflow/report.pdf",
+                published_at=datetime.now(UTC),
+                expires_at=datetime.now(UTC) + timedelta(days=1),
+                source="workflow",
+                attempt_id=uuid4(),
             )
+            session.add(held)
+            session.commit()
+            held_id = held.id
+
+        with when("a sender emails the very file one of the agent's workflows published"):
+            _post(context, _payload(address, attachments=[_attachment("report.pdf", "application/pdf", content)]))
+
+        with then("the agent is handed the file it already holds, and nothing is written"):
+            prompt = _claimed_prompt(context)
+            assert_that(prompt, contains_string(f"- report.pdf (application/pdf, {len(content)} bytes): id {held_id}"))
+            assert_that(prompt, not_(contains_string(REFUSED_FILES_HEADER)))
+            assert_that(context.injector.get(ArtifactStorage).objects, empty())
 
 
 def test_an_agent_address_keeps_no_more_emailed_bytes_in_a_day_than_its_budget() -> None:
@@ -672,3 +680,102 @@ def test_a_retried_message_is_answered_once_and_its_files_are_not_stored_again()
             assert_that(response.json()["accepted"][0]["duplicate"], is_(True))
             assert_that(_deliveries(context), has_length(1))
             assert_that([artifact.size for artifact in _artifacts(context)], equal_to([len(b"%PDF first")]))
+
+
+def _accept_while_storage_hangs(context, first: dict[str, Any], second: dict[str, Any]) -> list[Any]:
+    """Deliver `second` while `first` is still writing its file; returns what each was answered."""
+    service = context.injector.get(CommunicationsGatewayService)
+    storage = context.injector.get(ArtifactStorage)
+    storage.answers = threading.Event()
+    answers: list[Any] = [None, None]
+
+    def deliver(slot: int, payload: dict[str, Any]) -> None:
+        answers[slot] = service.accept_email_inbound(payload, f"Bearer {INBOUND_SECRET}")
+
+    deliveries = [
+        threading.Thread(target=deliver, args=(slot, payload)) for slot, payload in enumerate([first, second])
+    ]
+    try:
+        deliveries[0].start()
+        assert storage.reached.acquire(timeout=10)
+        deliveries[1].start()
+        # The second is answered while the first still writes, unless it is writing too.
+        deliveries[1].join(timeout=3)
+    finally:
+        storage.answers.set()
+        for delivery in deliveries:
+            delivery.join(timeout=20)
+    return answers
+
+
+def test_two_messages_arriving_together_cannot_both_spend_the_same_budget() -> None:
+    with given(_attachment_given(EMAIL_ATTACHMENT_DAILY_BYTES="10")) as context:
+        address = _create_email_connection(context)
+        _storage_is_ready(context)
+
+        with when("a second message arrives while the first is still storing its file"):
+            _accept_while_storage_hangs(
+                context,
+                _payload(address, attachments=[_attachment("first.pdf", "application/pdf", b"123456")]),
+                _payload(
+                    address,
+                    message_id="<second@acme.test>",
+                    attachments=[_attachment("second.pdf", "application/pdf", b"abcdef")],
+                ),
+            )
+
+        with then("the first had already taken its bytes, so the second's file is refused, not stored too"):
+            assert_that([artifact.filename for artifact in _artifacts(context)], equal_to(["first.pdf"]))
+            prompts = [_claimed_prompt(context), _claimed_prompt(context)]
+            assert_that(
+                [REFUSED_FILES_HEADER in prompt for prompt in sorted(prompts, key=lambda p: "first.pdf" not in p)],
+                equal_to([False, True]),
+            )
+            assert_that("\n".join(prompts), contains_string(f"- second.pdf: {OVER_BUDGET}"))
+
+
+def test_a_retry_overlapping_the_first_attempt_stores_nothing_and_the_agent_gets_the_files() -> None:
+    with given(_ATTACHMENT_GIVEN) as context:
+        address = _create_email_connection(context)
+        _storage_is_ready(context)
+        message = _payload(address, attachments=[_attachment("quote.pdf", "application/pdf", b"%PDF")])
+
+        with when("the same Message-ID is delivered again while the first attempt is still storing its file"):
+            first, retry = _accept_while_storage_hangs(context, message, dict(message))
+
+        with then("the retry is answered as a duplicate at once, and the one delivery carries the file"):
+            assert_that((first[0].duplicate, retry[0].duplicate), equal_to((False, True)))
+            assert_that(retry[0].delivery_id, equal_to(first[0].delivery_id))
+            [artifact] = _artifacts(context)
+            assert_that(_deliveries(context), has_length(1))
+            prompt = _claimed_prompt(context)
+            assert_that(prompt, contains_string(f"- quote.pdf (application/pdf, 4 bytes): id {artifact.id}"))
+            assert_that(prompt, not_(contains_string(REFUSED_FILES_HEADER)))
+
+
+def test_a_message_is_not_delivered_to_the_runtime_while_its_files_are_being_stored() -> None:
+    with given(_ATTACHMENT_GIVEN) as context:
+        address = _create_email_connection(context)
+        _storage_is_ready(context)
+        storage = context.injector.get(ArtifactStorage)
+        storage.answers = threading.Event()
+        runtime = _runtime_auth(context)
+        claim = f"/communications/v1/agents/{context.agent.id}/deliveries/claim"
+        posting = threading.Thread(
+            target=_post,
+            args=(context, _payload(address, attachments=[_attachment("quote.pdf", "application/pdf", b"%PDF")])),
+        )
+
+        with when("the runtime asks for work while the message's file is still being written"):
+            posting.start()
+            try:
+                assert storage.reached.acquire(timeout=10)
+                early = context.communications_client.post(claim, headers=runtime)
+            finally:
+                storage.answers.set()
+                posting.join(timeout=20)
+
+        with then("it gets nothing until the file is stored, and then the message with its file"):
+            assert_that(early.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            [artifact] = _artifacts(context)
+            assert_that(_claimed_prompt(context), contains_string(f"id {artifact.id}"))
