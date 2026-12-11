@@ -215,3 +215,22 @@ def test_build_skills_manifest_allows_same_path_under_different_roots():
 
     assert collisions == []
     assert manifest == {"alpha/SKILL.md": "a", "beta/SKILL.md": "b"}
+
+
+def test_every_bundled_entry_declares_the_description_openclaw_requires():
+    from api.domains.skills.skill_seeder import entry_declares_description
+
+    for skill_def in AAI_CLI_PROVIDER_SKILLS:
+        entry = next(f for f in skill_def["files"] if f["skill_file_path"].endswith("/SKILL.md"))
+        assert entry_declares_description(entry["skill_content"]), skill_def["slug"]
+
+
+def test_entry_without_description_frontmatter_is_not_loadable():
+    from api.domains.skills.skill_seeder import entry_declares_description
+
+    # The legacy aai-cli/jira_skill.md body that b6c7d8e9f0a1 renamed to SKILL.md.
+    assert not entry_declares_description("# aai-cli Jira Skill\n\nAgent reference for `aai-cli jira`.\n")
+    assert not entry_declares_description("---\nname: aai-jira\n---\n# Jira\n")
+    assert not entry_declares_description("---\nname: aai-jira\ndescription:\n---\n")
+    assert not entry_declares_description("# Jira\n---\ndescription: too late\n---\n")
+    assert entry_declares_description("---\nname: aai-jira\ndescription: Use aai-cli for Jira.\n---\n# Jira\n")
