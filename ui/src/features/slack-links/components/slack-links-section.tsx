@@ -10,7 +10,7 @@ import { useSlackLinksActions } from "../hooks/use-slack-links-actions";
 import { useSlackLinks } from "../hooks/use-slack-links-query";
 import type { SlackLink } from "../schemas";
 import {
-  SLACK_LINK_COMMAND,
+  SLACK_LINK_ASK,
   formatLinkedDate,
   slackLinkMethodLabel,
   slackUserLabel,
@@ -58,9 +58,9 @@ export function SlackLinksSection() {
 
       {forbidden ? null : (
         <div className="rounded-lg p-4 mb-5 text-sm" style={{ background: "var(--bg-soft)", color: "var(--ink-2)" }}>
-          To link another Slack account, type <code className="font-mono font-semibold">{SLACK_LINK_COMMAND}</code> to
-          any of {selectedOrganization.name}&apos;s Agents in Slack. Agent Barn sends you a link in your direct
-          messages with that Agent; open it here, signed in, to finish.
+          To link another Slack account, message any of {selectedOrganization.name}&apos;s Agents in Slack and{" "}
+          {SLACK_LINK_ASK}. Agent Barn sends you a link in your direct messages with that Agent; open it here,
+          signed in, to finish.
         </div>
       )}
 

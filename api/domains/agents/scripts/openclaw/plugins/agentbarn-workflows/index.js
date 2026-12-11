@@ -7,8 +7,8 @@
 // key carries the Communications conversation, and a Slack run carries the Slack channel, thread and
 // the person it answers, which Agent Barn checks with Slack itself.
 //
-// With native Slack it also adds `/agentbarn link`, which has Agent Barn send the Slack user who typed it
-// a link to link their Slack account; the reply goes to that person only.
+// In Slack its `link` action has Agent Barn send the person the run answers a link to link their Slack
+// account.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { join as joinPath } from "node:path";
@@ -18,7 +18,7 @@ const MAIN_AGENT = "main";
 const SECRET_ROOT = process.env.BOT_SECRET_ROOT || "/run/agentbarn/bots";
 const AGENT_NAME = /^[A-Za-z0-9-]+$/;
 const IDENTITY_NAMES = ["AGENT_ID", "INGEST_URL", "INGEST_API_KEY", "ARTIFACT_URL", "ARTIFACT_API_KEY", "ARTIFACT_MAX_BYTES"];
-const ACTIONS = ["list", "show", "create", "start", "proposal", "confirm", "runs", "run", "decide"];
+const ACTIONS = ["list", "show", "create", "start", "proposal", "confirm", "runs", "run", "decide", "link"];
 const RUN_STATUSES = ["active", "settled"];
 // A Communications conversation's session key names its Connection; others cannot carry a Member's authority.
 const CONVERSATION = "connection:";
@@ -31,13 +31,6 @@ const NO_CONVERSATION =
   "Ask them to make the request there, or to use the Workflows page in the dashboard.";
 const UNAVAILABLE = "Agent Barn workflows are unavailable right now, so nothing was confirmed.";
 const NO_ANSWER = "Agent Barn workflows did not answer in time, so whether this happened is unknown. Check before trying again.";
-const COMMAND_NAME = "agentbarn";
-const SLACK_USER = /^[UW][A-Z0-9]{1,63}$/;
-const LINK_TIMEOUT_MS = 60_000;
-const LINK_FAILED = "Agent Barn could not link your Slack account just now. Try again shortly.";
-const COMMAND_HELP =
-  "Type `/agentbarn link` to link your Slack account to Agent Barn, so its Agents here can act for you.";
-const SLACK_ONLY = "`/agentbarn` works in Slack.";
 
 const PARAMETERS = {
   type: "object",
@@ -219,6 +212,8 @@ function argvFor(params) {
     }
     return [["decide", `--decision=${params.decision}`, "--", String(params.run_id)], ""];
   }
+  // The command names the person and conversation from the run, never from the model.
+  if (action === "link") return [["link-slack"], ""];
   return `action must be one of: ${ACTIONS.join(", ")}.`;
 }
 
@@ -226,8 +221,7 @@ const textResult = (value) => ({ content: [{ type: "text", text: JSON.stringify(
 
 const text = (value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
 
-// A Slack id as Slack writes it, from OpenClaw's channel-scoped form (`U123` or `slack:U123`), so
-// the grant request and `/agentbarn link` name a person the same way.
+// A Slack id as Slack writes it, from OpenClaw's channel-scoped form (`U123` or `slack:U123`).
 const slackId = (value) => text(value).split(":").pop().toUpperCase();
 
 // How the command names the conversation this run answers; null when it has none. A Slack run
@@ -264,28 +258,6 @@ async function executeTool(ctx, params) {
   }
 }
 
-// The Slack user who typed a command, from OpenClaw's channel-scoped sender id (`U123` or `slack:U123`).
-function slackUser(ctx) {
-  if (text(ctx?.channel).toLowerCase() !== SLACK) return null;
-  const user = slackId(ctx?.senderId ?? ctx?.from);
-  return SLACK_USER.test(user) ? user : null;
-}
-
-// `/agentbarn link`: Agent Barn sends the Slack user who typed it a link, in their own direct messages.
-async function agentbarnCommand(ctx) {
-  const user = slackUser(ctx);
-  if (!user) return { text: SLACK_ONLY };
-  if (text(ctx?.args).split(/\s+/).filter(Boolean).join(" ") !== "link") return { text: COMMAND_HELP };
-  const { ok, output } = await run(agentOf(ctx), ["link-slack", `--user=${user}`], "", {}, LINK_TIMEOUT_MS);
-  let reply = null;
-  try {
-    reply = ok ? JSON.parse(output)?.message : null;
-  } catch {
-    reply = null;
-  }
-  return { text: typeof reply === "string" && reply ? reply : LINK_FAILED };
-}
-
 export default {
   id: "agentbarn-workflows",
   name: "Agent Barn Workflows",
@@ -305,20 +277,11 @@ export default {
         "`confirm` passes on; `proposal` shows what became of one. In Slack, when the person replies to a run " +
         "waiting at an Approval step with approve, reject or changes, `decide` passes that on. Agent Barn reads " +
         "their replies itself. You cannot confirm or decide on your own, cancel or re-run: otherwise give the " +
-        "person the proposal's `page_url` or the run's `run_page_url`.",
+        "person the proposal's `page_url` or the run's `run_page_url`. In Slack, when the person asks you to link " +
+        "their Slack account to Agent Barn, `link` has Agent Barn send them a link in their direct messages with " +
+        "you; tell them what it answers.",
       parameters: PARAMETERS,
       execute: (_toolCallId, params) => executeTool(ctx, params),
     }), { name: TOOL });
-    // Slack delivers the command over the app's socket, so only a pod running the Slack app itself gets it.
-    const native = (process.env.AGENTBARN_NATIVE_CHANNELS || "").split(",");
-    if (native.includes(SLACK)) {
-      api.registerCommand({
-        name: COMMAND_NAME,
-        description: "Link your Slack account to Agent Barn",
-        channels: [SLACK],
-        acceptsArgs: true,
-        handler: agentbarnCommand,
-      });
-    }
   },
 };

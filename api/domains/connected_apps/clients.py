@@ -88,20 +88,24 @@ def check_client_metadata(metadata: object) -> ClientMetadata:
     client_name = metadata.get("client_name")
     if client_name is not None and (not isinstance(client_name, str) or len(client_name) > MAX_CLIENT_NAME_LENGTH):
         raise ClientMetadataError("invalid_client_metadata", "client_name must be text of at most 200 characters")
-    if metadata.get("token_endpoint_auth_method", "none") != "none":
+    auth_methods = metadata.get("token_endpoint_auth_methods_supported")
+    if metadata.get("token_endpoint_auth_method", "none") != "none" and not (
+        isinstance(auth_methods, list) and "none" in auth_methods
+    ):
         raise ClientMetadataError("invalid_client_metadata", "Only public clients (token_endpoint_auth_method none)")
     grant_types = metadata.get("grant_types", ["authorization_code"])
     if (
         not isinstance(grant_types, list)
         or not all(isinstance(grant, str) for grant in grant_types)
         or "authorization_code" not in grant_types
-        or not set(grant_types) <= SUPPORTED_GRANT_TYPES
     ):
-        raise ClientMetadataError("invalid_client_metadata", "grant_types must be authorization_code, refresh_token")
+        raise ClientMetadataError("invalid_client_metadata", "grant_types must include authorization_code")
     if metadata.get("response_types", ["code"]) != ["code"]:
         raise ClientMetadataError("invalid_client_metadata", "response_types must be code")
     return ClientMetadata(
-        client_name=client_name, redirect_uris=redirect_uris, grant_types=[str(grant) for grant in grant_types]
+        client_name=client_name,
+        redirect_uris=redirect_uris,
+        grant_types=[str(grant) for grant in dict.fromkeys(grant_types) if grant in SUPPORTED_GRANT_TYPES],
     )
 
 

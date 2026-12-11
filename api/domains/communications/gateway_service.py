@@ -1,6 +1,6 @@
 import logging
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -14,6 +14,7 @@ from api.domains.agents.repository import AgentRepository
 from api.domains.communications.addressing import extract_local_part
 from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
 from api.domains.communications.email_address_repository import AgentEmailAddressRepository
+from api.domains.communications.email_attachments import EmailAttachmentStore
 from api.domains.communications.error_details import normalize_communication_error
 from api.domains.communications.models import (
     AcceptedCommunicationRead,
@@ -55,6 +56,7 @@ class CommunicationsGatewayService:
     delivery_repository: CommunicationDeliveryRepository
     connection_repository: CommunicationConnectionRepository
     email_addresses: AgentEmailAddressRepository
+    email_attachments: EmailAttachmentStore
     plugins: PlatformPluginRegistry
     signals: CommunicationSignalBus
     operations: CommunicationOperationalRepository | None = None
@@ -259,6 +261,7 @@ class CommunicationsGatewayService:
         plugin: GatewayDeliveryPlugin,
         settings: PlatformSettings,
         payload: dict[str, Any],
+        accept: Callable[[NormalizedCommunicationEnvelope], AcceptedCommunicationRead] | None = None,
     ) -> list[AcceptedCommunicationRead]:
         self._record_journal(
             connection,
@@ -281,7 +284,7 @@ class CommunicationsGatewayService:
         envelopes = list(admission)
         accepted: list[AcceptedCommunicationRead] = []
         for envelope in envelopes:
-            result = self.accept_inbound(connection.id, envelope)
+            result = accept(envelope) if accept else self.accept_inbound(connection.id, envelope)
             accepted.append(result)
         return accepted
 
@@ -373,4 +376,41 @@ class CommunicationsGatewayService:
             return []
         plugin = self.plugins.require_delivery("email")
         settings = plugin.settings_model.model_validate(connection.settings)
-        return self._accept_admitted_payload(connection, plugin, settings, payload)
+
+        # Files are kept only once the sender is admitted, so a refused sender
+        # cannot write into the Agent's storage.
+        def accept_with_files(envelope: NormalizedCommunicationEnvelope) -> AcceptedCommunicationRead:
+            files = self.email_attachments.receive(
+                connection.agent_id,
+                connection.organization_id,
+                payload.get("attachments"),
+                payload.get("skipped_attachments"),
+            )
+            if not files.pending:
+                return self.accept_inbound(connection.id, files.on(envelope))
+            # The message is accepted first and held back from the Runtime while its
+            # files are stored. The sender's server retries with the same Message-ID
+            # when the Worker fails after this point, and that retry finds the message
+            # accepted: nothing is held or reserved for it, and it stores nothing.
+            require_gateway_transport(connection.platform_key)
+            held = self.delivery_repository.accept_held_inbound(
+                connection_id=connection.id,
+                envelope=envelope,
+                hold=self.email_attachments.hold(files, envelope),
+            )
+            available = CommunicationSignal(
+                type=CommunicationSignalType.DELIVERY_AVAILABLE, delivery_id=held.accepted.delivery_id
+            )
+            if held.until is None:
+                self._publish_signal(connection.agent_id, available)
+                return held.accepted
+            try:
+                self.email_attachments.store(files, connection.agent_id, connection.organization_id)
+            finally:
+                if self.delivery_repository.release_held_inbound(
+                    held.accepted.delivery_id, held.until, files.on(envelope)
+                ):
+                    self._publish_signal(connection.agent_id, available)
+            return held.accepted
+
+        return self._accept_admitted_payload(connection, plugin, settings, payload, accept_with_files)

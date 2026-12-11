@@ -29,12 +29,18 @@ export function ConnectionForm({
   value,
   onChange,
   prefix,
+  isolationLocked = false,
 }: {
   agent: Agent;
   connection?: CustomApiConnection;
   value: CustomApiWrite;
   onChange: (value: CustomApiWrite) => void;
   prefix: string;
+  /**
+   * Always isolated, without the choice: the credential never reaches the Agent. Also the
+   * compact layout of the page an Agent links to from chat.
+   */
+  isolationLocked?: boolean;
 }) {
   const { name, baseUrl, isolated, headers, auth } = value;
   const authType = auth.type;
@@ -67,56 +73,78 @@ export function ConnectionForm({
     (authType !== "api_key" ||
       connection.authHeaderName?.toLowerCase() === headerName.toLowerCase()) &&
     (authType !== OAUTH2 || connection.authTokenUrl === tokenUrl);
+  const nameField = (
+    <div className="space-y-2">
+      <Label htmlFor={`${prefix}-name`}>Connection name</Label>
+      <Input id={`${prefix}-name`} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+      {!isolationLocked && <p className="text-xs text-muted-foreground">Identifier: {connection?.slug ?? (name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 64).replace(/[-_]+$/g, "") || "derived from the connection name")}</p>}
+    </div>
+  );
+  const urlField = (
+    <div className="space-y-2">
+      <Label htmlFor={`${prefix}-url`}>Allowed base URL</Label>
+      <Input
+        id={`${prefix}-url`}
+        type="url"
+        maxLength={2048}
+        required
+        value={baseUrl}
+        onChange={(e) => setBaseUrl(e.target.value)}
+        placeholder="https://api.example.com/v1"
+      />
+      <p className="text-sm text-muted-foreground">
+        {isolationLocked
+          ? `${agent.name} can only call URLs under this address.`
+          : "Public HTTPS only. Requests use full URLs within this origin and path. Redirects are refused."}
+      </p>
+    </div>
+  );
+  const authField = (
+    <div className="space-y-2">
+      <Label htmlFor={`${prefix}-auth`}>Authentication</Label>
+      <Select
+        value={authType}
+        onValueChange={(value) => setAuthType(value as typeof authType)}
+      >
+        <SelectTrigger id={`${prefix}-auth`} className={isolationLocked ? "w-full" : undefined}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            <SelectItem value="none">No authentication</SelectItem>
+            <SelectItem value="bearer">Bearer token</SelectItem>
+            <SelectItem value="api_key">API key header</SelectItem>
+            <SelectItem value="basic">Basic authentication</SelectItem>
+            <SelectItem value={OAUTH2}>OAuth2 client credentials</SelectItem>
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      {alwaysIsolated && (
+        <p className="text-sm text-muted-foreground">
+          Agent Barn requests an access token from the token URL with these
+          credentials and renews it before it expires. Saving checks them
+          against the token URL once.
+        </p>
+      )}
+    </div>
+  );
   return (
     <div className="flex flex-col gap-3.5" role="group" aria-label="Custom API connection">
-        <div className="space-y-2">
-          <Label htmlFor={`${prefix}-name`}>Connection name</Label>
-          <Input id={`${prefix}-name`} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-          <p className="text-xs text-muted-foreground">Identifier: {connection?.slug ?? (name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 64).replace(/[-_]+$/g, "") || "derived from the connection name")}</p>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${prefix}-url`}>Allowed base URL</Label>
-          <Input
-            id={`${prefix}-url`}
-            type="url"
-            maxLength={2048}
-            required
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://api.example.com/v1"
-          />
-          <p className="text-sm text-muted-foreground">
-            Public HTTPS only. Requests use full URLs within this origin and
-            path. Redirects are refused.
-          </p>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${prefix}-auth`}>Authentication</Label>
-          <Select
-            value={authType}
-            onValueChange={(value) => setAuthType(value as typeof authType)}
-          >
-            <SelectTrigger id={`${prefix}-auth`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="none">No authentication</SelectItem>
-                <SelectItem value="bearer">Bearer token</SelectItem>
-                <SelectItem value="api_key">API key header</SelectItem>
-                <SelectItem value="basic">Basic authentication</SelectItem>
-                <SelectItem value={OAUTH2}>OAuth2 client credentials</SelectItem>
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          {alwaysIsolated && (
-            <p className="text-sm text-muted-foreground">
-              Agent Barn requests an access token from the token URL with these
-              credentials and renews it before it expires. Saving checks them
-              against the token URL once.
-            </p>
-          )}
-        </div>
+        {isolationLocked ? (
+          <>
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              {nameField}
+              {authField}
+            </div>
+            {urlField}
+          </>
+        ) : (
+          <>
+            {nameField}
+            {urlField}
+            {authField}
+          </>
+        )}
         {alwaysIsolated && (
           <>
             <div className="space-y-2">
@@ -240,7 +268,8 @@ export function ConnectionForm({
           savedHeaders={connection?.headers}
           setHeaders={(headers) => onChange({ ...value, headers })}
         />
-        <IntegrationIsolationControl agent={agent} isolated={alwaysIsolated || isolated} onChange={setIsolated} secret={{
+        {/* A locked form's page says itself where the credential stays. */}
+        {isolationLocked ? null : <IntegrationIsolationControl agent={agent} isolated={alwaysIsolated || isolated} onChange={setIsolated} secret={{
           provider: "custom_api", secretName: name || "Custom API", isolation: {
             desired: alwaysIsolated || isolated, applied: connection?.appliedIsolated,
             pending: connection?.pendingApply ?? true, switchAvailable: !alwaysIsolated,
@@ -252,7 +281,7 @@ export function ConnectionForm({
               ? "The client secret stays in Agent Barn, which obtains the access tokens; this Agent sends requests through the credential gateway."
               : "Credentials stay in Agent Barn. This Agent sends requests through the credential gateway.",
           },
-        }} />
+        }} />}
     </div>
   );
 }

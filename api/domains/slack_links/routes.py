@@ -23,7 +23,7 @@ def list_slack_links(organization_id: UUID, context: Context, service: Service):
 
 @slack_link_router.post("", response_model=SlackLinkRead, status_code=status.HTTP_201_CREATED)
 def link_slack(organization_id: UUID, data: SlackLinkToken, context: Context, service: Service):
-    """Link the signed-in Member to the Slack user Agent Barn sent this link to after `/agentbarn link`."""
+    """Link the signed-in Member to the Slack user Agent Barn sent this link to after they asked in Slack."""
     return service.confirm(organization_id, data, context)
 
 

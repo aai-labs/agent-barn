@@ -18,6 +18,8 @@ export const TierSchema = z.object({
   monthlyUsageUsd: z.string(),
   oneTimeCreditUsd: z.string(),
   agentLimit: z.number().int(),
+  /** How many bots each agent of an organization on it may hold, unless the organization has its own. */
+  botLimit: z.number().int(),
   /** Null: every platform. */
   allowedPlatformKeys: z.array(z.string()).nullable(),
   features: z.array(z.string()),
@@ -40,6 +42,7 @@ export type TierValues = {
   monthlyUsageUsd: string;
   oneTimeCreditUsd: string;
   agentLimit: number;
+  botLimit: number;
   allowedPlatformKeys: string[] | null;
   features: string[];
   contactUrl: string | null;

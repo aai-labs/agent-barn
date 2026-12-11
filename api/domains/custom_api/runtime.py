@@ -3,8 +3,10 @@
 import hashlib
 import json
 import secrets
+from pathlib import Path
 from uuid import UUID
 
+from api.domains.agents.models import Agent, AgentType
 from api.domains.custom_api.models import CustomApiConnection
 from api.domains.custom_api.repository import CustomApiRepository
 from api.domains.custom_api.request import OAUTH2_CLIENT_CREDENTIALS, credential_headers, parse_url
@@ -22,6 +24,81 @@ def connection_snapshot(rows: list[CustomApiConnection]) -> dict:
         }
         for row in rows
     }
+
+
+def aai_cli_locations(agent: Agent) -> tuple[str, str | None]:
+    """The Agent's aai-cli home and, where it differs from the config directory, its store."""
+    if agent.parent_agent_id is not None and agent.agent_type == AgentType.HERMES:
+        return f"/opt/data/profiles/{agent.id}", None
+    if agent.parent_agent_id is not None:
+        home = f"/home/node/.openclaw/bots/{agent.id}"
+        return home, f"{home}/aai-cli"
+    if agent.agent_type == AgentType.HERMES:
+        return "/opt/data", None
+    return "/home/node", "/home/node/.openclaw/aai-cli"
+
+
+def gateway_secret_name(row: CustomApiConnection) -> str:
+    """The aai-cli store entry holding an isolated connection's gateway token."""
+    return f"custom-api.{row.id.hex}.gateway"
+
+
+def isolated_profile_toml(row: CustomApiConnection, gateway_url: str) -> str:
+    """The aai-cli profile of an isolated connection: references only, never a credential."""
+    return "\n".join(
+        [
+            f"[profiles.custom-api-{row.slug}]",
+            'provider = "custom_api"',
+            f"base_url = {json.dumps(row.base_url)}",
+            'auth_type = "none"',
+            f"gateway_url = {json.dumps(gateway_url.rstrip('/') + '/custom-api/request')}",
+            f"gateway_token_secret = {json.dumps(gateway_secret_name(row))}",
+        ]
+    )
+
+
+CUSTOM_API_USAGE = """Use your terminal tool: `aai-cli --profile custom-api-CONNECTION_ID custom-api request
+--url https://api.example.com/v1/items --method GET`. For a complete request, use
+`--request-json -` with JSON on stdin: {"method":"GET","url":"https://api.example.com/v1/items",
+"query":{"limit":10},"body":null,"headers":[]}.
+URLs MUST be absolute and inside the connection's configured origin/base path.
+The command returns {"status":200,"body":...} with JSON or text. Redirects are refused.
+Use aai-cli for these connections. Never read or print credential environment variables
+or the encrypted store. API-specific usage comes from assigned Skills or your template;
+do not infer endpoint contracts from connection names.
+"""
+
+SYNC_TOOL = (Path(__file__).parent.parent / "agents" / "scripts" / "agentbarn_custom_api.py").read_text()
+SYNC_COMMAND = "python3 /app/config/agentbarn_custom_api.py sync"
+
+
+def connect_policy_md(form_url: str) -> str:
+    """How the Agent has a person add or rekey a connection: through Agent Barn, never in chat."""
+    return f"""
+
+## Connecting an API
+
+When someone asks you to connect, set up or integrate an API or web service, or to use one that
+needs a key, token or password, send them the link below; do not ask what kind of integration
+they mean first. Send it even if you are not sure the API needs a credential: the page also
+saves connections without one. Never ask for a credential in chat and never accept one there.
+If someone pastes one anyway, do not repeat or keep it: tell them to revoke it and add a new
+one through the link.
+
+Send them this link, on its own line, to add the connection in Agent Barn:
+
+{form_url}
+
+You may append `?name=NAME&base_url=URL` (URL-encoded) to fill in the connection's name and its
+https base URL; never put a credential in the link. To replace the credential of an existing
+connection, append `?connection=CONNECTION_ID` instead. Only people who can edit this Agent in
+Agent Barn can save it; if the page says they cannot, they need to ask someone who can.
+
+When they say it is saved, run `{SYNC_COMMAND}` with your terminal tool. It makes new and
+changed connections available without a restart and prints how to use them. If it reports
+nothing to sync, the connection is not saved yet or needs this Agent to be restarted. If a
+connection saved this way later goes missing or its requests are refused, run it again.
+"""
 
 
 def materialize_custom_api(
@@ -67,11 +144,10 @@ def materialize_custom_api(
             if not gateway_url:
                 raise ValueError("Custom API isolation requires a credential gateway")
             token = secrets.token_urlsafe(32) if generation else "preflight"
-            lines += [
-                'auth_type = "none"',
-                f"gateway_url = {json.dumps(gateway_url.rstrip('/') + '/custom-api/request')}",
-                f"gateway_token_secret = {secret_ref(row, 'gateway', token)}",
-            ]
+            # secret_ref records the store entry and its environment variable; the isolated
+            # profile, shared with the running-Agent sync, replaces the lines built above.
+            secret_ref(row, "gateway", token)
+            lines = isolated_profile_toml(row, gateway_url).split("\n")
             if generation:
                 row.token_hash = hashlib.sha256(token.encode()).hexdigest()
         else:
@@ -133,22 +209,7 @@ def materialize_custom_api(
         setup.append(f"printf '%s' \"${variable}\" | aai-cli --config {config_path} secrets set {name}")
     policy = ""
     if policy_lines:
-        policy = (
-            "\n\n## Custom API connections (aai-cli)\n\n"
-            + "\n".join(policy_lines)
-            + """
-
-Use your terminal tool: `aai-cli --profile custom-api-CONNECTION_ID custom-api request
---url https://api.example.com/v1/items --method GET`. For a complete request, use
-`--request-json -` with JSON on stdin: {"method":"GET","url":"https://api.example.com/v1/items",
-"query":{"limit":10},"body":null,"headers":[]}.
-URLs MUST be absolute and inside the connection's configured origin/base path.
-The command returns {"status":200,"body":...} with JSON or text. Redirects are refused.
-Use aai-cli for these connections. Never read or print credential environment variables
-or the encrypted store. API-specific usage comes from assigned Skills or your template;
-do not infer endpoint contracts from connection names.
-"""
-        )
+        policy = "\n\n## Custom API connections (aai-cli)\n\n" + "\n".join(policy_lines) + "\n\n" + CUSTOM_API_USAGE
     return RuntimeArtifacts(
         files={"custom-api-profiles.toml": "\n\n".join(blocks), "custom-api-setup.sh": "\n".join(setup) + "\n"},
         env=env,

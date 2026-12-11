@@ -7,6 +7,14 @@ import { AgentStorageMoveSchema, AgentStorageSizeOptionSchema } from "@/features
  * One Agent on the Platform Agents page: identity, lifecycle and the size it runs on, as
  * Platform Oversight Data. Never its configuration.
  */
+/** A Bot named on its Parent Agent's row; it runs in that Agent's pod. */
+export const PlatformBotSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  status: z.string(),
+});
+export type PlatformBot = z.infer<typeof PlatformBotSchema>;
+
 export const PlatformAgentSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -33,6 +41,8 @@ export const PlatformAgentSchema = z.object({
   provisionedStorageBytes: z.number().int().nullable().default(null),
   /** A move of its files to another storage size: running, interrupted, or how the last one ended. */
   storageMove: AgentStorageMoveSchema.nullish(),
+  /** Its live Bots in slot order. They run in its pod, so its size, storage and restart are theirs too. */
+  bots: z.array(PlatformBotSchema).default([]),
 });
 export type PlatformAgent = z.infer<typeof PlatformAgentSchema>;
 

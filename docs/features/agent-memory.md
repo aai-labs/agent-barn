@@ -226,6 +226,15 @@ Kubernetes network reachability still relies on cluster policy and backend auth.
 
 The gateway sends only its own Hindsight bearer credential upstream and does not follow redirects or environment proxies. Upstream errors become generic errors without backend content or headers. Request logs contain Agent, Organization, canonical bank/endpoint, effective access tags, and status; memory content, client paths, and credentials are excluded.
 
+Recall has a deadline for the whole request, chosen by budget, and a recall that misses it returns the generic 502 `Agent Memory backend is unavailable.`:
+
+| Recall | Who waits, and how long | Gateway deadline |
+| --- | --- | --- |
+| `low` budget | Automatic recall. Hermes stops waiting after 8 s (hard-coded in its memory manager) but leaves its request running and skips recall on later turns until that request returns. OpenClaw aborts its request after 10 s. | `HINDSIGHT_RECALL_TIMEOUT_SECONDS`, default 10 (Helm `memory.hindsightRecallTimeoutSeconds`) |
+| `mid` or `high` budget | Explicit `agentbarn-memory recall`, which waits 20 s | `HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS`, default 18 (Helm `memory.hindsightExplicitRecallTimeoutSeconds`) |
+
+When an Agent disconnects before a recall returns, the gateway closes its Hindsight request too and logs status 499; what Hindsight does with work it already started is up to Hindsight. A disconnect never cancels retain, reflect, or an Organization Memory save, so a runtime that stops waiting does not lose a write. Retain, reflect, Organization Memory writes, and `GET /version` use `HINDSIGHT_REQUEST_TIMEOUT_SECONDS` (default 120) as the same whole-request deadline. Viewer and cleanup requests apply it to each connect and read separately.
+
 Organization suspension is not a current lifecycle state, so there is no suspension gate. Organization model costs are attributed through LiteLLM. Retain and reflect return 429 when combined observed runtime and memory spend reaches the Organization limit, or 503 when capped-Organization accounting data is unavailable or stale. Recall remains available. See [Costs](costs.md#organization-llm-budgets) for the authoritative spend-limit contract and its accounting delay. Deployment and credential rotation belong to [`operations.md`](../guidelines/operations.md#agent-memory-deployment).
 
 ## Runtime integration

@@ -60,6 +60,8 @@ ANALYTICS_ENABLED=true
 # with `openssl rand -hex 32` and set the same value as a Wrangler secret on the Worker.
 AGENT_EMAIL_DOMAIN=
 EMAIL_INBOUND_SECRET=
+# Bytes of emailed files one agent address may store in any 24 hours (default 100 MiB); 0 keeps none.
+EMAIL_ATTACHMENT_DAILY_BYTES=104857600
 
 # Optional: Agent Barn's own Telegram bot, shared by every Organization. Unset hides
 # the Agent Barn Telegram platform; bring-your-own Telegram is unaffected. Create the
@@ -262,6 +264,10 @@ MEMORY_PORT=8003
 MEMORY_VIEW_BASE_URL=
 HINDSIGHT_BASE_URL=
 HINDSIGHT_API_KEY=
+# Optional gateway recall deadlines in seconds: automatic (`low` budget) and
+# explicit `agentbarn-memory recall` (`mid`/`high`). See docs/features/agent-memory.md.
+# HINDSIGHT_RECALL_TIMEOUT_SECONDS=10
+# HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS=18
 # Internal model/key settings credential; generate separately from Hindsight API auth.
 MEMORY_RUNTIME_SERVICE_KEY=
 MEMORY_LITELLM_KEY_HASHES=

@@ -22,7 +22,7 @@ export class PlatformAgentsPage {
   }
 
   async search(text: string) {
-    await this.page.getByPlaceholder("Search by agent or organization").fill(text);
+    await this.page.getByPlaceholder("Search by agent, bot or organization").fill(text);
   }
 
   async openOverride(agentName: string) {

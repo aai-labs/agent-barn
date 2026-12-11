@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from hamcrest import assert_that, contains_string, equal_to
 
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
-from api.domains.events.catalog import EVENT_REGISTRY, SECURITY_AUDIT_HANDLER
+from api.domains.events.catalog import EVENT_REGISTRY, PRODUCT_ANALYTICS_HANDLER, SECURITY_AUDIT_HANDLER
 from api.domains.shared_transcripts.mentions import mention_rewriter
 from api.domains.shared_transcripts.models import MAX_SHARED_MESSAGES
 from api.domains.shared_transcripts.rate_limit import PER_LINK_BURST, PublicReadRateLimiter
@@ -139,12 +139,18 @@ def test_a_link_is_limited_to_its_burst_and_then_refills():
 
 
 @pytest.mark.parametrize(
-    "event_name", ["shared_transcript.created", "shared_transcript.revoked", "shared_transcript.taken_down"]
+    ("event_name", "expected"),
+    [
+        # Creating a share also counts as a feature use in product analytics.
+        ("shared_transcript.created", (SECURITY_AUDIT_HANDLER, PRODUCT_ANALYTICS_HANDLER)),
+        ("shared_transcript.revoked", (SECURITY_AUDIT_HANDLER,)),
+        ("shared_transcript.taken_down", (SECURITY_AUDIT_HANDLER,)),
+    ],
 )
-def test_shared_transcript_events_reach_only_the_security_audit(event_name):
+def test_shared_transcript_events_reach_the_security_audit(event_name, expected):
     handler_names = {d.event_name: d.handler_names for d in EVENT_REGISTRY.list_definitions() if d.schema_version == 1}
 
-    assert_that(handler_names.get(event_name), equal_to((SECURITY_AUDIT_HANDLER,)))
+    assert_that(handler_names.get(event_name), equal_to(expected))
 
 
 @pytest.mark.parametrize(

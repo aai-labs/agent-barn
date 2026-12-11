@@ -9,7 +9,7 @@ from api.domains.agent_sizes.models import size_is_pending
 from api.domains.agent_storage_sizes.lookup import AgentStorageSizeCatalog, AgentStorageSizeLookupService
 from api.domains.agent_storage_sizes.lookup import to_option as to_storage_option
 from api.domains.agents.exceptions import StorageMoveRequired, refuse_during_storage_move, refuse_on_bot
-from api.domains.agents.models import PlatformAgentRead, PlatformAgentRow, storage_move_read
+from api.domains.agents.models import PlatformAgentRead, PlatformAgentRow, PlatformBotRead, storage_move_read
 from api.domains.agents.repository import (
     AgentRepository,
     AgentSizeUnavailable,
@@ -75,12 +75,17 @@ class PlatformAgentService:
         )
         catalog = self.agent_sizes.catalog()
         storage_catalog = self.agent_storage_sizes.catalog()
-        return PaginatedItems(
-            page=page,
-            page_size=page_size,
-            total=total,
-            items=[_to_read(row, catalog, storage_catalog) for row in rows],
-        )
+        bots: dict[UUID, list[PlatformBotRead]] = {}
+        for bot in self.repository.find_platform_bots([row.id for row in rows]):
+            bots.setdefault(bot.parent_agent_id, []).append(
+                PlatformBotRead(id=bot.id, name=bot.name, status=bot.status)
+            )
+        items = []
+        for row in rows:
+            item = _to_read(row, catalog, storage_catalog)
+            item.bots = bots.get(row.id, [])
+            items.append(item)
+        return PaginatedItems(page=page, page_size=page_size, total=total, items=items)
 
     def set_agent_size(
         self, agent_id: UUID, agent_size_id: UUID | None, context: CurrentUserContext

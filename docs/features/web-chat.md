@@ -121,6 +121,11 @@ the failed one and sending again sends the rest. A sent file shows under its mes
 or as "Unavailable" once it is no longer available
 (`../../ui/src/features/agents/components/web-chat-attachments.tsx`).
 
+An Agent's link to its own connection page (`/connect/{organization}/{agent}`) shows under
+its message as a card, in place of the bare link, whose **Add key** or **Replace key** opens the
+connection form in a dialog over the chat; see
+[Connecting from chat](integrations.md#connecting-from-chat).
+
 The Chat tab does not show the Agent page's "Messaging setup" card, which every other
 section shows while the Agent has no Connection besides Web Chat.
 
@@ -159,7 +164,9 @@ Below the desktop layout the Chat tab is a framed panel with its own chat list b
 chat. On a phone-width screen (under 640px) the list moves into a sheet opened from the
 "Chats" button in the chat's header, which closes once a chat is opened or started; the
 header drops the Agent's avatar and subtitle, and the live-updates and Share labels show
-as their dot and icon. Each chat's options button stays visible on touch screens.
+as their dot and icon. Each chat's options button stays visible on touch screens. Below
+the desktop layout the section menu in the top bar also lists the chats above the
+Agent's sections while Chat is open, and closes the same way.
 
 The Archived section at the bottom of the chat list loads archived chats 100 at a time
 when opened, each with a Restore button. Choosing an archived chat opens it read-only: a

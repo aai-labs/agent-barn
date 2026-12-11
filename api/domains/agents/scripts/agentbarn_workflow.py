@@ -34,6 +34,9 @@ NO_CONVERSATION = (
     "Workflows can only be managed for a person who asked in Agent Barn Web Chat or in Slack. "
     "Ask them to make the request there, or to use the Workflows page in the dashboard."
 )
+LINK_SLACK_ONLY = (
+    "A Slack account can be linked only in Slack: ask the person to ask an Agent of the Organization there."
+)
 STEP_TYPES = ("agent", "approval")
 DECISIONS = ("approve", "request_changes", "reject")
 INPUT_TYPES = ("text", "number", "boolean", "file")
@@ -270,11 +273,10 @@ def main() -> int:
     )
     decide.add_argument("run_id")
     decide.add_argument("--decision", required=True, choices=("approve", "changes", "reject"))
-    link = commands.add_parser(
+    commands.add_parser(
         "link-slack",
-        help="After `/agentbarn link` in Slack: Agent Barn sends that Slack user a link to link their account.",
+        help="Slack only: Agent Barn sends the person who asked in this conversation a link to link their account.",
     )
-    link.add_argument("--user", required=True, help="The Slack user who typed the command.")
     args = parser.parse_args()
 
     agent_id = os.environ.get("AGENT_ID", "")
@@ -313,8 +315,10 @@ def main() -> int:
         return urllib.request.Request(target, data=data, headers=headers, method=method)
 
     if args.command == "link-slack":
-        # Agent Barn sends the link to that Slack user itself, so naming someone else only reaches them.
-        ok, reply = fetch(request(f"{agent_url}/slack-links/requests", "POST", {"user_id": args.user}))
+        # Agent Barn checks with Slack that this person asked here, then sends the link to them only.
+        if not (slack.get("channel_id") and slack.get("user_id")):
+            return fail(LINK_SLACK_ONLY)
+        ok, reply = fetch(request(f"{agent_url}/slack-links/asks", "POST", slack))
         if not ok:
             return fail(reply)
         print(json.dumps(reply))
@@ -328,7 +332,8 @@ def main() -> int:
         return fail(NO_CONVERSATION)
     ok, granted = fetch(request(f"{agent_url}/chat-grants", "POST", conversation))
     if not ok:
-        return fail(f"{granted.rstrip('.')}. {NO_CONVERSATION}" if granted != UNCONFIRMED else granted)
+        # Agent Barn's refusal says what to do next, such as offering to link a Slack account.
+        return fail(granted)
     grant = granted.get("grant") if isinstance(granted, dict) else None
     message_id = granted.get("message_id") if isinstance(granted, dict) else None
     if not isinstance(grant, str):

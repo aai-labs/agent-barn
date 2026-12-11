@@ -184,7 +184,7 @@ Agent Barn Telegram traffic has no user Membership either. Two callers reach it:
 
 These paths are not the background work described below: product users trigger them, so they keep explicit authority checks against the linking Membership rather than running unscoped.
 
-Slack Links ([Slack Links](../slack-links.md)) say which Member a Slack user is. A Member reads and ends only their own links (`organization.read` in the Organization; another Member's link is 404). The Agent-facing route for `/agentbarn link` is authenticated by the ingest key, which fixes the Agent and Organization; it names a Slack user, but Agent Barn sends the one-time link into that Slack user's own direct messages with the Agent's Slack Connection token, so naming someone else only reaches them. The Member is whoever opens the link signed in, with Membership of the link's Organization (another Organization is 403), and only the link's hash is stored. An email match links only to the one Member of the Agent's Organization with that verified email. A link carries no Permission: an Agent acting for a linked Member still goes through a chat grant and its checks.
+Slack Links ([Slack Links](../slack-links.md)) say which Member a Slack user is. A Member reads and ends only their own links (`organization.read` in the Organization; another Member's link is 404). The Agent-facing route for asking the Agent to link is authenticated by the ingest key, which fixes the Agent and Organization; it names a Slack user and a conversation, and Slack must show that user wrote last there, but Agent Barn sends the one-time link into that Slack user's own direct messages with the Agent's Slack Connection token, so naming someone else only reaches them. The Member is whoever opens the link signed in, with Membership of the link's Organization (another Organization is 403), and only the link's hash is stored. An email match links only to the one Member of the Agent's Organization with that verified email. A link carries no Permission: an Agent acting for a linked Member still goes through a chat grant and its checks.
 
 Chat grant traffic is Agent traffic that acts for a person. An Agent acts for a person only through a Chat Grant ([Chat grants](../chat-grants.md)); its ingest key alone never carries a Member's authority.
 
@@ -222,7 +222,13 @@ Provision action, using the scoped Agent and current Organization. Status reads
 require current `agent.read` visibility. Neither endpoint accepts bucket/key IDs.
 `due` and `operation` use the operator exception from artifact maintenance for
 persisted provisioning requests and deleted owners. There is no Agent-discovery
-scan or separate privileged workload. API background provisioning and artifact
+scan or separate privileged workload. One exception, which ran once: migration
+`e7a3c9b1d5f2` wrote the request Agent creation would have written for each live
+Agent that had no `artifact_bucket` row, because those Agents predate requests at
+creation. It runs from the deploy's migration step, takes the Organization from
+the Agent's own row, skips any Agent that already has a row in any state, makes
+no provider call, and leaves no recurring path behind
+([ADR](../../adr/2026-12-11-legacy-agents-get-storage-from-a-one-time-migration.md)). API background provisioning and artifact
 maintenance receive Garage administrative authority; Agent runtimes and other
 workloads never do. Maintenance validates Organization/Agent/bucket identity and
 retains data keys until all bytes have been purged. Product paths retain current

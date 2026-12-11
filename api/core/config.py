@@ -40,6 +40,9 @@ class Config(BaseSettings):
     agent_email_domain: str = ""
     agent_email_mailbox: str = "agent"
     email_inbound_secret: str = ""
+    # Bytes of emailed files one Email Connection may store in any 24 hours; 0 keeps none.
+    # An open sender policy lets anyone write into the Agent's storage, so this bounds it.
+    email_attachment_daily_bytes: int = Field(default=100 * 1024 * 1024, ge=0)
 
     environment: str = "local"
     web_app_url: str = "http://localhost:3000"
@@ -154,6 +157,12 @@ class Config(BaseSettings):
     hindsight_base_url: str = ""
     hindsight_api_key: str = ""
     hindsight_request_timeout_seconds: int = Field(default=120, ge=1, le=600)
+    # Gateway recall, whole-exchange deadlines. `low` budget is automatic recall, which
+    # Hermes abandons after 8 s and OpenClaw after 10 s; a Hermes call still running
+    # blocks its recall on later turns. `mid`/`high` is `agentbarn-memory recall`,
+    # which waits 20 s.
+    hindsight_recall_timeout_seconds: int = Field(default=10, ge=1, le=600)
+    hindsight_explicit_recall_timeout_seconds: int = Field(default=18, ge=1, le=600)
     communications_base_url: str = (
         "http://agentbarn-api-communications.agent-farm.svc.cluster.local:8002/communications/v1"
     )

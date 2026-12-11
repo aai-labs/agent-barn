@@ -6,12 +6,20 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Current state
 
-- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes, though on OpenClaw a command already started still finishes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles; a rail beside the chat jumps to the viewer's own messages; on a phone the chat list opens in a sheet.
+- Delivered: older messages and chats load page by page; stopping or archiving no longer sets up Web Chat on an Agent nobody has chatted with; the chat stream resumes from what the tab already shows; the chat list updates without a reload; archived chats are listed, open read-only and can be restored; Stop halts the runtime's work on both runtimes, though on OpenClaw a command already started still finishes; Hermes answers appear while they are written; the working line says what the Agent is doing; messages carry files; new chats get generated titles; a rail beside the chat jumps to the viewer's own messages; on a phone the chat list opens in a sheet, and below the desktop layout it also shows in the section menu.
 - In transition: none; the PR review's fixes are delivered.
 - Next: none planned.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-10 — AF-545: connection links as cards
+
+- Added: an Agent's link to add or replace one of its API connections shows under its message as a card instead of the bare link, with the service's name and base URL, a note that the key is entered in Agent Barn and never in chat, and **Add key** or **Replace key**. The button opens the connect page's form in a dialog over the chat, with the page's permission checks. Links to another Agent, Organization or host stay plain links; Slack and other channels keep the plain link to the page. See [Connecting from chat](../integrations.md#connecting-from-chat).
+
+### 2026-12-10 — The chats in the top bar's section menu
+
+- Changed: below the desktop layout, while Chat is open, the section menu in the top bar lists the chats and New chat above the Agent's sections. On a phone they were reachable only from the small "Chats" button in the chat's header.
 
 ### 2026-12-08 — Review fixes: reopening a chat, lease watchdog
 

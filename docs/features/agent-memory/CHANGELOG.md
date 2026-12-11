@@ -32,6 +32,18 @@ Related context: [`../agent-memory.md`](../agent-memory.md), [`../rbac/IMPLEMENT
 
 ## Changes
 
+### 2026-12-10 — recall deadlines and cancel on disconnect (AF-537)
+
+- Changed: the gateway gives recall a whole-request deadline by budget: `low`
+  (automatic) 10 s, `mid`/`high` (explicit `agentbarn-memory recall`) 18 s. It no
+  longer waits up to 120 s on a recall Hermes (8 s) or OpenClaw (10 s) has already
+  abandoned. A Hermes request still running blocked its recall on later turns.
+- Changed: a recall whose Agent disconnects closes the Hindsight request (logged as
+  499). Writes are not cancelled by a disconnect. Forwarding runs on the event loop.
+- Configuration: `HINDSIGHT_RECALL_TIMEOUT_SECONDS` and
+  `HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS`, in Helm and compose. Other gateway
+  requests keep the 120 s setting; viewer and cleanup clients are unchanged.
+
 ### 2026-10-13 — built-in memory shown beside long-term memory
 
 - Added: the Agent Memory tab and Configuration → Memory state **Built-in memory** (the

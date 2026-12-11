@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.domains.communications.models import (
+    CommunicationAttachment,
     CommunicationPolicyDisposition,
     CredentialUniquenessScope,
     NormalizedCommunicationEnvelope,
@@ -19,6 +20,20 @@ from api.domains.communications.models import (
     ResolvedOutboundTarget,
 )
 from api.domains.communications.transport import platform_transport
+
+ATTACHED_FILES_HEADER = (
+    "Attached files. Fetch one with `/usr/local/bin/agentbarn-artifacts retrieve <id> <path>` before you use it:"
+)
+
+
+def attached_files_section(attachments: Sequence[CommunicationAttachment]) -> str:
+    """How a runtime prompt names the Artifacts a message carries, the same on every platform."""
+    files = [
+        f"- {attachment.filename or 'file'} ({attachment.media_type}, {attachment.size_bytes or 0} bytes): "
+        f"id {attachment.id}"
+        for attachment in attachments
+    ]
+    return "\n".join([ATTACHED_FILES_HEADER, *files])
 
 
 class PlatformSettings(BaseModel):

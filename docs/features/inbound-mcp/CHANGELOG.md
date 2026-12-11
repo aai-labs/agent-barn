@@ -130,3 +130,11 @@ Related context: [`../inbound-mcp.md`](../inbound-mcp.md), [`../public-api.md`](
 
 - Changed: answering an app's connection request needs a verified email address, as creating a Personal API Key does. Before, someone unverified, such as an invitee who set a password through "Forgot password" instead of the invitation link, could approve and hand the app tokens that every MCP call then refused with `401`. Now the consent page says why and no tokens are issued.
 - Follow-up: `send_message` can report `completed` while a reply's own delivery is still pending, because the turn's status comes only from the sent message's delivery.
+
+### 2026-12-09 — staging follow-up: Claude.ai metadata document
+
+- Changed: an app's metadata may list grant types Agent Barn doesn't support; they are left out instead of refusing the app. Claude.ai's metadata document lists `urn:ietf:params:oauth:grant-type:jwt-bearer` beside `authorization_code` and `refresh_token`, so on staging it was shown "This app's sign-in link is not valid". The token endpoint still refuses any grant type other than those two.
+
+### 2026-12-10 — staging follow-up: ChatGPT metadata document
+
+- Changed: an app that prefers another token endpoint auth method is accepted as a public client when it lists `none` in `token_endpoint_auth_methods_supported`. ChatGPT's metadata document prefers `private_key_jwt` but supports `none`, so ChatGPT on the web was shown "Only public clients (token_endpoint_auth_method none)". Agent Barn still issues no client secrets, and every sign-in still needs PKCE.

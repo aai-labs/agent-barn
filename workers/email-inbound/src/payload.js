@@ -1,5 +1,9 @@
 export const MAX_BODY_CHARS = 100_000;
 
+// Without this postal-mime folds an attached email that carries no
+// Content-Disposition into the body text, and the Agent never gets it as a file.
+export const PARSE_OPTIONS = { rfc822Attachments: true };
+
 // The shape below is a contract with the Python Email Platform Plugin's
 // normalize_inbound. Both sides are pinned to contract/inbound-payload.json;
 // changing a key here without changing that file fails the tests on both sides.
@@ -19,7 +23,58 @@ export function buildPayload(parsed, envelopeTo, headers) {
     precedence: header(headers, "precedence"),
     list_id: header(headers, "list-id"),
     received_at: receivedAt(parsed.date),
+    attachments: attachmentList(parsed.attachments),
+    skipped_attachments: skippedList(parsed.attachments),
   };
+}
+
+// Every part postal-mime does not make the body is forwarded as a file, images the
+// body shows included (signature logos, pasted photos). Telling layout from a file
+// the sender meant to send needs the HTML read for `cid:` references, and each way
+// of reading it either dropped real files or could fail the whole message.
+function attachmentList(raw) {
+  return (raw ?? [])
+    .filter((attachment) => bytesOf(attachment.content))
+    .map((attachment) => ({
+      filename: attachment.filename ?? "",
+      content_type: attachment.mimeType ?? "",
+      content: toBase64(bytesOf(attachment.content)),
+    }));
+}
+
+// A part whose bytes could not be read is named, so the Agent can say what it did not get.
+function skippedList(raw) {
+  return (raw ?? [])
+    .filter((attachment) => !bytesOf(attachment.content))
+    .map((attachment) => ({
+      filename: attachment.filename ?? "",
+      content_type: attachment.mimeType ?? "",
+      reason: "unreadable",
+    }));
+}
+
+function bytesOf(content) {
+  if (content instanceof Uint8Array) return content;
+  if (content instanceof ArrayBuffer) return new Uint8Array(content);
+  return null;
+}
+
+const BASE64_CHUNK_BYTES = 3 * 8192;
+
+// postal-mime's own `attachmentEncoding: "base64"` builds the string a byte at a
+// time and exhausts a 128 MB isolate at about 8 MiB, so the bytes are encoded
+// here. The chunk is a multiple of 3 so no piece but the last is padded.
+export function toBase64(bytes) {
+  if (typeof bytes.toBase64 === "function") return bytes.toBase64();
+  return chunkedBase64(bytes);
+}
+
+export function chunkedBase64(bytes) {
+  const pieces = [];
+  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_BYTES) {
+    pieces.push(btoa(String.fromCharCode.apply(null, bytes.subarray(offset, offset + BASE64_CHUNK_BYTES))));
+  }
+  return pieces.join("");
 }
 
 function referenceList(raw) {

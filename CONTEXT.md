@@ -41,8 +41,12 @@ The one-off Model Spend Limit a new Trial Organization starts with: the Free Tie
 _Avoid_: free credits, balance, allowance
 
 **Agent Limit**:
-How many live Agents an Organization may run: its own, when a Platform Administrator has set one, otherwise its Tier's, otherwise the trial setting for a Trial Organization or the deployment's default for any other. Lowering it never removes Agents; it only refuses new hires.
+How many live Parent Agents an Organization may run (a Bot runs in its Parent Agent's pod and takes no place): its own, when a Platform Administrator has set one, otherwise its Tier's, otherwise the trial setting for a Trial Organization or the deployment's default for any other. Lowering it never removes Agents; it only refuses new hires.
 _Avoid_: seat count, agent quota, plan size
+
+**Bot Limit**:
+How many live Bots each of an Organization's Parent Agents may hold: its own, when a Platform Administrator has set one, otherwise its Tier's, otherwise the platform's default (5 until one is saved). No more than 10, as a Bot's slot names its ports. Lowering it never removes Bots; it only refuses new ones.
+_Avoid_: bot quota, bots per agent setting
 
 **Tier**:
 A named package from the platform's catalog: what an Organization pays, the usage it is granted, its Agent Limit, the Platforms its Agents may be reached on, and the features it may use. Free is granted at sign-up, a paid Tier is kept by a monthly subscription, a contact-only Tier is assigned only by a Platform Administrator, and the system's none Tier allows nothing. An Organization without a Tier is platform-managed and may use everything; for now only a Platform Administrator puts an Organization on one. See [Tiers](docs/features/tiers.md).
@@ -268,7 +272,7 @@ The Platform through which Agents use one Telegram bot owned by Agent Barn and s
 _Avoid_: shared Telegram, Agent Barn bot Connection
 
 **Slack Link**:
-Which Member of an Organization a Slack user is, in one Slack workspace, so the Organization's Agents in that workspace can act for them. Made automatically when the Slack email is the Member's verified email, or by typing `/agentbarn link` to an Agent in Slack and opening, signed in, the one-time link Agent Barn sends to that Slack user.
+Which Member of an Organization a Slack user is, in one Slack workspace, so the Organization's Agents in that workspace can act for them. Made automatically when the Slack email is the Member's verified email, or by asking an Agent in Slack to link their account and opening, signed in, the one-time link Agent Barn sends to that Slack user.
 _Avoid_: Slack account linking, Slack identity
 
 **Telegram Account Linking**:

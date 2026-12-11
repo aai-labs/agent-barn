@@ -24,7 +24,7 @@ export const APPROVAL_NOTICE_ACCESS_NOTE =
   "This Slack user must have an Agent Barn account with permission to update the Agent (agent.update). Otherwise they can open the link but cannot decide.";
 
 export const APPROVAL_NOTICE_INITIATOR_NOTE =
-  "The message goes to whoever started the run, but only if they have linked their Slack account (/agentbarn link) in the workspace of the run's agent's Slack app. Otherwise the request waits on the web. To decide, they need permission to update the agent (agent.update).";
+  "The message goes to whoever started the run, but only if they have linked their Slack account (by asking an Agent in Slack) in the workspace of the run's agent's Slack app. Otherwise the request waits on the web. To decide, they need permission to update the agent (agent.update).";
 
 const RECIPIENT_LABELS: Record<ApprovalNotice["recipient"], string> = {
   run_initiator: "The person who started the run",

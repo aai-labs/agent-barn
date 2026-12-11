@@ -36,7 +36,11 @@ class OrganizationSettingsRepository:
     def _current(row: PlatformOrganizationSettings | None, default_agent_limit: int) -> OrganizationSettingsRead:
         if row is None:
             return OrganizationSettingsRead(default_agent_limit=default_agent_limit)
-        return OrganizationSettingsRead(default_agent_limit=row.default_agent_limit, updated_at=row.updated_at)
+        return OrganizationSettingsRead(
+            default_agent_limit=row.default_agent_limit,
+            default_bot_limit=row.default_bot_limit,
+            updated_at=row.updated_at,
+        )
 
     def set_settings(
         self, changes: dict[str, int], default_agent_limit: int, actor_id: UUID, actor_display: str
@@ -58,7 +62,11 @@ class OrganizationSettingsRepository:
             stored = current.model_copy(update={**changes, "updated_at": now})
             session.merge(
                 PlatformOrganizationSettings(
-                    id=1, default_agent_limit=stored.default_agent_limit, updated_at=now, updated_by=actor_id
+                    id=1,
+                    default_agent_limit=stored.default_agent_limit,
+                    default_bot_limit=stored.default_bot_limit,
+                    updated_at=now,
+                    updated_by=actor_id,
                 )
             )
             correlation_id = uuid4()

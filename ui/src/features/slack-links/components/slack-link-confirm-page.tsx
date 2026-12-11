@@ -8,7 +8,7 @@ import { useOrganizationContext } from "@/features/organizations/providers/organ
 import { ApiError } from "@/shared/api/error/errors";
 
 import { useSlackLinksActions } from "../hooks/use-slack-links-actions";
-import { SLACK_LINK_COMMAND, slackUserLabel, slackWorkspaceLabel } from "../utils";
+import { SLACK_LINK_ASK, slackUserLabel, slackWorkspaceLabel } from "../utils";
 
 const unchanging = () => () => {};
 
@@ -38,7 +38,7 @@ function problem(cause: unknown): string {
   return "Agent Barn could not check this link just now. Open it from Slack again in a moment.";
 }
 
-/** Links the signed-in Member to the Slack user Agent Barn sent this page's link to after `/agentbarn link`. */
+/** Links the signed-in Member to the Slack user Agent Barn sent this page's link to when they asked for one in Slack. */
 export function SlackLinkConfirmPage({ organizationId }: { organizationId: string }) {
   const token = useLinkToken();
   const { lookup, confirm } = useSlackLinksActions(organizationId);
@@ -65,9 +65,8 @@ export function SlackLinkConfirmPage({ organizationId }: { organizationId: strin
   } else if (token === null) {
     body = (
       <p role="alert">
-        This page needs the link Agent Barn sent you in Slack. Type{" "}
-        <code className="font-mono font-semibold">{SLACK_LINK_COMMAND}</code> to an Agent in Slack, then open the link
-        from your direct messages.
+        This page needs the link Agent Barn sent you in Slack. Message an Agent in Slack and {SLACK_LINK_ASK}, then
+        open the link from your direct messages.
       </p>
     );
   } else if (lookup.error) {

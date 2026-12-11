@@ -32,11 +32,22 @@ export class CustomApiDataSupport {
       loadError?: boolean;
       failStartOnce?: boolean;
       withGithub?: boolean;
-
+      /** The saved connection is already isolated in the running Agent. */
+      isolatedConnection?: boolean;
+      /** Opens the page an Agent links to from chat instead, with this query string. */
+      connectionLink?: string;
+      /** No session: the page sends the person to log in first. */
+      signedOut?: boolean;
     } = {},
   ) {
     const data = new DataSupport(this.page);
-    await data.auth.interceptRefreshRequest();
+    if (options.signedOut) {
+      await this.page.route("**/api/v1/auth/refresh", (route) => route.fulfill({ status: 401, json: { detail: "Expired" } }));
+      await data.auth.interceptLogoutRequest();
+      await data.auth.interceptLoginRequest();
+    } else {
+      await data.auth.interceptRefreshRequest();
+    }
     await data.users.interceptGetUserContextRequest();
     await data.users.interceptGetOrganizationsRequest();
     await data.agents.interceptGetAgentConfigurationRequest();
@@ -80,7 +91,7 @@ export class CustomApiDataSupport {
     });
     let connections: Record<string, unknown>[] = options.empty
       ? []
-      : [{ ...mockCustomApiConnection }];
+      : [{ ...mockCustomApiConnection, ...(options.isolatedConnection ? { isolated: true, applied_isolated: true } : {}) }];
     await this.page.route(
       `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/custom-api-connections**`,
       async (route) => {
@@ -159,7 +170,9 @@ export class CustomApiDataSupport {
       },
     );
     await this.page.goto(
-      `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration?section=keys`,
+      options.connectionLink === undefined
+        ? `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration?section=keys`
+        : `/connect/${TEST_ORG_ID}/${MOCK_AGENT_ID}${options.connectionLink}`,
     );
   }
 }
