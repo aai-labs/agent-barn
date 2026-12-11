@@ -43,9 +43,6 @@ class PlatformVolumeEmailHandler:
     """Emails every Platform Administrator that a platform volume, or the disk of a node whose
     volumes can't say how full they are, is close to full ("warning") or nearly full
     ("critical"), once per level (volume_alerts.py, AF-544).
-
-    Whether Platform Administrators want these emails is read here, so turning them off also
-    stops one already queued.
     """
 
     repository: PlatformVolumeAlertRepository

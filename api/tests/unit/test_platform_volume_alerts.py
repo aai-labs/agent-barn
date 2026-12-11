@@ -203,18 +203,37 @@ def test_a_failed_alert_leaves_the_level_unrecorded_and_the_others_alerted_and_f
     assert_that(repository.alerts, has_length(2))
 
 
-def test_a_volume_or_node_that_is_gone_is_forgotten_so_one_by_its_name_alerts_afresh():
+def test_a_volume_that_is_gone_is_forgotten_so_one_by_its_name_alerts_afresh():
     service, repository = _service(
         _usage(_not_measured("data-garage-0")),
-        levels={
-            "volume:data-postgres-app-0": "warning",
-            "node:node-a": "critical",
-            "volume:data-garage-0": "warning",
-        },
+        levels={"volume:data-postgres-app-0": "warning", "volume:data-garage-0": "warning"},
     )
     service.check_volume_alerts()
     # Not measured is not gone: it keeps its level, as it neither alerts nor re-arms.
     assert_that(repository.levels, equal_to({"volume:data-garage-0": "warning"}))
+
+
+def test_a_node_missing_from_a_pass_keeps_its_level_so_it_is_not_alerted_again():
+    # A node is only measured while a pod on it runs: during a restart it is simply missing.
+    service, repository = _service(
+        _usage(),
+        _usage(nodes=(_disk("node-a", 0.92),)),
+        levels={"node:node-a": "critical"},
+    )
+    service.check_volume_alerts()
+    assert_that(repository.levels, equal_to({"node:node-a": "critical"}))
+    assert_that(service.check_volume_alerts(), equal_to([]))
+
+
+def test_a_node_back_under_the_warning_level_is_alerted_again_if_it_fills_again():
+    service, repository = _service(
+        _usage(nodes=(_disk("node-a", 0.3),)),
+        _usage(nodes=(_disk("node-a", 0.8),)),
+        levels={"node:node-a": "critical"},
+    )
+    service.check_volume_alerts()
+    assert_that(repository.levels, equal_to({}))
+    assert_that(_fired(service.check_volume_alerts()), contains_exactly(("node-a", "warning")))
 
 
 def test_a_failed_measurement_raises_before_anything_is_recorded():

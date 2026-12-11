@@ -100,6 +100,40 @@ def test_a_nearly_full_platform_volume_is_alerted_once_and_rearmed_once_it_empti
         )
 
 
+def _postgres_on_a_shared_disk(context, *, phase: str) -> None:
+    """Postgres on storage that doesn't enforce sizes: its sidecar reports node-a's disk, 92%
+    full, rather than its 10Gi claim. `phase` is its pod's, as a restart leaves it Pending."""
+    _quiet_cluster(context)
+    k8s = _cluster(context)
+    k8s.list_pvcs.return_value = [_claim("data-postgres-app-0", "10Gi")]
+    pod = _mounting_pod("postgres-app-0", "data-postgres-app-0", node="node-a")
+    pod.status.phase = phase
+    k8s.list_pods.return_value = [pod]
+    k8s.kubelet_stats_summary.side_effect = ApiException(status=403, reason="Forbidden")
+    size, used = 200 * _GiB, 184 * _GiB
+    target = {"claim": "data-postgres-app-0", "job": "volume-stats"}
+    gauges = [
+        _sample({**target, "__name__": "platform_volume_size_bytes"}, size),
+        _sample({**target, "__name__": "platform_volume_used_bytes"}, used),
+        _sample({**target, "__name__": "platform_volume_available_bytes"}, size - used),
+    ]
+    _prometheus(context).query.side_effect = lambda promql, at: gauges if "platform_volume" in promql else []
+
+
+def test_a_nodes_disk_is_not_alerted_again_after_a_pass_its_pods_were_restarting_through():
+    with given([*_BASE_GIVEN, *_platform_admin("pv-node-restart@example.com")]) as context:
+        service = context.injector.get(PlatformVolumeAlertService)
+        for phase in ("Running", "Pending", "Running"):
+            _postgres_on_a_shared_disk(context, phase=phase)
+            service.check_volume_alerts()
+
+        alerts = _alerts(context)
+        assert_that(
+            [(alert.payload["kind"], alert.payload["name"], alert.payload["level"]) for alert in alerts],
+            contains_exactly(("node", "node-a", "critical")),
+        )
+
+
 def _deliver_latest_alert(context) -> bool:
     outbox = context.injector.get(OutboxMessageRepository)
     (alert,) = _alerts(context)

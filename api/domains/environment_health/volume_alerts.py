@@ -65,21 +65,25 @@ class PlatformVolumeAlertService:
 
     def check_volume_alerts(self) -> list[PlatformVolumeCrossing]:
         """Publish each platform volume and node disk that reached a higher level, and re-arm
-        each back under the warning level or gone.
+        each back under the warning level, and each volume that is gone.
 
         A failed measurement raises before anything is recorded: read as "not measured" it
         would look like every volume emptying. An alert and its level are one write, so a
         failure can delay an alert but never send it twice; one that fails leaves the others
         alerted, and the pass fails afterwards. A volume that can't be measured neither alerts
-        nor re-arms.
+        nor re-arms. Nor does a node missing from a pass: a node's disk is only measured while
+        a pod on it runs, so a restart would otherwise email the same level again. Nodes aren't
+        readable by a tenant, so a node is re-armed only once it reads under the warning level;
+        a rebuilt node, its disk empty, does so on its first pass.
         """
         usage = self.environment_health.platform_volume_usage()
         readings = [*(_volume(row) for row in usage.volumes), *(_node(disk) for disk in usage.nodes)]
         alerted = self.repository.alerted_levels()
-        # A volume or node no longer there, or back under the warning level: one by the same
-        # name, or this one filling again, alerts afresh.
+        # A volume no longer there, or a volume or node back under the warning level: one by
+        # the same name, or this one filling again, alerts afresh. A volume's row stays while
+        # its pod restarts (as not measured), so a missing volume really is gone.
         present = {reading.key for reading in readings}
-        rearmed = {key for key in alerted if key not in present}
+        rearmed = {key for key in alerted if key.startswith("volume:") and key not in present}
         rearmed |= {r.key for r in readings if r.level == VolumeUsageLevel.OK and r.key in alerted}
         if rearmed:
             self.repository.forget_alerted_levels(rearmed)
