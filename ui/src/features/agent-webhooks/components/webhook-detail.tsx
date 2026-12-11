@@ -29,7 +29,13 @@ import type {
   WebhookDeliveryPlatform,
   WebhookDeliveryPlatformRead,
 } from "../schemas";
-import { deliveryPlatformOptionLabel, PLATFORM_LABEL } from "../utils";
+import {
+  AUTH_MODE_LABEL,
+  CREDENTIAL_LABEL,
+  deliveryPlatformOptionLabel,
+  PLATFORM_LABEL,
+  revealedCredential,
+} from "../utils";
 import { CopyButton, PayloadHint } from "./agent-webhook-settings";
 import { WebhookInvocationHistory } from "./webhook-invocation-history";
 
@@ -66,6 +72,8 @@ export function WebhookDetail({
   );
   const [saveError, setSaveError] = useState<string | null>(null);
   const [rotateOpen, setRotateOpen] = useState(false);
+  const credentialLabel = CREDENTIAL_LABEL[webhook.authMode];
+  const credentialNoun = credentialLabel.toLowerCase();
 
   async function save() {
     try {
@@ -104,10 +112,12 @@ export function WebhookDetail({
         revision: webhook.revision,
       });
       setRotateOpen(false);
-      if (rotated.signingSecret)
-        onSecretRotated(rotated, rotated.signingSecret);
+      const secret = revealedCredential(rotated);
+      if (secret) onSecretRotated(rotated, secret);
     } catch (error) {
-      toast.error(errorMessage(error, "Could not rotate the signing secret."));
+      toast.error(
+        errorMessage(error, `Could not rotate the ${credentialNoun}.`),
+      );
     }
   }
 
@@ -133,6 +143,8 @@ export function WebhookDetail({
               <span>{webhook.enabled ? "Enabled" : "Disabled"}</span>
               <span aria-hidden>·</span>
               <span>{PLATFORM_LABEL[webhook.deliveryPlatform]}</span>
+              <span aria-hidden>·</span>
+              <span>{AUTH_MODE_LABEL[webhook.authMode]}</span>
               <span aria-hidden>·</span>
               <span>Created {formatDate(webhook.createdAt)}</span>
             </div>
@@ -165,7 +177,10 @@ export function WebhookDetail({
                   className="af-btn af-btn-sm"
                   onClick={() => setRotateOpen(true)}
                 >
-                  <RefreshCw size={13} /> Rotate secret
+                  <RefreshCw size={13} />{" "}
+                  {webhook.authMode === "token"
+                    ? "Rotate token"
+                    : "Rotate secret"}
                 </button>
                 <button
                   type="button"
@@ -198,7 +213,7 @@ export function WebhookDetail({
               label="Copy webhook URL"
             />
           </div>
-          <PayloadHint />
+          <PayloadHint authMode={webhook.authMode} />
         </div>
         <p className="mt-3 text-xs text-[var(--ink-4)]">
           The native runtime posts the final result to this platform&apos;s
@@ -277,9 +292,11 @@ export function WebhookDetail({
       <ConfirmationDialog
         open={rotateOpen}
         onOpenChange={setRotateOpen}
-        title="Rotate the signing secret?"
-        description="The URL stays the same, but the old secret stops working immediately."
-        confirmLabel="Rotate secret"
+        title={`Rotate the ${credentialNoun}?`}
+        description={`The URL stays the same, but the old ${credentialNoun} stops working immediately.${webhook.authMode === "token" ? " Update the token in every caller, such as the Jira Automation rule's Authorization header." : ""}`}
+        confirmLabel={
+          webhook.authMode === "token" ? "Rotate token" : "Rotate secret"
+        }
         pendingLabel="Rotating…"
         icon={<RefreshCw size={18} />}
         isPending={rotateSecret.isPending}

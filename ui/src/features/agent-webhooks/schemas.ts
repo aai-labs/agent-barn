@@ -7,6 +7,8 @@ export const WebhookDeliveryPlatformSchema = z.enum([
   "teams",
 ]);
 
+export const WebhookAuthModeSchema = z.enum(["signed", "token"]);
+
 export const WebhookDeliveryPlatformReadSchema = z.object({
   key: WebhookDeliveryPlatformSchema,
   displayName: z.string(),
@@ -16,11 +18,14 @@ export const AgentWebhookSchema = z.object({
   id: z.string().uuid(),
   agentId: z.string().uuid(),
   displayName: z.string(),
+  authMode: WebhookAuthModeSchema,
   deliveryPlatform: WebhookDeliveryPlatformSchema,
   enabled: z.boolean(),
   revision: z.number().int().positive(),
   webhookUrl: z.string().url().nullable(),
+  // Only create and rotate return the credential, in the field for the mode.
   signingSecret: z.string().nullable().optional(),
+  token: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -49,6 +54,7 @@ export const PaginatedWebhookInvocationsSchema = z.object({
 });
 
 export type AgentWebhook = z.infer<typeof AgentWebhookSchema>;
+export type WebhookAuthMode = z.infer<typeof WebhookAuthModeSchema>;
 export type WebhookDeliveryPlatform = z.infer<
   typeof WebhookDeliveryPlatformSchema
 >;

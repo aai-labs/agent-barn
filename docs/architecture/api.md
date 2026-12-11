@@ -83,7 +83,7 @@ owns request lifecycle and credential boundaries.
 | Concern | Source |
 |---|---|
 | Product API composition, public provider-webhook adapters, and Teams runtime webhook relay | `../../api/api_app.py`, `../../api/domains/communications/runtime_webhook_routes.py`, `../../api/domains/communications/teams_runtime_webhook.py` |
-| Agent Webhook management and signed ingress | `../../api/domains/agent_webhooks/`, `../features/agent-webhooks.md` |
+| Agent Webhook management and signed or token-authenticated ingress | `../../api/domains/agent_webhooks/`, `../features/agent-webhooks.md` |
 | Immediate Agent Webhook dispatch and native scheduler admission | `../../api/domains/agent_webhooks/dispatch.py`, `../../api/domains/agents/scripts/agent-trigger-server.py` |
 | Ingest API composition and process entry | `../../api/ingest_app.py`, `../../api/ingest_main.py`, `../../api/start.sh` |
 | Communications composition and process entry | `../../api/communications_app.py`, `../../api/communications_main.py` |

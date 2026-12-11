@@ -16,6 +16,7 @@ from api.domains.agent_webhooks.models import (
     AgentWebhookCreate,
     AgentWebhookRead,
     AgentWebhookUpdate,
+    WebhookAuthMode,
     WebhookDeliveryPlatform,
     WebhookDeliveryPlatformRead,
     WebhookInvocation,
@@ -23,12 +24,20 @@ from api.domains.agent_webhooks.models import (
     WebhookInvocationCreate,
     WebhookInvocationRead,
 )
-from api.domains.agent_webhooks.repository import AgentWebhookConflictError, AgentWebhookRepository
+from api.domains.agent_webhooks.repository import (
+    INGRESS_RATE_WINDOW,
+    AgentWebhookConflictError,
+    AgentWebhookRepository,
+    WebhookAuditActor,
+    WebhookRateLimitedError,
+)
 from api.domains.agents.authorization import AgentAuthorization
+from api.domains.agents.models import Agent
 from api.domains.auth.models import CurrentUserContext
 from api.domains.communications.models import CommunicationConnection
 from api.domains.communications.repository import CommunicationConnectionRepository
 from api.domains.communications.transport import NATIVE_PLATFORM_KEYS
+from api.domains.events.dispatch import EventDeliveryDispatcher, resolve_actor_identity
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.usage.guard import UsageAction, UsageGuard
 from api.infrastructure.crypto import decrypt_token, encrypt_token
@@ -37,10 +46,18 @@ from api.infrastructure.shared.models import PaginatedItems, Pagination
 VERSION_HEADER = "X-AgentBarn-Webhook-Version"
 SIGNATURE_HEADER = "X-AgentBarn-Signature"
 TIMESTAMP_HEADER = "X-AgentBarn-Timestamp"
+AUTHORIZATION_HEADER = "Authorization"
 WEBHOOK_CONTRACT_VERSION = "1"
+# Recognisable, so secret scanners can flag a leaked token.
+TOKEN_PREFIX = "abwh_"
 # A signed request is only accepted this close to its timestamp, which bounds replay.
 SIGNATURE_TOLERANCE_SECONDS = 300
 SUPPORTED_PLATFORM_KEYS = frozenset(item.value for item in WebhookDeliveryPlatform)
+
+
+def _new_credential(auth_mode: WebhookAuthMode) -> str:
+    value = secrets.token_urlsafe(32)
+    return TOKEN_PREFIX + value if auth_mode == WebhookAuthMode.TOKEN else value
 
 
 def has_default_channel(connection: CommunicationConnection) -> bool:
@@ -59,6 +76,7 @@ class AgentWebhookService:
     connections: CommunicationConnectionRepository
     config: Config
     usage: UsageGuard
+    events: EventDeliveryDispatcher
 
     def list_webhooks(self, agent_id: UUID, context: CurrentUserContext) -> list[AgentWebhookRead]:
         self.authorization.require_visible(context, agent_id)
@@ -100,19 +118,22 @@ class AgentWebhookService:
         self.authorization.require_action_for_visible(context, agent, PermissionKey.AGENT_SECRET_MANAGE)
         self.usage.check(agent.organization_id, UsageAction.ENABLE_WEBHOOK)
         self._require_delivery_platform(agent_id, payload.delivery_platform.value)
-        secret = secrets.token_urlsafe(32)
+        credential = _new_credential(payload.auth_mode)
         webhook = AgentWebhook(
             organization_id=agent.organization_id,
             agent_id=agent.id,
             display_name=payload.display_name.strip(),
+            auth_mode=payload.auth_mode,
             delivery_platform=payload.delivery_platform,
             enabled=payload.enabled,
-            signing_secret_encrypted=encrypt_token(secret, self.config.agent_token_encryption_key),
+            signing_secret_encrypted=encrypt_token(credential, self.config.agent_token_encryption_key),
         )
         try:
-            return self._read(self.repository.create(webhook), signing_secret=secret)
+            created, delivery_ids = self.repository.create(webhook, self._audit_actor(context, agent))
         except AgentWebhookConflictError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        self.events.enqueue_immediate(delivery_ids)
+        return self._read(created, credential=credential)
 
     def update_webhook(
         self,
@@ -152,18 +173,21 @@ class AgentWebhookService:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         self.authorization.require_action_for_visible(context, agent, PermissionKey.AGENT_SECRET_MANAGE)
         scope = self.authorization.authorization_scope(context, PermissionKey.AGENT_UPDATE)
-        if self.repository.get_active_in_scope(webhook_id, agent_id, scope) is None:
+        webhook = self.repository.get_active_in_scope(webhook_id, agent_id, scope)
+        if webhook is None:
             self._raise_not_found(webhook_id)
-        secret = secrets.token_urlsafe(32)
+        credential = _new_credential(webhook.auth_mode)
         try:
-            updated = self.repository.update(
+            updated, delivery_ids = self.repository.rotate(
                 webhook_id,
                 expected_revision=revision,
-                signing_secret_encrypted=encrypt_token(secret, self.config.agent_token_encryption_key),
+                signing_secret_encrypted=encrypt_token(credential, self.config.agent_token_encryption_key),
+                audit=self._audit_actor(context, agent),
             )
-            return self._read(updated, signing_secret=secret)
         except AgentWebhookConflictError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        self.events.enqueue_immediate(delivery_ids)
+        return self._read(updated, credential=credential)
 
     def retire_webhook(
         self,
@@ -178,10 +202,14 @@ class AgentWebhookService:
         if self.repository.get_active_in_scope(webhook_id, agent_id, scope) is None:
             self._raise_not_found(webhook_id)
         try:
-            if not self.repository.retire(webhook_id, expected_revision=revision):
-                self._raise_not_found(webhook_id)
+            delivery_ids = self.repository.retire(
+                webhook_id, expected_revision=revision, audit=self._audit_actor(context, agent)
+            )
         except AgentWebhookConflictError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        if delivery_ids is None:
+            self._raise_not_found(webhook_id)
+        self.events.enqueue_immediate(delivery_ids)
 
     def accept_invocation(
         self,
@@ -192,19 +220,36 @@ class AgentWebhookService:
         signature: str,
         timestamp: str,
         version: str,
+        authorization: str = "",
     ) -> WebhookInvocationAccepted:
         webhook = self.repository.get_enabled_for_ingress(webhook_id)
         if webhook is None:
             raise PermissionError("Agent Webhook not found")
-        self._verify_signature(webhook, raw_body, signature, timestamp)
+        if webhook.auth_mode == WebhookAuthMode.TOKEN:
+            self._verify_token(webhook, authorization)
+        else:
+            self._verify_signature(webhook, raw_body, signature, timestamp)
+        if not version:
+            # Name the header: an HTTP tool's rule editor (e.g. Jira Automation) is where callers usually miss it.
+            raise ValueError(f"Missing {VERSION_HEADER} header. Send {VERSION_HEADER}: {WEBHOOK_CONTRACT_VERSION}.")
         if version != WEBHOOK_CONTRACT_VERSION:
-            raise ValueError(f"Unsupported webhook contract version {version!r}. Supported: 1.")
+            raise ValueError(f"Unsupported {VERSION_HEADER} {version!r}. Supported: {WEBHOOK_CONTRACT_VERSION}.")
         validated = WebhookInvocationCreate.model_validate(payload)
-        invocation, duplicate = self.repository.accept_invocation(
-            webhook,
-            external_event_id=validated.event_id,
-            prompt=validated.prompt,
-        )
+        if webhook.auth_mode == WebhookAuthMode.TOKEN and validated.event_id is None:
+            # No timestamp window bounds a bearer request, so replay is made a no-op instead.
+            raise ValueError("event_id is required for this webhook")
+        try:
+            invocation, duplicate = self.repository.accept_invocation(
+                webhook,
+                external_event_id=validated.event_id,
+                prompt=validated.prompt,
+            )
+        except WebhookRateLimitedError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many webhook requests",
+                headers={"Retry-After": str(int(INGRESS_RATE_WINDOW.total_seconds()))},
+            ) from exc
         if not duplicate:
             invocation = self._dispatch(webhook, invocation)
         return WebhookInvocationAccepted(
@@ -265,6 +310,15 @@ class AgentWebhookService:
         if abs(time.time() - int(timestamp)) > SIGNATURE_TOLERANCE_SECONDS:
             raise PermissionError("Webhook signature timestamp is outside the accepted window")
 
+    def _verify_token(self, webhook: AgentWebhook, authorization: str) -> None:
+        scheme, _, provided = authorization.strip().partition(" ")
+        provided = provided.strip()
+        if scheme.lower() != "bearer" or not provided:
+            raise PermissionError(f"Missing or invalid {AUTHORIZATION_HEADER} header")
+        expected = decrypt_token(webhook.signing_secret_encrypted, self.config.agent_token_encryption_key)
+        if not hmac.compare_digest(provided.encode(), expected.encode()):
+            raise PermissionError("Webhook token does not match")
+
     def _dispatch(self, webhook: AgentWebhook, invocation: WebhookInvocation) -> WebhookInvocation:
         platform_key = webhook.delivery_platform
         if self._delivery_platform_error(invocation.agent_id, platform_key) is None:
@@ -304,7 +358,16 @@ class AgentWebhookService:
             return f"The {platform_key} connection has no default channel configured"
         return None
 
-    def _read(self, webhook: AgentWebhook, *, signing_secret: str | None = None) -> AgentWebhookRead:
+    @staticmethod
+    def _audit_actor(context: CurrentUserContext, agent: Agent) -> WebhookAuditActor:
+        return WebhookAuditActor(
+            actor=resolve_actor_identity(context, agent.organization_id),
+            actor_display=context.user.full_name or context.user.email,
+            agent_name=agent.name,
+        )
+
+    def _read(self, webhook: AgentWebhook, *, credential: str | None = None) -> AgentWebhookRead:
+        """`credential` is the one-time value from create or rotate, returned in the field for the mode."""
         webhook_url = None
         if self.config.api_external_url:
             webhook_url = f"{self.config.api_external_url.rstrip('/')}/agent-hooks/v1/{webhook.id}"
@@ -312,13 +375,15 @@ class AgentWebhookService:
             id=webhook.id,
             agent_id=webhook.agent_id,
             display_name=webhook.display_name,
+            auth_mode=webhook.auth_mode,
             delivery_platform=webhook.delivery_platform,
             enabled=webhook.enabled,
             suspended_at=webhook.suspended_at,
             suspension_reason=webhook.suspension_reason,
             revision=webhook.revision,
             webhook_url=webhook_url,
-            signing_secret=signing_secret,
+            signing_secret=credential if webhook.auth_mode == WebhookAuthMode.SIGNED else None,
+            token=credential if webhook.auth_mode == WebhookAuthMode.TOKEN else None,
             created_at=webhook.created_at,
             updated_at=webhook.updated_at,
         )

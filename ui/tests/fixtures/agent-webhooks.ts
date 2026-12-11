@@ -1,6 +1,8 @@
 export const AGENT_WEBHOOK_ID = "c0ffee00-0000-4000-8000-000000000001";
 export const WEBHOOK_INVOCATION_ID = "c0ffee00-0000-4000-8000-000000000002";
 export const MOCK_SIGNING_SECRET = "whsec_test_only_not_a_real_secret";
+export const MOCK_WEBHOOK_TOKEN = "abwh_test_only_not_a_real_token";
+export const MOCK_ROTATED_WEBHOOK_TOKEN = "abwh_test_only_rotated_token";
 
 export function mockAgentWebhook(
   agentId: string,
@@ -10,11 +12,13 @@ export function mockAgentWebhook(
     id: AGENT_WEBHOOK_ID,
     agent_id: agentId,
     display_name: "CI pipeline",
+    auth_mode: "signed",
     delivery_platform: "slack",
     enabled: true,
     revision: 1,
     webhook_url: `https://api.example.test/agent-hooks/v1/${AGENT_WEBHOOK_ID}`,
     signing_secret: null,
+    token: null,
     created_at: "2026-09-22T00:00:00Z",
     updated_at: "2026-09-22T00:00:00Z",
     ...overrides,

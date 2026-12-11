@@ -9,9 +9,16 @@ export class AgentWebhooksPage {
     );
   }
 
-  async createWebhook(name: string) {
+  async createWebhook(
+    name: string,
+    { authMode = "signed" }: { authMode?: "signed" | "token" } = {},
+  ) {
     await this.page.getByRole("button", { name: "Add webhook" }).click();
     await this.page.getByLabel("Webhook name").fill(name);
+    if (authMode === "token") {
+      await this.page.getByRole("combobox", { name: "Authentication" }).click();
+      await this.page.getByRole("option", { name: /Bearer token/ }).click();
+    }
     await this.page
       .getByRole("combobox", { name: "Deliver results to" })
       .click();
@@ -21,6 +28,10 @@ export class AgentWebhooksPage {
 
   signingSecret(): Locator {
     return this.page.getByRole("textbox", { name: "Signing secret" });
+  }
+
+  token(): Locator {
+    return this.page.getByRole("textbox", { name: "Token" });
   }
 
   exampleRequest(): Locator {

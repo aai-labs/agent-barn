@@ -16,6 +16,7 @@ from api.domains.agent_webhooks.models import (
     WebhookInvocationRead,
 )
 from api.domains.agent_webhooks.service import (
+    AUTHORIZATION_HEADER,
     SIGNATURE_HEADER,
     TIMESTAMP_HEADER,
     VERSION_HEADER,
@@ -147,6 +148,7 @@ async def accept_webhook_invocation(
     signature: Annotated[str, Header(alias=SIGNATURE_HEADER)] = "",
     version: Annotated[str, Header(alias=VERSION_HEADER)] = "",
     timestamp: Annotated[str, Header(alias=TIMESTAMP_HEADER)] = "",
+    authorization: Annotated[str, Header(alias=AUTHORIZATION_HEADER)] = "",
 ):
     declared_length = request.headers.get("content-length", "")
     if declared_length.isdigit() and int(declared_length) > MAX_WEBHOOK_BODY_BYTES:
@@ -169,8 +171,10 @@ async def accept_webhook_invocation(
             signature=signature,
             timestamp=timestamp,
             version=version,
+            authorization=authorization,
         )
     except PermissionError as exc:
+        # One message for every authentication failure, so it reveals neither the cause nor the webhook's mode.
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Webhook authentication failed") from exc
     except (ValueError, ValidationError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

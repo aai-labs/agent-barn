@@ -27,6 +27,13 @@ class WebhookDeliveryPlatform(enum.StrEnum):
     TEAMS = "teams"
 
 
+class WebhookAuthMode(enum.StrEnum):
+    """How ingress authenticates a caller. Fixed when the webhook is created."""
+
+    SIGNED = "signed"
+    TOKEN = "token"
+
+
 class WebhookDeliveryPlatformRead(PydanticBaseModel):
     key: WebhookDeliveryPlatform
     display_name: str
@@ -52,11 +59,16 @@ class AgentWebhook(BaseModel, table=True):
             postgresql_where=sa.text("retired_at IS NULL"),
         ),
         sa.CheckConstraint("revision > 0", name="ck_agent_webhook_revision"),
+        sa.CheckConstraint("auth_mode IN ('signed', 'token')", name="ck_agent_webhook_auth_mode"),
     )
 
     organization_id: UUID = SqlField(nullable=False)
     agent_id: UUID = SqlField(nullable=False)
     display_name: str = SqlField(nullable=False, max_length=255)
+    auth_mode: WebhookAuthMode = SqlField(
+        default=WebhookAuthMode.SIGNED,
+        sa_column=Column(sa.String(16), nullable=False, server_default=WebhookAuthMode.SIGNED.value),
+    )
     delivery_platform: WebhookDeliveryPlatform = SqlField(
         sa_column=Column(sa.String(16), nullable=False),
     )
@@ -64,6 +76,7 @@ class AgentWebhook(BaseModel, table=True):
         default=True,
         sa_column=Column(sa.Boolean(), nullable=False, server_default=sa.true()),
     )
+    # The webhook's one credential: the HMAC signing secret in signed mode, the bearer token in token mode.
     signing_secret_encrypted: str = SqlField(nullable=False, sa_type=sa.Text)
     revision: int = SqlField(
         default=1,
@@ -159,6 +172,7 @@ class AgentWebhookCreate(PydanticBaseModel):
 
     display_name: str = Field(min_length=1, max_length=255)
     delivery_platform: WebhookDeliveryPlatform
+    auth_mode: WebhookAuthMode = WebhookAuthMode.SIGNED
     enabled: bool = True
 
     @field_validator("display_name")
@@ -201,13 +215,16 @@ class AgentWebhookRead(PydanticBaseModel):
     id: UUID
     agent_id: UUID
     display_name: str
+    auth_mode: WebhookAuthMode
     delivery_platform: WebhookDeliveryPlatform
     enabled: bool
     suspended_at: datetime | None = None
     suspension_reason: SuspensionReason | None = None
     revision: int
     webhook_url: str | None
+    # Returned only by create and rotate, in the field matching auth_mode.
     signing_secret: str | None = None
+    token: str | None = None
     created_at: datetime
     updated_at: datetime
 
