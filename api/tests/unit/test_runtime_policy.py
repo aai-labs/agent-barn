@@ -212,7 +212,7 @@ def test_connecting_an_api_leaves_services_with_an_integration_to_the_settings_l
     md = connect_policy_md("https://agentbarn.example.com/connect/org/agent", settings_url)
     assert "GitHub, GitLab, Bitbucket, Jira, Confluence" in md
     assert f"even when someone pastes its credential:\n\n{settings_url}\n" in md
-    assert md.index(settings_url) < md.index("Everything below is only for an API with no integration")
+    assert md.index(settings_url) < md.index("Everything below is only for an API or web service with no integration")
     assert md.index("Everything below") < md.index("/connect/org/agent")
 
 

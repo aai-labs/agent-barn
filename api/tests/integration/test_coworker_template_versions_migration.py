@@ -16,7 +16,7 @@ from sqlalchemy.engine import make_url
 
 from api.domains.templates.predefined.loader import SEEDS_DIR
 
-PRE_MIGRATION_REVISION = "a7c3e9f41b28"
+PRE_MIGRATION_REVISION = "e7a3c9b1d5f2"
 CURRENT_REVISION = "49fac0fd2987"
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 DOC_AGENTS_V1 = """### Step 4: Create cron jobs

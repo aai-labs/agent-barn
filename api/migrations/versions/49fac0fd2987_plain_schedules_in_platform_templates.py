@@ -6,7 +6,7 @@ same required Skill Versions. A template is left alone unless every old line is 
 so an edited or absent lineage is not touched. Pinned Agents keep their version.
 
 Revision ID: 49fac0fd2987
-Revises: a7c3e9f41b28
+Revises: e7a3c9b1d5f2
 Create Date: 2026-12-11
 """
 
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "49fac0fd2987"
-down_revision: str | Sequence[str] | None = "a7c3e9f41b28"
+down_revision: str | Sequence[str] | None = "e7a3c9b1d5f2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
