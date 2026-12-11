@@ -27,7 +27,9 @@ from api.domains.communications.models import (
 )
 from api.domains.communications.plugins.base import ATTACHED_FILES_HEADER
 from api.domains.communications.plugins.email import INBOUND_FRAMING, REFUSED_FILES_HEADER
-from api.domains.conversations.models import AgentChatMessage
+from api.domains.conversations.models import AgentChatMessage, ConversationType, MessageDirection
+from api.domains.ingest.models import IngestCommunicationEventBatch, IngestNativeTranscriptMessage
+from api.domains.ingest.service import IngestService
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
@@ -779,3 +781,51 @@ def test_a_message_is_not_delivered_to_the_runtime_while_its_files_are_being_sto
             assert_that(early.status_code, equal_to(status.HTTP_204_NO_CONTENT))
             [artifact] = _artifacts(context)
             assert_that(_claimed_prompt(context), contains_string(f"id {artifact.id}"))
+
+
+def test_a_message_the_transcript_already_names_keeps_that_name_when_its_files_arrive() -> None:
+    with given(_ATTACHMENT_GIVEN) as context:
+        address = _create_email_connection(context)
+        _storage_is_ready(context)
+        context.injector.get(IngestService).record_communication_events(
+            context.agent,
+            IngestCommunicationEventBatch(
+                messages=[
+                    IngestNativeTranscriptMessage(
+                        platform="email",
+                        provider_message_id=MESSAGE_ID,
+                        session_key="transcript",
+                        channel_id=CUSTOMER,
+                        direction=MessageDirection.INBOUND,
+                        conversation_type=ConversationType.DM,
+                        sender_id=CUSTOMER,
+                        sender_name="First",
+                        channel_name="First",
+                        content="What does the team plan cost?",
+                        occurred_at=datetime.now(UTC),
+                    )
+                ]
+            ),
+        )
+
+        with when("the email itself arrives with a file, naming its sender differently"):
+            _post(
+                context,
+                _payload(
+                    address, from_name="Second", attachments=[_attachment("quote.pdf", "application/pdf", b"%PDF")]
+                ),
+            )
+
+        with then("the file is delivered, and the delivery names the sender as the transcript message does"):
+            [delivery] = _deliveries(context)
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                message = session.get_one(AgentChatMessage, delivery.message_id)
+            assert_that(delivery.envelope["attachments"], has_length(1))
+            assert_that(
+                (
+                    message.sender_name,
+                    delivery.envelope["sender"]["display_name"],
+                    delivery.envelope["location"]["display_name"],
+                ),
+                equal_to(("First", "First", message.channel_name)),
+            )

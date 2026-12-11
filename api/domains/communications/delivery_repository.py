@@ -183,7 +183,10 @@ class CommunicationDeliveryRepository:
                 # The hold runs from here, not from when the caller asked: waiting for the
                 # Connection row must not use up the time the caller has to store files.
                 held_at = datetime.now(UTC)
-                envelope = hold.reserve(self._held_file_bytes(session, connection_id, held_at - hold.budget_window))
+                # The caller builds the held message from the one it was sent; the names
+                # the canonical message already has stay.
+                held = hold.reserve(self._held_file_bytes(session, connection_id, held_at - hold.budget_window))
+                envelope = held.model_copy(update={"sender": envelope.sender, "location": envelope.location})
                 available_at = held_at + hold.duration
             delivery_status = (
                 CommunicationDeliveryStatus.PENDING
@@ -314,7 +317,10 @@ class CommunicationDeliveryRepository:
     def release_held_inbound(
         self, delivery_id: UUID, held_until: datetime, envelope: NormalizedCommunicationEnvelope
     ) -> bool:
-        """Deliver a held message as `envelope`, keeping any name a retry supplied meanwhile.
+        """Deliver a held message as `envelope`, under the names the delivery already has.
+
+        Those are the canonical message's, or one a retry supplied meanwhile. The
+        caller's names only fill a gap.
 
         False once the Runtime has had it: the hold lapsed and it was claimed as it
         stood, so what the Agent was told stays, and so does any retry backoff.
@@ -335,7 +341,7 @@ class CommunicationDeliveryRepository:
             released = envelope.model_dump(mode="json")
             for part in ("sender", "location"):
                 known = (delivery.envelope.get(part) or {}).get("display_name")
-                if released[part].get("display_name") is None and known is not None:
+                if known is not None:
                     released[part]["display_name"] = known
             delivery.envelope = released
             delivery.available_at = datetime.now(UTC)
