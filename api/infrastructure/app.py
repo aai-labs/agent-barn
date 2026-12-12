@@ -2,7 +2,11 @@ from injector import Module, provider, singleton
 
 from api.core.config import Config, get_config
 from api.domains.agent_memory.key_repository import MemoryKeyRepository
-from api.domains.agents.event_handlers import AgentBudgetEmailHandler, AgentLifecycleEmailHandler
+from api.domains.agents.event_handlers import (
+    AgentBudgetEmailHandler,
+    AgentLifecycleEmailHandler,
+    AgentVolumeEmailHandler,
+)
 from api.domains.agents.microsoft_graph_files import MicrosoftGraphFiles
 from api.domains.agents.microsoft_graph_sites import MicrosoftGraphSites
 from api.domains.agents.microsoft_identity import MicrosoftAppTokens, MicrosoftIdentityClient
@@ -145,6 +149,7 @@ class AppModule(Module):
         organization_budget_email_handler: OrganizationBudgetEmailHandler,
         organization_trial_expiry_handler: OrganizationTrialExpiryHandler,
         agent_budget_email_handler: AgentBudgetEmailHandler,
+        agent_volume_email_handler: AgentVolumeEmailHandler,
         anomaly_alert_email_handler: AnomalyAlertEmailHandler,
         anomaly_quarantine_handler: AnomalyQuarantineHandler,
         security_audit_projection: SecurityAuditProjection,
@@ -159,6 +164,7 @@ class AppModule(Module):
                 organization_budget_email_handler,
                 organization_trial_expiry_handler,
                 agent_budget_email_handler,
+                agent_volume_email_handler,
                 anomaly_alert_email_handler,
                 anomaly_quarantine_handler,
                 security_audit_projection,

@@ -124,6 +124,8 @@ AGENT_QUARANTINED = "agent.quarantined"
 AGENT_QUARANTINE_RELEASED = "agent.quarantine_released"
 AGENT_LLM_BUDGET_THRESHOLD_REACHED = "agent.llm_budget.threshold_reached"
 AGENT_LLM_BUDGET_EXHAUSTED = "agent.llm_budget.exhausted"
+# An Agent's volume reached a higher level than last alerted (AF-543).
+AGENT_VOLUME_NEARLY_FULL = "agent.volume.nearly_full"
 ORGANIZATION_MCP_SERVER_CREATED = "organization.mcp_server.created"
 ORGANIZATION_MCP_SERVER_UPDATED = "organization.mcp_server.updated"
 ORGANIZATION_MCP_SERVER_DELETED = "organization.mcp_server.deleted"
@@ -134,6 +136,7 @@ AGENT_LIFECYCLE_EMAIL_HANDLER = "agent.lifecycle_email.notification"
 ORGANIZATION_LLM_BUDGET_EMAIL_HANDLER = "organization.llm_budget_email.notification"
 ORGANIZATION_TRIAL_EXPIRY_HANDLER = "organization.trial_expiry.projection"
 AGENT_LLM_BUDGET_EMAIL_HANDLER = "agent.llm_budget_email.notification"
+AGENT_VOLUME_EMAIL_HANDLER = "agent.volume_email.notification"
 AGENT_ANOMALY_ALERT_EMAIL_HANDLER = "agent.anomaly_alert_email.notification"
 AGENT_ANOMALY_QUARANTINE_HANDLER = "agent.anomaly_quarantine.action"
 PRODUCT_ANALYTICS_HANDLER = "product_analytics.posthog"
@@ -589,6 +592,21 @@ class AgentAnomalyFlaggedPayload(BaseModel):
     organization_id: UUID
     agent_id: UUID
     check_id: UUID
+
+
+class AgentVolumeNearlyFullPayload(BaseModel):
+    """How full an Agent's volume was when it first reached a level: "warning" (75%) or
+    "critical" (90%), environment health's levels. Used and available as `df` counts them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    level: Literal["warning", "critical"]
+    used_bytes: int
+    available_bytes: int
+    used_ratio: float
+    subject_display: str
 
 
 class AgentLlmBudgetPayload(BaseModel):
@@ -1556,6 +1574,15 @@ def build_default_event_registry() -> DomainEventRegistry:
             schema_version=1,
             payload_model=AgentAnomalyFlaggedPayload,
             handler_names=(AGENT_ANOMALY_ALERT_EMAIL_HANDLER, AGENT_ANOMALY_QUARANTINE_HANDLER),
+            event_scope=EventScope.ORGANIZATION,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=AGENT_VOLUME_NEARLY_FULL,
+            schema_version=1,
+            payload_model=AgentVolumeNearlyFullPayload,
+            handler_names=(AGENT_VOLUME_EMAIL_HANDLER,),
             event_scope=EventScope.ORGANIZATION,
         )
     )

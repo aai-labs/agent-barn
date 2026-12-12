@@ -255,7 +255,9 @@ def test_downgrade_keeps_a_backfilled_request_maintenance_has_acted_on(database_
 
 def test_downgrade_keeps_a_request_made_by_agent_creation_or_provision(database_before_backfill, monkeypatch):
     database = database_before_backfill
-    command.upgrade(database.config, BACKFILL_REVISION)
+    # To the latest revision, not just the backfill: the repository below reads the Agent through
+    # the app's model, which has every column later revisions add.
+    command.upgrade(database.config, "head")
     agent_id = _insert_agent(database, "Created after the backfill")
     monkeypatch.setenv("DB_CONNECTION_URL", database.engine.url.render_as_string(False))
     get_config.cache_clear()

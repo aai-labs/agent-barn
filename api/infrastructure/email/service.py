@@ -295,6 +295,52 @@ class EmailService:
 
         self.client.send(email)
 
+    def send_agent_volume_email(
+        self,
+        *,
+        receiver_email: str,
+        receiver_name: str | None,
+        agent_name: str,
+        headline: str,
+        body: str,
+        link: str,
+        reason: str,
+    ) -> None:
+        """Propagates EmailSendingException like the lifecycle send: the handler runs
+        under the delivery framework and needs the retryable/terminal distinction."""
+        if not self._email_enabled_or_log(
+            action="send_agent_volume_email",
+            receiver_email=receiver_email,
+        ):
+            # Delivery disabled is a documented no-op, not a failure — raising would
+            # dead-letter every alert on mail-less environments.
+            return
+
+        email_template = EmailTemplate(
+            file_name="agent-volume-template.mjml",
+            subject=headline,
+            receiver_name=receiver_name,
+            receiver_email=receiver_email,
+            attributes=[
+                EmailTemplateAttribute(name="user_name", value=receiver_name or receiver_email),
+                EmailTemplateAttribute(name="agent_name", value=agent_name),
+                EmailTemplateAttribute(name="headline", value=headline),
+                EmailTemplateAttribute(name="body", value=body),
+                EmailTemplateAttribute(name="link", value=link),
+                EmailTemplateAttribute(name="reason", value=reason),
+            ],
+        )
+        try:
+            email = self.create_email(email_template)
+        except Exception as e:
+            logger.error(
+                f"Unable to build agent volume email for {receiver_email} "
+                f"from {email_template.file_name} : {traceback.format_exc()}"
+            )
+            raise TerminalEmailSendingException(str(e), email=receiver_email) from e
+
+        self.client.send(email)
+
     def send_anomaly_alert_email(
         self,
         *,

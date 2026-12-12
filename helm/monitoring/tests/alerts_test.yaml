@@ -286,6 +286,118 @@ tests:
         alertname: AgentUnhealthy
         exp_alerts: []
 
+  # --- AgentVolumeNearlyFull: an Agent's data volume over 75% for 15m is a
+  # warning; used / (used + available), as df and environment health compute
+  # it. Fires only for a claim kube-state-metrics knows, so the figure is the
+  # claim's own file system. ---
+  - interval: 1m
+    input_series:
+      - series: 'agent_volume_size_bytes{job="agent", app="agent-abc", agent_name="abby", org_name="acme"}'
+        values: "100x30"
+      - series: 'agent_volume_used_bytes{job="agent", app="agent-abc", agent_name="abby", org_name="acme"}'
+        values: "80x30"
+      - series: 'agent_volume_available_bytes{job="agent", app="agent-abc", agent_name="abby", org_name="acme"}'
+        values: "20x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="agent-abc"}'
+        values: "100x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AgentVolumeNearlyFull
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: AgentVolumeNearlyFull
+        exp_alerts:
+          - exp_labels: {severity: warning, job: agent, app: agent-abc, agent_name: abby, org_name: acme}
+            exp_annotations:
+              summary: Agent abby (org acme) has used 80% of its volume.
+              description: The data volume of agent abby (agent-abc) in org acme is filling. The Agent stops working once it is full.
+
+  # --- AgentVolumeNearlyFull: over 90% is critical, and the warning keeps
+  # firing beside it (the HighAPI5xxRate pattern). ---
+  - interval: 1m
+    input_series:
+      - series: 'agent_volume_size_bytes{job="agent", app="agent-abc", agent_name="abby", org_name="acme"}'
+        values: "100x30"
+      - series: 'agent_volume_used_bytes{job="agent", app="agent-abc", agent_name="abby", org_name="acme"}'
+        values: "95x30"
+      - series: 'agent_volume_available_bytes{job="agent", app="agent-abc", agent_name="abby", org_name="acme"}'
+        values: "5x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="agent-abc"}'
+        values: "100x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AgentVolumeNearlyFull
+        exp_alerts:
+          - exp_labels: {severity: warning, job: agent, app: agent-abc, agent_name: abby, org_name: acme}
+            exp_annotations:
+              summary: Agent abby (org acme) has used 95% of its volume.
+              description: The data volume of agent abby (agent-abc) in org acme is filling. The Agent stops working once it is full.
+          - exp_labels: {severity: critical, job: agent, app: agent-abc, agent_name: abby, org_name: acme}
+            exp_annotations:
+              summary: Agent abby (org acme) has used 95% of its volume.
+              description: The data volume of agent abby (agent-abc) in org acme is nearly full. The Agent stops working once it is.
+
+  # --- AgentVolumeNearlyFull: under 75%, or over it for less than 15m,
+  # stays quiet. ---
+  - interval: 1m
+    input_series:
+      - series: 'agent_volume_size_bytes{job="agent", app="agent-low", agent_name="lou", org_name="acme"}'
+        values: "100x30"
+      - series: 'agent_volume_used_bytes{job="agent", app="agent-low", agent_name="lou", org_name="acme"}'
+        values: "74x30"
+      - series: 'agent_volume_available_bytes{job="agent", app="agent-low", agent_name="lou", org_name="acme"}'
+        values: "26x30"
+      - series: 'agent_volume_size_bytes{job="agent", app="agent-spike", agent_name="sky", org_name="acme"}'
+        values: "100x30"
+      - series: 'agent_volume_used_bytes{job="agent", app="agent-spike", agent_name="sky", org_name="acme"}'
+        values: "95x10 50x20"
+      - series: 'agent_volume_available_bytes{job="agent", app="agent-spike", agent_name="sky", org_name="acme"}'
+        values: "5x10 50x20"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="agent-low"}'
+        values: "100x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="agent-spike"}'
+        values: "100x30"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AgentVolumeNearlyFull
+        exp_alerts: []
+
+  # --- AgentVolumeNearlyFull: a volume that can't be measured stays quiet:
+  # a file system far larger than its claim is the host's disk (storage that
+  # doesn't enforce sizes, as AF-506's SIZE_NOT_ENFORCED_RATIO), a volume
+  # with no claim known to kube-state-metrics (another Agent's claim doesn't
+  # count), and one reporting zero bytes. ---
+  - interval: 1m
+    input_series:
+      - series: 'agent_volume_size_bytes{job="agent", app="agent-host", agent_name="hal", org_name="acme"}'
+        values: "1000x30"
+      - series: 'agent_volume_used_bytes{job="agent", app="agent-host", agent_name="hal", org_name="acme"}'
+        values: "950x30"
+      - series: 'agent_volume_available_bytes{job="agent", app="agent-host", agent_name="hal", org_name="acme"}'
+        values: "50x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="agent-host"}'
+        values: "100x30"
+      - series: 'agent_volume_size_bytes{job="agent", app="agent-noclaim", agent_name="nia", org_name="acme"}'
+        values: "100x30"
+      - series: 'agent_volume_used_bytes{job="agent", app="agent-noclaim", agent_name="nia", org_name="acme"}'
+        values: "95x30"
+      - series: 'agent_volume_available_bytes{job="agent", app="agent-noclaim", agent_name="nia", org_name="acme"}'
+        values: "5x30"
+      - series: 'agent_volume_size_bytes{job="agent", app="agent-zero", agent_name="zed", org_name="acme"}'
+        values: "0x30"
+      - series: 'agent_volume_used_bytes{job="agent", app="agent-zero", agent_name="zed", org_name="acme"}'
+        values: "0x30"
+      - series: 'agent_volume_available_bytes{job="agent", app="agent-zero", agent_name="zed", org_name="acme"}'
+        values: "0x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="agent-zero"}'
+        values: "100x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="agent-other"}'
+        values: "100x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AgentVolumeNearlyFull
+        exp_alerts: []
+
   # --- AgentsInErrorState: max() — a fresh replica's default-0 gauge must
   # not mask the real count, and no pod labels leak into the alert ---
   - interval: 1m

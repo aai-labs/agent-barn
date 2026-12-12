@@ -283,6 +283,15 @@ storageMoveResume:
   # presses Finish. A run that finds no such move does nothing.
   schedule: "3-59/5 * * * *"
 
+volumeAlerts:
+  # Emails an Organization's Owners and Admins when one of its Agents' volumes reaches 75%
+  # and again at 90%, and records each Agent's volume for its storage tile (AF-543). Off
+  # here switches the emails off for the whole deployment.
+  enabled: true
+  # Every ten minutes. Every minute ending in 0 then runs three CronJobs, the most any
+  # minute does; a five-minute slot would give some minute a fourth.
+  schedule: "0-59/10 * * * *"
+
 tierSweep:
   enabled: true
   # Every five minutes, on minutes ending in 4 and 9 so no minute starts more than three

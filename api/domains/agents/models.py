@@ -763,6 +763,22 @@ class Agent(BaseModel, table=True):
         default=None,
         sa_column=Column(sa.BigInteger(), nullable=True),
     )
+    # How full the Agent's volume was when the volume alerts last looked (volume_alerts.py,
+    # AF-543), for its storage tile and notice. Used and available as `df` counts them; both
+    # None when it could not be measured, with why in `volume_not_measured` (a
+    # NotMeasuredReason value). `volume_measured_at` is when the figure was taken: for a
+    # stopped Agent, the last figure it reported before it stopped.
+    volume_used_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
+    volume_available_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
+    volume_measured_at: datetime | None = SqlField(
+        default=None,
+        nullable=True,
+        sa_type=sa.DateTime(timezone=True),  # type: ignore
+    )
+    volume_not_measured: str | None = SqlField(default=None, nullable=True, max_length=32)
+    # The highest level ("warning" or "critical") alerted since the volume was last below
+    # the warning level; None re-arms the alert.
+    volume_alerted_level: str | None = SqlField(default=None, nullable=True, max_length=16)
     # The container requests and limits the running pod was started with, as
     # `RunningResources`; None means "not running". Like `running_model`, it stays put
     # while the size changes underneath it, which is how a pending size is told apart.
@@ -2114,6 +2130,13 @@ class AgentRead(PydanticBaseModel):
     agent_storage_size_set_by_platform: bool = False
     #: What its volume asks for, as last read; null until it has started.
     provisioned_storage_bytes: int | None = None
+    #: How full its volume was when last measured, as `df` counts it; both null when it
+    #: could not be, with why in `volume_not_measured`, or before it was first measured.
+    volume_used_bytes: int | None = None
+    volume_available_bytes: int | None = None
+    #: When: for a stopped Agent, the last figure it reported before it stopped.
+    volume_measured_at: datetime | None = None
+    volume_not_measured: str | None = None
     update_available: bool = False
     #: A managed update is running. Lifecycle and restore point actions are
     #: refused until it ends; a client polls until this goes back to false.

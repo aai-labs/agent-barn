@@ -1,0 +1,74 @@
+{{- if .Values.volumeAlerts.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-volume-alerts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentbarn-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: volume-alerts
+spec:
+  # Records how full each Agent's volume is and alerts its Organization once it reaches a
+  # level it has not been alerted at (AF-543, api/domains/agents/volume_alerts.py).
+  schedule: {{ .Values.volumeAlerts.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # One pass reads the cluster and Prometheus once; a run that cannot finish in this
+      # time is stuck, and the next one starts over.
+      activeDeadlineSeconds: 300
+      # A failed run retries on the next schedule, not at once.
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            {{- include "agentbarn-api.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: volume-alerts
+        spec:
+          restartPolicy: Never
+          # Reads the namespace's pods and claims, Prometheus and, where granted, the
+          # kubelets, as the environment health page does: the API's account, environment
+          # and kubeconfig.
+          serviceAccountName: {{ .Release.Name }}
+          imagePullSecrets:
+            {{- toYaml .Values.imagePullSecrets | nindent 12 }}
+          containers:
+            - name: volume-alerts
+              image: "{{ .Values.registryPrefix }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              # Not `python -m`, for the same reason as the reconciliation CronJob.
+              command:
+                - python
+                - -c
+                - "from api.domains.agents.volume_alerts import main; main()"
+              # Only what the pass reads: the database and Prometheus credentials in the
+              # API secret, the cluster, and Prometheus. Not the API's whole environment:
+              # artifact storage and the LiteLLM key stay with the services that use them.
+              envFrom:
+                - secretRef:
+                    name: {{ .Values.secretName }}
+              env:
+                - name: K8S_NAMESPACE
+                  value: {{ .Release.Namespace }}
+                - name: K8S_KUBECONFIG_PATH
+                  value: /etc/kubeconfig/kubeconfig
+                - name: PROMETHEUS_URL
+                  value: {{ .Values.prometheus.url | quote }}
+                - name: PROMETHEUS_USERNAME
+                  value: {{ .Values.prometheus.username | quote }}
+                - name: KUBELET_STATS_ENABLED
+                  value: {{ .Values.kubeletStats.enabled | quote }}
+              volumeMounts:
+                - name: kubeconfig
+                  mountPath: /etc/kubeconfig
+                  readOnly: true
+              resources:
+                {{- toYaml .Values.jobs.resources | nindent 16 }}
+          volumes:
+            - name: kubeconfig
+              secret:
+                secretName: {{ .Values.kubeconfigSecretName | default (printf "%s-kubeconfig" .Release.Name) }}
+{{- end }}

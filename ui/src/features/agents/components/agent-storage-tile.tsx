@@ -10,8 +10,10 @@ import { useOrganizationAgentStorageSizes } from "@/features/agent-storage-sizes
 import type { AgentStorageSizeOption } from "@/features/agent-storage-sizes/schemas";
 import {
   describeStorageSize,
+  formatFileSize,
   formatStorage,
   storageMoveRequired,
+  storageUsage,
   type StorageMoveRequired,
 } from "@/features/agent-storage-sizes/utils";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
@@ -29,7 +31,7 @@ import { canAgent } from "../utils";
  * to new storage, which stops it while they move, so that is confirmed first. While files move,
  * or a move was interrupted, the size can't change; AgentStorageMoveNotice offers finishing it.
  * When the Agent has less than its size, because the storage could not grow it, the tile says how
- * much it really has.
+ * much it really has. It also says how much of it was used when last measured.
  */
 export function AgentStorageTile({ agent }: { agent: Agent }) {
   const { storageSizes } = useOrganizationAgentStorageSizes();
@@ -121,6 +123,7 @@ export function AgentStorageTile({ agent }: { agent: Agent }) {
           )}
         </div>
       )}
+      <StorageUsageLine agent={agent} />
       {!moving && <StorageMoveOutcome agent={agent} />}
       {storageSizes && !storageSizes.sizesEnforced && (
         <div className="mt-1 text-[0.72rem]" data-testid="agent-storage-not-enforced" style={{ color: "var(--ink-4)" }}>
@@ -158,6 +161,27 @@ export function AgentStorageTile({ agent }: { agent: Agent }) {
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** How much of its storage was used when last measured. Nothing where it never was, or where the
+ *  storage doesn't enforce sizes, which the tile already says. */
+function StorageUsageLine({ agent }: { agent: Agent }) {
+  const usage = storageUsage(agent);
+  let text: string | null = null;
+  if (usage) {
+    text = `${formatFileSize(usage.usedBytes)} of ${formatFileSize(usage.totalBytes)} used`;
+    if (agent.status !== "RUNNING") text += " when it last ran";
+  } else if (agent.volumeNotMeasured === "no_reading") {
+    text = "Usage not measured right now";
+  }
+  if (!text) return null;
+  const color =
+    usage?.level === "critical" ? "var(--err)" : usage?.level === "warning" ? "var(--warn)" : "var(--ink-3)";
+  return (
+    <div className="mt-1 text-[0.72rem]" data-testid="agent-storage-usage" style={{ color }}>
+      {text}
     </div>
   );
 }
