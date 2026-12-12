@@ -1,11 +1,13 @@
 """Trial onboarding: the platform's trial settings and what the onboarding flow reads."""
 
+import re
 from datetime import datetime
-from typing import Self
+from enum import StrEnum
+from typing import Annotated, Self
 from uuid import UUID
 
 import sqlalchemy as sa
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 from sqlmodel import Field as SqlField
 from sqlmodel import SQLModel
 
@@ -15,6 +17,76 @@ MAX_TRIAL_CREDIT_USD = 10_000.0
 MAX_TRIAL_AGENT_LIMIT = 50
 DEFAULT_TRIAL_AGENT_LIMIT = 1
 MAX_ACTIVE_TRIALS_CAP = 100_000
+MAX_SIGNUP_DOMAINS = 1_000
+# Where the blocklist starts: common free email providers. Stored with the settings once
+# saved, so Platform Administrators add and remove domains without a release.
+DEFAULT_BLOCKED_DOMAINS: tuple[str, ...] = (
+    "126.com",
+    "163.com",
+    "aol.com",
+    "fastmail.com",
+    "gmail.com",
+    "gmx.com",
+    "gmx.de",
+    "gmx.net",
+    "googlemail.com",
+    "hey.com",
+    "hotmail.co.uk",
+    "hotmail.com",
+    "icloud.com",
+    "live.com",
+    "mac.com",
+    "mail.com",
+    "mail.ru",
+    "me.com",
+    "msn.com",
+    "outlook.com",
+    "pm.me",
+    "proton.me",
+    "protonmail.com",
+    "qq.com",
+    "rocketmail.com",
+    "tuta.io",
+    "tutanota.com",
+    "web.de",
+    "yahoo.co.uk",
+    "yahoo.com",
+    "yandex.com",
+    "yandex.ru",
+    "ymail.com",
+    "zoho.com",
+)
+_DOMAIN = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+class SignupDomainMode(StrEnum):
+    """Which email domains may sign up for a trial."""
+
+    ANY = "any"
+    # Every domain except those on the blocklist.
+    BLOCKLIST = "blocklist"
+    # Only domains on the allowlist.
+    ALLOWLIST = "allowlist"
+
+
+def _tidy_domains(domains: list[str]) -> list[str]:
+    """Each domain once, sorted, lowercased, without a leading @ or a trailing dot."""
+    tidy = set()
+    for raw in domains:
+        domain = raw.strip().lower().removeprefix("@").removesuffix(".")
+        if not _DOMAIN.match(domain):
+            raise ValueError(f"{raw!r} is not a domain")
+        tidy.add(domain)
+    return sorted(tidy)
+
+
+SignupDomains = Annotated[list[str], Field(max_length=MAX_SIGNUP_DOMAINS), AfterValidator(_tidy_domains)]
+
+
+def domain_matches(email: str, domains: list[str]) -> bool:
+    """Whether the address's domain is one of `domains` or a subdomain of one."""
+    domain = email.strip().lower().rpartition("@")[2].removesuffix(".")
+    return any(domain == listed or domain.endswith(f".{listed}") for listed in domains)
 
 
 class PlatformTrialSettings(SQLModel, table=True):
@@ -25,11 +97,28 @@ class PlatformTrialSettings(SQLModel, table=True):
     __table_args__ = (
         sa.CheckConstraint("id = 1", name="ck_platform_trial_settings_singleton"),
         sa.CheckConstraint("max_active_trials >= 1", name="ck_platform_trial_settings_max_active_trials_positive"),
+        sa.CheckConstraint(
+            "signup_domain_mode IN ('any', 'blocklist', 'allowlist')",
+            name="ck_platform_trial_settings_signup_domain_mode",
+        ),
     )
     id: int = SqlField(default=1, primary_key=True)
     self_signup_enabled: bool = SqlField(default=False, sa_column_kwargs={"server_default": "false"})
     # How many Organizations may be on a trial at once, checked at sign-up. None: no cap.
     max_active_trials: int | None = SqlField(default=None, nullable=True)
+    signup_domain_mode: str = SqlField(
+        default=SignupDomainMode.ANY, sa_column_kwargs={"server_default": SignupDomainMode.ANY.value}
+    )
+    blocked_domains: list[str] = SqlField(
+        default_factory=lambda: list(DEFAULT_BLOCKED_DOMAINS),
+        sa_column=sa.Column(sa.ARRAY(sa.Text()), nullable=False, server_default="{}"),
+    )
+    allowed_domains: list[str] = SqlField(
+        default_factory=list, sa_column=sa.Column(sa.ARRAY(sa.Text()), nullable=False, server_default="{}")
+    )
+    # Whether an address whose domain is refused may still sign up without a trial, to
+    # subscribe. Off: it is turned away.
+    refused_domains_may_subscribe: bool = SqlField(default=False, sa_column_kwargs={"server_default": "false"})
     updated_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False))
     updated_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
 
@@ -57,28 +146,49 @@ class TrialSettingsRead(BaseModel):
     max_active_trials: int | None = None
     # Organizations on a trial right now, counted against `max_active_trials`.
     active_trials: int = 0
+    signup_domain_mode: SignupDomainMode = SignupDomainMode.ANY
+    blocked_domains: list[str] = Field(default_factory=lambda: list(DEFAULT_BLOCKED_DOMAINS))
+    allowed_domains: list[str] = Field(default_factory=list)
+    refused_domains_may_subscribe: bool = False
     # None until the first save.
     updated_at: datetime | None = None
+
+    def domain_allowed(self, email: str) -> bool:
+        """Whether the address's domain may have a trial."""
+        match self.signup_domain_mode:
+            case SignupDomainMode.BLOCKLIST:
+                return not domain_matches(email, self.blocked_domains)
+            case SignupDomainMode.ALLOWLIST:
+                return domain_matches(email, self.allowed_domains)
+            case _:
+                return True
+
+
+TrialSettingValue = bool | float | int | str | list[str] | None
 
 
 class TrialSettingsUpdate(BaseModel):
     """Omitting a setting leaves it as it is. `max_active_trials: null` removes the cap;
-    signup, credit and the agent limit always have a value."""
+    every other setting always has a value (an empty list clears a domain list)."""
 
     model_config = ConfigDict(extra="forbid")
     self_signup_enabled: bool | None = None
     credit_usd: float | None = Field(default=None, ge=0, le=MAX_TRIAL_CREDIT_USD, allow_inf_nan=False)
     agent_limit: int | None = Field(default=None, ge=1, le=MAX_TRIAL_AGENT_LIMIT)
     max_active_trials: int | None = Field(default=None, ge=1, le=MAX_ACTIVE_TRIALS_CAP)
+    signup_domain_mode: SignupDomainMode | None = None
+    blocked_domains: SignupDomains | None = None
+    allowed_domains: SignupDomains | None = None
+    refused_domains_may_subscribe: bool | None = None
 
     @model_validator(mode="after")
     def _required_settings_keep_a_value(self) -> Self:
-        for setting in ("self_signup_enabled", "credit_usd", "agent_limit"):
-            if setting in self.model_fields_set and getattr(self, setting) is None:
+        for setting in sorted(self.model_fields_set - {"max_active_trials"}):
+            if getattr(self, setting) is None:
                 raise ValueError(f"{setting} can't be removed")
         return self
 
-    def changes(self) -> dict[str, bool | float | int | None]:
+    def changes(self) -> dict[str, TrialSettingValue]:
         """The settings this update sets, a removed cap included."""
         return self.model_dump(include=self.model_fields_set)
 

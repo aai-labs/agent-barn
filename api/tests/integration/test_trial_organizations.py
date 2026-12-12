@@ -29,7 +29,7 @@ from api.tests.core.modules import create_test_client, prepare_api_server, prepa
 from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLLMModule, use_org_for_auth
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.events import event_delivery_tables_are_clean
-from api.tests.steps.onboarding import the_free_tier_has, trial_settings_are_configured
+from api.tests.steps.onboarding import sign_up_domains_are, the_free_tier_has, trial_settings_are_configured
 from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
 from api.tests.steps.template import there_is_a_template
 from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
@@ -377,6 +377,50 @@ def test_someone_whose_address_has_had_a_trial_gets_an_organization_on_credit_in
             (created.is_trial, created.llm_budget_duration, created.llm_budget_usd),
             equal_to((False, ONE_OFF_BUDGET_WINDOW, 0.0)),
         )
+
+
+def test_an_invited_member_with_a_refused_domain_cannot_create_their_first_organization():
+    with given(
+        _setup(
+            a_member_invited_by_email("colleague@gmail.com"),
+            sign_up_domains_are("blocklist", blocked=["gmail.com"]),
+        )
+    ) as context:
+        response = context.client.post(
+            "/api/v1/organizations", json={"name": "Side Org"}, headers=auth(context, context.member_token)
+        )
+
+        assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN), response.text)
+        assert_that(response.json()["detail"], contains_string("email domain"))
+        assert_that(_trial_grants(context), equal_to(0))
+
+
+def test_an_invited_member_with_a_refused_domain_that_may_subscribe_gets_an_organization_on_credit():
+    with given(
+        _setup(
+            a_member_invited_by_email("colleague@gmail.com"),
+            sign_up_domains_are("blocklist", blocked=["gmail.com"], may_subscribe=True),
+        )
+    ) as context:
+        created = _organization_created_by(context, context.member_token)
+
+        assert_that(
+            (created.is_trial, created.llm_budget_duration, created.llm_budget_usd),
+            equal_to((False, ONE_OFF_BUDGET_WINDOW, 0.0)),
+        )
+        assert_that(_trial_grants(context), equal_to(0))
+
+
+def test_an_invited_member_with_an_allowed_domain_still_gets_a_trial():
+    with given(
+        _setup(
+            a_member_invited_by_email("colleague@acme.com"),
+            sign_up_domains_are("allowlist", allowed=["acme.com"]),
+        )
+    ) as context:
+        created = _organization_created_by(context, context.member_token)
+
+        assert_that(created.is_trial, equal_to(True))
 
 
 def test_an_invited_member_is_told_when_no_trials_are_available():

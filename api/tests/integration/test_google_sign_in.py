@@ -42,7 +42,7 @@ from api.tests.steps.google_sign_in import (
     start_google_sign_in,
     state_from,
 )
-from api.tests.steps.onboarding import the_free_tier_has, trial_settings_are_configured
+from api.tests.steps.onboarding import sign_up_domains_are, the_free_tier_has, trial_settings_are_configured
 from api.tests.steps.organization import there_is_an_organization
 from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
 
@@ -735,6 +735,87 @@ def test_a_callback_cannot_be_replayed():
         with then("it is refused: the browser's sign-in attempt was used up"):
             assert_that(redirect_target(response)[1], equal_to({"error": "failed"}))
             assert_that(fake_google(context).exchanges, has_length(1))
+
+
+# --- sign-up domains -------------------------------------------------------------------
+
+SIGNUP = f"{WEB_APP_URL}/signup"
+
+
+def test_with_any_domain_allowed_a_free_provider_address_signs_up():
+    with given(_setup()) as context:
+        google_returns(google_identity(email="jane@gmail.com"))(context)
+
+        response = finish_google_sign_in(context)
+
+        assert_that(redirect_target(response), equal_to((ONBOARDING, {})))
+
+
+def test_a_blocked_domain_is_turned_away_with_nothing_created_or_recorded():
+    with given(_setup(sign_up_domains_are("blocklist", blocked=["gmail.com"]))) as context:
+        google_returns(google_identity(email="Jane@Gmail.com"))(context)
+
+        with when("someone new comes back from Google with a blocked domain"):
+            response = finish_google_sign_in(context)
+
+        with then("they are told the domain isn't allowed, and nothing is created or recorded"):
+            assert_that(redirect_target(response), equal_to((SIGNUP, {"error": "domain_not_allowed"})))
+            assert_that(_user(context, "Jane@Gmail.com"), none())
+            assert_that(_has_had_trial(context, "jane@gmail.com"), equal_to(False))
+
+
+def test_a_domain_off_the_blocklist_signs_up():
+    with given(_setup(sign_up_domains_are("blocklist", blocked=["gmail.com"]))) as context:
+        response = finish_google_sign_in(context)
+
+        assert_that(redirect_target(response), equal_to((ONBOARDING, {})))
+
+
+@pytest.mark.parametrize("email", ["jane@acme.com", "jane@eu.acme.com"])
+def test_an_allowed_domain_and_its_subdomains_sign_up(email):
+    with given(_setup(sign_up_domains_are("allowlist", allowed=["acme.com"]))) as context:
+        google_returns(google_identity(email=email))(context)
+
+        response = finish_google_sign_in(context)
+
+        assert_that(redirect_target(response), equal_to((ONBOARDING, {})))
+
+
+@pytest.mark.parametrize("email", ["jane@example.com", "jane@notacme.com", "jane@acme.com.evil.example"])
+def test_with_only_listed_domains_allowed_any_other_is_turned_away(email):
+    with given(_setup(sign_up_domains_are("allowlist", allowed=["acme.com"]))) as context:
+        google_returns(google_identity(email=email))(context)
+
+        response = finish_google_sign_in(context)
+
+        assert_that(redirect_target(response), equal_to((SIGNUP, {"error": "domain_not_allowed"})))
+        assert_that(_user(context, email), none())
+
+
+def test_the_blocklist_is_ignored_while_only_listed_domains_are_allowed():
+    with given(_setup(sign_up_domains_are("allowlist", blocked=["acme.com"], allowed=["acme.com"]))) as context:
+        google_returns(google_identity(email="jane@acme.com"))(context)
+
+        response = finish_google_sign_in(context)
+
+        assert_that(redirect_target(response), equal_to((ONBOARDING, {})))
+
+
+def test_an_existing_user_with_a_refused_domain_still_signs_in():
+    with given(
+        _setup(there_is_a_user(email=GOOGLE_EMAIL), sign_up_domains_are("blocklist", blocked=["example.com"]))
+    ) as context:
+        response = finish_google_sign_in(context)
+
+        assert_that(redirect_target(response), equal_to((DASHBOARD, {})))
+
+
+def test_a_refused_domain_that_may_subscribe_is_still_turned_away_with_nothing_to_buy():
+    with given(_setup(sign_up_domains_are("blocklist", blocked=["example.com"], may_subscribe=True))) as context:
+        response = finish_google_sign_in(context)
+
+        assert_that(redirect_target(response), equal_to((SIGNUP, {"error": "domain_not_allowed"})))
+        assert_that(_user(context), none())
 
 
 # --- helpers ------------------------------------------------------------------------

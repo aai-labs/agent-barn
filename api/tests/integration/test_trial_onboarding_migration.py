@@ -22,6 +22,7 @@ import api.domains.onboarding.models
 import api.domains.organizations.models
 import api.domains.users.models  # noqa: F401
 from api.core.config import get_config
+from api.domains.onboarding.models import DEFAULT_BLOCKED_DOMAINS
 
 PRE_AF368_REVISION = "b3c9e1f2a7d4"
 AF368_HEAD = "b3d8e1f4a6c2"
@@ -132,6 +133,7 @@ def test_the_migrated_schema_matches_the_models_for_trial_onboarding():
                 "trial_grant",
                 "agent_limit",
                 "max_active_trials",
+                "domain",
             )
         )
     ]
@@ -166,6 +168,32 @@ def test_signup_policy_upgrade_constraint_and_downgrade(scratch_database):
             connection.execute(text("SELECT self_signup_enabled FROM platform_trial_settings")).scalar_one(),
             equal_to(False),
         )
+
+
+PRE_SIGNUP_DOMAINS_REVISION = "e7a3c9b1d5f2"
+SIGNUP_DOMAINS_REVISION = "b2b51d970845"
+
+
+def test_saved_settings_open_to_any_domain_with_free_providers_ready_to_block(scratch_database):
+    command.upgrade(scratch_database.config, PRE_SIGNUP_DOMAINS_REVISION)
+    with scratch_database.engine.begin() as connection:
+        connection.execute(text("INSERT INTO platform_trial_settings (id, updated_at) VALUES (1, now())"))
+
+    command.upgrade(scratch_database.config, SIGNUP_DOMAINS_REVISION)
+
+    with scratch_database.engine.connect() as connection:
+        mode, blocked, allowed, may_subscribe = connection.execute(
+            text(
+                "SELECT signup_domain_mode, blocked_domains, allowed_domains, refused_domains_may_subscribe "
+                "FROM platform_trial_settings"
+            )
+        ).one()
+    assert_that((mode, allowed, may_subscribe), equal_to(("any", [], False)))
+    assert_that(sorted(blocked), equal_to(sorted(DEFAULT_BLOCKED_DOMAINS)))
+    with pytest.raises(IntegrityError), scratch_database.engine.begin() as connection:
+        connection.execute(text("UPDATE platform_trial_settings SET signup_domain_mode = 'everyone'"))
+    command.downgrade(scratch_database.config, PRE_SIGNUP_DOMAINS_REVISION)
+    command.upgrade(scratch_database.config, SIGNUP_DOMAINS_REVISION)
 
 
 # Existing membership-free users need a one-time data backfill, not a recovery API.

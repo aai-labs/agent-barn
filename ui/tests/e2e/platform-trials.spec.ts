@@ -436,4 +436,76 @@ test.describe("Platform · Bot limits", () => {
     await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(saved).toEqual([]);
   });
+
+  test("a Platform Administrator blocks listed domains and lets them subscribe", async ({ page }) => {
+    const data = await signInAsPlatformAdmin(page);
+    await data.platformMemory.intercept();
+    const saved: Record<string, unknown>[] = [];
+    let settings: Record<string, unknown> = {
+      self_signup_enabled: true,
+      credit_usd: 10,
+      agent_limit: 1,
+      signup_domain_mode: "any",
+      blocked_domains: ["gmail.com", "outlook.com"],
+      allowed_domains: [],
+      refused_domains_may_subscribe: false,
+    };
+    await page.route(TRIAL_SETTINGS, async (route) => {
+      if (route.request().method() === "PUT") {
+        const body = route.request().postDataJSON();
+        saved.push(body);
+        settings = { ...settings, ...body };
+      }
+      return route.fulfill({ json: settings });
+    });
+    await page.goto("/dashboard/platform/settings");
+    await page.getByRole("complementary").getByRole("link", { name: "Signup & trials", exact: true }).click();
+    // The panel link changes the URL; act on the section only once it is showing.
+    await expect(page.getByRole("heading", { name: "Signup & trials", level: 1 })).toBeVisible();
+
+    const card = page.getByRole("region", { name: "Sign-up domains" });
+    await expect(card.getByTestId("saved-signup-domain-mode")).toHaveText("Any email domain");
+    await card.getByRole("button", { name: "Edit sign-up domains" }).click();
+    await card.getByRole("radio", { name: /Block listed domains/ }).check();
+    await expect(card.getByLabel("Blocked domains")).toHaveValue("gmail.com\noutlook.com");
+    await card.getByLabel("Blocked domains").fill("gmail.com\noutlook.com\nyahoo.com");
+    await card.getByRole("switch", { name: "Still allow paid sign-up" }).click();
+    await card.getByRole("button", { name: "Save", exact: true }).click();
+
+    await expect(card.getByRole("status")).toHaveText("Sign-up domains saved.");
+    await expect(card.getByTestId("saved-signup-domain-mode")).toHaveText("Listed domains blocked");
+    await expect(card.getByTestId("saved-signup-domains")).toHaveText("3 domains blocked");
+    await expect(card.getByTestId("saved-refused-may-subscribe")).toHaveText("Allowed");
+    expect(saved).toEqual([
+      {
+        signup_domain_mode: "blocklist",
+        blocked_domains: ["gmail.com", "outlook.com", "yahoo.com"],
+        allowed_domains: [],
+        refused_domains_may_subscribe: true,
+      },
+    ]);
+  });
+
+  test("allowing only listed domains needs one listed", async ({ page }) => {
+    const data = await signInAsPlatformAdmin(page);
+    await data.platformMemory.intercept();
+    await page.route(TRIAL_SETTINGS, (route) =>
+      route.fulfill({
+        json: { self_signup_enabled: true, credit_usd: 10, agent_limit: 1, signup_domain_mode: "any", blocked_domains: [], allowed_domains: [] },
+      }),
+    );
+    await page.goto("/dashboard/platform/settings");
+    await page.getByRole("complementary").getByRole("link", { name: "Signup & trials", exact: true }).click();
+    // The panel link changes the URL; act on the section only once it is showing.
+    await expect(page.getByRole("heading", { name: "Signup & trials", level: 1 })).toBeVisible();
+
+    const card = page.getByRole("region", { name: "Sign-up domains" });
+    await card.getByRole("button", { name: "Edit sign-up domains" }).click();
+    await card.getByRole("radio", { name: /Allow only listed domains/ }).check();
+
+    await expect(card.getByRole("alert")).toHaveText("Add at least one allowed domain.");
+    await expect(card.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await card.getByLabel("Allowed domains").fill("example.com");
+    await expect(card.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+  });
 });

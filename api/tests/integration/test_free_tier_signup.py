@@ -35,7 +35,7 @@ from api.tests.steps.google_sign_in import (
     google_returns,
     redirect_target,
 )
-from api.tests.steps.onboarding import trial_settings_are_configured
+from api.tests.steps.onboarding import sign_up_domains_are, trial_settings_are_configured
 
 TIER_IDS = {str(seed["key"]): UUID(str(seed["id"])) for seed in SEED_TIERS}
 
@@ -193,3 +193,25 @@ def test_free_cannot_buy_credit():
             )
             # Payments are off here, so checkout is refused before the Tier is considered.
             assert_that(checkout.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+
+
+def test_a_refused_domain_that_may_subscribe_lands_on_none_without_a_trial():
+    with given(_setup(sign_up_domains_are("blocklist", blocked=["example.com"], may_subscribe=True))) as context:
+        with when("someone with a blocked domain signs up while a paid Tier can be bought"):
+            response = finish_google_sign_in(context)
+
+        with then("they get an Organization on none, and their address keeps its trial"):
+            assert_that(redirect_target(response)[0], equal_to(f"{WEB_APP_URL}/onboarding"))
+            organization = the_organization(context)
+            assert_that((organization.is_trial, organization.tier_id), equal_to((False, TIER_IDS["none"])))
+            with Session(context.postgres_delegate.engine) as session:
+                had_trial = context.injector.get(TrialSettingsService).has_had_trial(GOOGLE_EMAIL, session)
+            assert_that(had_trial, equal_to(False))
+
+
+def test_a_refused_domain_that_may_not_subscribe_is_turned_away_even_for_a_paid_tier():
+    with given(_setup(sign_up_domains_are("blocklist", blocked=["example.com"]))) as context:
+        response = finish_google_sign_in(context, tier="cloud_1")
+
+        assert_that(redirect_target(response), equal_to((f"{WEB_APP_URL}/signup", {"error": "domain_not_allowed"})))
+        assert_that(context.injector.get(UserRepository).get_by_email(GOOGLE_EMAIL), equal_to(None))

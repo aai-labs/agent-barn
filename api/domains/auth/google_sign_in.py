@@ -77,6 +77,7 @@ class SignInError(StrEnum):
     SIGNUP_CLOSED = "signup_closed"
     TRIAL_USED = "trial_used"
     TRIALS_FULL = "trials_full"
+    DOMAIN_NOT_ALLOWED = "domain_not_allowed"
 
 
 @dataclass(frozen=True)
@@ -307,6 +308,13 @@ class GoogleSignInService:
         settings = self.trial_settings.signup_settings(session)
         if not settings.self_signup_enabled:
             raise _SignInRefused(SignInError.SIGNUP_CLOSED)
+        # A domain the platform refuses has no trial: it is turned away, or, when the
+        # platform lets it, signs up on none to subscribe.
+        if not settings.domain_allowed(identity.email):
+            paying_plan = self.plans.plan_for_paying_organization()
+            if not settings.refused_domains_may_subscribe or paying_plan is None:
+                raise _SignInRefused(SignInError.DOMAIN_NOT_ALLOWED)
+            return self._sign_up_without_free(identity, session, paying_plan)
         # Free's Quick start needs the shared bot, and Free must be offered with credit.
         free_open = settings.free_tier_offered and settings.credit_usd > 0 and self.telegram.is_offered()
         paid_wanted = tier_key is not None and not self.plans.is_trial_plan(tier_key)

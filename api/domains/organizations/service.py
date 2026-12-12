@@ -297,6 +297,15 @@ class OrganizationService:
         # who signed themselves up has had theirs, whatever the record says.
         email = actor.user.email
         trial = on_credit and actor.user.signed_up_at is None and not self._has_had_trial(email)
+        # A domain the platform refuses has no trial here either: no Organization, or,
+        # when the platform lets it subscribe, one on credit.
+        if trial and not policy.domain_allowed(email):
+            if not policy.refused_domains_may_subscribe:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Organizations can't be created with your email domain.",
+                )
+            trial = False
         opening_credit = Decimal(0)
         if on_credit:
             if trial:
