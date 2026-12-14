@@ -72,6 +72,15 @@ releases:
       - secretName: postgres-app
         storage:
           size: 5Gi
+        # 512Mi left no room past shared_buffers (128MB) and ~40 connections: the
+        # kernel killed a backend four times (2026-11-09 to 12-08 on prod), and each
+        # kill restarted every connection through crash recovery. The other
+        # databases keep the chart's 256Mi / 512Mi.
+        resources:
+          requests:
+            memory: 512Mi
+          limits:
+            memory: 1Gi
     set:
       - name: storage.storageClass
         value: {{ env "STORAGE_CLASS" | default "" | quote }}
