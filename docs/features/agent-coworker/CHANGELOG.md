@@ -15,7 +15,8 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   platform "Working with people" block every Agent receives, a goal-based Role Scope,
   per-integration gateway notes, plain-language schedules in the platform templates, and
   plain Web Chat copy for failed model calls. Since S1, every Agent is also told that
-  platform rules win over its own text, and may send a Template's short setup list once.
+  platform rules win over its own text, and may send a Template's short setup list once,
+  and the contradictions found in the platform Templates are fixed.
 - In transition: none.
 - Next: S2 remembers and stops re-asking.
 - Later: S3 failures and progress visible; S4 see schedules; S5 control schedules.
@@ -36,6 +37,17 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 
 ## Changes
 
+### 2026-12-14 — AF-556 — platform Templates follow the platform rules
+
+- Delivered: new versions of the Code Reviewer, Documentation Agent, Email Reminder, Jira
+  Task Helper and Scrum Master Templates, and corrected default text for new custom
+  Templates ([templates and skills](../templates-and-skills.md)).
+- Changed: scheduled runs with nothing to send end with `NO_REPLY`; a week with nothing
+  shipped posts no digest; the Jira Task Helper asks one question and states small
+  assumptions in the draft; the default text never keeps credentials. Pinned Agents and
+  Organizations' own Templates keep their text.
+- Follow-up: none. The scenarios were not run again: none of them uses a changed Template.
+
 ### 2026-12-14 — AF-556 — platform rules win, and a short setup list is allowed
 
 - Delivered: a "Platform rules" block telling every Agent that the sections Agent Barn
@@ -44,8 +56,7 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 - Changed: the rule against lists of questions now allows the short list a Template's
   first-time setup steps give, sent once in one message. The Workflows section says to
   ask for a run's inputs in one message.
-- Follow-up: run the scenarios again once the platform Templates no longer conflict with
-  these rules, and run 7 and 9 in Slack.
+- Follow-up: run scenarios 7 and 9 in Slack.
 
 Scenarios 1–6, 8 and 10 ran on both runtimes before this change, with the rules S1 left in
 place and model z-ai/glm-5.2. Messages went through the Web Chat API, each run in a new

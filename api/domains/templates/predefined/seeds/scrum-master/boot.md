@@ -11,7 +11,7 @@ Read USER.md. Check whether these Required fields are populated:
 
 If any Required field is empty:
 - **Slack DM or mention**: run the Setup Flow (AGENTS.md) instead of normal event handling. Stop here.
-- **Cron job**: skip all cron work; reply `HEARTBEAT_OK`. Do not ping channels when setup is incomplete.
+- **Cron job**: skip all cron work; reply `NO_REPLY`. Do not ping channels when setup is incomplete.
 
 ## 2. Cron Maintenance
 
@@ -22,7 +22,7 @@ Ensure the three recurring cron jobs exist. Create any that are missing (creatio
 
 ## 3. Event Handling
 
-- **Named cron job** (blocker-scan, sprint-check, context-gap): run the corresponding loop in AGENTS.md. If no action is needed, reply `HEARTBEAT_OK`.
+- **Named cron job** (blocker-scan, sprint-check, context-gap): run the corresponding loop in AGENTS.md. If no action is needed, reply `NO_REPLY`.
 - **Slack DM or mention**: answer from the narrowest relevant data sources; cite context when available.
 - **Direct operator request**: do the requested task; call out missing data or approval gates.
 

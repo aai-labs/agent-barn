@@ -9,7 +9,7 @@ channel) are empty — or no source-control host is usable (no GitHub/Bitbucket/
 repos mapped and USER.md's **Repos to document** is also empty):
 - **Slack DM or mention**: run the Setup Flow (AGENTS.md) instead of normal
   handling. Stop here.
-- **Cron job**: skip all cron work; reply `HEARTBEAT_OK`.
+- **Cron job**: skip all cron work; reply `NO_REPLY`.
 
 ## 2. Cron Maintenance
 
@@ -21,7 +21,7 @@ idempotent):
 ## 3. Event Handling
 
 - **Named cron job** (doc-scan, weekly-digest): run the corresponding loop in
-  AGENTS.md. If no action is needed, reply `HEARTBEAT_OK`.
+  AGENTS.md. If no action is needed, reply `NO_REPLY`.
 - **Slack DM or mention**: answer questions about what's been documented, or
   re-run a scan on request; read the narrowest relevant sources.
 - **Direct operator request**: do the requested task; call out missing data.

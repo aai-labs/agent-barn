@@ -1,7 +1,10 @@
-"""The plain-schedule migration (49fac0fd2987) publishes the next Documentation Agent and
-Email Reminder versions from realistic rows, and leaves edited or absent lineages alone."""
+"""The migrations that publish new platform template versions for coworker behaviour, plain
+schedules (49fac0fd2987) and platform rules (d3f8b1a6c274), work from realistic rows and
+leave edited or absent lineages alone."""
 
+import importlib.util
 import os
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,10 +17,14 @@ from hamcrest import assert_that, contains_string, empty, equal_to, is_not
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
+from api.domains.templates.predefined import PREDEFINED_TEMPLATES
 from api.domains.templates.predefined.loader import SEEDS_DIR
 
 PRE_MIGRATION_REVISION = "e7a3c9b1d5f2"
 CURRENT_REVISION = "49fac0fd2987"
+PLATFORM_RULES_REVISION = "d3f8b1a6c274"
+PLATFORM_RULES_FIELDS = ("soul_md", "agents_md", "boot_md", "heartbeat_md")
+SEEDS = {template.key: template for template in PREDEFINED_TEMPLATES}
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 DOC_AGENTS_V1 = """### Step 4: Create cron jobs
 
@@ -43,10 +50,10 @@ EMAIL_AGENTS_V2 = """### Step 3: Create the cron job
 """
 
 
-@pytest.fixture
-def database_before_plain_schedules(monkeypatch):
+@contextmanager
+def _database_at(revision: str, monkeypatch):
     source_url = make_url(os.environ["DB_CONNECTION_URL"])
-    database_name = f"plain_schedules_{uuid7().hex}"
+    database_name = f"template_versions_{uuid7().hex}"
     admin_engine = create_engine(source_url.set(database="postgres"), isolation_level="AUTOCOMMIT")
     with admin_engine.connect() as connection:
         connection.execute(text(f'CREATE DATABASE "{database_name}"'))
@@ -54,7 +61,7 @@ def database_before_plain_schedules(monkeypatch):
     target_url = source_url.set(database=database_name)
     monkeypatch.setenv("ALEMBIC_DB_URL", target_url.render_as_string(False))
     config = Config(ALEMBIC_INI)
-    command.upgrade(config, PRE_MIGRATION_REVISION)
+    command.upgrade(config, revision)
     engine = create_engine(target_url)
     try:
         yield SimpleNamespace(config=config, engine=engine)
@@ -70,6 +77,18 @@ def database_before_plain_schedules(monkeypatch):
             )
             connection.execute(text(f'DROP DATABASE "{database_name}"'))
         admin_engine.dispose()
+
+
+@pytest.fixture
+def database_before_plain_schedules(monkeypatch):
+    with _database_at(PRE_MIGRATION_REVISION, monkeypatch) as database:
+        yield database
+
+
+@pytest.fixture
+def database_before_platform_rules(monkeypatch):
+    with _database_at(CURRENT_REVISION, monkeypatch) as database:
+        yield database
 
 
 def _template(connection, key: str, *, agents_md: str, boot_md: str = "boot", version: int = 1) -> UUID:
@@ -219,3 +238,89 @@ def test_seed_files_already_carry_the_plain_schedules():
     assert_that(doc_agents, contains_string("1. **doc-scan** — daily at 06:00; task:"))
     assert_that(doc_boot, contains_string("- **doc-scan** — daily at 06:00\n"))
     assert_that(email_agents, contains_string("- `hourly` → every hour\n"))
+
+
+def _platform_rules_replacements() -> dict[str, dict[str, list[tuple[str, str]]]]:
+    (path,) = (ALEMBIC_INI.parent / "migrations" / "versions").glob(f"{PLATFORM_RULES_REVISION}_*.py")
+    spec = importlib.util.spec_from_file_location("platform_rules_migration", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.REPLACEMENTS
+
+
+def _seed_before_platform_rules(key: str) -> dict[str, str]:
+    content = {}
+    for field in PLATFORM_RULES_FIELDS:
+        seed = getattr(SEEDS[key], field)
+        for old, new in _platform_rules_replacements()[key].get(field, []):
+            assert_that(seed.count(new), equal_to(1), f"{key} {field}: {new}")
+            seed = seed.replace(new, old)
+        content[field] = seed
+    return content
+
+
+def _platform_template(connection, key: str, content: dict[str, str]) -> UUID:
+    template_id = _template(connection, key, agents_md=content["agents_md"], boot_md=content["boot_md"])
+    connection.execute(
+        text("UPDATE platform_template SET soul_md = :soul_md, heartbeat_md = :heartbeat_md WHERE id = :id"),
+        {"id": template_id, "soul_md": content["soul_md"], "heartbeat_md": content["heartbeat_md"]},
+    )
+    return template_id
+
+
+def _latest(connection, key: str):
+    return connection.execute(
+        text(
+            "SELECT id, version, soul_md, agents_md, boot_md, heartbeat_md FROM platform_template "
+            "WHERE template_key = :key ORDER BY version DESC LIMIT 1"
+        ),
+        {"key": key},
+    ).one()
+
+
+def test_platform_rules_migration_publishes_the_seed_text_with_the_same_skills(database_before_platform_rules):
+    database = database_before_platform_rules
+    keys = sorted(_platform_rules_replacements())
+    assert_that(
+        keys, equal_to(["code-reviewer", "documentation-agent", "email-reminder", "jira-task-helper", "scrum-master"])
+    )
+    with database.engine.begin() as connection:
+        first = {key: _platform_template(connection, key, _seed_before_platform_rules(key)) for key in keys}
+        for template_id in first.values():
+            _required_skill(connection, template_id, None)
+
+    command.upgrade(database.config, PLATFORM_RULES_REVISION)
+
+    with database.engine.connect() as connection:
+        for key in keys:
+            latest = _latest(connection, key)
+            assert_that(latest.version, equal_to(2), key)
+            for field in PLATFORM_RULES_FIELDS:
+                assert_that(latest._mapping[field], equal_to(getattr(SEEDS[key], field)), f"{key} {field}")
+            assert_that(_skills(connection, latest.id), equal_to(_skills(connection, first[key])))
+
+
+def test_platform_rules_migration_leaves_an_edited_template_alone(database_before_platform_rules):
+    database = database_before_platform_rules
+    content = _seed_before_platform_rules("email-reminder")
+    content["heartbeat_md"] = "# HEARTBEAT.md\n\nOur own text.\n"
+    with database.engine.begin() as connection:
+        _platform_template(connection, "email-reminder", content)
+
+    command.upgrade(database.config, PLATFORM_RULES_REVISION)
+
+    with database.engine.connect() as connection:
+        assert_that(_latest(connection, "email-reminder").version, equal_to(1))
+
+
+def test_platform_rules_downgrade_keeps_the_published_version(database_before_platform_rules):
+    database = database_before_platform_rules
+    with database.engine.begin() as connection:
+        _platform_template(connection, "scrum-master", _seed_before_platform_rules("scrum-master"))
+
+    command.upgrade(database.config, PLATFORM_RULES_REVISION)
+    command.downgrade(database.config, CURRENT_REVISION)
+
+    with database.engine.connect() as connection:
+        assert_that(_latest(connection, "scrum-master").version, equal_to(2))

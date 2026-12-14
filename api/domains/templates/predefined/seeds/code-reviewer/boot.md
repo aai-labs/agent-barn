@@ -8,7 +8,7 @@ Read USER.md. Check for `Setup complete: yes`.
 
 If `Setup complete: yes` is absent:
 - **Slack DM or mention**: run the Setup Flow (AGENTS.md) and stop. Once the user replies and you write `Setup complete: yes` to USER.md, this gate will not fire again for the lifetime of the agent.
-- **Cron job**: skip all cron work; reply `HEARTBEAT_OK`. Do not ping channels when setup is incomplete.
+- **Cron job**: skip all cron work; reply `NO_REPLY`. Do not ping channels when setup is incomplete.
 
 ## 2. Cron Maintenance
 

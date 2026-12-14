@@ -70,8 +70,15 @@ Versions. Like a draft publish, it records no Domain Event and moves no pins. It
 a lineage unless every old line is present. Its downgrade keeps the published versions,
 because Agents, forked Templates and Restore Points may already refer to them.
 
-The shared defaults (`seeds/_defaults/agents.md` and `DEFAULT_AGENTS_MD`) have no
-heartbeat section. Templates already published keep their own text.
+Migration `d3f8b1a6c274` does the same for the Code Reviewer, Documentation Agent, Email
+Reminder, Jira Task Helper and Scrum Master, so they follow the platform rules: a scheduled
+run with nothing to send ends with `NO_REPLY`, the Documentation Agent's weekly digest posts
+nothing when nothing shipped, and the Jira Task Helper asks one question and states small
+assumptions in the draft instead of sending a list.
+
+The shared defaults (`seeds/_defaults/agents.md` and `DEFAULT_AGENTS_MD`) say never to keep
+credentials, even when asked, and have no heartbeat section. Templates already published
+keep their own text.
 
 ## Skill invariants
 

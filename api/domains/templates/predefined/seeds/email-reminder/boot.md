@@ -8,7 +8,7 @@ Read USER.md. Check whether `setup_complete` is `true`.
 
 If `setup_complete` is `false`:
 - **Slack DM or mention:** run the Setup Flow (AGENTS.md). Stop here.
-- **Cron job:** skip all work; reply `HEARTBEAT_OK`. Setup must be completed via a Slack message.
+- **Cron job:** skip all work; reply `NO_REPLY`. Setup must be completed via a Slack message.
 
 ## 2. Cron Maintenance
 
