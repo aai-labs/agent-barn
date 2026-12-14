@@ -37,6 +37,7 @@ import {
   isProbablyFine,
   parseCap,
 } from "../utils";
+import { ActivityDetails } from "./activity-details";
 import { AnomalyAlert, errorMessage } from "./anomaly-alert";
 import { ReviewActions, ReviewHistory } from "./anomaly-review";
 import { QuarantineBanner } from "./quarantine-banner";
@@ -123,6 +124,7 @@ export function AnomalyRow({
               .filter(Boolean)
               .join(" · ")}
       </div>
+      {activity && <ActivityDetails agentId={agentId} anomalyId={anomaly.id} />}
       <ReviewHistory anomaly={anomaly} />
       {canReview && <ReviewActions anomaly={anomaly} agentId={agentId} />}
     </li>

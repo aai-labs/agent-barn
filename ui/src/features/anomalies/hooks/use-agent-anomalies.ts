@@ -7,6 +7,8 @@ import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organ
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
 import {
+  AnomalyActivityDetailSchema,
+  type AnomalyActivityDetail,
   AnomalyOverrideSchema,
   AnomalyPageSchema,
   AnomalySchema,
@@ -77,6 +79,27 @@ export function useAgentNormalBehaviour(agentId: string) {
   });
 
   return { normal: query.data, isLoading: query.isPending, error: query.error, refetch: query.refetch };
+}
+
+/** The tool call or message a flagged item was, in full, read only once it is opened. */
+export function useAnomalyActivityDetail(agentId: string, anomalyId: string, enabled: boolean) {
+  const orgApiBase = useOrganizationApiBase();
+  const { selectedOrganization } = useOrganizationContext();
+  const organizationId = selectedOrganization?.id ?? "";
+
+  const query = useQuery({
+    queryKey: anomaliesKey.activity(organizationId, agentId, anomalyId),
+    queryFn: async () => {
+      const response = await api.get<AnomalyActivityDetail>(
+        `${orgApiBase}/agents/${agentId}/anomalies/${anomalyId}/activity`,
+        { schema: AnomalyActivityDetailSchema },
+      );
+      return response.data;
+    },
+    enabled: enabled && Boolean(organizationId && agentId),
+  });
+
+  return { detail: query.data, isLoading: query.isPending, error: query.error, refetch: query.refetch };
 }
 
 export function useUpdateAnomalyOverride(agentId: string) {
