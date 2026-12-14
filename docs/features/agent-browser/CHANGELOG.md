@@ -8,12 +8,23 @@ An Organization turns Browser on for an Agent; at its next start the Agent gets 
 
 ## Current state
 
-- Delivered (on branch `agent-browser-setting`, not merged): the Chrome libraries in `openclaw-base` 0.7.10; the per-Agent setting with `agent.browser.manage`, the 2Gi memory rule, `pending_browser` and its audit Event; the background install and the `AGENTS.md` section at start; the Browser tile.
+- Delivered (on branch `agent-browser-setting`, not merged): the Chrome libraries in `openclaw-base` 0.7.10; the per-Agent setting with `agent.browser.manage`, the 2Gi memory and storage rules, `pending_browser` and its audit Event; the background install, kept current at each start, and the `AGENTS.md` section; the Browser tile.
 - In transition: nothing. Agents without Browser on start exactly as before, apart from the new image's libraries.
 - Next: merge; then turn it on for a test Agent on a deployed stack and check `agent-browser open` and a screenshot from the Agent itself before turning it on for the developer Agent.
-- Blockers: the ADR is Proposed until maintainers confirm the points it lists. Open, none blocking: whether the default 1Gi storage size should also be refused (the install needs about 440MB and skips itself under 700MiB free); whether Hermes follows.
+- Blockers: the ADR is Proposed until maintainers confirm the points it lists, egress containment among them. Open, none blocking: whether Hermes follows.
 
 ## Changes
+
+### 2026-12-14 — Review of PR #481 — branch `agent-browser-setting`
+
+- Changed:
+  - API: turning Browser on needs a storage size of at least 2Gi, refused (`409`) like the memory rule and naming the storage size to choose; while it is on, the Organization cannot choose a smaller one; a Platform Administrator's storage override can, and the Agent then starts without a browser. `AgentRead.browser_storage_too_small`. No migration.
+  - Runtime: `browser-setup.sh` checks Chrome for Testing's Stable at each start and replaces an older Chrome; it records a finished install in `browser/chrome-installed` and removes any other Chrome directory, so an install cut short is redone instead of passing as installed.
+  - Instructions: never pass `--no-sandbox` (490 characters; every section enabled comes to 22,944 of 23,000).
+  - UI: the tile names the storage rule and says when storage is too small.
+  - Docs: a Security section in [`../agent-browser.md`](../agent-browser.md); the ADR's new decisions and open points; storage sizes, `CONTEXT.md`, the RBAC brief, the index.
+- Verified in k3d, in a throwaway pod shaped like an Agent's: Chrome's sandbox is on (`chrome://sandbox`: namespaces and seccomp-BPF; no `--no-sandbox`); `agent-browser install` installs a newer Chrome beside an older one and an interrupted extraction passes as installed, both measured before the script change; with it, a first run took 14 seconds, an unchanged rerun 0, an older Chrome was replaced in 10 seconds, and a running Chrome was left for the next start. Chrome's profile was in `/tmp`, not on the volume. Unit tests run the script against fake `npm`, `node`, `df` and `agent-browser`.
+- Not done, for maintainers: egress containment, the sandbox on deployed clusters, hash-pinned downloads (see the ADR).
 
 ### 2026-12-09 — Agent Browser — branch `agent-browser-setting`
 

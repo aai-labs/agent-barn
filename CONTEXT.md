@@ -328,7 +328,7 @@ A named amount of CPU and memory, as a request and a limit, from the platform-wi
 _Avoid_: preset (a Template word), plan, tier, instance type
 
 **Agent Browser**:
-An Agent's Browser setting: when its Organization's Owners or Admins turn it on, an OpenClaw Agent on a size with at least 2Gi of memory installs agent-browser and Chrome onto its volume at its next start and is told how to use them. It controls that install and the instructions, not whether the Agent may run a browser.
+An Agent's Browser setting: when its Organization's Owners or Admins turn it on, an OpenClaw Agent on a size with at least 2Gi of memory and a storage size of at least 2Gi installs agent-browser and Chrome onto its volume at its next start and is told how to use them. It controls that install and the instructions, not whether the Agent may run a browser.
 _Avoid_: browser permission, Chromium (the image carries none)
 
 **Template**:
