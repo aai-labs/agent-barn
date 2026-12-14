@@ -9,7 +9,7 @@ from sqlmodel import Session, col, select
 
 from api.domains.communications.agentbarn_telegram_service import AgentBarnTelegramService
 from api.domains.events import ActorIdentity, ActorIdentityType, EventDelivery, SubjectIdentity, SubjectIdentityType
-from api.domains.events.catalog import EVENT_REGISTRY, PLATFORM_TRIAL_SETTINGS_CHANGED
+from api.domains.events.catalog import EVENT_REGISTRY, MAX_LISTED_DOMAINS, PLATFORM_TRIAL_SETTINGS_CHANGED
 from api.domains.events.models import EventScope
 from api.domains.events.repository import OutboxMessageRepository
 from api.domains.onboarding.exceptions import (
@@ -156,8 +156,7 @@ class TrialSettingsRepository:
                         "actor_display": actor_display,
                         "subject_display": TRIAL_SETTINGS_SUBJECT_DISPLAY,
                         "setting": setting,
-                        "previous": previous,
-                        "current": value,
+                        **_change(previous, value),
                     },
                 )
                 self.outbox.stage(session=session, registry=EVENT_REGISTRY, event=event)
@@ -172,3 +171,20 @@ class TrialSettingsRepository:
     def record_grant(self, email_hash: str, session: Session) -> None:
         """Staged in the caller's transaction: the trial and its grant commit together."""
         session.add(TrialGrant(email_hash=email_hash, created_at=datetime.now(UTC)))
+
+
+def _change(previous: TrialSettingValue, current: TrialSettingValue) -> dict[str, object]:
+    """A setting's before and after, or, for a domain list, which domains it gained and
+    lost: two whole lists can outgrow the Event's payload."""
+    if not isinstance(previous, list) or not isinstance(current, list):
+        return {"previous": previous, "current": current}
+    added = sorted(set(current) - set(previous))
+    removed = sorted(set(previous) - set(current))
+    return {
+        "previous": None,
+        "current": None,
+        "added": added[:MAX_LISTED_DOMAINS],
+        "removed": removed[:MAX_LISTED_DOMAINS],
+        "added_count": len(added),
+        "removed_count": len(removed),
+    }

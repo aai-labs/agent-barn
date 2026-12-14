@@ -764,6 +764,17 @@ def test_a_blocked_domain_is_turned_away_with_nothing_created_or_recorded():
             assert_that(_has_had_trial(context, "jane@gmail.com"), equal_to(False))
 
 
+@pytest.mark.parametrize("email", ["jane@bücher.de", "jane@BÜCHER.de", "jane@xn--bcher-kva.de"])
+def test_an_internationalised_domain_is_blocked_in_either_form(email):
+    """Domains are stored in ASCII; an address may come in either form."""
+    with given(_setup(sign_up_domains_are("blocklist", blocked=["xn--bcher-kva.de"]))) as context:
+        google_returns(google_identity(email=email))(context)
+
+        response = finish_google_sign_in(context)
+
+        assert_that(redirect_target(response), equal_to((SIGNUP, {"error": "domain_not_allowed"})))
+
+
 def test_a_domain_off_the_blocklist_signs_up():
     with given(_setup(sign_up_domains_are("blocklist", blocked=["gmail.com"]))) as context:
         response = finish_google_sign_in(context)

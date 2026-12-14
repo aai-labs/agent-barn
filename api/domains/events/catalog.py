@@ -144,6 +144,7 @@ WORKFLOW_CHAT_NEWS_HANDLER = "workflow.chat_news"
 WORKFLOW_APPROVAL_NOTICE_HANDLER = "workflow.approval_notice"
 MAX_LISTED_MODEL_IDS = 20
 MAX_LISTED_ORGANIZATION_IDS = 20
+MAX_LISTED_DOMAINS = 20
 
 ModelId = Annotated[str, StringConstraints(max_length=MAX_MODEL_ID_LENGTH)]
 
@@ -1054,7 +1055,7 @@ class OrganizationTrialExpiredPayload(BaseModel):
 
 class PlatformTrialSettingsChangedPayload(BaseModel):
     """One changed trial setting, named by `setting`, before and after. None is a removed
-    cap on active trials; a sign-up domain setting is its mode or its whole list."""
+    cap on active trials."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1062,8 +1063,23 @@ class PlatformTrialSettingsChangedPayload(BaseModel):
     actor_display: str
     subject_display: str
     setting: str
-    previous: bool | float | str | list[str] | None
-    current: bool | float | str | list[str] | None
+    previous: bool | float | None
+    current: bool | float | None
+
+
+class TrialSettingChangedPayload(PlatformTrialSettingsChangedPayload):
+    """A trial setting's change: the billing and Organization settings Events keep the
+    shape above. The sign-up domain mode is a string. A domain list can hold up to 1,000
+    domains, too many for the payload, so it carries the diff instead: `previous` and
+    `current` are None, the counts say how many domains were added and removed, and
+    `added` and `removed` name at most MAX_LISTED_DOMAINS of each."""
+
+    previous: bool | float | str | None
+    current: bool | float | str | None
+    added: list[str] | None = Field(default=None, max_length=MAX_LISTED_DOMAINS)
+    removed: list[str] | None = Field(default=None, max_length=MAX_LISTED_DOMAINS)
+    added_count: int | None = None
+    removed_count: int | None = None
 
 
 class PlatformCreditPurchaseUnappliedPayload(BaseModel):
@@ -1822,7 +1838,7 @@ def build_default_event_registry() -> DomainEventRegistry:
         DomainEventDefinition(
             event_name=PLATFORM_TRIAL_SETTINGS_CHANGED,
             schema_version=1,
-            payload_model=PlatformTrialSettingsChangedPayload,
+            payload_model=TrialSettingChangedPayload,
             handler_names=(SECURITY_AUDIT_HANDLER,),
             event_scope=EventScope.PLATFORM,
         )

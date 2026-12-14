@@ -159,11 +159,15 @@ setting as it was. The page warns that new users will be turned away while it re
 without a usable Tier, and shows how many trials are active.
 The **Sign-up domains** card on the same page edits `signup_domain_mode` (`any`,
 `blocklist`, `allowlist`), `blocked_domains`, `allowed_domains` and
-`refused_domains_may_subscribe`, each audited the same way (a list as the whole list).
-Lists are stored lowercased, sorted and without duplicates; an entry that isn't a domain, or
-more than 1,000 of them, is refused (422). The blocklist starts with common free email
-providers, stored with the settings so administrators can add or remove any of them
-without a release. Allowing only listed domains with none listed is refused (400).
+`refused_domains_may_subscribe`, each audited the same way, except that a list's Event
+carries how many domains were added and removed and names up to 20 of each, since two
+whole lists can outgrow the Event payload. Lists are stored lowercased, sorted, without
+duplicates and in ASCII (an internationalised domain as punycode, which an address in
+either form matches); an entry that isn't a domain, or more than 1,000 distinct domains,
+is refused (422). The blocklist starts with common free email providers, stored with the
+settings so administrators can add or remove any of them without a release. It only
+deters: a Google account can carry an address at any domain, so the allowlist is the
+mode that actually restricts sign-up. Allowing only listed domains with none listed is refused (400).
 Until the first save, self-signup is disabled and there is no cap; the credit and limit are
 Free's seeded $10 and one Agent. Self-signup requires positive Trial Credit.
 Updates validate the combined settings first: administrators may enable signup and set

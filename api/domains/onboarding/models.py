@@ -18,14 +18,27 @@ MAX_TRIAL_AGENT_LIMIT = 50
 DEFAULT_TRIAL_AGENT_LIMIT = 1
 MAX_ACTIVE_TRIALS_CAP = 100_000
 MAX_SIGNUP_DOMAINS = 1_000
+MAX_SIGNUP_DOMAIN_ENTRIES = 10 * MAX_SIGNUP_DOMAINS
 # Where the blocklist starts: common free email providers. Stored with the settings once
 # saved, so Platform Administrators add and remove domains without a release.
 DEFAULT_BLOCKED_DOMAINS: tuple[str, ...] = (
     "126.com",
+    "139.com",
     "163.com",
+    "aol.co.uk",
     "aol.com",
+    "att.net",
+    "bk.ru",
+    "bol.com.br",
+    "btinternet.com",
+    "comcast.net",
+    "duck.com",
     "fastmail.com",
+    "foxmail.com",
+    "free.fr",
     "gmail.com",
+    "gmx.at",
+    "gmx.ch",
     "gmx.com",
     "gmx.de",
     "gmx.net",
@@ -33,28 +46,63 @@ DEFAULT_BLOCKED_DOMAINS: tuple[str, ...] = (
     "hey.com",
     "hotmail.co.uk",
     "hotmail.com",
+    "hotmail.com.br",
+    "hotmail.de",
+    "hotmail.es",
+    "hotmail.fr",
+    "hotmail.it",
     "icloud.com",
+    "inbox.ru",
+    "interia.pl",
+    "laposte.net",
+    "libero.it",
+    "list.ru",
+    "live.co.uk",
     "live.com",
+    "live.de",
+    "live.fr",
     "mac.com",
     "mail.com",
     "mail.ru",
     "me.com",
     "msn.com",
+    "naver.com",
+    "orange.fr",
     "outlook.com",
+    "outlook.de",
+    "outlook.es",
+    "outlook.fr",
     "pm.me",
+    "privaterelay.appleid.com",
     "proton.me",
     "protonmail.com",
     "qq.com",
+    "rediffmail.com",
     "rocketmail.com",
+    "sbcglobal.net",
+    "seznam.cz",
+    "sina.com",
+    "t-online.de",
     "tuta.io",
     "tutanota.com",
+    "verizon.net",
     "web.de",
+    "wp.pl",
+    "ya.ru",
+    "yahoo.co.in",
+    "yahoo.co.jp",
     "yahoo.co.uk",
     "yahoo.com",
+    "yahoo.com.br",
+    "yahoo.de",
+    "yahoo.es",
+    "yahoo.fr",
+    "yahoo.it",
     "yandex.com",
     "yandex.ru",
     "ymail.com",
     "zoho.com",
+    "zohomail.com",
 )
 _DOMAIN = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 
@@ -69,23 +117,38 @@ class SignupDomainMode(StrEnum):
     ALLOWLIST = "allowlist"
 
 
+def _ascii_domain(domain: str) -> str:
+    """The domain lowercased, without a trailing dot, an internationalised one in its
+    ASCII (punycode) form, so `bücher.de` and `xn--bcher-kva.de` are the same domain.
+    Left as it is when it can't be encoded; it then fails as a domain."""
+    domain = domain.strip().lower().removesuffix(".")
+    try:
+        return domain.encode("idna").decode("ascii")
+    except UnicodeError:
+        return domain
+
+
 def _tidy_domains(domains: list[str]) -> list[str]:
-    """Each domain once, sorted, lowercased, without a leading @ or a trailing dot."""
+    """Each domain once, sorted, in ASCII, without a leading @ or a trailing dot. The
+    limit counts distinct domains, so pasting a list twice doesn't trip it."""
     tidy = set()
     for raw in domains:
-        domain = raw.strip().lower().removeprefix("@").removesuffix(".")
+        domain = _ascii_domain(raw.strip().removeprefix("@"))
         if not _DOMAIN.match(domain):
             raise ValueError(f"{raw!r} is not a domain")
         tidy.add(domain)
+    if len(tidy) > MAX_SIGNUP_DOMAINS:
+        raise ValueError(f"A list can hold at most {MAX_SIGNUP_DOMAINS:,} domains, not {len(tidy):,}")
     return sorted(tidy)
 
 
-SignupDomains = Annotated[list[str], Field(max_length=MAX_SIGNUP_DOMAINS), AfterValidator(_tidy_domains)]
+# Entries as sent, duplicates included: a bound on the work, not the stored limit.
+SignupDomains = Annotated[list[str], Field(max_length=MAX_SIGNUP_DOMAIN_ENTRIES), AfterValidator(_tidy_domains)]
 
 
 def domain_matches(email: str, domains: list[str]) -> bool:
     """Whether the address's domain is one of `domains` or a subdomain of one."""
-    domain = email.strip().lower().rpartition("@")[2].removesuffix(".")
+    domain = _ascii_domain(email.rpartition("@")[2])
     return any(domain == listed or domain.endswith(f".{listed}") for listed in domains)
 
 

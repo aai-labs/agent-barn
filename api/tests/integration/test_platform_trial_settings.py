@@ -9,8 +9,9 @@ import pytest
 from hamcrest import assert_that, equal_to, has_entries, has_items, has_length, none, not_none
 from sqlmodel import Session, col, select
 
-from api.domains.events.catalog import PLATFORM_TIER_CHANGED, PLATFORM_TRIAL_SETTINGS_CHANGED
+from api.domains.events.catalog import MAX_LISTED_DOMAINS, PLATFORM_TIER_CHANGED, PLATFORM_TRIAL_SETTINGS_CHANGED
 from api.domains.events.models import OutboxMessage
+from api.domains.onboarding.models import DEFAULT_BLOCKED_DOMAINS
 from api.domains.onboarding.repository import TrialSettingsRepository
 from api.domains.organizations.models import Organization
 from api.domains.organizations.repository import OrganizationRepository
@@ -435,19 +436,62 @@ def test_the_blocklist_can_be_edited_and_is_stored_tidied():
             saved = context.client.put(
                 BASE,
                 headers=auth(context),
-                json={"blocked_domains": [" Mailinator.com ", "@gmail.com", "gmail.com", "competitor.example."]},
+                json={
+                    "blocked_domains": [
+                        " Mailinator.com ",
+                        "@gmail.com",
+                        "gmail.com",
+                        "competitor.example.",
+                        "Bücher.de",
+                    ]
+                },
             )
 
-        with then("each domain is stored once, lowercased, without @ or a trailing dot"):
+        with then("each domain is stored once, lowercased, in ASCII, without @ or a trailing dot"):
             assert_that(saved.status_code, equal_to(200), saved.text)
             assert_that(
-                saved.json()["blocked_domains"], equal_to(["competitor.example", "gmail.com", "mailinator.com"])
+                saved.json()["blocked_domains"],
+                equal_to(["competitor.example", "gmail.com", "mailinator.com", "xn--bcher-kva.de"]),
             )
             (event,) = _trial_setting_events(context)
             assert_that(
                 event.payload,
-                has_entries(setting="blocked_domains", current=["competitor.example", "gmail.com", "mailinator.com"]),
+                has_entries(
+                    setting="blocked_domains",
+                    previous=None,
+                    current=None,
+                    added=["competitor.example", "mailinator.com", "xn--bcher-kva.de"],
+                    added_count=3,
+                    # Every default but gmail.com, which stays: counted, and a few named.
+                    removed_count=len(DEFAULT_BLOCKED_DOMAINS) - 1,
+                    removed=has_length(MAX_LISTED_DOMAINS),
+                ),
             )
+
+
+def test_a_full_blocklist_of_long_domains_is_saved_and_audited():
+    """The audit Event names what changed, at most a few domains each way, so a full
+    list of long domains still fits in its payload."""
+    long_domains = [f"{index:04d}-{'x' * 50}.{'y' * 50}.example" for index in range(1_000)]
+    with given(_setup(a_platform_admin())) as context:
+        with when("they save the most domains a list may hold"):
+            saved = context.client.put(BASE, headers=auth(context), json={"blocked_domains": long_domains})
+
+        with then("it is stored, and the Event counts the change and names a few of the domains"):
+            assert_that(saved.status_code, equal_to(200), saved.text)
+            assert_that(saved.json()["blocked_domains"], has_length(1_000))
+            (event,) = _trial_setting_events(context)
+            assert_that(event.payload, has_entries(added_count=1_000, added=has_length(MAX_LISTED_DOMAINS)))
+
+
+def test_duplicates_do_not_count_towards_the_domain_limit():
+    with given(_setup(a_platform_admin())) as context:
+        domains = [f"d{index}.example" for index in range(1_000)] * 2
+
+        saved = context.client.put(BASE, headers=auth(context), json={"blocked_domains": domains})
+
+        assert_that(saved.status_code, equal_to(200), saved.text)
+        assert_that(saved.json()["blocked_domains"], has_length(1_000))
 
 
 def test_an_allowlist_and_the_subscribe_toggle_are_saved_together():
