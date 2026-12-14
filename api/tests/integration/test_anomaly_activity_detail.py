@@ -6,8 +6,8 @@ status, full arguments and result, or the message's whole text, and the messages
 the hour before it. Secrets are masked as in the excerpt. Once the tool call or message
 is gone, only the excerpt is left.
 
-A first use of a tool, a destination or an integration opens the same way, to the tool
-call that first used it.
+Only risky activity opens: a rate, a cap or a first use recorded before AF-558 names no
+single tool call or message.
 
 Only Organization Owners and Admins may read it, as for the list.
 """

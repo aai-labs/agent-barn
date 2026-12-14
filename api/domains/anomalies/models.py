@@ -140,8 +140,8 @@ class AgentAnomalyOverride(BaseModel, table=True):
 class AgentActivitySeen(BaseModel, table=True):
     """When an Agent first and last used a tool, integration, action or destination.
 
-    Kept up to date a little at a time by the check, so first use is a lookup rather
-    than a re-read of fourteen days of tool calls.
+    Kept up to date a little at a time by the check, for the Agent's Normal behaviour.
+    Nothing is flagged from it since AF-558.
     """
 
     __tablename__: str = "agent_activity_seen"
@@ -239,8 +239,8 @@ class AgentAnomaly(BaseModel, table=True):
     """Something an Agent did that was unusual for it.
 
     A rate or cap Anomaly stays one row while the deviation lasts (`ended_at` NULL)
-    and ends once a check no longer sees it. A first-use Anomaly is a single moment, so
-    it starts and ends together.
+    and ends once a check no longer sees it. Risky activity, and a first use recorded
+    before AF-558, is a single moment, so it starts and ends together.
     """
 
     __tablename__: str = "agent_anomaly"

@@ -252,7 +252,7 @@ state moves to `CLASSIFIED`.
 
 - **What the activity looks like: derived features only.** Per Anomaly: the signal; for
   rates and caps the observed, usual and threshold values, their ratios, whether it is
-  ongoing and for how many minutes; for first use the number of uses. Per Agent:
+  ongoing and for how many minutes; for a first use recorded before AF-558 the number of uses. Per Agent:
   sensitivity and active days. Also the signals of the Agent's other ongoing Anomalies, as
   context. Never identifiers, timestamps, tool arguments or URLs. A first use names the
   tool, integration or action (platform vocabulary) but **never a destination's host**,
@@ -385,7 +385,7 @@ messages received and the messages sent of every Agent detection runs for
 - **What is recorded.** Only what would alert: concerning (probability at least 0.5) and
   `MEDIUM` or above, and not called `ORDINARY_WORK`, which the model sometimes still scores
   as concerning. It becomes a `RISKY_ACTIVITY` Anomaly, already classified, a moment
-  like a first use, naming the tool call or message (`activity_kind`, `activity_id`) and
+  rather than a stretch of time, naming the tool call or message (`activity_kind`, `activity_id`) and
   keeping a 300-character excerpt with secrets masked (`activity_excerpt`), so it still
   reads after the tool call or message is gone. The subject is the tool, or none for a
   message. Everything else the Agent did leaves no record.
@@ -410,7 +410,7 @@ messages received and the messages sent of every Agent detection runs for
 
 Owners and Admins are emailed when a check flags activity worth a look for one of their
 Agents. The email names the Agent and, per item, what was flagged, how far it went (or the
-tool, integration, action or host first used), and how it was classified or "Not
+tool or excerpt of risky activity), and how it was classified or "Not
 classified". It links to the Agent's Unusual activity tab and uses the tab's wording.
 
 - **Who.** Whoever `anomaly.read` reaches, the same people who can open the tab:
@@ -524,8 +524,9 @@ by status, severity and Agent. A deleted Agent's Anomalies are not listed. The r
 
 ## Anomaly records
 
-`agent_anomaly` keeps the signal, the subject (first use) or none (rates), the observed
-value, the usual value (none for caps and first use), the threshold, and when it started,
+`agent_anomaly` keeps the signal, the subject (the tool of risky activity, or what a
+first use recorded before AF-558 named) or none (rates), the observed
+value, the usual value (none for caps, risky activity and first use), the threshold, and when it started,
 was last seen and ended, and what the decision model made of it: `classification_state`
 (`STATISTICS_ONLY` until classified, then `CLASSIFIED`), `classification_category`,
 `classification_severity`, the full answer in `classification`, when the check finished
@@ -567,7 +568,7 @@ activity tab shows the category and a severity badge, and "Probably fine" when
 
 ## Runtimes
 
-Rates and first use of tools and integrations read runtime-neutral tables, filled the same
+Rates, and the ledger of what each Agent uses, read runtime-neutral tables, filled the same
 way for Hermes and OpenClaw. Destination parsing is per runtime (the table above) and is
 tested with each runtime's argument shapes. Classification runs in the API on the same
 records, so it is the same for both; it is tested with Hermes and OpenClaw destinations,
@@ -594,7 +595,7 @@ Hermes `terminal`), through to quarantine.
   activity and ignores Anomaly records, so a deviation that lasts days becomes part of
   its own normal. Once classification (decision model) or a person (acknowledge/resolve)
   can confirm an Anomaly, the baseline queries should leave out the matching activity:
-  those hours for rates, that tool, integration, action or host for first use. Anomalies
+  those hours for rates. Anomalies
   dismissed as fine stay in. The record already carries what that filter needs: signal,
   subject, the hours it covers, and `resolution_outcome` (`PROBLEM` to leave out,
   `EXPECTED` to keep).

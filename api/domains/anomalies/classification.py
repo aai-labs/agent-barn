@@ -69,6 +69,7 @@ RATE_SIGNALS = frozenset(
 )
 CAP_SIGNALS = frozenset({AnomalySignal.LLM_TOKENS_CAP, AnomalySignal.LLM_CALLS_CAP})
 # First uses whose subject may be named to the provider. NEW_DESTINATION is not one.
+# No check records first uses since AF-558; these serve the ones recorded before it.
 NAMED_FIRST_USES = frozenset(
     {AnomalySignal.NEW_TOOL, AnomalySignal.NEW_INTEGRATION, AnomalySignal.NEW_INTEGRATION_ACTION}
 )

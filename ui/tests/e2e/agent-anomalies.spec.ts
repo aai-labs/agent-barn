@@ -181,6 +181,25 @@ test.describe("Agent · Unusual activity", () => {
     await expect(anomaly).not.toContainText("at its highest");
   });
 
+  test("a rate or an earlier first use has no details to open", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, {
+      anomalies: [
+        mockAnomaly(),
+        mockAnomaly({
+          id: "aaaaaaaa-0000-4000-8000-000000000009",
+          signal: "NEW_TOOL",
+          subject: "execute_code",
+          usual_value: null,
+          threshold: null,
+          ended_at: "2026-11-16T09:00:00Z",
+        }),
+      ],
+    });
+
+    await expect(anomaliesPage.anomalies()).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Show details" })).toHaveCount(0);
+  });
+
   test("a risky tool call opens to its full arguments, result and the messages before it", async ({ page }) => {
     const flagged = mockAnomaly({
       id: "aaaaaaaa-0000-4000-8000-0000000000d1",

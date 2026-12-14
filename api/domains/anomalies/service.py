@@ -344,7 +344,7 @@ class AnomalyCheckService:
     ) -> None:
         # A previous check that died while classifying leaves its alert waiting on it.
         self.repository.give_up_classifying(agent_id)
-        rates, _, context = self._rate_findings(agent_id, until, cost_until)
+        rates, context = self._rate_findings(agent_id, until, cost_until)
         found = self._seen_activity(agent_id, until)
         started: list[UUID] = []
         alert_deliveries: list[UUID] = []
@@ -431,9 +431,9 @@ class AnomalyCheckService:
 
     def _rate_findings(
         self, agent_id: UUID, until: datetime, cost_until: datetime | None
-    ) -> tuple[list[RateFinding], bool, AgentContext]:
-        """A verdict per rate and cap (None ends what is ongoing), whether the Agent has
-        enough history to be judged, and what the decision model is told about it."""
+    ) -> tuple[list[RateFinding], AgentContext]:
+        """A verdict per rate and cap (None ends what is ongoing), and what the decision
+        model is told about it."""
         override = self.settings_repository.get_override(agent_id)
         sensitivity = Sensitivity(override.sensitivity) if override is not None else Sensitivity.NORMAL
         history = self.history(agent_id, until, cost_until)
@@ -470,7 +470,7 @@ class AnomalyCheckService:
             # The cost sync has stopped: nothing shows an LLM deviation still going, so
             # it ends where the synced figures do instead of staying open on them.
             findings += [(signal, None, cost_until) for signal in LLM_SIGNALS]
-        return findings, enough, AgentContext(sensitivity=sensitivity, active_days=history.active_days)
+        return findings, AgentContext(sensitivity=sensitivity, active_days=history.active_days)
 
     def history(self, agent_id: UUID, until: datetime, cost_until: datetime | None) -> AgentHistory:
         """Hourly figures over the baseline window, in whole hours, ending at the start

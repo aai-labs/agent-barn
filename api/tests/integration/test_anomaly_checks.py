@@ -7,8 +7,8 @@ The contract under test:
   the Agent's own active hours over the last 14 days, and a spike is recorded with
   the observed value, the usual value and when it happened;
 - an ongoing deviation stays one Anomaly, and a new one starts once it has ended;
-- first use of a tool, integration, integration action or destination is recorded,
-  but the first check of an Agent only learns what it already uses;
+- each tool, integration, integration action and destination the Agent uses is
+  learned, never flagged as a first use (AF-558);
 - nothing is flagged before the Agent has been active on enough days, except hard caps;
 - LLM figures stop where the cost sync has got to.
 """

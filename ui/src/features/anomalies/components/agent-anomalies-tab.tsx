@@ -66,7 +66,8 @@ export function AnomalyRow({
 }) {
   const firstUse = isFirstUse(anomaly.signal);
   const activity = anomaly.activity ?? null;
-  // A first use and a piece of risky activity are moments, not stretches of time.
+  // Risky activity, and a first use recorded before first uses stopped being flagged,
+  // are moments, not stretches of time.
   const moment = firstUse || activity !== null;
   const ongoing = anomaly.endedAt === null;
   return (
