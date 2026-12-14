@@ -963,6 +963,10 @@ class AgentService:
             agent_storage_size=to_storage_option(storage_size),
             agent_storage_size_set_by_platform=agent.agent_storage_size_set_by_platform,
             provisioned_storage_bytes=agent.provisioned_storage_bytes,
+            volume_used_bytes=agent.volume_used_bytes,
+            volume_available_bytes=agent.volume_available_bytes,
+            volume_measured_at=agent.volume_measured_at,
+            volume_not_measured=agent.volume_not_measured,
             # The recorded digest names the image the pod actually started on, so an
             # Agent pinned behind the platform pin (rolled back) reports an update too.
             update_available=(

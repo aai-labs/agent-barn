@@ -59,6 +59,19 @@ async function signIn(page: Page) {
   return data;
 }
 
+/** The Agent's Overview, where its notices are. */
+async function openOverview(page: Page, agent: Record<string, unknown>) {
+  const data = await signIn(page);
+  await data.agents.interceptGetAgentRequest({ body: agent });
+  await data.agents.interceptGetAgentTemplateRequest();
+  await data.agents.interceptGetAgentHealthRequest();
+  await data.agents.interceptGetConversationChannelsRequest();
+  await data.agents.interceptGetTemplatesRequest();
+  await data.agents.interceptGetAgentConfigurationRequest();
+  await data.agents.interceptGetModelsRequest();
+  await new AgentDetailPage(page).goto(MOCK_AGENT_ID);
+}
+
 async function openAgent(page: Page, agent: Record<string, unknown>) {
   const data = await signIn(page);
   await data.agents.interceptGetAgentRequest({ body: agent });
@@ -408,5 +421,96 @@ test.describe("Organizations choosing Agent storage", () => {
     await expect(tile).toContainText("Large · 20 GiB");
     await expect(tile.getByTestId("agent-storage-set-by-platform")).toHaveText("Set by platform");
     await expect(tile.getByRole("combobox")).toHaveCount(0);
+  });
+
+  test("an agent's storage says how much of it is used", async ({ page }) => {
+    await openAgent(page, {
+      ...mockAgent,
+      status: "RUNNING",
+      agent_storage_size_id: null,
+      agent_storage_size: option(STANDARD),
+      volume_used_bytes: 300 * 1024 ** 2,
+      volume_available_bytes: GIB - 300 * 1024 ** 2,
+      volume_measured_at: "2026-12-10T09:00:00Z",
+    });
+    await new AgentStorageSizeDataSupport(page).interceptOrganizationStorageSizes({ allowed: [STANDARD] });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+
+    await expect(page.getByTestId("agent-storage-usage")).toHaveText("300 MiB of 1 GiB used");
+    await expect(page.getByTestId("agent-storage-full-notice")).toHaveCount(0);
+  });
+
+  test("a stopped agent's storage says its usage is from when it last ran", async ({ page }) => {
+    await openAgent(page, {
+      ...mockAgent,
+      status: "STOPPED",
+      volume_used_bytes: 2 * GIB,
+      volume_available_bytes: 18 * GIB,
+      volume_measured_at: "2026-12-06T09:30:00Z",
+    });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+
+    await expect(page.getByTestId("agent-storage-usage")).toHaveText("2 GiB of 20 GiB used when it last ran");
+  });
+
+  test("an agent whose storage can't be measured right now says so", async ({ page }) => {
+    await openAgent(page, { ...mockAgent, status: "RUNNING", volume_not_measured: "no_reading" });
+
+    await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+
+    await expect(page.getByTestId("agent-storage-usage")).toHaveText("Usage not measured right now");
+  });
+
+  test("an owner is told an agent is running low on storage and where to give it more", async ({ page }) => {
+    await openOverview(page, {
+      ...movableAgent(),
+      status: "RUNNING",
+      volume_used_bytes: 16 * GIB,
+      volume_available_bytes: 4 * GIB,
+      volume_measured_at: "2026-12-10T09:00:00Z",
+    });
+
+    const notice = page.getByTestId("agent-storage-full-notice");
+    await expect(notice).toHaveAttribute("data-level", "warning");
+    await expect(notice).toContainText(
+      "Maya has used 80% of its storage (16 GiB of 20 GiB). Once it's full, Maya can't save anything new.",
+    );
+    await expect(notice.getByRole("link", { name: "Give it more storage" })).toHaveAttribute(
+      "href",
+      `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration?section=profile`,
+    );
+  });
+
+  test("an agent just under the critical level never reads as 90% full", async ({ page }) => {
+    const used = Math.round(0.896 * 20 * GIB);
+    await openOverview(page, {
+      ...movableAgent(),
+      status: "RUNNING",
+      volume_used_bytes: used,
+      volume_available_bytes: 20 * GIB - used,
+      volume_measured_at: "2026-12-10T09:00:00Z",
+    });
+
+    const notice = page.getByTestId("agent-storage-full-notice");
+    await expect(notice).toHaveAttribute("data-level", "warning");
+    await expect(notice).toContainText("Maya has used 89% of its storage (17.9 GiB of 20 GiB).");
+  });
+
+  test("someone who can't change storage is told an agent is almost out of it and who can help", async ({ page }) => {
+    await openOverview(page, {
+      ...mockAgent,
+      status: "RUNNING",
+      volume_used_bytes: 19 * GIB,
+      volume_available_bytes: 1 * GIB,
+      volume_measured_at: "2026-12-10T09:00:00Z",
+    });
+
+    const notice = page.getByTestId("agent-storage-full-notice");
+    await expect(notice).toHaveAttribute("data-level", "critical");
+    await expect(notice).toContainText("Maya is almost out of storage: it has used 95% (19 GiB of 20 GiB).");
+    await expect(notice).toContainText("Ask an owner or admin to give it more storage.");
+    await expect(notice.getByRole("link")).toHaveCount(0);
   });
 });

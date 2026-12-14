@@ -135,7 +135,9 @@ def _last_gauges(
     ]
 
 
-def _usage(claims, identities, pods, *, summaries=(), samples=(), last_samples=()) -> list[VolumeUsageRead]:
+def _usage(
+    claims, identities, pods, *, summaries=(), samples=(), last_samples=(), platform_samples=()
+) -> list[VolumeUsageRead]:
     return volume_usage.volume_usage(
         claims,
         identities,
@@ -143,7 +145,27 @@ def _usage(claims, identities, pods, *, summaries=(), samples=(), last_samples=(
         kubelet=volume_usage.kubelet_volume_stats(summaries, _NAMESPACE),
         agent=volume_usage.agent_volume_stats(samples, pods),
         last=volume_usage.last_agent_volume_stats(last_samples, claims),
+        platform=volume_usage.platform_volume_stats(platform_samples),
     )
+
+
+def _sidecar(claim: str, *, size: int, used: int, available: int) -> list[PrometheusSample]:
+    """What a volume-stats sidecar beside a platform service reports for its claim (AF-544)."""
+    target = {"claim": claim, "job": "volume-stats", "pod": "p", "node": "node-a"}
+    return [
+        PrometheusSample({**target, "__name__": "platform_volume_size_bytes"}, float(size)),
+        PrometheusSample({**target, "__name__": "platform_volume_used_bytes"}, float(used)),
+        PrometheusSample({**target, "__name__": "platform_volume_available_bytes"}, float(available)),
+    ]
+
+
+def _garage(claim: str, *, total: int, available: int) -> list[PrometheusSample]:
+    """What Garage reports of the disk under one of its volumes, its claim joined from `volume` and `pod`."""
+    target = {"claim": claim, "job": "garage", "pod": "garage-0", "volume": claim.removesuffix("-garage-0")}
+    return [
+        PrometheusSample({**target, "__name__": "garage_local_disk_total"}, float(total)),
+        PrometheusSample({**target, "__name__": "garage_local_disk_avail"}, float(available)),
+    ]
 
 
 # --- which nodes to ask ------------------------------------------------------
@@ -734,3 +756,136 @@ def test_a_full_volume_last_measured_before_its_agent_stopped_leaves_the_page_ok
     row = _row(group, VolumeUsageLevel.CRITICAL, last_measured_at=_THREE_DAYS_AGO)
 
     assert_that(_level_with(row), equal_to(HealthLevel.OK))
+
+
+# --- platform volumes measured beside them (AF-544) ----------------------------
+
+
+def test_a_platform_volume_is_measured_by_its_sidecar_where_the_kubelet_is_not_read():
+    postgres = _claim("data-postgres-app-0", "10Gi")
+
+    (row,) = _usage(
+        [postgres],
+        {},
+        [_pod("postgres-app-0", "data-postgres-app-0")],
+        platform_samples=_sidecar("data-postgres-app-0", size=10 * _GiB, used=8 * _GiB, available=2 * _GiB),
+    )
+
+    assert_that(
+        row,
+        has_properties(
+            group=VolumeGroup.INFRASTRUCTURE,
+            used_bytes=8 * _GiB,
+            available_bytes=2 * _GiB,
+            used_ratio=0.8,
+            level=VolumeUsageLevel.WARNING,
+            source=VolumeUsageSource.PLATFORM,
+        ),
+    )
+
+
+def test_garage_speaks_for_its_own_volumes():
+    data = _claim("data-garage-0", "100Gi")
+
+    (row,) = _usage(
+        [data],
+        {},
+        [_pod("garage-0", "data-garage-0")],
+        platform_samples=_garage("data-garage-0", total=100 * _GiB, available=5 * _GiB),
+    )
+
+    assert_that(
+        row,
+        has_properties(size_bytes=100 * _GiB, used_bytes=95 * _GiB, used_ratio=0.95, level=VolumeUsageLevel.CRITICAL),
+    )
+
+
+def test_the_kubelet_reading_wins_over_the_platform_sidecars():
+    postgres = _claim("data-postgres-app-0", "10Gi")
+
+    (row,) = _usage(
+        [postgres],
+        {},
+        [_pod("postgres-app-0", "data-postgres-app-0")],
+        summaries=[_summary(_kubelet_volume("data-postgres-app-0", size=10 * _GiB, used=_GiB, available=9 * _GiB))],
+        platform_samples=_sidecar("data-postgres-app-0", size=10 * _GiB, used=9 * _GiB, available=_GiB),
+    )
+
+    assert_that(row, has_properties(used_ratio=0.1, source=VolumeUsageSource.KUBELET))
+
+
+def test_a_platform_figure_never_lands_on_an_agents_volume():
+    ada = _agent("Ada")
+    claim, pod = _agent_setup(ada)
+
+    (row,) = _usage(
+        [claim],
+        _identities(ada),
+        [pod],
+        platform_samples=_sidecar(claim.metadata.name, size=_GiB, used=_GiB, available=0),
+    )
+
+    assert_that(row, has_properties(level=VolumeUsageLevel.NOT_MEASURED, not_measured=NotMeasuredReason.NO_READING))
+
+
+def test_a_platform_figure_far_larger_than_its_claim_is_not_the_claims():
+    postgres = _claim("data-postgres-app-0", "10Gi")
+
+    (row,) = _usage(
+        [postgres],
+        {},
+        [_pod("postgres-app-0", "data-postgres-app-0")],
+        platform_samples=_sidecar("data-postgres-app-0", size=500 * _GiB, used=450 * _GiB, available=50 * _GiB),
+    )
+
+    assert_that(row, has_properties(not_measured=NotMeasuredReason.SIZE_NOT_ENFORCED, used_ratio=none()))
+
+
+def _node_disks(claims, pods, *, summaries=(), samples=(), platform_samples=()):
+    return volume_usage.node_disks(
+        claims,
+        pods,
+        kubelet=volume_usage.kubelet_volume_stats(summaries, _NAMESPACE),
+        agent=volume_usage.agent_volume_stats(samples, pods),
+        platform=volume_usage.platform_volume_stats(platform_samples),
+    )
+
+
+def test_storage_that_does_not_enforce_sizes_reports_each_nodes_disk_once_at_its_fullest():
+    ada = _agent("Ada")
+    agent_claim, agent_pod = _agent_setup(ada)
+    claims = [agent_claim, _claim("data-postgres-app-0", "10Gi"), _claim("data-garage-0", "10Gi")]
+    pods = [
+        agent_pod,
+        _pod("postgres-app-0", "data-postgres-app-0"),
+        _pod("garage-0", "data-garage-0", node="node-b"),
+    ]
+
+    disks = _node_disks(
+        claims,
+        pods,
+        samples=_gauges(ada, size=500 * _GiB, used=400 * _GiB, available=100 * _GiB),
+        platform_samples=[
+            *_sidecar("data-postgres-app-0", size=500 * _GiB, used=460 * _GiB, available=40 * _GiB),
+            *_garage("data-garage-0", total=200 * _GiB, available=150 * _GiB),
+        ],
+    )
+
+    by_node = {disk.node: disk for disk in disks}
+    assert_that(
+        by_node["node-a"],
+        has_properties(
+            used_bytes=460 * _GiB, used_ratio=0.92, level=VolumeUsageLevel.CRITICAL, claim="data-postgres-app-0"
+        ),
+    )
+    assert_that(by_node["node-b"], has_properties(used_ratio=0.25, level=VolumeUsageLevel.OK))
+
+
+def test_a_volume_held_to_its_size_says_nothing_of_its_nodes_disk():
+    disks = _node_disks(
+        [_claim("data-postgres-app-0", "10Gi")],
+        [_pod("postgres-app-0", "data-postgres-app-0")],
+        platform_samples=_sidecar("data-postgres-app-0", size=10 * _GiB, used=9 * _GiB, available=_GiB),
+    )
+
+    assert_that(disks, equal_to([]))
