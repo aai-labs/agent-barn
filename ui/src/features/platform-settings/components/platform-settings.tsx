@@ -27,6 +27,7 @@ import { AgentStorageSizesSettings } from "@/features/agent-storage-sizes/compon
 import { PlatformBillingSettings } from "@/features/billing/components/platform-billing-settings";
 import { PlatformDecisionSettings } from "@/features/decisions/components/platform-decision-settings";
 import { PlatformLlmProviderSettings } from "@/features/llm-providers/components/platform-llm-provider-settings";
+import { PlatformSignupDomains } from "@/features/onboarding/components/platform-signup-domains";
 import { PlatformTrialSettings } from "@/features/onboarding/components/platform-trial-settings";
 import { PlatformOrganizationSettings } from "@/features/organizations/components/platform-organization-settings";
 import { PlatformPlaybookSettings } from "@/features/playbooks/components/platform-playbook-settings";
@@ -136,7 +137,14 @@ export function PlatformSettings() {
         {active === "playbooks" && <PlatformPlaybookSettings />}
         {active === "decisions" && <PlatformDecisionSettings />}
         {active === "unusual-activity" && <PlatformAnomalySettings />}
-        {active === "trials" && <PlatformTrialSettings />}
+        {active === "trials" && (
+          <>
+            <PlatformTrialSettings />
+            <div className="mt-5">
+              <PlatformSignupDomains />
+            </div>
+          </>
+        )}
         {active === "tiers" && <TiersSettings />}
         {active === "billing" && <PlatformBillingSettings />}
         {active === "shared-chats" && <PlatformSharedTranscriptTakedown />}
