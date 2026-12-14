@@ -10,10 +10,17 @@ export const templateDraftKey = (templateKey: string, scope: TemplateScopeRef) =
   [...templateDetailKey(templateKey, scope), "draft"] as const;
 export const templateVersionsKey = (templateKey: string, scope: TemplateScopeRef) =>
   [...templateDetailKey(templateKey, scope), "versions"] as const;
+export const templateCheckKey = (
+  templateKey: string,
+  scope: TemplateScopeRef,
+  source: TemplateCheckSource,
+) => [...templateDetailKey(templateKey, scope), "check", source] as const;
 export const templateLineagesKey = (scope: TemplateScopeRef) =>
   templatesKey.list({ scope: { scope: templateScopeCacheKey(scope) } });
 export const templateSkillsKey = (scope: TemplateScopeRef) =>
   [...templatesKey.all, "skills", templateScopeCacheKey(scope)] as const;
+
+export type TemplateCheckSource = "draft" | "published";
 
 export const TEMPLATE_FILES = [
   { key: "soulMd", label: "SOUL.md" },

@@ -9,7 +9,7 @@ import {
   useMemo,
   useRef,
 } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { AuthLoadingFallback } from "@/auth/components/auth-loading-fallback";
@@ -55,6 +55,7 @@ const OrganizationContext = createContext<OrganizationContextValue | undefined>(
 export function OrganizationProvider({ children }: { children: ReactNode }) {
   const { user, userContext } = useCurrentUser();
   const params = useParams();
+  const pathname = usePathname() ?? "";
   const router = useRouter();
   const hasHydrated = useOrgStoreHydrated();
   const storedOrganizationId = useOrgStore(
@@ -137,8 +138,11 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
 
   // A URL org the user can't reach (not a member, stale, or unknown) falls back to an
   // available org rather than 403-ing every scoped request.
+  // The page an Agent links to from chat (/connect/...) says itself that the person has no
+  // access; a redirect to their own dashboard would hide why the link didn't work.
   const canAccessUrlOrg =
     !urlOrganizationId ||
+    pathname.startsWith("/connect/") ||
     organizations.some((org) => org.id === urlOrganizationId);
 
   const deletingOrganizationId = useOrgStore(

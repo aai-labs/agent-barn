@@ -16,16 +16,43 @@ interface AgentCardProps {
   href: string;
 }
 
-function BotCount({ bots }: { bots: AgentSummary[] }) {
+/** Faces shown behind the parent's avatar: every Bot up to two, else one and a "+N". */
+const FAN_FACES = 2;
+
+/** The Parent Agent's Bots fanned out behind its avatar, as a team; decorative, the line below names them. */
+function BotFan({ bots }: { bots: AgentSummary[] }) {
+  if (bots.length === 0) return null;
+  const faces = bots.length <= FAN_FACES ? bots : bots.slice(0, FAN_FACES - 1);
+  const rest = bots.length - faces.length;
+  const ring = { boxShadow: "0 0 0 2px var(--bg-elev)" };
+  return (
+    <span aria-hidden="true" data-testid="bot-fan" className="-ml-1.5 flex shrink-0">
+      {faces.map((bot, index) => (
+        <span key={bot.id} className="relative -ml-2.5 rounded-full first:ml-0" style={{ ...ring, zIndex: FAN_FACES - index }}>
+          <AgentAvatar agent={bot} size="sm" tone="soft" />
+        </span>
+      ))}
+      {rest > 0 && (
+        <span className="relative -ml-2.5 grid size-8 place-items-center rounded-full font-mono text-xs font-semibold" style={{ ...ring, background: "var(--bg-sunken)", color: "var(--ink-2)" }}>
+          +{rest}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function BotLine({ bots }: { bots: AgentSummary[] }) {
   if (bots.length === 0) return null;
   const needingAttention = bots.filter((bot) => bot.status === "ERROR").length;
+  const names = bots.map((bot) => bot.name).join(", ");
   return (
-    <div className="mt-2.5 text-xs" style={{ color: "var(--ink-3)" }}>
-      {bots.length} {bots.length === 1 ? "bot" : "bots"}
+    <div className="mt-2.5 flex min-w-0 whitespace-nowrap text-xs" style={{ color: "var(--ink-3)" }}>
+      <span className="min-w-0 truncate" title={names}>
+        {bots.length} {bots.length === 1 ? "bot" : "bots"} · <span style={{ color: "var(--ink-2)" }}>{names}</span>
+      </span>
       {needingAttention > 0 && (
-        <span style={{ color: "var(--err)" }}>
-          {" "}
-          · {needingAttention} {needingAttention === 1 ? "needs" : "need"} attention
+        <span className="shrink-0" style={{ color: "var(--err)" }}>
+          &nbsp;· {needingAttention} {needingAttention === 1 ? "needs" : "need"} attention
         </span>
       )}
     </div>
@@ -53,13 +80,16 @@ export function AgentCard({ agent, bots, href }: AgentCardProps) {
     >
       <div className="p-4.5 pb-3.5">
         <div className="flex items-center gap-3">
-          <span className="relative shrink-0">
-            <AgentAvatar agent={agent} size="md" tone="soft" />
-            <span
-              aria-hidden="true"
-              className={`absolute -right-px -bottom-px size-3 rounded-full border-[2.5px] ${presence.pulse ? "af-dot-pulse" : ""}`}
-              style={{ background: presence.dot, borderColor: "var(--bg-elev)", color: presence.dot }}
-            />
+          <span className="flex shrink-0 items-center">
+            <span className="relative z-10 shrink-0 rounded-full" style={bots.length > 0 ? { boxShadow: "0 0 0 2px var(--bg-elev)" } : undefined}>
+              <AgentAvatar agent={agent} size="md" tone="soft" />
+              <span
+                aria-hidden="true"
+                className={`absolute -right-px -bottom-px size-3 rounded-full border-[2.5px] ${presence.pulse ? "af-dot-pulse" : ""}`}
+                style={{ background: presence.dot, borderColor: "var(--bg-elev)", color: presence.dot }}
+              />
+            </span>
+            <BotFan bots={bots} />
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
@@ -105,7 +135,7 @@ export function AgentCard({ agent, bots, href }: AgentCardProps) {
             {formatModelName(model)}
           </div>
         )}
-        <BotCount bots={bots} />
+        <BotLine bots={bots} />
       </div>
 
       <div className="mt-auto flex min-h-16 items-center justify-between gap-3 px-4.5 py-3" style={{ background: "var(--bg)", borderTop: "1px solid var(--line)" }}>

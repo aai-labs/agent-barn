@@ -373,3 +373,174 @@ test.describe("Platform · Agent limits", () => {
     expect(saved).toEqual([]);
   });
 });
+
+test.describe("Platform · Bot limits", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  async function openOrganization(page: Page, organization: Record<string, unknown>, saved: unknown[]) {
+    const data = await signInAsPlatformAdmin(page);
+    await data.organizations.interceptGetPlatformOrganizationMembers();
+    await data.organizations.interceptGetOrganizationLlmCoverage();
+    let current: Record<string, unknown> = trialOrganization({
+      is_trial: false,
+      llm_budget_duration: "30d",
+      ...organization,
+    });
+    await page.route(`**/api/v1/platform/organizations/${ORG_A_ID}`, (route) => route.fulfill({ json: current }));
+    await page.route(`**/api/v1/platform/organizations/${ORG_A_ID}/bot-limit`, (route) => {
+      const body = route.request().postDataJSON() as { bot_limit: number | null };
+      saved.push(body);
+      current = { ...current, bot_limit: body.bot_limit, bot_limit_in_force: body.bot_limit ?? 5 };
+      return route.fulfill({ json: current });
+    });
+    await page.goto(`/dashboard/platform/organizations/${ORG_A_ID}`);
+    return page.getByRole("region", { name: "Bots" });
+  }
+
+  test("a Platform Administrator sets how many bots each of an organization's agents may hold", async ({ page }) => {
+    const saved: unknown[] = [];
+    const card = await openOrganization(page, { bot_limit: null, bot_limit_in_force: 5 }, saved);
+    await expect(card).toContainText("5 bots per agent · The default");
+
+    await card.getByRole("button", { name: "Change" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Bots per agent").fill("8");
+    await dialog.getByRole("button", { name: "Save" }).click();
+
+    await expect.poll(() => saved).toEqual([{ bot_limit: 8 }]);
+    await expect(card).toContainText("8 bots per agent · Set for this organization");
+  });
+
+  test("clearing it returns the organization to the default", async ({ page }) => {
+    const saved: unknown[] = [];
+    const card = await openOrganization(page, { bot_limit: 2, bot_limit_in_force: 2 }, saved);
+
+    await card.getByRole("button", { name: "Change" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Use the default" }).click();
+    await dialog.getByRole("button", { name: "Save" }).click();
+
+    await expect.poll(() => saved).toEqual([{ bot_limit: null }]);
+    await expect(card).toContainText("5 bots per agent · The default");
+  });
+
+  test("more than ten bots is refused before any request", async ({ page }) => {
+    const saved: unknown[] = [];
+    const card = await openOrganization(page, { bot_limit: null, bot_limit_in_force: 5 }, saved);
+
+    await card.getByRole("button", { name: "Change" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Bots per agent").fill("11");
+
+    await expect(dialog.getByText("Enter a whole number from 0 to 10.")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(saved).toEqual([]);
+  });
+
+  test("a Platform Administrator blocks listed domains and lets them subscribe", async ({ page }) => {
+    const data = await signInAsPlatformAdmin(page);
+    await data.platformMemory.intercept();
+    const saved: Record<string, unknown>[] = [];
+    let settings: Record<string, unknown> = {
+      self_signup_enabled: true,
+      credit_usd: 10,
+      agent_limit: 1,
+      signup_domain_mode: "any",
+      blocked_domains: ["gmail.com", "outlook.com"],
+      allowed_domains: [],
+      refused_domains_may_subscribe: false,
+    };
+    await page.route(TRIAL_SETTINGS, async (route) => {
+      if (route.request().method() === "PUT") {
+        const body = route.request().postDataJSON();
+        saved.push(body);
+        settings = { ...settings, ...body };
+      }
+      return route.fulfill({ json: settings });
+    });
+    await page.goto("/dashboard/platform/settings");
+    await page.getByRole("complementary").getByRole("link", { name: "Signup & trials", exact: true }).click();
+    // The panel link changes the URL; act on the section only once it is showing.
+    await expect(page.getByRole("heading", { name: "Signup & trials", level: 1 })).toBeVisible();
+
+    const card = page.getByRole("region", { name: "Sign-up domains" });
+    await expect(card.getByTestId("saved-signup-domain-mode")).toHaveText("Any email domain");
+    await card.getByRole("button", { name: "Edit sign-up domains" }).click();
+    await card.getByRole("radio", { name: /Block listed domains/ }).check();
+    await expect(card.getByLabel("Blocked domains")).toHaveValue("gmail.com\noutlook.com");
+    await card.getByLabel("Blocked domains").fill("gmail.com\noutlook.com\nyahoo.com");
+    await card.getByRole("switch", { name: "Still allow paid sign-up" }).click();
+    await card.getByRole("button", { name: "Save", exact: true }).click();
+
+    await expect(card.getByRole("status")).toHaveText("Sign-up domains saved.");
+    await expect(card.getByTestId("saved-signup-domain-mode")).toHaveText("Listed domains blocked");
+    await expect(card.getByTestId("saved-signup-domains")).toHaveText("3 domains blocked");
+    await expect(card.getByTestId("saved-refused-may-subscribe")).toHaveText("Allowed");
+    expect(saved).toEqual([
+      {
+        signup_domain_mode: "blocklist",
+        blocked_domains: ["gmail.com", "outlook.com", "yahoo.com"],
+        allowed_domains: [],
+        refused_domains_may_subscribe: true,
+      },
+    ]);
+  });
+
+  test("allowing only listed domains needs one listed", async ({ page }) => {
+    const data = await signInAsPlatformAdmin(page);
+    await data.platformMemory.intercept();
+    await page.route(TRIAL_SETTINGS, (route) =>
+      route.fulfill({
+        json: { self_signup_enabled: true, credit_usd: 10, agent_limit: 1, signup_domain_mode: "any", blocked_domains: [], allowed_domains: [] },
+      }),
+    );
+    await page.goto("/dashboard/platform/settings");
+    await page.getByRole("complementary").getByRole("link", { name: "Signup & trials", exact: true }).click();
+    // The panel link changes the URL; act on the section only once it is showing.
+    await expect(page.getByRole("heading", { name: "Signup & trials", level: 1 })).toBeVisible();
+
+    const card = page.getByRole("region", { name: "Sign-up domains" });
+    await card.getByRole("button", { name: "Edit sign-up domains" }).click();
+    await card.getByRole("radio", { name: /Allow only listed domains/ }).check();
+
+    await expect(card.getByRole("alert")).toHaveText("Add at least one allowed domain.");
+    await expect(card.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await card.getByLabel("Allowed domains").fill("example.com");
+    await expect(card.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+  });
+
+  test("entries that aren't domains are named before saving", async ({ page }) => {
+    const data = await signInAsPlatformAdmin(page);
+    await data.platformMemory.intercept();
+    await page.route(TRIAL_SETTINGS, (route) =>
+      route.fulfill({
+        json: { self_signup_enabled: true, credit_usd: 10, agent_limit: 1, signup_domain_mode: "any", blocked_domains: [], allowed_domains: [] },
+      }),
+    );
+    await page.goto("/dashboard/platform/settings");
+    await page.getByRole("complementary").getByRole("link", { name: "Signup & trials", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Signup & trials", level: 1 })).toBeVisible();
+
+    const card = page.getByRole("region", { name: "Sign-up domains" });
+    const save = card.getByRole("button", { name: "Save", exact: true });
+    await card.getByRole("button", { name: "Edit sign-up domains" }).click();
+    await card.getByRole("radio", { name: /Block listed domains/ }).check();
+    const blocked = card.getByLabel("Blocked domains");
+    await blocked.fill("@Gmail.com\nbücher.de\nuser@outlook.com\nlocalhost\n123");
+
+    await expect(card.getByRole("alert")).toHaveText("Not domains: user@outlook.com, localhost, 123.");
+    await expect(blocked).toHaveAttribute("aria-invalid", "true");
+    await expect(blocked).toHaveAccessibleDescription(/Not domains: .*One domain per line/);
+    await expect(save).toBeDisabled();
+
+    // Switching mode hides the list, not its problem.
+    await card.getByRole("radio", { name: /Any email domain/ }).check();
+    await expect(card.getByRole("alert")).toHaveText("Blocked domains: Not domains: user@outlook.com, localhost, 123.");
+    await expect(save).toBeDisabled();
+
+    await card.getByRole("radio", { name: /Block listed domains/ }).check();
+    await blocked.fill("@Gmail.com\nbücher.de");
+    await expect(card.getByRole("alert")).toHaveCount(0);
+    await expect(save).toBeEnabled();
+  });
+});

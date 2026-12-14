@@ -129,7 +129,7 @@ def test_descriptor_declares_webhook_ingress_and_a_managed_address() -> None:
 
     assert PlatformCapability.WEBHOOK_INGRESS in capabilities
     assert PlatformCapability.MANAGED_ADDRESS in capabilities
-    assert PlatformCapability.ATTACHMENTS not in capabilities
+    assert PlatformCapability.ATTACHMENTS in capabilities
 
 
 def test_connection_is_rejected_when_the_agent_domain_is_not_configured() -> None:

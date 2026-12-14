@@ -6,14 +6,16 @@ Read before asking a decision model anything from a platform feature, changing w
 
 ## Role in the system
 
-A **Decision** is one call that asks a decision model a fixed set of typed questions about a piece of state and gets calibrated answers back, instead of free text. Platform features use it to classify or score anything about an Agent, such as whether an incoming message is worth replying to or whether its spend is unusual (MDP-44). The module knows nothing about its callers.
+A **Decision** is one call that asks a decision model a fixed set of typed questions about a piece of state and gets calibrated answers back, instead of free text. Platform features use it to classify or score anything about an Agent, such as whether an incoming message is worth replying to or whether its spend is unusual (MDP-44), or about a platform resource, such as a built-in Template. The module knows nothing about its callers.
 
 - `api/infrastructure/litellm/decisions.py` holds the question and answer types and the client. All provider wire format stays there, because OpenRouter's decisions route is alpha.
-- `api/domains/decisions/` holds `DecisionService.decide`, which picks the model and the key, and the Platform setting.
+- `api/domains/decisions/` holds `DecisionService`, which picks the model and the key, and the Platform setting.
 
 ## Asking
 
 `DecisionService.decide(agent_id, state, questions, timeout_seconds=60)` asks the Platform's decision model every question in one call and returns answers keyed like the questions. A caller on a busy request path passes a shorter `timeout_seconds`; it bounds each request to the model, so a rejected key's one retry can take it twice. A timeout is `unavailable`.
+
+`DecisionService.decide_with_key(api_key, state, questions, timeout_seconds=60)` asks the same model about something no Agent owns and bills the LiteLLM key it is given. [Template Checks](templates-and-skills.md#template-checks) use it.
 
 | Question | Answer |
 | --- | --- |
@@ -36,8 +38,9 @@ The result also carries input and output tokens and `cost_usd` from LiteLLM (`No
 ## Calls, billing and failures
 
 - Calls go to LiteLLM's System One route (`POST /v1/systemone`) and from there through the LiteLLM route of the model's connection with the platform's key: OpenRouter's `openrouter/*` route, or a stored model's own route ([LLM Providers](llm-providers.md#litellm-routes)). They appear in spend logs and `cost_record` like any other model call. The route needs LiteLLM v1.104.3 or later. A decision through a stored model's route, and which of its prices LiteLLM bills, have not been tried live.
-- Every call is billed to the Agent's own LiteLLM key, as Playbook Extraction is, so it counts against the Agent's and its Organization's limits. A deleted Agent, or one without a usable key, is `key_or_model_rejected` without a call.
-- The key's model list includes the decision model in force, the saved one else `DECISION_DEFAULT_MODEL` ([LLM Providers](llm-providers.md#provider-access)). When LiteLLM rejects the key or model, the call sets the Agent key's list and, if that changed it, asks once more and returns or raises that answer. Otherwise it raises the rejection, and a failure to set the list is logged by Agent id. So a changed decision model reaches a key the first time that Agent's decision is rejected, or at the next LLM budget reconciliation.
+- `decide` is billed to the Agent's own LiteLLM key, as Playbook Extraction is, so it counts against the Agent's and its Organization's limits. A deleted Agent, or one without a usable key, is `key_or_model_rejected` without a call.
+- `decide_with_key` is billed to the key the caller passes.
+- An Agent key's model list includes the decision model in force, the saved one else `DECISION_DEFAULT_MODEL` ([LLM Providers](llm-providers.md#provider-access)). When LiteLLM rejects the key or model, the call sets the Agent key's list and, if that changed it, asks once more and returns or raises that answer. Otherwise it raises the rejection, and a failure to set the list is logged by Agent id. So a changed decision model reaches a key the first time that Agent's decision is rejected, or at the next LLM budget reconciliation.
 - Failures raise `DecisionError` with the same categories as chat completions: `budget_exceeded`, `key_or_model_rejected`, `unavailable`, `bad_response`. The error never carries request or response content.
 - Answers are untrusted. Every question must be answered, with the matching answer type, a choice from the offered set, probabilities and confidences in [0, 1] and a score within the scale; an answer to a question not asked or anything else malformed fails the whole call as `bad_response`.
 

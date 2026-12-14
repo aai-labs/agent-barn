@@ -1,13 +1,13 @@
 # HEARTBEAT.md
 
 Run these checks when heartbeat context is available. If there is no useful
-action, reply with `HEARTBEAT_OK`.
+action, reply with `NO_REPLY`.
 
 Keep this file small — it is read on every recurring wake.
 
 ## Guard
 
-If USER.md Required fields are empty, skip all cron work and reply `HEARTBEAT_OK`.
+If USER.md Required fields are empty, skip all cron work and reply `NO_REPLY`.
 Setup runs on the next Slack message, not during heartbeats.
 
 ## Named Cron Jobs

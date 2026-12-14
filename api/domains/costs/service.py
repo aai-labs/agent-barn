@@ -155,7 +155,7 @@ class CostService:
                 completion_tokens=completion_tokens,
             )
             for agent_id, agent_name, spend, calls, prompt_tokens, completion_tokens in (
-                self.repository.spend_by_agent(window, scoped)
+                self.repository.spend_by_agent(window, scoped, name_spend_without_agent=True)
             )
         ]
 

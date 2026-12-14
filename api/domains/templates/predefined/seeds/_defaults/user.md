@@ -11,7 +11,7 @@ _Learn about the person you're helping. Update this as you go._
 ## Context
 
 The primary user of this agent is whoever DMs it or @-mentions it in Slack.
-Treat each requester as a colleague; ask for clarification when requirements are ambiguous rather than guessing.
+Treat each requester as a colleague.
 
 ---
 

@@ -15,6 +15,8 @@ from api.domains.events.catalog import (
     AGENT_LLM_BUDGET_THRESHOLD_REACHED,
     AGENT_STARTED,
     AGENT_STOPPED,
+    AGENT_VOLUME_EMAIL_HANDLER,
+    AGENT_VOLUME_NEARLY_FULL,
 )
 from api.domains.events.handlers import (
     EventDeliveryContext,
@@ -24,6 +26,7 @@ from api.domains.events.handlers import (
 )
 from api.domains.events.models import DomainEventEnvelope
 from api.domains.organizations.lookup import OrganizationLookupService
+from api.domains.rbac.catalog import PermissionKey
 from api.infrastructure.email.exceptions import (
     RetryableEmailSendingException,
     TerminalEmailSendingException,
@@ -198,4 +201,113 @@ class AgentBudgetEmailHandler:
         renews = payload.get("renews_at")
         if renews and not one_off:
             body = f"{body} It resets on {str(renews)[:10]}."
+        return headline, body
+
+
+_MiB = 1024**2
+_GiB = 1024**3
+
+
+def _format_size(size: int) -> str:
+    """ "300 MiB", "4.5 GiB", as the Agent's page shows how much its files take."""
+    mebibytes = max(1, round(size / _MiB))
+    # Just under a gibibyte rounds up to 1024 MiB: that is 1 GiB.
+    if mebibytes >= 1024:
+        return f"{round(size / _GiB, 1):g} GiB"
+    return f"{mebibytes} MiB"
+
+
+@inject
+@dataclass
+class AgentVolumeEmailHandler:
+    """Emails an Organization's Owners and Admins that one of its Agents' storage is close to
+    full ("warning") or nearly full ("critical"), once per level (volume_alerts.py, AF-543).
+
+    The audience is whoever `agent.size.manage` reaches: the people who can give it more.
+    The Agent is read here, so one deleted since is not written about.
+    """
+
+    repository: AgentRepository
+    email_service: EmailService
+    organization_lookup: OrganizationLookupService
+    config: Config
+
+    name: ClassVar[str] = AGENT_VOLUME_EMAIL_HANDLER
+    supported_events: ClassVar[Sequence[SupportedEvent]] = (SupportedEvent(AGENT_VOLUME_NEARLY_FULL, 1),)
+
+    def handle(self, event: DomainEventEnvelope, context: EventDeliveryContext) -> None:
+        if event.organization_id is None:
+            raise TerminalEventHandlerError("Agent volume alert requires an Organization")
+        organization_id = event.organization_id
+        agent_id = UUID(str(event.payload["agent_id"]))
+        if self.repository.get_by_id(agent_id) is None:
+            return
+        agent_name = str(event.payload["subject_display"])
+        organization_name = self.organization_lookup.get_name(organization_id)
+        headline, body = self._message(event.payload, agent_name=agent_name, organization_name=organization_name)
+        link = f"{self.config.web_app_url}/dashboard/{organization_id}/agents/{agent_id}/configuration?section=profile"
+        reason = f"You received this because you can change Agents' storage in {organization_name}."
+
+        # A retry re-runs the handler from scratch; skip anyone already emailed for this
+        # delivery rather than emailing them twice.
+        already_notified = self.repository.find_notified_lifecycle_email_recipients(context.delivery_id)
+        retryable: list[str] = []
+        terminal: list[str] = []
+        for email, full_name in self.organization_lookup.recipients_with_permission(
+            organization_id, PermissionKey.AGENT_SIZE_MANAGE
+        ):
+            if email in already_notified:
+                continue
+            try:
+                self.email_service.send_agent_volume_email(
+                    receiver_email=email,
+                    receiver_name=full_name,
+                    agent_name=agent_name,
+                    headline=headline,
+                    body=body,
+                    link=link,
+                    reason=reason,
+                )
+            except RetryableEmailSendingException:
+                retryable.append(email)
+                continue
+            except TerminalEmailSendingException:
+                terminal.append(email)
+                continue
+            except Exception:
+                # Unclassified failure: retry rather than drop the alert.
+                logger.exception("Unexpected error sending agent volume alert")
+                retryable.append(email)
+                continue
+            try:
+                self.repository.record_lifecycle_email_recipient_notified(context.delivery_id, email)
+            except Exception:
+                # Sent but not remembered: carry on with the others, and retry. The retry may
+                # email this one again, which beats leaving everyone after them unemailed.
+                logger.exception("Could not record an agent volume alert as sent")
+                retryable.append(email)
+
+        if retryable:
+            raise RetryableEventHandlerError(f"{len(retryable)} agent volume alert(s) failed transiently")
+        if terminal:
+            raise TerminalEventHandlerError(f"{len(terminal)} agent volume alert(s) cannot be delivered")
+
+    @staticmethod
+    def _message(payload: dict, *, agent_name: str, organization_name: str) -> tuple[str, str]:
+        used = int(payload["used_bytes"])
+        size = used + int(payload["available_bytes"])
+        percent = round(float(payload["used_ratio"]) * 100)
+        if payload["level"] != "critical":
+            # Rounding must not make a warning read as the critical level's 90%.
+            percent = min(percent, 89)
+        headline = (
+            f"{agent_name} is almost out of storage"
+            if payload["level"] == "critical"
+            else f"{agent_name} is running low on storage"
+        )
+        body = (
+            f"{agent_name} in {organization_name} has used {percent}% of its storage "
+            f"({_format_size(used)} of {_format_size(size)}). Once it's full, {agent_name} can't save "
+            "anything new. You can give it more storage in its settings."
+        )
         return headline, body

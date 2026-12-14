@@ -1,7 +1,7 @@
 import type { SlackLink, SlackLinkMethod, SlackLinkRequest } from "./schemas";
 
-/** What a person types to any of the Organization's Agents in Slack to link their Slack account. */
-export const SLACK_LINK_COMMAND = "/agentbarn link";
+/** How a person starts linking their Slack account: they ask one of the Organization's Agents in Slack. */
+export const SLACK_LINK_ASK = "ask the Agent to link your Slack account";
 
 const linkedDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
@@ -16,7 +16,7 @@ export function slackUserLabel(link: SlackNames): string {
 }
 
 export function slackLinkMethodLabel(method: SlackLinkMethod): string {
-  return method === "EMAIL" ? "Linked by email" : `Linked with ${SLACK_LINK_COMMAND}`;
+  return method === "EMAIL" ? "Linked by email" : "Linked from Slack";
 }
 
 export function formatLinkedDate(value: string): string {

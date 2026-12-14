@@ -60,7 +60,7 @@ test.describe("Platform · Organization settings", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
   test("a Platform Administrator sets how many agents an organization may run by default", async ({ page }) => {
-    const saved = await platformAdmin(page, { default_agent_limit: 10, updated_at: null });
+    const saved = await platformAdmin(page, { default_agent_limit: 10, default_bot_limit: 5, updated_at: null });
     await page.goto("/dashboard/platform/settings");
     await page.getByRole("complementary").getByRole("link", { name: "Organizations", exact: true }).click();
     const section = page.getByRole("region", { name: "Organization settings" });
@@ -75,9 +75,40 @@ test.describe("Platform · Organization settings", () => {
     expect(saved).toEqual([{ default_agent_limit: 3 }]);
   });
 
+  test("a Platform Administrator sets how many bots each agent may hold by default", async ({ page }) => {
+    const saved = await platformAdmin(page, { default_agent_limit: 10, default_bot_limit: 5, updated_at: null });
+    await page.goto("/dashboard/platform/settings");
+    await page.getByRole("complementary").getByRole("link", { name: "Organizations", exact: true }).click();
+    const section = page.getByRole("region", { name: "Organization settings" });
+    await expect(section).toContainText("5 bots per agent");
+
+    await section.getByRole("button", { name: "Edit" }).click();
+    await page.getByLabel("Default bot limit").fill("8");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+
+    await expect(section.getByRole("status")).toContainText("Organization settings saved.");
+    await expect(section).toContainText("8 bots per agent");
+    expect(saved).toEqual([{ default_bot_limit: 8 }]);
+  });
+
+  for (const typed of ["-1", "2.5", "11", ""]) {
+    test(`"${typed}" isn't a default bot limit`, async ({ page }) => {
+      await platformAdmin(page, { default_agent_limit: 10, default_bot_limit: 5, updated_at: null });
+      await page.goto("/dashboard/platform/settings");
+      await page.getByRole("complementary").getByRole("link", { name: "Organizations", exact: true }).click();
+      const section = page.getByRole("region", { name: "Organization settings" });
+      await section.getByRole("button", { name: "Edit" }).click();
+
+      await page.getByLabel("Default bot limit").fill(typed);
+
+      await expect(section.getByText("Enter a whole number from 0 to 10.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    });
+  }
+
   for (const typed of ["0", "2.5", "1001", ""]) {
     test(`"${typed}" isn't a default agent limit`, async ({ page }) => {
-      await platformAdmin(page, { default_agent_limit: 10, updated_at: null });
+      await platformAdmin(page, { default_agent_limit: 10, default_bot_limit: 5, updated_at: null });
       await page.goto("/dashboard/platform/settings");
       await page.getByRole("complementary").getByRole("link", { name: "Organizations", exact: true }).click();
       const section = page.getByRole("region", { name: "Organization settings" });
@@ -91,7 +122,7 @@ test.describe("Platform · Organization settings", () => {
   }
 
   test("the default model card names the model and that this deployment sets it", async ({ page }) => {
-    await platformAdmin(page, { default_agent_limit: 10, updated_at: null });
+    await platformAdmin(page, { default_agent_limit: 10, default_bot_limit: 5, updated_at: null });
     const card = await openOrganizations(page);
 
     await expect(card.getByTestId("saved-default-model")).toHaveText("GLM 5.2");
@@ -99,7 +130,7 @@ test.describe("Platform · Organization settings", () => {
   });
 
   test("the default model picker groups the models by connection", async ({ page }) => {
-    await platformAdmin(page, { default_agent_limit: 10, updated_at: null });
+    await platformAdmin(page, { default_agent_limit: 10, default_bot_limit: 5, updated_at: null });
     const card = await openOrganizations(page);
 
     await card.getByRole("button", { name: "Edit" }).click();
@@ -112,7 +143,7 @@ test.describe("Platform · Organization settings", () => {
   });
 
   test("saving the default model sends it and says a Platform Administrator set it", async ({ page }) => {
-    await platformAdmin(page, { default_agent_limit: 10, updated_at: null });
+    await platformAdmin(page, { default_agent_limit: 10, default_bot_limit: 5, updated_at: null });
     const saved = await defaultModel(page);
     const card = await openOrganizations(page);
 
@@ -128,7 +159,7 @@ test.describe("Platform · Organization settings", () => {
   });
 
   test("a refused default model save shows why", async ({ page }) => {
-    await platformAdmin(page, { default_agent_limit: 10, updated_at: null });
+    await platformAdmin(page, { default_agent_limit: 10, default_bot_limit: 5, updated_at: null });
     await defaultModel(page, { status: 409, detail: NO_LONGER_STORED });
     const card = await openOrganizations(page);
 

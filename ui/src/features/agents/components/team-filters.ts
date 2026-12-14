@@ -53,19 +53,49 @@ function statusMatches(agent: AgentSummary, health: AgentHealth | null, status: 
   return STATUS_BY_PRESENCE[presenceOf(agent.status, health, canAgent(agent, "activity.read")).label] === status;
 }
 
-/** The teammates the search box and the list's filters leave; every filter must match. */
-export function filterTeam(agents: AgentSummary[], health: Map<string, AgentHealth | null>, filters: TeamFilters): AgentSummary[] {
-  const search = filters.search.trim().toLowerCase();
-  return agents.filter(
-    (agent) =>
-      agent.name.toLowerCase().includes(search) &&
-      (!filters.status || statusMatches(agent, health.get(agent.id) ?? null, filters.status)) &&
-      (!filters.model || currentModelOf(agent) === filters.model) &&
-      (!filters.channel || agent.configuredPlatformKeys.includes(filters.channel)),
+function matches(agent: AgentSummary, health: Map<string, AgentHealth | null>, filters: TeamFilters, search: string) {
+  return (
+    agent.name.toLowerCase().includes(search) &&
+    (!filters.status || statusMatches(agent, health.get(agent.id) ?? null, filters.status)) &&
+    (!filters.model || currentModelOf(agent) === filters.model) &&
+    (!filters.channel || agent.configuredPlatformKeys.includes(filters.channel))
   );
 }
 
-/** The models and channels the team uses, for the filters to offer. */
+/** A Parent Agent as the Team page shows it, with the Bots its list row lists under it. */
+export type TeamEntry = {
+  agent: AgentSummary;
+  /** Every Bot it has, or only the ones that match while a search or filter is on and any does. */
+  bots: AgentSummary[];
+  /** A search or filter matched one of its Bots, so its list row opens to show them. */
+  botMatched: boolean;
+};
+
+/**
+ * The teammates the search box and the filters leave; every filter must match. A Parent
+ * Agent stays when it matches or any of its Bots does, so a Bot can be found by its name,
+ * status, model or channel even though it shows inside its parent.
+ */
+export function filterTeam(
+  agents: AgentSummary[],
+  botsByParent: Map<string, AgentSummary[]>,
+  health: Map<string, AgentHealth | null>,
+  filters: TeamFilters,
+): TeamEntry[] {
+  const search = filters.search.trim().toLowerCase();
+  const filtering = !!(search || filters.status || filters.model || filters.channel);
+  const entries: TeamEntry[] = [];
+  for (const agent of agents) {
+    const bots = botsByParent.get(agent.id) ?? [];
+    const matchingBots = filtering ? bots.filter((bot) => matches(bot, health, filters, search)) : [];
+    if (filtering && matchingBots.length === 0 && !matches(agent, health, filters, search)) continue;
+    const botMatched = matchingBots.length > 0;
+    entries.push({ agent, bots: botMatched ? matchingBots : bots, botMatched });
+  }
+  return entries;
+}
+
+/** The models and channels the team uses, Bots included, for the filters to offer. */
 export function teamFilterOptions(agents: AgentSummary[]) {
   const models = new Set<string>();
   const channels = new Set<string>();

@@ -7,8 +7,12 @@ from sqlmodel import Session
 
 from api.domains.auth.models import CurrentUserContext
 from api.domains.events import EventDeliveryDispatcher
-from api.domains.onboarding.exceptions import TrialSignupCreditRequired, TrialSignupTierRequired
-from api.domains.onboarding.models import TrialSettingsRead, TrialSettingsUpdate
+from api.domains.onboarding.exceptions import (
+    SignupAllowlistRequired,
+    TrialSignupCreditRequired,
+    TrialSignupTierRequired,
+)
+from api.domains.onboarding.models import SignupDomainMode, TrialSettingsRead, TrialSettingsUpdate
 from api.domains.onboarding.repository import TrialSettingsRepository
 from api.domains.organizations.lookup import OrganizationLookupService
 from api.domains.platform_admin.service import PlatformAdminService
@@ -110,7 +114,7 @@ class TrialSettingsUpdateService:
         settings = data.changes()
         # Neither can be cleared (TrialSettingsUpdate), so a term that is sent has a value.
         terms: dict[str, float | int] = {
-            setting: value for setting in _PLAN_TERMS if (value := settings.pop(setting, None)) is not None
+            setting: value for setting in _PLAN_TERMS if isinstance(value := settings.pop(setting, None), float | int)
         }
         current = self.repository.read(include_signup_availability=True)
         if (
@@ -128,6 +132,9 @@ class TrialSettingsUpdateService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Set a trial credit amount greater than $0 before enabling self-signup.",
             )
+        allowlist_only = settings.get("signup_domain_mode", current.signup_domain_mode) is SignupDomainMode.ALLOWLIST
+        if allowlist_only and not settings.get("allowed_domains", current.allowed_domains):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(SignupAllowlistRequired()))
         closing_signup = settings.get("self_signup_enabled") is False
         if terms and not closing_signup:
             self.terms.change(terms, context)
@@ -137,7 +144,7 @@ class TrialSettingsUpdateService:
                 context.user.id,
                 context.user.full_name or context.user.email,
             )
-        except (TrialSignupCreditRequired, TrialSignupTierRequired) as error:
+        except (TrialSignupCreditRequired, TrialSignupTierRequired, SignupAllowlistRequired) as error:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
         self.dispatcher.enqueue_immediate(delivery_ids)
         if terms and closing_signup:

@@ -52,6 +52,8 @@ class UsageSummary:
     entitlements: TierEntitlementsRead
     # The plan's Agent Limit, beneath the Organization's own; None when it sets none.
     agent_limit: int | None
+    # The plan's Bot Limit, beneath the Organization's own; None when it sets none.
+    bot_limit: int | None = None
     # Whether it already runs more than its plan covers. False unless asked for.
     over_limit: bool = False
 

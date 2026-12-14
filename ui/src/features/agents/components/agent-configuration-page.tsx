@@ -54,9 +54,11 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
     refetch: refetchConfiguration,
   } = useAgentConfiguration(agentId);
   const canReadActivity = canAgent(agent, "activity.read");
+  // Polled while running too: the path bar's status chip reads this health and
+  // fetches none of its own, so without it a running Agent reads "Initializing".
   const { health } = useAgentHealth(
     agentId,
-    canReadActivity && agent?.status === "ERROR",
+    canReadActivity && (agent?.status === "RUNNING" || agent?.status === "ERROR"),
   );
   const canReadCosts = canAgent(agent, "cost.read");
   const sections = visibleAgentConfigurationSections(agent);

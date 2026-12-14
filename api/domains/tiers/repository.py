@@ -10,7 +10,7 @@ from sqlmodel import Session, col, select
 
 from api.domains.agent_webhooks.models import AgentWebhook
 from api.domains.agents.exceptions import AgentLimitReached
-from api.domains.agents.models import Agent, AgentStatus
+from api.domains.agents.models import Agent, AgentStatus, takes_agent_limit_place
 from api.domains.communications.models import CommunicationConnection
 from api.domains.communications.transport import NATIVE_PLATFORM_KEYS
 from api.domains.events import ActorIdentity, ActorIdentityType, EventDelivery, SubjectIdentity, SubjectIdentityType
@@ -225,13 +225,12 @@ class TierRepository:
         return session.get(Tier, organization.tier_id, with_for_update={"read": True})
 
     def coverage(self, organization_id: UUID) -> TierCoverage:
-        """What the Organization runs that a Tier restricts, counting every live Agent."""
+        """What the Organization runs that a Tier restricts: its Agents that take a place in
+        the Agent Limit (Bots take none), and what every live Agent uses."""
         with Session(self.delegate.engine) as session:
             live_agent = (col(Agent.organization_id) == organization_id) & col(Agent.deleted_at).is_(None)
             agents = (
-                session.scalar(
-                    select(func.count()).select_from(Agent).where(live_agent, col(Agent.suspended_at).is_(None))
-                )
+                session.scalar(select(func.count()).select_from(Agent).where(*takes_agent_limit_place(organization_id)))
                 or 0
             )
             memory_agents = (
@@ -370,8 +369,8 @@ class TierRepository:
 
     @staticmethod
     def _plan_holds(session: Session, organization_id: UUID, tier: Tier, agent_limit: int) -> _HoldPlan:
-        """What the Tier would hold: the newest Agents beyond the limit among those not held
-        yet, and on every live Agent, held or not, the Connections, memory and Webhooks it
+        """What the Tier would hold: the newest Parent Agents beyond the limit among those not
+        held yet (a Bot takes no place, and stops with its Parent Agent), and on every live Agent, held or not, the Connections, memory and Webhooks it
         leaves out, so releasing an Agent later brings back nothing the Tier doesn't cover."""
         live = list(
             session.exec(
@@ -380,7 +379,7 @@ class TierRepository:
                 .order_by(col(Agent.created_at), col(Agent.id))
             ).all()
         )
-        unheld = [agent for agent in live if agent.suspended_at is None]
+        unheld = [agent for agent in live if agent.suspended_at is None and agent.parent_agent_id is None]
         held = unheld[agent_limit:]
         live_ids = [agent.id for agent in live]
         connections = [
@@ -463,15 +462,11 @@ class TierRepository:
                     {"lock_key": f"agent-limit:{organization_id}"},
                 )
                 counted = session.scalar(
-                    select(func.count())
-                    .select_from(Agent)
-                    .where(
-                        col(Agent.organization_id) == organization_id,
-                        col(Agent.deleted_at).is_(None),
-                        col(Agent.suspended_at).is_(None),
-                    )
+                    select(func.count()).select_from(Agent).where(*takes_agent_limit_place(organization_id))
                 )
-                if agent_limit is not None and (counted or 0) >= agent_limit:
+                # A Bot held before Bots stopped counting takes no place to come back to.
+                takes_a_place = agent.parent_agent_id is None
+                if takes_a_place and agent_limit is not None and (counted or 0) >= agent_limit:
                     raise AgentLimitReached(agent_limit)
                 agent.resume()
                 session.add(agent)
@@ -481,8 +476,13 @@ class TierRepository:
     def list_holds(self, organization_id: UUID) -> TierHoldsRead:
         with Session(self.delegate.engine) as session:
             live_agent = (col(Agent.organization_id) == organization_id) & col(Agent.deleted_at).is_(None)
-            agents = session.exec(select(Agent).where(live_agent).order_by(col(Agent.created_at), col(Agent.id))).all()
-            names = {agent.id: agent.name for agent in agents}
+            every_agent = session.exec(
+                select(Agent).where(live_agent).order_by(col(Agent.created_at), col(Agent.id))
+            ).all()
+            names = {agent.id: agent.name for agent in every_agent}
+            # The Agents that take a place, and any Bot still on hold from before Bots took none,
+            # so it can be released.
+            agents = [agent for agent in every_agent if agent.parent_agent_id is None or agent.suspended_at is not None]
             connections = session.exec(
                 select(CommunicationConnection)
                 .join(Agent, col(Agent.id) == col(CommunicationConnection.agent_id))

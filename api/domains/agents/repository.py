@@ -35,10 +35,12 @@ from api.domains.agents.models import (
     ManagedUpdateOutcome,
     PlatformAgentIdentity,
     PlatformAgentRow,
+    PlatformBotRow,
     PlatformFailedAgent,
     SecretProvider,
     StorageMoveOutcome,
     StorageMoveStep,
+    takes_agent_limit_place,
 )
 from api.domains.artifacts.models import ArtifactBucket
 from api.domains.communications.email_address_repository import release_agent_email_addresses
@@ -68,6 +70,7 @@ from api.domains.events.catalog import (
     AGENT_UPDATED,
     EVENT_REGISTRY,
 )
+from api.domains.events.models import DomainEventEnvelope
 from api.domains.events.repository import OutboxMessageRepository
 from api.domains.integrations.isolation import default_isolation, isolation_read
 from api.domains.integrations.models import AgentIntegrationIsolation, AgentIntegrationRuntime
@@ -209,6 +212,83 @@ class AgentRepository:
                 )
             ).all()
             return [(row[0], row[1], row[2]) for row in rows]
+
+    def list_volume_alert_targets(self) -> list[Agent]:
+        """Every live Agent, for the volume alerts pass (AF-543). Platform-wide by design: a
+        system pass, never a request."""
+        with Session(self.delegate.engine) as session:
+            # Not bots: they share their Agent's volume and are never measured on their own.
+            query = (
+                select(Agent)
+                .where(col(Agent.deleted_at).is_(None), col(Agent.parent_agent_id).is_(None))
+                .order_by(col(Agent.created_at).asc())
+            )
+            return list(session.exec(query).all())
+
+    # The only columns the volume alerts pass writes.
+    _VOLUME_STATE_COLUMNS = frozenset(
+        {
+            "volume_used_bytes",
+            "volume_available_bytes",
+            "volume_measured_at",
+            "volume_not_measured",
+            "volume_alerted_level",
+        }
+    )
+
+    def record_volume_state(
+        self,
+        agent_id: UUID,
+        *,
+        as_of: Agent | None = None,
+        event: DomainEventEnvelope | None = None,
+        **values: object,
+    ) -> list[UUID] | None:
+        """Write only the volume columns, and stage `event` in the same transaction, returning
+        its deliveries to dispatch once committed.
+
+        Only those columns, so the pass never overwrites a change made to the Agent while it
+        ran; and not `updated_at`, which says when a person last changed the Agent and guards
+        their saves against each other: a pass every 10 minutes must not look like an edit.
+
+        With `as_of`, the Agent as the pass read it, nothing is written or staged, and None is
+        returned, if its volume was replaced since: a storage move that finished meanwhile
+        forgot the old volume, whose figures and alert must not come back.
+        """
+        unknown = set(values) - self._VOLUME_STATE_COLUMNS
+        if unknown:
+            raise ValueError(f"not volume state columns: {sorted(unknown)}")
+        conditions = [col(Agent.id) == agent_id]
+        if as_of is not None:
+            conditions += [
+                col(Agent.provisioned_storage_bytes).is_not_distinct_from(as_of.provisioned_storage_bytes),
+                col(Agent.storage_move_step).is_not_distinct_from(as_of.storage_move_step),
+            ]
+        with Session(self.delegate.engine) as session:
+            result = session.exec(
+                sa.update(Agent).where(*conditions).values(**values, updated_at=col(Agent.updated_at))
+            )
+            if as_of is not None and result.rowcount == 0:
+                session.rollback()
+                return None
+            delivery_ids: list[UUID] = []
+            if event is not None:
+                self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+                delivery_ids = self.outbox_repository.delivery_ids_for_event(session, event.event_id)
+            session.commit()
+        return delivery_ids
+
+    def forget_volume_state(self, agent_id: UUID) -> None:
+        """Forget how full the Agent's volume was and the alert it raised, as once the volume
+        is replaced. Unmeasured until the next pass."""
+        self.record_volume_state(
+            agent_id,
+            volume_used_bytes=None,
+            volume_available_bytes=None,
+            volume_measured_at=None,
+            volume_not_measured=None,
+            volume_alerted_level=None,
+        )
 
     def list_llm_budget_targets(self, organization_id: UUID | None = None, *, with_key: bool = True) -> list[Agent]:
         """Live Agents for spend-limit work: by default only those holding a key a
@@ -470,20 +550,9 @@ class AgentRepository:
             ]
 
     def count_toward_agent_limit(self, org_id: UUID) -> int:
-        """Live Agents that take a place in the Agent Limit: a suspended Agent doesn't."""
+        """Agents that take a place in the Agent Limit (`takes_agent_limit_place`)."""
         with Session(self.delegate.engine) as session:
-            return (
-                session.scalar(
-                    select(func.count())
-                    .select_from(Agent)
-                    .where(
-                        col(Agent.organization_id) == org_id,
-                        col(Agent.deleted_at).is_(None),
-                        col(Agent.suspended_at).is_(None),
-                    )
-                )
-                or 0
-            )
+            return session.scalar(select(func.count()).select_from(Agent).where(*takes_agent_limit_place(org_id))) or 0
 
     def find_live_ids_by_org(self, org_id: UUID) -> list[UUID]:
         """Ids of an Organization's non-deleted Agents, oldest first. Unscoped: for
@@ -1146,13 +1215,7 @@ class AgentRepository:
                     {"lock_key": f"agent-limit:{agent.organization_id}"},
                 )
                 live = session.scalar(
-                    select(func.count())
-                    .select_from(Agent)
-                    .where(
-                        col(Agent.organization_id) == agent.organization_id,
-                        col(Agent.deleted_at).is_(None),
-                        col(Agent.suspended_at).is_(None),
-                    )
+                    select(func.count()).select_from(Agent).where(*takes_agent_limit_place(agent.organization_id))
                 )
                 if (live or 0) >= agent_limit:
                     raise AgentLimitReached(agent_limit)
@@ -1585,9 +1648,11 @@ class AgentRepository:
         correlation_id: UUID | None = None,
         in_transaction: Callable[[Session], None] | None = None,
         idle_days: int | None = None,
+        requested: bool = False,
     ) -> AgentLifecycleEventResult:
         """`in_transaction` runs after the Agent row is locked, before the fields are copied; an
-        exception from it rolls the write back. `idle_days` marks a stop made by idle autostop."""
+        exception from it rolls the write back. `idle_days` marks a stop made by idle autostop,
+        `requested` a stop a person asked for with the Stop action."""
         return self._record_agent_event(
             agent,
             event_name=event_name,
@@ -1597,6 +1662,7 @@ class AgentRepository:
             new_status=new_status,
             in_transaction=in_transaction,
             idle_days=idle_days,
+            requested=requested,
         )
 
     def _record_agent_event(
@@ -1610,6 +1676,7 @@ class AgentRepository:
         new_status: str | None,
         in_transaction: Callable[[Session], None] | None = None,
         idle_days: int | None = None,
+        requested: bool = False,
     ) -> AgentLifecycleEventResult:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             persisted = session.exec(
@@ -1655,6 +1722,8 @@ class AgentRepository:
                 payload["new_status"] = new_status
             if idle_days is not None:
                 payload["idle_days"] = idle_days
+            if requested:
+                payload["requested"] = True
             event = EVENT_REGISTRY.build_event(
                 event_name=event_name,
                 schema_version=1,
@@ -2545,18 +2614,29 @@ class AgentRepository:
         search: str | None,
         pagination: Pagination,
     ) -> tuple[list[PlatformAgentRow], int]:
-        """A page of live Agents across every Organization, and how many there are in all.
+        """A page of live Parent Agents across every Organization, and how many there are in all.
 
         Platform-wide by design, for the Platform Agents page behind `require_platform_admin`.
+        Bots are left out: they run in their Parent Agent's pod, whose size, storage and
+        restart are the Parent Agent's (`find_platform_bots` reads them for its row).
         Ordered by Organization name, then Agent name, so a page reads as consecutive
-        Organization groups. `search` matches the Agent's or the Organization's name.
+        Organization groups. `search` matches the Agent's, one of its live Bots', or the
+        Organization's name.
         """
-        query = self._platform_agent_rows()
+        query = self._platform_agent_rows().where(col(Agent.parent_agent_id).is_(None))
         if organization_id is not None:
             query = query.where(col(Agent.organization_id) == organization_id)
         if search:
             pattern = f"%{search}%"
-            query = query.where(or_(col(Agent.name).ilike(pattern), col(Organization.name).ilike(pattern)))
+            bot = aliased(Agent)
+            a_bot_matches = exists().where(
+                col(bot.parent_agent_id) == col(Agent.id),
+                col(bot.deleted_at).is_(None),
+                col(bot.name).ilike(pattern),
+            )
+            query = query.where(
+                or_(col(Agent.name).ilike(pattern), col(Organization.name).ilike(pattern), a_bot_matches)
+            )
         total_query = sa.select(func.count()).select_from(query.order_by(None).subquery())
         page_query = (
             query.order_by(
@@ -2572,6 +2652,18 @@ class AgentRepository:
             total = connection.execute(total_query).scalar_one()
             rows = [PlatformAgentRow(*row) for row in connection.execute(page_query).all()]
         return rows, total
+
+    def find_platform_bots(self, parent_ids: Collection[UUID]) -> list[PlatformBotRow]:
+        """The live Bots of these Parent Agents, each with its parent, in slot order."""
+        if not parent_ids:
+            return []
+        query = (
+            sa.select(col(Agent.id), col(Agent.name), col(Agent.status), col(Agent.parent_agent_id))
+            .where(col(Agent.parent_agent_id).in_(list(parent_ids)), col(Agent.deleted_at).is_(None))
+            .order_by(col(Agent.parent_agent_id), col(Agent.bot_slot))
+        )
+        with self.delegate.engine.connect() as connection:
+            return [PlatformBotRow(*row) for row in connection.execute(query).all()]
 
     def get_platform_agent(self, agent_id: UUID) -> PlatformAgentRow | None:
         """One live Agent as the Platform Agents page reads it; None when absent or deleted."""

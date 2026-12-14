@@ -73,7 +73,7 @@ export function PlatformAgentsPage() {
         count={total}
         noun="agent"
         onSearch={setSearch}
-        searchPlaceholder="Search by agent or organization"
+        searchPlaceholder="Search by agent, bot or organization"
         action={
           <OrganizationCombobox
             organizationId={organization?.id ?? null}
@@ -130,7 +130,7 @@ export function PlatformAgentsPage() {
                   {group.organizationName}
                 </Link>
                 <span className="text-[12.5px]" style={{ color: "var(--ink-4)" }}>
-                  {group.agents.length} {group.agents.length === 1 ? "agent" : "agents"}
+                  {describeCount(group.agents)}
                 </span>
               </div>
               {/* Fixed columns, so every Organization's table lines up with the others. */}
@@ -208,8 +208,8 @@ export function PlatformAgentsPage() {
           title={`${restarting.status === "RUNNING" ? "Restart" : "Start"} ${restarting.name}?`}
           description={
             restarting.status === "RUNNING"
-              ? `It stops and starts again on ${restarting.agentSize.name}. Anything it is doing is interrupted, and ${restarting.organizationName} sees the restart in its activity.`
-              : `It starts on ${restarting.agentSize.name}, and ${restarting.organizationName} sees the start in its activity.`
+              ? `It stops and starts again on ${restarting.agentSize.name}${withBots(restarting)}. Anything it is doing is interrupted, and ${restarting.organizationName} sees the restart in its activity.`
+              : `It starts on ${restarting.agentSize.name}${withBots(restarting)}, and ${restarting.organizationName} sees the start in its activity.`
           }
           confirmLabel={restarting.status === "RUNNING" ? "Restart" : "Start"}
           pendingLabel={restarting.status === "RUNNING" ? "Restarting…" : "Starting…"}
@@ -234,6 +234,18 @@ export function PlatformAgentsPage() {
   );
 }
 
+function describeCount(agents: PlatformAgent[]) {
+  const bots = agents.reduce((sum, agent) => sum + agent.bots.length, 0);
+  const label = `${agents.length} ${agents.length === 1 ? "agent" : "agents"}`;
+  return bots > 0 ? `${label} · ${bots} ${bots === 1 ? "bot" : "bots"}` : label;
+}
+
+/** Its Bots run in its pod, so they stop and start with it. */
+function withBots(agent: PlatformAgent) {
+  const count = agent.bots.length;
+  return count > 0 ? `, with its ${count === 1 ? "bot" : `${count} bots`}` : "";
+}
+
 function AgentRow({
   agent,
   onOverride,
@@ -251,8 +263,21 @@ function AgentRow({
   const moving = Boolean(move?.inProgress || move?.interrupted);
   return (
     <tr data-testid={`platform-agent-row-${agent.id}`} style={{ borderTop: "1px solid var(--line)" }}>
-      <td className="px-4 py-3 font-medium" style={{ color: "var(--ink)" }}>
-        {agent.name}
+      <td className="px-4 py-3">
+        <div className="truncate font-medium" style={{ color: "var(--ink)" }}>
+          {agent.name}
+        </div>
+        {agent.bots.length > 0 && (
+          <div
+            className="truncate text-[0.75rem]"
+            style={{ color: "var(--ink-4)" }}
+            data-testid="platform-agent-bots"
+            title={agent.bots.map((bot) => `${bot.name} (${bot.status.toLowerCase()})`).join(", ")}
+          >
+            {agent.bots.length} {agent.bots.length === 1 ? "bot" : "bots"} ·{" "}
+            {agent.bots.map((bot) => bot.name).join(", ")}
+          </div>
+        )}
       </td>
       <td className="px-4 py-3" style={{ color: "var(--ink-3)" }}>
         {RUNTIME_LABELS[agent.agentType] ?? agent.agentType}
