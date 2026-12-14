@@ -16,6 +16,7 @@ from api.domains.anomalies.activity_review import (
     MAX_EARLIER_MESSAGES,
     shown,
     shown_json,
+    tool_call_excerpt,
 )
 from api.domains.anomalies.alerts import quarantines
 from api.domains.anomalies.availability import AnomalyAvailability
@@ -32,6 +33,7 @@ from api.domains.anomalies.classification import (
 from api.domains.anomalies.destinations import destination_hosts
 from api.domains.anomalies.detection import (
     BASELINE_DAYS,
+    WORKSPACE_TOOLS,
     RateSignal,
     Sensitivity,
     Verdict,
@@ -102,6 +104,26 @@ logger = logging.getLogger(__name__)
 READ_DENIED_DETAIL = "You don't have permission to view unusual activity in this organization."
 MANAGE_DENIED_DETAIL = "You don't have permission to change how unusual activity is detected."
 REVIEW_DENIED_DETAIL = "You don't have permission to review unusual activity in this organization."
+
+
+FIRST_USE_SIGNALS = frozenset(NEW_SIGNAL_BY_KIND.values())
+
+
+def _tool_call_detail(call, excerpt_text: str | None) -> AnomalyActivityDetailRead:
+    """A tool call as an Owner opening flagged activity reads it, or only `excerpt_text`
+    once it is gone. `call` is the tool calls domain's reviewed tool call."""
+    if call is None:
+        return AnomalyActivityDetailRead(kind=ActivityKind.TOOL_CALL, excerpt=excerpt_text, available=False)
+    return AnomalyActivityDetailRead(
+        kind=ActivityKind.TOOL_CALL,
+        excerpt=excerpt_text if excerpt_text is not None else tool_call_excerpt(call.tool_name, call.arguments),
+        available=True,
+        occurred_at=call.occurred_at,
+        tool_name=call.tool_name,
+        status=call.status.value,
+        arguments=shown_json(call.arguments),
+        result=None if call.result is None else shown_json(call.result),
+    )
 
 
 def override_read(override: AgentAnomalyOverride | None) -> AgentAnomalyOverrideRead:
@@ -404,14 +426,22 @@ class AnomalyCheckService:
                 )
 
     def _with_job(self, agent_id: UUID, context: AgentContext, until: datetime) -> AgentContext:
-        """`context` with the Agent's role and what it was asked in the day before `until`."""
-        role = self.agent_service.agent_role(agent_id)
+        """`context` with what the Agent is set up to do and what it was asked in the day
+        before `until`."""
+        profile = self.agent_service.agent_job_profile(agent_id)
         requests = self.conversation_service.recent_inbound_texts(
             agent_id, since=until - RECENT_REQUESTS_WINDOW, until=until, limit=RECENT_REQUESTS_LIMIT
         )
         return replace(
             context,
-            role=AgentRole(name=role[0], description=role[1]) if role is not None else None,
+            role=(
+                AgentRole(name=profile.name, description=profile.description)
+                if profile is not None and profile.name is not None
+                else None
+            ),
+            instructions=profile.instructions if profile is not None else None,
+            integrations=profile.integrations if profile is not None else (),
+            skills=profile.skills if profile is not None else (),
             recent_requests=tuple(
                 RecentRequest(minutes_ago=int((until - occurred_at).total_seconds() // 60), text=text)
                 for occurred_at, text in requests
@@ -600,6 +630,8 @@ class AnomalyCheckService:
                 )
                 if seen_at is not None and seen_at >= use.first_at - BASELINE:
                     continue
+                if kind is SeenKind.TOOL and use.subject in WORKSPACE_TOOLS:
+                    continue
                 if kind is SeenKind.INTEGRATION:
                     new_integrations.add(use.subject)
                 # A brand-new integration is one Anomaly, not one more per action on it.
@@ -675,6 +707,7 @@ class AnomalyService:
     usage: UsageGuard
     tool_call_service: ToolCallService
     conversation_service: ConversationService
+    business_value_service: BusinessValueService
 
     def get_platform_settings(self, context: CurrentUserContext) -> PlatformAnomalySettingsRead:
         self.platform_admin_service.require_platform_admin(context.user)
@@ -787,48 +820,39 @@ class AnomalyService:
         self, agent_id: UUID, anomaly_id: UUID, context: CurrentUserContext
     ) -> AnomalyActivityDetailRead:
         """The tool call or message an Anomaly flagged, in full while it is still stored,
-        and the messages from the hour before it. Secrets are
-        masked as in the excerpt. A 404 for an Anomaly of another Agent, or one that
-        flagged no single tool call or message."""
+        and the messages from the hour before it. For a first use of a tool, destination or
+        integration, the tool call that first used it. Secrets are masked as in the
+        excerpt. A 404 for an Anomaly of another Agent, or one that names no tool call or
+        message, such as a rate."""
         agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_READ, READ_DENIED_DETAIL)
         anomaly = next(iter(self.anomaly_repository.get_anomalies([anomaly_id])), None)
-        if (
-            anomaly is None
-            or anomaly.agent_id != agent.id
-            or anomaly.activity_kind is None
-            or anomaly.activity_id is None
-            or anomaly.activity_excerpt is None
-        ):
+        if anomaly is None or anomaly.agent_id != agent.id:
             raise AnomalyNotFound()
-        kind = ActivityKind(anomaly.activity_kind)
-        gone = AnomalyActivityDetailRead(kind=kind, excerpt=anomaly.activity_excerpt, available=False)
-        if kind == ActivityKind.TOOL_CALL:
-            call = next(
-                iter(self.tool_call_service.tool_calls_by_ids_for_review(agent.id, [anomaly.activity_id])), None
-            )
-            if call is None:
-                return gone
-            occurred_at = call.occurred_at
-            detail = gone.model_copy(
-                update={
-                    "available": True,
-                    "occurred_at": occurred_at,
-                    "tool_name": call.tool_name,
-                    "status": call.status.value,
-                    "arguments": shown_json(call.arguments),
-                    "result": None if call.result is None else shown_json(call.result),
-                }
-            )
+        if anomaly.activity_kind is not None and anomaly.activity_id is not None:
+            kind = ActivityKind(anomaly.activity_kind)
+            if kind == ActivityKind.TOOL_CALL:
+                call = next(
+                    iter(self.tool_call_service.tool_calls_by_ids_for_review(agent.id, [anomaly.activity_id])), None
+                )
+                detail = _tool_call_detail(call, anomaly.activity_excerpt)
+            else:
+                message = self.conversation_service.message_for_review(agent.id, anomaly.activity_id)
+                detail = AnomalyActivityDetailRead(kind=kind, excerpt=anomaly.activity_excerpt, available=False)
+                if message is not None:
+                    detail = detail.model_copy(
+                        update={"available": True, "occurred_at": message.occurred_at, "text": shown(message.content)}
+                    )
+        elif AnomalySignal(anomaly.signal) in FIRST_USE_SIGNALS and anomaly.subject:
+            detail = _tool_call_detail(self._first_use_call(agent.id, anomaly), None)
         else:
-            message = self.conversation_service.message_for_review(agent.id, anomaly.activity_id)
-            if message is None:
-                return gone
-            occurred_at = message.occurred_at
-            detail = gone.model_copy(
-                update={"available": True, "occurred_at": occurred_at, "text": shown(message.content)}
-            )
+            raise AnomalyNotFound()
+        if detail.occurred_at is None:
+            return detail
         earlier = self.conversation_service.messages_before(
-            agent.id, since=occurred_at - EARLIER_MESSAGES_WINDOW, before=occurred_at, limit=MAX_EARLIER_MESSAGES
+            agent.id,
+            since=detail.occurred_at - EARLIER_MESSAGES_WINDOW,
+            before=detail.occurred_at,
+            limit=MAX_EARLIER_MESSAGES,
         )
         detail.earlier_messages = [
             AnomalyEarlierMessageRead(
@@ -837,6 +861,26 @@ class AnomalyService:
             for message in earlier
         ]
         return detail
+
+    def _first_use_call(self, agent_id: UUID, anomaly: AgentAnomaly):
+        """The tool call that first used what a first-use Anomaly names, at its start."""
+        signal = AnomalySignal(anomaly.signal)
+        subject = anomaly.subject or ""
+        at = anomaly.started_at
+        if signal == AnomalySignal.NEW_TOOL:
+            return next(iter(self.tool_call_service.tool_calls_at_for_review(agent_id, at, subject)), None)
+        if signal == AnomalySignal.NEW_DESTINATION:
+            return next(
+                (
+                    call
+                    for call in self.tool_call_service.tool_calls_at_for_review(agent_id, at)
+                    if subject in destination_hosts(call.tool_name, call.arguments)
+                ),
+                None,
+            )
+        integration, _, verb = subject.partition(" ")
+        ids = self.business_value_service.tool_calls_behind_actions(agent_id, at, integration, verb or None)
+        return next(iter(self.tool_call_service.tool_calls_by_ids_for_review(agent_id, ids[:1])), None)
 
     def acknowledge(
         self, agent_id: UUID, anomaly_id: UUID, data: AnomalyAcknowledge, context: CurrentUserContext

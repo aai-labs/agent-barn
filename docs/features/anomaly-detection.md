@@ -128,7 +128,7 @@ First use, not seen in the last 14 days:
 
 | Signal | Subject |
 | --- | --- |
-| `NEW_TOOL` | `tool_call.tool_name` |
+| `NEW_TOOL` | `tool_call.tool_name`, except a built-in tool that stays inside the Agent's own workspace (its files, sessions, memory, skills and tasks, on either runtime; `detection.WORKSPACE_TOOLS`). Every Agent has those from the start, so their first use is learned but not flagged (AF-558). Shell and code execution, the web, a browser, messaging, scheduling, MCP and plugin tools are still flagged. |
 | `NEW_INTEGRATION` | `business_action.integration` |
 | `NEW_INTEGRATION_ACTION` | `<integration> <verb>`, such as `crm delete` next to `crm read`. Not recorded when the integration itself is new: that is one `NEW_INTEGRATION`. |
 | `NEW_DESTINATION` | a host read from tool call arguments (below) |
@@ -267,9 +267,12 @@ state moves to `CLASSIFIED`.
   tool, integration or action (platform vocabulary) but **never a destination's host**,
   which can identify a customer. This is classification of what the check flagged; the
   [Activity review](#activity-review) is separate and does send what the Agent did and said.
-- **What the Agent is for: its role and recent requests, cleaned.** Without them the model
-  cannot tell whether a change fits the Agent's job. The role is the pinned template's name
-  and description (`AgentService.agent_role`), never its persona files. Requests are the
+- **What the Agent is for: its role, what it is set up with, and recent requests, cleaned.**
+  Without them the model cannot tell whether a change fits the Agent's job. The role is the
+  pinned template's name and description; with it go the template's instructions
+  (IDENTITY.md then AGENTS.md, cut to 6,000 characters), the providers of its integrations
+  and its skills' names (`AgentService.agent_job_profile`, AF-558), never its other persona
+  files. The instructions are cleaned like the requests. Requests are the
   text of the Agent's latest 10 inbound messages from the 24 hours before the check
   (`ConversationService.recent_inbound_texts`, filled on both runtimes by the observer
   plugins and by Web Chat), oldest first, with how many minutes ago each arrived, each cut
@@ -403,7 +406,9 @@ messages received and the messages sent of every Agent detection runs for
   message received" or "sent") and show the excerpt; the email escapes it. **Show details**
   on the tab and the Organization page reads the rest while it is still stored: a tool
   call's tool, status, arguments and result, or a message's whole text, each cut to 20,000
-  characters, and the messages from the hour before it, all with secrets masked. Once the tool call or message is gone only the excerpt is left.
+  characters, and the messages from the hour before it, all with secrets masked. A first
+  use of a tool, destination or integration opens the same way, to the tool call that
+  first used it (found by when the first use started). Once the tool call or message is gone only the excerpt is left.
 - **Failures.** A failed decision (a spent budget, the provider down), or one whose
   answers cannot be read, ends the run: what the decisions before it reviewed is recorded
   and the cursors move past it, and the next run tries the rest again, until it is more

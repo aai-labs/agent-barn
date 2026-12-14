@@ -120,6 +120,21 @@ class BusinessActionRepository:
             rows = session.exec(query).all()  # type: ignore[call-overload]
         return [HourlyWrites(hour=bucket, writes=writes) for bucket, writes in rows]
 
+    def tool_call_ids_at(
+        self, agent_id: UUID, occurred_at: datetime, integration: str, verb: str | None = None
+    ) -> list[UUID]:
+        """The tool calls behind the Agent's Business Actions on `integration` (and `verb`
+        when given) that happened at `occurred_at`. Unscoped, like `stored_between`."""
+        query = select(col(BusinessAction.tool_call_id)).where(
+            col(BusinessAction.agent_id) == agent_id,
+            col(BusinessAction.occurred_at) == occurred_at,
+            col(BusinessAction.integration) == integration,
+        )
+        if verb is not None:
+            query = query.where(col(BusinessAction.verb) == verb)
+        with Session(self.delegate.engine) as session:
+            return list(session.exec(query.order_by(col(BusinessAction.created_at), col(BusinessAction.ordinal))).all())
+
     def stored_between(
         self,
         agent_id: UUID,

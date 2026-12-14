@@ -193,6 +193,13 @@ class BusinessValueService:
             agent_id, after=after, until=until, occurred_since=occurred_since
         )
 
+    def tool_calls_behind_actions(
+        self, agent_id: UUID, occurred_at: datetime, integration: str, verb: str | None = None
+    ) -> list[UUID]:
+        """The tool calls behind an Agent's Business Actions on an integration at one
+        moment: what a first use of it found. For the anomaly read, which authorizes first."""
+        return self.business_action_repository.tool_call_ids_at(agent_id, occurred_at, integration, verb)
+
     def get_settings(self, organization_id: UUID, context: CurrentUserContext) -> ValueSettingsRead:
         self._require_read(organization_id, context)
         return self._read_settings(organization_id)

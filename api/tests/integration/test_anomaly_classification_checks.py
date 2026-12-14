@@ -26,6 +26,7 @@ from hamcrest import (
     assert_that,
     contains_exactly,
     contains_inanyorder,
+    contains_string,
     equal_to,
     has_entries,
     has_properties,
@@ -456,7 +457,13 @@ def test_the_agent_role_and_its_cleaned_recent_requests_go_along(agent_type):
         state = _sent_state(context)
         assert_that(
             state["agent"],
-            has_entries(role=equal_to({"name": "CRM assistant", "description": "Keeps the CRM tidy for [email]."})),
+            has_entries(
+                role=equal_to({"name": "CRM assistant", "description": "Keeps the CRM tidy for [email]."}),
+                # The template's own instructions, cleaned like the rest.
+                instructions=contains_string("Test identity."),
+                integrations=[],
+                skills=[],
+            ),
         )
         assert_that(
             state["recent_requests"],

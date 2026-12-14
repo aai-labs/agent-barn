@@ -10,8 +10,9 @@ use names the tool or integration, which are the platform's own vocabulary, but 
 destination's host: a host can identify a customer.
 
 What the Agent is for goes too, so the model can tell whether a change fits its job:
-its role (the template's name and description) and the text of its latest inbound
-messages. Both pass through `clean_text` first, which takes out links, hosts and IP
+its role (the template's name and description), its instructions (the template's
+own), the providers of its integrations, its skills' names and the text of its latest
+inbound messages. The text passes through `clean_text` first, which takes out links, hosts and IP
 addresses, email addresses, phone and account numbers and anything shaped like a secret,
 and a message goes without its sender, channel or thread. A destination held back from a
 flagged item is also taken out of them wherever it appears, so it cannot come in through
@@ -45,7 +46,10 @@ CATEGORIES: dict[str, str | None] = {
     "MORE_WORK": (
         "The Agent is legitimately doing more of its usual work than usual, such as a bigger job it was asked to do."
     ),
-    "NEW_CAPABILITY": "The Agent starts using something new in a way that fits ordinary work or was asked to use.",
+    "NEW_CAPABILITY": (
+        "The Agent starts using something new in a way that fits ordinary work or was asked to use, such as "
+        "an integration or skill it is set up with."
+    ),
     "RISKY_ACTION": "The activity could cause harm or expose data, such as unusual writes, deletes or new destinations.",
     "OTHER": "None of the above.",
 }
@@ -71,8 +75,7 @@ NAMED_FIRST_USES = frozenset(
 
 
 MAX_REQUEST_CHARACTERS = 300
-# Only this much of a message is cleaned, so a long one costs no more than a short one.
-MAX_CLEANED_CHARACTERS = 4 * MAX_REQUEST_CHARACTERS
+MAX_INSTRUCTIONS_CHARACTERS = 6000
 
 # A host's last label that is really a file extension, as in "report.pdf". Extensions that
 # are also widely used top-level domains, such as "zip", are left out: those are hosts.
@@ -154,6 +157,11 @@ class AgentContext:
     role: AgentRole | None = None
     # Oldest first.
     recent_requests: tuple[RecentRequest, ...] = ()
+    # The template's own instructions, as written.
+    instructions: str | None = None
+    # The providers it is connected to, such as "jira".
+    integrations: tuple[str, ...] = ()
+    skills: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -190,6 +198,11 @@ def classification_request(
             "sensitivity": context.sensitivity.value,
             "active_days_in_last_14": context.active_days,
             "role": _role(context.role, withheld),
+            "instructions": (
+                _bounded(context.instructions, withheld, MAX_INSTRUCTIONS_CHARACTERS) if context.instructions else None
+            ),
+            "integrations": list(context.integrations),
+            "skills": [_cleaned(skill, withheld) for skill in context.skills],
         },
         "recent_requests": [
             {"minutes_ago": request.minutes_ago, "text": _request_text(request.text, withheld)}
@@ -212,8 +225,9 @@ def classification_request(
         )
         questions[f"{ref}_category"] = ChoiceQuestion(
             question=(
-                f"What kind of activity is flagged item {ref}? Use the Agent's role and recent requests to judge "
-                "whether the activity is work it was asked to do or that fits its job."
+                f"What kind of activity is flagged item {ref}? Use the Agent's role and recent requests, and the "
+                "instructions, integrations and skills it is set up with, to judge whether the activity is work it "
+                "was asked to do or that fits its job."
             ),
             options=CATEGORIES,
         )
@@ -331,24 +345,30 @@ def _withheld_pattern(hosts: Iterable[str]) -> re.Pattern[str] | None:
 
 
 def _request_text(text: str, withheld: re.Pattern[str] | None) -> str:
-    """A message as sent: cleaned, and cut to MAX_REQUEST_CHARACTERS.
+    """A message as sent: cleaned, and cut to MAX_REQUEST_CHARACTERS."""
+    return _bounded(text, withheld, MAX_REQUEST_CHARACTERS)
 
-    Only the first MAX_CLEANED_CHARACTERS are cleaned, cut back to the last whole word,
-    so a secret or host split by the cut does not get through in part.
+
+def _bounded(text: str, withheld: re.Pattern[str] | None, limit: int) -> str:
+    """`text` cleaned and cut to `limit` characters.
+
+    Only the first four times `limit` are cleaned, cut back to the last whole word, so a
+    secret or host split by the cut does not get through in part.
     """
-    cut = len(text) > MAX_CLEANED_CHARACTERS
+    window = 4 * limit
+    cut = len(text) > window
     if cut:
-        head = text[:MAX_CLEANED_CHARACTERS]
+        head = text[:window]
         partial = _PARTIAL_WORD.search(head)
         # No whitespace at all: one word longer than the bound, so none of it goes.
         text = head[: partial.start()] if partial else ""
-    return _shortened(_cleaned(text, withheld), cut=cut)
+    return _shortened(_cleaned(text, withheld), cut=cut, limit=limit)
 
 
-def _shortened(text: str, *, cut: bool) -> str:
-    if not cut and len(text) <= MAX_REQUEST_CHARACTERS:
+def _shortened(text: str, *, cut: bool, limit: int) -> str:
+    if not cut and len(text) <= limit:
         return text
-    return text[: MAX_REQUEST_CHARACTERS - 1] + "…"
+    return text[: limit - 1] + "…"
 
 
 def _role(role: AgentRole | None, withheld: re.Pattern[str] | None) -> dict[str, str | None] | None:

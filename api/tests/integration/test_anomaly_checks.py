@@ -21,6 +21,7 @@ from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
 
+import pytest
 from hamcrest import assert_that, contains_exactly, empty, equal_to, has_length, has_properties, not_none
 from sqlmodel import Session, col, select
 
@@ -512,6 +513,46 @@ def test_first_use_of_a_tool_is_recorded():
         assert_that(
             _anomalies(context, AnomalySignal.NEW_TOOL), contains_exactly(has_properties(subject="browser_exec"))
         )
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        # OpenClaw's own file, session, memory and skill tools.
+        "write",
+        "apply_patch",
+        "sessions_history",
+        "session_status",
+        "memory_search",
+        "skills_read",
+        # Hermes's.
+        "patch",
+        "read_file",
+        "search_files",
+        "session_search",
+        "skill_view",
+        "skills_list",
+        "vision_analyze",
+        # The platform's own task tool.
+        "agentbarn_task",
+    ],
+)
+def test_first_use_of_a_built_in_tool_that_stays_in_the_agents_workspace_is_not_flagged(tool):
+    """Staging flagged every new Agent's first file edit and session search: tools every
+    Agent has from the start, which reach nothing outside its own workspace."""
+    with given([*_ENABLED, usual_activity()]) as context:
+        _learned_then(context, [_tool_call(context.agent, NOW + timedelta(minutes=1), tool_name=tool)])
+
+        assert_that(_anomalies(context, AnomalySignal.NEW_TOOL), empty())
+        assert_that(tool in _ledger_subjects(context, SeenKind.TOOL), equal_to(True))
+
+
+@pytest.mark.parametrize("tool", ["exec", "execute_code", "web_search", "message", "mcp__github__get_me"])
+def test_first_use_of_a_tool_that_reaches_outside_the_workspace_is_still_flagged(tool):
+    with given([*_ENABLED, usual_activity()]) as context:
+        _learned_then(context, [_tool_call(context.agent, NOW + timedelta(minutes=1), tool_name=tool)])
+
+        assert_that(_anomalies(context, AnomalySignal.NEW_TOOL), contains_exactly(has_properties(subject=tool)))
 
 
 def test_first_use_of_an_action_on_a_known_integration_is_recorded():

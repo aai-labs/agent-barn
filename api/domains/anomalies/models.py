@@ -434,11 +434,13 @@ class AnomalyEarlierMessageRead(PydanticBaseModel):
 
 
 class AnomalyActivityDetailRead(PydanticBaseModel):
-    """The tool call or message risky activity was, in full while it is still stored,
-    with secrets masked, and the messages that came just before it."""
+    """The tool call or message risky activity was, or the tool call that first used what
+    a first use names, in full while it is still stored, with secrets masked, and the
+    messages from the hour before it."""
 
     kind: ActivityKind
-    excerpt: str
+    # None for a first use whose tool call is gone.
+    excerpt: str | None
     # False once the tool call or message is gone: only the excerpt is left.
     available: bool
     occurred_at: datetime | None = None
