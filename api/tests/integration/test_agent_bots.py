@@ -484,12 +484,25 @@ def test_a_sixth_bot_is_refused():
         assert_that(response.json()["detail"], contains_string("5"))
 
 
-def test_a_bot_counts_toward_the_organizations_agent_limit():
-    with given([*_GIVEN, there_is_a_template(), _parent_with_bots(1), _organization_may_run(2)]) as context:
+def test_a_bot_takes_no_place_in_the_organizations_agent_limit():
+    # The Parent Agent fills a limit of one; its Bots run in its pod, so they still fit.
+    with given([*_GIVEN, there_is_a_template(), _parent_with_bots(1), _organization_may_run(1)]) as context:
         response = _create_bot(context, context.parent)
 
-        assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
-        assert_that(response.json()["detail"], contains_string("2 agents"))
+        assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+
+
+def test_the_agent_limit_counts_parent_agents_only():
+    with given([*_GIVEN, there_is_a_template(), _parent_with_bots(1, 2, 3), _organization_may_run(2)]) as context:
+        organization = context.client.get(f"/api/v1/organizations/{context.organization.id}", headers=_auth(context))
+        assert_that(organization.json()["agent_limit_reached"], equal_to(False))
+
+        second = context.client.post(BASE, json={**CREATE, "name": "Second"}, headers=_auth(context))
+        assert_that(second.status_code, equal_to(status.HTTP_201_CREATED), second.text)
+
+        third = context.client.post(BASE, json={**CREATE, "name": "Third"}, headers=_auth(context))
+        assert_that(third.status_code, equal_to(status.HTTP_409_CONFLICT))
+        assert_that(third.json()["detail"], contains_string("2 agents"))
 
 
 def _openclaw_parent_with_bots(*slots):

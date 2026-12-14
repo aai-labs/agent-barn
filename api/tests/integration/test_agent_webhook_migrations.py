@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from api.tests.integration.test_rbac_schema import isolated_database  # noqa: F401
 
-PRE_AUTH_MODE_REVISION = "a7c3e9f41b28"
+PRE_AUTH_MODE_REVISION = "f2c8d4b6a017"
 AUTH_MODE_REVISION = "95f22af4c8b3"
 
 

@@ -896,6 +896,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/templates/{template_key}/check",
+    "read_organization_template_check_organizations__organization_id__templates__template_key__check_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/templates/{template_key}/draft",
     "get_org_draft_organizations__organization_id__templates__template_key__draft_get"
   ],
@@ -1203,6 +1208,11 @@
     "GET",
     "/platform/templates/{template_key}",
     "get_published_platform_template_platform_templates__template_key__get"
+  ],
+  [
+    "GET",
+    "/platform/templates/{template_key}/check",
+    "read_template_check_platform_templates__template_key__check_get"
   ],
   [
     "GET",
@@ -1821,6 +1831,11 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/templates/{template_key}/check",
+    "start_organization_template_check_organizations__organization_id__templates__template_key__check_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/templates/{template_key}/draft",
     "start_org_draft_organizations__organization_id__templates__template_key__draft_post"
   ],
@@ -1971,6 +1986,11 @@
   ],
   [
     "POST",
+    "/platform/templates/{template_key}/check",
+    "start_template_check_platform_templates__template_key__check_post"
+  ],
+  [
+    "POST",
     "/platform/templates/{template_key}/draft",
     "start_draft_platform_templates__template_key__draft_post"
   ],
@@ -2093,6 +2113,11 @@
     "PUT",
     "/platform/organizations/{organization_id}/agent-storage-sizes",
     "set_organization_agent_storage_sizes_platform_organizations__organization_id__agent_storage_sizes_put"
+  ],
+  [
+    "PUT",
+    "/platform/organizations/{organization_id}/bot-limit",
+    "set_organization_bot_limit_platform_organizations__organization_id__bot_limit_put"
   ],
   [
     "PUT",

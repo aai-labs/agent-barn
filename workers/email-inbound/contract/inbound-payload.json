@@ -3,7 +3,7 @@
   "from": "jane@acme.test",
   "from_name": "Jane Customer",
   "subject": "Question about pricing",
-  "text": "What does the team plan cost?\n",
+  "text": "What does the team plan cost? The quote is attached.\n\n",
   "message_id": "<abc123@acme.test>",
   "in_reply_to": "<root-9f2@agents.agentbarn.test>",
   "references": [
@@ -13,5 +13,18 @@
   "auto_submitted": "",
   "precedence": "",
   "list_id": "",
-  "received_at": "2026-08-31T10:00:00.000Z"
+  "received_at": "2026-08-31T10:00:00.000Z",
+  "attachments": [
+    {
+      "filename": "logo.png",
+      "content_type": "image/png",
+      "content": "iVBORw0KGgo="
+    },
+    {
+      "filename": "Quote.eml",
+      "content_type": "message/rfc822",
+      "content": "RnJvbTogU2FsZXMgPHNhbGVzQHZlbmRvci50ZXN0PgpUbzogamFuZUBhY21lLnRlc3QKU3ViamVjdDogUXVvdGUKTWVzc2FnZS1JRDogPHF1b3RlLTFAdmVuZG9yLnRlc3Q+CkRhdGU6IEZyaSwgMjggQXVnIDIwMjYgMDk6MDA6MDAgKzAwMDAKQ29udGVudC1UeXBlOiB0ZXh0L3BsYWluOyBjaGFyc2V0PXV0Zi04CgpUZWFtIHBsYW46IDQwIEVVUiBwZXIgc2VhdCBwZXIgbW9udGguCgo="
+    }
+  ],
+  "skipped_attachments": []
 }

@@ -40,6 +40,25 @@ class OrganizationLlmLimit:
 
 
 @dataclass(frozen=True)
+class OrganizationBotLimit:
+    """How many Bots each of an Organization's Parent Agents may hold: its own limit, its
+    Tier's, and the platform's default beneath both. Unlike the Agent Limit there is no
+    trial layer: a trial is on the Free Tier, whose limit applies."""
+
+    own: int | None
+    # The Bot Limit of the Tier it is on; None without a Tier.
+    tier: int | None = None
+
+    def in_force(self, *, default: Callable[[], int]) -> int:
+        """Its own limit, else its Tier's, else the platform's default, read only when it applies."""
+        if self.own is not None:
+            return self.own
+        if self.tier is not None:
+            return self.tier
+        return default()
+
+
+@dataclass(frozen=True)
 class OrganizationCredit:
     """An Organization's credit as of its last spend snapshot."""
 
@@ -102,6 +121,11 @@ class OrganizationLookupService:
         roles = [role for role in OrganizationRole if organization_role_allows(role, permission)]
         return self.repository.find_member_recipients(organization_id, roles) if roles else []
 
+    def platform_admin_recipients(self) -> list[tuple[str, str | None]]:
+        """The address and name of each Platform Administrator, for emailing them about the
+        platform itself (platform storage, AF-544)."""
+        return self.repository.find_platform_admin_recipients()
+
     def get_name(self, organization_id: UUID) -> str:
         organization = self.repository.get(organization_id)
         return organization.name if organization else ""
@@ -138,6 +162,13 @@ class OrganizationLookupService:
             is_trial=organization.is_trial,
             tier=self.usage.summary(organization_id).agent_limit,
         )
+
+    def get_bot_limit(self, organization_id: UUID) -> OrganizationBotLimit | None:
+        """None when the Organization does not exist."""
+        organization = self.repository.get(organization_id)
+        if organization is None:
+            return None
+        return OrganizationBotLimit(own=organization.bot_limit, tier=self.usage.summary(organization_id).bot_limit)
 
     def get_credit(self, organization_id: UUID) -> OrganizationCredit | None:
         """None when the Organization does not exist."""

@@ -196,6 +196,7 @@ class TierUsagePolicy(UsageGuard):
                 features=list(tier.features), allowed_platform_keys=tier.allowed_platform_keys
             ),
             agent_limit=tier.agent_limit,
+            bot_limit=tier.bot_limit,
             over_limit=coverage and is_over_tier(tier, self.repository.coverage(organization_id)),
         )
 

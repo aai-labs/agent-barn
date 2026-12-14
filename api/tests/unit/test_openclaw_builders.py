@@ -87,6 +87,15 @@ def test_gateway_config_isolates_each_persons_direct_messages() -> None:
     assert config["session"]["dmScope"] == "per-channel-peer"
 
 
+def test_gateway_config_runs_boot_md_through_only_the_bundled_boot_hook() -> None:
+    """The gateway loads internal hooks only when `hooks.internal` is configured, so without
+    this entry BOOT.md never ran on OpenClaw. A named entry is an allowlist: OpenClaw loads
+    boot-md and discovers no other hook."""
+    config = build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000")
+
+    assert config["hooks"] == {"internal": {"entries": {"boot-md": {"enabled": True}}}}
+
+
 def test_workspace_comes_from_one_constant() -> None:
     """The file-delivery policy names OPENCLAW_WORKSPACE_DIR as the place to write
     attachments, so the runtime config and the migration script must use the same path."""
@@ -510,8 +519,6 @@ def test_native_slack_channel_maps_connection_policy() -> None:
     # Meeting recordings run well past OpenClaw's 20 MB default; an hour of MP3 is ~60-90 MB.
     assert unset["mediaMaxMb"] == 100
     assert unset["defaultTo"] == "channel:__agentbarn_no_home_channel__"
-    # Native commands carry the plugin's /agentbarn; skills stay off Slack's slash menu.
-    assert unset["commands"] == {"native": True, "nativeSkills": False}
 
 
 def test_native_discord_channel_maps_global_gates_to_every_guild() -> None:

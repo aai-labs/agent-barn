@@ -112,9 +112,13 @@ def test_no_grant_without_a_recent_message_the_runtime_picked_up():
         session_key = send_and_claim(context)
         with then("another conversation has no Member to act for"):
             other = session_key.rsplit(":", 1)[0] + ":thread-b"
-            assert_that(request_grant(context, other).status_code, equal_to(status.HTTP_403_FORBIDDEN))
-        with then("a session key that names no conversation is refused"):
-            assert_that(request_grant(context, "cron:weekly").status_code, equal_to(status.HTTP_403_FORBIDDEN))
+            refused = request_grant(context, other)
+            assert_that(refused.status_code, equal_to(status.HTTP_403_FORBIDDEN))
+            assert_that(refused.json()["detail"], contains_string("ask them to make the request there"))
+        with then("a session key that names no conversation is refused, saying where to ask instead"):
+            refused = request_grant(context, "cron:weekly")
+            assert_that(refused.status_code, equal_to(status.HTTP_403_FORBIDDEN))
+            assert_that(refused.json()["detail"], contains_string("Agent Barn Web Chat or in Slack"))
         with when("the message is older than the window"):
             with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
                 for delivery in session.exec(select(CommunicationDelivery)).all():

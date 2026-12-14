@@ -58,6 +58,9 @@ _BUDGET_EXHAUSTED_STATUS = 402
 # runtime does not carry the reason out reliably (it can replace this proxy's
 # message with its own), so the refusal is recorded here and read there.
 _LLM_ERROR_MARKER = os.environ.get("AGENTBARN_LLM_ERROR_MARKER", "/tmp/agentbarn-llm-terminal-error.json")
+_MODEL_FAILURE_CODES = {401: "MODEL_KEY_REJECTED", 403: "MODEL_ACCESS_DENIED"}
+_MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
+_UPSTREAM_TIMEOUT = 408
 _ACTIVE_BOTS = os.path.join(os.environ.get("BOT_ENV_DIR", "/run/agentbarn/env"), "active-bots.json")
 
 
@@ -65,6 +68,10 @@ def _llm_error_marker(api_key: str) -> str:
     if os.environ.get("GATEWAY_MULTIPLEX_PROFILES") != "1":
         return _LLM_ERROR_MARKER
     return f"{_LLM_ERROR_MARKER}.{hashlib.sha256(api_key.encode()).hexdigest()[:16]}"
+
+
+def _api_key(headers) -> str:
+    return headers.get("Authorization", "").removeprefix("Bearer ").strip()
 
 
 def _record_terminal_llm_error(code: str, api_key: str) -> None:
@@ -78,6 +85,15 @@ def _record_terminal_llm_error(code: str, api_key: str) -> None:
         os.replace(tmp, marker)
     except OSError:
         pass
+
+
+def _model_failure_code(path: str, status: int | None) -> str | None:
+    """The marker for a failed chat completion; ``None`` status means the upstream was unreachable."""
+    if not path.split("?", 1)[0].endswith("/chat/completions"):
+        return None
+    if status is None or status >= 500 or status == _UPSTREAM_TIMEOUT:
+        return _MODEL_UNAVAILABLE
+    return _MODEL_FAILURE_CODES.get(status)
 
 
 def _budget_message(body: bytes) -> str | None:
@@ -409,6 +425,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
             conn.request(self.command, self.path, body=body, headers=fwd_headers)
             upstream = conn.getresponse()
+            failure_code = _model_failure_code(self.path, upstream.status)
+            if failure_code is not None:
+                _record_terminal_llm_error(failure_code, _api_key(self.headers))
 
             clean_msg = _TERMINAL_LLM_ERRORS.get(upstream.status)
             status = upstream.status
@@ -423,9 +442,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     # usually says 429, which the runtime retries as a rate limit
                     # indefinitely, so the person chatting would never hear back.
                     status = _BUDGET_EXHAUSTED_STATUS
-                    _record_terminal_llm_error(
-                        _SPENT_CODE, self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-                    )
+                    _record_terminal_llm_error(_SPENT_CODE, _api_key(self.headers))
                     completion = _spend_limit_completion(self.path, body)
                     if completion is not None:
                         content_type, completion_body = completion
@@ -469,6 +486,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                         self.wfile.write(chunk)
         except Exception:
             if not headers_sent:
+                failure_code = _model_failure_code(self.path, None)
+                if failure_code is not None:
+                    _record_terminal_llm_error(failure_code, _api_key(self.headers))
                 self.send_response(502)
                 self.send_header("Content-Type", "application/json")
                 err = json.dumps(

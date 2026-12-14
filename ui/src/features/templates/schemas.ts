@@ -116,3 +116,28 @@ export type TemplateDraftFields = {
 export type CreateTemplateDraft = TemplateDraftFields & {
   templateName: string;
 };
+
+export const TemplateCheckSchema = z.object({
+  status: z.enum(["UNAVAILABLE", "NOT_CHECKED", "QUEUED", "RUNNING", "SUCCEEDED", "FAILED"]),
+  errorCode: z
+    .enum([
+      "enqueue_failed",
+      "spend_limit_reached",
+      "model_unavailable",
+      "model_error",
+      "interrupted",
+      "internal_error",
+    ])
+    .nullable(),
+  conflicts: z.array(
+    z.object({
+      file: z.string(),
+      quote: z.string(),
+      firstLine: z.number().int(),
+      lastLine: z.number().int(),
+      rule: z.string(),
+    }),
+  ),
+  finishedAt: z.string().nullable(),
+});
+export type TemplateCheck = z.infer<typeof TemplateCheckSchema>;

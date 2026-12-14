@@ -6,6 +6,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from injector import inject, singleton
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, and_, col, or_, select
 
 from api.domains.agents.models import Agent
@@ -46,6 +47,19 @@ class MessageCount(NamedTuple):
     count: int
 
 
+class FirstReply(NamedTuple):
+    """An Agent whose first reply was stored in the hour asked about."""
+
+    agent_id: UUID
+    organization_id: UUID
+    runtime: str
+    platform: str
+    replied_at: datetime
+    created_by_user_id: UUID | None
+    # Whether another Agent the same person created had replied before that hour.
+    creator_had_replied: bool
+
+
 @inject
 @singleton
 @dataclass
@@ -76,6 +90,84 @@ class ConversationRepository:
         )
         with self.delegate.engine.connect() as connection:
             return [MessageCount(*row) for row in connection.execute(query).all()]
+
+    def first_replies(self, hour_start: datetime) -> list[FirstReply]:
+        """Agents whose first stored reply falls in the hour from `hour_start`, with the
+        Connection platform of that reply. Buckets by `created_at`, as the hourly counts do."""
+        hour_end = hour_start + timedelta(hours=1)
+        earlier = aliased(AgentChatMessage)
+        creator_earlier = aliased(AgentChatMessage)
+        creator_agent = aliased(Agent)
+        replies = (
+            sa.select(
+                col(AgentChatMessage.agent_id).label("agent_id"),
+                col(CommunicationConnection.platform_key).label("platform"),
+                col(AgentChatMessage.created_at).label("replied_at"),
+                sa.func.row_number()
+                .over(
+                    partition_by=col(AgentChatMessage.agent_id),
+                    order_by=(col(AgentChatMessage.created_at), col(AgentChatMessage.id)),
+                )
+                .label("position"),
+            )
+            .join(CommunicationConnection, col(CommunicationConnection.id) == col(AgentChatMessage.connection_id))
+            .where(
+                col(AgentChatMessage.direction) == MessageDirection.OUTBOUND,
+                col(AgentChatMessage.created_at) >= hour_start,
+                col(AgentChatMessage.created_at) < hour_end,
+            )
+            .subquery()
+        )
+        had_replied = (
+            sa.select(sa.literal(1))
+            .select_from(earlier)
+            .where(
+                col(earlier.agent_id) == replies.c.agent_id,
+                col(earlier.direction) == MessageDirection.OUTBOUND,
+                col(earlier.created_at) < hour_start,
+            )
+            .exists()
+        )
+        creator_had_replied = (
+            sa.select(sa.literal(1))
+            .select_from(creator_earlier)
+            .join(creator_agent, col(creator_agent.id) == col(creator_earlier.agent_id))
+            .where(
+                col(creator_agent.created_by_user_id) == col(Agent.created_by_user_id),
+                col(creator_earlier.direction) == MessageDirection.OUTBOUND,
+                col(creator_earlier.created_at) < hour_start,
+            )
+            .exists()
+        )
+        query = (
+            sa.select(
+                replies.c.agent_id,
+                col(Agent.organization_id),
+                col(Agent.agent_type),
+                replies.c.platform,
+                replies.c.replied_at,
+                col(Agent.created_by_user_id),
+                creator_had_replied,
+            )
+            .join(Agent, col(Agent.id) == replies.c.agent_id)
+            .where(replies.c.position == 1, ~had_replied)
+            .order_by(replies.c.replied_at, replies.c.agent_id)
+        )
+        with self.delegate.engine.connect() as connection:
+            return [
+                FirstReply(
+                    agent_id,
+                    organization_id,
+                    getattr(runtime, "value", runtime),
+                    platform,
+                    replied_at,
+                    creator,
+                    bool(had),
+                )
+                for agent_id, organization_id, runtime, platform, replied_at, creator, had in connection.execute(
+                    query
+                ).all()
+            ]
 
     def latest_message_times_for_agents(
         self,

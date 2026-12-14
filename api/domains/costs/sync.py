@@ -128,6 +128,7 @@ class CostSynchronizer:
     memory_key_hashes: frozenset[str] = frozenset()
     memory_key_source: Callable[[], dict[str, UUID]] | None = None
     memory_organization_keys: dict[str, UUID] = field(default_factory=dict, init=False)
+    template_check_key_source: Callable[[], dict[str, UUID]] | None = None
     # Told which Organizations healing found spend for, once a run's healing is done, so
     # a limit that depends on it (credit, less what the proxy never counted) is pushed
     # now rather than at the next reconciliation.
@@ -148,7 +149,9 @@ class CostSynchronizer:
     def _sync(self, started: float) -> CostSyncResult:
         self.memory_organization_keys = self.memory_key_source() if self.memory_key_source else {}
         organization_names = self.repository.find_organization_names()
-        attributions = self._build_attribution_map(organization_names)
+        attributions = self._build_attribution_map(organization_names) | self._template_check_attributions(
+            organization_names
+        )
         start_date, end_date = self._window()
         logger.info(
             "Cost sync reading %s -> %s with %s attributable key(s)",
@@ -276,6 +279,19 @@ class CostSynchronizer:
                 undecryptable,
             )
         return attributions
+
+    def _template_check_attributions(self, organization_names: dict[UUID, str]) -> dict[str, Attribution]:
+        keys = self.template_check_key_source() if self.template_check_key_source else {}
+        return {
+            key_hash: Attribution(
+                agent_id=None,
+                agent_name="Template checks",
+                organization_id=organization_id,
+                organization_name=organization_names[organization_id],
+            )
+            for key_hash, organization_id in keys.items()
+            if organization_id in organization_names
+        }
 
     def _to_record(
         self, row: dict, attributions: dict[str, Attribution], organization_names: dict[UUID, str] | None = None

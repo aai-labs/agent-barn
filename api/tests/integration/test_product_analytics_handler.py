@@ -12,14 +12,22 @@ from api.domains.analytics.event_handlers import ProductAnalyticsHandler
 from api.domains.analytics.repository import InstallationRepository
 from api.domains.events.catalog import (
     AGENT_CREATED,
+    AGENT_FILE_SYNC_DISABLED,
+    AGENT_MEMORY_ENABLED,
+    AGENT_STOPPED,
     AGENT_UPDATED,
     API_KEY_CREATED,
+    COMMUNICATION_CONNECTION_CREATED,
     ORGANIZATION_CREATED,
     ORGANIZATION_LLM_BUDGET_EXHAUSTED,
     ORGANIZATION_LLM_BUDGET_THRESHOLD_REACHED,
+    ORGANIZATION_MCP_SERVER_CREATED,
     ORGANIZATION_MEMBER_REMOVED,
     ORGANIZATION_ROLE_CHANGED,
+    ORGANIZATION_SUBSCRIPTION_CHANGED,
+    PLAYBOOK_EXTRACTION_REQUESTED,
     PRODUCT_ANALYTICS_HANDLER,
+    SHARED_TRANSCRIPT_CREATED,
     TELEGRAM_ACCOUNT_LINKED,
     TELEGRAM_ACCOUNT_UNLINKED,
     TELEGRAM_FIRST_MESSAGE_RECEIVED,
@@ -792,3 +800,286 @@ def test_a_signup_is_sent_with_its_method():
         capture = posthog.batches[0][0]
         assert_that(capture["properties"]["method"], equal_to("google"))
         assert_that(capture["properties"], is_not(has_key("user_id")))
+
+
+def _events(batch: list[dict]) -> list[str]:
+    return [message["event"] for message in batch if message["event"] != "$groupidentify"]
+
+
+def _capture(batch: list[dict], name: str) -> dict:
+    (message,) = [message for message in batch if message["event"] == name]
+    return message
+
+
+def _agent_updated(context) -> DomainEventEnvelope:
+    return _envelope(
+        context,
+        AGENT_UPDATED,
+        {
+            "organization_id": str(context.organization.id),
+            "agent_id": str(uuid7()),
+            "field_changes": {"name": {"from": "Old", "to": "New"}},
+            "actor_display": "Admin Person",
+            "subject_display": "New",
+        },
+    )
+
+
+def test_an_agent_update_is_also_sent_as_agent_configured_with_its_own_stable_id():
+    posthog = MockPostHogModule()
+    with given(_given(posthog)) as context:
+        event = _agent_updated(context)
+
+        _handle(context, event)
+        _handle(context, event, attempt_count=2)
+
+        first, second = posthog.batches
+        assert_that(_events(first), equal_to([AGENT_UPDATED, "agent.configured"]))
+        configured = _capture(first, "agent.configured")
+        assert_that(configured["uuid"], equal_to(str(uuid5(event.event_id, "agent.configured"))))
+        assert_that(_capture(second, "agent.configured")["uuid"], equal_to(configured["uuid"]))
+        assert_that(_capture(first, AGENT_UPDATED)["uuid"], equal_to(str(event.event_id)))
+        assert_that(
+            configured["properties"],
+            has_entries(
+                {
+                    "agent_id": event.payload["agent_id"],
+                    "changed_fields": ["name"],
+                    "organization_id": str(context.organization.id),
+                }
+            ),
+        )
+        assert_that(json.dumps(configured), is_not(contains_string("Old")))
+
+
+def _agent_stopped(context, agent_id: str, **extra) -> DomainEventEnvelope:
+    return _envelope(
+        context,
+        AGENT_STOPPED,
+        {
+            "organization_id": str(context.organization.id),
+            "agent_id": agent_id,
+            "agent_name": "Secret Project Agent",
+            "previous_status": "RUNNING",
+            "new_status": "STOPPED",
+            "runtime": "HERMES",
+            **extra,
+        },
+    )
+
+
+def test_a_stop_a_person_asked_for_is_also_sent_as_agent_paused():
+    posthog = MockPostHogModule()
+    with given(_given(posthog)) as context:
+        agent_id = str(uuid7())
+
+        _handle(context, _agent_stopped(context, agent_id, requested=True))
+
+        assert_that(_events(posthog.batches[0]), equal_to([AGENT_STOPPED, "agent.paused"]))
+        paused = _capture(posthog.batches[0], "agent.paused")["properties"]
+        assert_that(paused, has_entries({"agent_id": agent_id, "runtime": "HERMES"}))
+        assert_that(paused, is_not(has_key("agent_name")))
+        assert_that(paused, is_not(has_key("requested")))
+
+
+def test_a_stop_made_to_restart_the_agent_is_not_a_pause():
+    posthog = MockPostHogModule()
+    with given(_given(posthog)) as context:
+        _handle(context, _agent_stopped(context, str(uuid7())))
+
+        assert_that(_events(posthog.batches[0]), equal_to([AGENT_STOPPED]))
+
+
+def test_an_idle_autostop_is_not_a_pause():
+    posthog = MockPostHogModule()
+    with given(_given(posthog)) as context:
+        event = _envelope(
+            context,
+            AGENT_STOPPED,
+            {
+                "organization_id": str(context.organization.id),
+                "agent_id": str(uuid7()),
+                "agent_name": "Agent",
+                "previous_status": "RUNNING",
+                "new_status": "STOPPED",
+                "runtime": "HERMES",
+                "idle_days": 7,
+            },
+            ActorIdentity(type=ActorIdentityType.SYSTEM, id="agent-autostop", organization_id=context.organization.id),
+        )
+
+        _handle(context, event)
+
+        assert_that(posthog.batches, equal_to([]))
+
+
+def _subscription_changed(context, change: str | None, scheduled_tier_id: str | None = None) -> DomainEventEnvelope:
+    return _envelope(
+        context,
+        ORGANIZATION_SUBSCRIPTION_CHANGED,
+        {
+            "organization_id": str(context.organization.id),
+            "subscription_id": str(uuid7()),
+            "tier_id": str(uuid7()),
+            "provider": "stripe",
+            "status": "active",
+            "current_period_end": OCCURRED_AT.isoformat(),
+            "cancel_at_period_end": change == "cancel_scheduled",
+            "change": change,
+            "scheduled_tier_id": scheduled_tier_id,
+            "actor_display": "Owner Person",
+            "subject_display": "Acme",
+        },
+    )
+
+
+def test_a_scheduled_cancellation_is_sent_as_subscription_cancelled():
+    posthog = MockPostHogModule()
+    with given(_given(posthog)) as context:
+        event = _subscription_changed(context, "cancel_scheduled")
+
+        _handle(context, event)
+
+        (capture,) = [m for m in posthog.batches[0] if m["event"] != "$groupidentify"]
+        assert_that(capture["event"], equal_to("subscription.cancelled"))
+        assert_that(capture["uuid"], equal_to(str(uuid5(event.event_id, "subscription.cancelled"))))
+        assert_that(
+            capture["properties"],
+            has_entries(
+                {
+                    "subscription_id": event.payload["subscription_id"],
+                    "tier_id": event.payload["tier_id"],
+                    "provider": "stripe",
+                    "organization_id": str(context.organization.id),
+                }
+            ),
+        )
+        assert_that(capture["properties"], is_not(has_key("subject_display")))
+
+
+def test_a_scheduled_downgrade_is_sent_as_subscription_downgraded_with_the_lower_tier():
+    posthog = MockPostHogModule()
+    with given(_given(posthog)) as context:
+        scheduled_tier_id = str(uuid7())
+
+        _handle(context, _subscription_changed(context, "downgrade_scheduled", scheduled_tier_id))
+
+        assert_that(_events(posthog.batches[0]), equal_to(["subscription.downgraded"]))
+        properties = _capture(posthog.batches[0], "subscription.downgraded")["properties"]
+        assert_that(properties["scheduled_tier_id"], equal_to(scheduled_tier_id))
+
+
+@pytest.mark.parametrize("change", ["tier", "cancel_withdrawn", "downgrade_withdrawn", None])
+def test_other_subscription_changes_send_nothing(change):
+    posthog = MockPostHogModule()
+    with given(_given(posthog)) as context:
+        _handle(context, _subscription_changed(context, change))
+
+        assert_that(posthog.batches, equal_to([]))
+
+
+def _connection_created(context, first_in_organization: bool) -> DomainEventEnvelope:
+    return _envelope(
+        context,
+        COMMUNICATION_CONNECTION_CREATED,
+        {
+            "organization_id": str(context.organization.id),
+            "agent_id": str(uuid7()),
+            "connection_id": str(uuid7()),
+            "platform_key": "slack",
+            "runtime": "OPENCLAW",
+            "first_in_organization": first_in_organization,
+            "actor_display": "Admin Person",
+            "subject_display": "Support Slack",
+        },
+    )
+
+
+def test_the_first_connection_is_sent_as_agent_deployed_and_integration_connected():
+    posthog = MockPostHogModule()
+    with given(_given(posthog)) as context:
+        event = _connection_created(context, first_in_organization=True)
+
+        _handle(context, event)
+
+        batch = posthog.batches[0]
+        assert_that(_events(batch), equal_to(["agent.deployed", "integration.connected"]))
+        expected = {
+            "agent_id": event.payload["agent_id"],
+            "connection_id": event.payload["connection_id"],
+            "channel": "slack",
+            "runtime": "OPENCLAW",
+        }
+        for name in ("agent.deployed", "integration.connected"):
+            assert_that(_capture(batch, name)["properties"], has_entries(expected))
+            assert_that(_capture(batch, name)["properties"], is_not(has_key("first_in_organization")))
+        assert_that(json.dumps(batch), is_not(contains_string("Support Slack")))
+
+
+def test_a_later_connection_is_sent_only_as_agent_deployed():
+    posthog = MockPostHogModule()
+    with given(_given(posthog)) as context:
+        _handle(context, _connection_created(context, first_in_organization=False))
+
+        assert_that(_events(posthog.batches[0]), equal_to(["agent.deployed"]))
+
+
+@pytest.mark.parametrize(
+    ("event_name", "feature_name", "extra"),
+    [
+        (AGENT_MEMORY_ENABLED, "agent_memory", {}),
+        (AGENT_FILE_SYNC_DISABLED, None, {}),
+        (
+            SHARED_TRANSCRIPT_CREATED,
+            "shared_transcript",
+            {"shared_transcript_id": str(uuid7()), "title": "Private title", "message_count": 3},
+        ),
+        (
+            PLAYBOOK_EXTRACTION_REQUESTED,
+            "playbook_extraction",
+            {"extraction_id": str(uuid7()), "skill_id": None, "skill_name": "Private skill", "window_days": 7},
+        ),
+    ],
+)
+def test_feature_events_are_sent_as_feature_used_with_the_feature_name(event_name, feature_name, extra):
+    posthog = MockPostHogModule()
+    with given(_given(posthog)) as context:
+        agent_id = str(uuid7())
+        event = _envelope(
+            context,
+            event_name,
+            {
+                "organization_id": str(context.organization.id),
+                "agent_id": agent_id,
+                **extra,
+                "actor_display": "Admin Person",
+                "subject_display": "Agent",
+            },
+        )
+
+        _handle(context, event)
+
+        if feature_name is None:
+            # Not a feature use, and not subscribed: sent under its own name only if delivered.
+            assert_that(_events(posthog.batches[0]), equal_to([AGENT_FILE_SYNC_DISABLED]))
+            return
+        assert_that(_events(posthog.batches[0]), equal_to(["feature.used"]))
+        properties = _capture(posthog.batches[0], "feature.used")["properties"]
+        assert_that(properties, has_entries({"feature_name": feature_name, "agent_id": agent_id}))
+        assert_that(json.dumps(properties), is_not(contains_string("Private")))
+
+
+def test_an_organization_mcp_server_is_sent_as_feature_used_without_an_agent():
+    posthog = MockPostHogModule()
+    with given(_given(posthog)) as context:
+        event = _envelope(
+            context,
+            ORGANIZATION_MCP_SERVER_CREATED,
+            {"organization_id": str(context.organization.id), "mcp_server_id": str(uuid7()), "agent_id": None},
+        )
+
+        _handle(context, event)
+
+        properties = _capture(posthog.batches[0], "feature.used")["properties"]
+        assert_that(properties["feature_name"], equal_to("mcp_server"))
+        assert_that(properties, is_not(has_key("agent_id")))

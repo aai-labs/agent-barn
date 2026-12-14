@@ -65,7 +65,7 @@ from api.domains.events.catalog import (
     PRODUCT_ANALYTICS_HANDLER,
     SECURITY_AUDIT_HANDLER,
 )
-from api.domains.events.models import EventDeliveryStatus, OutboxMessage
+from api.domains.events.models import ActorIdentity, ActorIdentityType, EventDeliveryStatus, OutboxMessage
 from api.domains.events.processor import EventDeliveryProcessor
 from api.domains.events.repository import OutboxMessageRepository
 from api.domains.events.security_audit import SecurityAuditRepository
@@ -1796,6 +1796,22 @@ def test_stop_agent_clears_the_runtime_config_digest():
             assert_that(persisted.running_config_digest, equal_to(""))
 
 
+def test_a_restart_under_a_members_name_is_not_a_requested_stop():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        actor = ActorIdentity(
+            type=ActorIdentityType.MEMBERSHIP,
+            id=str(context.organization_user.id),
+            organization_id=context.organization.id,
+        )
+
+        with when("a change restarts the running Agent as the member who made it"):
+            context.injector.get(AgentService).restart_to_apply(context.agent.id, actor)
+
+        with then("its stop is recorded without being marked as asked for"):
+            (stopped,) = [m for m in _outbox_messages(context) if m.event_name == AGENT_STOPPED]
+            assert_that(stopped.payload.get("requested"), equal_to(None))
+
+
 def test_stop_agent_emits_stopped_domain_event_and_delivery():
     with given(
         [
@@ -1815,6 +1831,7 @@ def test_stop_agent_emits_stopped_domain_event_and_delivery():
             assert_that(len(stopped_events), equal_to(1))
             assert_that(stopped_events[0].payload["previous_status"], equal_to(AgentStatus.RUNNING.value))
             assert_that(stopped_events[0].payload["new_status"], equal_to(AgentStatus.STOPPED.value))
+            assert_that(stopped_events[0].payload["requested"], equal_to(True))
             deliveries = context.injector.get(AgentRepository).outbox_repository.list_deliveries_for_event(
                 stopped_events[0].event_id
             )
@@ -4322,7 +4339,7 @@ def test_start_agent_injects_role_scope_policy_into_agents_md_openclaw():
             config_map = k8s.create_config_map.call_args.args[1]
             agents_md = config_map.data["AGENTS.md"]
             assert_that(agents_md, contains_string("## Role Scope"))
-            assert_that(agents_md, contains_string("out of scope"))
+            assert_that(agents_md, contains_string("Decline an out-of-scope request"))
 
 
 def test_start_agent_injects_role_scope_policy_into_agents_md_hermes():
@@ -4338,7 +4355,29 @@ def test_start_agent_injects_role_scope_policy_into_agents_md_hermes():
             config_map = k8s.create_config_map.call_args.args[1]
             agents_md = config_map.data["AGENTS.md"]
             assert_that(agents_md, contains_string("## Role Scope"))
-            assert_that(agents_md, contains_string("out of scope"))
+            assert_that(agents_md, contains_string("Decline an out-of-scope request"))
+
+
+@pytest.mark.parametrize("agent_type", [AgentType.OPENCLAW, AgentType.HERMES])
+def test_start_agent_gives_coworker_rules_and_its_integrations_settings_link(agent_type) -> None:
+    preconditions = _GIVEN_WITH_HERMES_IMAGE if agent_type == AgentType.HERMES else _GIVEN
+    with given([*preconditions, there_is_an_agent(agent_type=agent_type)]) as context:
+        client: TestClient = context.client
+        k8s: MagicMock = context.injector.get(KubernetesClient)
+
+        with when("the agent starts"):
+            response = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+
+        with then("AGENTS.md carries the coworker rules and links to the agent's own Integrations settings"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            agents_md = k8s.create_config_map.call_args.args[1].data["AGENTS.md"]
+            assert_that(agents_md, contains_string("## Working with people"))
+            assert_that(
+                agents_md,
+                contains_string(
+                    f"/dashboard/{context.agent.organization_id}/agents/{context.agent.id}/configuration?section=keys"
+                ),
+            )
 
 
 _OVERSIZED_AGENTS_MD = "# Rules\n\n" + "x" * OPENCLAW_BOOTSTRAP_MAX_CHARS

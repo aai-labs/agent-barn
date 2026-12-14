@@ -22,6 +22,11 @@ NEEDED += [("get", "hindsight-litellm-hashes"), ("update", "hindsight-litellm-ha
 # Public cluster only: k8s/agent-farm-user.yaml is the sole grant. The shared
 # cluster's tenant Role already allows get on every Secret.
 PUBLIC_ONLY = [("get", "hindsight-litellm-hashes")]
+# Prometheus service discovery and kube-state-metrics run as agent-farm-user
+# too, and read these in the namespace. kube-state-metrics' claim sizes keep
+# the Agent volume alerts from firing on a host's disk. Public cluster only:
+# the shared cluster's tenant Role already allows reading them.
+READ_PUBLIC_ONLY = ["pods", "services", "endpoints", "persistentvolumeclaims"]
 
 
 def allows(rules, verb, name):
@@ -36,6 +41,16 @@ def allows(rules, verb, name):
     return False
 
 
+def reads(rules, resource):
+    return any(
+        "" in r.get("apiGroups", [])
+        and resource in r.get("resources", [])
+        and not r.get("resourceNames")
+        and {"get", "list", "watch"} <= set(r.get("verbs", []))
+        for r in rules
+    )
+
+
 failures = []
 for path in MANIFESTS:
     role = next(
@@ -47,6 +62,10 @@ for path in MANIFESTS:
     for verb, name in needed:
         if not allows(role["rules"], verb, name):
             failures.append(f"{path}: Role doesn't allow {verb} on secrets/{name or '*'}")
+    if path == "k8s/agent-farm-user.yaml":
+        for resource in READ_PUBLIC_ONLY:
+            if not reads(role["rules"], resource):
+                failures.append(f"{path}: Role doesn't allow get/list/watch on {resource}")
 
 if failures:
     print("SA permission checks FAILED:")

@@ -150,6 +150,7 @@ def test_the_catalog_starts_with_the_pricing_page_tiers_switched_off():
                 price_usd="0.00",
                 one_time_credit_usd="10.00",
                 agent_limit=1,
+                bot_limit=5,
                 allowed_platform_keys=["agentbarn_telegram", "web"],
                 features=["team"],
                 is_system=True,
@@ -176,7 +177,9 @@ def test_the_catalog_starts_with_the_pricing_page_tiers_switched_off():
         )
         assert_that(
             none,
-            has_entries(activation="none", agent_limit=0, allowed_platform_keys=[], features=[], is_system=True),
+            has_entries(
+                activation="none", agent_limit=0, bot_limit=0, allowed_platform_keys=[], features=[], is_system=True
+            ),
         )
 
 
@@ -212,6 +215,7 @@ def test_a_created_tier_is_listed_and_audited_with_its_values():
                 price_usd=250.0,
                 monthly_usage_usd=250.0,
                 agent_limit=10,
+                bot_limit=5,
             ),
         )
 
@@ -226,6 +230,8 @@ def test_a_created_tier_is_listed_and_audited_with_its_values():
         {"activation": "contact", "monthly_usage_usd": "0"},
         {"activation": "contact", "monthly_usage_usd": "0", "contact_url": "http://example.com/talk"},
         {"agent_limit": 0},
+        {"bot_limit": -1},
+        {"bot_limit": 11},
         {"allowed_platform_keys": ["myspace"]},
         {"features": ["unlimited_everything"]},
         {"key": "Cloud 3"},
@@ -273,24 +279,27 @@ def test_keys_and_names_are_unique():
 
 def test_each_changed_setting_leaves_one_event_and_an_unchanged_save_none():
     with given(_admin_given("tier-admin-patch@example.com")) as context:
-        response = _patch(context, "cloud_2", {"enabled": True, "agent_limit": 5, "price_note": "per month"})
+        response = _patch(
+            context, "cloud_2", {"enabled": True, "agent_limit": 5, "bot_limit": 8, "price_note": "per month"}
+        )
 
         assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
-        assert_that(response.json(), has_entries(enabled=True, agent_limit=5))
+        assert_that(response.json(), has_entries(enabled=True, agent_limit=5, bot_limit=8))
         events = _events(context, PLATFORM_TIER_CHANGED)
         assert_that(
             [event.payload for event in events],
             contains_inanyorder(
                 has_entries(setting="enabled", previous=False, current=True, subject_display="Cloud Tier 2"),
                 has_entries(setting="agent_limit", previous=4, current=5),
+                has_entries(setting="bot_limit", previous=5, current=8),
             ),
         )
 
         with when("the same values are saved again"):
-            _patch(context, "cloud_2", {"enabled": True, "agent_limit": 5})
+            _patch(context, "cloud_2", {"enabled": True, "agent_limit": 5, "bot_limit": 8})
 
         with then("nothing more is recorded"):
-            assert_that(_events(context, PLATFORM_TIER_CHANGED), has_length(2))
+            assert_that(_events(context, PLATFORM_TIER_CHANGED), has_length(3))
 
 
 def test_amounts_are_audited_as_numbers_and_platforms_can_be_opened_to_all():

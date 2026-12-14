@@ -1,6 +1,7 @@
-"""Decisions: typed questions that platform features ask a decision model about an Agent.
+"""Decisions: typed questions that platform features ask a decision model.
 
-A feature asks through `DecisionService.decide` with the question types from
+A feature asks about an Agent through `DecisionService.decide`, and about anything else through
+`DecisionService.decide_with_key`, with the question types from
 `api.infrastructure.litellm.decisions` and gets typed answers back. Which model answers
 is a setting, not code: Platform Administrators choose it from OpenRouter's decision models
 and the stored models LiteLLM's map says serve decisions, and `DECISION_DEFAULT_MODEL` answers
@@ -77,8 +78,9 @@ def _stored_supports_decisions(
 class DecisionService:
     """Asks decision models on behalf of platform features.
 
-    Every call is billed to the Agent's own LiteLLM key, as Playbook Extraction is, so
-    it lands in the Agent's spend and counts against its limits.
+    `decide` bills the Agent's own LiteLLM key, as Playbook Extraction does, so the call
+    lands in the Agent's spend and counts against its limits. `decide_with_key` bills
+    the LiteLLM key the caller passes.
     """
 
     repository: PlatformDecisionRepository
@@ -117,6 +119,18 @@ class DecisionService:
             if rejection.failure != DecisionFailure.KEY_OR_MODEL_REJECTED or not self._key_models_changed(agent_id):
                 raise
         return self.client.decide(api_key, slug, state, questions, timeout_seconds=timeout_seconds)
+
+    def decide_with_key(
+        self,
+        api_key: str,
+        state: str | Mapping[str, object] | Sequence[object],
+        questions: Mapping[str, Question],
+        *,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    ) -> DecisionResult:
+        if not self.config.litellm_base_url:
+            raise DecisionError(DecisionFailure.UNAVAILABLE)
+        return self.client.decide(api_key, self.current_model(), state, questions, timeout_seconds=timeout_seconds)
 
     def _key_models_changed(self, agent_id: UUID) -> bool:
         try:

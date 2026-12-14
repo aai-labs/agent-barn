@@ -42,7 +42,7 @@ from api.domains.llm_providers.models import OPENROUTER_SLUG
 from api.domains.onboarding.settings_service import TrialSettingsService
 from api.domains.organizations.exceptions import OrganizationCreationLimitReached
 from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
-from api.domains.organizations.lookup import OrganizationAgentLimit
+from api.domains.organizations.lookup import OrganizationAgentLimit, OrganizationBotLimit
 from api.domains.organizations.models import (
     CreditGrantKind,
     Organization,
@@ -57,6 +57,7 @@ from api.domains.organizations.repository import OrganizationRepository
 from api.domains.organizations.settings_service import OrganizationSettingsService
 from api.domains.rbac.catalog import ORG_OWNER_ONLY_ROLES, PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
+from api.domains.template_checks.keys import TemplateCheckKeys
 from api.domains.usage.guard import UsageGuard
 from api.domains.usage.plans import OrganizationPlans
 from api.infrastructure.litellm.client import ONE_OFF_BUDGET_WINDOW
@@ -87,6 +88,7 @@ class OrganizationService:
     agent_settings_lookup: AgentSettingsLookupService
     agent_repository: AgentRepository
     memory_keys: MemoryKeyRepository
+    template_check_keys: TemplateCheckKeys
     trial_settings: TrialSettingsService
     organization_settings: OrganizationSettingsService
     usage: UsageGuard
@@ -118,6 +120,7 @@ class OrganizationService:
             if organization.is_trial:
                 organization.trial_agent_limit = organization.agent_limit
                 organization.trial_agent_limit_reached = organization.agent_limit_reached
+        organization.bot_limit = self._bot_limit_in_force(organization.bot_limit, plan.bot_limit)
         return organization
 
     def get_platform_organization(self, organization_id: UUID) -> PlatformOrganizationRead:
@@ -136,7 +139,13 @@ class OrganizationService:
         organization.agent_limit_in_force = self._agent_limit_in_force(
             organization.agent_limit, organization.is_trial, plan.agent_limit
         )
+        organization.bot_limit_in_force = self._bot_limit_in_force(organization.bot_limit, plan.bot_limit)
         return organization
+
+    def _bot_limit_in_force(self, own: int | None, tier_limit: int | None) -> int:
+        return OrganizationBotLimit(own=own, tier=tier_limit).in_force(
+            default=self.organization_settings.default_bot_limit
+        )
 
     def _agent_limit_in_force(self, own: int | None, is_trial: bool, tier_limit: int | None) -> int | None:
         return OrganizationAgentLimit(own=own, is_trial=is_trial, tier=tier_limit).in_force(
@@ -370,6 +379,26 @@ class OrganizationService:
         result = self.organization_repository.set_agent_limit_with_event(
             organization_id,
             agent_limit,
+            actor=resolve_actor_identity(context, organization_id),
+            actor_display=context.user.full_name or context.user.email,
+        )
+        if result is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=f"Organization {organization_id} not found"
+            )
+        self.event_delivery_dispatcher.enqueue_immediate(result[1])
+        return self.get_platform_organization(organization_id)
+
+    def set_bot_limit(
+        self, organization_id: UUID, bot_limit: int | None, context: CurrentUserContext
+    ) -> PlatformOrganizationRead:
+        """Set how many Bots each of an Organization's Parent Agents may hold; None returns it
+        to its Tier's or the default. Bots it already has are kept: a lower limit only stops
+        new ones."""
+        context.require_platform_admin()
+        result = self.organization_repository.set_bot_limit_with_event(
+            organization_id,
+            bot_limit,
             actor=resolve_actor_identity(context, organization_id),
             actor_display=context.user.full_name or context.user.email,
         )
@@ -639,14 +668,19 @@ class OrganizationService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(f"Delete this organization's agents before deleting it ({active_agents} still active)."),
             )
+
+        def keep_keys_to_delete(session: Session) -> None:
+            self.memory_keys.enqueue_deletion(organization.id, session)
+            self.template_check_keys.enqueue_deletion(organization.id, session)
+
         delivery_ids = self.organization_repository.delete_with_event(
             organization.id,
             ActorIdentity(type=ActorIdentityType.USER, id=context.user.id),
-            before_delete=lambda session: self.memory_keys.enqueue_deletion(organization.id, session),
+            before_delete=keep_keys_to_delete,
         )
         self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
         try:
             self.memory_keys.revoke_pending(self.llm_budgets.litellm.revoke_memory_key, organization_id=organization.id)
         except Exception as exc:
             # The durable cleanup intent already committed with deletion.
-            logger.warning("Memory credential cleanup deferred: %s", type(exc).__name__)
+            logger.warning("Credential cleanup deferred: %s", type(exc).__name__)

@@ -61,6 +61,7 @@ export function TiersSettings() {
               <th className="px-4 py-2.5 font-medium">Price</th>
               <th className="px-4 py-2.5 font-medium">Usage</th>
               <th className="px-4 py-2.5 font-medium">Agents</th>
+              <th className="px-4 py-2.5 font-medium">Bots per agent</th>
               <th className="px-4 py-2.5 font-medium">Offered</th>
               <th className="px-4 py-2.5" aria-label="Actions" />
             </tr>
@@ -92,6 +93,9 @@ export function TiersSettings() {
                   </td>
                   <td className="px-4 py-3 align-top" style={{ color: "var(--ink)" }}>
                     {tier.agentLimit}
+                  </td>
+                  <td className="px-4 py-3 align-top" style={{ color: "var(--ink)" }}>
+                    {tier.botLimit}
                   </td>
                   <td className="px-4 py-3 align-top">
                     <button

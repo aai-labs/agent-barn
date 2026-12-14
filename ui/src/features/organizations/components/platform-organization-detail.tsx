@@ -21,6 +21,7 @@ import { usePlatformOrganization } from "../hooks/use-platform-organization";
 import { usePlatformOrganizationMembers } from "../hooks/use-platform-organization-members";
 import type { PlatformOrganizationMember } from "../schemas";
 import { AgentLimitCard } from "./agent-limit-card";
+import { BotLimitCard } from "./bot-limit-card";
 import { TierCard } from "./tier-card";
 import { LlmBudgetCard } from "./llm-budget-card";
 import { TrialCard } from "./trial-card";
@@ -156,6 +157,8 @@ export function PlatformOrganizationDetail({ organizationId }: { organizationId:
       <TierCard organization={organization} />
 
       <AgentLimitCard organization={organization} />
+
+      <BotLimitCard organization={organization} />
 
       <TrialCard organization={organization} />
 

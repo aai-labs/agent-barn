@@ -50,6 +50,19 @@ unchanged. Downgrade retains created Organizations and Memberships to preserve u
 work. It makes no external calls; existing reconciliation and first-Agent-key
 provisioning apply. See [Identity and Organizations](../features/identity-and-organizations.md#organization-creation-and-membership-flows).
 
+Migration `e7a3c9b1d5f2` requests artifact storage for every live Agent that has no
+`artifact_bucket` row, which is every Agent created before Agent creation requested it.
+It is a one-time data backfill: it writes PENDING rows only, makes no Garage calls, and
+skips Agents that already have a row in any state. It does not read
+`ARTIFACT_S3_ENDPOINT_URL`. Without `AGENT_TOKEN_ENCRYPTION_KEY` it logs a warning and
+requests nothing; those Agents keep the **Provision** action. The
+artifact maintenance pass then provisions up to 100 buckets per pass (every ten minutes
+in Kubernetes, where `artifacts.purgeEnabled` must be on; every ten seconds in Compose).
+Where storage is not configured the rows wait unused. Downgrade removes only the
+requests it wrote that maintenance has not yet attempted; attempted, failed and ready
+ones stay, because their buckets and keys may already exist. See
+[Agent artifacts](../features/agent-artifacts.md#per-agent-storage-authority).
+
 ```bash
 make migrate          # upgrade the configured database to head
 make makemigrations   # autogenerate a revision after prompting for its message
@@ -550,7 +563,7 @@ Business events go to the Agent Barn PostHog project (EU) through the `product_a
 - **Installation label.** Events use the `WEB_APP_URL` hostname for remote installs, or `local-<first 8 UUID characters>` for localhost, loopback, unspecified IPs, or a missing host. The `installation_environment` property labels these as `remote` or `local`; it does not control telemetry. A developer stack with a custom domain is labelled remote. There is no name override, and URL changes preserve the Installation UUID. See [`../features/product-analytics.md`](../features/product-analytics.md).
 - **`ANALYTICS_POSTHOG_HOST`** and **`ANALYTICS_POSTHOG_PROJECT_TOKEN`** default to the EU host and the Agent Barn project token committed in `api/core/config.py`. Override them only to point an install at a test receiver. The project token is write-only and public by design; never commit a personal API key (`phx_`).
 - **Message counts CronJob.**
-  - `analytics-message-counts` runs at minute 15 each hour (`analyticsMessageCounts.schedule`). It sends the previous closed hour's counts.
+  - `analytics-message-counts` runs at minute 15 each hour (`analyticsMessageCounts.schedule`). It sends the previous closed hour's counts, then that hour's first runs and activations.
   - The chart renders it only when `analyticsEnabled` is `"true"`.
   - Run the same pass by hand with `make report-message-counts`.
   - It reads `ANALYTICS_*` from the API Secret only. A `kubectl set env` on the Deployments does not reach it, so override the CronJob itself when pointing a test stack at a recording endpoint.
@@ -905,6 +918,9 @@ That editorial process does not change tag, image, or deployment rules.
   dashboards ConfigMap is deliberately not labeled `grafana_dashboard` — the
   cluster's central Grafana imports that label from every namespace.
 - Required GitHub Actions config: secrets `SLACK_ALERTS_WEBHOOK_URL` (incoming webhook for `#alerts`), `GRAFANA_ADMIN_PASSWORD`, and `MONITORING_WEB_PASSWORD` / `STAGING_MONITORING_WEB_PASSWORD` (basic auth on Prometheus and Alertmanager, which agent pods can otherwise reach in-namespace; 12+ alphanumeric, e.g. `openssl rand -hex 16`); variable `GRAFANA_HOST` (DNS must resolve for the http01 challenge). The credits metric polls `GET /key` for the key's `limit_remaining`, using the OpenRouter key saved in Platform Admin settings, or the `OPENROUTER_API_KEY` secret while none is saved; for `OpenRouterCreditsLow` to be meaningful, set a credit limit on that key at openrouter.ai — an unlimited key reports `+Inf`.
+- Volume alerts (AF-543, AF-544) warn when a volume has been 75% full for 15 minutes and are critical at 90%, the levels [environment health](../features/environment-health.md) shows. `AgentVolumeNearlyFull` reads the figures each Agent's health server reports; `PlatformVolumeNearlyFull` reads a `volume-stats` sidecar beside each postgres release, the Prometheus server and Alertmanager (`files/volume_stats.py`, `statvfs` on a read-only mount), and Garage's own `garage_local_disk_*` figures, which its NetworkPolicy lets the Prometheus server scrape. Recording rules in the `agent-barn.volumes` group put them all in one shape by claim name, for the platform and node alerts; `AgentVolumeNearlyFull` keeps reading the Agents' own series. Organizations also hear of their own Agents' volumes by email, from the API's `volume-alerts` CronJob ([Agent storage sizes](../features/agent-storage-sizes.md#how-full-it-is)); `volumeAlerts.enabled: false` in the API chart turns those off for the whole deployment.
+  - A figure counts for its volume only when it is no larger than 1.25 times the claim kube-state-metrics reports. On storage that doesn't enforce sizes (local-path, as on the shared k3s cluster) every volume reports its node's disk instead; those figures raise `NodeDiskNearlyFull`, once per node at the fullest figure on it. kube-state-metrics needs to read volume claims for any of this: the shared cluster's tenant Role allows it, and elsewhere `k8s/agent-farm-user.yaml` grants it (`deploy.sh` applies it). Without it every volume alert stays silent rather than alerting on a figure it can't place. The bound is the claim's request, since what a volume was given is on its PersistentVolume, which a tenant cannot read: where storage gives a volume much more than it asked for (a provider's minimum size), these alerts stay quiet, while environment health, which reads the claim's capacity, and the emails still see it.
+  - A running Agent reports its volume only once it is updated to a healthz script that does. A volume nothing runs on reports nothing and does not alert.
 - Monitoring verification and its prerequisites live in
   [`testing.md`](testing.md#verification-commands). CI selects
   `.github/workflows/monitoring.yml` for `helm/monitoring/**` changes.

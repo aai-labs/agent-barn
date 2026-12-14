@@ -43,6 +43,11 @@ import { cn } from "@/lib/utils";
 import { ShareThreadDialog } from "@/features/shared-transcripts/components/share-thread-dialog";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
+import { connectionLinksIn, withoutConnectionLinkLines } from "@/features/custom-api/chat-links";
+import {
+  CONNECTION_LINK_DATA_PART,
+  ConnectionLinkChatCardRenderer,
+} from "@/features/custom-api/components/connection-link-chat-card";
 import { workflowLinksIn } from "@/features/workflows/chat-links";
 import {
   WORKFLOW_LINK_DATA_PART,
@@ -74,23 +79,36 @@ const PROMPT_PREVIEW_LENGTH = 140;
 
 const WebChatAgentIdContext = createContext("");
 
-/** Each workflow or run page the Agent's message links to becomes a card under it. */
-function convertMessageIn(organizationId: string) {
-  return (message: WebChatMessage): ThreadMessageLike => convertMessage(message, organizationId);
+/**
+ * Each workflow or run page, and each of this Agent's connection pages, that the Agent's message
+ * links to becomes a card under it. A connection link on a line of its own is left out of the
+ * text, since its card stands in for it.
+ */
+function convertMessageIn(organizationId: string, agentId: string) {
+  // The Agent's connection link names this web app's own address; any other host is not the page.
+  const host = typeof window === "undefined" ? "" : window.location.host;
+  return (message: WebChatMessage): ThreadMessageLike => convertMessage(message, organizationId, agentId, host);
 }
 
-function convertMessage(message: WebChatMessage, organizationId: string): ThreadMessageLike {
+function convertMessage(
+  message: WebChatMessage,
+  organizationId: string,
+  agentId: string,
+  host: string,
+): ThreadMessageLike {
   const failureMessage = ["DEAD_LETTERED", "UNAVAILABLE"].includes(message.deliveryStatus)
     ? message.errorMessage || WEB_CHAT_FAILURE_FALLBACK
     : null;
   const assistant = message.direction === "OUTBOUND";
   const cards = assistant ? workflowLinksIn(message.content, organizationId) : [];
+  const connectionLinks = assistant && host ? connectionLinksIn(message.content, organizationId, agentId, host) : [];
   return {
     id: message.id,
     role: assistant ? "assistant" : "user",
     content: [
-      { type: "text", text: message.content },
+      { type: "text", text: withoutConnectionLinkLines(message.content, connectionLinks) },
       ...cards.map((link) => ({ type: "data" as const, name: WORKFLOW_LINK_DATA_PART, data: link })),
+      ...connectionLinks.map((link) => ({ type: "data" as const, name: CONNECTION_LINK_DATA_PART, data: link })),
       ...(message.approval
         ? [{ type: "data" as const, name: APPROVAL_DATA_PART, data: message.approval }]
         : []),
@@ -218,7 +236,7 @@ function ChatThread({
     messages,
     isDisabled: !isAgentWorking || !canSend,
     isRunning: isAgentWorking && isAwaitingReply,
-    convertMessage: useMemo(() => convertMessageIn(organizationId), [organizationId]),
+    convertMessage: useMemo(() => convertMessageIn(organizationId, agentId), [organizationId, agentId]),
     onNew: async (message) => {
       const part = message.content.find((candidate) => candidate.type === "text");
       const text = part?.type === "text" ? part.text : "";
@@ -241,6 +259,7 @@ function ChatThread({
           onAnswer={answerApproval}
         />
         <WorkflowChatCardRenderer organizationId={organizationId} />
+        <ConnectionLinkChatCardRenderer agentId={agentId} />
         <div ref={threadRef} className="@container relative h-full">
           <Thread
             components={{ UserMessage: WebChatUserMessage, ComposerAttachment: WebChatComposerAttachment }}

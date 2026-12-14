@@ -55,11 +55,13 @@ from api.domains.communications.models import (
 )
 from api.domains.communications.operations import CommunicationOperationalRepository
 from api.domains.communications.repository import CommunicationConnectionRepository
+from api.domains.events.catalog import COMMUNICATION_CONNECTION_CREATED
 from api.domains.events.models import OutboxMessage
 from api.domains.rbac.catalog import AGENT_VIEWER_ROLE_ID, PERMISSION_ID_BY_KEY, PermissionKey
 from api.domains.rbac.models import AgentAccessRole, AgentAccessRolePermission
 from api.domains.users.organization_users.models import OrganizationRole
 from api.domains.users.organization_users.repository import OrganizationUserRepository
+from api.domains.web_chat.service import WebChatService
 from api.infrastructure.crypto import decrypt_token, encrypt_token
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -476,6 +478,67 @@ def test_email_connection_is_created_without_any_per_agent_credential() -> None:
                     select(CommunicationConnection).where(CommunicationConnection.id == UUID(body["id"]))
                 ).one()
                 assert_that(connection.model_dump(), not_(has_key("driver_key_encrypted")))
+
+
+def web_chat_is_opened(context) -> None:
+    context.injector.get(WebChatService)._get_or_create_connection(context.agent.id, context.organization.id)
+
+
+def test_creating_connections_records_who_deployed_the_agent_and_whether_it_was_the_first() -> None:
+    with given(_GIVEN) as context:
+        with when("after Web Chat is opened, I connect the Agent to Slack and then to Telegram"):
+            web_chat_is_opened(context)
+            first = context.client.post(_base(context), json=_slack_payload(), headers=_auth(context))
+            second = context.client.post(_base(context), json=_telegram_payload(), headers=_auth(context))
+
+        with then("each records a connection.created Event, only the first marked first, without credentials"):
+            assert_that(first.status_code, equal_to(status.HTTP_201_CREATED))
+            assert_that(second.status_code, equal_to(status.HTTP_201_CREATED))
+            with Session(context.postgres_delegate.engine) as session:
+                events = list(
+                    session.exec(
+                        select(OutboxMessage)
+                        .where(
+                            OutboxMessage.organization_id == context.organization.id,
+                            OutboxMessage.event_name == COMMUNICATION_CONNECTION_CREATED,
+                        )
+                        .order_by(col(OutboxMessage.created_at))
+                    ).all()
+                )
+            assert_that(
+                [
+                    (
+                        event.payload["connection_id"],
+                        event.payload["platform_key"],
+                        event.payload["first_in_organization"],
+                        event.payload["agent_id"],
+                        event.payload["runtime"],
+                        event.actor["type"],
+                    )
+                    for event in events
+                ],
+                equal_to(
+                    [
+                        (
+                            first.json()["id"],
+                            "slack",
+                            True,
+                            str(context.agent.id),
+                            context.agent.agent_type,
+                            "MEMBERSHIP",
+                        ),
+                        (
+                            second.json()["id"],
+                            "telegram",
+                            False,
+                            str(context.agent.id),
+                            context.agent.agent_type,
+                            "MEMBERSHIP",
+                        ),
+                    ]
+                ),
+            )
+            assert_that(str([event.payload for event in events]), not_(contains_string(TEST_SLACK_BOT_TOKEN)))
 
 
 @pytest.mark.parametrize("payload_factory", [_slack_payload, _discord_payload, _telegram_payload])
@@ -1118,7 +1181,10 @@ def test_connection_diagnostics_and_reconnect_preserve_safe_operational_history(
                 events = list(
                     session.exec(
                         select(OutboxMessage)
-                        .where(OutboxMessage.organization_id == context.organization.id)
+                        .where(
+                            OutboxMessage.organization_id == context.organization.id,
+                            OutboxMessage.event_name != COMMUNICATION_CONNECTION_CREATED,
+                        )
                         .order_by(col(OutboxMessage.created_at))
                     ).all()
                 )

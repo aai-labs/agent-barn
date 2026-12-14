@@ -1,7 +1,7 @@
 """add Agent Webhook authentication mode
 
 Revision ID: 95f22af4c8b3
-Revises: a7c3e9f41b28
+Revises: f2c8d4b6a017
 Create Date: 2026-12-09
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "95f22af4c8b3"
-down_revision: str | Sequence[str] | None = "a7c3e9f41b28"
+down_revision: str | Sequence[str] | None = "f2c8d4b6a017"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

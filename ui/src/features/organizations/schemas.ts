@@ -21,6 +21,9 @@ export const OrganizationSchema = z.object({
   // How many agents a trial may run; only the organization read carries it.
   trialAgentLimit: z.number().int().nullable().optional(),
   trialAgentLimitReached: z.boolean().optional(),
+  // How many bots each of its agents may hold. The organization read gives the limit in
+  // force; a create or update reads the organization's own, null when it follows the default.
+  botLimit: z.number().int().nullable().optional(),
   // The tier it is on, null when it has none; only the organization read carries these three.
   tier: OrganizationTierSchema.nullable().optional(),
   entitlements: TierEntitlementsSchema.nullable().optional(),
@@ -99,6 +102,10 @@ export const PlatformOrganizationSchema = z.object({
   // force (null for no limit). Only the single organization read carries the latter.
   agentLimit: z.number().int().nullable().optional(),
   agentLimitInForce: z.number().int().nullable().optional(),
+  // How many bots each of its agents may hold: its own (null follows its tier's or the
+  // default) and the one in force, which only the single organization read carries.
+  botLimit: z.number().int().nullable().optional(),
+  botLimitInForce: z.number().int().nullable().optional(),
   tierId: z.string().uuid().nullable().optional(),
   tierAssignedByPlatform: z.boolean().optional(),
   // Only the single organization read carries these two.
@@ -193,6 +200,8 @@ export type OrganizationLlmBudget = z.infer<typeof OrganizationLlmBudgetSchema>;
 export const OrganizationSettingsSchema = z.object({
   // How many agents an organization that isn't a trial may run, unless it has its own.
   defaultAgentLimit: z.number().int(),
+  // How many bots each agent may hold, unless its organization or tier sets its own.
+  defaultBotLimit: z.number().int(),
   updatedAt: z.string().nullable().optional(),
 });
 

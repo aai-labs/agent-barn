@@ -44,8 +44,8 @@ dashboard.
 - To create one, agree on the steps with the person first: the name, each step's goal (for
   an Approval step: what the person deciding should check) and the inputs. An Approval step
   must follow an Agent step. Then `create` it.
-- To run one, `show` it, ask the person for every required input, then `start` it with the
-  version you showed. A run always runs as you.
+- To run one, `show` it, ask the person for every required input in one message, then `start`
+  it with the version you showed. A run always runs as you.
 - `create` and `start` only propose. Agent Barn itself shows the proposal in the conversation,
   and nothing is created or started until the person confirms it themselves:
   - in Agent Barn Web Chat, on the proposal's card. You cannot confirm for them, and a "yes"
