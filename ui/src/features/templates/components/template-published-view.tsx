@@ -34,6 +34,7 @@ import {
 import { useUpdateTemplateFromPlatform } from "../hooks/use-update-template-from-platform";
 import { DeleteTemplateDialog } from "./delete-template-dialog";
 import { PlatformTemplateArtifactTabs } from "./platform-template-artifact-tabs";
+import { TemplateCheckPanel } from "./template-check-panel";
 
 export function TemplatePublishedView({
   scope,
@@ -243,6 +244,14 @@ export function TemplatePublishedView({
                     template.
                   </p>
                 </div>
+                {!isOrg && isCurrentVersion && (
+                  <TemplateCheckPanel
+                    scope={scope}
+                    templateKey={template.templateKey}
+                    source="published"
+                    onOpenFile={setSelectedFile}
+                  />
+                )}
                 <PlatformTemplateArtifactTabs
                   value={selectedFile}
                   onValueChange={setSelectedFile}

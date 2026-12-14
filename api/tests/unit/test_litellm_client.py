@@ -503,6 +503,38 @@ def test_generate_key_sends_the_models_it_is_given():
     assert _generate_key(LISTED_MODELS)["models"] == LISTED_MODELS
 
 
+def _generate_platform_key(response: httpx.Response) -> tuple[str, dict]:
+    client = _client()
+    with patch.object(client, "_master_key", return_value=MASTER_KEY):
+        with patch("api.infrastructure.litellm.client.httpx.post", return_value=response) as post:
+            key = client.generate_platform_key("agentbarn-checks", 20.0, "30d", LISTED_MODELS)
+    return key, post.call_args.kwargs["json"]
+
+
+def test_a_platform_key_belongs_to_no_team_and_has_its_limits_from_the_start():
+    generated = httpx.Response(200, json={"key": AGENT_KEY}, request=httpx.Request("POST", "http://litellm:4000"))
+
+    key, sent = _generate_platform_key(generated)
+
+    assert key == AGENT_KEY
+    assert sent == {
+        "key_alias": "agentbarn-checks",
+        "max_budget": 20.0,
+        "budget_duration": "30d",
+        "models": LISTED_MODELS,
+    }
+
+
+@pytest.mark.parametrize(("status", "body"), [(500, {"error": AGENT_KEY}), (200, {"token": AGENT_KEY})])
+def test_a_platform_key_that_could_not_be_made_says_so_without_the_response(status, body):
+    response = httpx.Response(status, json=body, request=httpx.Request("POST", "http://litellm:4000"))
+
+    with pytest.raises(LiteLLMError) as raised:
+        _generate_platform_key(response)
+
+    assert AGENT_KEY not in str(raised.value)
+
+
 def _set_key_models(
     key_infos: list[httpx.Response], update: httpx.Response | None = None
 ) -> tuple[bool, MagicMock, MagicMock]:

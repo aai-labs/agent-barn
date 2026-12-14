@@ -1,11 +1,19 @@
 import pytest
 
-from api.domains.templates.defaults import DEFAULT_AGENTS_MD
+from api.domains.templates.defaults import DEFAULT_AGENTS_MD, DEFAULT_BOOT_MD, DEFAULT_USER_MD
 from api.domains.templates.predefined.loader import DEFAULTS_DIR, SEEDS_DIR
 
 _DEFAULT_AGENTS_SOURCES = {
     "custom-template default": DEFAULT_AGENTS_MD,
     "predefined seed default": (DEFAULTS_DIR / "agents.md").read_text(),
+}
+_DEFAULT_USER_SOURCES = {
+    "custom-template default": DEFAULT_USER_MD,
+    "predefined seed default": (DEFAULTS_DIR / "user.md").read_text(encoding="utf-8"),
+}
+_DEFAULT_BOOT_SOURCES = {
+    "custom-template default": DEFAULT_BOOT_MD,
+    "predefined seed default": (DEFAULTS_DIR / "boot.md").read_text(encoding="utf-8"),
 }
 _CHAT_THREAD_LINE = "**Stay silent (HEARTBEAT_OK) when:**"
 
@@ -44,3 +52,15 @@ def test_jira_task_helper_asks_one_question_and_states_small_assumptions() -> No
     assert "make a sensible choice and say so in the draft" in agents
     assert "ask — don't guess" not in soul
     assert "make a sensible choice and say so in the draft" in soul
+
+
+@pytest.mark.parametrize("source", _DEFAULT_USER_SOURCES.values(), ids=_DEFAULT_USER_SOURCES.keys())
+def test_default_user_md_leaves_unclear_requests_to_the_platform_rules(source: str) -> None:
+    assert "Treat each requester as a colleague." in source
+    assert "rather than guessing" not in source
+
+
+@pytest.mark.parametrize("source", _DEFAULT_BOOT_SOURCES.values(), ids=_DEFAULT_BOOT_SOURCES.keys())
+def test_default_boot_md_names_the_one_silent_reply_every_runtime_suppresses(source: str) -> None:
+    assert "reply with exactly\n`NO_REPLY`." in source
+    assert "no_reply" not in source

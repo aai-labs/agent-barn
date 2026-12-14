@@ -14,6 +14,7 @@ from api.domains.events.catalog import TEMPLATE_CREATED, TEMPLATE_UPDATED
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
 from api.domains.skills.repository import SkillRepository
+from api.domains.template_checks.service import TemplateCheckService
 from api.domains.templates.conventions import ConventionsSectionMalformed, merge_conventions
 from api.domains.templates.defaults import (
     DEFAULT_AGENTS_MD,
@@ -82,6 +83,7 @@ class TemplateService:
     permission_policy: PermissionPolicy
     event_delivery_dispatcher: EventDeliveryDispatcher
     usage: UsageGuard
+    checks: TemplateCheckService
 
     def _org_id(self, context: CurrentUserContext) -> UUID:
         return context.require_current_user_organization().organization_id
@@ -828,6 +830,7 @@ class TemplateService:
             data.required_skill_versions,
         )
         draft = self._allocate_unique_key(build, lambda d: self.repository.save_new_draft_with_skills(d, skills_map))
+        self.checks.check_changed_text(draft.template_key)
         return self.get_draft(draft.template_key)
 
     def update_draft(self, template_key: str, data: PlatformTemplateDraftUpdate) -> PlatformTemplateDraftRead:
@@ -859,6 +862,7 @@ class TemplateService:
             requested_versions=data.required_skill_versions,
         )
         self.repository.update_draft_with_skills(draft, resolved_map)
+        self.checks.check_changed_text(template_key)
         return self.get_draft(template_key)
 
     def discard_draft(self, template_key: str) -> None:
@@ -866,6 +870,7 @@ class TemplateService:
         if draft is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No draft for {template_key}")
         self.repository.delete_draft(draft.id)
+        self.checks.forget_discarded_draft(template_key)
 
     def publish_draft(self, template_key: str) -> TemplateRead:
         """Converts a lineage's Draft Template Version into the next immutable
@@ -891,5 +896,6 @@ class TemplateService:
         )
         skill_map = self.repository.get_draft_required_skill_map(draft.id)
         published = self.repository.publish_draft_with_skills(published, draft.id, skill_map)
+        self.checks.check_changed_text(template_key)
         skills = self.repository.get_platform_required_skills(published.id)
         return self.repository.to_read(published, skills)

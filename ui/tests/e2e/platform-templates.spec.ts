@@ -7,6 +7,8 @@ import {
   mockPlatformTemplateDraft,
   mockPlatformTemplatePublished,
   mockPlatformTemplatePublishedV1,
+  mockTemplateCheck,
+  mockTemplateConflict,
 } from "../pages/data-support/platform-template-data-support.po";
 
 test.describe("Platform Template Admin", () => {
@@ -222,5 +224,82 @@ test.describe("Platform Template Admin", () => {
     await expect(page).toHaveURL(/\/dashboard\/platform\/templates\/code-reviewer$/);
     await expect(page.getByRole("heading", { name: "Code Reviewer" })).toBeVisible();
     await expect(page.getByText("We couldn't load this dashboard page")).not.toBeVisible();
+  });
+
+  test("saving a draft checks it, names the conflicting line and hides it while editing", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetVersions();
+    await data.platformTemplates.interceptGetDraft();
+    await data.platformTemplates.interceptGetGlobalSkills();
+    await data.platformTemplates.interceptUpdateDraft();
+    await data.platformTemplates.interceptCheck({ source: "published" });
+    await data.platformTemplates.interceptCheck({
+      source: "draft",
+      answers: [
+        mockTemplateCheck,
+        { ...mockTemplateCheck, status: "RUNNING", finished_at: null },
+        { ...mockTemplateCheck, conflicts: [mockTemplateConflict] },
+      ],
+    });
+
+    await page.goto("/dashboard/platform/templates/code-reviewer");
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await expect(check.getByText("No conflicts found", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /continue editing draft/i }).click();
+    await expect(check.getByText("No conflicts found", { exact: true })).toBeVisible();
+
+    await page.getByLabel("SOUL.md content").fill("You review code and post a summary.");
+    await expect(check.getByText("Save the draft to check it")).toBeVisible();
+    await expect(check.getByText(/model provider/)).toBeVisible();
+
+    await page.getByRole("button", { name: /save draft/i }).click();
+    await expect(check.getByText("Checking for conflicts with the platform rules")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeEnabled();
+
+    await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
+    await expect(check.getByText(mockTemplateConflict.quote)).toBeVisible();
+    await expect(check.getByText(`Platform rule: ${mockTemplateConflict.rule}`)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeEnabled();
+
+    await check.getByRole("button", { name: "HEARTBEAT.md, line 3" }).click();
+    await expect(page.getByRole("tab", { name: "HEARTBEAT.md", exact: true })).toHaveAttribute("data-state", "active");
+
+    await page.getByLabel("HEARTBEAT.md content").fill("If nothing changed, reply NO_REPLY.");
+    await expect(check.getByText(mockTemplateConflict.quote)).not.toBeVisible();
+  });
+
+  test("checks published text on request and offers another try when a check fails", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetVersions();
+    await data.platformTemplates.interceptGetGlobalSkills();
+    await data.platformTemplates.interceptCheck({
+      source: "published",
+      answers: [
+        { ...mockTemplateCheck, status: "NOT_CHECKED", finished_at: null },
+        { ...mockTemplateCheck, status: "FAILED", error_code: "spend_limit_reached" },
+        mockTemplateCheck,
+      ],
+    });
+
+    await page.goto("/dashboard/platform/templates/code-reviewer");
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await check.getByRole("button", { name: "Check now" }).click();
+    await expect(check.getByText("Checking for conflicts with the platform rules")).toBeVisible();
+    await expect(check.getByText(/The spending limit for checks has been reached/)).toBeVisible();
+
+    await check.getByRole("button", { name: "Try again" }).click();
+    await expect(check.getByText("No conflicts found", { exact: true })).toBeVisible();
+
+    await page.getByRole("combobox", { name: "Published version" }).click();
+    await page.getByRole("option", { name: "v1", exact: true }).click();
+    await expect(check).not.toBeVisible();
   });
 });

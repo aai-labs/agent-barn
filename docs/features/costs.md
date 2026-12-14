@@ -76,6 +76,10 @@ Reading the proxy at request time — the earlier arrangement — meant a failed
 
 A [Playbook Extraction](playbooks.md#model-and-billing) calls models with its source Agent's own LiteLLM key, so its spend is attributed to that Agent like the Agent's own calls, shows on its Costs tab, and counts against its Agent and Organization budgets. No separate key, marker, or bucket exists; the run also records its own token usage and LiteLLM-reported cost.
 
+## Template Check attribution
+
+[Template Checks](templates-and-skills.md#template-checks) of built-in Templates use a LiteLLM key of their own, which belongs to no Agent or Organization, so their spend is in the platform's unattributed totals and on no Organization's Costs page. Each check also records its own LiteLLM-reported cost.
+
 ## Agent Memory attribution
 
 Hindsight's trace API has token counts but no billed amount or provider generation

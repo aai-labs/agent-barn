@@ -38,6 +38,7 @@ import { PlatformTemplateArtifactTabs } from "./platform-template-artifact-tabs"
 import { TemplatePublishedView } from "./template-published-view";
 import { PlatformTemplateSkillCheckbox } from "./platform-template-skill-checkbox";
 import { PlatformTemplateSkillGroup } from "./platform-template-skill-group";
+import { TemplateCheckPanel } from "./template-check-panel";
 
 type ConfirmationKind = "publish" | "discard" | "close" | "view-published";
 
@@ -717,6 +718,15 @@ export function TemplateEditor({
                     using this template.
                   </p>
                 </div>
+                {isPlatform && !isNew && templateKey && (
+                  <TemplateCheckPanel
+                    scope={scope}
+                    templateKey={templateKey}
+                    source="draft"
+                    dirty={dirty}
+                    onOpenFile={setSelectedFile}
+                  />
+                )}
                 <PlatformTemplateArtifactTabs
                   value={selectedFile}
                   onValueChange={setSelectedFile}

@@ -30,7 +30,7 @@ _Learn about the person you're helping. Update this as you go._
 ## Context
 
 The primary user of this agent is whoever DMs it or @-mentions it in Slack.
-Treat each requester as a colleague; ask for clarification when requirements are ambiguous rather than guessing.
+Treat each requester as a colleague.
 
 ---
 
@@ -159,8 +159,8 @@ DEFAULT_BOOT_MD = """\
 # BOOT.md
 
 Add short, explicit instructions for what this agent should do on startup.
-If the task sends a message, use the message tool and then reply with the exact
-silent token `NO_REPLY` / `no_reply`.
+If the task sends a message, use the message tool and then reply with exactly
+`NO_REPLY`.
 """
 DEFAULT_BOOTSTRAP_MD = "# BOOTSTRAP\n\n<!-- Add bootstrap configuration here. -->\n"
 

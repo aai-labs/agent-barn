@@ -102,8 +102,49 @@ export const mockPlatformTemplateVersions = [
   mockPlatformTemplatePublishedV1,
 ];
 
+export const mockTemplateCheck = {
+  status: "SUCCEEDED",
+  error_code: null,
+  conflicts: [] as unknown[],
+  finished_at: "2026-12-14T10:00:00Z",
+};
+
+export const mockTemplateConflict = {
+  file: "HEARTBEAT.md",
+  quote: "If nothing changed, reply HEARTBEAT_OK.",
+  first_line: 3,
+  last_line: 3,
+  rule: "Scheduled runs with nothing to send reply NO_REPLY. Any other text is posted to the channel.",
+};
+
 export class PlatformTemplateDataSupport {
   constructor(private page: Page) {}
+
+  async interceptCheck({
+    source,
+    templateKey = MOCK_PLATFORM_TEMPLATE_KEY,
+    answers = [mockTemplateCheck],
+    started = { ...mockTemplateCheck, status: "QUEUED", finished_at: null },
+  }: {
+    source: "draft" | "published";
+    templateKey?: string;
+    answers?: unknown[];
+    started?: unknown;
+  }) {
+    let read = 0;
+    await this.page.route(
+      `**/api/v1/platform/templates/${templateKey}/check?source=${source}`,
+      async (route) => {
+        const starting = route.request().method() === "POST";
+        const body = starting ? started : answers[Math.min(read++, answers.length - 1)];
+        await route.fulfill({
+          status: starting ? 202 : 200,
+          contentType: "application/json",
+          body: JSON.stringify(body),
+        });
+      },
+    );
+  }
 
   async interceptGetLineages({
     status = 200,
