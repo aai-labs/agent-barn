@@ -5,7 +5,7 @@ written onto a row that already exists; a row saved later takes them from the co
 default, the same list.
 
 Revision ID: b2b51d970845
-Revises: e7a3c9b1d5f2
+Revises: f2c8d4b6a017
 """
 
 import sqlalchemy as sa
@@ -13,7 +13,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "b2b51d970845"
-down_revision = "e7a3c9b1d5f2"
+down_revision = "f2c8d4b6a017"
 branch_labels = None
 depends_on = None
 
