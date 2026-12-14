@@ -27,9 +27,9 @@ spec:
         app.kubernetes.io/component: cgroup-sampler
     spec:
       # Lists the namespace's pods and execs `cat` into them with the API's account and
-      # kubeconfig, as the volume-alerts CronJob reads the cluster.
+      # kubeconfig, as the volume-alerts CronJob reads the cluster. The service account
+      # token mount tells the sampler it runs in-cluster, so it rewrites the server.
       serviceAccountName: {{ .Release.Name }}
-      automountServiceAccountToken: false
       imagePullSecrets:
         {{- toYaml .Values.imagePullSecrets | nindent 8 }}
       containers:
