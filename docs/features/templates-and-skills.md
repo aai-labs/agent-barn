@@ -62,6 +62,26 @@ for rollback. Behavioral effectiveness requires the
 [General Purpose pilot scenarios](../guidelines/testing.md#general-purpose-template-pilot);
 loading and rendering tests alone do not establish model behavior.
 
+Migration `49fac0fd2987` publishes the plain-schedule versions of the Documentation
+Agent and Email Reminder templates in the same shape as the draft flow: it copies each
+lineage's latest version, replaces its cron expressions with plain wording ("daily at
+06:00", "every hour"), and inserts the next version with the same required Skill
+Versions. Like a draft publish, it records no Domain Event and moves no pins. It skips
+a lineage unless every old line is present. Its downgrade keeps the published versions,
+because Agents, forked Templates and Restore Points may already refer to them.
+
+Migration `d3f8b1a6c274` does the same for the Code Reviewer, Documentation Agent, Email
+Reminder, Jira Task Helper and Scrum Master, so they follow the platform rules: a scheduled
+run with nothing to send ends with `NO_REPLY`, the Documentation Agent's weekly digest posts
+nothing when nothing shipped, and the Jira Task Helper asks one question and states small
+assumptions in the draft instead of sending a list. Their `BOOT.md` names `NO_REPLY` as the
+only silent reply.
+
+The shared defaults (`seeds/_defaults/agents.md` and `DEFAULT_AGENTS_MD`) say never to keep
+credentials, even when asked, and have no heartbeat section. The default `USER.md` leaves
+unclear requests to the platform rules, and the default `BOOT.md` names `NO_REPLY` as the
+only silent reply. Templates already published keep their own text.
+
 ## Skill invariants
 
 - Skills have three additive scopes: Platform (`organization_id IS NULL`, `agent_id IS NULL`), Organization (`organization_id` set, `agent_id IS NULL`), and Agent (`organization_id` and `agent_id` set). An Agent can see Platform Skills, its Organization's Skills, and its own private Skills; another Agent's private Skills are never visible.
@@ -149,6 +169,60 @@ A manager can delete a published version only when it is not the last version an
 
 Platform Administrators use the Platform View's Platform Templates catalog (`/dashboard/platform/templates`) to manage one draft at a time for each global template lineage. Each lineage opens in its dedicated detail page (`/dashboard/platform/templates/{template_key}`), which can switch between every published version and show that version's metadata, Markdown artifacts, and required skills read-only. `Start draft` or `Continue editing draft` enters the draft editor. Selecting an older published version offers a Template Restore, which seeds the draft from that historical version; publishing creates the next immutable version rather than mutating history. New lineages start at `/dashboard/platform/templates/new`. The editor changes the template metadata, all eight Markdown prompt artifacts, and global required-skill selections. It never asks the author to supply or derive the template key. Saving keeps the draft unpublished; publishing creates the next immutable `platform_template` version and clears the draft. Existing organization and Agent pins remain unchanged until an organization explicitly applies a Template Update or repins an Agent.
 
+### Template Checks
+
+A Template Check looks for lines of a Template that conflict with the platform rules, the
+sections Agent Barn adds to every Agent's instructions. Owners fix the line themselves; the
+check changes nothing and never holds up a save or a publish. Built-in Templates are checked
+in the Platform View and an Organization's own Templates in its settings.
+
+- **When.** Saving a new Template, saving a draft and publishing each queue a check of the
+  current text, and so do adding an Organization's own rules to a draft and applying a
+  Template Update. The key is a hash of the eight Markdown files, the platform rules and the
+  prompts, so text already checked is not checked again, and text saved after a platform
+  rule changed is. A failed check is queued again by the next save or by "Try again".
+  "Check now" checks published text that no save has checked. Queueing and removing old
+  results take one lock per owner and Template and read the current text under it, so of two
+  saves close together the newer text keeps its check. Saving itself takes no lock.
+- **How.** The worker sends the files and the rules to `openrouter/z-ai/glm-5.2` twice, merges
+  the answers and drops a finding whose rule, file or quote does not exist. The Platform
+  decision model then confirms or rejects each one. One usable reading is enough; with none,
+  or when a finding can't be confirmed after a second try, the check fails. It never reports
+  "no conflicts" for text it could not read. A quote that appears several times is reported
+  at as many places as one reading names it.
+- **Platform rules.** `rules.py` cuts each rule out of the text the runtime builders
+  produce, with placeholders for links, and adds the sentence an owner sees. A rule that
+  applies only to some Agents, such as those on Hermes, says so in that sentence.
+- **Reading it.** `GET /platform/templates/{template_key}/check?source=draft|published`
+  returns the status, an error code, and each conflict's file, lines, quote and rule; `POST`
+  starts a check. Both need a Platform Administrator. The same two under
+  `/organizations/{organization_id}/templates` need `template.manage` there, so Members see
+  no results, and cover only that Organization's own Templates. `published` is the latest
+  version. `UNAVAILABLE` means the deployment has no `LITELLM_BASE_URL`, or OpenRouter has no
+  key or its [platform features](llm-providers.md#the-connection) are off. Nothing is queued
+  then, and a check already queued fails with `model_unavailable`.
+- **What is stored.** `template_check` keeps the owner, the hash, the conflicting quotes, the
+  suggested wording, the model and the cost, never the rest of the text. Only results for the
+  current draft and the latest published version are kept, and an Organization's go when it
+  is deleted. The suggested wording is not returned.
+- **What leaves the platform.** The Template's eight files go to the model provider, and the
+  editor says so. This includes Organizations that may not choose OpenRouter models for their
+  Agents.
+- **Cost.** The owner pays, from a LiteLLM key used only for its checks, limited to $20 per
+  30 days and to the two models a check uses. An Organization's key is on its LiteLLM team, so
+  its AI budget applies as well ([Costs](costs.md#template-check-attribution)). There is
+  nothing to configure: the first check creates the key and stores it encrypted in
+  `template_check_key`, and a later check replaces it if LiteLLM no longer knows it. Deleting
+  the Organization records the key's hash in the same transaction and then deletes the key,
+  through the [cleanup Agent Memory keys use](agent-memory.md#platform-memory-processing-model), so a key LiteLLM could
+  not delete is tried again. Past either limit checks fail with `spend_limit_reached`, and
+  saving and publishing still work. The limit and the model are set in
+  `template_checks/constants.py`.
+
+The editor hides a result while there are unsaved changes, so a warning never describes text
+that is no longer there. Delivery state is in
+[`template-conflict-checks/CHANGELOG.md`](template-conflict-checks/CHANGELOG.md).
+
 ### Author Organization Templates
 
 Organization managers author templates from Settings -> Templates (`/dashboard/{organization_id}/settings?tab=templates`), which lists every lineage the organization can see with its published version, draft status, source badge, and any available Template Update. Each lineage opens in its own page (`/dashboard/{organization_id}/settings/templates/{template_key}`), which switches between published versions and shows that version's metadata, Markdown artifacts, and required skills read-only. `Start draft` or `Continue editing draft` enters the draft editor; selecting an older published version offers a Template Restore, which seeds the draft from that historical version. New lineages start at `/dashboard/{organization_id}/settings/templates/new` and exist only as a draft until first publish. The editor changes template metadata, all eight Markdown prompt artifacts, and required-skill selections drawn from Platform and Organization Skills. Saving keeps the draft unpublished; publishing creates the next immutable `agent_template` version and clears the draft. Organization Members see the read-only published view without authoring controls. Existing Agent pins remain unchanged until an Agent is explicitly repinned.
@@ -162,6 +236,7 @@ The panel, editor and published view are the same components the Platform View u
 | Template model and DTOs             | `../../api/domains/templates/models.py`                                                                                         |
 | Template versioning and seeding     | `../../api/domains/templates/service.py`, `../../api/domains/templates/predefined/`                                                                         |
 | Template persistence                | `../../api/domains/templates/repository.py`                                                                                     |
+| Template Checks                     | `../../api/domains/template_checks/`, `../../ui/src/features/templates/components/template-check-panel.tsx`, `../../api/tests/integration/test_template_checks.py` |
 | Skill model and DTOs                | `../../api/domains/skills/models.py`                                                                                            |
 | Skill file path rules               | `../../api/domains/skills/files.py`                                                                                             |
 | Skill versioning and CRUD rules     | `../../api/domains/skills/service.py`, `../../api/domains/skills/repository.py`                                                       |
@@ -174,6 +249,6 @@ The panel, editor and published view are the same components the Platform View u
 
 ## Change impact
 
-Template changes affect agent pinning/rendering, predefined seeds, required skills, UI template schemas, and existing-version behavior. Changes to predefined v1 requirements must account for already-pinned agents. Agent Template Override changes additionally affect Agent-owned snapshot persistence, source update discovery, pin selection, restart activation, rollback, and sibling isolation. Skill changes affect file path validation, version publishing, lineage/version-deletion protections, agent start manifests, provider requirements, templates, and the Skills UI; provider-requirement edits must account for existing assignments. Skill forking adds a built-in detail-page action and a `POST /{skill_id}/fork` contract; custom-lineage deletion adds scoped `DELETE /{skill_id}` contracts with cross-resource reference checks, while version deletion remains `DELETE /{skill_id}/versions/{version}`; and agents now pin an exact skill version (`agent_skill.pinned_version`, exposed on `AgentAssignedSkillRead`), so start-time mounting and the agent configuration Skills UI resolve and edit pinned versions. Verify all three domain test suites when their relationship changes.
+Template changes affect agent pinning/rendering, predefined seeds, required skills, UI template schemas, and existing-version behavior. Changes to predefined v1 requirements must account for already-pinned agents. Agent Template Override changes additionally affect Agent-owned snapshot persistence, source update discovery, pin selection, restart activation, rollback, and sibling isolation. Skill changes affect file path validation, version publishing, lineage/version-deletion protections, agent start manifests, provider requirements, templates, and the Skills UI; provider-requirement edits must account for existing assignments. Skill forking adds a built-in detail-page action and a `POST /{skill_id}/fork` contract; custom-lineage deletion adds scoped `DELETE /{skill_id}` contracts with cross-resource reference checks, while version deletion remains `DELETE /{skill_id}/versions/{version}`; and agents now pin an exact skill version (`agent_skill.pinned_version`, exposed on `AgentAssignedSkillRead`), so start-time mounting and the agent configuration Skills UI resolve and edit pinned versions. Verify all three domain test suites when their relationship changes. A platform section that is added, renamed or split in the runtime builders needs its entry in `../../api/domains/template_checks/rules.py`.
 
 Required-skill *group* changes (the `group_key` column and the "at least one of" model) affect: agent create/update validation (group membership, the never-drop-to-zero grandfathering rule), predefined seeding idempotency (a group's seeded membership can be a subset when not all member skills exist yet), the hire dialog (multi-select group UI, gates Hire until a choice is made), the template editor (group authoring: create/add/remove member/dissolve), and the canonical Agent configuration page's Template selection flow (group choice re-derived against the new template's groups). Changes here must be verified against both `agent_template_skill` and `platform_template_skill` groups.

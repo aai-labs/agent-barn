@@ -339,6 +339,14 @@ _Avoid_: template slug, editable identifier
 A numbered configuration within a Template lineage. An Agent pins a specific version rather than following the latest automatically.
 _Avoid_: template revision
 
+**Template Check**:
+An automatic reading of a Template's saved text that finds its Template Conflicts. It changes nothing and never holds up saving or publishing.
+_Avoid_: template validation, lint, review
+
+**Template Conflict**:
+A line of a Template that tells an Agent to do something a platform rule forbids, or not to do something it requires. Platform rules are the sections Agent Barn adds to an Agent's instructions, and they win.
+_Avoid_: error, violation
+
 **Agent Template Override**:
 An Agent-scoped version lineage containing private customizations of a Template. Its versions are available only through that Agent and can be selected independently of the shared Template lineage.
 _Avoid_: per-Agent prompt, unversioned override, shared fork

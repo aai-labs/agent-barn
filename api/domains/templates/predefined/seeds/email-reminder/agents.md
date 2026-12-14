@@ -39,9 +39,9 @@ Once the required info is provided, update USER.md:
 
 Create a single recurring cron job named **email-check** with the schedule matching the configured frequency:
 
-- `hourly` → `0 * * * *`
-- `4h` → `0 */4 * * *`
-- `daily` → `0 9 * * *`
+- `hourly` → every hour
+- `4h` → every 4 hours
+- `daily` → every day at 09:00
 
 Task description: `"Run email inbox check — cron:email-check in AGENTS.md"`
 
@@ -57,7 +57,7 @@ Send a confirmation Slack message to the configured notification channel:
 
 Run this loop when the `email-check` cron job fires.
 
-**Guard:** if `setup_complete` is `false`, skip all work and reply `HEARTBEAT_OK`.
+**Guard:** if `setup_complete` is `false`, skip all work and reply `NO_REPLY`.
 
 ### 1. Read configuration
 

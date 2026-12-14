@@ -292,6 +292,7 @@ test.describe("RBAC-aware shared resource controls", () => {
     await expect(rbac.newTemplateButton()).toHaveCount(0);
     await rbac.openTemplate("My Custom");
     await expect(page.getByRole("heading", { name: "My Custom" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Conflict check" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Start draft|Continue editing draft/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
     await rbac.closeTemplate();
