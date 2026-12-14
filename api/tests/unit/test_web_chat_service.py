@@ -9,11 +9,11 @@ from redis.exceptions import RedisError
 
 from api.core.config import Config
 from api.domains.auth.models import CurrentUserContext
-from api.domains.communications.models import CommunicationDeliveryStatus
+from api.domains.communications.models import ApprovalRequest, CommunicationDeliveryStatus
 from api.domains.conversations.models import MessageDirection
 from api.domains.rbac.catalog import PermissionKey
-from api.domains.web_chat.models import WebChatMessageRead, WebChatThreadRead
-from api.domains.web_chat.service import WebChatService
+from api.domains.web_chat.models import WebChatMessageRead, WebChatThreadRead, WebChatTurnRead, WebChatTurnStatus
+from api.domains.web_chat.service import SentWebChatMessage, WebChatService
 from api.infrastructure.communication_signals import (
     CommunicationSignal,
     CommunicationSignalBus,
@@ -339,4 +339,118 @@ def test_renaming_archiving_and_restoring_a_chat_wake_the_chat_lists() -> None:
     )
     cast(Mock, service.titles).request.assert_called_once_with(
         connection_id=connection_id, channel_id=str(context.user.id), thread_id="a"
+    )
+
+
+def _sent(status: CommunicationDeliveryStatus = CommunicationDeliveryStatus.PROCESSING) -> WebChatMessageRead:
+    return _message("question").model_copy(update={"delivery_status": status})
+
+
+def _reply(approval: ApprovalRequest | None = None) -> WebChatMessageRead:
+    return _message("answer").model_copy(update={"direction": MessageDirection.OUTBOUND, "approval": approval})
+
+
+def _await_turn(
+    turns: list[tuple[WebChatMessageRead, list[WebChatMessageRead]]],
+    *,
+    timeout_seconds: float = 5,
+) -> tuple[WebChatTurnRead, Mock]:
+    """Follow a turn whose stored state is each of `turns` in order: one at the start, then one per wakeup."""
+    agent_id = uuid4()
+    context = cast(CurrentUserContext, SimpleNamespace(user=SimpleNamespace(id=uuid4())))
+    wakeup = [CommunicationSignal(type=CommunicationSignalType.MESSAGE_CHANGED, delivery_id=uuid4())]
+    wakeups = iter([("11-0", wakeup)] * (len(turns) - 1))
+
+    async def wait(*_args, **_kwargs):
+        for woken in wakeups:
+            return woken
+        await asyncio.sleep(60)
+        return "11-0", []
+
+    signals = Mock()
+    signals.latest_cursor_async = AsyncMock(return_value="10-0")
+    signals.wait_async = AsyncMock(side_effect=wait)
+    service = _service(agent_id, uuid4(), signals)
+    sent = SentWebChatMessage(message=turns[0][0], delivery_id=uuid4())
+    with patch.object(service, "_read_turn", side_effect=turns):
+        turn = asyncio.run(service.await_reply(agent_id, context, "chat-1", sent, timeout_seconds))
+    return turn, signals.wait_async
+
+
+def test_await_reply_completes_when_the_turn_succeeds() -> None:
+    sent, reply = _sent(), _reply()
+
+    turn, _ = _await_turn(
+        [(sent, []), (sent.model_copy(update={"delivery_status": CommunicationDeliveryStatus.SUCCEEDED}), [reply])]
+    )
+
+    assert turn.status == WebChatTurnStatus.COMPLETED
+    assert turn.chat_id == "chat-1"
+    assert [message.id for message in turn.replies] == [reply.id]
+
+
+def test_await_reply_returns_a_turn_that_finished_before_the_wait_began() -> None:
+    reply = _reply()
+
+    turn, wait = _await_turn([(_sent(CommunicationDeliveryStatus.SUCCEEDED), [reply])])
+
+    assert turn.status == WebChatTurnStatus.COMPLETED
+    assert [message.id for message in turn.replies] == [reply.id]
+    wait.assert_not_called()
+
+
+def test_await_reply_returns_when_the_agent_asks_for_approval() -> None:
+    approval = ApprovalRequest(approval_id="run_1:1", command="rm -rf build", choices=["once", "deny"])
+    sent = _sent()
+
+    turn, _ = _await_turn([(sent, []), (sent, [_reply(approval)])])
+
+    assert turn.status == WebChatTurnStatus.AWAITING_APPROVAL
+
+
+def test_await_reply_reports_a_failed_turn() -> None:
+    sent = _sent()
+
+    turn, _ = _await_turn(
+        [(sent, []), (sent.model_copy(update={"delivery_status": CommunicationDeliveryStatus.DEAD_LETTERED}), [])]
+    )
+
+    assert turn.status == WebChatTurnStatus.FAILED
+
+
+def test_await_reply_reports_a_cancelled_turn() -> None:
+    sent = _sent()
+
+    turn, _ = _await_turn(
+        [(sent, []), (sent.model_copy(update={"delivery_status": CommunicationDeliveryStatus.CANCELLED}), [])]
+    )
+
+    assert turn.status == WebChatTurnStatus.CANCELLED
+
+
+def test_await_reply_stays_pending_at_the_timeout_with_the_replies_so_far() -> None:
+    sent, reply = _sent(), _reply()
+
+    turn, _ = _await_turn([(sent, []), (sent, [reply])], timeout_seconds=0.2)
+
+    assert turn.status == WebChatTurnStatus.PENDING
+    assert [message.id for message in turn.replies] == [reply.id]
+
+
+def test_a_turn_is_read_as_its_message_and_the_replies_to_its_delivery() -> None:
+    connection_id, delivery_id, reply_delivery_id = uuid4(), uuid4(), uuid4()
+    service = _service(uuid4(), connection_id, Mock())
+    sent, reply = _sent(), _reply()
+    cast(Mock, service.web_chat_repository).reply_delivery_ids.return_value = [reply_delivery_id]
+    stored = {delivery_id: sent, reply_delivery_id: reply}
+
+    with patch.object(service, "_message_for_delivery", side_effect=lambda **kwargs: stored[kwargs["delivery_id"]]):
+        message, replies = service._read_turn(
+            delivery_id=delivery_id, connection_id=connection_id, channel_id="user", thread_id="chat-1"
+        )
+
+    assert message == sent
+    assert replies == [reply]
+    cast(Mock, service.web_chat_repository).reply_delivery_ids.assert_called_once_with(
+        source_delivery_id=delivery_id, connection_id=connection_id
     )

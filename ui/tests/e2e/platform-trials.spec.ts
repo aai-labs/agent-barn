@@ -373,3 +373,67 @@ test.describe("Platform · Agent limits", () => {
     expect(saved).toEqual([]);
   });
 });
+
+test.describe("Platform · Bot limits", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  async function openOrganization(page: Page, organization: Record<string, unknown>, saved: unknown[]) {
+    const data = await signInAsPlatformAdmin(page);
+    await data.organizations.interceptGetPlatformOrganizationMembers();
+    await data.organizations.interceptGetOrganizationLlmCoverage();
+    let current: Record<string, unknown> = trialOrganization({
+      is_trial: false,
+      llm_budget_duration: "30d",
+      ...organization,
+    });
+    await page.route(`**/api/v1/platform/organizations/${ORG_A_ID}`, (route) => route.fulfill({ json: current }));
+    await page.route(`**/api/v1/platform/organizations/${ORG_A_ID}/bot-limit`, (route) => {
+      const body = route.request().postDataJSON() as { bot_limit: number | null };
+      saved.push(body);
+      current = { ...current, bot_limit: body.bot_limit, bot_limit_in_force: body.bot_limit ?? 5 };
+      return route.fulfill({ json: current });
+    });
+    await page.goto(`/dashboard/platform/organizations/${ORG_A_ID}`);
+    return page.getByRole("region", { name: "Bots" });
+  }
+
+  test("a Platform Administrator sets how many bots each of an organization's agents may hold", async ({ page }) => {
+    const saved: unknown[] = [];
+    const card = await openOrganization(page, { bot_limit: null, bot_limit_in_force: 5 }, saved);
+    await expect(card).toContainText("5 bots per agent · The default");
+
+    await card.getByRole("button", { name: "Change" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Bots per agent").fill("8");
+    await dialog.getByRole("button", { name: "Save" }).click();
+
+    await expect.poll(() => saved).toEqual([{ bot_limit: 8 }]);
+    await expect(card).toContainText("8 bots per agent · Set for this organization");
+  });
+
+  test("clearing it returns the organization to the default", async ({ page }) => {
+    const saved: unknown[] = [];
+    const card = await openOrganization(page, { bot_limit: 2, bot_limit_in_force: 2 }, saved);
+
+    await card.getByRole("button", { name: "Change" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Use the default" }).click();
+    await dialog.getByRole("button", { name: "Save" }).click();
+
+    await expect.poll(() => saved).toEqual([{ bot_limit: null }]);
+    await expect(card).toContainText("5 bots per agent · The default");
+  });
+
+  test("more than ten bots is refused before any request", async ({ page }) => {
+    const saved: unknown[] = [];
+    const card = await openOrganization(page, { bot_limit: null, bot_limit_in_force: 5 }, saved);
+
+    await card.getByRole("button", { name: "Change" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Bots per agent").fill("11");
+
+    await expect(dialog.getByText("Enter a whole number from 0 to 10.")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(saved).toEqual([]);
+  });
+});

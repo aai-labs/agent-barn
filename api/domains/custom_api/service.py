@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -11,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from api.core.config import Config
 from api.domains.agents.authorization import AgentAuthorization
-from api.domains.agents.models import AgentStatus
+from api.domains.agents.models import Agent, AgentStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.agents.service import AgentService, _refuse_during_managed_update, refuse_during_storage_move
 from api.domains.auth.models import CurrentUserContext
@@ -22,6 +23,8 @@ from api.domains.custom_api.models import (
     CustomApiConnectionRead,
     CustomApiConnectionsApply,
     CustomApiConnectionUpdate,
+    CustomApiSyncConnection,
+    CustomApiSyncRead,
     HeaderRead,
     requires_isolation,
     validate_credentials,
@@ -34,7 +37,15 @@ from api.domains.custom_api.request import (
     fetch_access_token,
     parse_url,
 )
-from api.domains.events import resolve_actor_identity
+from api.domains.custom_api.runtime import (
+    CUSTOM_API_USAGE,
+    aai_cli_locations,
+    connection_snapshot,
+    gateway_secret_name,
+    isolated_profile_toml,
+)
+from api.domains.events import ActorIdentity, resolve_actor_identity
+from api.domains.integrations.models import AgentIntegrationRuntime
 from api.domains.integrations.repository import IntegrationRepository
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.usage.guard import UsageAction, UsageGuard
@@ -305,9 +316,10 @@ class CustomApiService:
         if self.lifecycle.restore_points.has_blocking_operation(pod.id):
             raise HTTPException(409, "An Agent restore operation is in progress")
         running = pod.status == AgentStatus.RUNNING
-        if running or restart:
+        live = self._live_runtime(agent, pod, changes) if running and not restart else None
+        if restart or (running and live is None):
             self.authorization.require_action_for_visible(context, pod, PermissionKey.AGENT_LIFECYCLE_MANAGE)
-        if running and not restart:
+        if running and not restart and live is None:
             raise HTTPException(409, "Applying to a running Agent requires an explicit restart")
         try:
             self.lifecycle._provision_and_start(
@@ -324,6 +336,9 @@ class CustomApiService:
         if preflight or not changes:
             return
         actor = resolve_actor_identity(context, agent.organization_id)
+        if live is not None:
+            self._apply_to_running(agent.id, live, changes, actor, context.user.full_name or context.user.email)
+            return
         if running:
             self.lifecycle._observe_integration_readiness(pod)
             pod = self.lifecycle._stop_agent_unchecked(pod, actor)
@@ -341,6 +356,115 @@ class CustomApiService:
         self.lifecycle.event_delivery_dispatcher.enqueue_immediate(deliveries)
         if running or restart:
             self.lifecycle._start_agent_unchecked(pod, actor)
+
+    def _live_runtime(
+        self, agent: Agent, pod: Agent, changes: list[tuple[CustomApiConnection, str]]
+    ) -> AgentIntegrationRuntime | None:
+        """The ready runtime these changes can join without a restart, or None.
+
+        Only isolated connections qualify: the gateway reads their credential on every request,
+        so the pod needs just a profile and a gateway token, which the Agent installs with its
+        sync command. Deletions, isolation changes and Agent Bots still apply on a restart.
+        """
+        if pod.id != agent.id or not changes:
+            return None
+        self.lifecycle._observe_integration_readiness(pod)
+        runtime = self.integrations.runtime(agent.id)
+        if runtime is None or runtime.state != "ready":
+            return None
+        stored = {row.id: row for row in self.repository.runtime_connections(agent.id)}
+        for row, operation in changes:
+            if operation == "deleted" or not row.isolated:
+                return None
+            if row.id in stored:
+                applied = runtime.bindings.get("custom_api:" + row.slug, {})
+                if (
+                    applied.get("binding_id") != str(row.id)
+                    or applied.get("isolated") is not True
+                    or stored[row.id].generation != runtime.generation
+                ):
+                    return None
+        return runtime
+
+    def _apply_to_running(
+        self,
+        agent_id: UUID,
+        runtime: AgentIntegrationRuntime,
+        changes: list[tuple[CustomApiConnection, str]],
+        actor: ActorIdentity,
+        actor_display: str,
+    ) -> None:
+        stored = {row.id: row for row in self.repository.runtime_connections(agent_id)}
+        bindings = {}
+        keep_token: set[UUID] = set()
+        for row, _ in changes:
+            key = "custom_api:" + row.slug
+            previous = stored.get(row.id)
+            # The pod keeps its token while only the credential changes; the gateway reads that
+            # on every request. A new connection or base URL needs the Agent's sync.
+            needs_sync = previous is None or previous.base_url != row.base_url
+            row.token_hash = None
+            if not needs_sync:
+                keep_token.add(row.id)
+            row.generation = runtime.generation
+            binding = connection_snapshot([row])[key]
+            if needs_sync or runtime.bindings.get(key, {}).get("sync"):
+                binding["sync"] = True
+            bindings[key] = binding
+        deliveries = self.repository.apply_to_running(
+            agent_id, runtime.generation, changes, bindings, actor, actor_display, keep_token
+        )
+        if deliveries is None:
+            raise HTTPException(409, "The Agent started or stopped meanwhile; nothing was saved. Try again.")
+        self.lifecycle.event_delivery_dispatcher.enqueue_immediate(deliveries)
+
+    def sync(self, agent: Agent) -> CustomApiSyncRead:
+        """Gateway tokens and profiles for the connections saved since the Agent's pod started.
+
+        Each call issues fresh tokens and retires the previous ones, so it can be repeated after
+        the container restarted and lost what an earlier sync installed.
+        """
+        if agent.parent_agent_id is not None:
+            raise HTTPException(409, "Restart this Agent to apply its Custom API connections")
+        runtime = self.integrations.runtime(agent.id)
+        if agent.status != AgentStatus.RUNNING or runtime is None or runtime.state not in {"provisioned", "ready"}:
+            raise HTTPException(409, "This Agent is starting or stopping; try again shortly")
+        gateway_url = self.config.credential_gateway_base_url
+        connections = []
+        token_hashes: dict[UUID, str] = {}
+        for row in self.repository.runtime_connections(agent.id):
+            applied = runtime.bindings.get("custom_api:" + row.slug, {})
+            if not (
+                applied.get("sync")
+                and applied.get("binding_id") == str(row.id)
+                and applied.get("isolated") is True
+                and row.isolated
+                and row.generation == runtime.generation
+            ):
+                continue
+            token = secrets.token_urlsafe(32)
+            token_hashes[row.id] = hashlib.sha256(token.encode()).hexdigest()
+            connections.append(
+                CustomApiSyncConnection(
+                    slug=row.slug,
+                    name=row.name,
+                    base_url=row.base_url,
+                    profile="custom-api-" + row.slug,
+                    secret_name=gateway_secret_name(row),
+                    token=token,
+                    profile_toml=isolated_profile_toml(row, gateway_url),
+                )
+            )
+        if token_hashes and not self.repository.issue_sync_tokens(agent.id, runtime.generation, token_hashes):
+            raise HTTPException(409, "This Agent is starting or stopping; try again shortly")
+        home, store = aai_cli_locations(agent)
+        config_dir = f"{home}/.config/aai-cli"
+        return CustomApiSyncRead(
+            config_path=f"{config_dir}/config.toml",
+            manifest_path=f"{store or config_dir}/custom-api-secrets.list",
+            connections=connections,
+            usage=CUSTOM_API_USAGE,
+        )
 
     def _persist(self, row: CustomApiConnection, context: CurrentUserContext, operation: str) -> None:
         agent = self.authorization.require_visible(context, row.agent_id)

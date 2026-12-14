@@ -6,6 +6,7 @@ import hashlib
 import threading
 from datetime import UTC, datetime
 from decimal import Decimal
+from urllib.parse import quote
 
 import pytest
 from hamcrest import assert_that, empty, equal_to, has_entries, has_length, is_not, none, not_none
@@ -243,6 +244,91 @@ def test_a_returning_user_who_finished_onboarding_goes_straight_to_the_dashboard
 
         with then("they land on the dashboard"):
             assert_that(redirect_target(response), equal_to((DASHBOARD, {})))
+
+
+@pytest.mark.parametrize(
+    ("next_path", "landing"),
+    [
+        ("/oauth/consent?request=abc", f"{WEB_APP_URL}/oauth/consent?request=abc"),
+        ("//evil.example/x", f"{WEB_APP_URL}/dashboard"),
+        (r"/\evil.example", f"{WEB_APP_URL}/dashboard"),
+        ("https://evil.example/x", f"{WEB_APP_URL}/dashboard"),
+    ],
+)
+def test_a_returning_user_goes_back_to_the_page_that_sent_them_to_sign_in(next_path, landing):
+    with given(_setup()) as context:
+        finish_google_sign_in(context)
+        users = context.injector.get(UserRepository)
+        user = users.get_by_email(GOOGLE_EMAIL)
+        user.onboarding_completed_at = datetime.now(UTC)
+        users.save(user)
+
+        response = finish_google_sign_in(context, origin="login", next_path=next_path)
+
+        assert_that(response.headers["location"], equal_to(landing))
+
+
+CONSENT = "/oauth/consent?request=abc"
+ONBOARDING_RETURNING_TO_CONSENT = f"/onboarding?next={quote(CONSENT, safe='')}"
+
+
+def test_someone_new_sent_to_sign_in_goes_through_onboarding_with_the_page_to_return_to():
+    with given(_setup()) as context:
+        response = finish_google_sign_in(context, origin="login", next_path=CONSENT)
+
+        assert_that(redirect_target(response), equal_to((ONBOARDING, {"next": CONSENT})))
+
+
+@pytest.mark.parametrize(
+    ("next_path", "query"),
+    [
+        ("/onboarding", {}),
+        ("/onboarding?tier=pro", {}),
+        (ONBOARDING_RETURNING_TO_CONSENT, {"next": CONSENT}),
+        (f"/onboarding/?next={quote(ONBOARDING_RETURNING_TO_CONSENT, safe='')}", {"next": CONSENT}),
+    ],
+)
+def test_onboarding_is_never_the_page_onboarding_returns_to(next_path, query):
+    with given(_setup()) as context:
+        response = finish_google_sign_in(context, origin="login", next_path=next_path)
+
+        assert_that(redirect_target(response), equal_to((ONBOARDING, query)))
+
+
+def test_a_cancelled_sign_in_keeps_the_page_to_return_to():
+    with given(_setup()) as context:
+        state = state_from(start_google_sign_in(context, "login", next_path=CONSENT))
+        response = context.client.get(
+            "/api/v1/auth/google/callback",
+            params={"error": "access_denied", "state": state},
+            follow_redirects=False,
+        )
+
+        assert_that(
+            redirect_target(response), equal_to((f"{WEB_APP_URL}/login", {"error": "cancelled", "next": CONSENT}))
+        )
+
+
+def test_a_sign_in_google_cannot_serve_keeps_the_page_to_return_to():
+    with given(_setup()) as context:
+        fake_google(context).is_configured = False
+
+        response = start_google_sign_in(context, origin="login", next_path=CONSENT)
+
+        assert_that(
+            redirect_target(response), equal_to((f"{WEB_APP_URL}/login", {"error": "unavailable", "next": CONSENT}))
+        )
+
+
+def test_a_refused_sign_up_keeps_the_page_to_return_to_but_never_one_that_leaves_the_app():
+    with given(_setup(signup="false")) as context:
+        kept = finish_google_sign_in(context, next_path=CONSENT)
+        dropped = finish_google_sign_in(context, next_path="//evil.example/x")
+
+        assert_that(
+            redirect_target(kept), equal_to((f"{WEB_APP_URL}/signup", {"error": "signup_closed", "next": CONSENT}))
+        )
+        assert_that(redirect_target(dropped), equal_to((f"{WEB_APP_URL}/signup", {"error": "signup_closed"})))
 
 
 def test_a_google_account_whose_address_changed_still_finds_its_user():

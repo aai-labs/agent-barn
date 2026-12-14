@@ -51,6 +51,8 @@ The Workflows domain owns Agent-scoped authoring, immutable versions and manual
 workflow building. WF01 has no execution API or runtime dispatch. See
 [Agent workflows](../features/agent-workflows.md) for validation, authority and capability gates.
 
+The Connected Apps domain owns OAuth clients, authorization requests, Connected App grants and their tokens for the [Agent Barn MCP Endpoint](../features/inbound-mcp.md); see [Connected Apps](../features/connected-apps.md). Its protocol routes live under `/api/v1/oauth`.
+
 The shared `artifacts` domain owns chat/workflow file metadata, publication, links
 and purge; its [feature contract](../features/agent-artifacts.md) owns lifecycle
 and references. Runtime requests have a separate Agent credential boundary at

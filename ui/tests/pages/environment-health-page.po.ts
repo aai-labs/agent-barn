@@ -70,6 +70,11 @@ export class EnvironmentHealthPage {
     return this.page.getByTestId(`volume-group-${group}`);
   }
 
+  /** One row per volume in the usage list, in the order shown. */
+  volumeUsage(): Locator {
+    return this.page.getByTestId("volume-usage");
+  }
+
   volumeAttention(): Locator {
     return this.page.getByTestId("volume-attention");
   }

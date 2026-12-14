@@ -261,6 +261,31 @@ class WebChatRepository:
                 attachments=_attachment_reads(session, [delivery]).get(delivery.id, []),
             )
 
+    def reply_delivery_ids(self, *, source_delivery_id: UUID, connection_id: UUID) -> list[UUID]:
+        """The deliveries of the Agent's replies to one inbound delivery, oldest first."""
+        with Session(self.delegate.engine) as session:
+            ordering_key = session.exec(
+                select(col(CommunicationDelivery.ordering_key)).where(
+                    col(CommunicationDelivery.id) == source_delivery_id,
+                    col(CommunicationDelivery.connection_id) == connection_id,
+                    col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
+                )
+            ).one_or_none()
+            if ordering_key is None:
+                return []
+            return list(
+                session.exec(
+                    select(col(CommunicationDelivery.id))
+                    .where(
+                        col(CommunicationDelivery.ordering_key) == ordering_key,
+                        col(CommunicationDelivery.connection_id) == connection_id,
+                        col(CommunicationDelivery.direction) == CommunicationDirection.OUTBOUND,
+                        col(CommunicationDelivery.envelope)["source_delivery_id"].astext == str(source_delivery_id),
+                    )
+                    .order_by(col(CommunicationDelivery.created_at), col(CommunicationDelivery.id))
+                )
+            )
+
     def list_threads(
         self,
         *,

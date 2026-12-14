@@ -68,7 +68,7 @@ MAIN_AGENT_ID = "main"
 # OpenClaw injects each bootstrap file (AGENTS.md, SOUL.md, MEMORY.md...) into the
 # prompt up to a per-file limit and silently keeps only the head, the tail and a digest
 # of the middle of a longer one. Its 20,000 default is too tight: the sections Agent
-# Barn appends to AGENTS.md alone take ~17,000, so a modest Template already lost
+# Barn appends to AGENTS.md alone take ~20,100, so a modest Template already lost
 # rules from its middle. The total cap rises with it so a full AGENTS.md does not crowd
 # SOUL.md and MEMORY.md out of their share.
 OPENCLAW_BOOTSTRAP_MAX_CHARS = 40_000
@@ -227,6 +227,9 @@ def _openclaw_config_core(
             "auth": {"mode": "token"},
             "http": {"endpoints": {"chatCompletions": {"enabled": True}}},
         },
+        # The gateway loads internal hooks only when `hooks.internal` is configured, so without this the
+        # bundled boot-md hook never runs BOOT.md. A named entry is an allowlist: no other hook is discovered.
+        "hooks": {"internal": {"entries": {"boot-md": {"enabled": True}}}},
     }
 
 
@@ -507,9 +510,6 @@ def native_slack_channel(settings: dict, home_channel: ConversationLocation | No
         # recordings (an hour of MP3 is ~60-90 MB). A ~50 MB recording was verified on the
         # 1 GiB pod; a file near 100 MB is still to be checked in staging.
         "mediaMaxMb": 100,
-        # Native commands carry the agentbarn-workflows plugin's `/agentbarn`. Slack delivers only the
-        # commands the app's manifest declares, and skills stay off the slash menu.
-        "commands": {"native": True, "nativeSkills": False},
     }
     if channel["groupPolicy"] == "allowlist":
         channel["channels"] = {channel_id: {"enabled": True} for channel_id in settings.get("channel_ids") or []}

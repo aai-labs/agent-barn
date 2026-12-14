@@ -20,10 +20,11 @@ from api.domains.communications.models import (
     CommunicationDeliveryStatus,
     CommunicationErrorDetails,
     CommunicationJournalStage,
+    CommunicationPlatform,
     ConnectionObservedStatus,
 )
 from api.domains.communications.operations import CommunicationOperationalRepository
-from api.domains.events.catalog import COMMUNICATION_CONNECTION_HEALTH_CHANGED
+from api.domains.events.catalog import COMMUNICATION_CONNECTION_CREATED, COMMUNICATION_CONNECTION_HEALTH_CHANGED
 from api.domains.events.models import ActorIdentity, ActorIdentityType, SubjectIdentity, SubjectIdentityType
 from api.domains.rbac.policy import AuthorizationScope
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -33,6 +34,14 @@ ADDRESS_CLAIM_ATTEMPTS = 5
 
 class CommunicationConnectionConflictError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class ConnectionCreatedBy:
+    """Who connected the Agent, for the Connection's `communication.connection.created` Event."""
+
+    actor: ActorIdentity
+    runtime: str
 
 
 # Observed statuses that represent a stable failure. Repeated retries cycle
@@ -338,18 +347,60 @@ class CommunicationConnectionRepository:
         connection: CommunicationConnection,
         *,
         allocate_address: Callable[[UUID], AgentEmailAddress] | None = None,
+        created_by: ConnectionCreatedBy | None = None,
     ) -> CommunicationConnection:
+        """`created_by` is given when a member connects the Agent to a channel, which records a
+        `communication.connection.created` Event; Web Chat's built-in Connection gives none."""
         try:
             with Session(self.delegate.engine) as session:
+                first_in_organization = created_by is not None and not self._organization_has_connection(
+                    session, connection.organization_id
+                )
                 session.add(connection)
                 session.flush()
                 if allocate_address is not None:
                     self._claim_address(session, allocate_address, connection.id)
+                if created_by is not None and self.operations is not None:
+                    self.operations.stage_event(
+                        session=session,
+                        event_name=COMMUNICATION_CONNECTION_CREATED,
+                        organization_id=connection.organization_id,
+                        actor=created_by.actor,
+                        subject=SubjectIdentity(
+                            type=SubjectIdentityType.AGENT,
+                            id=connection.agent_id,
+                            organization_id=connection.organization_id,
+                        ),
+                        payload={
+                            "organization_id": connection.organization_id,
+                            "agent_id": connection.agent_id,
+                            "connection_id": connection.id,
+                            "platform_key": connection.platform_key,
+                            "runtime": created_by.runtime,
+                            "first_in_organization": first_in_organization,
+                            "subject_display": connection.display_name,
+                        },
+                    )
                 session.commit()
                 session.refresh(connection)
                 return connection
         except IntegrityError as exc:
             raise CommunicationConnectionConflictError(self._conflict_detail(exc)) from exc
+
+    @staticmethod
+    def _organization_has_connection(session: Session, organization_id: UUID) -> bool:
+        """Any Connection the Organization ever made, retired ones included, Web Chat aside."""
+        return (
+            session.exec(
+                select(CommunicationConnection.id)
+                .where(
+                    col(CommunicationConnection.organization_id) == organization_id,
+                    col(CommunicationConnection.platform_key) != CommunicationPlatform.WEB.value,
+                )
+                .limit(1)
+            ).first()
+            is not None
+        )
 
     @staticmethod
     def _claim_address(

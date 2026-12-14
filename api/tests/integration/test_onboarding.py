@@ -8,16 +8,20 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi import status
 from hamcrest import assert_that, equal_to, has_entries, has_length, none, not_none
+from sqlmodel import Session, col, select
 
 from api.core.config import Config
 from api.domains.agents.models import AgentStatus, AgentType
 from api.domains.agents.repository import AgentRepository
+from api.domains.events.catalog import AGENT_STOPPED
+from api.domains.events.models import OutboxMessage
 from api.domains.onboarding.service import OnboardingService
 from api.domains.organizations.repository import OrganizationRepository
 from api.domains.templates.service import TemplateService
 from api.domains.users.organization_users.repository import OrganizationUserRepository
 from api.domains.users.repository import UserRepository
 from api.infrastructure.kubernetes.client import KubernetesClient
+from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import create_test_client, prepare_api_server, prepare_injector, set_env_variable
 from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLLMModule
@@ -276,6 +280,15 @@ def test_a_running_agent_given_a_new_connection_is_restarted_with_it():
             assert_that(again["connection_id"], not_none())
             assert_that(again["agent_status"], equal_to(AgentStatus.RUNNING.value))
             assert_that(k8s.create_deployment.call_count, equal_to(starts_before + 1))
+
+        with then("its stop is not recorded as one the user asked for"):
+            with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
+                stops = session.exec(
+                    select(OutboxMessage)
+                    .where(col(OutboxMessage.event_name) == AGENT_STOPPED)
+                    .order_by(col(OutboxMessage.created_at))
+                ).all()
+            assert_that([stop.payload.get("requested") for stop in stops], equal_to([None]))
 
 
 def test_a_setup_that_cannot_succeed_says_why_and_is_logged(caplog):

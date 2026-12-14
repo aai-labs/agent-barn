@@ -211,7 +211,8 @@ run-activity-review:
 stripe-setup-tiers:
 	cd api && uv run python -c "from api.domains.subscriptions.stripe_setup import main; main()" $(ARGS)
 
-# The hourly product analytics message counts, sent for the previous closed hour. Sends
+# The hourly product analytics message counts, first runs and activations, sent for the
+# previous closed hour. Sends
 # nothing unless ANALYTICS_ENABLED is true; point ANALYTICS_POSTHOG_HOST at a test receiver.
 report-message-counts:
 	cd api && uv run python -c "from api.domains.analytics.message_counts import main; main()"

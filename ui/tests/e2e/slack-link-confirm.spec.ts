@@ -51,7 +51,7 @@ test.describe("Linking Slack from the link sent in Slack", () => {
 
     await confirm.goto(TEST_ORG_ID, TOKEN);
 
-    await expect(confirm.card().getByRole("alert")).toContainText("Type /agentbarn link in Slack for a new one.");
+    await expect(confirm.card().getByRole("alert")).toContainText("For a new one, ask an Agent of the Organization in Slack");
     await expect(confirm.linkButton()).toHaveCount(0);
   });
 

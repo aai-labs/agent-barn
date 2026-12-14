@@ -32,6 +32,8 @@ platformAdminFullName: "Super User"
 agentTokenEncryptionKey: ""
 environment: ""
 webAppUrl: ""
+# Optional: the base of the Agent Barn MCP Endpoint and its OAuth URLs. Empty uses webAppUrl.
+mcpPublicBaseUrl: ""
 
 # Transactional email (invites, password reset, verification) via Cloudflare Email
 # Sending. Leave blank to disable email delivery — the app logs a warning and no-ops
@@ -47,8 +49,8 @@ senderEmail: ""
 # See docs/features/product-analytics.md.
 analyticsEnabled: true
 
-# Hourly message counts per Agent, platform and direction (no content), sent for the
-# previous closed hour. The CronJob exists only while analyticsEnabled is "true".
+# Hourly message counts per Agent, platform and direction (no content), and first runs
+# and activations, sent for the previous closed hour. The CronJob exists only while analyticsEnabled is "true".
 analyticsMessageCounts:
   schedule: "15 * * * *"
 
@@ -106,6 +108,12 @@ prometheus:
   url: "http://monitoring-prometheus-server"
   username: monitoring
   password: ""
+
+# Whether environment health reads each node's kubelet for how full volumes are.
+# Turn it on only with the grant in k8s/kubelet-stats-reader.yaml: helmfile turns
+# it on when deploy.sh applies that grant (KUBELET_STATS_SERVICE_ACCOUNT).
+kubeletStats:
+  enabled: false
 
 # Comma-separated fnmatch globs limiting which OpenRouter models the picker
 # offers, e.g. "z-ai/glm-5.2,openai/gpt-5*". Empty offers the full catalogue.
@@ -391,6 +399,11 @@ memory:
   replicaCount: 1
   hindsightBaseUrl: "http://hindsight:8888"
   hindsightSecretName: hindsight
+  # Whole-request recall deadlines (docs/features/agent-memory.md). Automatic recall
+  # (`low` budget): Hermes stops waiting at 8 s, OpenClaw at 10 s.
+  hindsightRecallTimeoutSeconds: 10
+  # Explicit `agentbarn-memory recall` (`mid`/`high`), which waits 20 s.
+  hindsightExplicitRecallTimeoutSeconds: 18
   resources:
     requests:
       memory: 256Mi

@@ -538,6 +538,40 @@ def test_integrations_policy_md_includes_no_fallback_policy():
     assert "./skills/aai-<integration>/SKILL.md" in md
 
 
+def test_integrations_policy_md_notes_the_gateway_after_the_capability():
+    md = build_integrations_policy_md({SecretProvider.JIRA: _JIRA}, frozenset({SecretProvider.JIRA}))
+    assert (
+        "- **Jira**: `--profile jira-work` — issues (comments, attachments), sprints, boards, projects, users; "
+        "reached through Agent Barn, which holds its credential, so this machine has none\n"
+    ) in md
+
+
+def test_integrations_policy_md_leaves_direct_integrations_without_a_gateway_note():
+    md = build_integrations_policy_md({SecretProvider.JIRA: _JIRA})
+    assert "Agent Barn" not in md.split("If an aai-cli command fails")[0]
+
+
+def test_integrations_policy_md_says_what_a_refused_credential_means():
+    md = build_integrations_policy_md({SecretProvider.JIRA: _JIRA})
+    assert "fails with `auth_error` or reports HTTP 401 or 403" in md
+    assert "Do not retry it, look for another route, or ask for a credential in chat." in md
+    assert 'share the Integrations settings link from "Working with people"' in md
+    assert md.rstrip().endswith("check the connection and its access.")
+
+
+def test_integrations_policy_md_tells_throttling_apart_from_a_refused_credential():
+    md = build_integrations_policy_md({SecretProvider.JIRA: _JIRA})
+    assert "fails with `rate_limited`, or its error details mention a rate" in md
+    assert "don't ask anyone to reconnect it" in md
+    assert md.index("rate_limited") < md.index("`auth_error` or reports HTTP 401 or 403")
+
+
+def test_integrations_policy_md_avoids_text_the_hermes_context_scanner_blocks():
+    md = build_integrations_policy_md({SecretProvider.JIRA: _JIRA}, frozenset({SecretProvider.JIRA}))
+    for forbidden in ("curl ", "AF_GATEWAY", "Authorization", "Bearer", "$"):
+        assert forbidden not in md
+
+
 def test_integrations_policy_md_includes_nested_command_grammar():
     # Agents burn turns guessing subcommands (they try `... get AF-147` at the top
     # level); the block must show the 3-level grammar, a worked example, and steer

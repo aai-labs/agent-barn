@@ -60,7 +60,7 @@ export function AgentLimitCard({ organization }: { organization: PlatformOrganiz
         open={editing}
         onOpenChange={setEditing}
         title={`How many agents may ${organization.name} run?`}
-        description="Agents it already runs are kept; a lower limit only stops new hires."
+        description="Agents it already runs are kept; a lower limit only stops new hires. Bots don't count toward it."
         confirmLabel="Save"
         pendingLabel="Saving…"
         isPending={setLimit.isPending}

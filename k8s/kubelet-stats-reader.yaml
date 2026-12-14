@@ -1,0 +1,36 @@
+# Optional cluster prerequisite for Agent Barn, applied outside helm.
+#
+# Lets the environment health page read each volume's used and free space from
+# the kubelet, for platform volumes as well as Agent volumes. Without it the page
+# still works: Agent volumes use the figures their own health server reports, and
+# platform volumes show as not measured.
+#
+# This is the only cluster-scoped grant Agent Barn has, so it is opt-in and never
+# part of a chart:
+# - `get` on `nodes/stats` cannot be limited to a namespace. The API reads each
+#   kubelet's /stats/summary directly (port 10250), which lists every pod on that
+#   node in any namespace, with its CPU, memory and file system figures and the
+#   names of the volumes and claims it mounts. It does not reach logs, exec,
+#   attach or port-forward: the kubelet authorizes those as `nodes/proxy`, which
+#   this does not grant.
+# - Creating it needs cluster-admin. On a cluster where the deployer only owns a
+#   namespace (the shared k3s cluster), it cannot be applied.
+# - The API pod must reach each node on port 10250, and each kubelet's serving
+#   certificate must be signed by the cluster CA (as on k3s); a kubelet that cannot
+#   prove it is the node is never sent the API's credentials.
+#
+# deploy.sh applies this and binds it when KUBELET_STATS_SERVICE_ACCOUNT is set
+# (see .env.deploy.spec). By hand, bind it to the ServiceAccount the API pod's
+# kubeconfig (POD_KUBECONFIG_B64) authenticates as:
+#   kubectl apply -f k8s/kubelet-stats-reader.yaml
+#   kubectl create clusterrolebinding agent-barn-kubelet-stats-<namespace> \
+#     --clusterrole=agent-barn-kubelet-stats \
+#     --serviceaccount=<namespace>:<service-account>
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-barn-kubelet-stats
+rules:
+  - apiGroups: [""]
+    resources: ["nodes/stats"]
+    verbs: ["get"]

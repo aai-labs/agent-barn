@@ -1,7 +1,7 @@
 """Let Organizations turn on an Agent's browser
 
 Revision ID: 3d87eabae790
-Revises: b6e1d4a8c372
+Revises: 49fac0fd2987
 Create Date: 2026-12-09
 
 An Organization's Owners and Admins turn Browser on for an Agent (`agent.browser_enabled`); at
@@ -21,7 +21,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "3d87eabae790"
-down_revision: str | Sequence[str] | None = "b6e1d4a8c372"
+down_revision: str | Sequence[str] | None = "49fac0fd2987"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

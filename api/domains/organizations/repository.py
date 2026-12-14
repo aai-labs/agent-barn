@@ -16,6 +16,7 @@ from api.domains.events import ActorIdentity, ActorIdentityType, EventDelivery, 
 from api.domains.events.catalog import (
     EVENT_REGISTRY,
     ORGANIZATION_AGENT_LIMIT_CHANGED,
+    ORGANIZATION_BOT_LIMIT_CHANGED,
     ORGANIZATION_CREATED,
     ORGANIZATION_DELETED,
     ORGANIZATION_LLM_BUDGET_CHANGED,
@@ -151,6 +152,7 @@ class OrganizationRepository:
                 ).label("agent_storage_size_ids"),
                 col(Organization.trial_expired_at).label("trial_expired_at"),
                 col(Organization.agent_limit).label("agent_limit"),
+                col(Organization.bot_limit).label("bot_limit"),
                 col(Organization.tier_id).label("tier_id"),
                 col(Organization.tier_assigned_by_platform).label("tier_assigned_by_platform"),
             )
@@ -637,6 +639,47 @@ class OrganizationRepository:
                     "organization_id": organization_id,
                     "agent_limit": agent_limit,
                     "previous_agent_limit": previous,
+                    "actor_display": actor_display,
+                    "subject_display": organization.name,
+                },
+            )
+            self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
+            session.commit()
+            return organization, delivery_ids
+
+    def set_bot_limit_with_event(
+        self, organization_id: UUID, bot_limit: int | None, *, actor: ActorIdentity, actor_display: str
+    ) -> tuple[Organization, list[UUID]] | None:
+        """Set how many Bots each of the Organization's Parent Agents may hold, with its audit
+        Event in the same commit. No Event when nothing changed. None when the Organization does not exist."""
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            organization = self._locked(session, organization_id)
+            if organization is None:
+                return None
+            previous = organization.bot_limit
+            if previous == bot_limit:
+                return organization, []
+            organization.bot_limit = bot_limit
+            organization.updated_at = datetime.now(UTC)
+            session.add(organization)
+            session.flush()
+            event = EVENT_REGISTRY.build_event(
+                event_name=ORGANIZATION_BOT_LIMIT_CHANGED,
+                schema_version=1,
+                occurred_at=datetime.now(UTC),
+                organization_id=organization_id,
+                actor=actor,
+                subject=SubjectIdentity(
+                    type=SubjectIdentityType.ORGANIZATION,
+                    id=organization_id,
+                    organization_id=organization_id,
+                ),
+                correlation_id=uuid4(),
+                payload={
+                    "organization_id": organization_id,
+                    "bot_limit": bot_limit,
+                    "previous_bot_limit": previous,
                     "actor_display": actor_display,
                     "subject_display": organization.name,
                 },

@@ -9,6 +9,8 @@ const PROXY_PORT = Number(process.env.LLM_PROXY_PORT || 8090);
 const PORT = parseInt(process.env.HEALTHZ_PORT || '8081', 10);
 // Test-only override; the builders never set it.
 const CGROUP_ROOT = process.env.HEALTHZ_CGROUP_ROOT || '/sys/fs/cgroup';
+// Where the Agent's volume claim is mounted (builders/openclaw.py). Test-only override too.
+const DATA_DIR = process.env.HEALTHZ_DATA_DIR || '/home/node/.openclaw';
 const SETUP_READY_FILE = process.env.AGENT_RUNTIME_SETUP_READY_FILE || '/tmp/agentbarn-runtime-setup-ready';
 const CACHE_TTL_MS = 10_000;
 const LITELLM_PROXY_TARGET = process.env.LITELLM_PROXY_TARGET || '';
@@ -56,6 +58,10 @@ const BUDGET_EXHAUSTED_STATUS = 402;
 // message with its own billing text), so the refusal is recorded here and read there.
 const LLM_ERROR_MARKER = process.env.AGENTBARN_LLM_ERROR_MARKER || '/tmp/agentbarn-llm-terminal-error.json';
 
+const MODEL_FAILURE_CODES = { 401: 'MODEL_KEY_REJECTED', 403: 'MODEL_ACCESS_DENIED' };
+const MODEL_UNAVAILABLE = 'MODEL_UNAVAILABLE';
+const UPSTREAM_TIMEOUT = 408;
+
 // Best effort: a failed write costs the person chatting a precise reason, never the
 // response itself.
 function llmErrorMarker(authorization) {
@@ -74,6 +80,12 @@ function recordTerminalLlmError(code, authorization) {
     // Ignored on purpose; see above.
   }
 }
+function modelFailureCode(path, status) {
+  if (!String(path || '').split('?')[0].endsWith('/chat/completions')) return null;
+  if (status == null || status >= 500 || status === UPSTREAM_TIMEOUT) return MODEL_UNAVAILABLE;
+  return MODEL_FAILURE_CODES[status] || null;
+}
+
 function budgetMessage(body) {
   try {
     const { error } = JSON.parse(body.toString('utf8'));
@@ -329,6 +341,28 @@ function resourceMetricsText() {
   return lines.join('\n') + '\n';
 }
 
+// The data volume's size, use and free space as its file system reports them
+// (statfs, as `df` does), never by walking files. Left out when the mount cannot be
+// read. The order and help text must match hermes/healthz-server.py.
+function volumeMetricsText() {
+  let stats;
+  try {
+    stats = fs.statfsSync(DATA_DIR);
+  } catch {
+    return '';
+  }
+  const series = [
+    ['agent_volume_size_bytes', "Size of the Agent's data volume as its file system reports it", stats.blocks],
+    ['agent_volume_used_bytes', "Bytes in use on the Agent's data volume", stats.blocks - stats.bfree],
+    ['agent_volume_available_bytes', 'Bytes the Agent can still write to its data volume', stats.bavail],
+  ];
+  const lines = [];
+  for (const [name, help, blocks] of series) {
+    lines.push(`# HELP ${name} ${help}`, `# TYPE ${name} gauge`, `${name} ${blocks * stats.bsize}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
 function healthzResult() {
   if (!cache) return [503, { status: 'starting' }];
   if (cache.ok) return [200, { status: 'ok' }];
@@ -359,7 +393,7 @@ const server = http.createServer((req, res) => {
     // Prometheus exposition content type; canonical value lives in
     // api/core/metrics.py (standalone script, cannot share the constant).
     res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
-    res.end(metricsText() + resourceMetricsText());
+    res.end(metricsText() + resourceMetricsText() + volumeMetricsText());
   } else if (req.url === '/healthz') {
     const [code, body] = healthzResult();
     sendJson(res, code, withServedBots(body));
@@ -406,6 +440,8 @@ if (LITELLM_PROXY_TARGET) {
     };
 
     const upstreamReq = targetModule.request(opts, (upstreamRes) => {
+      const failureCode = modelFailureCode(clientReq.url, upstreamRes.statusCode);
+      if (failureCode) recordTerminalLlmError(failureCode, clientReq.headers.authorization);
       const mapped = TERMINAL_LLM_ERRORS[upstreamRes.statusCode];
       // Only these are buffered alongside the mapped statuses. Everything else must
       // keep streaming, which collecting it here would break.
@@ -455,6 +491,8 @@ if (LITELLM_PROXY_TARGET) {
 
     upstreamReq.on('error', () => {
       if (!clientRes.headersSent && !clientRes.destroyed) {
+        const failureCode = modelFailureCode(clientReq.url, null);
+        if (failureCode) recordTerminalLlmError(failureCode, clientReq.headers.authorization);
         const body = JSON.stringify({
           error: { message: 'LLM proxy upstream unreachable', type: null, param: null, code: '502' }
         });

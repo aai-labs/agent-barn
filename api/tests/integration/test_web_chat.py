@@ -51,6 +51,7 @@ from api.tests.steps.agent import (
     there_is_an_agent,
     use_org_for_auth,
 )
+from api.tests.steps.communication import the_agent_replies
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import (
     there_is_an_organization_with_user_and_access_token,
@@ -314,17 +315,6 @@ def _switch_to_viewer():
     return step
 
 
-def _agent_replies(context, text: str, approval: ApprovalRequest | None = None) -> None:
-    deliveries = context.injector.get(CommunicationDeliveryRepository)
-    claimed = deliveries.claim_next_inbound(agent_id=context.agent.id)
-    assert_that(claimed, is_(not_(none())))
-    deliveries.enqueue_runtime_reply(
-        agent_id=context.agent.id,
-        source_delivery_id=claimed.delivery_id,
-        reply=RuntimeReplyCreate(idempotency_key=f"{claimed.delivery_id}:reply", text=text, approval=approval),
-    )
-
-
 def _list(context) -> list[dict]:
     response = context.client.get(f"{_BASE}/{context.agent.id}/web-chat/messages", headers=_auth(context))
     assert_that(response.status_code, equal_to(status.HTTP_200_OK))
@@ -416,7 +406,7 @@ def test_an_approval_prompt_carries_its_approval_to_the_browser():
         _send(context, "clean the build")
 
         with when("the agent asks to approve a command"):
-            _agent_replies(context, "```\nrm -rf build\n```\nReply with one of: once, deny", approval=_APPROVAL)
+            the_agent_replies(context, "```\nrm -rf build\n```\nReply with one of: once, deny", approval=_APPROVAL)
 
         with then("the prompt exposes the approval and the question does not"):
             messages = _list(context)
@@ -442,7 +432,7 @@ def test_an_approval_prompt_carries_its_approval_to_the_browser():
 def test_a_live_stream_refresh_keeps_the_approval():
     with given([*_GIVEN[:-1], there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         _send(context, "clean the build")
-        _agent_replies(context, "Reply with one of: once, deny", approval=_APPROVAL)
+        the_agent_replies(context, "Reply with one of: once, deny", approval=_APPROVAL)
         delegate = context.injector.get(PostgresRepositoryDelegate)
         with Session(delegate.engine) as session:
             prompt = session.exec(
@@ -467,7 +457,7 @@ def test_an_ordinary_reply_carries_no_approval():
         _send(context, "hello")
 
         with when("the agent replies normally"):
-            _agent_replies(context, "hi there")
+            the_agent_replies(context, "hi there")
 
         with then("no approval is exposed"):
             assert_that([message["approval"] for message in _list(context)], equal_to([None, None]))
@@ -497,7 +487,7 @@ def test_an_approval_answer_is_recorded_against_the_approval_it_answers():
 def test_an_unreadable_stored_approval_does_not_break_the_thread():
     with given([*_GIVEN[:-1], there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         _send(context, "clean the build")
-        _agent_replies(context, "Reply with one of: once, deny", approval=_APPROVAL)
+        the_agent_replies(context, "Reply with one of: once, deny", approval=_APPROVAL)
         delegate = context.injector.get(PostgresRepositoryDelegate)
         with Session(delegate.engine) as session:
             prompt = session.exec(
@@ -758,7 +748,7 @@ def test_a_new_chat_is_titled_by_a_job_its_first_send_queues_once_the_agent_has_
             waiting_job = list(titles.queue.enqueued)
             before_reply = _thread_titles(context)
         with when("the Agent replies, I send again, the list is read and the waiting job runs"):
-            _agent_replies(context, "Sunny and 21 degrees.")
+            the_agent_replies(context, "Sunny and 21 degrees.")
             _send(context, "and tomorrow?", thread_id="thread-a")
             _thread_titles(context)
             _generate_titles(context, titles)
@@ -783,7 +773,7 @@ def test_reading_the_chat_list_never_queues_a_title():
     steps, titles = _titled_chat_given()
     with given(steps) as context:
         _send(context, "hello", thread_id="a")
-        _agent_replies(context, "hi")
+        the_agent_replies(context, "hi")
         titles.queue.enqueued.clear()
         with Session(context.injector.get(PostgresRepositoryDelegate).engine) as session:
             row = session.exec(select(WebChatThread).where(WebChatThread.thread_id == "a")).one()
@@ -812,7 +802,7 @@ def test_a_turn_that_ends_without_a_reply_lets_the_next_send_ask_again():
             after_failure = list(titles.queue.enqueued)
         with when("I send again, the Agent replies and the new job runs"):
             _send(context, "are you there?", thread_id="thread-a")
-            _agent_replies(context, "Yes.")
+            the_agent_replies(context, "Yes.")
             _generate_titles(context, titles)
         with then("the chat is titled"):
             assert_that(after_failure, equal_to([]))
@@ -824,7 +814,7 @@ def test_a_chat_archived_while_its_title_is_queued_is_titled_once_restored():
     with given(steps) as context:
         titles.completions.reply = "Restored title"
         _send(context, "hello there", thread_id="thread-a")
-        _agent_replies(context, "Hi!")
+        the_agent_replies(context, "Hi!")
         with when("I archive the chat before its job runs"):
             context.client.delete(f"{_BASE}/{context.agent.id}/web-chat/threads/thread-a", headers=_auth(context))
             _generate_titles(context, titles)
@@ -843,7 +833,7 @@ def test_a_chat_restored_while_its_title_job_reads_it_as_archived_is_still_title
     with given(steps) as context:
         titles.completions.reply = "Restored title"
         _send(context, "hello there", thread_id="thread-a")
-        _agent_replies(context, "Hi!")
+        the_agent_replies(context, "Hi!")
         context.client.delete(f"{_BASE}/{context.agent.id}/web-chat/threads/thread-a", headers=_auth(context))
         service = context.injector.get(WebChatTitleService)
         read_title_source = service.repository.title_source
@@ -919,7 +909,7 @@ def test_chats_started_before_titles_existed_are_not_titled():
             session.add(row)
             session.commit()
         with when("the Agent replies, I send again and the chat list is read"):
-            _agent_replies(context, "Hello.")
+            the_agent_replies(context, "Hello.")
             _send(context, "second", thread_id="thread-a")
             titles_listed = _thread_titles(context)
         with then("no title is requested and the first message stays the title"):
@@ -932,7 +922,7 @@ def test_a_custom_name_wins_over_a_generated_title():
     with given(steps) as context:
         titles.completions.reply = "Generated name"
         _send(context, "hello there", thread_id="thread-a")
-        _agent_replies(context, "Hi!")
+        the_agent_replies(context, "Hi!")
         with when("I rename the chat before the worker runs"):
             context.client.patch(
                 f"{_BASE}/{context.agent.id}/web-chat/threads/thread-a",
@@ -950,7 +940,7 @@ def test_a_failed_title_keeps_the_first_message_and_is_not_requested_again():
     with given(steps) as context:
         titles.completions.failure = CompletionFailure.BUDGET_EXCEEDED
         _send(context, "hello there", thread_id="thread-a")
-        _agent_replies(context, "Hi!")
+        the_agent_replies(context, "Hi!")
         with when("the worker's model call fails and I send again"):
             _generate_titles(context, titles)
             _send(context, "again", thread_id="thread-a")

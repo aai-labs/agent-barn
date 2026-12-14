@@ -101,19 +101,31 @@ class WorkflowRunRepository:
         user_id: UUID,
         rerun_of_run_id: UUID | None = None,
     ) -> UUID | None:
-        with Session(self.delegate.engine) as session:
-            run = session.exec(
+        run = self._started(scope, payload.workflow_id, payload.agent_id, payload.client_request_id)
+        if run is None:
+            return None
+        if run.request_hash != start_hash(payload, user_id, rerun_of_run_id):
+            raise WorkflowConflict("Start request identity was reused with different inputs, version or actor")
+        return run.id
+
+    def existing_start_version(
+        self, scope: AuthorizationScope, workflow_id: UUID, agent_id: UUID, client_request_id: UUID
+    ) -> UUID | None:
+        """The version of the run an earlier start with this client_request_id began, if any."""
+        run = self._started(scope, workflow_id, agent_id, client_request_id)
+        return run.version_id if run else None
+
+    def _started(
+        self, scope: AuthorizationScope, workflow_id: UUID, agent_id: UUID, client_request_id: UUID
+    ) -> WorkflowRun | None:
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            return session.exec(
                 self.scoped(scope).where(
-                    col(WorkflowRun.workflow_id) == payload.workflow_id,
-                    col(WorkflowRun.agent_id) == payload.agent_id,
-                    col(WorkflowRun.client_request_id) == payload.client_request_id,
+                    col(WorkflowRun.workflow_id) == workflow_id,
+                    col(WorkflowRun.agent_id) == agent_id,
+                    col(WorkflowRun.client_request_id) == client_request_id,
                 )
             ).one_or_none()
-            if run is None:
-                return None
-            if run.request_hash != start_hash(payload, user_id, rerun_of_run_id):
-                raise WorkflowConflict("Start request identity was reused with different inputs, version or actor")
-            return run.id
 
     def archived_workflow_ids(self, workflow_ids: Iterable[UUID]) -> set[UUID]:
         with Session(self.delegate.engine) as session:

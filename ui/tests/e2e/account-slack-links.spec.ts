@@ -25,7 +25,7 @@ async function signIn(page: Page, userContext?: unknown) {
 test.describe("Account Slack links", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("lists links made by email and with /agentbarn link", async ({ page }) => {
+  test("lists links made by email and from Slack", async ({ page }) => {
     const data = await signIn(page);
     await data.slackLinks.interceptSlackLinkRequests({ links: mockSlackLinksOfBothMethods });
     const account = new AccountSlackLinksPage(page);
@@ -40,7 +40,7 @@ test.describe("Account Slack links", () => {
     await expect(account.link("Grace Hopper")).toContainText("Linked by email");
     // Without names the link falls back to the Slack ids.
     await expect(account.link("U02GRACE")).toContainText("in T02LABS");
-    await expect(account.link("U02GRACE")).toContainText("Linked with /agentbarn link");
+    await expect(account.link("U02GRACE")).toContainText("Linked from Slack");
   });
 
   test("shows the empty state", async ({ page }) => {
@@ -51,9 +51,9 @@ test.describe("Account Slack links", () => {
     await account.goto();
 
     await expect(account.section().getByText("No Slack accounts linked yet.")).toBeVisible();
-    // Linking starts in Slack: the page says what to type there.
+    // Linking starts in Slack: the page says to ask an Agent there.
     await expect(account.section()).toContainText(
-      "To link another Slack account, type /agentbarn link to any of AAI Labs's Agents in Slack.",
+      "To link another Slack account, message any of AAI Labs's Agents in Slack and ask the Agent to link your Slack account.",
     );
     await expect(account.section().getByRole("button", { name: /link/i })).toHaveCount(0);
   });
@@ -110,7 +110,7 @@ test.describe("Account Slack links", () => {
     await expect(account.section().getByRole("alert")).toContainText("You are not a Member of this Organization", {
       timeout: 10_000,
     });
-    await expect(account.section()).not.toContainText("/agentbarn link");
+    await expect(account.section()).not.toContainText("To link another Slack account");
   });
 
   test("follows the Organization the Member last worked in", async ({ page }) => {

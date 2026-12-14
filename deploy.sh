@@ -41,6 +41,16 @@ export POD_KUBECONFIG_B64
 # Idempotent — a no-op on clusters where it already exists.
 kubectl apply -f k8s/agent-farm-user.yaml
 
+# Optional and cluster-wide, so off unless asked for: lets the environment health
+# page read volume usage from the kubelet. See k8s/kubelet-stats-reader.yaml.
+if [[ -n "${KUBELET_STATS_SERVICE_ACCOUNT:-}" ]]; then
+  kubectl apply -f k8s/kubelet-stats-reader.yaml
+  kubectl create clusterrolebinding "agent-barn-kubelet-stats-${NAMESPACE:-agent-farm}" \
+    --clusterrole=agent-barn-kubelet-stats \
+    --serviceaccount="${NAMESPACE:-agent-farm}:${KUBELET_STATS_SERVICE_ACCOUNT}" \
+    --dry-run=client -o yaml | kubectl apply -f -
+fi
+
 # Hindsight's pre-install/pre-upgrade hook generates its LiteLLM key first.
 helmfile -f helmfile.yaml.gotmpl -l name=hindsight sync --include-transitive-needs --wait
 MEMORY_LITELLM_KEY_HASHES="$(kubectl -n "${NAMESPACE:-agent-farm}" get secret hindsight-litellm-hashes -o jsonpath='{.data.MEMORY_LITELLM_KEY_HASHES}' | base64 -d)"

@@ -14,6 +14,8 @@ PORT = int(os.environ.get("HEALTHZ_PORT", "8081"))
 SETUP_READY_FILE = os.environ.get("AGENT_RUNTIME_SETUP_READY_FILE", "/tmp/agentbarn-runtime-setup-ready")
 # Test-only override; the builders never set it.
 CGROUP_ROOT = os.environ.get("HEALTHZ_CGROUP_ROOT", "/sys/fs/cgroup")
+# Where the Agent's volume claim is mounted (builders/hermes.py). Test-only override too.
+DATA_DIR = os.environ.get("HEALTHZ_DATA_DIR", "/opt/data")
 HERMES_URL = "http://127.0.0.1:8642/v1/models"
 POLL_INTERVAL = 10
 
@@ -56,6 +58,9 @@ _BUDGET_EXHAUSTED_STATUS = 402
 # runtime does not carry the reason out reliably (it can replace this proxy's
 # message with its own), so the refusal is recorded here and read there.
 _LLM_ERROR_MARKER = os.environ.get("AGENTBARN_LLM_ERROR_MARKER", "/tmp/agentbarn-llm-terminal-error.json")
+_MODEL_FAILURE_CODES = {401: "MODEL_KEY_REJECTED", 403: "MODEL_ACCESS_DENIED"}
+_MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
+_UPSTREAM_TIMEOUT = 408
 _ACTIVE_BOTS = os.path.join(os.environ.get("BOT_ENV_DIR", "/run/agentbarn/env"), "active-bots.json")
 
 
@@ -63,6 +68,10 @@ def _llm_error_marker(api_key: str) -> str:
     if os.environ.get("GATEWAY_MULTIPLEX_PROFILES") != "1":
         return _LLM_ERROR_MARKER
     return f"{_LLM_ERROR_MARKER}.{hashlib.sha256(api_key.encode()).hexdigest()[:16]}"
+
+
+def _api_key(headers) -> str:
+    return headers.get("Authorization", "").removeprefix("Bearer ").strip()
 
 
 def _record_terminal_llm_error(code: str, api_key: str) -> None:
@@ -76,6 +85,15 @@ def _record_terminal_llm_error(code: str, api_key: str) -> None:
         os.replace(tmp, marker)
     except OSError:
         pass
+
+
+def _model_failure_code(path: str, status: int | None) -> str | None:
+    """The marker for a failed chat completion; ``None`` status means the upstream was unreachable."""
+    if not path.split("?", 1)[0].endswith("/chat/completions"):
+        return None
+    if status is None or status >= 500 or status == _UPSTREAM_TIMEOUT:
+        return _MODEL_UNAVAILABLE
+    return _MODEL_FAILURE_CODES.get(status)
 
 
 def _budget_message(body: bytes) -> str | None:
@@ -276,6 +294,25 @@ def _resource_metrics_text() -> str:
     return "\n".join(lines) + "\n"
 
 
+def _volume_metrics_text() -> str:
+    """The data volume's size, use and free space as its file system reports them
+    (statvfs, as `df` does), never by walking files. Left out when the mount cannot be
+    read. The order and help text must match openclaw/healthz-server.js."""
+    try:
+        fs = os.statvfs(DATA_DIR)
+    except OSError:
+        return ""
+    series = [
+        ("agent_volume_size_bytes", "Size of the Agent's data volume as its file system reports it", fs.f_blocks),
+        ("agent_volume_used_bytes", "Bytes in use on the Agent's data volume", fs.f_blocks - fs.f_bfree),
+        ("agent_volume_available_bytes", "Bytes the Agent can still write to its data volume", fs.f_bavail),
+    ]
+    lines: list[str] = []
+    for name, help_text, blocks in series:
+        lines += [f"# HELP {name} {help_text}", f"# TYPE {name} gauge", f"{name} {blocks * fs.f_frsize}"]
+    return "\n".join(lines) + "\n"
+
+
 def _with_served_bots(body: dict) -> dict:
     try:
         with open(_ACTIVE_BOTS) as handle:
@@ -311,7 +348,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(*_liveness_result())
         elif self.path == "/metrics":
             ok, ever, _ = _snapshot()
-            self._send_text(200, _metrics_text(ok, ever) + _resource_metrics_text())
+            self._send_text(200, _metrics_text(ok, ever) + _resource_metrics_text() + _volume_metrics_text())
         elif self.path == "/healthz":
             code, body = _healthz_result(*_snapshot())
             self._send(code, _with_served_bots(body))
@@ -388,6 +425,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
             conn.request(self.command, self.path, body=body, headers=fwd_headers)
             upstream = conn.getresponse()
+            failure_code = _model_failure_code(self.path, upstream.status)
+            if failure_code is not None:
+                _record_terminal_llm_error(failure_code, _api_key(self.headers))
 
             clean_msg = _TERMINAL_LLM_ERRORS.get(upstream.status)
             status = upstream.status
@@ -402,9 +442,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     # usually says 429, which the runtime retries as a rate limit
                     # indefinitely, so the person chatting would never hear back.
                     status = _BUDGET_EXHAUSTED_STATUS
-                    _record_terminal_llm_error(
-                        _SPENT_CODE, self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-                    )
+                    _record_terminal_llm_error(_SPENT_CODE, _api_key(self.headers))
                     completion = _spend_limit_completion(self.path, body)
                     if completion is not None:
                         content_type, completion_body = completion
@@ -448,6 +486,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                         self.wfile.write(chunk)
         except Exception:
             if not headers_sent:
+                failure_code = _model_failure_code(self.path, None)
+                if failure_code is not None:
+                    _record_terminal_llm_error(failure_code, _api_key(self.headers))
                 self.send_response(502)
                 self.send_header("Content-Type", "application/json")
                 err = json.dumps(

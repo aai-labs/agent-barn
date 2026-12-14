@@ -117,6 +117,8 @@ resume CronJob, which starts Agents again, both take it.
   value: {{ .Values.prometheus.url | quote }}
 - name: PROMETHEUS_USERNAME
   value: {{ .Values.prometheus.username | quote }}
+- name: KUBELET_STATS_ENABLED
+  value: {{ .Values.kubeletStats.enabled | quote }}
 {{ include "agentbarn-api.restorePointEnv" . }}
 {{- if .Values.managedUpdate.readyTimeoutSeconds }}
 - name: AGENT_UPDATE_READY_TIMEOUT_SECONDS

@@ -51,6 +51,9 @@ _EXPECTED_SAMPLES = {
     "agent_cpu_throttled_periods_total": 664.0,
 }
 _RESOURCE_SAMPLE_NAMES = set(_EXPECTED_SAMPLES)
+_VOLUME_SAMPLE_NAMES = {"agent_volume_size_bytes", "agent_volume_used_bytes", "agent_volume_available_bytes"}
+# Other processes write to the test's file system between the server's read and ours.
+_VOLUME_TOLERANCE_BYTES = 256 * 1024 * 1024
 _START_ATTEMPTS = 3
 _START_TIMEOUT_SECONDS = 10
 _PORT_IN_USE_MARKERS = ("EADDRINUSE", "Address already in use", "Errno 98", "WinError 10048")
@@ -194,10 +197,15 @@ def _write_cgroup(root: Path, overrides: dict[str, str | None] | None = None) ->
     return root
 
 
-def _metrics(runtime: str, cgroup_root: Path) -> tuple[int, str]:
-    with _run_healthz_server(runtime, {"HEALTHZ_CGROUP_ROOT": str(cgroup_root)}) as base:
+def _metrics(runtime: str, cgroup_root: Path, data_dir: Path | None = None) -> tuple[int, str]:
+    env = {"HEALTHZ_CGROUP_ROOT": str(cgroup_root), "HEALTHZ_DATA_DIR": str(data_dir or cgroup_root)}
+    with _run_healthz_server(runtime, env) as base:
         status, _, body = _get(f"{base}/metrics")
     return status, body
+
+
+def _volume_samples(body: str) -> dict[str, float]:
+    return {name: value for name, value in _samples(body).items() if name in _VOLUME_SAMPLE_NAMES}
 
 
 def _samples(body: str) -> dict[str, float]:
@@ -339,6 +347,35 @@ def test_malformed_cgroup_lines_are_ignored(runtime, tmp_path):
     assert_that(samples["agent_cpu_usage_seconds_total"], equal_to(0.0001))
     assert_that(samples, is_not(has_key("agent_cpu_periods_total")))
     assert_that(samples, is_not(has_key("agent_cpu_throttled_periods_total")))
+
+
+@pytest.mark.parametrize("runtime", _RUNTIMES)
+def test_volume_metrics_report_what_the_file_system_reports(runtime, tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+
+    _, body = _metrics(runtime, _write_cgroup(tmp_path), data)
+
+    fs = os.statvfs(data)
+    samples = _volume_samples(body)
+    assert_that(set(samples), equal_to(_VOLUME_SAMPLE_NAMES))
+    assert_that(
+        abs(samples["agent_volume_size_bytes"] - fs.f_blocks * fs.f_frsize) <= _VOLUME_TOLERANCE_BYTES, equal_to(True)
+    )
+    used = (fs.f_blocks - fs.f_bfree) * fs.f_frsize
+    assert_that(abs(samples["agent_volume_used_bytes"] - used) <= _VOLUME_TOLERANCE_BYTES, equal_to(True))
+    available = fs.f_bavail * fs.f_frsize
+    assert_that(abs(samples["agent_volume_available_bytes"] - available) <= _VOLUME_TOLERANCE_BYTES, equal_to(True))
+    assert_that(body, contains_string("# TYPE agent_volume_used_bytes gauge"))
+
+
+@pytest.mark.parametrize("runtime", _RUNTIMES)
+def test_unreadable_data_dir_leaves_volume_series_out_and_keeps_serving(runtime, tmp_path):
+    status, body = _metrics(runtime, _write_cgroup(tmp_path), tmp_path / "missing")
+
+    assert_that(status, equal_to(200))
+    assert_that(_volume_samples(body), equal_to({}))
+    assert_that(_resource_samples(body), equal_to(_EXPECTED_SAMPLES))
 
 
 def test_both_runtimes_expose_identical_declarations_and_values(tmp_path):

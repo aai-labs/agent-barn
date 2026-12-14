@@ -50,6 +50,19 @@ unchanged. Downgrade retains created Organizations and Memberships to preserve u
 work. It makes no external calls; existing reconciliation and first-Agent-key
 provisioning apply. See [Identity and Organizations](../features/identity-and-organizations.md#organization-creation-and-membership-flows).
 
+Migration `e7a3c9b1d5f2` requests artifact storage for every live Agent that has no
+`artifact_bucket` row, which is every Agent created before Agent creation requested it.
+It is a one-time data backfill: it writes PENDING rows only, makes no Garage calls, and
+skips Agents that already have a row in any state. It does not read
+`ARTIFACT_S3_ENDPOINT_URL`. Without `AGENT_TOKEN_ENCRYPTION_KEY` it logs a warning and
+requests nothing; those Agents keep the **Provision** action. The
+artifact maintenance pass then provisions up to 100 buckets per pass (every ten minutes
+in Kubernetes, where `artifacts.purgeEnabled` must be on; every ten seconds in Compose).
+Where storage is not configured the rows wait unused. Downgrade removes only the
+requests it wrote that maintenance has not yet attempted; attempted, failed and ready
+ones stay, because their buckets and keys may already exist. See
+[Agent artifacts](../features/agent-artifacts.md#per-agent-storage-authority).
+
 ```bash
 make migrate          # upgrade the configured database to head
 make makemigrations   # autogenerate a revision after prompting for its message
@@ -321,6 +334,14 @@ product database URL and Hindsight auth key, mounts no kubeconfig, and disables
 service-account token mounting. Keep it running while tombstones remain; disabling
 the optional release pauses physical cleanup.
 
+The UI chart's ingress also sends `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` on the UI host to the API Service (chart 0.7.0), so MCP apps find the OAuth metadata; other `/.well-known` paths stay with the UI. Both metadata documents and every OAuth URL use `MCP_PUBLIC_BASE_URL`, or `WEB_APP_URL` when it is empty.
+
+`MCP_PUBLIC_BASE_URL` is optional. Helmfile reads it from the environment into the API chart's `mcpPublicBaseUrl` (chart 0.25.0), which the chart Secret passes to the API pods; `.env.spec` and `.env.deploy.spec` list it commented out. Set it only when AI apps must reach the install at an address other than `WEB_APP_URL`, and route `/api` and the two `/.well-known/oauth-*` paths on that host to the API Service, as the UI host does. `deploy.yml` and `deploy-public.yml` don't pass it, so staging and production use `WEB_APP_URL`. Changing it changes every Organization's MCP Endpoint URL and the OAuth issuer that apps are given.
+
+The chart always deploys `agentbarn-api-oauth-purge` hourly with `Forbid` concurrency
+and a 280-second pod deadline. It holds only the product database URL and disables
+service-account token mounting; see [Connected Apps](../features/connected-apps.md#cleanup).
+
 For local operation, schedule `make purge-agent-memory` with `DB_CONNECTION_URL`,
 `HINDSIGHT_BASE_URL`, and `HINDSIGHT_API_KEY`. Repeating runs after a failure or
 restart is safe. The cleanup/repair launchers supply inert creation-budget defaults
@@ -542,7 +563,7 @@ Business events go to the Agent Barn PostHog project (EU) through the `product_a
 - **Installation label.** Events use the `WEB_APP_URL` hostname for remote installs, or `local-<first 8 UUID characters>` for localhost, loopback, unspecified IPs, or a missing host. The `installation_environment` property labels these as `remote` or `local`; it does not control telemetry. A developer stack with a custom domain is labelled remote. There is no name override, and URL changes preserve the Installation UUID. See [`../features/product-analytics.md`](../features/product-analytics.md).
 - **`ANALYTICS_POSTHOG_HOST`** and **`ANALYTICS_POSTHOG_PROJECT_TOKEN`** default to the EU host and the Agent Barn project token committed in `api/core/config.py`. Override them only to point an install at a test receiver. The project token is write-only and public by design; never commit a personal API key (`phx_`).
 - **Message counts CronJob.**
-  - `analytics-message-counts` runs at minute 15 each hour (`analyticsMessageCounts.schedule`). It sends the previous closed hour's counts.
+  - `analytics-message-counts` runs at minute 15 each hour (`analyticsMessageCounts.schedule`). It sends the previous closed hour's counts, then that hour's first runs and activations.
   - The chart renders it only when `analyticsEnabled` is `"true"`.
   - Run the same pass by hand with `make report-message-counts`.
   - It reads `ANALYTICS_*` from the API Secret only. A `kubectl set env` on the Deployments does not reach it, so override the CronJob itself when pointing a test stack at a recording endpoint.
@@ -915,6 +936,31 @@ That editorial process does not change tag, image, or deployment rules.
   `1`–`3650`). Its supervisor prunes expired entries; changing this window is
   an operational configuration change, not a release-version change.
 - On k3s, use `deploy.yml` rather than manually publishing mutable `latest` tags. Public hosted releases are git tags via `deploy-public.yml`.
+
+### Environment health volume usage
+
+- **Measuring platform volumes needs an opt-in, cluster-wide grant.** Environment health reads
+  each volume's usage from each node's kubelet directly, on port 10250, which needs `get` on
+  `nodes/stats`. That cannot be limited to a namespace: it shows every pod on every node, in
+  every namespace, with its resource and volume figures (not logs, exec or port-forward, which
+  the kubelet authorizes as `nodes/proxy`). It is never in a chart. Set
+  `KUBELET_STATS_SERVICE_ACCOUNT` in `.env.deploy` to the ServiceAccount the API pod's
+  kubeconfig (`POD_KUBECONFIG_B64`) authenticates as, and `deploy.sh` applies
+  `k8s/kubelet-stats-reader.yaml` and binds it, and helmfile turns the read on in the API
+  (`kubeletStats.enabled`); this needs cluster-admin. Without it, the API never contacts a
+  kubelet, Agent
+  volumes are measured from inside each Agent and platform volumes show as not measured. Do
+  not grant it on the shared cluster. Check with `kubectl auth can-i get nodes
+  --subresource=stats` against the pod's kubeconfig.
+- **The kubelets must be reachable and prove who they are.** The API pod must reach each
+  node's address (the pods' `hostIP`) on port 10250, and each kubelet's serving certificate
+  must be signed by the cluster CA, as on k3s; the API's credentials are never sent to a
+  kubelet it cannot verify. Where kubelets serve self-signed certificates, the source shows
+  "could not be read" and the page falls back as without the grant. The kubelet caches its
+  decisions, by default a refusal for 30 seconds and an allowance for 5 minutes, so a new
+  grant can take 30 seconds to apply and a removed one keeps reading for up to 5 minutes.
+  `nodes/proxy` does not stand in for `nodes/stats` here: a 1.35 kubelet refused stats to an
+  account holding only `nodes/proxy`.
 
 ### Agent Restore Points
 

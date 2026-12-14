@@ -1,17 +1,22 @@
 import hashlib
 import json
+import logging
+import time
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid7
 
+import httpx
 import pytest
 from hamcrest import assert_that, contains_exactly, empty, equal_to, has_entries, is_not, none
 
+from api.core.config import get_config
 from api.domains.agent_memory.models import AgentMemoryGrant
 from api.domains.agents.models import Agent, AgentStatus
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
-from api.tests.helpers.memory_backend import memory_gateway_is_ready
+from api.tests.helpers.memory_backend import memory_gateway_is_ready, memory_viewer_is_served
 from api.tests.steps.agent import there_is_an_agent
 from api.tests.steps.agent_memory import agent_memory_api_setup, memory_is_enabled, two_agents
 
@@ -294,6 +299,147 @@ def test_upstream_errors_do_not_expose_backend_content_or_headers():
             assert_that(response.status_code, equal_to(502))
             assert_that(response.json(), equal_to({"detail": "Agent Memory backend rejected the request."}))
             assert_that(response.headers.get("X-Backend-Secret"), none())
+
+
+def _recall_timeouts(monkeypatch, automatic, explicit):
+    # The scenario setup rebuilds the cached Config, so override it inside the scenario.
+    monkeypatch.setattr(get_config(), "hindsight_recall_timeout_seconds", automatic)
+    monkeypatch.setattr(get_config(), "hindsight_explicit_recall_timeout_seconds", explicit)
+
+
+def _timed(call):
+    started = time.monotonic()
+    response = call()
+    return response, time.monotonic() - started
+
+
+_UNAVAILABLE = {"detail": "Agent Memory backend is unavailable."}
+
+
+def test_recall_times_out_by_budget_while_slow_retain_still_succeeds(monkeypatch):
+    with given(
+        agent_memory_api_setup(
+            there_is_an_agent(status=AgentStatus.RUNNING), memory_is_enabled(), memory_gateway_is_ready()
+        )
+    ) as context:
+        _recall_timeouts(monkeypatch, automatic=1, explicit=5)
+        context.backend_response = {"results": []}
+        context.backend_delays = {"/memories/recall": 3, "/memories": 2}
+        with when("automatic (low budget) recall outlasts its timeout"):
+            automatic, automatic_seconds = _timed(lambda: _request(context, body={"query": "q", "budget": "low"}))
+        with then("the gateway answers its generic upstream error at that timeout"):
+            assert_that(automatic.status_code, equal_to(502))
+            assert_that(automatic.json(), equal_to(_UNAVAILABLE))
+            assert automatic_seconds < 2.5, automatic_seconds
+        with when("explicit (mid and high budget) recall takes as long"):
+            explicit = [_request(context, body={"query": "q", "budget": budget}) for budget in ("mid", "high")]
+        with then("it still returns within the longer explicit-recall timeout"):
+            assert_that([response.status_code for response in explicit], equal_to([200, 200]))
+        with when("retain takes longer than the automatic-recall timeout"):
+            context.backend_response = {"accepted": True}
+            retain = _request(context, "memories", {"items": [{"content": "fact"}]})
+        with then("retain keeps the general timeout and succeeds"):
+            assert_that(retain.status_code, equal_to(200))
+            assert_that(retain.json(), equal_to({"accepted": True}))
+
+
+def test_recall_timeout_bounds_a_slowly_streamed_response(monkeypatch):
+    with given(
+        agent_memory_api_setup(
+            there_is_an_agent(status=AgentStatus.RUNNING), memory_is_enabled(), memory_gateway_is_ready()
+        )
+    ) as context:
+        _recall_timeouts(monkeypatch, automatic=1, explicit=1)
+        context.backend_response = {"results": [], "padding": "x" * 20}
+        # Every byte arrives well inside the timeout; only the whole response is late.
+        context.backend_trickles = {"/memories/recall": 4}
+        with when("Hindsight streams its recall answer slower than the timeout"):
+            response, seconds = _timed(lambda: _request(context, body={"query": "q", "budget": "low"}))
+        with then("the gateway gives up at the timeout"):
+            assert_that(response.status_code, equal_to(502))
+            assert_that(response.json(), equal_to(_UNAVAILABLE))
+            assert seconds < 3, seconds
+
+
+def _served_gateway_setup():
+    return agent_memory_api_setup(
+        there_is_an_agent(status=AgentStatus.RUNNING),
+        memory_is_enabled(),
+        memory_gateway_is_ready(),
+        memory_viewer_is_served(),
+    )
+
+
+def _abandon(context, endpoint, body):
+    """Send to the served gateway and stop waiting after 1 s, as Hermes and OpenClaw do."""
+    with pytest.raises(httpx.ReadTimeout):
+        httpx.post(
+            f"http://127.0.0.1:{context.viewer_port}{_BASE}/{endpoint}",
+            json=body,
+            headers=_headers(context),
+            timeout=1,
+        )
+    return time.monotonic()
+
+
+def _eventually(condition, seconds=5):
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return bool(condition())
+
+
+@pytest.fixture
+def gateway_logs(caplog):
+    with caplog.at_level("INFO", logger="api.domains.agent_memory.gateway_service"):
+        yield caplog
+
+
+@contextmanager
+def _server_errors(caplog):
+    """uvicorn's logger does not propagate, and the server replaces its handlers at startup."""
+    server = logging.getLogger("uvicorn.error")
+    server.addHandler(caplog.handler)
+    try:
+        yield lambda: [record for record in caplog.records if record.levelno >= logging.ERROR]
+    finally:
+        server.removeHandler(caplog.handler)
+
+
+def _logged_status(caplog, endpoint):
+    return [
+        record.getMessage().rsplit("status=", 1)[1]
+        for record in caplog.records
+        if record.name == "api.domains.agent_memory.gateway_service" and f"endpoint={endpoint} " in record.getMessage()
+    ]
+
+
+def test_agent_disconnect_closes_the_upstream_recall(monkeypatch, gateway_logs):
+    with given(_served_gateway_setup()) as context:
+        # Far beyond the test, so only the disconnect can end the upstream request.
+        _recall_timeouts(monkeypatch, automatic=30, explicit=30)
+        context.backend_delays = {"/memories/recall": 20}
+        with when("the Agent stops waiting for a slow recall"), _server_errors(gateway_logs) as server_errors:
+            gave_up = _abandon(context, "memories/recall", {"query": "q", "budget": "low"})
+            assert_that(_eventually(lambda: context.backend_disconnects), equal_to(True))
+            # The route finishes just after its log line; give uvicorn time to report a failure.
+            _eventually(server_errors, seconds=1)
+        with then("the gateway closes its Hindsight request too"):
+            assert context.backend_disconnects[0] - gave_up < 1.5, context.backend_disconnects[0] - gave_up
+        with then("it logs the abandoned recall as 499 without a server error"):
+            assert_that(_logged_status(gateway_logs, "memories/recall"), equal_to(["499"]))
+            assert_that(server_errors(), empty())
+
+
+def test_agent_disconnect_does_not_cancel_a_retain(gateway_logs):
+    with given(_served_gateway_setup()) as context:
+        context.backend_delays = {"/memories": 2}
+        with when("the Agent stops waiting for a slow retain"):
+            _abandon(context, "memories", {"items": [{"content": "fact"}]})
+        with then("the gateway still delivers the retain to Hindsight"):
+            assert_that(_eventually(lambda: _logged_status(gateway_logs, "memories")), equal_to(True))
+            assert_that(_logged_status(gateway_logs, "memories"), equal_to(["200"]))
+            assert_that(context.backend_disconnects, empty())
 
 
 def test_each_start_rotates_memory_key_and_stop_revokes_access():

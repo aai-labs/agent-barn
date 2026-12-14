@@ -97,9 +97,9 @@ from api.domains.agents.exceptions import (
     refuse_on_bot,
 )
 from api.domains.agents.key_models import AgentKeyModelService
+from api.domains.agents.limits import MAX_BOT_LIMIT
 from api.domains.agents.llm_budget import AgentLlmBudgetService
 from api.domains.agents.models import (
-    MAX_BOTS_PER_PARENT,
     PROVIDER_DISPLAY_NAMES,
     Agent,
     AgentAssignedSkillRead,
@@ -118,6 +118,8 @@ from api.domains.agents.models import (
     AgentModelSource,
     AgentNameSuggestionRead,
     AgentOverrideAuthorRead,
+    AgentOverrideEdit,
+    AgentOverrideEditRead,
     AgentProvisioningErrorRead,
     AgentRead,
     AgentRestorePoint,
@@ -185,12 +187,7 @@ from api.domains.agents.repository import (
     AgentStorageSizeUnavailable,
 )
 from api.domains.agents.runtime_digest import agent_runtime_config_digest
-from api.domains.agents.runtime_policy import (
-    build_chat_commands_policy_md,
-    build_file_delivery_policy_md,
-    build_role_scope_policy_md,
-    build_scheduled_runs_policy_md,
-)
+from api.domains.agents.runtime_policy import build_platform_policy_md
 from api.domains.agents.selection import (
     SelectionValidator,
     ensure_approval_mode_supported,
@@ -220,7 +217,13 @@ from api.domains.credential_gateway.models import gateway_token_env_var
 from api.domains.credential_gateway.service import CredentialGatewayService
 from api.domains.custom_api.models import CustomApiConnection
 from api.domains.custom_api.repository import CustomApiRepository
-from api.domains.custom_api.runtime import connection_snapshot, materialize_custom_api
+from api.domains.custom_api.runtime import (
+    SYNC_TOOL,
+    aai_cli_locations,
+    connect_policy_md,
+    connection_snapshot,
+    materialize_custom_api,
+)
 from api.domains.events import ActorIdentity, ActorIdentityType, EventDeliveryDispatcher, resolve_actor_identity
 from api.domains.events.catalog import (
     AGENT_SECRET_ADDED,
@@ -315,6 +318,12 @@ _GOOGLE_OAUTH_PROVIDERS = (SecretProvider.GOOGLE_WORKSPACE, SecretProvider.GMAIL
 
 RESTORE_POINT_IN_FLIGHT_DETAIL = (
     "A restore point capture or restore is still running for this Agent. Wait for it to finish."
+)
+
+OVERRIDE_DRAFT_EXISTS_DETAIL = "This Agent already has an Override Draft; pass its updated_at as draft_updated_at"
+CONFIRM_NAME_MISMATCH_DETAIL = "confirm_name does not match the Agent's name"
+OVERRIDE_DRAFT_GONE_DETAIL = (
+    "The Override Draft was published or discarded after you read it; read the configuration again"
 )
 
 MANAGED_UPDATE_BACKUP_LABEL = "Automatic backup before managed update"
@@ -1306,11 +1315,11 @@ class AgentService:
                 raise _manual_mixing_refused()
             _refuse_openclaw_bot_firecrawl(parent.agent_type, self._requested_providers(data, parent.organization_id))
             taken = {bot.bot_slot for bot in self.repository.find_live_bots(parent.id)}
-            slot = next((slot for slot in range(1, MAX_BOTS_PER_PARENT + 1) if slot not in taken), None)
-            if slot is None:
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT, f"A Parent Agent can have at most {MAX_BOTS_PER_PARENT} Bots"
-                )
+            bot_limit = self._bot_limit(parent.organization_id)
+            if len(taken) >= bot_limit:
+                raise HTTPException(status.HTTP_409_CONFLICT, f"A Parent Agent can have at most {bot_limit} Bots")
+            # The lowest free slot: under a limit of at most MAX_BOT_LIMIT one is always free.
+            slot = next(slot for slot in range(1, MAX_BOT_LIMIT + 1) if slot not in taken)
             definition = AgentCreate(
                 **dict(data),
                 agent_type=parent.agent_type,
@@ -1318,6 +1327,14 @@ class AgentService:
                 file_sync_enabled=False,
             )
             return self._create_agent(definition, context, parent_agent_id=parent.id, bot_slot=slot)
+
+    def _bot_limit(self, organization_id: UUID) -> int:
+        """How many Bots each of the Organization's Parent Agents may hold: its own limit,
+        its Tier's, else the platform's default. A lower limit keeps the Bots there are."""
+        limits = self.organization_lookup.get_bot_limit(organization_id)
+        if limits is None:
+            return self.organization_settings.default_bot_limit()
+        return limits.in_force(default=self.organization_settings.default_bot_limit)
 
     def _requested_providers(self, data: AgentDefinition, organization_id: UUID) -> set[str]:
         providers = {item.provider.value for item in data.secrets}
@@ -1374,7 +1391,8 @@ class AgentService:
             self.usage.check(org_id, UsageAction.ADD_INTEGRATION)
         # Checked again under a lock when the Agent is stored; checked here too so a
         # refused create never allocates a LiteLLM key.
-        limits = self.organization_lookup.get_agent_limit(org_id)
+        # A Bot runs in its Parent Agent's pod and takes no place in the Agent Limit.
+        limits = self.organization_lookup.get_agent_limit(org_id) if parent_agent_id is None else None
         agent_limit = (
             limits.in_force(
                 trial_limit=self.trial_settings.agent_limit, default=self.organization_settings.default_agent_limit
@@ -2014,12 +2032,17 @@ class AgentService:
                 skills=self.override_repository.get_skills_for_draft(existing.id),
                 author=self.override_repository.get_author(existing.created_by_user_id),
             )
+        return self._create_override_draft(agent, org_id, context)[0]
 
+    def _create_override_draft(
+        self, agent: Agent, org_id: UUID, context: CurrentUserContext
+    ) -> tuple[AgentTemplateOverrideDraftRead, bool]:
+        """The Agent's Override Draft, and whether this call created it rather than finding one."""
         active = self.template_repository.get_pinned_template(agent)
         if active is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Agent {agent_id} has no pinned template",
+                detail=f"Agent {agent.id} has no pinned template",
             )
         if isinstance(active, AgentTemplateOverrideVersion):
             required_map = self.override_repository.get_version_skill_map(active.id)
@@ -2049,11 +2072,12 @@ class AgentService:
             )
         except AgentOverrideConcurrencyError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-        return self._override_draft_read(
+        read = self._override_draft_read(
             saved,
             skills=self.override_repository.get_skills_for_draft(saved.id),
             author=self.override_repository.get_author(saved.created_by_user_id),
         )
+        return read, saved.id == draft.id
 
     def update_agent_override_draft(
         self,
@@ -2130,6 +2154,43 @@ class AgentService:
             skills=self.override_repository.get_skills_for_version(published.id),
             author=self.override_repository.get_author(published.created_by_user_id),
         )
+
+    def edit_agent_override(
+        self,
+        agent_id: UUID,
+        data: AgentOverrideEdit,
+        context: CurrentUserContext,
+    ) -> AgentOverrideEditRead:
+        """Start the Override Draft if there is none, apply the edits, and publish them when asked.
+
+        Each step commits on its own, as the separate draft routes do: a failed publish leaves the edited draft.
+        """
+        org_id = self._org_id(context)
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
+        if self.override_repository.get_draft(agent.id, org_id) is None:
+            if data.draft_updated_at is not None:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=OVERRIDE_DRAFT_GONE_DETAIL)
+            self.usage.check(org_id, UsageAction.CUSTOMIZE_AGENT)
+            started, created = self._create_override_draft(agent, org_id, context)
+            if not created:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=OVERRIDE_DRAFT_EXISTS_DETAIL)
+            expected_updated_at = started.updated_at
+        elif data.draft_updated_at is None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=OVERRIDE_DRAFT_EXISTS_DETAIL)
+        else:
+            expected_updated_at = data.draft_updated_at
+        changes = data.model_dump(exclude_unset=True, exclude={"draft_updated_at", "publish"})
+        draft = self.update_agent_override_draft(
+            agent_id,
+            AgentTemplateOverrideDraftUpdate.model_validate({**changes, "expected_updated_at": expected_updated_at}),
+            context,
+        )
+        if not data.publish:
+            return AgentOverrideEditRead(draft=draft)
+        published = self.publish_agent_override(
+            agent_id, AgentTemplateOverridePublish(expected_updated_at=draft.updated_at), context
+        )
+        return AgentOverrideEditRead(published=published)
 
     def select_agent_template(
         self,
@@ -3649,13 +3710,7 @@ class AgentService:
             )
             for provider, content in decrypted.items()
         ]
-        aai_home = "/opt/data" if agent.agent_type == AgentType.HERMES else "/home/node"
-        aai_store_dir = None if agent.agent_type == AgentType.HERMES else "/home/node/.openclaw/aai-cli"
-        if agent.parent_agent_id is not None and agent.agent_type == AgentType.HERMES:
-            aai_home = f"/opt/data/profiles/{agent.id}"
-        elif agent.parent_agent_id is not None:
-            aai_home = f"/home/node/.openclaw/bots/{agent.id}"
-            aai_store_dir = f"{aai_home}/aai-cli"
+        aai_home, aai_store_dir = aai_cli_locations(agent)
         gog_home_dir = "/home/hermes" if agent.agent_type == AgentType.HERMES else "/home/node"
         gog_shim_home_dir = None
         if agent.parent_agent_id is not None:
@@ -3868,14 +3923,18 @@ class AgentService:
         chat_attachments = any(
             c is not None for c in (native_slack, native_discord, native_telegram, agentbarn_telegram)
         )
+        settings_url = (
+            f"{self.config.web_app_url.rstrip('/')}/dashboard/{org_id}/agents/{agent.id}/configuration?section=keys"
+        )
         agents_md = (
             rendered.agents_md
             + artifacts.policy_md
             + build_local_tools_policy_md(s.name for s in mounted_skills)
-            + build_file_delivery_policy_md(workspace_dir if chat_attachments else None)
-            + build_chat_commands_policy_md()
-            + build_role_scope_policy_md()
-            + build_scheduled_runs_policy_md()
+            + build_platform_policy_md(
+                workspace_dir=workspace_dir if chat_attachments else None,
+                download_links=bool(self.config.artifact_s3_endpoint_url),
+                settings_url=settings_url,
+            )
         )
 
         tool_env_names = frozenset(artifacts.env) | frozenset(custom_artifacts.env)
@@ -3976,6 +4035,12 @@ class AgentService:
             )
 
         config_map.data["AGENTS.md"] += custom_artifacts.policy_md + mcp_runtime.policy_md(mcp_servers)
+        if agent.parent_agent_id is None:
+            # Bots share their parent's pod; their connections still apply on a restart.
+            config_map.data["agentbarn_custom_api.py"] = SYNC_TOOL
+            config_map.data["AGENTS.md"] += connect_policy_md(
+                f"{self.config.web_app_url.rstrip('/')}/connect/{org_id}/{agent.id}", settings_url
+            )
         agents_md_chars = len(config_map.data["AGENTS.md"])
         if not preflight and agent.agent_type == AgentType.OPENCLAW and agents_md_chars > OPENCLAW_BOOTSTRAP_MAX_CHARS:
             # OpenClaw truncates the file's middle without an error, so the Agent would
@@ -4154,7 +4219,9 @@ class AgentService:
                 exc_info=True,
             )
 
-    def stop_agent(self, agent_id: UUID, context: CurrentUserContext) -> AgentRead:
+    def stop_agent(self, agent_id: UUID, context: CurrentUserContext, *, requested: bool = True) -> AgentRead:
+        """Stop the Agent. `requested` is False when the caller stops it only to start it
+        again, so its `agent.stopped` Event is not recorded as a stop the person asked for."""
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_LIFECYCLE_MANAGE)
         refuse_on_bot(agent)
         actor = resolve_actor_identity(context, agent.organization_id)
@@ -4169,7 +4236,7 @@ class AgentService:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
             _refuse_during_managed_update(current)
             refuse_during_storage_move(current)
-            stopped = self._stop_agent_unchecked(current, actor)
+            stopped = self._stop_agent_unchecked(current, actor, requested=requested)
         return self._get_agent_read(stopped, context)
 
     def restart_to_apply(self, agent_id: UUID, actor: ActorIdentity) -> None:
@@ -4328,10 +4395,12 @@ class AgentService:
         failure: NormalizedAgentProvisioningError | None = None,
         failed_ids: Collection[UUID] = (),
         idle_days: int | None = None,
+        requested: bool = False,
     ) -> Agent:
         """Stop a known Agent after its caller has established authority. The Agent and each of its
         Bots named in `failed_ids` end in ERROR with `failure`; the others stop. `idle_days` marks
-        a stop made by idle autostop, recorded on its `agent.stopped` event."""
+        a stop made by idle autostop, and `requested` one a person asked for with the Stop action,
+        both recorded on its `agent.stopped` event."""
 
         if agent.status != AgentStatus.RUNNING:
             raise HTTPException(
@@ -4364,6 +4433,7 @@ class AgentService:
             previous_status=previous_status,
             new_status=agent.status.value,
             idle_days=idle_days,
+            requested=requested,
         )
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
         return result.agent
@@ -4984,7 +5054,8 @@ class AgentService:
         deletion) to decide whether an org can be safely torn down."""
         return self.repository.count_active_by_org(organization_id)
 
-    def delete_agent(self, agent_id: UUID, context: CurrentUserContext) -> None:
+    def delete_agent(self, agent_id: UUID, context: CurrentUserContext, confirm_name: str | None = None) -> None:
+        """Delete the Agent; with confirm_name, only while that is still its name."""
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_DELETE)
         ns = self.config.k8s_namespace
 
@@ -4998,6 +5069,10 @@ class AgentService:
             current = self.repository.get_by_id(agent.id)
             if current is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
+            if confirm_name is not None and confirm_name != current.name:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=CONFIRM_NAME_MISMATCH_DETAIL
+                )
             pod = self.pod_of(current)
             _refuse_during_managed_update(pod)
             refuse_during_storage_move(pod)

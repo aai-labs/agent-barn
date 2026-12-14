@@ -28,6 +28,10 @@ Access tokens are signed JWTs. Refresh tokens are opaque persisted values tied t
 
 Personal API Keys are opaque User-owned Bearer credentials. Their hashes, access modes, optional expiry, revocation, and issue-time security stamps are persisted. The complete key is shown once. A key acts through the User's current Memberships and Agent Access; read-only mode blocks mutations. Full-access keys may issue or revoke the same User's keys. Password changes and resets invalidate keys issued under the prior security stamp. The platform API accepts a Platform Administrator's key, while Organization routes still require real Membership.
 
+A signed-in page whose session ended sends the browser to `/login?next={path}`. Password login and Google sign-in (`/auth/google/start?next=`, carried in the signed state) both return to that path afterwards. `/signup` takes `next` too, and when a parameter is repeated only its first value counts. Only a path on the web app is honoured: one starting with a single `/`, without backslashes or control characters, at most 2,048 characters; anything else lands on `/dashboard`.
+
+Connected App access tokens (`abo_…`, credential class `CONNECTED_APP`) are accepted only by the Agent Barn MCP Endpoint of the Organization they were granted for; REST routes reject them. Like keys, they stop working when the User's security stamp changes. See [Connected Apps](connected-apps.md#tokens).
+
 Password change/reset updates the security stamp so existing refresh tokens fail later validation. Logout clears the browser cookie but does not revoke a separately held persisted refresh token.
 
 Accounts enter through Google sign-in (self-signup), Platform Administrator provisioning, or organization invitation. Password self-registration (`POST /auth/signup`) stays disabled. Platform provisioning atomically creates a pending User, their initial Organization, their Owner Membership, and a one-time set-password token; the invitation email is sent only after commit. The Platform Administrator never chooses or learns the user's password. Reset/invite tokens are stored as hashes, expire, and are marked used after successful enrollment/reset. Resending an invitation rotates the token so prior links stop working.
@@ -47,7 +51,7 @@ The callback resolves the account by Google account id first, then by email igno
 - An address that has already had a trial, even one whose account was deleted, gets an Organization on the none Tier when there is a paid Tier to subscribe to, and is otherwise refused with `?error=trial_used`. See [Tiers](tiers.md#free-and-sign-up), which also covers `?tier=` on `/signup` and `GET /auth/google/start`.
 - An unknown address, when self-signup is enabled in platform settings (it is off by default; see [Trial onboarding](trial-onboarding.md#trials)), creates a verified User marked `signed_up_at`, their trial Organization on the Free Tier, and their Owner Membership in one transaction, together with the `user.signed_up` (`method: google`) and `organization.created` Domain Events, then provisions the Organization's LiteLLM team. Enrolling a pending invitee through Google emits `user.signed_up` with `method: invite`. Google-only accounts hold an unusable password hash, as invitees do until they enroll.
 
-Success starts a session like password login: the refresh-token cookie, which the web app trades for an access token. The browser lands on `/onboarding` while a self-signed-up user has not finished onboarding, otherwise on `/dashboard`. Failure returns to the starting page with `?error=cancelled|failed|unavailable|unverified|signup_closed|trial_used` and nothing created. Trial onboarding itself is described in [Trial onboarding](trial-onboarding.md).
+Success starts a session like password login: the refresh-token cookie, which the web app trades for an access token. The browser lands on `/onboarding` while a self-signed-up user has not finished onboarding, with the page that sent them to log in as `?next=` ([where onboarding ends](trial-onboarding.md#flow)); otherwise on that page, or `/dashboard`. Failure returns to the starting page with `?error=cancelled|failed|unavailable|unverified|signup_closed|trial_used|trials_full`, keeping `next`, and nothing created. Only a callback whose state can't be read (forged, expired, or started in another browser) loses `next`, since it is unknown. Trial onboarding itself is described in [Trial onboarding](trial-onboarding.md).
 
 ## Organization creation and membership flows
 
@@ -80,7 +84,8 @@ The UI resolves Organization View from `/dashboard/[orgId]`; Platform View lives
 
 ### Agent Limit
 
-Every Organization has an Agent Limit: how many live Agents it may run. It is the
+Every Organization has an Agent Limit: how many live Agents it may run. Bots
+take no place in it, as they run in their Parent Agent's pod ([Agent Bots](agent-bots.md)). It is the
 Organization's own `agent_limit` when a Platform Administrator has set one
 (`PUT /platform/organizations/{id}/agent-limit`, audited as
 `organization.agent_limit.changed`), otherwise its [Tier](tiers.md#an-organizations-tier)'s
@@ -95,6 +100,21 @@ cannot both take the last place. An Agent on a [Tier Hold](tiers.md#tier-holds) 
 place. Lowering the limit never removes Agents and holds none by itself; it only refuses new
 hires. Only a Tier holds Agents. Members read the limit in force on the Organization read, which the hire dialog
 uses to say so before the form.
+
+### Bot Limit
+
+Every Organization also has a Bot Limit: how many live Bots each of its Parent Agents may
+hold ([Agent Bots](agent-bots.md)). It is layered like the Agent Limit: the Organization's own
+`bot_limit` when a Platform Administrator has set one (`PUT
+/platform/organizations/{id}/bot-limit`, the **Bots** card on the Platform Organization page,
+audited as `organization.bot_limit.changed`), otherwise its Tier's `bot_limit`, otherwise the
+platform's `default_bot_limit` (the same Organizations settings, 5 until saved). There is no
+trial layer: a trial is on the Free Tier. Every layer is 0 to 10, as a Bot's slot names its
+ports (trigger `8100 + slot`, OpenClaw live `8110 + slot`); more needs a new port layout. It
+is checked when a Bot is added. Lowering it never removes or holds Bots; a Parent Agent over
+it keeps them and can't add another. Members read the limit in force as `bot_limit` on the
+Organization read, which the Bot switcher and New bot dialog use; the Platform read carries
+the Organization's own `bot_limit` and `bot_limit_in_force`.
 
 ## Source map
 

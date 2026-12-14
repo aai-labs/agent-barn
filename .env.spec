@@ -13,6 +13,11 @@ API_PORT=8000
 ENVIRONMENT=local
 WEB_APP_URL=http://localhost:3000
 
+# Optional: the base URL of the Agent Barn MCP Endpoint and its OAuth URLs, which AI
+# apps such as Claude connect to. Unset uses WEB_APP_URL; set it only when apps must
+# reach this install at another address.
+# MCP_PUBLIC_BASE_URL=https://agentbarn.example.com
+
 # Optional: the base URL callers use to reach this API, shown as the Agent Webhook
 # and Teams Connection webhook URLs. Local runs derive http://localhost:${API_PORT},
 # so set this only when an outside caller needs a reachable address — a tunnel, say.
@@ -55,6 +60,8 @@ ANALYTICS_ENABLED=true
 # with `openssl rand -hex 32` and set the same value as a Wrangler secret on the Worker.
 AGENT_EMAIL_DOMAIN=
 EMAIL_INBOUND_SECRET=
+# Bytes of emailed files one agent address may store in any 24 hours (default 100 MiB); 0 keeps none.
+EMAIL_ATTACHMENT_DAILY_BYTES=104857600
 
 # Optional: Agent Barn's own Telegram bot, shared by every Organization. Unset hides
 # the Agent Barn Telegram platform; bring-your-own Telegram is unaffected. Create the
@@ -243,6 +250,10 @@ PROMETHEUS_PORT=
 # host-run API (`make dev-api`) does not use compose, so set PROMETHEUS_URL instead,
 # e.g. http://localhost:9090.
 API_PROMETHEUS_URL=
+# Optional. Lets environment health read each node's kubelet for how full volumes
+# are. Set it to true only where the API's account may `get nodes/stats`
+# (k8s/kubelet-stats-reader.yaml); otherwise platform volumes are not measured.
+KUBELET_STATS_ENABLED=false
 
 # Memory gateway. Choose a port distinct from API_PORT and other local services.
 # The backend is configured
@@ -253,6 +264,10 @@ MEMORY_PORT=8003
 MEMORY_VIEW_BASE_URL=
 HINDSIGHT_BASE_URL=
 HINDSIGHT_API_KEY=
+# Optional gateway recall deadlines in seconds: automatic (`low` budget) and
+# explicit `agentbarn-memory recall` (`mid`/`high`). See docs/features/agent-memory.md.
+# HINDSIGHT_RECALL_TIMEOUT_SECONDS=10
+# HINDSIGHT_EXPLICIT_RECALL_TIMEOUT_SECONDS=18
 # Internal model/key settings credential; generate separately from Hindsight API auth.
 MEMORY_RUNTIME_SERVICE_KEY=
 MEMORY_LITELLM_KEY_HASHES=

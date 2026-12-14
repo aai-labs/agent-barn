@@ -7,6 +7,7 @@ import { MemoryItemsViewer } from "@/features/agent-memory/components/memory-ite
 import { MemoryAccessPanel } from "@/features/agent-memory/components/memory-access-panel";
 import { AgentDefaultsPanel } from "@/features/agent-settings/components/agent-defaults-panel";
 import { AgentIdleAutostopPanel } from "@/features/agent-settings/components/agent-idle-autostop-section";
+import { ConnectAiAppPanel } from "@/features/connected-apps/components/connect-ai-app-panel";
 import { UnusualActivityPanel } from "@/features/anomalies/components/unusual-activity-panel";
 import { useAnomalyAvailability } from "@/features/anomalies/hooks/use-anomaly-availability";
 import { TemplatesPanel } from "@/features/templates/components/templates-panel";
@@ -71,6 +72,9 @@ export default function SettingsPage() {
           {section.key === "shared-credentials" && <SharedCredentialsPanel />}
           {/* mcp_server.manage belongs to Owner and Admin Memberships only, not platform administrators. */}
           {section.key === "mcp-servers" && <McpServersPanel canManage={isMembershipAdmin} />}
+          {section.key === "ai-apps" && selectedOrganization && (
+            <ConnectAiAppPanel organizationId={selectedOrganization.id} />
+          )}
           {section.key === "unusual-activity" && <UnusualActivityPanel />}
           {/* shared_transcript.manage belongs to Owner and Admin Memberships; Members see their own shares. */}
           {section.key === "shared-chats" && <SharedTranscriptsPanel scope={{ kind: "organization", canManage: isMembershipAdmin }} />}

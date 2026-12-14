@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { Plus } from "lucide-react";
-import { parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
+import { parseAsArrayOf, parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
 import { toast } from "sonner";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -82,11 +82,19 @@ export default function DashboardPage() {
       status: parseAsStringEnum<TeamStatusFilter>(TEAM_STATUSES),
       model: parseAsString,
       channel: parseAsString,
+      // The list's opened Parent Agents, so a reload or a shared link shows the same Bots.
+      bots: parseAsArrayOf(parseAsString),
     },
     { history: "replace", scroll: false },
   );
   const filtering = !!(filters.status || filters.model || filters.channel);
   const clearFilters = () => void setFilters({ status: null, model: null, channel: null });
+  const expanded = useMemo(() => new Set(filters.bots ?? []), [filters.bots]);
+  const toggleBots = (agentId: string) => {
+    const next = new Set(expanded);
+    if (!next.delete(agentId)) next.add(agentId);
+    void setFilters({ bots: next.size > 0 ? [...next] : null });
+  };
   const { user } = useCurrentUser();
   const { selectedOrganization } = useOrganizationContext();
   const { tier, hasFeature } = useTierEntitlements();
@@ -94,13 +102,14 @@ export default function DashboardPage() {
   // The none tier allows no agents: the organization subscribes before it hires.
   const needsTier = tier?.activation === "none";
   // The whole team, not its first page: summaries are cheap, and search and filters then
-  // cover every teammate. Bots come in the same read and show on their parent's card.
+  // cover every teammate. Bots come in the same read and show on their parent's card and row.
   const { agents: agentsWithBots, isLoading, error, refetch } = useAllAgents({ includeBots: true });
   const agents = useMemo(() => agentsWithBots.filter((agent) => !agent.parentAgentId), [agentsWithBots]);
-  // One request for the whole team's health; each card reads its own answer from the cache.
-  useAgentsHealth(agents.filter(readsHealth).map((agent) => agent.id), TEAM_HEALTH_REFETCH_MS);
-  const health = useListedAgentsHealth(agents.map((agent) => ({ id: agent.id, enabled: readsHealth(agent) })));
-  const filterOptions = useMemo(() => teamFilterOptions(agents), [agents]);
+  // One request for the whole team's health, Bots included (they share their parent's pod, so
+  // they cost the API no extra probe); each card and row reads its own answer from the cache.
+  useAgentsHealth(agentsWithBots.filter(readsHealth).map((agent) => agent.id), TEAM_HEALTH_REFETCH_MS);
+  const health = useListedAgentsHealth(agentsWithBots.map((agent) => ({ id: agent.id, enabled: readsHealth(agent) })));
+  const filterOptions = useMemo(() => teamFilterOptions(agentsWithBots), [agentsWithBots]);
   const botsByParent = useMemo(() => {
     const grouped = new Map<string, AgentSummary[]>();
     for (const bot of agentsWithBots) {
@@ -118,7 +127,7 @@ export default function DashboardPage() {
   const running = agents.filter((a) => a.status === "RUNNING").length;
   const idle = agents.filter((a) => a.status === "STOPPED").length;
   const quiet = agents.filter((a) => a.status !== "STOPPED" && isQuiet(a.lastActivityAt)).length;
-  const displayedAgents = filterTeam(agents, health, { search, ...filters });
+  const displayedTeam = filterTeam(agents, botsByParent, health, { search, ...filters });
   const hrefOf = (agent: AgentSummary) => `/dashboard/${orgId}/agents/${agent.id}`;
 
   return (
@@ -176,8 +185,8 @@ export default function DashboardPage() {
         ) : view === "list" && isLoading ? (
           <TeamListSkeleton />
         ) : view === "list" && agents.length > 0 ? (
-          displayedAgents.length > 0 ? (
-            <TeamList agents={displayedAgents} health={health} botsByParent={botsByParent} hrefOf={hrefOf} />
+          displayedTeam.length > 0 ? (
+            <TeamList entries={displayedTeam} health={health} expanded={expanded} onToggle={toggleBots} hrefOf={hrefOf} />
           ) : (
             <NoMatches filtering={filtering} onClearFilters={clearFilters} />
           )
@@ -185,12 +194,12 @@ export default function DashboardPage() {
           <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 18rem), 1fr))" }}>
             {isLoading
               ? Array.from({ length: 3 }).map((_, i) => <LoadingCard key={i} />)
-              : displayedAgents.map((agent) => (
+              : displayedTeam.map(({ agent }) => (
                   <AgentCard key={agent.id} agent={agent} bots={botsByParent.get(agent.id) ?? []} href={hrefOf(agent)} />
                 ))}
             {!isLoading && agents.length === 0 && needsTier && <EmptyTeam subscribeHref={`/dashboard/${orgId}/billing`} />}
             {!isLoading && agents.length === 0 && !needsTier && <EmptyTeam onReady={selectedOrganization?.isTrial || premadeOnly ? () => { setHireChoice("ready"); setHireOpen(true); } : undefined} onCustom={premadeOnly ? undefined : () => { setHireChoice("custom"); setHireOpen(true); }} />}
-            {!isLoading && agents.length > 0 && displayedAgents.length === 0 && <NoMatches filtering={filtering} onClearFilters={clearFilters} />}
+            {!isLoading && agents.length > 0 && displayedTeam.length === 0 && <NoMatches filtering={filtering} onClearFilters={clearFilters} />}
             {!isLoading && agents.length > 0 && <HireTeammateCard onHire={() => { setHireChoice(undefined); setHireOpen(true); }} />}
           </div>
         )}

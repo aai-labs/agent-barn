@@ -77,6 +77,14 @@ class WorkflowRunService:
     def _write_scope(self, context: CurrentUserContext) -> AuthorizationScope:
         return self.authorization.authorization_scope(context, PermissionKey.AGENT_UPDATE)
 
+    def existing_start_version(
+        self, workflow_id: UUID, agent_id: UUID, client_request_id: UUID, context: CurrentUserContext
+    ) -> UUID | None:
+        """The version a run already started with this client_request_id uses, so a retry can start the same one."""
+        return self.repository.existing_start_version(
+            self._write_scope(context), workflow_id, agent_id, client_request_id
+        )
+
     def _found(self, run_id: UUID, context: CurrentUserContext) -> tuple[WorkflowRun, WorkflowVersion]:
         found = self.repository.get(run_id, self._read_scope(context))
         if not found:

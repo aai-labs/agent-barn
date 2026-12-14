@@ -200,14 +200,16 @@ def test_without_a_conversation_nothing_is_sent(platform: _Platform) -> None:
     assert_that(platform.calls, has_length(0))
 
 
-def test_a_refused_grant_is_reported_and_nothing_else_is_called() -> None:
+def test_a_refused_grant_is_reported_as_agent_barn_gave_it_and_nothing_else_is_called() -> None:
     platform = _Platform(grant_status=403)
     try:
         result = platform.run("runs", "--waiting")
     finally:
         platform.server.shutdown()
     assert_that(result.returncode, equal_to(1))
-    assert_that(result.stderr, contains_string("No Member has messaged this Agent recently"))
+    # Nothing is added: the refusal says what to do next, and an added "ask in Web Chat or Slack"
+    # would contradict one that says to offer a link to someone already in Slack.
+    assert_that(result.stderr.strip(), equal_to("No Member has messaged this Agent recently"))
     assert_that(platform.calls, has_length(1))
 
 
@@ -267,12 +269,26 @@ def test_a_slack_turn_asks_for_its_grant_by_channel_person_and_thread(platform: 
     )
 
 
-def test_link_slack_names_who_typed_the_command_and_needs_no_grant(platform: _Platform) -> None:
-    result = platform.run("link-slack", "--user=U42", session=None)
+def test_link_slack_passes_on_the_slack_turn_s_own_person_and_conversation(platform: _Platform) -> None:
+    slack = {"AGENTBARN_SLACK_CHANNEL": "C123", "AGENTBARN_SLACK_USER": "U42", "AGENTBARN_SLACK_THREAD_TS": "1.2"}
+    result = platform.run("link-slack", session=None, extra=slack)
     assert_that(result.returncode, equal_to(0), result.stderr)
     [call] = platform.calls
-    assert_that(call, has_entries(path=f"/agents/{_AGENT}/slack-links/requests", body={"user_id": "U42"}))
-    assert_that(call["grant"], equal_to(None))
+    assert_that(
+        call,
+        has_entries(
+            path=f"/agents/{_AGENT}/slack-links/asks",
+            body={"channel_id": "C123", "user_id": "U42", "thread_ts": "1.2"},
+            grant=None,
+        ),
+    )
+
+
+def test_link_slack_works_only_in_slack(platform: _Platform) -> None:
+    result = platform.run("link-slack")
+    assert_that(result.returncode, equal_to(1))
+    assert_that(result.stderr, contains_string("only in Slack"))
+    assert_that(platform.calls, equal_to([]))
 
 
 def test_decide_passes_on_the_decision_word_for_agent_barn_to_check(platform: _Platform) -> None:

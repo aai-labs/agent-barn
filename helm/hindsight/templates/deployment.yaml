@@ -57,6 +57,12 @@ spec:
               value: {{ .Values.llm.model | required "llm.model is required" | quote }}
             - name: HINDSIGHT_API_WORKER_ID
               value: {{ .Release.Name | quote }}
+            - name: HINDSIGHT_API_RERANKER_MAX_CANDIDATES_LOW
+              value: {{ .Values.reranker.maxCandidatesLow | quote }}
+            - name: HINDSIGHT_API_RERANKER_MAX_CANDIDATES_MID
+              value: {{ .Values.reranker.maxCandidatesMid | quote }}
+            - name: HINDSIGHT_API_RERANKER_LOCAL_BUCKET_BATCHING
+              value: {{ .Values.reranker.bucketBatching | quote }}
           startupProbe:
             httpGet: {path: /health, port: api}
             periodSeconds: 5

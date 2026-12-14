@@ -42,7 +42,7 @@ from api.domains.llm_providers.models import OPENROUTER_SLUG
 from api.domains.onboarding.settings_service import TrialSettingsService
 from api.domains.organizations.exceptions import OrganizationCreationLimitReached
 from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
-from api.domains.organizations.lookup import OrganizationAgentLimit
+from api.domains.organizations.lookup import OrganizationAgentLimit, OrganizationBotLimit
 from api.domains.organizations.models import (
     CreditGrantKind,
     Organization,
@@ -118,6 +118,7 @@ class OrganizationService:
             if organization.is_trial:
                 organization.trial_agent_limit = organization.agent_limit
                 organization.trial_agent_limit_reached = organization.agent_limit_reached
+        organization.bot_limit = self._bot_limit_in_force(organization.bot_limit, plan.bot_limit)
         return organization
 
     def get_platform_organization(self, organization_id: UUID) -> PlatformOrganizationRead:
@@ -136,7 +137,13 @@ class OrganizationService:
         organization.agent_limit_in_force = self._agent_limit_in_force(
             organization.agent_limit, organization.is_trial, plan.agent_limit
         )
+        organization.bot_limit_in_force = self._bot_limit_in_force(organization.bot_limit, plan.bot_limit)
         return organization
+
+    def _bot_limit_in_force(self, own: int | None, tier_limit: int | None) -> int:
+        return OrganizationBotLimit(own=own, tier=tier_limit).in_force(
+            default=self.organization_settings.default_bot_limit
+        )
 
     def _agent_limit_in_force(self, own: int | None, is_trial: bool, tier_limit: int | None) -> int | None:
         return OrganizationAgentLimit(own=own, is_trial=is_trial, tier=tier_limit).in_force(
@@ -370,6 +377,26 @@ class OrganizationService:
         result = self.organization_repository.set_agent_limit_with_event(
             organization_id,
             agent_limit,
+            actor=resolve_actor_identity(context, organization_id),
+            actor_display=context.user.full_name or context.user.email,
+        )
+        if result is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=f"Organization {organization_id} not found"
+            )
+        self.event_delivery_dispatcher.enqueue_immediate(result[1])
+        return self.get_platform_organization(organization_id)
+
+    def set_bot_limit(
+        self, organization_id: UUID, bot_limit: int | None, context: CurrentUserContext
+    ) -> PlatformOrganizationRead:
+        """Set how many Bots each of an Organization's Parent Agents may hold; None returns it
+        to its Tier's or the default. Bots it already has are kept: a lower limit only stops
+        new ones."""
+        context.require_platform_admin()
+        result = self.organization_repository.set_bot_limit_with_event(
+            organization_id,
+            bot_limit,
             actor=resolve_actor_identity(context, organization_id),
             actor_display=context.user.full_name or context.user.email,
         )

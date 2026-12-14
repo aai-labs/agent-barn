@@ -7,12 +7,21 @@ import { SIGN_IN_ERRORS } from "../schemas";
 import { StepAlert } from "./onboarding-shell";
 
 /** Starts Google sign-in. A full-page navigation: the API sends the browser on to Google. */
-export function GoogleSignInButton({ origin, tierKey }: { origin: "signup" | "login"; tierKey?: string }) {
+export function GoogleSignInButton({
+  origin,
+  tierKey,
+  returnPath,
+}: {
+  origin: "signup" | "login";
+  tierKey?: string;
+  returnPath?: string;
+}) {
   const [opening, setOpening] = useState(false);
   const tier = tierKey ? `&tier=${encodeURIComponent(tierKey)}` : "";
+  const next = returnPath ? `&next=${encodeURIComponent(returnPath)}` : "";
   return (
     <a
-      href={`/api/v1/auth/google/start?origin=${origin}${tier}`}
+      href={`/api/v1/auth/google/start?origin=${origin}${tier}${next}`}
       className="af-btn af-btn-lg w-full justify-center"
       aria-disabled={opening}
       onClick={() => setOpening(true)}

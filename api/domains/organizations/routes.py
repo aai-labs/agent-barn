@@ -9,6 +9,7 @@ from api.domains.auth.utils import get_current_user, require_platform_admin
 from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
 from api.domains.organizations.models import (
     OrganizationAgentLimitUpdate,
+    OrganizationBotLimitUpdate,
     OrganizationCreate,
     OrganizationFilter,
     OrganizationLlmBudgetRead,
@@ -140,6 +141,18 @@ def set_organization_agent_limit(
 ):
     """Set how many Agents an Organization may run; null returns it to the default."""
     return organization_service.set_agent_limit(organization_id, data.agent_limit, context)
+
+
+@platform_org_router.put("/{organization_id}/bot-limit", response_model=PlatformOrganizationRead)
+def set_organization_bot_limit(
+    organization_id: UUID,
+    data: OrganizationBotLimitUpdate,
+    context: Annotated[CurrentUserContext, Depends(require_platform_admin())],
+    organization_service: Annotated[OrganizationService, Injected(OrganizationService)],
+):
+    """Set how many Bots each of an Organization's Parent Agents may hold; null returns it
+    to its Tier's or the default."""
+    return organization_service.set_bot_limit(organization_id, data.bot_limit, context)
 
 
 @platform_org_router.post("/{organization_id}/end-trial", response_model=PlatformOrganizationRead)

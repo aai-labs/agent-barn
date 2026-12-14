@@ -163,7 +163,7 @@ def main() -> None:
     check_deploy_passthrough()
     check_agent_storage_class()
     cronjobs = {document["metadata"]["name"]: document for document in render() if document["kind"] == "CronJob"}
-    assert len(cronjobs) == 14, f"expected all 14 CronJobs to render, got {sorted(cronjobs)}"
+    assert len(cronjobs) == 15, f"expected all 15 CronJobs to render, got {sorted(cronjobs)}"
     check_cronjob_load(cronjobs)
     for name in ("restore-points-test-restore-point-schedule", "restore-points-test-restore-point-reconciliation"):
         spec = cronjobs[name]["spec"]

@@ -29,7 +29,7 @@ export const mockSlackLinksOfBothMethods = [
   }),
 ];
 
-/** What the link Agent Barn sent in Slack after `/agentbarn link` would link the Member to. */
+/** What the link Agent Barn sent in Slack when they asked for one would link the Member to. */
 export function mockSlackLinkRequest(overrides: Record<string, unknown> = {}) {
   return {
     slack_team_id: "T01ACME",

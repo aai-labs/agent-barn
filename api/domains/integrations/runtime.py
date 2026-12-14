@@ -119,7 +119,13 @@ class AaiCliAdapter:
         }
         if bindings:
             files["aai-cli-config.toml"] = "\n".join(blocks)
-        return RuntimeArtifacts(files=files, env=build_env(direct), policy_md=build_integrations_policy_md(decrypted))
+        return RuntimeArtifacts(
+            files=files,
+            env=build_env(direct),
+            policy_md=build_integrations_policy_md(
+                decrypted, frozenset(b.provider for b in bindings if b.mode != EgressMode.DIRECT)
+            ),
+        )
 
 
 def _gateway_endpoint(gateway_base_url: str, mode: EgressMode, key: str) -> str:

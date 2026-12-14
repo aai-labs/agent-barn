@@ -15,7 +15,7 @@ from api.domains.activity.service import ActivityService
 from api.domains.agents.models import PlatformAgentIdentity
 from api.domains.agents.repository import AgentRepository
 from api.domains.conversations.service import ConversationService
-from api.domains.environment_health import cluster
+from api.domains.environment_health import cluster, volume_usage
 from api.domains.environment_health.models import (
     CapacityLevel,
     CapacityLineRead,
@@ -36,6 +36,8 @@ from api.domains.environment_health.models import (
     SourceState,
     UnhealthyRuntimeRead,
     VolumeAllocationRead,
+    VolumeGroup,
+    VolumeUsageLevel,
     WarningEventRead,
     WorkloadsRead,
 )
@@ -60,7 +62,10 @@ IDLE_AFTER_DAYS = 14
 T = TypeVar("T")
 
 # One thread per cluster read and Prometheus query, so none waits on another.
-_READ_WORKERS = 16
+_READ_WORKERS = 17
+# The kubelets get threads of their own, so a node that does not answer holds none of the
+# others'. Past this many nodes, the rest wait their turn.
+_KUBELET_WORKERS = 8
 
 
 def _state_of(error: Exception) -> SourceState:
@@ -69,6 +74,41 @@ def _state_of(error: Exception) -> SourceState:
     if isinstance(error, ConfigException):
         return SourceState.NOT_CONFIGURED
     return SourceState.UNAVAILABLE
+
+
+def _kubelet_summaries(
+    reads: dict[str, Future[object]] | None, sources: dict[EnvironmentSource, SourceState]
+) -> list[object]:
+    """Every node's summary that came back. One node that cannot answer keeps the others' figures.
+
+    With no pods to place them, no node is asked and the kubelet shares the pods' state. A
+    refusal on any node is a refusal: the grant is cluster-wide, so it is missing everywhere.
+    A 401 is one too: the kubelet does not take this account's credentials at all. A node
+    that cannot be reached is logged without its traceback, since it repeats on every load.
+    """
+    if reads is None:
+        sources[EnvironmentSource.KUBELET] = sources[EnvironmentSource.PODS]
+        return []
+    summaries: list[object] = []
+    states: set[SourceState] = set()
+    for node, read in reads.items():
+        try:
+            summaries.append(read.result())
+        except Exception as error:
+            unauthorized = isinstance(error, ApiException) and error.status == 401
+            state = SourceState.FORBIDDEN if unauthorized else _state_of(error)
+            if state == SourceState.UNAVAILABLE:
+                logger.warning("Environment health cannot read the kubelet of node %s: %s", node, type(error).__name__)
+            states.add(state)
+    sources[EnvironmentSource.KUBELET] = next(
+        (
+            state
+            for state in (SourceState.FORBIDDEN, SourceState.NOT_CONFIGURED, SourceState.UNAVAILABLE)
+            if state in states
+        ),
+        SourceState.AVAILABLE,
+    )
+    return summaries
 
 
 def overall_level(
@@ -89,7 +129,10 @@ def overall_level(
     """The worst of what the page shows.
 
     Critical when a platform service has no ready replica, a quota line is at or past 90%,
-    or a critical alert is firing. A warning for anything else that needs a look, and when
+    a platform volume is at or past 90% full, or a critical alert is firing. An Agent's
+    volume filling up stops only that Agent, so it is a warning however full it is, and
+    a stopped Agent's last figure is none at all: nothing writes to it while it is stopped. A
+    warning for anything else that needs a look, and when
     Prometheus could not answer, since a critical alert may be firing unseen, and when some
     services are left on an older build with no rollout under way. Unknown when
     neither pods nor Deployments could be read, since nothing else says whether the platform runs.
@@ -103,6 +146,9 @@ def overall_level(
         any(service.level == HealthLevel.CRITICAL for service in services)
         or any(line.level == CapacityLevel.CRITICAL for line in capacity)
         or any(alert.severity == "critical" for alert in alerts)
+        or any(
+            row.group == VolumeGroup.INFRASTRUCTURE and row.level == VolumeUsageLevel.CRITICAL for row in volumes.usage
+        )
     ):
         return HealthLevel.CRITICAL
     if (
@@ -114,6 +160,10 @@ def overall_level(
         or failed_agents
         or alerts
         or volumes.attention
+        or any(
+            row.level in {VolumeUsageLevel.WARNING, VolumeUsageLevel.CRITICAL} and row.last_measured_at is None
+            for row in volumes.usage
+        )
         or events
         or backups.failed_total
         or backups.overdue_total
@@ -180,7 +230,10 @@ class EnvironmentHealthService:
         prometheus = repository.prometheus_configured
         # Every cluster and Prometheus read at once: each waits on the network, and one after
         # another they would add up to the page's load time.
-        with ThreadPoolExecutor(max_workers=_READ_WORKERS, thread_name_prefix="environment-health") as pool:
+        with (
+            ThreadPoolExecutor(max_workers=_READ_WORKERS, thread_name_prefix="environment-health") as pool,
+            ThreadPoolExecutor(max_workers=_KUBELET_WORKERS, thread_name_prefix="environment-kubelet") as kubelets,
+        ):
             pods_read = pool.submit(repository.pods)
             deployments_read = pool.submit(repository.deployments)
             stateful_sets_read = pool.submit(repository.stateful_sets)
@@ -195,10 +248,21 @@ class EnvironmentHealthService:
                 alerts_read = pool.submit(repository.firing_alerts, at=now)
                 runtime_read = pool.submit(repository.runtime_health, at=now)
                 restarts_read = pool.submit(repository.restart_history, at=now, window_days=RESTART_WINDOW_DAYS)
+                agent_volumes_read = pool.submit(repository.agent_volumes, at=now)
+                last_agent_volumes_read = pool.submit(repository.last_agent_volumes, at=now)
             peaks_read = pool.submit(self.platform_usage_service.namespace_peaks, now, window_hours=PEAK_WINDOW_HOURS)
             usage_read = pool.submit(self.platform_usage_service.namespace_capacity, now)
 
             pods = settle(EnvironmentSource.PODS, pods_read)
+            # Only the nodes running this namespace's pods, and only once the pods are known.
+            kubelet_reads = (
+                {
+                    node: kubelets.submit(repository.kubelet_summary, address)
+                    for node, address in sorted(volume_usage.kubelet_addresses(pods).items())
+                }
+                if pods is not None and repository.kubelet_stats_enabled
+                else None
+            )
             deployments = settle(EnvironmentSource.DEPLOYMENTS, deployments_read)
             stateful_sets = settle(EnvironmentSource.STATEFUL_SETS, stateful_sets_read)
             replica_sets = settle(EnvironmentSource.REPLICA_SETS, replica_sets_read)
@@ -209,7 +273,7 @@ class EnvironmentHealthService:
             quotas = settle(EnvironmentSource.RESOURCE_QUOTAS, quotas_read)
             events = settle(EnvironmentSource.EVENTS, events_read)
 
-            alert_samples = runtime_samples = restart_samples = None
+            alert_samples = runtime_samples = restart_samples = agent_volume_samples = last_volume_samples = None
             if not prometheus:
                 sources[EnvironmentSource.PROMETHEUS] = SourceState.NOT_CONFIGURED
             else:
@@ -218,6 +282,17 @@ class EnvironmentHealthService:
                 alert_samples = query(alerts_read, "firing alerts")
                 runtime_samples = query(runtime_read, "runtime health")
                 restart_samples = query(restarts_read, "restart history")
+                agent_volume_samples = query(agent_volumes_read, "agent volume usage")
+                # Only a stopped Agent's figure depends on it, so a failure leaves monitoring available.
+                try:
+                    last_volume_samples = last_agent_volumes_read.result()
+                except PrometheusError:
+                    logger.warning("Environment health cannot read the last agent volume usage", exc_info=True)
+            if repository.kubelet_stats_enabled:
+                kubelet_summaries = _kubelet_summaries(kubelet_reads, sources)
+            else:
+                kubelet_summaries = []
+                sources[EnvironmentSource.KUBELET] = SourceState.NOT_CONFIGURED
             peaks = peaks_read.result()
             usage = usage_read.result()
 
@@ -243,7 +318,18 @@ class EnvironmentHealthService:
         idle = self._idle_agents(now, identities, pods, claims)
         ceilings = self.resource_limits_service.get_limits()
         capacity = self._capacity(ceilings, peaks, usage, quotas, claims, pods, kube_services)
-        volumes = cluster.volume_allocation(claims or [], identities)
+        volumes = cluster.volume_allocation(claims or [], identities).model_copy(
+            update={
+                "usage": volume_usage.volume_usage(
+                    claims or [],
+                    identities,
+                    pods or [],
+                    kubelet=volume_usage.kubelet_volume_stats(kubelet_summaries, repository.namespace),
+                    agent=volume_usage.agent_volume_stats(agent_volume_samples or [], pods or []),
+                    last=volume_usage.last_agent_volume_stats(last_volume_samples or [], claims or []),
+                )
+            }
+        )
         owners = cluster.workload_owners(
             deployments=deployments or [],
             stateful_sets=stateful_sets or [],
@@ -283,7 +369,7 @@ class EnvironmentHealthService:
             alerts=alerts,
             capacity=capacity,
             # The level above is worked out from every row; each list carries the worst `limit`.
-            volumes=volumes.model_copy(update={"attention": volumes.attention[:limit]}),
+            volumes=volumes.model_copy(update={"attention": volumes.attention[:limit], "usage": volumes.usage[:limit]}),
             workloads=workloads.model_copy(update={"issues": workloads.issues[:limit]}),
             unhealthy_runtimes=unhealthy[:limit],
             failed_agents=failed[:limit],
@@ -296,6 +382,7 @@ class EnvironmentHealthService:
                 pod_issues=len(workloads.issues),
                 idle_agents=len(idle),
                 volume_claims=len(volumes.attention),
+                volume_usage=len(volumes.usage),
                 events=len(warnings),
             ),
         )

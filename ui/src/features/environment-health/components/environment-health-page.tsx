@@ -140,7 +140,12 @@ function HealthBody({ health }: { health: EnvironmentHealth }) {
         restartWindowDays={health.restartWindowDays}
       />
       <IdleAgentsPanel idle={health.idleAgents} total={health.totals.idleAgents} idleAfterDays={health.idleAfterDays} />
-      <VolumesPanel volumes={health.volumes} attentionTotal={health.totals.volumeClaims} state={states.volume_claims} />
+      <VolumesPanel
+        volumes={health.volumes}
+        attentionTotal={health.totals.volumeClaims}
+        usageTotal={health.totals.volumeUsage}
+        state={states.volume_claims}
+      />
       <EventsPanel events={health.events} total={health.totals.events} state={states.events} />
     </>
   );
