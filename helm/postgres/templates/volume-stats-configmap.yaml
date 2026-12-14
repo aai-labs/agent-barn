@@ -1,0 +1,12 @@
+{{- if .Values.volumeStats.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-volume-stats
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "postgres.labels" . | nindent 4 }}
+data:
+  volume_stats.py: |
+    {{- .Files.Get "files/volume_stats.py" | nindent 4 }}
+{{- end }}

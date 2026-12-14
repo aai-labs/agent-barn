@@ -10,6 +10,7 @@ import { canAgent } from "../utils";
 import { AgentErrorBanner, AgentHealthErrorBanner } from "./agent-error-banner";
 import { AgentIdleStopBanner } from "./agent-idle-stop-banner";
 import { AgentsMdLimitBanner } from "./agents-md-limit-banner";
+import { AgentStorageFullNotice } from "./agent-storage-full-notice";
 import { AgentStorageMoveNotice } from "./agent-storage-move-notice";
 import { AgentTelegramSetup } from "./agent-telegram-setup";
 import { AgentUpdateBanner, AgentUpdateOutcomeNote } from "./agent-update-banner";
@@ -18,8 +19,8 @@ import { PendingModelBanner } from "./pending-model-note";
 /**
  * What the Agent page has to tell you before its section: a model change not yet applied,
  * an update on offer and how the last one ended, a move of its files to smaller storage,
- * why it is failing, instructions too long for its runtime to read whole, that it is about
- * to be stopped for being idle, and the messaging setup it still needs. Every section shows
+ * storage close to full, why it is failing, instructions too long for its runtime to read
+ * whole, that it is about to be stopped for being idle, and the messaging setup it still needs. Every section shows
  * them, Chat and Conversations included, since Chat is where a model change that has not
  * been applied gets noticed; only the messaging setup card is left out on Chat.
  */
@@ -53,6 +54,13 @@ export function AgentNotices({
       <PendingModelBanner agent={agent} canRestart={canManageLifecycle} />
 
       {!agent.parentAgentId && <AgentStorageMoveNotice agent={agent} />}
+
+      {!agent.parentAgentId && (
+        <AgentStorageFullNotice
+          agent={agent}
+          storageHref={`${homeHref}/agents/${agent.id}/configuration?section=profile`}
+        />
+      )}
 
       {canManageLifecycle && !agent.parentAgentId && (
         <>

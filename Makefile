@@ -9,7 +9,7 @@ RUNTIME ?= hermes
 	reconcile-workflows \
 	setup run stop stop-clean test-api-runtime test-integration-isolation \
 	restart-ui \
-	dev-api dev-ingest dev-communications dev-gateway dev-memory dev-ui dev-worker dev-sync-engine dev-monitoring reconcile reconcile-restore-points snapshot-restore-points reconcile-llm-budgets run-llm-budget-alerts run-tier-sweep run-agent-autostop run-anomaly-checks run-activity-review stripe-setup-tiers report-message-counts backfill-business-actions forward-teams forward-triggers forward-telegram forward-prometheus seed-event-deliveries seed-costs seed-agent-overrides seed-anomaly-history migrate merge-heads rollback makemigrations test-api test-ui lint-ui check-ui coverage check-api check-migrations check-monitoring check-memory fix-api test check fix \
+	dev-api dev-ingest dev-communications dev-gateway dev-memory dev-ui dev-worker dev-sync-engine dev-monitoring reconcile reconcile-restore-points snapshot-restore-points reconcile-llm-budgets run-llm-budget-alerts run-volume-alerts run-tier-sweep run-agent-autostop run-anomaly-checks run-activity-review stripe-setup-tiers report-message-counts backfill-business-actions forward-teams forward-triggers forward-telegram forward-prometheus seed-event-deliveries seed-costs seed-agent-overrides seed-anomaly-history migrate merge-heads rollback makemigrations test-api test-ui lint-ui check-ui coverage check-api check-migrations check-monitoring check-memory fix-api test check fix \
 	db-up db-down db-logs db-restart redis-up redis-down redis-logs purge-agent-memory
 
 # One-command local dev: validates .env, brings up k3d + LiteLLM, loads agent
@@ -168,6 +168,11 @@ snapshot-restore-points:
 resume-storage-moves:
 	cd api && uv run python -c "from api.domains.agents.storage_move_resume import main; main()"
 
+# Records how full each Agent's volume is and emails its Organization once it reaches a new level,
+# as the volume-alerts CronJob does.
+run-volume-alerts:
+	cd api && uv run python -c "from api.domains.agents.volume_alerts import main; main()"
+
 # Same bounded controller/retention pass as the deployment's workflow CronJob.
 reconcile-workflows:
 	cd api && uv run python -c "from api.domains.workflows.maintenance import main; main()"
@@ -211,7 +216,8 @@ run-activity-review:
 stripe-setup-tiers:
 	cd api && uv run python -c "from api.domains.subscriptions.stripe_setup import main; main()" $(ARGS)
 
-# The hourly product analytics message counts, sent for the previous closed hour. Sends
+# The hourly product analytics message counts, first runs and activations, sent for the
+# previous closed hour. Sends
 # nothing unless ANALYTICS_ENABLED is true; point ANALYTICS_POSTHOG_HOST at a test receiver.
 report-message-counts:
 	cd api && uv run python -c "from api.domains.analytics.message_counts import main; main()"

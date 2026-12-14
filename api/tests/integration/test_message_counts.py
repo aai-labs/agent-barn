@@ -2,10 +2,16 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid5, uuid7
 
-from hamcrest import assert_that, contains_inanyorder, equal_to
+from hamcrest import assert_that, contains_inanyorder, contains_string, equal_to, is_not
 
 from api.domains.analytics import message_counts
-from api.domains.analytics.message_counts import MESSAGE_COUNT_EVENT, MessageCountReporter, previous_hour
+from api.domains.analytics.message_counts import (
+    ACTIVATION_EVENT,
+    FIRST_RUN_EVENT,
+    MESSAGE_COUNT_EVENT,
+    MessageCountReporter,
+    previous_hour,
+)
 from api.domains.analytics.repository import InstallationRepository
 from api.domains.communications.models import CommunicationPlatform
 from api.domains.conversations.models import AgentChatMessage, ConversationType, MessageDirection
@@ -168,3 +174,127 @@ def test_nothing_is_sent_while_analytics_is_disabled():
 
 def test_the_previous_hour_is_the_last_closed_one():
     assert_that(previous_hour(datetime(2026, 10, 7, 10, 15, 42, tzinfo=UTC)), equal_to(HOUR))
+
+
+def _agent_with_connection(context, *, created_by_user_id, platform=CommunicationPlatform.WEB):
+    there_is_an_agent(name=f"Agent {uuid7()}", created_by_user_id=created_by_user_id)(context)
+    there_is_a_connection(platform)(context)
+    return context.agent, context.connection
+
+
+def _given_creator(posthog: MockPostHogModule, *, enabled: bool = True):
+    return [*_given(posthog, enabled=enabled)[:-2]]
+
+
+def _captures(posthog: MockPostHogModule) -> list[dict]:
+    return [message for batch in posthog.batches for message in batch]
+
+
+def test_an_agents_first_reply_is_its_first_run_and_its_creators_activation():
+    posthog = MockPostHogModule()
+    with given(_given_creator(posthog)) as context:
+        agent, connection = _agent_with_connection(
+            context, created_by_user_id=context.user.id, platform=CommunicationPlatform.TELEGRAM
+        )
+        replied_at = HOUR + timedelta(minutes=5)
+        context.injector.get(PostgresRepositoryDelegate).save_all(
+            [
+                _message(connection, IN, HOUR + timedelta(minutes=1)),
+                _message(connection, OUT, replied_at),
+                _message(connection, OUT, HOUR + timedelta(minutes=20)),
+            ]
+        )
+
+        sent = context.injector.get(MessageCountReporter).report_first_replies(HOUR)
+
+        installation_id = context.injector.get(InstallationRepository).get_id()
+        first_run, activation = _captures(posthog)
+        assert_that(sent, equal_to(2))
+        assert_that((first_run["event"], activation["event"]), equal_to((FIRST_RUN_EVENT, ACTIVATION_EVENT)))
+        for capture in (first_run, activation):
+            assert_that(capture["distinct_id"], equal_to(str(context.user.id)))
+            assert_that(capture["timestamp"], equal_to(replied_at.isoformat()))
+            assert_that(
+                {key: capture["properties"][key] for key in ("agent_id", "runtime", "channel", "organization_id")},
+                equal_to(
+                    {
+                        "agent_id": str(agent.id),
+                        "runtime": "openclaw",
+                        "channel": TELEGRAM,
+                        "organization_id": str(agent.organization_id),
+                    }
+                ),
+            )
+            assert_that(str(capture), is_not(contains_string("never sent to analytics")))
+        assert_that(first_run["uuid"], equal_to(str(uuid5(installation_id, f"{FIRST_RUN_EVENT}:{agent.id}"))))
+        assert_that(activation["uuid"], equal_to(str(uuid5(installation_id, f"{ACTIVATION_EVENT}:{context.user.id}"))))
+
+
+def test_an_agent_that_replied_before_the_hour_has_no_first_run_in_it():
+    posthog = MockPostHogModule()
+    with given(_given_creator(posthog)) as context:
+        _, connection = _agent_with_connection(context, created_by_user_id=context.user.id)
+        context.injector.get(PostgresRepositoryDelegate).save_all(
+            [
+                _message(connection, OUT, HOUR - timedelta(days=2)),
+                _message(connection, OUT, HOUR + timedelta(minutes=5)),
+            ]
+        )
+
+        sent = context.injector.get(MessageCountReporter).report_first_replies(HOUR)
+
+        assert_that((sent, posthog.batches), equal_to((0, [])))
+
+
+def test_a_creators_later_agent_runs_first_without_activating_them_again():
+    posthog = MockPostHogModule()
+    with given(_given_creator(posthog)) as context:
+        _, earlier = _agent_with_connection(context, created_by_user_id=context.user.id)
+        later_agent, later = _agent_with_connection(context, created_by_user_id=context.user.id)
+        context.injector.get(PostgresRepositoryDelegate).save_all(
+            [_message(earlier, OUT, HOUR - timedelta(days=1)), _message(later, OUT, HOUR + timedelta(minutes=5))]
+        )
+
+        context.injector.get(MessageCountReporter).report_first_replies(HOUR)
+
+        (capture,) = _captures(posthog)
+        assert_that(
+            (capture["event"], capture["properties"]["agent_id"]), equal_to((FIRST_RUN_EVENT, str(later_agent.id)))
+        )
+
+
+def test_two_first_agents_in_one_hour_activate_their_creator_once():
+    posthog = MockPostHogModule()
+    with given(_given_creator(posthog)) as context:
+        _, one = _agent_with_connection(context, created_by_user_id=context.user.id)
+        _, two = _agent_with_connection(context, created_by_user_id=context.user.id)
+        context.injector.get(PostgresRepositoryDelegate).save_all(
+            [_message(one, OUT, HOUR + timedelta(minutes=5)), _message(two, OUT, HOUR + timedelta(minutes=6))]
+        )
+
+        context.injector.get(MessageCountReporter).report_first_replies(HOUR)
+
+        assert_that(
+            sorted(capture["event"] for capture in _captures(posthog)),
+            equal_to(sorted([FIRST_RUN_EVENT, FIRST_RUN_EVENT, ACTIVATION_EVENT])),
+        )
+
+
+def test_an_agent_without_a_creator_and_a_disabled_installation_send_nothing():
+    posthog = MockPostHogModule()
+    with given(_given_creator(posthog)) as context:
+        _, connection = _agent_with_connection(context, created_by_user_id=None)
+        context.injector.get(PostgresRepositoryDelegate).save_all(
+            [_message(connection, OUT, HOUR + timedelta(minutes=5))]
+        )
+
+        assert_that(context.injector.get(MessageCountReporter).report_first_replies(HOUR), equal_to(0))
+    disabled = MockPostHogModule()
+    with given(_given_creator(disabled, enabled=False)) as context:
+        _, connection = _agent_with_connection(context, created_by_user_id=context.user.id)
+        context.injector.get(PostgresRepositoryDelegate).save_all(
+            [_message(connection, OUT, HOUR + timedelta(minutes=5))]
+        )
+
+        assert_that(context.injector.get(MessageCountReporter).report_first_replies(HOUR), equal_to(0))
+    assert_that((posthog.batches, disabled.batches), equal_to(([], [])))

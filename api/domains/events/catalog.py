@@ -64,6 +64,8 @@ PLATFORM_DEFAULT_MODEL_CHANGED = "platform.default_model.changed"
 PLATFORM_DECISION_MODEL_CHANGED = "platform.decision_model.changed"
 PLATFORM_ANOMALY_DETECTION_CHANGED = "platform.anomaly_detection.changed"
 PLATFORM_IDLE_AUTOSTOP_CHANGED = "platform.idle_autostop.changed"
+# A platform volume, or a node's disk, reached a higher level than last alerted (AF-544).
+PLATFORM_VOLUME_NEARLY_FULL = "platform.volume.nearly_full"
 PLATFORM_LLM_PROVIDER_CREATED = "platform.llm_provider.created"
 PLATFORM_LLM_PROVIDER_CHANGED = "platform.llm_provider.changed"
 PLATFORM_LLM_PROVIDER_DELETED = "platform.llm_provider.deleted"
@@ -96,6 +98,7 @@ USER_ONBOARDING_COMPLETED = "user.onboarding.completed"
 TELEGRAM_ACCOUNT_LINKED = "telegram.account.linked"
 TELEGRAM_ACCOUNT_UNLINKED = "telegram.account.unlinked"
 TELEGRAM_FIRST_MESSAGE_RECEIVED = "telegram.first_message.received"
+COMMUNICATION_CONNECTION_CREATED = "communication.connection.created"
 COMMUNICATION_CONNECTION_HEALTH_CHANGED = "communication.connection.health.changed"
 COMMUNICATION_CONNECTION_RECONNECT_REQUESTED = "communication.connection.reconnect.requested"
 COMMUNICATION_DELIVERY_DEAD_LETTERED = "communication.delivery.dead_lettered"
@@ -111,6 +114,7 @@ ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED = "organization.agent_storage_sizes.cha
 AGENT_AGENT_STORAGE_SIZE_CHANGED = "agent.agent_storage_size.changed"
 ORGANIZATION_TRIAL_EXPIRED = "organization.trial.expired"
 ORGANIZATION_AGENT_LIMIT_CHANGED = "organization.agent_limit.changed"
+ORGANIZATION_BOT_LIMIT_CHANGED = "organization.bot_limit.changed"
 ORGANIZATION_TIER_CHANGED = "organization.tier.changed"
 ORGANIZATION_TIER_HOLDS_CHANGED = "organization.tier_holds.changed"
 ORGANIZATION_SUBSCRIPTION_STARTED = "organization.subscription.started"
@@ -125,6 +129,8 @@ AGENT_QUARANTINED = "agent.quarantined"
 AGENT_QUARANTINE_RELEASED = "agent.quarantine_released"
 AGENT_LLM_BUDGET_THRESHOLD_REACHED = "agent.llm_budget.threshold_reached"
 AGENT_LLM_BUDGET_EXHAUSTED = "agent.llm_budget.exhausted"
+# An Agent's volume reached a higher level than last alerted (AF-543).
+AGENT_VOLUME_NEARLY_FULL = "agent.volume.nearly_full"
 ORGANIZATION_MCP_SERVER_CREATED = "organization.mcp_server.created"
 ORGANIZATION_MCP_SERVER_UPDATED = "organization.mcp_server.updated"
 ORGANIZATION_MCP_SERVER_DELETED = "organization.mcp_server.deleted"
@@ -135,6 +141,8 @@ AGENT_LIFECYCLE_EMAIL_HANDLER = "agent.lifecycle_email.notification"
 ORGANIZATION_LLM_BUDGET_EMAIL_HANDLER = "organization.llm_budget_email.notification"
 ORGANIZATION_TRIAL_EXPIRY_HANDLER = "organization.trial_expiry.projection"
 AGENT_LLM_BUDGET_EMAIL_HANDLER = "agent.llm_budget_email.notification"
+AGENT_VOLUME_EMAIL_HANDLER = "agent.volume_email.notification"
+PLATFORM_VOLUME_EMAIL_HANDLER = "platform.volume_email.notification"
 AGENT_ANOMALY_ALERT_EMAIL_HANDLER = "agent.anomaly_alert_email.notification"
 AGENT_ANOMALY_QUARANTINE_HANDLER = "agent.anomaly_quarantine.action"
 PRODUCT_ANALYTICS_HANDLER = "product_analytics.posthog"
@@ -254,6 +262,9 @@ class AgentLifecyclePayload(BaseModel):
     # Set only on a stop made by idle autostop: the Organization's idle window, in days, that
     # the Agent went unused for. Optional in version 1, so events recorded before it stay valid.
     idle_days: int | None = None
+    # Set only on a stop a person asked for with the Stop action, not one made to restart or
+    # move the Agent. Optional in version 1, so events recorded before it stay valid.
+    requested: bool | None = None
 
 
 class AgentTemplateOverrideDraftSavedPayload(BaseModel):
@@ -607,6 +618,21 @@ class AgentAnomalyFlaggedPayload(BaseModel):
     check_id: UUID
 
 
+class AgentVolumeNearlyFullPayload(BaseModel):
+    """How full an Agent's volume was when it first reached a level: "warning" (75%) or
+    "critical" (90%), environment health's levels. Used and available as `df` counts them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    level: Literal["warning", "critical"]
+    used_bytes: int
+    available_bytes: int
+    used_ratio: float
+    subject_display: str
+
+
 class AgentLlmBudgetPayload(BaseModel):
     """Spend against one Agent's own limit when a threshold was first crossed. Same
     snapshot semantics as the Organization's: informational, never gating."""
@@ -655,6 +681,19 @@ class OrganizationAgentLimitChangedPayload(BaseModel):
     subject_display: str
 
 
+class OrganizationBotLimitChangedPayload(BaseModel):
+    """How many Bots each of an Organization's Parent Agents may hold, before and after;
+    None follows its Tier's or the default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    bot_limit: int | None
+    previous_bot_limit: int | None
+    actor_display: str
+    subject_display: str
+
+
 class OrganizationTierChangedPayload(BaseModel):
     """The Tier an Organization is on, before and after, by key; None is no Tier."""
 
@@ -697,8 +736,12 @@ class OrganizationSubscriptionPayload(BaseModel):
     status: str
     current_period_end: datetime
     cancel_at_period_end: bool
-    # What changed: "tier", "cancel_scheduled", "cancel_withdrawn"; None otherwise.
+    # What changed: "tier", "cancel_scheduled", "cancel_withdrawn", "downgrade_scheduled",
+    # "downgrade_withdrawn", "tier_assigned"; None otherwise.
     change: str | None = None
+    # The Tier a scheduled downgrade moves to at renewal. Optional in version 1, so events
+    # recorded before it stay valid.
+    scheduled_tier_id: UUID | None = None
     actor_display: str
     subject_display: str
 
@@ -825,6 +868,22 @@ class PlatformAnomalyDetectionChangedPayload(BaseModel):
     enabled: bool
     previous_enabled: bool
     actor_display: str
+    subject_display: str
+
+
+class PlatformVolumeNearlyFullPayload(BaseModel):
+    """How full a platform volume, or the disk of a node whose volumes can't say, was when it
+    first reached a level: "warning" (75%) or "critical" (90%), environment health's levels."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["volume", "node"]
+    # The volume's claim, or the node.
+    name: str
+    level: Literal["warning", "critical"]
+    used_bytes: int
+    available_bytes: int
+    used_ratio: float
     subject_display: str
 
 
@@ -1155,6 +1214,8 @@ class PlatformTierPayload(BaseModel):
     monthly_usage_usd: float
     one_time_credit_usd: float
     agent_limit: int
+    # Recorded since the Bot Limit; absent from earlier Events.
+    bot_limit: int | None = None
     allowed_platform_keys: list[str] | None
     features: list[str]
     contact_url: str | None
@@ -1271,6 +1332,22 @@ class TelegramAccountUnlinkedPayload(BaseModel):
     connection_id: UUID
     link_id: UUID
     reason: Literal["user_removed", "relinked", "blocked_bot", "access_lost"]
+
+
+class CommunicationConnectionCreatedPayload(BaseModel):
+    """A member connected an Agent to a channel. Never the Connection's settings or
+    credentials. `first_in_organization` is whether the Organization had no Connection
+    before this one, Web Chat aside."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    connection_id: UUID
+    platform_key: str
+    runtime: str
+    first_in_organization: bool
+    subject_display: str
 
 
 class CommunicationConnectionHealthChangedPayload(BaseModel):
@@ -1400,14 +1477,13 @@ def build_default_event_registry() -> DomainEventRegistry:
         (ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED, OrganizationAgentStorageSizesChangedPayload),
         (AGENT_AGENT_STORAGE_SIZE_CHANGED, AgentAgentStorageSizeChangedPayload),
         (ORGANIZATION_AGENT_LIMIT_CHANGED, OrganizationAgentLimitChangedPayload),
+        (ORGANIZATION_BOT_LIMIT_CHANGED, OrganizationBotLimitChangedPayload),
         (ORGANIZATION_TIER_CHANGED, OrganizationTierChangedPayload),
         (ORGANIZATION_TIER_HOLDS_CHANGED, OrganizationTierHoldsChangedPayload),
         (ORGANIZATION_SUBSCRIPTION_STARTED, OrganizationSubscriptionPayload),
-        (ORGANIZATION_SUBSCRIPTION_CHANGED, OrganizationSubscriptionPayload),
         (ORGANIZATION_SUBSCRIPTION_RENEWED, OrganizationSubscriptionPayload),
         (ORGANIZATION_SUBSCRIPTION_ENDED, OrganizationSubscriptionPayload),
         (ORGANIZATION_TRIAL_EXPIRED, OrganizationTrialExpiredPayload),
-        (ORGANIZATION_MCP_SERVER_CREATED, OrganizationMcpServerChangedPayload),
         (ORGANIZATION_MCP_SERVER_UPDATED, OrganizationMcpServerChangedPayload),
         (ORGANIZATION_MCP_SERVER_DELETED, OrganizationMcpServerChangedPayload),
     ):
@@ -1425,6 +1501,12 @@ def build_default_event_registry() -> DomainEventRegistry:
         (AGENT_UPDATED, AgentUpdatedPayload),
         (AGENT_DELETED, AgentDeletedPayload),
         (ORGANIZATION_OWNERSHIP_TRANSFERRED, OrganizationOwnershipTransferredPayload),
+        (ORGANIZATION_SUBSCRIPTION_CHANGED, OrganizationSubscriptionPayload),
+        (ORGANIZATION_MCP_SERVER_CREATED, OrganizationMcpServerChangedPayload),
+        (AGENT_MEMORY_ENABLED, AgentMemoryChangedPayload),
+        (AGENT_FILE_SYNC_ENABLED, AgentFileSyncChangedPayload),
+        (SHARED_TRANSCRIPT_CREATED, SharedTranscriptChangedPayload),
+        (PLAYBOOK_EXTRACTION_REQUESTED, PlaybookExtractionRequestedPayload),
     ):
         registry.register(
             DomainEventDefinition(
@@ -1483,13 +1565,10 @@ def build_default_event_registry() -> DomainEventRegistry:
         )
     )
     for event_name, payload_model in (
-        (AGENT_MEMORY_ENABLED, AgentMemoryChangedPayload),
         (AGENT_MEMORY_DISABLED, AgentMemoryChangedPayload),
         (AGENT_MEMORY_GRANT_CREATED, AgentMemoryGrantPayload),
         (AGENT_MEMORY_GRANT_REVOKED, AgentMemoryGrantPayload),
-        (AGENT_FILE_SYNC_ENABLED, AgentFileSyncChangedPayload),
         (AGENT_FILE_SYNC_DISABLED, AgentFileSyncChangedPayload),
-        (SHARED_TRANSCRIPT_CREATED, SharedTranscriptChangedPayload),
         (SHARED_TRANSCRIPT_REVOKED, SharedTranscriptChangedPayload),
         (SHARED_TRANSCRIPT_TAKEN_DOWN, SharedTranscriptChangedPayload),
         (SHARED_TRANSCRIPT_RESTORED, SharedTranscriptChangedPayload),
@@ -1503,15 +1582,6 @@ def build_default_event_registry() -> DomainEventRegistry:
                 event_scope=EventScope.ORGANIZATION,
             )
         )
-    registry.register(
-        DomainEventDefinition(
-            event_name=PLAYBOOK_EXTRACTION_REQUESTED,
-            schema_version=1,
-            payload_model=PlaybookExtractionRequestedPayload,
-            handler_names=(SECURITY_AUDIT_HANDLER,),
-            event_scope=EventScope.ORGANIZATION,
-        )
-    )
     for event_name in (ORGANIZATION_MEMBER_ADDED, ORGANIZATION_MEMBER_REMOVED):
         registry.register(
             DomainEventDefinition(
@@ -1554,6 +1624,24 @@ def build_default_event_registry() -> DomainEventRegistry:
             schema_version=1,
             payload_model=AgentAnomalyFlaggedPayload,
             handler_names=(AGENT_ANOMALY_ALERT_EMAIL_HANDLER, AGENT_ANOMALY_QUARANTINE_HANDLER),
+            event_scope=EventScope.ORGANIZATION,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=PLATFORM_VOLUME_NEARLY_FULL,
+            schema_version=1,
+            payload_model=PlatformVolumeNearlyFullPayload,
+            handler_names=(PLATFORM_VOLUME_EMAIL_HANDLER,),
+            event_scope=EventScope.PLATFORM,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=AGENT_VOLUME_NEARLY_FULL,
+            schema_version=1,
+            payload_model=AgentVolumeNearlyFullPayload,
+            handler_names=(AGENT_VOLUME_EMAIL_HANDLER,),
             event_scope=EventScope.ORGANIZATION,
         )
     )
@@ -1900,6 +1988,7 @@ def build_default_event_registry() -> DomainEventRegistry:
         )
     )
     for event_name, payload_model in (
+        (COMMUNICATION_CONNECTION_CREATED, CommunicationConnectionCreatedPayload),
         (TELEGRAM_ACCOUNT_LINKED, TelegramAccountLinkedPayload),
         (TELEGRAM_ACCOUNT_UNLINKED, TelegramAccountUnlinkedPayload),
         (TELEGRAM_FIRST_MESSAGE_RECEIVED, TelegramFirstMessageReceivedPayload),

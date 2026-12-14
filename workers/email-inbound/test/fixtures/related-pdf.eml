@@ -1,0 +1,18 @@
+From: a@x.test
+To: b@y.test
+Subject: s
+Message-ID: <m@x>
+Content-Type: multipart/related; boundary=R
+
+--R
+Content-Type: text/html
+
+<p>see attached</p>
+--R
+Content-Type: application/pdf; name=q.pdf
+Content-Disposition: attachment; filename=q.pdf
+Content-ID: <q@x>
+Content-Transfer-Encoding: base64
+
+JVBERi0x
+--R--

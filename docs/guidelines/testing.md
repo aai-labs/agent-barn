@@ -101,6 +101,7 @@ deployment limits cannot change their expected budget contracts.
 | `make lint-ui` | ESLint | None |
 | `make check-ui` | TypeScript type check | None |
 | `make test-ui` | Playwright end-to-end suite (CI splits it into four `--shard` jobs) | Installed Chromium browser |
+| `(cd workers/email-inbound && pnpm test)` | Email inbound Worker: the payload `buildPayload` makes of the contract message, that every part outside the body is forwarded as a file, the bounce-or-retry answer for each API response, and an 8 MiB attachment inside a 128 MB heap. Plain `node --test`; the Worker workflow runs it before bundling. `UPDATE_CONTRACT=1 pnpm test` regenerates `contract/inbound-payload.json` | Node.js 24 and `pnpm install` in `workers/email-inbound` |
 | `make check-monitoring` | Prometheus rule tests and dashboard PromQL parsing | uv, Helm, Docker, and built chart dependencies |
 
 Install the Playwright browser once after dependency setup:

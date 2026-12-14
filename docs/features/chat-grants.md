@@ -57,7 +57,7 @@ the Agent's Slack Connection bot token. A grant is issued only when all of these
   do not. Each message's own timestamp is checked against the window, since Slack returns a
   thread's parent however old it is;
 - the Slack user is a [Slack Link](slack-links.md)ed Member, or is linked now by a verified
-  email match; otherwise the 403 tells them to type `/agentbarn link`;
+  email match; otherwise the 403 tells the Agent to offer its `link` action;
 - that Member still holds `agent.update` on the Agent.
 
 Channel and user ids are compared uppercased, since some runtimes lowercase them. The grant's

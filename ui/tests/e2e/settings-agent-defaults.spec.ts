@@ -157,6 +157,23 @@ test.describe("Settings · Models", () => {
     await expect(section.getByText("Not in the OpenRouter catalog")).toHaveCount(0);
   });
 
+  test("a saved change shows no error when the organization follows the default bot limit", async ({ page }) => {
+    // The PATCH reads the Organization's own Bot limit, null here; the save must still succeed.
+    const saved = await dataSupport.organizations.interceptRenameOrganization();
+    await dataSupport.agents.interceptGetModelsRequest({ body: OFFERED_MODELS });
+    await settings.open();
+    const section = page.getByRole("region", { name: "Allowed models" });
+    await section.getByRole("button", { name: "Edit" }).click();
+    await section.getByRole("button", { name: "Remove GPT-5 mini" }).click();
+    await section.getByRole("button", { name: "Save models" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Save models" }).click();
+
+    await expect.poll(() => saved.payload).toEqual({ allowed_models: ["openrouter/z-ai/glm-5.2"] });
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(section.getByRole("button", { name: "Edit" })).toBeVisible();
+    await expect(section.getByRole("alert")).toHaveCount(0);
+  });
+
   test("shows the reason when an allowed model cannot be removed", async ({ page }) => {
     await dataSupport.organizations.interceptRenameOrganization({
       status: 409,

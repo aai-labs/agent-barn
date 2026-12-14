@@ -27,6 +27,7 @@ import api.domains.conversations.models
 import api.domains.costs.models
 import api.domains.custom_api.models
 import api.domains.decisions.models
+import api.domains.environment_health.alert_models
 import api.domains.events.models
 import api.domains.events.security_audit
 import api.domains.file_sync.models
@@ -44,6 +45,7 @@ import api.domains.skills.models
 import api.domains.slack_links.models
 import api.domains.subscriptions.models
 import api.domains.sync_provider.models
+import api.domains.template_checks.models
 import api.domains.templates.models
 import api.domains.tiers.models
 import api.domains.tool_calls.models

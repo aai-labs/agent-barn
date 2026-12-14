@@ -164,6 +164,8 @@ At start, Agent Service decrypts provider payloads, backfills configured Google 
 
 The aai-cli integrations policy is gated on providers that actually have an aai-cli profile. An agent whose only integration is profile-less Google Workspace must not receive instructions claiming that aai-cli profiles are required.
 
+An isolated binding's line in that policy (any mode other than direct) ends by saying the integration is reached through Agent Barn, which holds its credential. The policy closes with one rule for refused access. Throttling comes first: aai-cli reports a 429 as `rate_limited` but a 403 as `auth_error`, with the provider's response in `details`, and GitHub can answer a rate limit with 403, so an error that is `rate_limited` or whose details mention a rate limit means wait and try later, never reconnect. Any other aai-cli `auth_error`, or an HTTP 401 or 403, means the credential was rejected or lacks access, so the agent does not retry or look for another route, never asks for a credential in chat, and shares the Integrations settings link from the coworker block (`runtime_policy.py`) so someone can check the connection and its access. A credential gateway refusal gets the same rule: aai-cli does not show the agent a gateway error's body, so it cannot be told apart from the provider's own refusal.
+
 Direct SharePoint uses aai-cli's own `microsoft` profile, so aai-cli needs nothing Agent Barn–specific: `provider = "microsoft"`, `auth_type = "microsoft_delegated"`, the Teams app's `tenant_id` and `client_id`, `scope` = the SharePoint permission plus `offline_access`, and `refresh_token_secret = "microsoft.sharepoint_refresh_token"`. aai-cli refreshes as a public client and writes each rotated refresh token back to its store. The refresh token reaches the pod as `AAI_SECRET_MICROSOFT_SHAREPOINT_REFRESH_TOKEN`, but `aai-cli-setup.sh` writes it only when `AAI_SHAREPOINT_SIGN_IN_ID` differs from the marker beside the store, so a restart keeps the rotated token and a reconnect replaces it; the direct store therefore lives on a persistent volume (Hermes `/opt/data/.config/aai-cli`, OpenClaw `/home/node/.openclaw/aai-cli`), excluded from restore points on both runtimes (`HERMES_EXCLUDED`/`OPENCLAW_EXCLUDED`). Microsoft refresh tokens expire after 90 days unused, so an agent that doesn't use SharePoint for that long needs a reconnect. When SharePoint is removed, the boot script (mounted even for agents with no aai-cli profiles) deletes the left-over token and marker from the store. The bundled `aai-microsoft` skill covers more Microsoft 365 services than the sign-in grants; the integrations text tells the agent it has SharePoint only.
 
 An isolated provider whose Integration Plugin declares `EgressMode.GATEWAY_PROXY` routes through the credential gateway. Direct mode follows the [optional isolation contract](#optional-credential-isolation). Ordinary HTTP profiles keep aai-cli's existing `auth_type = "bearer_token"`, point their existing `base_url` or `site_url` override at `/p/<provider>`, and use the existing `token_env` field to load `AF_GATEWAY_TOKEN_<PROVIDER>`. The gateway also accepts the Gateway Token as a Basic-auth password, so a transport that cannot send a bearer header is still able to authenticate the pod-to-gateway hop. The token authenticates only the pod-to-gateway hop; the gateway replaces it with the provider's real authorization before forwarding. No aai-cli gateway-specific behavior is required.
@@ -241,7 +243,8 @@ HTTP header names.
 and creates connections; `/{connection_id}` updates or deletes one. Visibility uses
 the accessible-Agent repository query. Writes require `agent.update` and
 `agent.secret.manage`, the Agent lifecycle lock, and no managed update or blocking
-restore. Ordinary writes require a stopped Agent. Identifiers cannot be changed.
+restore. Ordinary writes require a stopped Agent, except isolated connections saved to a
+running Agent (see [Connecting from chat](#connecting-from-chat)). Identifiers cannot be changed.
 Updates preserve omitted auth/header fields. An auth object must explicitly name
 its type; omitted secret values retain their saved value only for the same auth
 type. A submitted headers list replaces the list; an omitted value retains a saved
@@ -260,6 +263,55 @@ header values. A namespaced manifest removes the previous Custom API entries bef
 installing current values, including after isolation, auth/header changes and
 connection deletion. Built-in integration entries are preserved. Old managed
 Kubernetes Secrets are replaced on start.
+
+### Connecting from chat
+
+People never give an Agent a credential in chat. Every Agent that is not an Agent Bot is told
+in its `AGENTS.md` to send a link to the page `/connect/{organization}/{agent}` instead, but
+only for an API with no integration: the same section names integrations such as GitHub, Jira
+and Google Workspace and sends people to the Agent's Integrations settings for those, even when
+they paste the credential.
+That page stands alone, outside the dashboard shell, so it loads only the Agent and its
+connections; signed out, it sends the person to `/login?next=…` and back. The link may fill in the
+name and base URL (`?name=&base_url=`), or name an existing connection
+(`?connection=IDENTIFIER`) to replace its credential. The link never carries a
+credential and grants nothing: the page uses the signed-in person's own session and the
+ordinary create and apply routes, so it says plainly when they lack `agent.update` or
+`agent.secret.manage`. Connections saved there are always isolated.
+
+In Web Chat, the link shows under the Agent's message as a card
+(`ui/src/features/custom-api/components/connection-link-chat-card.tsx`) in place of the bare link:
+the name and base URL from the link, a note that the key is entered in Agent Barn and never in
+chat, and **Add key**, or **Replace key** for a `?connection=` link. The button opens the page's
+form in a dialog over the chat (`connection-link-flow.tsx`, shared with the page), with the same
+permission checks, saves and messages. Only a link to this Agent in this Organization, on the
+host the web app is served from, becomes a card; any other stays a plain link, as it does on
+every other channel. A link on a line of its own is left out of the message text; one inside a
+sentence or behind link text stays. The card takes only `name`, `base_url` (without any user
+name or password) and `connection` from the link, and grants nothing. A link cannot say whether
+the API needs a key, so a new connection's button always reads **Add key**; for an API without
+one, the person chooses **No authentication** in the form.
+
+An isolated connection created, or changed without changing its isolation, on a running
+Agent with a `ready` integration runtime joins that runtime without a restart. This works
+because the gateway reads the credential on every request. The save, the connection's
+binding to the current generation and its entry in the runtime's bindings snapshot are
+written in one transaction, or not at all if the generation changed meanwhile.
+
+- A changed credential takes effect on the next request. The pod keeps its gateway token
+  unless the base URL changed.
+- A new connection, or a new base URL, is marked `sync` in the snapshot and has no gateway
+  token until the Agent runs `python3 /app/config/agentbarn_custom_api.py sync`. That
+  command calls `POST /ingest/v1/agents/{agent}/custom-api/sync` with the Agent's ingest
+  key. Each call issues fresh tokens for the `sync` connections, which retires the earlier
+  ones, and returns only the gateway token, the profile and the paths, never a
+  credential. The command records the store entries in the start manifest, stores the
+  tokens one at a time (aai-cli does not lock its store), and replaces `config.toml` in
+  one rename. A container restart reinstalls the start configuration, so the command can
+  be run again. The next Agent start rebuilds everything from Agent Barn.
+
+Deletions, isolation changes, direct connections and Agent Bots still apply on a
+restart, as before.
 
 ### OAuth2 client credentials
 

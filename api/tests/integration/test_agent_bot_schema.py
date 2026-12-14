@@ -104,8 +104,8 @@ def test_an_agent_without_a_parent_cannot_take_a_slot():
             _execute(context, "UPDATE agent SET bot_slot = 1 WHERE id = :id", id=context.agent.id)
 
 
-@pytest.mark.parametrize("slot", [0, 6])
-def test_a_slot_outside_one_to_five_is_refused(slot):
+@pytest.mark.parametrize("slot", [0, 11])
+def test_a_slot_outside_one_to_ten_is_refused(slot):
     with given(_GIVEN) as context:
         with pytest.raises(IntegrityError):
             _insert_bot(context, context.agent.id, slot)
@@ -119,13 +119,14 @@ def test_two_live_bots_cannot_share_a_slot():
             _insert_bot(context, context.agent.id, 1)
 
 
-def test_a_parent_holds_at_most_five_live_bots():
+def test_a_parent_holds_at_most_ten_live_bots():
+    # Ten is the most any Bot Limit allows: a Bot's slot names its ports.
     with given(_GIVEN) as context:
-        for slot in range(1, 6):
+        for slot in range(1, 11):
             _insert_bot(context, context.agent.id, slot)
 
         with pytest.raises(IntegrityError):
-            _insert_bot(context, context.agent.id, 6)
+            _insert_bot(context, context.agent.id, 11)
 
 
 def test_a_deleted_bot_frees_its_slot():

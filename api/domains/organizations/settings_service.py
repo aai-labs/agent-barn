@@ -28,6 +28,11 @@ class OrganizationSettingsService:
         own limit: the platform's setting, else the deployment's default."""
         return self.repository.read(self.config.organization_default_agent_limit).default_agent_limit
 
+    def default_bot_limit(self) -> int:
+        """How many Bots each Parent Agent may hold, unless its Organization or Tier sets a
+        limit: the platform's setting, else 5 (DEFAULT_BOT_LIMIT)."""
+        return self.repository.read(self.config.organization_default_agent_limit).default_bot_limit
+
     def read(self, context: CurrentUserContext) -> OrganizationSettingsRead:
         self.authority.require_platform_admin(context.user)
         return self.repository.read(self.config.organization_default_agent_limit)

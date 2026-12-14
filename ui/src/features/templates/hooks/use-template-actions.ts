@@ -12,7 +12,7 @@ import {
   type TemplateDraftFields,
 } from "../schemas";
 import { useTemplatesBasePath, type TemplateScopeRef } from "../scope";
-import { templateDraftKey, templateLineagesKey, templateVersionsKey } from "../utils";
+import { templateCheckKey, templateDraftKey, templateLineagesKey, templateVersionsKey } from "../utils";
 
 export function useCreateTemplateDraft(scope: TemplateScopeRef) {
   const queryClient = useQueryClient();
@@ -59,6 +59,7 @@ export function useStartTemplateDraft(scope: TemplateScopeRef) {
     },
     onSuccess: (data) => {
       queryClient.setQueryData(templateDraftKey(data.templateKey, scope), data);
+      void queryClient.resetQueries({ queryKey: templateCheckKey(data.templateKey, scope, "draft") });
       void queryClient.invalidateQueries({ queryKey: templateLineagesKey(scope) });
     },
   });
@@ -82,6 +83,7 @@ export function useUpdateTemplateDraft(scope: TemplateScopeRef) {
     },
     onSuccess: (data) => {
       queryClient.setQueryData(templateDraftKey(data.templateKey, scope), data);
+      void queryClient.resetQueries({ queryKey: templateCheckKey(data.templateKey, scope, "draft") });
       void queryClient.invalidateQueries({ queryKey: templateLineagesKey(scope) });
     },
   });
@@ -98,6 +100,7 @@ export function useDiscardTemplateDraft(scope: TemplateScopeRef) {
     },
     onSuccess: (templateKey) => {
       queryClient.removeQueries({ queryKey: templateDraftKey(templateKey, scope) });
+      queryClient.removeQueries({ queryKey: templateCheckKey(templateKey, scope, "draft") });
       void queryClient.invalidateQueries({ queryKey: templateLineagesKey(scope) });
     },
   });
@@ -118,6 +121,8 @@ export function usePublishTemplateDraft(scope: TemplateScopeRef) {
     },
     onSuccess: (data) => {
       queryClient.removeQueries({ queryKey: templateDraftKey(data.templateKey, scope) });
+      queryClient.removeQueries({ queryKey: templateCheckKey(data.templateKey, scope, "draft") });
+      void queryClient.resetQueries({ queryKey: templateCheckKey(data.templateKey, scope, "published") });
       void queryClient.invalidateQueries({ queryKey: templateVersionsKey(data.templateKey, scope) });
       void queryClient.invalidateQueries({ queryKey: templateLineagesKey(scope) });
     },

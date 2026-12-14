@@ -224,6 +224,42 @@ def test_the_list_filters_by_organization_and_searches_agent_and_organization_na
         assert_that(by_org_name["total"], equal_to(2))
 
 
+def test_the_list_holds_parent_agents_each_naming_its_bots():
+    # A Bot runs in its Parent Agent's pod, so the pod's size, storage and restart are the
+    # Parent Agent's; the Bots show on its row instead of as Agents of their own.
+    with given(_GIVEN) as context:
+        there_is_an_agent(name="Front Desk")(context)
+        parent = context.agent
+        there_is_an_agent(name="Sales", parent_agent_id=parent.id, bot_slot=2)(context)
+        there_is_an_agent(name="Lawyer", parent_agent_id=parent.id, bot_slot=1, status=AgentStatus.RUNNING)(context)
+        there_is_an_agent(name="Gone Bot", parent_agent_id=parent.id, bot_slot=3, deleted=True)(context)
+        there_is_an_agent(name="Solo")(context)
+        admin = _platform_admin(context)
+
+        body = _list(context, admin).json()
+
+        assert_that(body["total"], equal_to(2))
+        front_desk, solo = body["items"]
+        assert_that((front_desk["name"], solo["name"]), equal_to(("Front Desk", "Solo")))
+        assert_that(
+            [(bot["name"], bot["status"]) for bot in front_desk["bots"]],
+            contains_exactly(("Lawyer", "RUNNING"), ("Sales", "STOPPED")),
+        )
+        assert_that(solo["bots"], equal_to([]))
+
+
+def test_searching_a_bots_name_finds_its_parent_agent():
+    with given(_GIVEN) as context:
+        there_is_an_agent(name="Front Desk")(context)
+        there_is_an_agent(name="Lawyer", parent_agent_id=context.agent.id, bot_slot=1)(context)
+        there_is_an_agent(name="Solo")(context)
+        admin = _platform_admin(context)
+
+        body = _list(context, admin, search="lawy").json()
+
+        assert_that([item["name"] for item in body["items"]], contains_exactly("Front Desk"))
+
+
 def test_the_list_is_paged():
     with given(_GIVEN) as context:
         for index in range(3):

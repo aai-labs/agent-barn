@@ -88,7 +88,10 @@ def check_client_metadata(metadata: object) -> ClientMetadata:
     client_name = metadata.get("client_name")
     if client_name is not None and (not isinstance(client_name, str) or len(client_name) > MAX_CLIENT_NAME_LENGTH):
         raise ClientMetadataError("invalid_client_metadata", "client_name must be text of at most 200 characters")
-    if metadata.get("token_endpoint_auth_method", "none") != "none":
+    auth_methods = metadata.get("token_endpoint_auth_methods_supported")
+    if metadata.get("token_endpoint_auth_method", "none") != "none" and not (
+        isinstance(auth_methods, list) and "none" in auth_methods
+    ):
         raise ClientMetadataError("invalid_client_metadata", "Only public clients (token_endpoint_auth_method none)")
     grant_types = metadata.get("grant_types", ["authorization_code"])
     if (

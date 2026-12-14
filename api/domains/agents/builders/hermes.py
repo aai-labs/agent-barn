@@ -8,7 +8,7 @@ import yaml
 from kubernetes import client
 
 from api.domains.agents.restore_point_job import RUNTIME_HERMES
-from api.domains.agents.runtime_policy import build_scheduled_runs_policy_md
+from api.domains.agents.runtime_policy import build_precedence_policy_md, build_scheduled_runs_policy_md
 from api.domains.communications.models import ConversationLocation
 from api.domains.communications.plugins.agentbarn_telegram import (
     RUNTIME_WEBHOOK_PORT,
@@ -623,8 +623,8 @@ def build_hermes_config_map(
 ) -> client.V1ConfigMap:
     data: dict[str, str] = {
         # A cron run without a workdir loads SOUL.md but skips /workspace/AGENTS.md, so the
-        # scheduled-runs policy appended there never reaches the run it is written for.
-        "SOUL.md": soul_md + HERMES_BOOTLOADER_FOOTER + build_scheduled_runs_policy_md(),
+        # precedence and scheduled-runs policies appended there never reach that run.
+        "SOUL.md": soul_md + HERMES_BOOTLOADER_FOOTER + build_precedence_policy_md() + build_scheduled_runs_policy_md(),
         "IDENTITY.md": identity_md,
         "USER.md": user_md,
         "agentbarn_memory.py": MEMORY_WRITE_TOOL,

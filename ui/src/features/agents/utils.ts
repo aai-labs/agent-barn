@@ -8,6 +8,11 @@ import type {
 } from "./schemas";
 
 export const AGENTS_PAGE_SIZE = 50;
+/** How many Bots a Parent Agent may hold until the organization's own Bot limit has loaded
+ *  (`DEFAULT_BOT_LIMIT`); the API refuses one past the limit in force. */
+export const DEFAULT_BOT_LIMIT = 5;
+/** The highest Bot limit anyone may set: a Bot's slot names its ports (`MAX_BOT_LIMIT`). */
+export const MAX_BOT_LIMIT = 10;
 export const TEMPLATES_PAGE_SIZE = 50;
 export const CONVERSATION_MESSAGES_PAGE_SIZE = 6;
 export const TOOL_CALLS_PAGE_SIZE = 20;
