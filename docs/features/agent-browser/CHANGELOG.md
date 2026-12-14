@@ -15,6 +15,12 @@ An Organization turns Browser on for an Agent; at its next start the Agent gets 
 
 ## Changes
 
+### 2026-12-14 — Re-review of PR #481 — branch `agent-browser-setting`
+
+- Changed: a Chrome update downloads beside the installed Chrome and removes it only once the new one runs, so a failed update keeps a working browser; without room for two it still replaces it in place. New script tests: an install that exits 0 but leaves a Chrome that does not run is not recorded, and a failed update keeps the old Chrome. The running-Chrome test runs only on Linux, since the script reads `/proc`. The feature doc notes that Chrome's `/tmp` profile has no `ephemeral-storage` cap.
+- Verified in k3d: Chrome unpacks to `browsers/chrome-<version>/chrome`; an older Chrome was updated beside it and removed in 9 seconds, and the Agent's browser opened example.com afterwards.
+- Still open, for maintainers: the egress decision the ADR lists.
+
 ### 2026-12-14 — Review of PR #481 — branch `agent-browser-setting`
 
 - Changed:
