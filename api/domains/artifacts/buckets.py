@@ -102,8 +102,8 @@ class ArtifactBucketRepository:
     def reserve(self, agent_id: UUID, organization_id: UUID) -> ArtifactBucket:
         """Idempotent explicit request; serialize concurrent callers on their owner."""
         with Session(self.delegate.engine, expire_on_commit=False) as session:
-            agent = session.exec(
-                select(Agent)
+            locked_agent_id = session.exec(
+                select(col(Agent.id))
                 .where(
                     col(Agent.id) == agent_id,
                     col(Agent.organization_id) == organization_id,
@@ -111,7 +111,7 @@ class ArtifactBucketRepository:
                 )
                 .with_for_update()
             ).one_or_none()
-            if agent is None:
+            if locked_agent_id is None:
                 raise ValueError("Agent not found")
             row = session.exec(select(ArtifactBucket).where(col(ArtifactBucket.agent_id) == agent_id)).one_or_none()
             if row is None:
