@@ -50,7 +50,7 @@ Related context: [`../agent-webhooks.md`](../agent-webhooks.md), [`../../archite
 
 - `delivery_platform` is now nullable: `null` is "No channel post", for an Agent that acts and replies through its own tools (for example a Jira comment). Create still requires an explicit choice; an explicit `null` on update switches to it. The Connection eligibility check runs only when a platform is selected.
 - Dispatch sends `delivery_platform: null`. The listener creates the Hermes job with `deliver: "local"` and the OpenClaw job with `--no-deliver` instead of `--announce --channel`; runtime contract tests pin both against the runtime images. The listener change marks Agents "update available"; an Agent on the old listener refuses the dispatch with `AGENT_REJECTED_TRIGGER` until it is updated.
-- The Hermes startup audit no longer reports `agentbarn-hook-*` one-shots, whose `local` delivery is intended, as needing repair.
+- The Hermes startup audit no longer reports `agentbarn-hook-*` one-shots with `local` delivery, which is intended, as needing repair. Webhook one-shots that post to a channel are still audited.
 - The UI offers "None: the Agent replies through its own tools" on create and edit, selects it when no eligible Connection exists instead of blocking creation, and says the Agent must be up to date first.
 - Added migration `674049c8fbbd`. Existing webhooks keep their platform. Its downgrade refuses while No channel post webhooks exist, active or retired; retire and delete them first.
 
