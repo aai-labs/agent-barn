@@ -6,6 +6,7 @@ import pytest
 from hamcrest import assert_that, contains_string, equal_to, has_key, is_not
 
 from api.domains.agent_sizes.models import GIB, MIB, AgentSize
+from api.domains.agent_storage_sizes.models import AgentStorageSize
 from api.domains.agents.browser import browser_applies, browser_is_pending
 from api.domains.agents.builders.browser import AGENT_BROWSER_VERSION, BROWSER_DIR
 from api.domains.agents.builders.openclaw import BROWSER_SETUP_SH, START_SH, build_config_map
@@ -23,21 +24,28 @@ def _size(memory_limit_bytes: int) -> AgentSize:
     )
 
 
+def _storage(storage_bytes: int) -> AgentStorageSize:
+    return AgentStorageSize(name="Storage", storage_bytes=storage_bytes)
+
+
 @pytest.mark.parametrize(
-    ("agent_type", "enabled", "memory_limit_bytes", "expected"),
+    ("agent_type", "enabled", "memory_limit_bytes", "storage_bytes", "expected"),
     [
-        (AgentType.OPENCLAW, True, 2 * GIB, True),
-        (AgentType.OPENCLAW, True, 4 * GIB, True),
-        # A size that shrank under the setting starts the Agent without one.
-        (AgentType.OPENCLAW, True, 2 * GIB - 1, False),
-        (AgentType.OPENCLAW, False, 4 * GIB, False),
-        (AgentType.HERMES, True, 4 * GIB, False),
+        (AgentType.OPENCLAW, True, 2 * GIB, 2 * GIB, True),
+        (AgentType.OPENCLAW, True, 4 * GIB, 5 * GIB, True),
+        # A size or storage size that shrank under the setting starts the Agent without one.
+        (AgentType.OPENCLAW, True, 2 * GIB - 1, 2 * GIB, False),
+        (AgentType.OPENCLAW, True, 2 * GIB, 2 * GIB - 1, False),
+        (AgentType.OPENCLAW, False, 4 * GIB, 5 * GIB, False),
+        (AgentType.HERMES, True, 4 * GIB, 5 * GIB, False),
     ],
 )
-def test_a_start_gives_a_browser_only_to_an_openclaw_agent_with_it_on_and_enough_memory(
-    agent_type, enabled, memory_limit_bytes, expected
+def test_a_start_gives_a_browser_only_to_an_openclaw_agent_with_it_on_and_enough_memory_and_storage(
+    agent_type, enabled, memory_limit_bytes, storage_bytes, expected
 ):
-    assert_that(browser_applies(agent_type, enabled, _size(memory_limit_bytes)), equal_to(expected))
+    assert_that(
+        browser_applies(agent_type, enabled, _size(memory_limit_bytes), _storage(storage_bytes)), equal_to(expected)
+    )
 
 
 @pytest.mark.parametrize(

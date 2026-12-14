@@ -32,7 +32,7 @@ from api.domains.agent_storage_sizes.lookup import (
     AgentStorageSizeLookupService,
 )
 from api.domains.agent_storage_sizes.lookup import to_option as to_storage_option
-from api.domains.agent_storage_sizes.models import GIB, storage_quantity
+from api.domains.agent_storage_sizes.models import GIB, AgentStorageSize, storage_quantity
 from api.domains.agents.aai_cli_artifacts import (
     build_local_tools_policy_md,
     build_tool_context_md,
@@ -41,9 +41,11 @@ from api.domains.agents.aai_cli_skills import build_skills_manifest
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.browser import (
     BROWSER_MIN_MEMORY_LIMIT_BYTES,
+    BROWSER_MIN_STORAGE_BYTES,
     browser_applies,
     browser_is_pending,
     size_holds_browser,
+    storage_holds_browser,
 )
 from api.domains.agents.builders import (
     HERMES_DEFAULT_MAX_TURNS,
@@ -185,6 +187,7 @@ from api.domains.agents.repository import (
     AgentStorageSizeSetByPlatform,
     AgentStorageSizeTooSmall,
     AgentStorageSizeUnavailable,
+    AgentStorageTooSmallForBrowser,
 )
 from api.domains.agents.runtime_digest import agent_runtime_config_digest
 from api.domains.agents.runtime_policy import build_platform_policy_md
@@ -374,16 +377,24 @@ class _ModelFields(TypedDict):
     pending_model: str
 
 
-def _browser_fields(agent: Agent, size: AgentSize) -> dict[str, bool]:
-    """The Browser setting as `AgentRead` reports it, against the size the Agent starts on."""
+def _browser_fields(agent: Agent, size: AgentSize, storage_size: AgentStorageSize) -> dict[str, bool]:
+    """The Browser setting as `AgentRead` reports it, against the size the Agent starts on
+    and the storage size it gets."""
     if agent.parent_agent_id is not None:
-        return {"browser_enabled": False, "pending_browser": False, "browser_size_too_small": False}
+        return {
+            "browser_enabled": False,
+            "pending_browser": False,
+            "browser_size_too_small": False,
+            "browser_storage_too_small": False,
+        }
     return {
         "browser_enabled": agent.browser_enabled,
         "pending_browser": browser_is_pending(
-            agent.running_browser, browser_applies(agent.agent_type, agent.browser_enabled, size)
+            agent.running_browser,
+            browser_applies(agent.agent_type, agent.browser_enabled, size, storage_size),
         ),
         "browser_size_too_small": agent.browser_enabled and not size_holds_browser(size),
+        "browser_storage_too_small": agent.browser_enabled and not storage_holds_browser(storage_size),
     }
 
 
@@ -488,6 +499,39 @@ def _size_too_small_for_browser(size_name: str) -> HTTPException:
         detail=(
             f"This agent has Browser on, which needs at least {_BROWSER_MEMORY_GIB} GiB of memory, "
             f"and {size_name} has less. Turn Browser off first."
+        ),
+    )
+
+
+_BROWSER_STORAGE_GIB = BROWSER_MIN_STORAGE_BYTES // 1024**3
+
+
+def _browser_needs_storage(
+    storage_size_name: str, bigger: AgentStorageSize | None, *, set_by_platform: bool
+) -> HTTPException:
+    """Turning Browser on for an Agent on a storage size without the room a browser takes."""
+    if set_by_platform:
+        then = "A platform administrator set this agent's storage; ask them for a bigger one."
+    elif bigger is not None:
+        then = f"Choose {bigger.name} or bigger for this agent's storage first."
+    else:
+        then = "None of the storage sizes your organization can choose has enough; ask a platform administrator."
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=(
+            f"Browser needs a storage size of at least {_BROWSER_STORAGE_GIB} GiB, "
+            f"and {storage_size_name} has less. {then}"
+        ),
+    )
+
+
+def _storage_too_small_for_browser(storage_size_name: str) -> HTTPException:
+    """Choosing a storage size without the room a browser takes for an Agent with Browser on."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=(
+            f"This agent has Browser on, which needs a storage size of at least {_BROWSER_STORAGE_GIB} GiB, "
+            f"and {storage_size_name} has less. Turn Browser off first."
         ),
     )
 
@@ -739,6 +783,14 @@ class AgentService:
         fits = sorted(
             (size for size in self.agent_sizes.choosable(org_id) if size_holds_browser(size)),
             key=lambda size: (size.memory_limit_bytes, size.sort_order),
+        )
+        return fits[0] if fits else None
+
+    def _smallest_storage_size_for_browser(self, org_id: UUID) -> AgentStorageSize | None:
+        """The storage size with the least room the Organization can choose that holds a browser."""
+        fits = sorted(
+            (size for size in self.agent_storage_sizes.choosable(org_id) if storage_holds_browser(size)),
+            key=lambda size: (size.storage_bytes, size.sort_order),
         )
         return fits[0] if fits else None
 
@@ -1033,7 +1085,7 @@ class AgentService:
             agent_size=to_option(size),
             pending_size=agent.parent_agent_id is None and size_is_pending(agent.running_resources, size),
             agent_size_set_by_platform=agent.agent_size_set_by_platform,
-            **_browser_fields(agent, size),
+            **_browser_fields(agent, size, storage_size),
             agent_storage_size_id=agent.agent_storage_size_id,
             agent_storage_size=to_storage_option(storage_size),
             agent_storage_size_set_by_platform=agent.agent_storage_size_set_by_platform,
@@ -1660,8 +1712,9 @@ class AgentService:
         """Turn Browser on or off for the Agent's next start.
 
         Never stops or restarts the Agent: a running Agent reads `pending_browser` until its
-        next start. Turning it on needs a size with the memory a browser takes. Holds the
-        lifecycle lock, as choosing a size does, since a start or stop can save the whole row.
+        next start. Turning it on needs a size with the memory a browser takes and a storage
+        size with its room. Holds the lifecycle lock, as choosing a size does, since a start or
+        stop can save the whole row.
         """
         agent = self.authorization.require_action(
             context,
@@ -1685,6 +1738,13 @@ class AgentService:
                     self._smallest_size_for_browser(agent.organization_id),
                     set_by_platform=agent.agent_size_set_by_platform,
                 )
+            storage_size = self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
+            if not storage_holds_browser(storage_size):
+                raise _browser_needs_storage(
+                    storage_size.name,
+                    self._smallest_storage_size_for_browser(agent.organization_id),
+                    set_by_platform=agent.agent_storage_size_set_by_platform,
+                )
         with self.repository.lifecycle_lock(agent.id) as acquired:
             if not acquired:
                 raise HTTPException(
@@ -1703,6 +1763,13 @@ class AgentService:
                 raise _browser_needs_memory(
                     refused.size_name,
                     self._smallest_size_for_browser(agent.organization_id),
+                    set_by_platform=refused.set_by_platform,
+                ) from None
+            except AgentStorageTooSmallForBrowser as refused:
+                # The storage size changed after the check above.
+                raise _browser_needs_storage(
+                    refused.storage_size_name,
+                    self._smallest_storage_size_for_browser(agent.organization_id),
                     set_by_platform=refused.set_by_platform,
                 ) from None
         if result is None:
@@ -1741,6 +1808,10 @@ class AgentService:
         if agent_storage_size_id == agent.agent_storage_size_id:
             return self._get_agent_read(agent, context)
         to_store = self._storage_size_to_store(agent_storage_size_id, agent.organization_id)
+        if agent.browser_enabled:
+            chosen = self.agent_storage_sizes.resolve(to_store)
+            if not storage_holds_browser(chosen):
+                raise _storage_too_small_for_browser(chosen.name)
         with self.repository.lifecycle_lock(agent.id) as acquired:
             if not acquired:
                 raise HTTPException(
@@ -1758,6 +1829,9 @@ class AgentService:
                 raise _storage_size_unavailable() from None
             except AgentStorageSizeSetByPlatform:
                 raise _storage_size_set_by_platform() from None
+            except AgentStorageTooSmallForBrowser as refused:
+                # Browser was turned on after the check above.
+                raise _storage_too_small_for_browser(refused.storage_size_name) from None
             except AgentStorageSizeTooSmall as error:
                 too_small = error
             else:
@@ -3495,9 +3569,14 @@ class AgentService:
         # it has none, read at every start so a changed size reaches the Agent the next time
         # it starts.
         size = self.agent_sizes.resolve(agent.agent_size_id)
-        # Read at every start too, against the size it starts on. A Bot shares its parent's
-        # pod and has no setting of its own.
-        browser = browser_applies(agent.agent_type, agent.browser_enabled, size)
+        # Read at every start too, against the size it starts on and the storage size it gets.
+        # A Bot shares its parent's pod and has no setting of its own.
+        browser = browser_applies(
+            agent.agent_type,
+            agent.browser_enabled,
+            size,
+            self.agent_storage_sizes.resolve(agent.agent_storage_size_id),
+        )
         resources = container_resources(
             cpu_request_millicores=size.cpu_request_millicores,
             cpu_limit_millicores=size.cpu_limit_millicores,

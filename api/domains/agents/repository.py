@@ -16,7 +16,7 @@ from api.domains.agent_memory.repository import stage_agent_memory_cleanup
 from api.domains.agent_sizes.models import AgentSize, OrganizationAgentSize
 from api.domains.agent_storage_sizes.models import AgentStorageSize, OrganizationAgentStorageSize
 from api.domains.agent_tasks.cleanup import stage_agent_task_cleanup
-from api.domains.agents.browser import size_holds_browser
+from api.domains.agents.browser import size_holds_browser, storage_holds_browser
 from api.domains.agents.exceptions import AgentLimitReached
 from api.domains.agents.models import (
     MANAGED_UPDATE_STALE_SECONDS,
@@ -114,6 +114,15 @@ class AgentSizeTooSmallForBrowser(Exception):
     def __init__(self, size_name: str, *, set_by_platform: bool = False) -> None:
         super().__init__(size_name)
         self.size_name = size_name
+        self.set_by_platform = set_by_platform
+
+
+class AgentStorageTooSmallForBrowser(Exception):
+    """The Agent has Browser on, or is turning it on, and its storage size is too small."""
+
+    def __init__(self, storage_size_name: str, *, set_by_platform: bool = False) -> None:
+        super().__init__(storage_size_name)
+        self.storage_size_name = storage_size_name
         self.set_by_platform = set_by_platform
 
 
@@ -1846,10 +1855,11 @@ class AgentRepository:
     ) -> AgentLifecycleEventResult | None:
         """Turn Browser on or off for the Agent's next start and stage `agent.browser.changed`.
 
-        Writes only `browser_enabled` on the locked row. Turning it on re-checks, under a share
-        lock on the size the Agent starts on, that the size holds a browser, so a size chosen
-        meanwhile cannot leave it on too little memory. No Event when nothing changed. None
-        when the Agent is gone. Raises AgentSizeTooSmallForBrowser.
+        Writes only `browser_enabled` on the locked row. Turning it on re-checks, under share
+        locks on the size the Agent starts on and the storage size it gets, that both hold a
+        browser, so a size chosen meanwhile cannot leave it on too little memory or storage. No
+        Event when nothing changed. None when the Agent is gone. Raises
+        AgentSizeTooSmallForBrowser and AgentStorageTooSmallForBrowser.
         """
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             persisted = session.exec(
@@ -1876,6 +1886,16 @@ class AgentRepository:
                     raise AgentSizeTooSmallForBrowser(
                         size.name if size is not None else "its size",
                         set_by_platform=persisted.agent_size_set_by_platform,
+                    )
+                storage_size = (
+                    session.get(AgentStorageSize, persisted.agent_storage_size_id, with_for_update={"read": True})
+                    if persisted.agent_storage_size_id is not None
+                    else self._lock_default_storage_size(session)
+                )
+                if storage_size is None or not storage_holds_browser(storage_size):
+                    raise AgentStorageTooSmallForBrowser(
+                        storage_size.name if storage_size is not None else "its storage size",
+                        set_by_platform=persisted.agent_storage_size_set_by_platform,
                     )
             persisted.browser_enabled = enabled
             persisted.updated_at = datetime.now(UTC)
@@ -2080,8 +2100,9 @@ class AgentRepository:
         lock: a size smaller than the Agent's volume already is, the default it would
         follow included, is refused, since a volume claim never shrinks: the Agent's files
         have to move first (see storage_move.py). Except when the platform clears its
-        override, which only lifts the lock. Raises
-        AgentStorageSizeUnavailable, AgentStorageSizeSetByPlatform and AgentStorageSizeTooSmall.
+        override, which only lifts the lock. And, for the Organization, a storage size too
+        small for a browser while Browser is on. Raises AgentStorageSizeUnavailable,
+        AgentStorageSizeSetByPlatform, AgentStorageTooSmallForBrowser and AgentStorageSizeTooSmall.
         """
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             persisted = session.exec(
@@ -2114,12 +2135,17 @@ class AgentRepository:
                     session, persisted.organization_id, agent_storage_size_id, any_enabled=by_platform
                 )
             # The size the Agent would get: the one named, else the default it follows.
-            resulting = (
-                size
-                or session.exec(
-                    select(AgentStorageSize).where(col(AgentStorageSize.is_default)).with_for_update(read=True)
-                ).one()
-            )
+            resulting = size or self._lock_default_storage_size(session)
+            # Under the row lock, so Browser turned on meanwhile is seen. As with the size, a
+            # Platform Administrator may still go under it, and a move's size was checked when it
+            # was asked for: the Agent then starts without a browser (browser.py).
+            if (
+                persisted.browser_enabled
+                and not by_platform
+                and not chosen_earlier
+                and not storage_holds_browser(resulting)
+            ):
+                raise AgentStorageTooSmallForBrowser(resulting.name)
             provisioned = persisted.provisioned_storage_bytes
             # Clearing an override only lifts the lock: the Agent follows the default but keeps
             # the volume it has, since a volume never shrinks. Checking it would leave an Agent
@@ -2158,6 +2184,13 @@ class AgentRepository:
             delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event_id)))
             session.commit()
             return AgentLifecycleEventResult(agent=persisted, delivery_ids=delivery_ids)
+
+    @staticmethod
+    def _lock_default_storage_size(session: Session) -> AgentStorageSize:
+        """Share-lock the default storage size, so a catalog edit cannot change it before commit."""
+        return session.exec(
+            select(AgentStorageSize).where(col(AgentStorageSize.is_default)).with_for_update(read=True)
+        ).one()
 
     @staticmethod
     def _lock_choosable_storage_size(

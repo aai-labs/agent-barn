@@ -2128,6 +2128,9 @@ class AgentRead(PydanticBaseModel):
     #: Browser is on, but the Agent's size has less memory than a browser needs, so its next
     #: start gives it no browser.
     browser_size_too_small: bool = False
+    #: Browser is on, but the Agent's storage size has less room than a browser needs, so its
+    #: next start gives it no browser.
+    browser_storage_too_small: bool = False
     #: The stored storage choice: null means the Agent follows the platform default.
     agent_storage_size_id: UUID | None = None
     #: The storage size it gets now: its chosen one, else the default.
