@@ -262,6 +262,21 @@ prometheus:
               regex: kube-state-metrics
               action: keep
 
+        # Platform containers' cgroup CPU and memory, from the API chart's
+        # temporary cgroup-sampler (api/scripts/cgroup_sampler.py), found by its
+        # port's name. Its series carry the sampled container's own pod label,
+        # so the scrape keeps them as they are.
+        - job_name: cgroup-sampler
+          honor_labels: true
+          kubernetes_sd_configs:
+            - role: pod
+              namespaces:
+                own_namespace: true
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_container_port_name]
+              regex: cgroup-stats
+              action: keep
+
         # Platform volume figures (AF-544): the volume-stats sidecars beside
         # postgres, Prometheus and Alertmanager (files/volume_stats.py), found
         # by their port's name.

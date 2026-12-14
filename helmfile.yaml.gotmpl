@@ -337,6 +337,9 @@ releases:
       # would be refused by every node.
       - name: kubeletStats.enabled
         value: {{ if env "KUBELET_STATS_SERVICE_ACCOUNT" }}true{{ else }}false{{ end }}
+      # Temporary sizing aid; deploy.yml sets it on staging only.
+      - name: cgroupSampler.enabled
+        value: {{ if eq (env "CGROUP_SAMPLER_ENABLED") "true" }}true{{ else }}false{{ end }}
     needs:
       - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
       - {{ env "NAMESPACE" | default "agent-farm" }}/litellm
