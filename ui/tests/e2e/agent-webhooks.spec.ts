@@ -158,6 +158,39 @@ test.describe("Agent Webhooks", () => {
     ).toHaveCount(0);
   });
 
+  test("does not default to No channel post when the channel lookup fails", async ({
+    page,
+  }) => {
+    await page.route(
+      `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/webhooks/delivery-platforms`,
+      (route) =>
+        route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "boom" }),
+        }),
+    );
+    const webhooksPage = new AgentWebhooksPage(page);
+
+    await webhooksPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    await page.getByRole("button", { name: "Add webhook" }).click();
+    await page.getByLabel("Webhook name").fill("Jira PROJ");
+
+    // The alert means the lookup has settled, so the negative checks below are meaningful.
+    await expect(
+      page.getByText(/Could not load this Agent.s channels/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("combobox", { name: "Deliver results to" }),
+    ).not.toContainText("None: the Agent replies through its own tools");
+    await expect(
+      page.getByText(/No Slack, Discord, Telegram, or Teams Connection/),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Create webhook" }),
+    ).toBeDisabled();
+  });
+
   test("creates a token webhook with No channel post when no Connection exists", async ({
     page,
   }) => {

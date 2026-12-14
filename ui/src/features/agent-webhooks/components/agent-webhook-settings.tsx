@@ -148,9 +148,12 @@ export function AgentWebhookSettings({
     ? (webhooks.data?.find((webhook) => webhook.id === selectedId) ?? null)
     : null;
   // Default to the first eligible channel, or to No channel post when none is.
+  // A failed lookup proves nothing, so it leaves the choice to the user.
   const selectedDelivery: DeliveryChoice | "" =
     delivery ||
-    (platforms.isPending ? "" : (platforms.data?.[0]?.key ?? NO_CHANNEL_POST));
+    (platforms.isPending || platforms.isError
+      ? ""
+      : (platforms.data?.[0]?.key ?? NO_CHANNEL_POST));
 
   async function addWebhook() {
     if (!selectedDelivery) return;
@@ -314,6 +317,8 @@ export function AgentWebhookSettings({
                 delivery={selectedDelivery}
                 platforms={platforms.data ?? []}
                 platformsLoading={platforms.isPending}
+                platformsFailed={platforms.isError}
+                onRetryPlatforms={() => void platforms.refetch()}
                 error={formError}
                 pending={createWebhook.isPending}
                 onDisplayNameChange={setDisplayName}
@@ -357,6 +362,8 @@ function CreateWebhookForm({
   delivery,
   platforms,
   platformsLoading,
+  platformsFailed,
+  onRetryPlatforms,
   error,
   pending,
   onDisplayNameChange,
@@ -370,6 +377,8 @@ function CreateWebhookForm({
   delivery: DeliveryChoice | "";
   platforms: { key: WebhookDeliveryPlatform; displayName: string }[];
   platformsLoading: boolean;
+  platformsFailed: boolean;
+  onRetryPlatforms: () => void;
   error: string | null;
   pending: boolean;
   onDisplayNameChange: (value: string) => void;
@@ -454,9 +463,27 @@ function CreateWebhookForm({
           </SelectGroup>
         </SelectContent>
       </Select>
+      {platformsFailed && (
+        <div
+          className="mt-2 flex items-center gap-2 text-xs text-[var(--err)]"
+          role="alert"
+        >
+          <CircleAlert size={14} aria-hidden="true" /> Could not load this
+          Agent&apos;s channels.
+          <button
+            type="button"
+            className="af-btn af-btn-sm"
+            onClick={onRetryPlatforms}
+          >
+            Retry
+          </button>
+        </div>
+      )}
       <DeliveryNote
         delivery={delivery}
-        noEligibleChannel={!platformsLoading && platforms.length === 0}
+        noEligibleChannel={
+          !platformsLoading && !platformsFailed && platforms.length === 0
+        }
       />
       {error && (
         <p className="mt-2 text-xs text-[var(--err)]" role="alert">
