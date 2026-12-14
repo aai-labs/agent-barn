@@ -119,6 +119,21 @@ test.describe("Agent Browser setting", () => {
     ).toContainText("starts without a browser");
   });
 
+  test("an agent whose storage shrank under Browser says it starts without one", async ({
+    page,
+  }) => {
+    const tile = await openProfile(page, {
+      ...mockAgent,
+      browser_enabled: true,
+      browser_storage_too_small: true,
+      allowed_actions: OWNER_ACTIONS,
+    });
+
+    await expect(
+      tile.getByTestId("agent-browser-storage-too-small"),
+    ).toContainText("starts without a browser");
+  });
+
   test("an agent editor sees the setting but cannot change it", async ({
     page,
   }) => {

@@ -14,9 +14,9 @@ import { canAgent, volumeHeld } from "../utils";
  * The Agent's Browser setting in the Profile's "Runtime & deployment" block.
  *
  * Owners and Admins turn it on or off here; it is saved at once and never restarts the Agent.
- * At its next start an OpenClaw Agent on a size with at least 2 GiB of memory installs
- * agent-browser and Chrome onto its volume and is told how to use them. The API refuses a
- * size with less, and says which size to choose.
+ * At its next start an OpenClaw Agent with at least 2 GiB of memory and 2 GiB of storage
+ * installs agent-browser and Chrome onto its volume and is told how to use them. The API
+ * refuses less of either, and says which size or storage size to choose.
  */
 export function AgentBrowserTile({ agent }: { agent: Agent }) {
   const setBrowser = useSetAgentBrowser();
@@ -80,7 +80,8 @@ export function AgentBrowserTile({ agent }: { agent: Agent }) {
           style={{ color: "var(--ink-4)" }}
         >
           A headless Chrome the agent drives with agent-browser, installed onto
-          its storage at start. Needs at least 2 GiB of memory.
+          its storage at start. Needs at least 2 GiB of memory and 2 GiB of
+          storage.
         </p>
       )}
       {agent.browserSizeTooSmall && (
@@ -91,6 +92,16 @@ export function AgentBrowserTile({ agent }: { agent: Agent }) {
         >
           This agent&apos;s size has less than 2 GiB of memory, so it starts
           without a browser.
+        </p>
+      )}
+      {agent.browserStorageTooSmall && (
+        <p
+          className="mb-0 mt-1 text-[0.72rem]"
+          data-testid="agent-browser-storage-too-small"
+          style={{ color: "var(--warn)" }}
+        >
+          This agent&apos;s storage is under 2 GiB, so it starts without a
+          browser.
         </p>
       )}
       {agent.pendingBrowser && (

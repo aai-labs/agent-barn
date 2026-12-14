@@ -167,6 +167,8 @@ export const AgentSchema = z.object({
   pendingBrowser: z.boolean().default(false),
   /** Browser is on, but the Agent's size has too little memory, so it starts without one. */
   browserSizeTooSmall: z.boolean().default(false),
+  /** Browser is on, but the Agent's storage size has too little room, so it starts without one. */
+  browserStorageTooSmall: z.boolean().default(false),
   /** The stored storage choice; null follows the platform default. */
   agentStorageSizeId: z.string().uuid().nullable().default(null),
   /** The storage size it gets now: its chosen one, else the default. */
