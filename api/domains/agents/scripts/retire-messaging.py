@@ -97,8 +97,8 @@ def needs_repair(runtime: str, job: dict, config: dict | None = None) -> bool:
     if runtime == "hermes":
         if job.get("state") in ("completed", "paused"):
             return False
-        # Agent Webhook one-shots: Agent Barn sets their delivery, and "local" (No channel post) is intended.
-        if str(job.get("name", "")).startswith(WEBHOOK_JOB_PREFIX):
+        # A "No channel post" Agent Webhook one-shot delivers "local" on purpose; webhook jobs that post are audited.
+        if str(job.get("name", "")).startswith(WEBHOOK_JOB_PREFIX) and job.get("deliver") == "local":
             return False
         origin = job.get("origin")
         if isinstance(origin, dict) and not isinstance(origin.get("platform"), (str, type(None))):

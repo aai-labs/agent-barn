@@ -320,3 +320,16 @@ def test_hermes_webhook_jobs_without_a_channel_post_are_not_reported_for_repair(
 
     assert _retirement().needs_repair("hermes", job) is False
     assert _retirement().needs_repair("hermes", {**job, "name": "nightly-report"}) is True
+
+
+def test_hermes_webhook_jobs_that_post_to_a_channel_are_still_audited(monkeypatch):
+    # Only "No channel post" is exempt; a webhook one-shot that posts still needs a usable target.
+    monkeypatch.delenv("SLACK_HOME_CHANNEL", raising=False)
+    job = {
+        "name": "agentbarn-hook-0199f1d2000070008000000000000001-1",
+        "deliver": "slack",
+        "origin": {"platform": "api_server", "chat_id": "api"},
+        "state": "scheduled",
+    }
+
+    assert _retirement().needs_repair("hermes", job) is True
