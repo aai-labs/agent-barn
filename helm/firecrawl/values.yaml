@@ -50,13 +50,15 @@ resources:
     limits:
       memory: 3Gi
       cpu: 1000m
+  # Used about 30 CPU-seconds a day over 139 days to 2026-12-14, throttled
+  # 0.1% of the time at 1 core; 500m still fits a page render's burst.
   playwright:
     requests:
       memory: 512Mi
       cpu: 200m
     limits:
       memory: 2Gi
-      cpu: 1000m
+      cpu: 500m
   # rabbitmq was OOM-killed at 512Mi.
   rabbitmq:
     requests:

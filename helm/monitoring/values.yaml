@@ -126,12 +126,16 @@ prometheus:
       # storageClass is set by helmfile from STORAGE_CLASS only when
       # non-empty; omitting it here lets the cluster default apply.
 
+    # Resident memory reached 1066Mi over the 15 days to 2026-12-14, past the
+    # old 1Gi limit, and CPU bursts to 0.74 cores. The CPU limit was the
+    # namespace LimitRange default (750m); it is written out so it stays put.
     resources:
       requests:
         memory: 512Mi
         cpu: 100m
       limits:
-        memory: 1Gi
+        memory: 2Gi
+        cpu: 750m
 
     # Read-only LiteLLM key for the litellm scrape job (see litellmMetricsKey).
     # optional: a missing Secret fails the scrape (LiteLLMDown) instead of
@@ -646,9 +650,23 @@ prometheus:
                 summary: The disk of node {{ $labels.node }} is {{ $value | humanizePercentage }} full.
                 description: Volumes on storage that doesn't enforce sizes share the disk of node {{ $labels.node }}. Once it is full, none of them can be written to.
 
+  # Containers without resources get the namespace LimitRange default
+  # (750m / 1536Mi limit, 40m / 384Mi request), which the quota then counts.
+  # The config reloader, Alertmanager and kube-state-metrics use a few
+  # percent of that: under 0.01 cores and 31Mi, 30Mi and 58Mi of memory at
+  # peak (measured 2026-12-14). Their sizes keep at least 4x headroom.
+  configmapReload:
+    prometheus:
+      resources:
+        requests: {cpu: 5m, memory: 64Mi}
+        limits: {cpu: 100m, memory: 128Mi}
+
   alertmanager:
     enabled: true
     replicaCount: 1
+    resources:
+      requests: {cpu: 10m, memory: 128Mi}
+      limits: {cpu: 250m, memory: 256Mi}
     # The storage volume's figures for the platform volume alerts (AF-544),
     # as on the Prometheus server. Its claim is the StatefulSet's storage-<pod>.
     extraContainers:
@@ -739,6 +757,9 @@ prometheus:
     # prometheus server above; helmfile overrides the name per environment).
     # Cluster-internal pod only.
     releaseNamespace: true
+    resources:
+      requests: {cpu: 10m, memory: 128Mi}
+      limits: {cpu: 250m, memory: 256Mi}
     rbac:
       create: false
     serviceAccount:
@@ -763,6 +784,11 @@ prometheus:
 
 grafana:
   replicas: 1
+  # Was the LimitRange default (750m / 1536Mi). Over 63 days it peaked at
+  # 342Mi and averaged 0.004 cores; the limit keeps 3x memory headroom.
+  resources:
+    requests: {cpu: 40m, memory: 384Mi}
+    limits: {cpu: 500m, memory: 1Gi}
   # adminPassword is injected by helmfile from GRAFANA_ADMIN_PASSWORD.
   adminPassword: ""
   # Prometheus requires basic auth (webAuth); the datasource reads it from here.
