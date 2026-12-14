@@ -2,10 +2,11 @@
 # Installs agent-browser and Chrome for Testing onto the Agent's volume, for an Agent whose
 # Organization turned Browser on (docs/features/agent-browser.md). start.sh runs it in the
 # background, so the gateway never waits for the download and a failure never stops the
-# start: the Agent then runs without a browser, and the log says why.
+# start: the Agent then runs without a browser, or with the one it had, and the log says why.
 #
-# Idempotent: what is already on the volume is kept, so only the first start downloads.
-# The image carries the libraries Chrome loads; Chrome itself stays out of it.
+# What is already on the volume is kept, so a start downloads only what changed: agent-browser
+# when its pinned version changes, Chrome when a newer Stable is out. The image carries the
+# libraries Chrome loads; Chrome itself stays out of it.
 set -u
 
 BROWSER_DIR="${AGENTBARN_BROWSER_DIR:-/home/node/.openclaw/browser}"
@@ -16,6 +17,12 @@ MIN_FREE_KIB="${AGENTBARN_BROWSER_MIN_FREE_KIB:-716800}"
 NPM_PREFIX="$BROWSER_DIR/npm"
 BIN_DIR="${AGENTBARN_BROWSER_BIN_DIR:-/home/node/.local/bin}"
 LOG="$BROWSER_DIR/install.log"
+BROWSERS="$BROWSER_DIR/agent-browser/browsers"
+# Names the Chrome whose install finished. agent-browser extracts Chrome in place and counts
+# any directory holding a `chrome` as installed, so an install cut short would otherwise pass.
+MARKER="$BROWSER_DIR/chrome-installed"
+# Where `agent-browser install` itself reads which Chrome is current.
+CHROME_VERSIONS_URL="https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json"
 
 mkdir -p "$BROWSER_DIR/agent-browser" "$BIN_DIR" || exit 0
 exec >>"$LOG" 2>&1
@@ -36,18 +43,49 @@ installed_version() {
   "$NPM_PREFIX/bin/agent-browser" --version 2>/dev/null | awk '{print $NF}'
 }
 
-chrome_present() {
-  find "$BROWSER_DIR/agent-browser" -type f \( -name chrome -o -name chrome-headless-shell \) -perm -u+x 2>/dev/null | grep -q .
-}
+installed_chrome="$(cat "$MARKER" 2>/dev/null)"
+if [ -z "$installed_chrome" ] || [ ! -x "$BROWSERS/$installed_chrome/chrome" ]; then
+  installed_chrome=""
+fi
+
+# Any other Chrome is an install cut short, or one an update left behind.
+for dir in "$BROWSERS"/chrome-*; do
+  [ -e "$dir" ] || continue
+  [ "${dir##*/}" = "$installed_chrome" ] && continue
+  echo "[browser] removing ${dir##*/}, not a finished install"
+  rm -rf "$dir"
+done
+
+current_chrome="$(node -e '
+  fetch(process.argv[1], { signal: AbortSignal.timeout(20000) })
+    .then((r) => r.json())
+    .then((d) => console.log(d.channels.Stable.version))
+' "$CHROME_VERSIONS_URL" 2>/dev/null)"
 
 need_npm=true
 [ "$(installed_version)" = "$AGENT_BROWSER_VERSION" ] && need_npm=false
 need_chrome=true
-chrome_present && need_chrome=false
+if [ -n "$installed_chrome" ]; then
+  if [ -z "$current_chrome" ]; then
+    echo "[browser] could not look up the current Chrome; keeping $installed_chrome"
+    need_chrome=false
+  elif [ "$installed_chrome" = "chrome-$current_chrome" ]; then
+    need_chrome=false
+  # [c] keeps grep's own command line from matching.
+  elif grep -qsa "/browsers/$installed_chrome/[c]hrome" /proc/[0-9]*/cmdline; then
+    echo "[browser] $installed_chrome is running; updating it at the next start"
+    need_chrome=false
+  fi
+fi
 
 if $need_npm || $need_chrome; then
   free_kib="$(df -Pk "$BROWSER_DIR" | awk 'NR==2 {print $4}')"
-  if [ "${free_kib:-0}" -lt "$MIN_FREE_KIB" ]; then
+  # A Chrome being replaced gives its room back before the new one comes down.
+  freed_kib=0
+  if $need_chrome && [ -n "$installed_chrome" ]; then
+    freed_kib="$(du -sk "$BROWSERS/$installed_chrome" | awk '{print $1}')"
+  fi
+  if [ "$(( ${free_kib:-0} + ${freed_kib:-0} ))" -lt "$MIN_FREE_KIB" ]; then
     echo "[browser] only ${free_kib:-0}KiB free on the volume, ${MIN_FREE_KIB}KiB needed; not installing"
     exit 0
   fi
@@ -63,10 +101,20 @@ fi
 ln -sf "$NPM_PREFIX/bin/agent-browser" "$BIN_DIR/agent-browser"
 
 if $need_chrome; then
+  if [ -n "$installed_chrome" ]; then
+    echo "[browser] replacing $installed_chrome with chrome-$current_chrome"
+    rm -f "$MARKER"
+    rm -rf "${BROWSERS:?}/$installed_chrome"
+  fi
   echo "[browser] installing Chrome for Testing"
-  if ! "$NPM_PREFIX/bin/agent-browser" install; then
+  "$NPM_PREFIX/bin/agent-browser" install
+  status=$?
+  new_chrome="$(ls "$BROWSERS" 2>/dev/null | grep '^chrome-' | sort -V | tail -n 1)"
+  if [ "$status" -ne 0 ] || [ -z "$new_chrome" ] || ! "$BROWSERS/$new_chrome/chrome" --version >/dev/null 2>&1; then
     echo "[browser] Chrome install failed"
+    [ -n "$new_chrome" ] && rm -rf "${BROWSERS:?}/$new_chrome"
     exit 0
   fi
+  echo "$new_chrome" >"$MARKER"
 fi
-echo "[browser] $(date -u +%Y-%m-%dT%H:%M:%SZ) ready: agent-browser $(installed_version)"
+echo "[browser] $(date -u +%Y-%m-%dT%H:%M:%SZ) ready: agent-browser $(installed_version), $(cat "$MARKER")"
