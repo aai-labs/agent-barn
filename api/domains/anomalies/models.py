@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -423,6 +423,34 @@ class AnomalyActivityRead(PydanticBaseModel):
     kind: ActivityKind
     id: UUID
     excerpt: str
+
+
+class AnomalyEarlierMessageRead(PydanticBaseModel):
+    """A message that came before flagged activity, with secrets masked."""
+
+    direction: Literal["INBOUND", "OUTBOUND"]
+    occurred_at: datetime
+    text: str
+
+
+class AnomalyActivityDetailRead(PydanticBaseModel):
+    """The tool call or message risky activity was, in full while it is still stored,
+    with secrets masked, and the messages that came just before it."""
+
+    kind: ActivityKind
+    excerpt: str
+    # False once the tool call or message is gone: only the excerpt is left.
+    available: bool
+    occurred_at: datetime | None = None
+    # A tool call's; None for a message.
+    tool_name: str | None = None
+    status: str | None = None
+    arguments: str | None = None
+    result: str | None = None
+    # A message's; None for a tool call.
+    text: str | None = None
+    # Oldest first.
+    earlier_messages: list[AnomalyEarlierMessageRead] = Field(default_factory=list)
 
 
 class AgentAnomalyRead(PydanticBaseModel):

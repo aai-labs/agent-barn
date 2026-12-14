@@ -11,6 +11,12 @@ from injector import inject, singleton
 from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.models import Agent
 from api.domains.agents.service import AgentService
+from api.domains.anomalies.activity_review import (
+    EARLIER_MESSAGES_WINDOW,
+    MAX_EARLIER_MESSAGES,
+    shown,
+    shown_json,
+)
 from api.domains.anomalies.alerts import quarantines
 from api.domains.anomalies.availability import AnomalyAvailability
 from api.domains.anomalies.classification import (
@@ -36,7 +42,7 @@ from api.domains.anomalies.detection import (
     rate_baseline,
     rate_threshold,
 )
-from api.domains.anomalies.exceptions import AnomalyDetectionUnavailable, QuarantineNotReleasable
+from api.domains.anomalies.exceptions import AnomalyDetectionUnavailable, AnomalyNotFound, QuarantineNotReleasable
 from api.domains.anomalies.models import (
     NEW_SIGNAL_BY_KIND,
     ActivityKind,
@@ -48,10 +54,12 @@ from api.domains.anomalies.models import (
     AgentNormalBehaviourRead,
     AnomalyAcknowledge,
     AnomalyAcknowledgementRead,
+    AnomalyActivityDetailRead,
     AnomalyActivityRead,
     AnomalyClassificationRead,
     AnomalyDetectionSettingsRead,
     AnomalyDetectionSettingsUpdate,
+    AnomalyEarlierMessageRead,
     AnomalyResolutionRead,
     AnomalyResolve,
     AnomalySignal,
@@ -665,6 +673,8 @@ class AnomalyService:
     platform_admin_service: PlatformAdminService
     availability: AnomalyAvailability
     usage: UsageGuard
+    tool_call_service: ToolCallService
+    conversation_service: ConversationService
 
     def get_platform_settings(self, context: CurrentUserContext) -> PlatformAnomalySettingsRead:
         self.platform_admin_service.require_platform_admin(context.user)
@@ -772,6 +782,61 @@ class AnomalyService:
                 for item in items
             ],
         )
+
+    def activity_detail(
+        self, agent_id: UUID, anomaly_id: UUID, context: CurrentUserContext
+    ) -> AnomalyActivityDetailRead:
+        """The tool call or message an Anomaly flagged, in full while it is still stored,
+        and the messages from the hour before it. Secrets are
+        masked as in the excerpt. A 404 for an Anomaly of another Agent, or one that
+        flagged no single tool call or message."""
+        agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_READ, READ_DENIED_DETAIL)
+        anomaly = next(iter(self.anomaly_repository.get_anomalies([anomaly_id])), None)
+        if (
+            anomaly is None
+            or anomaly.agent_id != agent.id
+            or anomaly.activity_kind is None
+            or anomaly.activity_id is None
+            or anomaly.activity_excerpt is None
+        ):
+            raise AnomalyNotFound()
+        kind = ActivityKind(anomaly.activity_kind)
+        gone = AnomalyActivityDetailRead(kind=kind, excerpt=anomaly.activity_excerpt, available=False)
+        if kind == ActivityKind.TOOL_CALL:
+            call = next(
+                iter(self.tool_call_service.tool_calls_by_ids_for_review(agent.id, [anomaly.activity_id])), None
+            )
+            if call is None:
+                return gone
+            occurred_at = call.occurred_at
+            detail = gone.model_copy(
+                update={
+                    "available": True,
+                    "occurred_at": occurred_at,
+                    "tool_name": call.tool_name,
+                    "status": call.status.value,
+                    "arguments": shown_json(call.arguments),
+                    "result": None if call.result is None else shown_json(call.result),
+                }
+            )
+        else:
+            message = self.conversation_service.message_for_review(agent.id, anomaly.activity_id)
+            if message is None:
+                return gone
+            occurred_at = message.occurred_at
+            detail = gone.model_copy(
+                update={"available": True, "occurred_at": occurred_at, "text": shown(message.content)}
+            )
+        earlier = self.conversation_service.messages_before(
+            agent.id, since=occurred_at - EARLIER_MESSAGES_WINDOW, before=occurred_at, limit=MAX_EARLIER_MESSAGES
+        )
+        detail.earlier_messages = [
+            AnomalyEarlierMessageRead(
+                direction=message.direction.value, occurred_at=message.occurred_at, text=shown(message.content)
+            )
+            for message in earlier
+        ]
+        return detail
 
     def acknowledge(
         self, agent_id: UUID, anomaly_id: UUID, data: AnomalyAcknowledge, context: CurrentUserContext

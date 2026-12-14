@@ -22,6 +22,11 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 
 ## Changes
 
+### 2026-12-14 — AF-558 (the review's view of the Agent's job)
+
+- Changed: the activity review is told what the Agent is set up to do, its template's instructions, its integrations and its skills, and the messages from the hour before what it reviews, so ordinary use of its own integrations is no longer taken for risky activity. What is recorded is unchanged; each decision is larger, by up to about 16,000 characters, and billed to the Agent as before.
+- Added: `GET …/anomalies/{anomaly_id}/activity` and **Show details** on flagged activity: the full tool call (tool, status, arguments, result) or message and the messages before it, secrets masked, while it is still stored.
+
 ### 2026-12-04 — platform switch and Tier feature
 
 - Changed: detection now runs for an Organization only while it is on for the platform (new `platform_anomaly_settings`, off by default, changed by a Platform Administrator in Platform settings → Unusual activity, audited as `platform.anomaly_detection.changed`), its Tier has the new `anomaly_detection` feature (every seeded Tier but Free and none), and the Organization has not turned it off. The Organization's setting was off unless turned on and is now on unless turned off, so eligible Organizations are checked and billed for classification without opting in.

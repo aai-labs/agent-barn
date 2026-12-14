@@ -77,6 +77,19 @@ class ConversationService:
         no authorization scope."""
         return self.repository.stored_for_review(agent_id, after=after, after_id=after_id, until=until, limit=limit)
 
+    def message_for_review(self, agent_id: UUID, message_id: UUID) -> ReviewedMessage | None:
+        """One of an Agent's messages in full, or None once it is gone. For the anomaly
+        read, which authorizes first: no authorization scope."""
+        return self.repository.by_id_for_review(agent_id, message_id)
+
+    def messages_before(
+        self, agent_id: UUID, *, since: datetime, before: datetime, limit: int
+    ) -> list[ReviewedMessage]:
+        """The latest `limit` of an Agent's messages, both ways, that happened in
+        [since, before), oldest first: what led up to a moment of its activity. Background
+        work and the anomaly read, which authorizes first: no authorization scope."""
+        return list(reversed(self.repository.latest_before(agent_id, since=since, before=before, limit=limit)))
+
     def list_threads(
         self,
         agent_id: UUID,

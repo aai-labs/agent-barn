@@ -9,6 +9,8 @@ The contract under test, the same for Hermes and OpenClaw:
   however it got there;
 - after that, every tool call and message stored since the last review is reviewed,
   in the order it happened, billed to the Agent, at most twenty items per decision;
+- each decision is told what the Agent is set up to do (its template's instructions, its
+  integrations and its skills) and the messages just before what it reviews;
 - only what the model finds concerning, from MEDIUM severity up, is recorded: as
   classified RISKY_ACTIVITY naming the tool call or message, with an excerpt whose
   secrets are masked; the rest leaves no record;
@@ -48,7 +50,7 @@ from hamcrest import (
 )
 from sqlmodel import Session, col, select
 
-from api.domains.agents.models import Agent, AgentStatus, AgentType
+from api.domains.agents.models import Agent, AgentSecret, AgentStatus, AgentType, SecretProvider
 from api.domains.anomalies.activity_review import MAX_ITEMS_PER_REVIEW
 from api.domains.anomalies.activity_review_service import REVIEW_TOOL_CALLS_PER_RUN, ActivityReviewService
 from api.domains.anomalies.event_handlers import AnomalyQuarantineHandler
@@ -90,7 +92,14 @@ from api.tests.integration.test_anomaly_gates import (
     the_platform_has_detection_off,
 )
 from api.tests.integration.test_spend_limits import events_named
-from api.tests.steps.agent import TEST_ENCRYPTION_KEY, MockK8sModule, MockLiteLLMModule, there_is_an_agent
+from api.tests.steps.agent import (
+    TEST_ENCRYPTION_KEY,
+    MockK8sModule,
+    MockLiteLLMModule,
+    skill_is_assigned_to_agent,
+    there_is_a_skill,
+    there_is_an_agent,
+)
 from api.tests.steps.anomalies import anomaly_detection_is_on_for_the_platform
 from api.tests.steps.communication import there_is_a_connection
 from api.tests.steps.database import database_is_clean, database_repo_is_ready
@@ -428,6 +437,42 @@ def test_new_activity_is_reviewed_in_order_and_only_what_is_concerning_is_record
                 ),
             )
             assert_that(anomaly.classification or {}, has_entries(unusual_probability=0.95))
+
+
+def test_each_decision_is_told_what_the_agent_is_set_up_to_do_and_what_came_just_before():
+    with given(
+        _given(the_decision_model_flags(), there_is_a_skill(name="PR summary"), skill_is_assigned_to_agent())
+    ) as context:
+        _save(
+            context,
+            AgentSecret(
+                agent_id=context.agent.id, provider=SecretProvider.GITHUB, secret_name="github", content="fixture"
+            ),
+            _message(context, FIRST_RUN, f"please review PR 12 with token {SECRET}", seconds=10),
+        )
+        at = _reviewed_once(context) + timedelta(minutes=1)
+        _save(context, _shell(context, at, "gh pr view 12"))
+        context.decide.reset_mock()
+
+        with when("the next review runs"):
+            _review(context, at)
+
+        with then("it is told the Agent's instructions, integrations and skills"):
+            state = context.decide.call_args.args[1]
+            assert_that(
+                state["agent"],
+                has_entries(
+                    instructions=contains_string("Test identity."),
+                    integrations=["github"],
+                    skills=["PR summary"],
+                ),
+            )
+
+        with then("and the request reviewed a minute earlier, with its secret masked"):
+            assert_that(
+                state["earlier_messages"],
+                contains_exactly(has_entries(kind="message_received", text="please review PR 12 with token [secret]")),
+            )
 
 
 def test_a_concerning_message_names_the_message():

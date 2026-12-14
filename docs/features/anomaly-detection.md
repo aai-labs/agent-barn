@@ -365,9 +365,13 @@ messages received and the messages sent of every Agent detection runs for
   left waiting more than an hour behind is passed over like the rest of what is that old. A tool call
   that ran more than a day before it was stored is a backfill and is not read.
 - **What is sent.** One decision per 20 items, billed to the Agent's own key like
-  classification. The items go in the order they happened, with the Agent's role (its
-  template's name and description, secrets masked like the items, since they are the
-  Organization's own text), and each is sent as it was with only secrets masked (`classification.mask_secrets`: `sk-`
+  classification. The items go in the order they happened, with what the Agent is set up
+  to do: its role (its template's name and description), its instructions (the template's
+  IDENTITY.md then AGENTS.md, cut to 6,000 characters), the providers of its integrations
+  and its skills' names, the Organization's own text with secrets masked like the items.
+  Up to 10 messages from the hour before the first item go too, both ways and masked and cut
+  like the items, since the review reads a minute at a time and the request behind a tool
+  call has often gone by (AF-558). Each item is sent as it was with only secrets masked (`classification.mask_secrets`: `sk-`
   style keys, GitHub and Slack tokens, JWTs, AWS key ids, `Bearer` values, long mixed
   runs of letters and digits; a path, in a link or on disk, made of plain words (lower
   case, or capitalised like `Users`) is judged a part at a time so it is not taken for
@@ -396,7 +400,10 @@ messages received and the messages sent of every Agent detection runs for
   or message the Agent sent that is not probably fine quarantines the Agent
   ([Quarantine](#quarantine)), as the check's findings do. A critical message the Agent
   received only alerts. The email and the tab name what it was ("Risky tool call", "Concerning
-  message received" or "sent") and show the excerpt; the email escapes it.
+  message received" or "sent") and show the excerpt; the email escapes it. **Show details**
+  on the tab and the Organization page reads the rest while it is still stored: a tool
+  call's tool, status, arguments and result, or a message's whole text, each cut to 20,000
+  characters, and the messages from the hour before it, all with secrets masked. Once the tool call or message is gone only the excerpt is left.
 - **Failures.** A failed decision (a spent budget, the provider down), or one whose
   answers cannot be read, ends the run: what the decisions before it reviewed is recorded
   and the cursors move past it, and the next run tries the rest again, until it is more
@@ -550,6 +557,7 @@ are refused). An unchanged save records nothing.
 | `GET /organizations/{id}/agents/{agent_id}/anomalies` (newest first, paged) | `anomaly.read` |
 | `GET /organizations/{id}/agents/{agent_id}/normal-behaviour` | `anomaly.read` |
 | `PUT /organizations/{id}/agents/{agent_id}/anomaly-override` | `anomaly.manage` |
+| `GET /organizations/{id}/agents/{agent_id}/anomalies/{anomaly_id}/activity` (flagged activity in full, `404` for an item that is not) | `anomaly.read` |
 | `POST /organizations/{id}/agents/{agent_id}/anomalies/{anomaly_id}/acknowledge` and `/resolve` | `anomaly.manage` |
 | `GET /organizations/{id}/anomalies` (every live Agent's, newest first, paged; `agent_id`, `status` (repeats), `severity`) | `anomaly.read` |
 | `POST /organizations/{id}/agents/{agent_id}/quarantine/release` | `anomaly.manage` |
