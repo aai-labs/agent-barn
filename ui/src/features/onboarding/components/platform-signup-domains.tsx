@@ -35,6 +35,38 @@ function parseDomains(raw: string): string[] {
     .filter(Boolean);
 }
 
+const MAX_DOMAINS = 1_000;
+// The API's rule (api/domains/onboarding/models.py), checked here to name bad entries before saving.
+const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** The entry as the API stores it (lowercased, ASCII, no leading @ or trailing dot), or null. */
+function asDomain(entry: string): string | null {
+  const domain = entry.toLowerCase().replace(/^@/, "").replace(/\.$/, "");
+  if (/[@/:?#\\]/.test(domain)) return null;
+  let ascii: string;
+  try {
+    // The browser's IDNA: an internationalised domain becomes punycode, as the API stores it.
+    ascii = new URL(`http://${domain}`).hostname;
+  } catch {
+    return null;
+  }
+  // An ASCII entry must come back as it went in: the URL parser reads "123" as an IP address.
+  if (/^[\x00-\x7f]*$/.test(domain) && ascii !== domain) return null;
+  return DOMAIN.test(ascii) ? ascii : null;
+}
+
+/** Why a list can't be saved, or null. */
+function listProblem(entries: string[]): string | null {
+  const invalid = entries.filter((entry) => asDomain(entry) === null);
+  if (invalid.length > 0) {
+    const more = invalid.length > 5 ? ` and ${invalid.length - 5} more` : "";
+    return `Not ${invalid.length === 1 ? "a domain" : "domains"}: ${invalid.slice(0, 5).join(", ")}${more}.`;
+  }
+  const distinct = new Set(entries.map(asDomain)).size;
+  if (distinct > MAX_DOMAINS) return `A list can hold at most 1,000 domains, not ${distinct.toLocaleString("en-US")}.`;
+  return null;
+}
+
 function domainsLabel(count: number) {
   return `${count} ${count === 1 ? "domain" : "domains"}`;
 }
@@ -63,6 +95,16 @@ export function PlatformSignupDomains() {
   const blocked = draft === null ? savedBlocked : parseDomains(draft.blocked);
   const allowed = draft === null ? savedAllowed : parseDomains(draft.allowed);
   const allowlistEmpty = draft?.mode === "allowlist" && allowed.length === 0;
+  const blockedProblem = draft === null ? null : listProblem(blocked);
+  const allowedProblem = draft === null ? null : listProblem(allowed);
+  // A list edited in one mode keeps its problem when the other mode hides it.
+  const hiddenProblem =
+    draft?.mode !== "blocklist" && blockedProblem
+      ? `Blocked domains: ${blockedProblem}`
+      : draft?.mode !== "allowlist" && allowedProblem
+        ? `Allowed domains: ${allowedProblem}`
+        : null;
+  const invalid = Boolean(blockedProblem || allowedProblem);
   const unchanged =
     draft !== null &&
     draft.mode === savedMode &&
@@ -77,7 +119,7 @@ export function PlatformSignupDomains() {
   }
 
   async function submit() {
-    if (draft === null || allowlistEmpty) return;
+    if (draft === null || allowlistEmpty || invalid) return;
     try {
       await saveSettings({
         signupDomainMode: draft.mode,
@@ -136,9 +178,17 @@ export function PlatformSignupDomains() {
                   id="blocked-domains"
                   className="af-input min-h-[10rem] max-w-[24rem] font-mono text-[0.82rem]"
                   value={draft.blocked}
+                  disabled={isSaving}
+                  aria-invalid={Boolean(blockedProblem)}
+                  aria-describedby={blockedProblem ? "blocked-domains-error blocked-domains-hint" : "blocked-domains-hint"}
                   onChange={(event) => change({ blocked: event.target.value })}
                 />
-                <p className="mb-0 mt-2 text-sm" style={{ color: "var(--ink-3)" }}>
+                {blockedProblem && (
+                  <p id="blocked-domains-error" role="alert" className="mt-2 text-sm" style={{ color: "var(--err)" }}>
+                    {blockedProblem}
+                  </p>
+                )}
+                <p id="blocked-domains-hint" className="mb-0 mt-2 text-sm" style={{ color: "var(--ink-3)" }}>
                   One domain per line. A listed domain also blocks its subdomains.
                 </p>
               </div>
@@ -153,15 +203,19 @@ export function PlatformSignupDomains() {
                   className="af-input min-h-[10rem] max-w-[24rem] font-mono text-[0.82rem]"
                   placeholder="example.com"
                   value={draft.allowed}
-                  aria-invalid={allowlistEmpty}
+                  disabled={isSaving}
+                  aria-invalid={allowlistEmpty || Boolean(allowedProblem)}
+                  aria-describedby={
+                    allowlistEmpty || allowedProblem ? "allowed-domains-error allowed-domains-hint" : "allowed-domains-hint"
+                  }
                   onChange={(event) => change({ allowed: event.target.value })}
                 />
-                {allowlistEmpty && (
-                  <p role="alert" className="mt-2 text-sm" style={{ color: "var(--err)" }}>
-                    Add at least one allowed domain.
+                {(allowlistEmpty || allowedProblem) && (
+                  <p id="allowed-domains-error" role="alert" className="mt-2 text-sm" style={{ color: "var(--err)" }}>
+                    {allowedProblem ?? "Add at least one allowed domain."}
                   </p>
                 )}
-                <p className="mb-0 mt-2 text-sm" style={{ color: "var(--ink-3)" }}>
+                <p id="allowed-domains-hint" className="mb-0 mt-2 text-sm" style={{ color: "var(--ink-3)" }}>
                   One domain per line. A listed domain also allows its subdomains.
                 </p>
               </div>
@@ -220,6 +274,11 @@ export function PlatformSignupDomains() {
             </div>
           </dl>
         )}
+        {hiddenProblem && (
+          <p className="mt-3 text-sm" role="alert" style={{ color: "var(--err)" }}>
+            {hiddenProblem}
+          </p>
+        )}
         {saveError && (
           <p className="mt-3 text-sm" role="alert" style={{ color: "var(--err)" }}>
             {getErrorDisplay(saveError).description}
@@ -246,7 +305,7 @@ export function PlatformSignupDomains() {
             </button>
             <button
               className="af-btn af-btn-primary"
-              disabled={allowlistEmpty || isSaving || unchanged}
+              disabled={allowlistEmpty || invalid || isSaving || unchanged}
               onClick={() => void submit()}
             >
               {isSaving ? "Saving…" : "Save"}

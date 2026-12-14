@@ -508,4 +508,39 @@ test.describe("Platform · Bot limits", () => {
     await card.getByLabel("Allowed domains").fill("example.com");
     await expect(card.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   });
+
+  test("entries that aren't domains are named before saving", async ({ page }) => {
+    const data = await signInAsPlatformAdmin(page);
+    await data.platformMemory.intercept();
+    await page.route(TRIAL_SETTINGS, (route) =>
+      route.fulfill({
+        json: { self_signup_enabled: true, credit_usd: 10, agent_limit: 1, signup_domain_mode: "any", blocked_domains: [], allowed_domains: [] },
+      }),
+    );
+    await page.goto("/dashboard/platform/settings");
+    await page.getByRole("complementary").getByRole("link", { name: "Signup & trials", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Signup & trials", level: 1 })).toBeVisible();
+
+    const card = page.getByRole("region", { name: "Sign-up domains" });
+    const save = card.getByRole("button", { name: "Save", exact: true });
+    await card.getByRole("button", { name: "Edit sign-up domains" }).click();
+    await card.getByRole("radio", { name: /Block listed domains/ }).check();
+    const blocked = card.getByLabel("Blocked domains");
+    await blocked.fill("@Gmail.com\nbücher.de\nuser@outlook.com\nlocalhost\n123");
+
+    await expect(card.getByRole("alert")).toHaveText("Not domains: user@outlook.com, localhost, 123.");
+    await expect(blocked).toHaveAttribute("aria-invalid", "true");
+    await expect(blocked).toHaveAccessibleDescription(/Not domains: .*One domain per line/);
+    await expect(save).toBeDisabled();
+
+    // Switching mode hides the list, not its problem.
+    await card.getByRole("radio", { name: /Any email domain/ }).check();
+    await expect(card.getByRole("alert")).toHaveText("Blocked domains: Not domains: user@outlook.com, localhost, 123.");
+    await expect(save).toBeDisabled();
+
+    await card.getByRole("radio", { name: /Block listed domains/ }).check();
+    await blocked.fill("@Gmail.com\nbücher.de");
+    await expect(card.getByRole("alert")).toHaveCount(0);
+    await expect(save).toBeEnabled();
+  });
 });
