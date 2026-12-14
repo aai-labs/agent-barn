@@ -16,10 +16,12 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   per-integration gateway notes, plain-language schedules in the platform templates, and
   plain Web Chat copy for failed model calls. Since S1, every Agent is also told that
   platform rules win over its own text, and may send a Template's short setup list once,
-  and the contradictions found in the platform Templates are fixed.
+  and the contradictions found in the platform Templates are fixed. From S2, the rule to
+  save standing instructions before confirming them, and Agent Memory on by default for
+  new Agents.
 - In transition: none.
-- Next: S2 remembers and stops re-asking.
-- Later: S3 failures and progress visible; S4 see schedules; S5 control schedules.
+- Next: S3 failures and progress visible; S2 follow-ups (OpenClaw approvals, approval tuning).
+- Later: S4 see schedules; S5 control schedules.
 - Blockers: none.
 
 ## Results
@@ -36,6 +38,30 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-14 — AF-510 — S2 "Agents remember what they're told"
+
+- Delivered: a "Remember what you're told" rule in the "Working with people" block. A
+  standing instruction is saved before the Agent confirms it, in its memory tool or its
+  own `USER.md`/`MEMORY.md`, never in the files replaced on each start, and is never
+  reported as saved unless it was ([agents](../agents.md)). New Agents start with Agent
+  Memory on where it is deployed and their Tier includes it ([Agent Memory](../agent-memory.md)).
+  Owners see and revoke a Hermes Agent's "Always" command approvals in its settings
+  ([agents](../agents.md)). Hermes approval prompts and answers reach the Journal so
+  their volume can be counted ([communications](../communications/CHANGELOG.md)).
+- Scenario 10 (recorded only), local k3d, model z-ai/glm-5.2, Agent Memory off, a new
+  chat for the instruction and another after a stop and start. Each run used a different
+  date format; the Agent's notes were cleared between runs.
+
+  | Run | Hermes | OpenClaw |
+  |---|---|---|
+  | Before the rule | Said "noted", saved nothing, answered in its own format | Saved to `USER.md`, followed it |
+  | With the rule, run 1 | Saved to `USER.md`, followed it | Saved to `MEMORY.md`, followed it |
+  | With the rule, run 2 | Saved, followed it | Saved, followed it |
+  | With the rule, run 3 | Saved, followed it | Saved, followed it |
+
+- Follow-up: approvals on OpenClaw, which runs every command without asking; tuning
+  Hermes' approval patterns once prompt volume is counted after deploy.
 
 ### 2026-12-14 — AF-556 — platform Templates follow the platform rules
 
