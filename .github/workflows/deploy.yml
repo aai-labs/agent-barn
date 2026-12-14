@@ -481,17 +481,25 @@ jobs:
           set +a
           # LimitRange and other pod admission apply to Pods, not to the workloads
           # that create them, so a sync can be accepted and then leave a
-          # StatefulSet unable to recreate the pod it just deleted. Dry-run every
-          # rendered pod template against the namespace before anything changes.
-          helmfile -f helmfile.yaml.gotmpl template > "$rendered"
-          uv run --project api --frozen python -m api.scripts.check_admission \
-            --namespace "$NAMESPACE" --kubeconfig "$HOME/.kube/config" < "$rendered"
+          # StatefulSet unable to recreate the pod it just deleted. Before each
+          # sync, dry-run the pod templates of exactly the releases it applies,
+          # rendered with the same values: the API chart needs the memory key
+          # hashes, which exist only after Hindsight is synced.
+          check_admission() {
+            local selector="$1"
+            shift
+            helmfile -f helmfile.yaml.gotmpl -l "$selector" template "$@" > "$rendered"
+            uv run --project api --frozen python -m api.scripts.check_admission \
+              --namespace "$NAMESPACE" --kubeconfig "$HOME/.kube/config" < "$rendered"
+          }
+          check_admission name=hindsight --include-transitive-needs
           helmfile -f helmfile.yaml.gotmpl -l name=hindsight sync --include-transitive-needs --wait
           python3 api/scripts/provision_memory.py --include-key-hashes --env-file "$credentials_file"
           set -a
           # shellcheck disable=SC1090
           source "$credentials_file"
           set +a
+          check_admission name!=hindsight
           # Hindsight already synced: do not rotate its key again in this run.
           helmfile -f helmfile.yaml.gotmpl -l name!=hindsight sync --wait
 
