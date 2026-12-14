@@ -10,6 +10,8 @@ from contextlib import closing
 from pathlib import Path
 
 NATIVE_PLATFORMS = {"slack", "discord", "telegram", "teams"}
+# The Agent trigger listener names every Agent Webhook one-shot job with this prefix.
+WEBHOOK_JOB_PREFIX = "agentbarn-hook-"
 
 
 def usable_target(value: object) -> bool:
@@ -94,6 +96,9 @@ def needs_repair(runtime: str, job: dict, config: dict | None = None) -> bool:
         return False
     if runtime == "hermes":
         if job.get("state") in ("completed", "paused"):
+            return False
+        # A "No channel post" Agent Webhook one-shot delivers "local" on purpose; webhook jobs that post are audited.
+        if str(job.get("name", "")).startswith(WEBHOOK_JOB_PREFIX) and job.get("deliver") == "local":
             return False
         origin = job.get("origin")
         if isinstance(origin, dict) and not isinstance(origin.get("platform"), (str, type(None))):
