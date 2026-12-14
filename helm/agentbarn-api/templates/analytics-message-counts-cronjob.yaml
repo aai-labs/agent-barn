@@ -14,6 +14,10 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      # Under the schedule's interval, as the other jobs do, so a run that hangs or
+      # crash-loops (as they did while postgres was down on 2026-12-14) stops
+      # holding its CPU and memory quota before the next one is due.
+      activeDeadlineSeconds: 3300
       template:
         metadata:
           labels:
