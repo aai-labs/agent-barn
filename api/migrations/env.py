@@ -44,6 +44,7 @@ import api.domains.skills.models
 import api.domains.slack_links.models
 import api.domains.subscriptions.models
 import api.domains.sync_provider.models
+import api.domains.template_checks.models
 import api.domains.templates.models
 import api.domains.tiers.models
 import api.domains.tool_calls.models

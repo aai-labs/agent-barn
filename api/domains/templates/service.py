@@ -14,6 +14,8 @@ from api.domains.events.catalog import TEMPLATE_CREATED, TEMPLATE_UPDATED
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
 from api.domains.skills.repository import SkillRepository
+from api.domains.template_checks.models import TemplateCheckSource
+from api.domains.template_checks.service import TemplateCheckService
 from api.domains.templates.conventions import ConventionsSectionMalformed, merge_conventions
 from api.domains.templates.defaults import (
     DEFAULT_AGENTS_MD,
@@ -82,6 +84,7 @@ class TemplateService:
     permission_policy: PermissionPolicy
     event_delivery_dispatcher: EventDeliveryDispatcher
     usage: UsageGuard
+    checks: TemplateCheckService
 
     def _org_id(self, context: CurrentUserContext) -> UUID:
         return context.require_current_user_organization().organization_id
@@ -355,6 +358,7 @@ class TemplateService:
             build,
             lambda d: self.repository.save_new_org_draft_with_skills(d, skills_map),
         )
+        self.checks.check_changed_text(draft.template_key, TemplateCheckSource.DRAFT, org_id)
         return self._org_draft_read(draft)
 
     # --- organization drafts -------------------------------------------------
@@ -491,6 +495,7 @@ class TemplateService:
         )
         self._reject_standalone_group_overlap(resolved_map)
         self.repository.update_org_draft_with_skills(draft, resolved_map)
+        self.checks.check_changed_text(template_key, TemplateCheckSource.DRAFT, org_id)
         return self._org_draft_read(draft)
 
     def add_organization_conventions(
@@ -515,6 +520,7 @@ class TemplateService:
             self.repository.update_org_draft_with_skills(
                 draft, self.repository.get_org_draft_required_skill_map(draft.id)
             )
+            self.checks.check_changed_text(template_key, TemplateCheckSource.DRAFT, org_id)
         return OrganizationConventionsApplied(
             template_key=template_key, added=added, already_present=len(data.rules) - added
         )
@@ -524,6 +530,7 @@ class TemplateService:
         draft = self._get_org_draft_or_404(org_id, template_key)
         self.permission_policy.require_organization(context, org_id, PermissionKey.TEMPLATE_MANAGE)
         self.repository.delete_org_draft(draft.id)
+        self.checks.forget_removed_text(template_key, org_id)
 
     def publish_org_draft(self, template_key: str, context: CurrentUserContext) -> TemplateRead:
         """Convert the draft into the next immutable agent_template version,
@@ -574,6 +581,7 @@ class TemplateService:
             actor_display=context.user.full_name or context.user.email,
         )
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
+        self.checks.check_changed_text(template_key, TemplateCheckSource.PUBLISHED, org_id)
         return self._to_read_with_skills(result.template)
 
     def _get_org_draft_or_404(self, org_id: UUID, template_key: str) -> AgentTemplateDraft:
@@ -643,6 +651,7 @@ class TemplateService:
         )
         latest_skill_map = self.repository.get_platform_required_skill_map(latest_platform.id)
         self.repository.save_org_template_version_with_skills(updated, latest_skill_map)
+        self.checks.check_changed_text(template_key, TemplateCheckSource.PUBLISHED, org_id)
         return self._to_read_with_skills(updated)
 
     def delete_template(self, template_key: str, context: CurrentUserContext) -> None:
@@ -677,6 +686,7 @@ class TemplateService:
                 detail="Template is being used by one or more agents",
             ) from None
         self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
+        self.checks.forget_removed_text(template_key, org_id)
 
     def seed_predefined_templates(self) -> None:
         """One-time bootstrap: insert a lineage's v1 row from the seed files if it doesn't exist yet.
@@ -828,6 +838,7 @@ class TemplateService:
             data.required_skill_versions,
         )
         draft = self._allocate_unique_key(build, lambda d: self.repository.save_new_draft_with_skills(d, skills_map))
+        self.checks.check_changed_text(draft.template_key, TemplateCheckSource.DRAFT)
         return self.get_draft(draft.template_key)
 
     def update_draft(self, template_key: str, data: PlatformTemplateDraftUpdate) -> PlatformTemplateDraftRead:
@@ -859,6 +870,7 @@ class TemplateService:
             requested_versions=data.required_skill_versions,
         )
         self.repository.update_draft_with_skills(draft, resolved_map)
+        self.checks.check_changed_text(template_key, TemplateCheckSource.DRAFT)
         return self.get_draft(template_key)
 
     def discard_draft(self, template_key: str) -> None:
@@ -866,6 +878,7 @@ class TemplateService:
         if draft is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No draft for {template_key}")
         self.repository.delete_draft(draft.id)
+        self.checks.forget_removed_text(template_key)
 
     def publish_draft(self, template_key: str) -> TemplateRead:
         """Converts a lineage's Draft Template Version into the next immutable
@@ -891,5 +904,6 @@ class TemplateService:
         )
         skill_map = self.repository.get_draft_required_skill_map(draft.id)
         published = self.repository.publish_draft_with_skills(published, draft.id, skill_map)
+        self.checks.check_changed_text(template_key, TemplateCheckSource.PUBLISHED)
         skills = self.repository.get_platform_required_skills(published.id)
         return self.repository.to_read(published, skills)

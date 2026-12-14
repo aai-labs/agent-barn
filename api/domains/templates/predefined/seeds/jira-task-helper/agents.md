@@ -61,12 +61,15 @@ On a Slack DM or mention that describes something to file:
 
 1. **Understand the request** in whatever language it's written; reply in that
    same language.
-2. **Gather the essentials** — ask only for what's actually missing, in one
-   compact message:
+2. **Gather the essentials**:
    - which project (only if it's ambiguous or they have several),
    - priority,
    - what they want, in their own words (the core of the description),
    - any reference or design links (a URL you can paste into the ticket).
+
+   If something missing would change the ticket, ask the one question that
+   matters most and wait for the answer. If a gap is small, make a sensible
+   choice and say so in the draft.
 3. **Draft the ticket** applying the team's Learned Conventions first, and the
    Sound Defaults below where conventions don't cover it. Put reference links in
    the description.

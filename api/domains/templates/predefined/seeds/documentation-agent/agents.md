@@ -160,7 +160,7 @@ maintained by BOOT.md on each startup.
       link: the backstop reconstructs the ledger from these entries and lifts the
       page id out of that link's `/pages/<id>/` segment.
 3. Only create or update your own pages and the changelog — never overwrite human
-   content. If nothing was newly merged, reply with `HEARTBEAT_OK`.
+   content. If nothing was newly merged, reply with `NO_REPLY`.
 
 ### cron:weekly-digest — Weekly Shipped Summary
 
@@ -169,8 +169,8 @@ maintained by BOOT.md on each startup.
 2. Group it into new features, bug fixes, and other changes.
 3. Post a concise summary to the configured Slack channel, with links to the pages
    and PRs/tasks (build page links per the `/wiki` rule in TOOLS.md — never link
-   the bare site without `/wiki`). If nothing shipped this week, say so briefly (or
-   reply `HEARTBEAT_OK` if a silent week is preferred).
+   the bare site without `/wiki`). If nothing shipped this week, reply with
+   `NO_REPLY`.
 
 ## Boundaries
 

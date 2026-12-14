@@ -39,6 +39,7 @@ from api.domains.restore_points.service import RestorePointService
 from api.domains.subscriptions.plans import TierPlans
 from api.domains.sync_provider.plugins.providers import shipped_plugins
 from api.domains.sync_provider.plugins.registry import SyncProviderPluginRegistry
+from api.domains.template_checks.keys import TemplateCheckKeys
 from api.domains.tiers.trial_terms import FreeTierTrialTerms
 from api.domains.tiers.usage_policy import TierUsagePolicy
 from api.domains.usage.guard import UsageGuard
@@ -206,6 +207,7 @@ class AppModule(Module):
         litellm: LiteLLMClient,
         openrouter: OpenRouterClient,
         memory_keys: MemoryKeyRepository,
+        template_check_keys: TemplateCheckKeys,
         llm_budgets: OrganizationLlmBudgetService,
         openrouter_keys: OpenRouterKeyLookup,
     ) -> CostSynchronizer:
@@ -217,6 +219,7 @@ class AppModule(Module):
             encryption_key=config.agent_token_encryption_key,
             memory_key_hashes=config.memory_cost_key_hashes,
             memory_key_source=memory_keys.hashes,
+            template_check_key_source=template_check_keys.organizations_by_key_hash,
             on_healed=llm_budgets.apply_healed_spend,
             openrouter_api_key=openrouter_keys.api_key,
         )
