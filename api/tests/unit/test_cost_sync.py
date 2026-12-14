@@ -599,6 +599,23 @@ def test_memory_rows_count_as_organization_attributed_without_counting_as_agent_
     assert repository.upserted[0][0].agent_id is None
 
 
+def test_template_check_spend_belongs_to_the_organization_whose_key_paid():
+    repository = FakeCostRepository()
+    synchronizer = _synchronizer(
+        repository,
+        spend_logs=FakeSpendLogs([_page([_row(api_key="check-hash"), _row(api_key="other-hash")])]),
+    )
+    synchronizer.template_check_key_source = lambda: {"check-hash": ORG_ID, "deleted-hash": uuid4()}
+
+    result = synchronizer.run_once()
+
+    checked, other = repository.upserted[0]
+    assert (checked.organization_id, checked.agent_id, checked.agent_name) == (ORG_ID, None, "Template checks")
+    assert checked.is_memory is False
+    assert other.organization_id is None
+    assert (result.attributed, result.unattributed) == (1, 1)
+
+
 def test_local_watch_syncs_immediately_and_retries_a_failed_run(monkeypatch):
     from unittest.mock import Mock
 

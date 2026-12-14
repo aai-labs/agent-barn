@@ -50,6 +50,30 @@ test.describe("Agent configuration page", () => {
     await expect(alert.getByRole("link", { name: "View Agent logs" })).toBeVisible();
   });
 
+  test("keeps a running Agent's status current in the path bar", async ({ page }) => {
+    const dataSupport = new DataSupport(page);
+    const configurationPage = new AgentConfigurationPage(page);
+
+    await page.clock.install();
+    await dataSupport.auth.interceptRefreshRequest();
+    await dataSupport.users.interceptGetUserContextRequest();
+    await dataSupport.users.interceptGetOrganizationsRequest();
+    await dataSupport.agents.interceptGetAgentRequest({ body: mockAgent });
+    await dataSupport.agents.interceptGetAgentConfigurationRequest();
+    await dataSupport.agents.interceptGetTemplatesRequest();
+    await dataSupport.agents.interceptGetTemplateVersionsRequest();
+    await dataSupport.agents.interceptGetAgentHealthRequest({ body: { status: "initializing" } });
+
+    await configurationPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    const chip = page.getByTestId("agent-runtime-chip");
+    await expect(chip).toContainText("Initializing");
+
+    // The runtime finished starting while this page was open.
+    await dataSupport.agents.interceptGetAgentHealthRequest({ body: { status: "ok" } });
+    await page.clock.runFor(10_000);
+    await expect(chip).toContainText("Working");
+  });
+
   test("keeps the selected tab in the URL and restores it on refresh", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);

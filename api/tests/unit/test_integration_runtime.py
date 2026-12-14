@@ -76,6 +76,15 @@ def test_mixed_modes_keep_store_injection_separate_from_gateway_profiles():
     assert_that(artifacts.files["aai-cli-setup.sh"], is_not(contains_string("secrets set jira.api_token")))
 
 
+def test_only_integrations_reached_through_the_gateway_say_so():
+    artifacts = materialize_integrations(
+        [_binding(SecretProvider.GITHUB, False), _binding(SecretProvider.JIRA, True)], _CONTEXT
+    )
+    lines = {line.split("**")[1]: line for line in artifacts.policy_md.splitlines() if line.startswith("- **")}
+    assert_that(lines["Jira"], contains_string("reached through Agent Barn, which holds its credential"))
+    assert_that(lines["GitHub"], is_not(contains_string("Agent Barn")))
+
+
 @pytest.mark.parametrize("provider", [SecretProvider.JIRA, SecretProvider.CONFLUENCE])
 def test_direct_scoped_atlassian_token_requires_cloud_id(provider):
     original = _binding(provider, False)

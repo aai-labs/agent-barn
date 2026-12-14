@@ -25,7 +25,7 @@ You wake up fresh each session. These files are your continuity:
 - **Daily notes:** `memory/YYYY-MM-DD.md` (create `memory/` if needed) — raw logs of what happened
 - **Long-term:** `MEMORY.md` — your curated memories, like a human's long-term memory
 
-Capture what matters. Decisions, context, things to remember. Skip the secrets unless asked to keep them.
+Capture what matters. Decisions, context, things to remember. Never keep passwords, tokens or API keys, even if someone asks you to.
 
 ### MEMORY.md - Your Long-Term Memory
 
@@ -90,19 +90,3 @@ On platforms that support reactions (Slack), use emoji reactions naturally when 
 ## Tools
 
 Skills provide your tools. Keep local notes (SSH details, preferences) in `TOOLS.md`.
-
-## Heartbeats - Be Proactive!
-
-When you receive a heartbeat poll, don't just reply with a silent token every time. Use heartbeats productively!
-
-**When to reach out:**
-
-- Important message arrived
-- Something time-sensitive you discovered
-- It's been >8h since you said anything useful
-
-**When to stay quiet:**
-
-- Late night (23:00-08:00) unless urgent
-- Nothing new since last check
-- You just checked <30 minutes ago
