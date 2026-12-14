@@ -668,15 +668,19 @@ class OrganizationService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(f"Delete this organization's agents before deleting it ({active_agents} still active)."),
             )
-        self.template_check_keys.delete_at_litellm(organization.id)
+
+        def keep_keys_to_delete(session: Session) -> None:
+            self.memory_keys.enqueue_deletion(organization.id, session)
+            self.template_check_keys.enqueue_deletion(organization.id, session)
+
         delivery_ids = self.organization_repository.delete_with_event(
             organization.id,
             ActorIdentity(type=ActorIdentityType.USER, id=context.user.id),
-            before_delete=lambda session: self.memory_keys.enqueue_deletion(organization.id, session),
+            before_delete=keep_keys_to_delete,
         )
         self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
         try:
             self.memory_keys.revoke_pending(self.llm_budgets.litellm.revoke_memory_key, organization_id=organization.id)
         except Exception as exc:
             # The durable cleanup intent already committed with deletion.
-            logger.warning("Memory credential cleanup deferred: %s", type(exc).__name__)
+            logger.warning("Credential cleanup deferred: %s", type(exc).__name__)

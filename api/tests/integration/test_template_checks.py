@@ -1,5 +1,6 @@
 import hashlib
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import Mock
@@ -7,14 +8,36 @@ from unittest.mock import Mock
 import pytest
 from dramatiq.middleware.time_limit import TimeLimitExceeded
 from fastapi import status
-from hamcrest import assert_that, contains_exactly, empty, equal_to, has_entries, has_length, is_not, none
+from hamcrest import (
+    assert_that,
+    contains_exactly,
+    contains_string,
+    empty,
+    equal_to,
+    has_entries,
+    has_length,
+    is_not,
+    none,
+)
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+from sqlmodel import Session, select
 
+from api.domains.agent_memory.models import MemoryKeyRevocation
 from api.domains.costs.models import CostRecord
 from api.domains.costs.repository import CostRepository
+from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
+from api.domains.organizations.repository import OrganizationRepository
 from api.domains.template_checks.constants import TEMPLATE_CHECK_QUEUED_STALE_AFTER_SECONDS
 from api.domains.template_checks.keys import TemplateCheckKeys
-from api.domains.template_checks.models import TemplateCheckError, TemplateCheckStatus
+from api.domains.template_checks.models import (
+    TemplateCheckError,
+    TemplateCheckKey,
+    TemplateCheckSource,
+    TemplateCheckStatus,
+)
+from api.domains.template_checks.repository import TemplateCheckRepository
+from api.domains.template_checks.service import TemplateCheckService
 from api.domains.templates.models import PlatformTemplate
 from api.domains.templates.repository import TemplateRepository
 from api.domains.users.organization_users.models import OrganizationRole
@@ -49,6 +72,8 @@ from api.tests.steps.template_checks import (
 from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
 
 BASE = "/api/v1/platform/templates"
+BLOCKED_SAVE_WAIT_SECONDS = 2
+THREAD_TIMEOUT_SECONDS = 30
 FILE_FIELDS = (
     "soul_md",
     "identity_md",
@@ -237,6 +262,30 @@ def test_a_check_without_a_key_fails_and_can_be_tried_again():
             assert_that(_check(context).json()["status"], equal_to("SUCCEEDED"))
 
 
+@pytest.mark.parametrize("deleted", [True, False])
+def test_a_key_that_cannot_be_stored_is_not_left_usable(monkeypatch, deleted):
+    with given(_setup()) as context:
+        context.litellm.delete_key.return_value = deleted
+        commit = Session.commit
+
+        def fail_to_store(session):
+            if any(isinstance(row, TemplateCheckKey) for row in session.new):
+                raise OperationalError("commit", {}, Exception("database unavailable"))
+            return commit(session)
+
+        with when("the database refuses the new key"):
+            monkeypatch.setattr(Session, "commit", fail_to_store)
+            with pytest.raises(OperationalError):
+                context.injector.get(TemplateCheckKeys).key_for(None, [])
+
+        with then("LiteLLM was told to delete it, or to block it when it could not"):
+            context.litellm.delete_key.assert_called_once_with(PLATFORM_KEY)
+            assert_that(
+                [call.args for call in context.litellm.block_key.call_args_list],
+                equal_to([] if deleted else [(PLATFORM_KEY,)]),
+            )
+
+
 def test_a_new_template_is_checked_when_it_is_first_saved():
     with given(_setup()) as context:
         with when("a Platform Administrator creates a Template"):
@@ -283,6 +332,63 @@ def test_a_draft_published_before_its_check_finishes_shows_the_result_when_publi
             body = _check(context, "published").json()
             assert_that(body["status"], equal_to("SUCCEEDED"))
             assert_that(body["conflicts"], has_length(1))
+
+
+def test_a_status_loaded_as_plain_text_is_still_shown(monkeypatch):
+    with given(_setup(a_saved_draft())) as context:
+        process_queued_check(context)
+        (row,) = template_check_rows(context)
+        row.sqlmodel_update({"status": "SUCCEEDED"})
+        monkeypatch.setattr(context.injector.get(TemplateCheckRepository), "find", Mock(return_value=row))
+
+        with then("the result is returned"):
+            assert_that(_check(context).json()["status"], equal_to("SUCCEEDED"))
+
+
+@pytest.mark.parametrize(("step", "first"), [("keep_only", "save"), ("queue", "start")])
+def test_a_save_during_another_request_keeps_its_own_check(monkeypatch, step, first):
+    with given(_setup(a_saved_draft())) as context:
+        repository = context.injector.get(TemplateCheckRepository)
+        original = getattr(repository, step)
+        newer = threading.Thread(target=lambda: _save(context, agents_md=f"{CONFLICTING}\nNewest text."))
+
+        def interrupted(*args):
+            if newer.ident is None:
+                newer.start()
+                newer.join(BLOCKED_SAVE_WAIT_SECONDS)
+            return original(*args)
+
+        with when("newer text is saved after the first request read the Template and before it wrote its checks"):
+            monkeypatch.setattr(repository, step, interrupted)
+            if first == "save":
+                _save(context, agents_md=f"{CONFLICTING}\nOlder text.")
+            else:
+                _start(context)
+            newer.join(THREAD_TIMEOUT_SECONDS)
+
+        with then("only the newest text has a check, and it completes"):
+            assert_that(newer.is_alive(), equal_to(False))
+            assert_that(_check(context).json()["status"], equal_to("QUEUED"))
+            assert_that(template_check_rows(context), has_length(1))
+            while context.queue.enqueued:
+                process_queued_check(context)
+            assert_that(_check(context).json()["status"], equal_to("SUCCEEDED"))
+            assert_that(str(context.complete.call_args.args[2]), contains_string("Newest text."))
+
+
+def test_published_text_is_checked_while_a_different_draft_exists():
+    with given(_setup(a_saved_draft())) as context:
+        process_queued_check(context)
+
+        with when("the published version is checked"):
+            _start(context, "published")
+            process_queued_check(context)
+
+        with then("the model read the published text"):
+            sent = str(context.complete.call_args.args[2])
+            assert_that(sent, contains_string("Be kind."))
+            assert_that(sent, is_not(contains_string("Post the weekly numbers.")))
+            assert_that(_check(context, "published").json()["status"], equal_to("SUCCEEDED"))
 
 
 def test_publishing_a_restored_version_without_editing_it_checks_it():
@@ -571,6 +677,28 @@ def test_the_same_text_is_checked_and_paid_for_by_each_owner():
             )
 
 
+def test_an_organizations_requests_leave_the_platforms_check_of_the_same_template_alone():
+    with given(_organization_setup()) as context:
+        context.injector.get(TemplateCheckService).check_changed_text("reports", TemplateCheckSource.PUBLISHED)
+        (platform,) = template_check_rows(context)
+        platform.queued_at = datetime.now(UTC) - timedelta(seconds=TEMPLATE_CHECK_QUEUED_STALE_AFTER_SECONDS + 60)
+        context.postgres_delegate.save(platform)
+
+        with when("the Organization drafts, edits and reads its own copy"):
+            draft = f"{_org_base(context)}/reports/draft"
+            context.client.post(draft, headers=_auth(context))
+            context.client.patch(draft, json={"agents_md": "Use euros."}, headers=_auth(context))
+            own = _org_check(context, "reports").json()
+
+        with then("the platform's check is neither removed nor expired"):
+            assert_that(own["status"], equal_to("QUEUED"))
+            statuses = {row.organization_id: row.status for row in template_check_rows(context)}
+            assert_that(
+                statuses,
+                equal_to({None: TemplateCheckStatus.QUEUED, context.organization.id: TemplateCheckStatus.QUEUED}),
+            )
+
+
 def test_members_and_other_organizations_cannot_reach_a_check():
     with given(
         _organization_setup(an_organization_draft(), the_caller_is_another_member(OrganizationRole.MEMBER))
@@ -619,19 +747,88 @@ def test_a_deleted_template_leaves_no_check_behind():
             assert_that(template_check_rows(context), empty())
 
 
+def _delete_organization(context):
+    return context.client.delete(f"/api/v1/organizations/{context.organization.id}", headers=_auth(context))
+
+
 def test_deleting_an_organization_deletes_its_key_and_keeps_the_platforms():
     with given(_organization_setup(an_organization_draft())) as context:
         process_queued_check(context)
         context.injector.get(TemplateCheckKeys).key_for(None, [])
 
         with when("the Organization is deleted"):
-            deleted = context.client.delete(f"/api/v1/organizations/{context.organization.id}", headers=_auth(context))
+            deleted = _delete_organization(context)
 
         with then("LiteLLM was told to delete its key, and only the platform's is stored"):
             assert_that(deleted.status_code, equal_to(status.HTTP_204_NO_CONTENT))
             context.litellm.delete_key.assert_any_call(hashlib.sha256(ORGANIZATION_KEY.encode()).hexdigest())
             assert_that([key.organization_id for key in stored_keys(context)], equal_to([None]))
             assert_that(template_check_rows(context), empty())
+
+
+def _pending_revocations(context):
+    with Session(context.postgres_delegate.engine) as session:
+        return [row.key_hash for row in session.exec(select(MemoryKeyRevocation)).all()]
+
+
+def test_a_key_litellm_could_not_delete_with_its_organization_is_deleted_later():
+    with given(_organization_setup(an_organization_draft())) as context:
+        process_queued_check(context)
+        key_hash = hashlib.sha256(ORGANIZATION_KEY.encode()).hexdigest()
+        context.litellm.delete_key.return_value = False
+
+        with when("the Organization is deleted while LiteLLM is down, and LiteLLM comes back"):
+            deleted = _delete_organization(context)
+            waiting = _pending_revocations(context)
+            context.litellm.block_key.assert_called_with(key_hash)
+            context.litellm.delete_key.reset_mock()
+            context.litellm.delete_key.return_value = True
+            context.injector.get(OrganizationLlmBudgetService).reconcile_llm_budgets()
+
+        with then("the key was remembered and the retry deleted it"):
+            assert_that(deleted.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that(waiting, equal_to([key_hash]))
+            context.litellm.delete_key.assert_called_once_with(key_hash)
+            assert_that(_pending_revocations(context), empty())
+
+
+def test_a_first_check_that_starts_during_the_deletion_leaves_no_key(monkeypatch):
+    with given(_organization_setup(an_organization_draft())) as context:
+        repository = context.injector.get(OrganizationRepository)
+        delete = repository.delete_with_event
+
+        def after_a_first_check(*args, **kwargs):
+            process_queued_check(context)
+            return delete(*args, **kwargs)
+
+        with when("the first check makes the key just before the Organization is deleted"):
+            monkeypatch.setattr(repository, "delete_with_event", after_a_first_check)
+            deleted = _delete_organization(context)
+
+        with then("that key is deleted too"):
+            assert_that(deleted.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            context.litellm.delete_key.assert_called_once_with(hashlib.sha256(ORGANIZATION_KEY.encode()).hexdigest())
+
+
+def test_a_deletion_waits_for_a_key_that_is_being_made():
+    with given(_organization_setup()) as context:
+        answers = []
+        deletion = threading.Thread(target=lambda: answers.append(_delete_organization(context)))
+
+        def make_key(*_, **__):
+            deletion.start()
+            deletion.join(BLOCKED_SAVE_WAIT_SECONDS)
+            return ORGANIZATION_KEY
+
+        with when("the Organization is deleted while LiteLLM makes its key"):
+            context.litellm.generate_service_key.side_effect = make_key
+            key = context.injector.get(TemplateCheckKeys).key_for(context.organization.id, [])
+            deletion.join(THREAD_TIMEOUT_SECONDS)
+
+        with then("the key was stored first and then deleted"):
+            assert_that(key, equal_to(ORGANIZATION_KEY))
+            assert_that([answer.status_code for answer in answers], equal_to([status.HTTP_204_NO_CONTENT]))
+            context.litellm.delete_key.assert_called_once_with(hashlib.sha256(ORGANIZATION_KEY.encode()).hexdigest())
 
 
 def _spend_without_an_agent(name, spend):

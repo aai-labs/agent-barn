@@ -1,6 +1,6 @@
 """add template_check and template_check_key tables
 
-Revision ID: f4c8e2d7a913
+Revision ID: a7d1f5c93e28
 Revises: d3f8b1a6c274
 Create Date: 2026-12-14
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "f4c8e2d7a913"
+revision: str = "a7d1f5c93e28"
 down_revision: str | None = "d3f8b1a6c274"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -35,6 +35,7 @@ def upgrade() -> None:
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("organization_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("template_key", sa.String(length=255), nullable=False),
         sa.Column("input_hash", sa.String(length=64), nullable=False),
         sa.Column("status", template_check_status_enum, server_default="QUEUED", nullable=False),
@@ -51,16 +52,29 @@ def upgrade() -> None:
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("template_key", "input_hash", name="uq_template_check_input"),
+        sa.ForeignKeyConstraint(["organization_id"], ["organization.id"], ondelete="CASCADE"),
+        sa.UniqueConstraint(
+            "organization_id",
+            "template_key",
+            "input_hash",
+            name="uq_template_check_input",
+            postgresql_nulls_not_distinct=True,
+        ),
     )
 
     op.create_table(
         "template_check_key",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("key_encrypted", sa.String(), nullable=False),
+        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("organization_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("key_encrypted", sa.String(), nullable=False),
+        sa.Column("key_hash", sa.String(length=64), nullable=False),
         sa.PrimaryKeyConstraint("id"),
-        sa.CheckConstraint("id = 1", name="ck_template_check_key_singleton"),
+        sa.ForeignKeyConstraint(["organization_id"], ["organization.id"], ondelete="CASCADE"),
+        sa.UniqueConstraint(
+            "organization_id", name="uq_template_check_key_organization", postgresql_nulls_not_distinct=True
+        ),
     )
 
 

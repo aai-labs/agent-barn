@@ -246,6 +246,7 @@ export function TemplatePublishedView({
                 </div>
                 {canManage && isCurrentVersion && (!isOrg || template.organizationId !== null) && (
                   <TemplateCheckPanel
+                    key={template.id}
                     scope={scope}
                     templateKey={template.templateKey}
                     source="published"

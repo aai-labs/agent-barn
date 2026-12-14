@@ -125,17 +125,24 @@ export class PlatformTemplateDataSupport {
     templateKey = MOCK_PLATFORM_TEMPLATE_KEY,
     answers = [mockTemplateCheck],
     started = { ...mockTemplateCheck, status: "QUEUED", finished_at: null },
+    failedStarts = 0,
   }: {
     source: "draft" | "published";
     templateKey?: string;
     answers?: unknown[];
     started?: unknown;
+    failedStarts?: number;
   }) {
     let read = 0;
+    let failed = 0;
     await this.page.route(
       `**/api/v1/platform/templates/${templateKey}/check?source=${source}`,
       async (route) => {
         const starting = route.request().method() === "POST";
+        if (starting && failed++ < failedStarts) {
+          await route.fulfill({ status: 503, json: { detail: "No model is available for checking Templates." } });
+          return;
+        }
         const body = starting ? started : answers[Math.min(read++, answers.length - 1)];
         await route.fulfill({
           status: starting ? 202 : 200,
@@ -227,7 +234,10 @@ export class PlatformTemplateDataSupport {
           await route.fallback();
           return;
         }
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(mockPlatformTemplateDraft) });
+        await route.fulfill({
+          status: 200,
+          json: { ...mockPlatformTemplateDraft, updated_at: "2026-08-04T00:00:00Z" },
+        });
       },
     );
   }

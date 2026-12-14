@@ -302,4 +302,56 @@ test.describe("Platform Template Admin", () => {
     await page.getByRole("option", { name: "v1", exact: true }).click();
     await expect(check).not.toBeVisible();
   });
+
+  test("starts a check again after it could not be started", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetVersions();
+    await data.platformTemplates.interceptGetGlobalSkills();
+    await data.platformTemplates.interceptCheck({
+      source: "published",
+      answers: [{ ...mockTemplateCheck, status: "NOT_CHECKED", finished_at: null }, mockTemplateCheck],
+      failedStarts: 1,
+    });
+
+    await page.goto("/dashboard/platform/templates/code-reviewer");
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await check.getByRole("button", { name: "Check now" }).click();
+    await expect(check.getByText("Couldn't start the check")).toBeVisible();
+
+    await check.getByRole("button", { name: "Retry" }).click();
+    await expect(check.getByText("Checking for conflicts with the platform rules")).toBeVisible();
+    await expect(check.getByText("No conflicts found", { exact: true })).toBeVisible();
+  });
+
+  test("shows the check of newly saved text after an earlier check could not be started", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetVersions();
+    await data.platformTemplates.interceptGetDraft();
+    await data.platformTemplates.interceptGetGlobalSkills();
+    await data.platformTemplates.interceptUpdateDraft();
+    await data.platformTemplates.interceptCheck({ source: "published" });
+    await data.platformTemplates.interceptCheck({
+      source: "draft",
+      answers: [{ ...mockTemplateCheck, status: "NOT_CHECKED", finished_at: null }, mockTemplateCheck],
+      failedStarts: 1,
+    });
+
+    await page.goto("/dashboard/platform/templates/code-reviewer");
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await page.getByRole("button", { name: /continue editing draft/i }).click();
+    await check.getByRole("button", { name: "Check now" }).click();
+    await expect(check.getByText("Couldn't start the check")).toBeVisible();
+
+    await page.getByLabel("SOUL.md content").fill("You review code and post a summary.");
+    await page.getByRole("button", { name: /save draft/i }).click();
+    await expect(check.getByText("No conflicts found", { exact: true })).toBeVisible();
+  });
 });

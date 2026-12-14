@@ -30,12 +30,8 @@ export function TemplateCheckPanel({
   dirty?: boolean;
   onOpenFile: (file: TemplateFileKey) => void;
 }) {
-  const { check, checkError, refetchCheck, startCheck, isStartingCheck } = useTemplateCheck(
-    scope,
-    templateKey,
-    source,
-    !dirty,
-  );
+  const { check, checkError, refetchCheck, startCheck, startError, isStartingCheck } =
+    useTemplateCheck(scope, templateKey, source, !dirty);
 
   if (dirty) {
     return (
@@ -51,6 +47,17 @@ export function TemplateCheckPanel({
         icon={<TriangleAlert size={16} />}
         title="Couldn&apos;t load the check"
         action={{ label: "Retry", onClick: () => void refetchCheck() }}
+      >
+        You can still save and publish.
+      </Panel>
+    );
+  }
+  if (startError) {
+    return (
+      <Panel
+        icon={<TriangleAlert size={16} />}
+        title="Couldn&apos;t start the check"
+        action={{ label: "Retry", onClick: () => startCheck(), pending: isStartingCheck }}
       >
         You can still save and publish.
       </Panel>

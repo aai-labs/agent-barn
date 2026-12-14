@@ -1,4 +1,5 @@
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -6,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from injector import inject, singleton
-from sqlalchemy import and_, delete, or_, update
+from sqlalchemy import and_, delete, or_, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, col, select
 
@@ -24,6 +25,15 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 @dataclass
 class TemplateCheckRepository:
     delegate: PostgresRepositoryDelegate
+
+    @contextmanager
+    def locked(self, organization_id: UUID | None, template_key: str) -> Iterator[None]:
+        with Session(self.delegate.engine) as session:
+            session.connection().execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"template-check:{organization_id or 'platform'}:{template_key}"},
+            )
+            yield
 
     def find(self, organization_id: UUID | None, template_key: str, input_hash: str) -> TemplateCheck | None:
         self._expire_abandoned(organization_id, template_key)

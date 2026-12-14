@@ -74,7 +74,8 @@ Migration `d3f8b1a6c274` does the same for the Code Reviewer, Documentation Agen
 Reminder, Jira Task Helper and Scrum Master, so they follow the platform rules: a scheduled
 run with nothing to send ends with `NO_REPLY`, the Documentation Agent's weekly digest posts
 nothing when nothing shipped, and the Jira Task Helper asks one question and states small
-assumptions in the draft instead of sending a list.
+assumptions in the draft instead of sending a list. Their `BOOT.md` names `NO_REPLY` as the
+only silent reply.
 
 The shared defaults (`seeds/_defaults/agents.md` and `DEFAULT_AGENTS_MD`) say never to keep
 credentials, even when asked, and have no heartbeat section. The default `USER.md` leaves
@@ -180,12 +181,15 @@ in the Platform View and an Organization's own Templates in its settings.
   Template Update. The key is a hash of the eight Markdown files, the platform rules and the
   prompts, so text already checked is not checked again, and text saved after a platform
   rule changed is. A failed check is queued again by the next save or by "Try again".
-  "Check now" checks published text that no save has checked.
+  "Check now" checks published text that no save has checked. Queueing and removing old
+  results take one lock per owner and Template and read the current text under it, so of two
+  saves close together the newer text keeps its check. Saving itself takes no lock.
 - **How.** The worker sends the files and the rules to `openrouter/z-ai/glm-5.2` twice, merges
   the answers and drops a finding whose rule, file or quote does not exist. The Platform
   decision model then confirms or rejects each one. One usable reading is enough; with none,
   or when a finding can't be confirmed after a second try, the check fails. It never reports
-  "no conflicts" for text it could not read.
+  "no conflicts" for text it could not read. A quote that appears several times is reported
+  at as many places as one reading names it.
 - **Platform rules.** `rules.py` cuts each rule out of the text the runtime builders
   produce, with placeholders for links, and adds the sentence an owner sees. A rule that
   applies only to some Agents, such as those on Hermes, says so in that sentence.
@@ -208,8 +212,10 @@ in the Platform View and an Organization's own Templates in its settings.
   30 days and to the two models a check uses. An Organization's key is on its LiteLLM team, so
   its AI budget applies as well ([Costs](costs.md#template-check-attribution)). There is
   nothing to configure: the first check creates the key and stores it encrypted in
-  `template_check_key`, a later check replaces it if LiteLLM no longer knows it, and deleting
-  the Organization deletes it. Past either limit checks fail with `spend_limit_reached`, and
+  `template_check_key`, and a later check replaces it if LiteLLM no longer knows it. Deleting
+  the Organization records the key's hash in the same transaction and then deletes the key,
+  through the [cleanup Agent Memory keys use](agent-memory.md#platform-memory-processing-model), so a key LiteLLM could
+  not delete is tried again. Past either limit checks fail with `spend_limit_reached`, and
   saving and publishing still work. The limit and the model are set in
   `template_checks/constants.py`.
 

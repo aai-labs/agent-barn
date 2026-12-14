@@ -38,6 +38,22 @@ A Template Check finds those lines and quotes them, so the owner can edit them.
 
 ## Changes
 
+### 2026-12-14 — AF-556 — review fixes
+
+- Changed: when two saves come close together, the newer text keeps its check. Before, the
+  first save's cleanup could remove it.
+- Changed: deleting an Organization records its check key for deletion in the same
+  transaction, so the key is deleted later if LiteLLM is down, and one created by a first
+  check during the deletion is included.
+- Changed: when a check can't be started, the panel says so, Retry starts it again and
+  saving new text clears the message.
+- Changed: a line that appears more than once in a file can be reported at each place.
+- Changed: the Code Reviewer, Documentation Agent, Email Reminder, Jira Task Helper and Scrum
+  Master name `NO_REPLY` as the only silent reply in `BOOT.md`, in their seed files and in
+  migration `d3f8b1a6c274`.
+- Migration: `a7d1f5c93e28` now creates both tables in their final form and replaces
+  `f4c8e2d7a913`, which never shipped.
+
 ### 2026-12-14 — AF-556 — Organizations check their own Templates
 
 - Delivered: checks when an Organization saves or publishes a Template, adds its own rules to
@@ -50,8 +66,6 @@ A Template Check finds those lines and quotes them, so the owner can edit them.
 - Changed: the default `BOOT.md` words its `NO_REPLY` line differently. The check warned
   about the old wording in 7 of 10 runs on untouched default text, and about the new one in
   none of 14.
-- Migration: `a7d1f5c93e28` gives checks and keys an owner. It drops the stored platform key,
-  and the next check of a built-in Template creates a new one.
 - Follow-up: Organization Templates saved before this change show "Not checked for conflicts
   yet" until someone checks or edits them. Those that still have the old default `BOOT.md`
   line can get a warning about it.
@@ -66,5 +80,4 @@ A Template Check finds those lines and quotes them, so the owner can edit them.
   `USER.md` no longer tells Agents to ask instead of guessing, and the default `BOOT.md`
   names only `NO_REPLY`, because both lines conflicted with platform rules.
 - Follow-up: built-in Templates published before this change show "Not checked for
-  conflicts yet" until someone checks or edits them. Five of them still have the old
-  `BOOT.md` line in their own text.
+  conflicts yet" until someone checks or edits them.

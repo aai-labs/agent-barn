@@ -20,5 +20,5 @@ If setup is complete, ensure the **email-check** cron job exists with the schedu
 - **Slack DM or mention:** answer from USER.md context; do not trigger a full email check unless explicitly asked.
 - **Direct operator request:** do the requested task; call out missing data or approval gates.
 
-If the task sends a message, use the message tool and then reply with the exact
-silent token `NO_REPLY` / `no_reply`.
+If a startup task has already sent its message with the message tool, reply with exactly
+`NO_REPLY`.

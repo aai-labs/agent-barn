@@ -1,9 +1,9 @@
 """Publish platform template versions that follow the platform rules.
 
 Copies the latest Code Reviewer, Documentation Agent, Email Reminder, Jira Task Helper and
-Scrum Master versions, ends quiet scheduled runs with `NO_REPLY`, replaces the Jira Task
-Helper's list of questions with one, and inserts each as the next version with the same
-required Skill Versions. A template is left alone unless every old line is present, so an
+Scrum Master versions, ends quiet scheduled runs with `NO_REPLY`, makes it the only silent
+reply in `BOOT.md`, replaces the Jira Task Helper's list of questions with one, and inserts
+each as the next version with the same required Skill Versions. A template is left alone unless every old line is present, so an
 edited or absent lineage is not touched. Pinned Agents keep their version, and the downgrade
 leaves the published versions in place.
 
@@ -109,8 +109,32 @@ QUIET_RUN_LINES: dict[str, dict[str, list[str]]] = {
         ],
     },
 }
+SENT_MESSAGE = (
+    (
+        "If the task sends a message, use the message tool and then reply with the exact\n"
+        "silent token `NO_REPLY` / `no_reply`."
+    ),
+    "If a startup task has already sent its message with the message tool, reply with exactly\n`NO_REPLY`.",
+)
 REWRITTEN: dict[str, dict[str, list[tuple[str, str]]]] = {
+    "code-reviewer": {
+        "boot_md": [
+            (
+                (
+                    "If the task that woke you is itself sending a message (e.g. forwarded-message style "
+                    "invocations), use the message tool and then reply with the exact silent token `NO_REPLY` / "
+                    "`no_reply` so the runtime does not double-post."
+                ),
+                (
+                    "If the task that woke you (e.g. a forwarded-message style invocation) has already sent its "
+                    "message with the message tool, reply with exactly `NO_REPLY` so the runtime does not "
+                    "double-post."
+                ),
+            ),
+        ],
+    },
     "documentation-agent": {
+        "boot_md": [SENT_MESSAGE],
         "agents_md": [
             (
                 (
@@ -121,7 +145,9 @@ REWRITTEN: dict[str, dict[str, list[tuple[str, str]]]] = {
             ),
         ],
     },
+    "email-reminder": {"boot_md": [SENT_MESSAGE]},
     "jira-task-helper": {
+        "boot_md": [SENT_MESSAGE],
         "soul_md": [
             (
                 "you assume they want. When something is unclear, ask — don't guess.\n",
@@ -148,6 +174,7 @@ REWRITTEN: dict[str, dict[str, list[tuple[str, str]]]] = {
             ),
         ],
     },
+    "scrum-master": {"boot_md": [SENT_MESSAGE]},
 }
 REPLACEMENTS: dict[str, dict[str, list[tuple[str, str]]]] = {
     key: {

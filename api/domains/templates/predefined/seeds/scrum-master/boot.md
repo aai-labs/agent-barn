@@ -37,5 +37,5 @@ When preparing a scheduled update, include only high-signal items:
 - Recommended next action when there is a clear one.
 
 Do not modify OpenClaw runtime configuration from BOOT.md.
-If the task sends a message, use the message tool and then reply with the exact
-silent token `NO_REPLY` / `no_reply`.
+If a startup task has already sent its message with the message tool, reply with exactly
+`NO_REPLY`.

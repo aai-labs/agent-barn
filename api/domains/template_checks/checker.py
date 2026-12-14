@@ -1,7 +1,8 @@
 import hashlib
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 
@@ -65,9 +66,9 @@ def find_conflicts(
 ) -> list[Conflict]:
     by_id = {rule.id: rule for rule in rules}
     conflicts: list[Conflict] = []
-    for item in _all_findings(_finder_messages(files, rules), ask, parallel):
-        found = _locate(item, files, by_id)
-        if found is None or any(_same_place(found, known) for known in conflicts):
+    readings = _readings(_finder_messages(files, rules), ask, parallel)
+    for found in [found for findings in readings for found in _located(findings, files, by_id)]:
+        if any(_same_place(found, known) for known in conflicts):
             continue
         rule = by_id[found.rule_id]
         verdict = _with_retry(lambda found=found, rule=rule: judge(found, rule, files))
@@ -101,7 +102,7 @@ def _finder_messages(files: Mapping[str, str], rules: Sequence[PlatformRule]) ->
     ]
 
 
-def _all_findings(messages: list[Message], ask: Ask, parallel: int) -> list[object]:
+def _readings(messages: list[Message], ask: Ask, parallel: int) -> list[list[object]]:
     def one_pass(_number: int) -> list[object] | TemplateCheckFailed:
         try:
             return _with_retry(lambda: _findings(ask(messages)))
@@ -113,7 +114,7 @@ def _all_findings(messages: list[Message], ask: Ask, parallel: int) -> list[obje
     failures = [answer for answer in answers if isinstance(answer, TemplateCheckFailed)]
     if len(failures) == PASSES:
         raise failures[0]
-    return [finding for answer in answers if not isinstance(answer, TemplateCheckFailed) for finding in answer]
+    return [answer for answer in answers if not isinstance(answer, TemplateCheckFailed)]
 
 
 def _with_retry[T](call: Callable[[], T]) -> T:
@@ -137,7 +138,22 @@ def _findings(answer: str) -> list[object]:
     return findings[:MAX_FINDINGS]
 
 
-def _locate(item: object, files: Mapping[str, str], by_id: Mapping[str, PlatformRule]) -> Conflict | None:
+def _located(
+    findings: Sequence[object], files: Mapping[str, str], by_id: Mapping[str, PlatformRule]
+) -> Iterator[Conflict]:
+    reported: Counter[tuple[str, str, str]] = Counter()
+    for item in findings:
+        found = _locate(item, files, by_id, reported)
+        if found is not None:
+            yield found
+
+
+def _locate(
+    item: object,
+    files: Mapping[str, str],
+    by_id: Mapping[str, PlatformRule],
+    reported: Counter[tuple[str, str, str]],
+) -> Conflict | None:
     if not isinstance(item, dict):
         return None
     file, quote, rule, suggestion = (item.get(key) for key in ("file", "quote", "rule", "suggestion"))
@@ -146,9 +162,12 @@ def _locate(item: object, files: Mapping[str, str], by_id: Mapping[str, Platform
     words = quote.split()
     if rule not in by_id or file not in files or not words:
         return None
-    match = re.search(r"\s+".join(map(re.escape, words)), files[file])
-    if match is None:
+    places = list(re.finditer(r"\s+".join(map(re.escape, words)), files[file]))
+    same = (file, rule, " ".join(words))
+    if reported[same] >= len(places):
         return None
+    match = places[reported[same]]
+    reported[same] += 1
     first = files[file].count("\n", 0, match.start()) + 1
     usable = isinstance(suggestion, str) and 0 < len(suggestion.strip()) <= MAX_SUGGESTION_CHARS
     return Conflict(

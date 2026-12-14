@@ -48,8 +48,8 @@ def _in_turn(*answers):
     return ask
 
 
-def _check(ask, judge=lambda *_: _AGREE):
-    return find_conflicts(_FILES, _RULES, ask, judge, parallel=1)
+def _check(ask, judge=lambda *_: _AGREE, files=_FILES):
+    return find_conflicts(files, _RULES, ask, judge, parallel=1)
 
 
 def test_a_conflict_is_located_despite_spacing_and_line_breaks():
@@ -86,6 +86,19 @@ def test_two_passes_are_merged_and_the_same_place_is_reported_once():
     other = _finding(rule="credentials", quote="Be kind.", suggestion=None)
     conflicts = _check(_in_turn(_answer(_finding()), _answer(wider, other)))
     assert [conflict.rule_id for conflict in conflicts] == ["scheduled-silence", "credentials"]
+
+
+def test_a_line_that_appears_twice_is_reported_at_both_places():
+    files = {"agents.md": "Reply HEARTBEAT_OK.\nBe kind.\nReply HEARTBEAT_OK.\n"}
+    repeated = _finding(quote="Reply HEARTBEAT_OK.")
+    asks = {
+        "one reading": _one_pass(repeated, repeated),
+        "both readings": _in_turn(_answer(repeated, repeated), _answer(repeated, repeated)),
+        "more findings than places": _one_pass(repeated, repeated, repeated),
+        "second reading found one": _in_turn(_answer(repeated, repeated), _answer(repeated)),
+    }
+    lines = {name: [conflict.first_line for conflict in _check(ask, files=files)] for name, ask in asks.items()}
+    assert lines == {name: [1, 3] for name in asks}
 
 
 def test_a_rejected_finding_is_dropped_without_hiding_the_same_place_from_the_other_pass():

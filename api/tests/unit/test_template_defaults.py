@@ -15,6 +15,7 @@ _DEFAULT_BOOT_SOURCES = {
     "custom-template default": DEFAULT_BOOT_MD,
     "predefined seed default": (DEFAULTS_DIR / "boot.md").read_text(encoding="utf-8"),
 }
+_WITH_OLD_BOOT_LINE = ("code-reviewer", "documentation-agent", "email-reminder", "jira-task-helper", "scrum-master")
 _CHAT_THREAD_LINE = "**Stay silent (HEARTBEAT_OK) when:**"
 
 
@@ -62,5 +63,15 @@ def test_default_user_md_leaves_unclear_requests_to_the_platform_rules(source: s
 
 @pytest.mark.parametrize("source", _DEFAULT_BOOT_SOURCES.values(), ids=_DEFAULT_BOOT_SOURCES.keys())
 def test_default_boot_md_names_the_one_silent_reply_every_runtime_suppresses(source: str) -> None:
-    assert "reply with exactly\n`NO_REPLY`." in source
+    assert (
+        "If a startup task has already sent its message with the message tool, reply with exactly\n`NO_REPLY`."
+        in source
+    )
+    assert "no_reply" not in source
+
+
+@pytest.mark.parametrize("template", _WITH_OLD_BOOT_LINE)
+def test_platform_templates_stay_silent_only_after_their_message_was_sent(template: str) -> None:
+    source = " ".join((SEEDS_DIR / template / "boot.md").read_text(encoding="utf-8").split())
+    assert "has already sent its message with the message tool, reply with exactly `NO_REPLY`" in source
     assert "no_reply" not in source

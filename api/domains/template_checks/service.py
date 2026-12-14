@@ -55,29 +55,34 @@ class TemplateCheckService:
         self, template_key: str, source: TemplateCheckSource, organization_id: UUID | None = None
     ) -> None:
         try:
-            template = self._find(template_key, source, organization_id)
-            if template is not None and self.available():
-                self._queue(organization_id, template_key, input_hash(template_files(template)))
-            self._drop_superseded(organization_id, template_key)
+            available = self.available()
+            with self.repository.locked(organization_id, template_key):
+                template = self._find(template_key, source, organization_id)
+                if template is not None and available:
+                    self._queue(organization_id, template_key, input_hash(template_files(template)))
+                self._drop_superseded(organization_id, template_key)
         except Exception:
             logger.exception("Could not queue the check of Template %s", template_key)
 
     def forget_removed_text(self, template_key: str, organization_id: UUID | None = None) -> None:
         try:
-            self._drop_superseded(organization_id, template_key)
+            with self.repository.locked(organization_id, template_key):
+                self._drop_superseded(organization_id, template_key)
         except Exception:
             logger.exception("Could not remove old checks of Template %s", template_key)
 
     def start(
         self, template_key: str, source: TemplateCheckSource, organization_id: UUID | None = None
     ) -> TemplateCheckRead:
-        template = self._require(template_key, source, organization_id)
+        self._require(template_key, source, organization_id)
         if not self.available():
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="No model is available for checking Templates.",
             )
-        self._queue(organization_id, template_key, input_hash(template_files(template)))
+        with self.repository.locked(organization_id, template_key):
+            template = self._require(template_key, source, organization_id)
+            self._queue(organization_id, template_key, input_hash(template_files(template)))
         return self.read(template_key, source, organization_id)
 
     def read(
@@ -167,7 +172,7 @@ def _read(check: TemplateCheck) -> TemplateCheckRead:
     statements = {rule.id: rule.statement for rule in platform_rules()}
     shown = check.conflicts if check.status == TemplateCheckStatus.SUCCEEDED else []
     return TemplateCheckRead(
-        status=TemplateCheckState(check.status.value),
+        status=TemplateCheckState(check.status),
         error_code=TemplateCheckError(check.error_code) if check.error_code else None,
         conflicts=[
             TemplateConflictRead(

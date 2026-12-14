@@ -30,5 +30,5 @@ Only create or update your own auto-generated Confluence pages and the changelog
 never overwrite human content. Read the relevant skill file before calling
 `aai-cli`.
 
-If the task sends a message, use the message tool and then reply with the exact
-silent token `NO_REPLY` / `no_reply`.
+If a startup task has already sent its message with the message tool, reply with exactly
+`NO_REPLY`.

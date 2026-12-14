@@ -720,6 +720,7 @@ export function TemplateEditor({
                 </div>
                 {!isNew && templateKey && (
                   <TemplateCheckPanel
+                    key={currentDraft?.updatedAt}
                     scope={scope}
                     templateKey={templateKey}
                     source="draft"

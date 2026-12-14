@@ -72,7 +72,7 @@ If during the review you discovered a repo convention worth remembering (formatt
 
 ## 9. Reply silently when appropriate
 
-If the task that woke you is itself sending a message (e.g. forwarded-message style invocations), use the message tool and then reply with the exact silent token `NO_REPLY` / `no_reply` so the runtime does not double-post.
+If the task that woke you (e.g. a forwarded-message style invocation) has already sent its message with the message tool, reply with exactly `NO_REPLY` so the runtime does not double-post.
 
 ## Hard rules
 

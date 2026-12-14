@@ -37,9 +37,10 @@ export function useTemplateCheck(
 
   return {
     check: query.data,
-    checkError: query.error ?? start.error,
+    checkError: query.error,
     refetchCheck: query.refetch,
     startCheck: start.mutate,
+    startError: start.error,
     isStartingCheck: start.isPending,
   };
 }

@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlmodel import Session, col, select
 
 from api.core.config import Config
+from api.domains.agent_memory.models import MemoryKeyRevocation
 from api.domains.organizations.lookup import OrganizationLookupService
 from api.domains.template_checks.constants import TEMPLATE_CHECK_BUDGET_PERIOD, TEMPLATE_CHECK_BUDGET_USD
 from api.domains.template_checks.models import TemplateCheckKey
@@ -26,10 +27,7 @@ class TemplateCheckKeys:
 
     def key_for(self, organization_id: UUID | None, models: list[str]) -> str:
         with Session(self.delegate.engine) as session:
-            session.connection().execute(
-                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-                {"key": f"template-check-key:{organization_id or 'platform'}"},
-            )
+            self._lock(session, organization_id)
             stored = self._find(session, organization_id)
             if stored is not None:
                 key = decrypt_token(stored.key_encrypted, self.config.agent_token_encryption_key)
@@ -49,7 +47,8 @@ class TemplateCheckKeys:
                 session.add(stored)
                 session.commit()
             except Exception:
-                self.litellm.delete_key(key)
+                if not self.litellm.delete_key(key):
+                    self.litellm.block_key(key)
                 raise
             return key
 
@@ -58,11 +57,11 @@ class TemplateCheckKeys:
             rows = session.exec(select(TemplateCheckKey.key_hash, TemplateCheckKey.organization_id)).all()
         return {key_hash: organization_id for key_hash, organization_id in rows if organization_id is not None}
 
-    def delete_at_litellm(self, organization_id: UUID) -> None:
-        with Session(self.delegate.engine) as session:
-            stored = self._find(session, organization_id)
+    def enqueue_deletion(self, organization_id: UUID, session: Session) -> None:
+        self._lock(session, organization_id)
+        stored = self._find(session, organization_id)
         if stored is not None:
-            self.litellm.delete_key(stored.key_hash)
+            session.add(MemoryKeyRevocation(organization_id=organization_id, key_hash=stored.key_hash))
 
     def _generate(self, organization_id: UUID | None, models: list[str]) -> str:
         team: dict[str, str] = {}
@@ -83,6 +82,13 @@ class TemplateCheckKeys:
     def _join_team(self, key: str, organization_id: UUID | None) -> None:
         if organization_id is not None:
             self.litellm.attach_key_to_team(key, str(organization_id))
+
+    @staticmethod
+    def _lock(session: Session, organization_id: UUID | None) -> None:
+        session.connection().execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"template-check-key:{organization_id or 'platform'}"},
+        )
 
     @staticmethod
     def _find(session: Session, organization_id: UUID | None) -> TemplateCheckKey | None:
