@@ -62,6 +62,7 @@ test.describe("Trial sign-in", () => {
     ["signup_closed", /Sign-up is closed right now/],
     ["trial_used", /This email has already had a free trial/],
     ["trials_full", /We.ve reached our limit of free trials for now\. Try again later\./],
+    ["domain_not_allowed", /Sign-up isn.t open to this email domain\. Try your work email\./],
     // Not one of ours: falls back to the generic failure, never an empty alert.
     ["constructor", /Google sign-in didn.t work\. Nothing was created\./],
   ];

@@ -121,6 +121,11 @@ class OrganizationLookupService:
         roles = [role for role in OrganizationRole if organization_role_allows(role, permission)]
         return self.repository.find_member_recipients(organization_id, roles) if roles else []
 
+    def platform_admin_recipients(self) -> list[tuple[str, str | None]]:
+        """The address and name of each Platform Administrator, for emailing them about the
+        platform itself (platform storage, AF-544)."""
+        return self.repository.find_platform_admin_recipients()
+
     def get_name(self, organization_id: UUID) -> str:
         organization = self.repository.get(organization_id)
         return organization.name if organization else ""

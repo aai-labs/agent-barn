@@ -264,6 +264,9 @@ class VolumeUsageSource(str, enum.Enum):
     KUBELET = "kubelet"
     # The Agent's own health server. It can only speak for its own volume.
     AGENT = "agent"
+    # Beside a platform service: the monitoring chart's volume-stats sidecar, or Garage's own
+    # disk figures (AF-544). Only ever for a platform volume.
+    PLATFORM = "platform"
 
 
 class VolumeUsageRead(PydanticBaseModel):
@@ -283,6 +286,27 @@ class VolumeUsageRead(PydanticBaseModel):
     source: VolumeUsageSource | None = None
     # Set when the figures are the last the Agent reported before it stopped, not a reading of now.
     last_measured_at: datetime | None = None
+
+
+class NodeDiskRead(PydanticBaseModel):
+    """How full a node's disk is, where its volumes are on storage that doesn't enforce sizes:
+    each of them reports the disk instead of itself. The fullest figure on the node, and the
+    volume that reported it (AF-544)."""
+
+    node: str
+    claim: str
+    size_bytes: int
+    used_bytes: int
+    available_bytes: int
+    used_ratio: float
+    level: VolumeUsageLevel
+
+
+class PlatformVolumeUsageRead(PydanticBaseModel):
+    """How full the platform's own volumes are, and the disks of nodes whose volumes can't say."""
+
+    volumes: list[VolumeUsageRead] = Field(default_factory=list)
+    nodes: list[NodeDiskRead] = Field(default_factory=list)
 
 
 class VolumeAllocationRead(PydanticBaseModel):

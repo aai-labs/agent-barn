@@ -1,6 +1,7 @@
 import { Page } from "@playwright/test";
 
 import { TEST_ORG_ID } from "../../constants";
+import { mockTemplateCheck } from "./platform-template-data-support.po";
 
 export const MOCK_ORG_TEMPLATE_KEY = "my-custom";
 export const MOCK_ORG_TEMPLATE_ID = "55555555-5555-4555-8555-555555555551";
@@ -150,6 +151,16 @@ export class OrgTemplateDataSupport {
         contentType: "application/json",
         body: JSON.stringify(status >= 400 ? { detail } : body),
       });
+    });
+  }
+
+  async interceptCheck({
+    source = "*",
+    answers = [mockTemplateCheck],
+  }: { source?: "draft" | "published" | "*"; answers?: unknown[] } = {}) {
+    let read = 0;
+    await this.page.route(`${ORG_BASE}/*/check?source=${source}`, async (route) => {
+      await route.fulfill({ json: answers[Math.min(read++, answers.length - 1)] });
     });
   }
 

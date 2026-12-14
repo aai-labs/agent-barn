@@ -78,7 +78,24 @@ _RUNTIME_CODES = {
         "This organization has used all its credit, so this agent cannot reply right now. "
         "Ask the organization's owner to add more credit."
     ),
+    "MODEL_KEY_REJECTED": (
+        "The model service rejected this agent's access key, so it cannot reply right now. "
+        "Ask your administrator to check the agent's model setup."
+    ),
+    "MODEL_ACCESS_DENIED": (
+        "The model service denied this agent access to its model, so it cannot reply right now. "
+        "Ask your administrator to check which models the agent may use."
+    ),
+    "MODEL_UNAVAILABLE": (
+        "The model service is not responding, so this agent could not reply. Try again in a few minutes."
+    ),
 }
+_RUNTIME_CODE_CATEGORIES = {
+    "MODEL_KEY_REJECTED": CommunicationErrorCategory.AUTHENTICATION,
+    "MODEL_ACCESS_DENIED": CommunicationErrorCategory.AUTHORIZATION,
+    "MODEL_UNAVAILABLE": CommunicationErrorCategory.PROVIDER_UNAVAILABLE,
+}
+_RETRYABLE_RUNTIME_CODES = frozenset({"MODEL_UNAVAILABLE"})
 _SUMMARY_BY_HTTP_STATUS = {
     402: "The provider reports exhausted credits or billing; add credits to the provider account, then retry",
 }
@@ -141,10 +158,10 @@ def normalize_communication_error(
         # The pod already knows the reason; the runtime's free text (which may name
         # a billing account the person chatting cannot see) is never consulted.
         details = CommunicationErrorDetails(
-            category=CommunicationErrorCategory.PROVIDER_REJECTED,
+            category=_RUNTIME_CODE_CATEGORIES.get(error_code, CommunicationErrorCategory.PROVIDER_REJECTED),
             operation=_safe_operation(operation),
             provider_code=error_code,
-            retryable=False,
+            retryable=error_code in _RETRYABLE_RUNTIME_CODES,
         )
         return NormalizedCommunicationError(
             code=error_code, summary=error_summary_from_details(details), details=details

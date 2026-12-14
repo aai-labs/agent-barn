@@ -430,6 +430,8 @@ jobs:
           # (STAGING_ prefix on staging); unset means false (local-path).
           STORAGE_ENFORCES_SIZE: ${{ vars[format('{0}STORAGE_ENFORCES_SIZE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           ARTIFACT_PURGE_ENABLED: ${{ vars[format('{0}ARTIFACT_PURGE_ENABLED', github.ref_name == 'staging' && 'STAGING_' || '')] }}
+          # Samples the platform pods' cgroup usage for sizing (temporary); staging only.
+          CGROUP_SAMPLER_ENABLED: ${{ github.ref_name == 'staging' && 'true' || '' }}
           # Restore point sizing and retention, optional per environment; unset means the
           # Helmfile default.
           RESTORE_POINT_SIZE: ${{ vars[format('{0}RESTORE_POINT_SIZE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
@@ -471,19 +473,35 @@ jobs:
         run: |
           set -euo pipefail
           credentials_file="$(mktemp)"
-          trap 'rm -f "$credentials_file"' EXIT
+          rendered="$(mktemp)"
+          trap 'rm -f "$credentials_file" "$rendered"' EXIT
           # Validate required GitHub Secrets before Helmfile renders the releases.
           python3 api/scripts/provision_memory.py --env-file "$credentials_file"
           set -a
           # shellcheck disable=SC1090
           source "$credentials_file"
           set +a
+          # LimitRange and other pod admission apply to Pods, not to the workloads
+          # that create them, so a sync can be accepted and then leave a
+          # StatefulSet unable to recreate the pod it just deleted. Before each
+          # sync, dry-run the pod templates of exactly the releases it applies,
+          # rendered with the same values: the API chart needs the memory key
+          # hashes, which exist only after Hindsight is synced.
+          check_admission() {
+            local selector="$1"
+            shift
+            helmfile -f helmfile.yaml.gotmpl -l "$selector" template "$@" > "$rendered"
+            uv run --project api --frozen python -m api.scripts.check_admission \
+              --namespace "$NAMESPACE" --kubeconfig "$HOME/.kube/config" < "$rendered"
+          }
+          check_admission name=hindsight --include-transitive-needs
           helmfile -f helmfile.yaml.gotmpl -l name=hindsight sync --include-transitive-needs --wait
           python3 api/scripts/provision_memory.py --include-key-hashes --env-file "$credentials_file"
           set -a
           # shellcheck disable=SC1090
           source "$credentials_file"
           set +a
+          check_admission name!=hindsight
           # Hindsight already synced: do not rotate its key again in this run.
           helmfile -f helmfile.yaml.gotmpl -l name!=hindsight sync --wait
 

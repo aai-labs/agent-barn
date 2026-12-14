@@ -455,13 +455,23 @@ class SkillRepository:
         source_skill_id: UUID | None = None,
         source_skill_version: int | None = None,
         created_by: UUID | None = None,
+        after_version: int | None = None,
     ) -> SkillVersion:
-        """Append the next immutable version of a lineage. History is never mutated in place."""
+        """Append the next immutable version of a lineage. History is never mutated in place.
+
+        ``after_version`` pins the new version to ``after_version + 1`` (0 for a lineage
+        with no versions) instead of reading the current maximum, so a caller that
+        decided to publish based on an earlier read gets an ``IntegrityError`` from
+        the ``(skill_id, version)`` constraint if another writer appended first.
+        """
         files = validate_files(files)
         with Session(self.delegate.engine) as session:
-            current = session.exec(
-                select(func.max(col(SkillVersion.version))).where(col(SkillVersion.skill_id) == skill_id)
-            ).one()
+            if after_version is None:
+                current = session.exec(
+                    select(func.max(col(SkillVersion.version))).where(col(SkillVersion.skill_id) == skill_id)
+                ).one()
+            else:
+                current = after_version
             skill = session.get(Skill, skill_id)
             if description is None and skill is not None:
                 description = skill.description

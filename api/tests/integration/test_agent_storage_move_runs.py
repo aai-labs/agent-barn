@@ -373,6 +373,31 @@ def test_a_stopped_agent_moves_and_stays_stopped():
             assert_that(_deployments_created(context), equal_to(0))
 
 
+def test_a_moved_agent_forgets_how_full_its_old_volume_was():
+    # The figures and the alert were the old volume's: the new one alerts afresh once measured.
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
+        small = _small(context)
+        _Cluster(context, content_bytes=1 * GIB)
+        context.injector.get(AgentRepository).record_volume_state(
+            context.agent.id,
+            volume_used_bytes=19 * GIB,
+            volume_available_bytes=GIB,
+            volume_measured_at=datetime(2026, 12, 6, 9, 30, tzinfo=UTC),
+            volume_not_measured=None,
+            volume_alerted_level="critical",
+        )
+
+        with when("it is moved to Small"):
+            _move(context, small, restart=False)
+
+        with then("nothing of the old volume's fullness is kept"):
+            agent = _stored_agent(context)
+            assert_that(
+                (agent.volume_used_bytes, agent.volume_measured_at, agent.volume_alerted_level),
+                equal_to((None, None, None)),
+            )
+
+
 def test_a_move_whose_agent_does_not_come_back_up_keeps_its_backup():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         small = _small(context)
