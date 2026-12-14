@@ -83,6 +83,43 @@ prometheus:
     extraArgs:
       web.config.file: /etc/monitoring-web-auth/web-config.yml
 
+    # The storage volume's figures for the platform volume alerts (AF-544):
+    # templates/volume-stats-configmap.yaml's script, read-only on the volume.
+    # A string so the chart templates the claim's name. The ConfigMap is named
+    # for the release, "monitoring", as the alertmanagers target above is.
+    sidecarContainers:
+      volume-stats: |-
+        image: python:3.12-alpine@sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612
+        command: ["python3", "/opt/volume-stats/volume_stats.py"]
+        env:
+          - name: CLAIM
+            value: {{ include "prometheus.server.fullname" . | quote }}
+          - name: PYTHONDONTWRITEBYTECODE
+            value: "1"
+        ports:
+          - name: volume-stats
+            containerPort: 9101
+        resources:
+          requests: {cpu: 5m, memory: 16Mi}
+          limits: {cpu: 50m, memory: 48Mi}
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+          - name: storage-volume
+            mountPath: /volume
+            readOnly: true
+          - name: volume-stats
+            mountPath: /opt/volume-stats
+            readOnly: true
+    extraVolumes:
+      - name: volume-stats
+        configMap:
+          name: monitoring-volume-stats
     persistentVolume:
       enabled: true
       size: 10Gi
@@ -205,6 +242,9 @@ prometheus:
               target_label: org_id
             - source_labels: [__meta_kubernetes_service_label_org_name]
               target_label: org_name
+            # The node's disk alert groups volume figures by node (AF-544).
+            - source_labels: [__meta_kubernetes_pod_node_name]
+              target_label: node
 
         # Powers the restart/pod-label panels (kube_pod_* series).
         - job_name: kube-state-metrics
@@ -217,6 +257,52 @@ prometheus:
                 [__meta_kubernetes_service_label_app_kubernetes_io_name]
               regex: kube-state-metrics
               action: keep
+
+        # Platform volume figures (AF-544): the volume-stats sidecars beside
+        # postgres, Prometheus and Alertmanager (files/volume_stats.py), found
+        # by their port's name.
+        - job_name: volume-stats
+          kubernetes_sd_configs:
+            - role: pod
+              namespaces:
+                own_namespace: true
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_container_port_name]
+              regex: volume-stats
+              action: keep
+            - source_labels: [__meta_kubernetes_pod_name]
+              target_label: pod
+            - source_labels: [__meta_kubernetes_pod_node_name]
+              target_label: node
+
+        # Garage reports its disks' free and total space on the admin port's
+        # /metrics, without a token (its NetworkPolicy admits this server).
+        # Only those series are kept, each named for its claim, the
+        # StatefulSet's <volume>-<pod>.
+        - job_name: garage
+          kubernetes_sd_configs:
+            - role: pod
+              namespaces:
+                own_namespace: true
+          relabel_configs:
+            - source_labels:
+                [
+                  __meta_kubernetes_pod_label_app_kubernetes_io_name,
+                  __meta_kubernetes_pod_container_port_name,
+                ]
+              regex: garage;admin
+              action: keep
+            - source_labels: [__meta_kubernetes_pod_name]
+              target_label: pod
+            - source_labels: [__meta_kubernetes_pod_node_name]
+              target_label: node
+          metric_relabel_configs:
+            - source_labels: [__name__]
+              regex: garage_local_disk_(avail|total)
+              action: keep
+            - source_labels: [volume, pod]
+              separator: "-"
+              target_label: claim
 
     # Rendered into the server ConfigMap (plain toYaml — the {{ }} below are
     # Prometheus alert templating, untouched by helm) and hot-reloaded.
@@ -455,9 +541,153 @@ prometheus:
                 summary: OpenRouter credits cannot be polled.
                 description: The credits probe is failing — no valid OpenRouter key (saved in Platform Admin settings, or OPENROUTER_API_KEY on the API while none is saved) or the OpenRouter API is unreachable.
 
+        # --- volumes (AF-544) ---
+        # Recording rules first: a group evaluates in order, so the alerts read
+        # this evaluation's figures. Every volume in one shape, by claim name:
+        # the Agents' health servers (a claim is named for its Agent's `app`),
+        # the volume-stats sidecars beside postgres, Prometheus and
+        # Alertmanager, and Garage's own disks (claim set at scrape time).
+        # Fullness is used / (used + available) as df computes it; Garage
+        # reports only total and available, so its reserved blocks count as used.
+        # The Agents' figures are here for the node's disk alert, since an
+        # Agent on storage that doesn't enforce sizes reports its node's disk;
+        # AgentVolumeNearlyFull above reads the Agents' own series.
+        - name: agent-barn.volumes
+          rules:
+            - record: claim:volume_used:ratio
+              expr: >-
+                label_replace(
+                  agent_volume_used_bytes{job="agent"}
+                  / (agent_volume_used_bytes{job="agent"} + agent_volume_available_bytes{job="agent"}),
+                  "claim", "$1", "app", "(agent-.+)"
+                )
+                or
+                platform_volume_used_bytes{job="volume-stats"}
+                / (platform_volume_used_bytes{job="volume-stats"} + platform_volume_available_bytes{job="volume-stats"})
+                or
+                (garage_local_disk_total{job="garage"} - garage_local_disk_avail{job="garage"})
+                / garage_local_disk_total{job="garage"}
+
+            - record: claim:volume_size:bytes
+              expr: >-
+                label_replace(agent_volume_size_bytes{job="agent"}, "claim", "$1", "app", "(agent-.+)")
+                or platform_volume_size_bytes{job="volume-stats"}
+                or garage_local_disk_total{job="garage"}
+
+            # What each claim asked for, from kube-state-metrics.
+            - record: claim:volume_requested:bytes
+              expr: >-
+                max by (claim) (
+                  label_replace(
+                    kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics"},
+                    "claim", "$1", "persistentvolumeclaim", "(.+)"
+                  )
+                )
+
+            # Two tiers, the levels environment health shows (AF-506): warning
+            # at 75%, critical at 90%. Only a file system no larger than 1.25x
+            # its claim is the claim's own (SIZE_NOT_ENFORCED_RATIO in
+            # environment_health/volume_usage.py). No claim series means no
+            # alert, as environment health shows such a volume not measured.
+            # The bound is the claim's request: what a volume was actually given
+            # is on its PersistentVolume, which is cluster-scoped and not
+            # readable by a tenant. Storage that gives a volume far more than it
+            # asked for (a provider's minimum size above 1.25x the request) is
+            # therefore never alerted here, while environment health, which
+            # reads the claim's capacity, and the emails still see it.
+            - alert: PlatformVolumeNearlyFull
+              expr: >-
+                claim:volume_used:ratio{job!="agent"} >= 0.75
+                and on (claim) (claim:volume_size:bytes <= on (claim) group_left () 1.25 * claim:volume_requested:bytes)
+              for: 15m
+              labels:
+                severity: warning
+              annotations:
+                summary: Platform volume {{ $labels.claim }} has used {{ $value | humanizePercentage }} of its space.
+                description: The volume {{ $labels.claim }} (pod {{ $labels.pod }}) is filling. What writes to it stops once it is full.
+
+            - alert: PlatformVolumeNearlyFull
+              expr: >-
+                claim:volume_used:ratio{job!="agent"} >= 0.9
+                and on (claim) (claim:volume_size:bytes <= on (claim) group_left () 1.25 * claim:volume_requested:bytes)
+              for: 15m
+              labels:
+                severity: critical
+              annotations:
+                summary: Platform volume {{ $labels.claim }} has used {{ $value | humanizePercentage }} of its space.
+                description: The volume {{ $labels.claim }} (pod {{ $labels.pod }}) is nearly full. What writes to it stops once it is.
+
+            # On storage that doesn't enforce sizes (local-path) every volume
+            # reports its node's disk, which the alerts above leave out. The
+            # node's disk alerts once instead, at the fullest figure on it.
+            - alert: NodeDiskNearlyFull
+              expr: >-
+                max by (node) (
+                  claim:volume_used:ratio
+                  and on (claim) (claim:volume_size:bytes > on (claim) group_left () 1.25 * claim:volume_requested:bytes)
+                ) >= 0.75
+              for: 15m
+              labels:
+                severity: warning
+              annotations:
+                summary: The disk of node {{ $labels.node }} is {{ $value | humanizePercentage }} full.
+                description: Volumes on storage that doesn't enforce sizes share the disk of node {{ $labels.node }}. Once it is full, none of them can be written to.
+
+            - alert: NodeDiskNearlyFull
+              expr: >-
+                max by (node) (
+                  claim:volume_used:ratio
+                  and on (claim) (claim:volume_size:bytes > on (claim) group_left () 1.25 * claim:volume_requested:bytes)
+                ) >= 0.9
+              for: 15m
+              labels:
+                severity: critical
+              annotations:
+                summary: The disk of node {{ $labels.node }} is {{ $value | humanizePercentage }} full.
+                description: Volumes on storage that doesn't enforce sizes share the disk of node {{ $labels.node }}. Once it is full, none of them can be written to.
+
   alertmanager:
     enabled: true
     replicaCount: 1
+    # The storage volume's figures for the platform volume alerts (AF-544),
+    # as on the Prometheus server. Its claim is the StatefulSet's storage-<pod>.
+    extraContainers:
+      - name: volume-stats
+        image: python:3.12-alpine@sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612
+        command: ["python3", "/opt/volume-stats/volume_stats.py"]
+        env:
+          - name: POD_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.name
+          - name: CLAIM
+            value: "storage-$(POD_NAME)"
+          - name: PYTHONDONTWRITEBYTECODE
+            value: "1"
+        ports:
+          - name: volume-stats
+            containerPort: 9101
+        resources:
+          requests: {cpu: 5m, memory: 16Mi}
+          limits: {cpu: 50m, memory: 48Mi}
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+          - name: storage
+            mountPath: /volume
+            readOnly: true
+          - name: volume-stats
+            mountPath: /opt/volume-stats
+            readOnly: true
+    extraVolumes:
+      - name: volume-stats
+        configMap:
+          name: monitoring-volume-stats
     # The route/receivers merge over the subchart defaults; the receivers
     # array replaces the default "default-receiver" entirely.
     config:
