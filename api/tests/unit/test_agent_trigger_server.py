@@ -1,9 +1,14 @@
 import ast
 import importlib.util
+import json
 import runpy
+import threading
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
+import yaml
 
 _SCRIPT = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "agent-trigger-server.py"
 
@@ -899,3 +904,103 @@ def test_a_decision_that_wins_the_park_race_is_still_honoured(monkeypatch, trigg
     result, hermes, _ = _approval_step(monkeypatch, trigger_server, {"state": "APPROVED"}, live_seconds=0)
     assert result == "Deployed"
     assert ("/v1/runs/run-1/approval", {"choice": "once"}) in hermes
+
+
+# --- always-allowed commands ---------------------------------------------------
+
+
+def _hermes_home(trigger_server, tmp_path, monkeypatch):
+    home = tmp_path / "hermes"
+    (home / "profiles" / "bot-a").mkdir(parents=True)
+    monkeypatch.setattr(trigger_server, "HERMES_HOME", home)
+    return home
+
+
+def _write_config(home, allowlist=None, **other):
+    config = {"model": {"default": "m"}, **other}
+    if allowlist is not None:
+        config["command_allowlist"] = allowlist
+    (home / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+
+
+def test_command_approvals_join_the_agent_and_its_bots(trigger_server, tmp_path, monkeypatch) -> None:
+    home = _hermes_home(trigger_server, tmp_path, monkeypatch)
+    _write_config(home, ["git push *", "rm -rf ./build"])
+    bot = home / "profiles" / "bot-a"
+    _write_config(bot)
+    (bot / "agentbarn-command-allowlist.json").write_text(json.dumps(["git push *", "npm publish"]))
+
+    assert trigger_server.command_approvals() == ["git push *", "npm publish", "rm -rf ./build"]
+
+
+def test_revoking_removes_the_pattern_from_every_home(trigger_server, tmp_path, monkeypatch) -> None:
+    home = _hermes_home(trigger_server, tmp_path, monkeypatch)
+    _write_config(home, ["git push *", "rm -rf ./build"], approvals={"mode": "smart"})
+    (home / "agentbarn-command-allowlist.json").write_text(json.dumps(["git push *"]))
+    bot = home / "profiles" / "bot-a"
+    _write_config(bot, ["git push *"])
+
+    assert trigger_server.revoke_command_approval("git push *") is True
+
+    assert trigger_server.command_approvals() == ["rm -rf ./build"]
+    kept = yaml.safe_load((home / "config.yaml").read_text())
+    assert kept["approvals"] == {"mode": "smart"}
+    assert json.loads((home / "agentbarn-command-allowlist.json").read_text()) == []
+    assert yaml.safe_load((bot / "config.yaml").read_text())["command_allowlist"] == []
+
+
+def test_revoking_a_pattern_nobody_holds_changes_nothing(trigger_server, tmp_path, monkeypatch) -> None:
+    home = _hermes_home(trigger_server, tmp_path, monkeypatch)
+    _write_config(home, ["git push *"])
+    before = (home / "config.yaml").read_text()
+
+    assert trigger_server.revoke_command_approval("never granted") is False
+    assert (home / "config.yaml").read_text() == before
+
+
+def test_only_hermes_serves_command_approvals(trigger_server, monkeypatch) -> None:
+    monkeypatch.setattr(trigger_server, "RUNTIME_KIND", "openclaw")
+    assert trigger_server._keeps_command_approvals() is False
+    monkeypatch.setattr(trigger_server, "RUNTIME_KIND", "hermes")
+    assert trigger_server._keeps_command_approvals() is True
+
+
+def _serve(trigger_server, monkeypatch):
+    monkeypatch.setattr(trigger_server, "TRIGGER_KEY", "trigger-key")
+    monkeypatch.setattr(trigger_server, "RUNTIME_KIND", "hermes")
+    server = trigger_server.ThreadingHTTPServer(("127.0.0.1", 0), trigger_server.TriggerHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def _request(server, method, path, body=None, key="trigger-key"):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{server.server_address[1]}{path}",
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def test_the_trigger_server_lists_and_revokes_with_the_trigger_key(trigger_server, tmp_path, monkeypatch) -> None:
+    home = _hermes_home(trigger_server, tmp_path, monkeypatch)
+    _write_config(home, ["git push *"])
+    server = _serve(trigger_server, monkeypatch)
+    try:
+        assert _request(server, "GET", "/agent-triggers/v1/command-approvals", key="wrong")[0] == 401
+        assert _request(server, "GET", "/agent-triggers/v1/command-approvals") == (
+            200,
+            b'{"patterns":["git push *"]}',
+        )
+        revoke = "/agent-triggers/v1/command-approvals/revoke"
+        assert _request(server, "POST", revoke, {"pattern": "git push *"}, key="wrong")[0] == 401
+        assert _request(server, "POST", revoke, {"pattern": ""})[0] == 400
+        assert _request(server, "POST", revoke, {"pattern": "git push *"})[0] == 204
+        assert _request(server, "POST", revoke, {"pattern": "git push *"})[0] == 404
+    finally:
+        server.shutdown()

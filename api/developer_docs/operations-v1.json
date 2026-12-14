@@ -416,6 +416,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/command-approvals",
+    "list_agent_command_approvals_organizations__organization_id__agents__agent_id__command_approvals_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/configuration",
     "get_agent_configuration_organizations__organization_id__agents__agent_id__configuration_get"
   ],
@@ -1508,6 +1513,11 @@
     "POST",
     "/organizations/{organization_id}/agents/{agent_id}/bots",
     "create_agent_bot_organizations__organization_id__agents__agent_id__bots_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/command-approvals/revoke",
+    "revoke_agent_command_approval_organizations__organization_id__agents__agent_id__command_approvals_revoke_post"
   ],
   [
     "POST",

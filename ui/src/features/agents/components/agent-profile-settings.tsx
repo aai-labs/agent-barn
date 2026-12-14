@@ -23,6 +23,7 @@ import { AgentSizeTile } from "./agent-size-tile";
 import { AgentStorageTile } from "./agent-storage-tile";
 import { PendingModelNote } from "./pending-model-note";
 import { AgentConfigurationSection } from "./agent-configuration-section";
+import { AgentCommandApprovals } from "./agent-command-approvals";
 
 export function AgentProfileSettings({
   agent,
@@ -202,6 +203,8 @@ export function AgentProfileSettings({
           )}
         </dl>
       )}
+
+      {!editing && <AgentCommandApprovals agent={agent} />}
 
       <Separator className="my-6" />
 
