@@ -32,6 +32,8 @@ from kubernetes.stream import stream as k8s_stream
 from prometheus_client import start_http_server
 from prometheus_client.core import REGISTRY, CounterMetricFamily, GaugeMetricFamily
 
+from api.infrastructure.kubernetes.client import KubernetesClient
+
 logger = logging.getLogger(__name__)
 
 FILES = ["cpu.stat", "memory.current", "memory.stat", "memory.peak"]
@@ -194,7 +196,10 @@ def main() -> None:
     namespace = os.environ["K8S_NAMESPACE"]
     interval = float(os.environ.get("CGROUP_SAMPLER_INTERVAL_SECONDS", "60"))
     port = int(os.environ.get("CGROUP_SAMPLER_PORT", "9102"))
-    k8s_config.load_kube_config(config_file=os.environ["K8S_KUBECONFIG_PATH"])
+    # The mounted kubeconfig names a loopback server; in a pod, point it at the in-cluster
+    # API as the API does.
+    kubeconfig = KubernetesClient._resolve_kubeconfig(os.environ["K8S_KUBECONFIG_PATH"])
+    k8s_config.load_kube_config(config_file=kubeconfig)
     sampler = Sampler(namespace, k8s_client.CoreV1Api(), k8s_client.CoreV1Api(k8s_client.ApiClient()))
     REGISTRY.register(sampler)
     start_http_server(port)
