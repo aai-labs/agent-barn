@@ -170,7 +170,7 @@ def test_signup_policy_upgrade_constraint_and_downgrade(scratch_database):
         )
 
 
-PRE_SIGNUP_DOMAINS_REVISION = "f2c8d4b6a017"
+PRE_SIGNUP_DOMAINS_REVISION = "674049c8fbbd"
 SIGNUP_DOMAINS_REVISION = "b2b51d970845"
 
 
