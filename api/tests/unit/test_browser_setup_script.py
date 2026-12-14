@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +37,9 @@ case "$1" in
     mkdir -p "$dir"
     if [ -n "${FAKE_INSTALL_CUT_SHORT:-}" ]; then
       printf '#!/bin/sh\\nexit 1\\n' >"$dir/chrome"; chmod +x "$dir/chrome"; exit 1
+    fi
+    if [ -n "${FAKE_CHROME_BROKEN:-}" ]; then
+      printf '#!/bin/sh\\nexit 1\\n' >"$dir/chrome"; chmod +x "$dir/chrome"; exit 0
     fi
     printf '#!/bin/sh\\necho Chrome\\n' >"$dir/chrome"; chmod +x "$dir/chrome"
     ;;
@@ -163,8 +167,19 @@ def test_a_newer_stable_chrome_replaces_the_old_one(pod):
     assert_that(pod.calls, equal_to(["agent-browser install"]))
     assert_that(pod.chromes(), equal_to(["chrome-160.0.2"]))
     assert_that(pod.marker(), equal_to("chrome-160.0.2"))
+    assert_that(pod.log, contains_string("replaced chrome-159.0.1 with chrome-160.0.2"))
 
 
+def test_a_failed_update_keeps_the_installed_chrome(pod):
+    pod.start(current_chrome="159.0.1")
+    pod.start(current_chrome="160.0.2", FAKE_INSTALL_CUT_SHORT="1")
+
+    assert_that(pod.chromes(), equal_to(["chrome-159.0.1"]))
+    assert_that(pod.marker(), equal_to("chrome-159.0.1"))
+    assert_that(pod.log, contains_string("Chrome update failed; keeping chrome-159.0.1"))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the script finds a running Chrome through /proc")
 def test_a_running_chrome_is_updated_at_the_next_start_instead(pod):
     pod.start(current_chrome="158.0.77")
     chrome = pod.home / ".agent-browser" / "browsers" / "chrome-158.0.77" / "chrome"
@@ -201,6 +216,14 @@ def test_a_failed_chrome_install_leaves_no_partial_chrome_behind(pod):
     assert_that(pod.log, is_not(contains_string("ready")))
 
 
+def test_an_install_that_leaves_a_chrome_that_does_not_run_is_not_recorded(pod):
+    pod.start(FAKE_CHROME_BROKEN="1")
+
+    assert_that(pod.chromes(), equal_to([]))
+    assert_that(pod.marker(), equal_to(None))
+    assert_that(pod.log, contains_string("Chrome install failed"))
+
+
 def test_a_failed_agent_browser_install_stops_before_chrome(pod):
     pod.start(FAKE_NPM_FAILS="1")
 
@@ -229,6 +252,7 @@ def test_the_chrome_being_replaced_counts_towards_the_room_an_update_needs(pod):
     pod.start(current_chrome="160.0.2", free_kib=716_800 - 300)
 
     assert_that(pod.chromes(), equal_to(["chrome-160.0.2"]))
+    assert_that(pod.log, contains_string("removing chrome-159.0.1 first: no room for two Chromes"))
 
 
 def test_a_chrome_lookup_that_fails_keeps_the_installed_chrome(pod):

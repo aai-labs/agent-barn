@@ -78,16 +78,21 @@ if [ -n "$installed_chrome" ]; then
   fi
 fi
 
+# A new Chrome comes down beside the installed one, which goes only once the new one runs.
+# Without room for both, the installed one makes way first.
+replace_first=false
 if $need_npm || $need_chrome; then
   free_kib="$(df -Pk "$BROWSER_DIR" | awk 'NR==2 {print $4}')"
-  # A Chrome being replaced gives its room back before the new one comes down.
-  freed_kib=0
-  if $need_chrome && [ -n "$installed_chrome" ]; then
-    freed_kib="$(du -sk "$BROWSERS/$installed_chrome" | awk '{print $1}')"
-  fi
-  if [ "$(( ${free_kib:-0} + ${freed_kib:-0} ))" -lt "$MIN_FREE_KIB" ]; then
-    echo "[browser] only ${free_kib:-0}KiB free on the volume, ${MIN_FREE_KIB}KiB needed; not installing"
-    exit 0
+  if [ "${free_kib:-0}" -lt "$MIN_FREE_KIB" ]; then
+    freed_kib=0
+    if $need_chrome && [ -n "$installed_chrome" ]; then
+      freed_kib="$(du -sk "$BROWSERS/$installed_chrome" | awk '{print $1}')"
+      replace_first=true
+    fi
+    if [ "$(( ${free_kib:-0} + ${freed_kib:-0} ))" -lt "$MIN_FREE_KIB" ]; then
+      echo "[browser] only ${free_kib:-0}KiB free on the volume, ${MIN_FREE_KIB}KiB needed; not installing"
+      exit 0
+    fi
   fi
 fi
 
@@ -101,20 +106,29 @@ fi
 ln -sf "$NPM_PREFIX/bin/agent-browser" "$BIN_DIR/agent-browser"
 
 if $need_chrome; then
-  if [ -n "$installed_chrome" ]; then
-    echo "[browser] replacing $installed_chrome with chrome-$current_chrome"
+  if $replace_first; then
+    echo "[browser] removing $installed_chrome first: no room for two Chromes"
     rm -f "$MARKER"
     rm -rf "${BROWSERS:?}/$installed_chrome"
+    installed_chrome=""
   fi
   echo "[browser] installing Chrome for Testing"
   "$NPM_PREFIX/bin/agent-browser" install
   status=$?
-  new_chrome="$(ls "$BROWSERS" 2>/dev/null | grep '^chrome-' | sort -V | tail -n 1)"
+  new_chrome="$(ls "$BROWSERS" 2>/dev/null | grep '^chrome-' | grep -vxF "$installed_chrome" | sort -V | tail -n 1)"
   if [ "$status" -ne 0 ] || [ -z "$new_chrome" ] || ! "$BROWSERS/$new_chrome/chrome" --version >/dev/null 2>&1; then
-    echo "[browser] Chrome install failed"
+    if [ -n "$installed_chrome" ]; then
+      echo "[browser] Chrome update failed; keeping $installed_chrome"
+    else
+      echo "[browser] Chrome install failed"
+    fi
     [ -n "$new_chrome" ] && rm -rf "${BROWSERS:?}/$new_chrome"
     exit 0
   fi
   echo "$new_chrome" >"$MARKER"
+  if [ -n "$installed_chrome" ]; then
+    echo "[browser] replaced $installed_chrome with $new_chrome"
+    rm -rf "${BROWSERS:?}/$installed_chrome"
+  fi
 fi
 echo "[browser] $(date -u +%Y-%m-%dT%H:%M:%SZ) ready: agent-browser $(installed_version), $(cat "$MARKER")"
