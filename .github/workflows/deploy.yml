@@ -471,13 +471,21 @@ jobs:
         run: |
           set -euo pipefail
           credentials_file="$(mktemp)"
-          trap 'rm -f "$credentials_file"' EXIT
+          rendered="$(mktemp)"
+          trap 'rm -f "$credentials_file" "$rendered"' EXIT
           # Validate required GitHub Secrets before Helmfile renders the releases.
           python3 api/scripts/provision_memory.py --env-file "$credentials_file"
           set -a
           # shellcheck disable=SC1090
           source "$credentials_file"
           set +a
+          # LimitRange and other pod admission apply to Pods, not to the workloads
+          # that create them, so a sync can be accepted and then leave a
+          # StatefulSet unable to recreate the pod it just deleted. Dry-run every
+          # rendered pod template against the namespace before anything changes.
+          helmfile -f helmfile.yaml.gotmpl template > "$rendered"
+          uv run --project api --frozen python -m api.scripts.check_admission \
+            --namespace "$NAMESPACE" --kubeconfig "$HOME/.kube/config" < "$rendered"
           helmfile -f helmfile.yaml.gotmpl -l name=hindsight sync --include-transitive-needs --wait
           python3 api/scripts/provision_memory.py --include-key-hashes --env-file "$credentials_file"
           set -a

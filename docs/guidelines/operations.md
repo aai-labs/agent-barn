@@ -91,6 +91,8 @@ Testing and verification commands live in [`testing.md`](testing.md).
 
 The deployable services have independent Helm charts. `../../helmfile.yaml.gotmpl` controls release ordering, and `../../.github/workflows/deploy.yml` builds images and applies Helmfile. Read `../architecture/runtime-and-deployment.md` before changing runtime images, agent Kubernetes resources, chart wiring, migrations, or deployment order.
 
+Before any sync, `deploy.yml` renders every release with `helmfile template` and runs `api/scripts/check_admission.py`, which dry-runs each pod template as a Pod in the target namespace. Pod admission (the namespace LimitRange, for instance a 48Mi minimum memory request per container) applies to Pods, not to the StatefulSets and Deployments that create them, so the workload alone passes a server dry run while its pods are refused. Any rejection fails the deploy before anything changes. An exceeded ResourceQuota only warns, since the dry run counts the pods the rollout replaces. The postgres releases and monitoring are `atomic`: a sync whose `--wait` fails rolls that release back to its last good revision rather than leaving a StatefulSet without its pod. Garage is not: its release sets `wait: false` so a first install can finish before cluster-init, and atomic would force the wait.
+
 LiteLLM uses a non-overlapping rolling update (`maxSurge: 0`, `maxUnavailable: 1`): the namespace quota cannot accommodate its old and replacement 2Gi pods at once. Upgrades briefly interrupt the proxy while Kubernetes replaces the pod; do not restore the default surge behavior unless the quota is increased first.
 
 ### LiteLLM salt key
