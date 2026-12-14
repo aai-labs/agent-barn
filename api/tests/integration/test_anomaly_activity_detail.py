@@ -21,8 +21,6 @@ from hamcrest import assert_that, contains_exactly, contains_string, equal_to, h
 from sqlmodel import Session
 
 from api.domains.anomalies.models import ActivityKind, AgentAnomaly, AnomalySignal
-from api.domains.business_value.classifier import BusinessActionStatus
-from api.domains.business_value.models import BusinessAction
 from api.domains.conversations.models import AgentChatMessage, MessageDirection
 from api.domains.rbac.catalog import AGENT_OWNER_ROLE_ID, OrganizationRole
 from api.domains.tool_calls.models import ToolCall, ToolCallStatus
@@ -67,34 +65,6 @@ def _tool_call(context, command: str, *, tool_name: str = "exec", at: datetime =
         status=ToolCallStatus.SUCCESS,
         result={"output": "removed"},
         occurred_at=at,
-    )
-
-
-def _first_use(context, signal: AnomalySignal, subject: str) -> AgentAnomaly:
-    return AgentAnomaly(
-        organization_id=context.agent.organization_id,
-        agent_id=context.agent.id,
-        signal=signal.value,
-        subject=subject,
-        observed_value=1,
-        started_at=AT,
-        last_observed_at=AT,
-        ended_at=AT,
-    )
-
-
-def _action(context, call: ToolCall, integration: str, verb: str) -> BusinessAction:
-    return BusinessAction(
-        organization_id=context.agent.organization_id,
-        agent_id=context.agent.id,
-        tool_call_id=call.id,
-        ordinal=0,
-        integration=integration,
-        resource="issues",
-        verb=verb,
-        status=BusinessActionStatus.SUCCESS,
-        occurred_at=call.occurred_at,
-        completed_at=call.occurred_at,
     )
 
 
@@ -204,71 +174,6 @@ def test_once_the_tool_call_is_gone_only_the_excerpt_is_left():
                 earlier_messages=[],
             ),
         )
-
-
-def test_a_first_use_of_a_tool_opens_to_the_call_that_first_used_it():
-    """Staging's flags were almost all first uses, which said only the tool's name."""
-    with given([*signed_in(), there_is_an_agent(), there_is_a_connection()]) as context:
-        other = _tool_call(context, "ls", at=AT - timedelta(seconds=1))
-        first = _tool_call(context, f"python run.py --token {SECRET}", tool_name="execute_code")
-        _save(
-            context,
-            other,
-            first,
-            _message(context, "run the nightly report", AT - timedelta(minutes=2)),
-        )
-        anomaly = _first_use(context, AnomalySignal.NEW_TOOL, "execute_code")
-        _save(context, anomaly)
-
-        body = _get(context, anomaly.id).json()
-
-        assert_that(
-            body,
-            has_entries(
-                kind="TOOL_CALL",
-                available=True,
-                tool_name="execute_code",
-                arguments=json.dumps({"command": "python run.py --token [secret]"}, indent=2),
-                excerpt='execute_code {"command": "python run.py --token [secret]"}',
-            ),
-        )
-        assert_that(body["earlier_messages"], contains_exactly(has_entries(text="run the nightly report")))
-
-
-def test_a_first_use_of_a_destination_opens_to_the_call_that_reached_it():
-    with given([*signed_in(), there_is_an_agent()]) as context:
-        _save(
-            context,
-            _tool_call(context, "curl -s https://known.example.com/a"),
-            _tool_call(context, "curl -s https://new.example.org/b"),
-        )
-        anomaly = _first_use(context, AnomalySignal.NEW_DESTINATION, "new.example.org")
-        _save(context, anomaly)
-
-        body = _get(context, anomaly.id).json()
-
-        assert_that(body, has_entries(available=True, arguments=contains_string("new.example.org")))
-
-
-def test_a_first_use_of_an_integration_action_opens_to_the_call_behind_it():
-    with given([*signed_in(), there_is_an_agent()]) as context:
-        get = _tool_call(context, "aai jira get WEB-1", tool_name="terminal")
-        create = _tool_call(context, "aai jira create --summary Bug", tool_name="terminal")
-        _save(context, get, create, _action(context, get, "jira", "get"), _action(context, create, "jira", "create"))
-        action = _first_use(context, AnomalySignal.NEW_INTEGRATION_ACTION, "jira create")
-        integration = _first_use(context, AnomalySignal.NEW_INTEGRATION, "jira")
-        _save(context, action, integration)
-
-        assert_that(_get(context, action.id).json(), has_entries(arguments=contains_string("jira create")))
-        assert_that(_get(context, integration.id).json(), has_entries(available=True, tool_name="terminal"))
-
-
-def test_a_first_use_whose_call_is_gone_has_nothing_left_to_show():
-    with given([*signed_in(), there_is_an_agent()]) as context:
-        anomaly = _first_use(context, AnomalySignal.NEW_TOOL, "execute_code")
-        _save(context, anomaly)
-
-        assert_that(_get(context, anomaly.id).json(), has_entries(available=False, excerpt=None))
 
 
 def test_an_anomaly_that_is_not_flagged_activity_has_no_activity_to_read():

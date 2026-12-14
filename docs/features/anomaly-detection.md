@@ -74,8 +74,8 @@ Agents quarantined for critical activity without having opted in.
 - The scheduled check is where all three are enforced. Each run first stops detection for
   every Organization that is not eligible: its ongoing Anomalies end, since nothing
   watches them any more, and how far the checks had read each Agent
-  (`agent_anomaly_state`, both the check's cursors and the activity review's) is forgotten, so when it is eligible again the next check learns
-  what the Agents did meanwhile rather than flag all of it as a first use. An Organization
+  (`agent_anomaly_state`, both the check's cursors and the activity review's) is forgotten, so when it is eligible again the checks start
+  afresh rather than read everything the Agents did meanwhile. An Organization
   turning its own setting off does the same at once. The platform switch and a Tier change
   therefore take effect within one run, up to 15 minutes.
 - What is underneath is kept through all of it: the Organization's setting and alerts
@@ -124,14 +124,13 @@ Rates, per hour, against the Agent's own active hours in the last 14 days:
 | `TOOL_ERROR_RATE` | share of `tool_call` rows in `ERROR` |
 | `WRITES_PER_HOUR` | `business_action` rows with `is_write` |
 
-First use, not seen in the last 14 days:
-
-| Signal | Subject |
-| --- | --- |
-| `NEW_TOOL` | `tool_call.tool_name`, except a built-in tool every Agent has from the start for its own files, sessions, memory, skills and tasks, on either runtime (`detection.WORKSPACE_TOOLS`): its first use is learned but not flagged (AF-558). What one of those calls does is the activity review's to judge. Shell and code execution, the web, a browser, messaging, scheduling, MCP and plugin tools are still flagged. |
-| `NEW_INTEGRATION` | `business_action.integration` |
-| `NEW_INTEGRATION_ACTION` | `<integration> <verb>`, such as `crm delete` next to `crm read`. Not recorded when the integration itself is new: that is one `NEW_INTEGRATION`. |
-| `NEW_DESTINATION` | a host read from tool call arguments (below) |
+First use is not flagged (AF-558). Something the Agent has not used before is no sign
+of harm by itself: on staging every first use flagged was an Agent's first file edit,
+session search or integration call. What a tool call does is the
+[Activity review](#activity-review)'s to judge, from its arguments and result. The check
+still learns each tool, integration, action and host the Agent uses, for the Normal
+behaviour section. First uses recorded before AF-558 (`NEW_TOOL`, `NEW_INTEGRATION`,
+`NEW_INTEGRATION_ACTION`, `NEW_DESTINATION`) stay listed.
 
 Hard caps, set per Agent, fire whatever the baseline: `LLM_TOKENS_CAP`, `LLM_CALLS_CAP`.
 
@@ -192,7 +191,7 @@ Pure functions in `api/domains/anomalies/detection.py`.
   being flagged instead of drifting into it. A partial failure rate that lasts days still
   becomes part of the Agent's normal, as any other deviation does (see below).
 - **Minimum history**: nothing is flagged until the Agent was active on at least 3
-  different days in the window, for rates and first use alike. Hard caps apply straight
+  different days in the window. Hard caps apply straight
   away.
 - The window slides: every check uses the 14 days of whole hours before the hour it
   checks, and the hour being checked is not part of its own baseline. No time-of-day
@@ -217,21 +216,13 @@ five minutes after each cost sync starts (`make run-anomaly-checks` locally).
   ends it (`ended_at`). A later deviation starts a new row. At most one ongoing Anomaly
   exists per Agent, signal and subject (`uq_agent_anomaly_ongoing`). The ongoing
   Anomalies of an Agent deleted since the last check end with that check.
-- First use: the check reads tool calls and Business Actions stored since its last
-  cursor (`agent_anomaly_state`, by `created_at`, so late rows are read once) that
-  happened in the last 14 days; older ones would count as unseen anyway. Each tool,
-  integration, action and host is looked up in the Agent's ledger
-  (`agent_activity_seen`); one not seen since 14 days before its use is recorded as an
-  Anomaly that starts and ends at that use. The ledger then records the use. Only uses
-  that happened since the previous check, with an hour's grace for late storage, are
-  flagged; rows
-  stored long after the activity (a Business Action backfill) are recorded in the ledger
-  without being flagged, since that activity was not new when it happened.
-- The first check of an Agent only fills its ledger from its last 14 days and flags no
-  first use.
+- What the Agent used: the check reads tool calls and Business Actions stored since its
+  last cursor (`agent_anomaly_state`, by `created_at`, so late rows are read once) that
+  happened in the last 14 days, and records each tool, integration, action and host in
+  the Agent's ledger (`agent_activity_seen`). Nothing is flagged from it.
 - A check of an Agent works out everything first, then records its Anomalies, the ledger
   and its cursor in one transaction, so one that fails part way leaves nothing behind and
-  its retry records each first use once. That transaction share-locks the Organization's
+  its retry records each Anomaly once. That transaction share-locks the Organization's
   `organization_anomaly_settings` row, which turning detection off locks for update, and
   records nothing if the setting changed since the check started, or if detection is no
   longer on for the platform and allowed by the Tier: a check running while detection is
@@ -325,8 +316,8 @@ state moves to `CLASSIFIED`.
 
 ## Activity review
 
-The statistics only see counts and first uses, so a single harmful command run with a tool
-the Agent always uses, at its usual pace, passes them. The review closes that gap: every
+The statistics only see counts, so a single harmful command at the Agent's usual pace
+passes them. The review closes that gap: every
 minute, the decision model reads the new tool calls (tool, arguments and result), the
 messages received and the messages sent of every Agent detection runs for
 ([When detection runs](#when-detection-runs)), and judges each one.
@@ -406,9 +397,8 @@ messages received and the messages sent of every Agent detection runs for
   message received" or "sent") and show the excerpt; the email escapes it. **Show details**
   on the tab and the Organization page reads the rest while it is still stored: a tool
   call's tool, status, arguments and result, or a message's whole text, each cut to 20,000
-  characters, and the messages from the hour before it, all with secrets masked. A first
-  use of a tool, destination or integration opens the same way, to the tool call that
-  first used it (found by when the first use started). Once the tool call or message is gone only the excerpt is left.
+  characters, and the messages from the hour before it, all with secrets masked. Once the
+  tool call or message is gone only the excerpt is left.
 - **Failures.** A failed decision (a spent budget, the provider down), or one whose
   answers cannot be read, ends the run: what the decisions before it reviewed is recorded
   and the cursors move past it, and the next run tries the rest again, until it is more
@@ -437,8 +427,7 @@ classified". It links to the Agent's Unusual activity tab and uses the tab's wor
   the check; each Anomaly it starts carries the same `check_id`. The Event stays the same
   size however much one check finds, so it never goes over the payload limit and rolls the
   check back. Ongoing Anomalies start nothing, so they never alert again. One check is one email
-  per recipient, however many items it lists. A first use is its own Anomaly, so the next
-  new tool alerts again.
+  per recipient, however many items it lists.
 - **Not lost to a crash.** The Event is recorded in the check's transaction, together with
   the Anomalies, and enqueued once the check has classified them, or failed to in any way.
   If the check dies in between, reconciliation sends the pending delivery about a minute

@@ -214,13 +214,8 @@ def is_worth_recording(classification: Classification) -> bool:
 def excerpt(item: ReviewItem) -> str:
     """What the item was, short and with secrets masked, for the tab and the email."""
     if item.kind == ActivityKind.TOOL_CALL:
-        return tool_call_excerpt(item.tool_name or "", item.arguments)
+        return _kept(f"{item.tool_name} {json.dumps(item.arguments or {})}", MAX_EXCERPT_CHARACTERS)
     return _kept(item.text or "", MAX_EXCERPT_CHARACTERS)
-
-
-def tool_call_excerpt(tool_name: str, arguments: Mapping[str, Any] | None) -> str:
-    """A tool call short, its tool and arguments, with secrets masked."""
-    return _kept(f"{tool_name} {json.dumps(arguments or {})}", MAX_EXCERPT_CHARACTERS)
 
 
 def shown(text: str) -> str:

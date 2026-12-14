@@ -124,7 +124,7 @@ export function AnomalyRow({
               .filter(Boolean)
               .join(" · ")}
       </div>
-      {(activity || (firstUse && anomaly.subject)) && <ActivityDetails agentId={agentId} anomalyId={anomaly.id} />}
+      {activity && <ActivityDetails agentId={agentId} anomalyId={anomaly.id} />}
       <ReviewHistory anomaly={anomaly} />
       {canReview && <ReviewActions anomaly={anomaly} agentId={agentId} />}
     </li>

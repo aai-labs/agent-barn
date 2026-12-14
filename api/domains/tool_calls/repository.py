@@ -299,18 +299,6 @@ class ToolCallRepository:
             rows = session.exec(query).all()
         return [_reviewed(row) for row in rows]
 
-    def occurred_at_for_review(
-        self, agent_id: UUID, occurred_at: datetime.datetime, tool_name: str | None = None
-    ) -> list[ReviewedToolCall]:
-        """The Agent's tool calls that ran at `occurred_at`, of `tool_name` when given,
-        oldest stored first, in full. Unscoped, like `stored_for_review`."""
-        query = select(ToolCall).where(col(ToolCall.agent_id) == agent_id, col(ToolCall.occurred_at) == occurred_at)
-        if tool_name is not None:
-            query = query.where(col(ToolCall.tool_name) == tool_name)
-        with self.get_session() as session:
-            rows = session.exec(query.order_by(col(ToolCall.created_at), col(ToolCall.id))).all()
-        return [_reviewed(row) for row in rows]
-
     def by_ids_for_review(self, agent_id: UUID, ids: Collection[UUID]) -> list[ReviewedToolCall]:
         """The Agent's tool calls among `ids` that still exist, oldest stored first, in
         full. Unscoped, like `stored_for_review`."""

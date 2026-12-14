@@ -53,14 +53,6 @@ class SeenKind(StrEnum):
     DESTINATION = "DESTINATION"
 
 
-NEW_SIGNAL_BY_KIND: dict[SeenKind, AnomalySignal] = {
-    SeenKind.TOOL: AnomalySignal.NEW_TOOL,
-    SeenKind.INTEGRATION: AnomalySignal.NEW_INTEGRATION,
-    SeenKind.INTEGRATION_ACTION: AnomalySignal.NEW_INTEGRATION_ACTION,
-    SeenKind.DESTINATION: AnomalySignal.NEW_DESTINATION,
-}
-
-
 class ClassificationState(StrEnum):
     """Whether a decision model has judged the Anomaly yet.
 
@@ -434,13 +426,11 @@ class AnomalyEarlierMessageRead(PydanticBaseModel):
 
 
 class AnomalyActivityDetailRead(PydanticBaseModel):
-    """The tool call or message risky activity was, or the tool call that first used what
-    a first use names, in full while it is still stored, with secrets masked, and the
-    messages from the hour before it."""
+    """The tool call or message risky activity was, in full while it is still stored,
+    with secrets masked, and the messages from the hour before it."""
 
     kind: ActivityKind
-    # None for a first use whose tool call is gone.
-    excerpt: str | None
+    excerpt: str
     # False once the tool call or message is gone: only the excerpt is left.
     available: bool
     occurred_at: datetime | None = None

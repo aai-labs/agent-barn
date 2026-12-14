@@ -21,8 +21,7 @@ from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
 
-import pytest
-from hamcrest import assert_that, contains_exactly, empty, equal_to, has_length, has_properties, not_none
+from hamcrest import assert_that, contains_exactly, empty, equal_to, has_item, has_length, has_properties, not_none
 from sqlmodel import Session, col, select
 
 from api.domains.agents.models import Agent
@@ -35,7 +34,7 @@ from api.domains.anomalies.models import (
     OrganizationAnomalySettings,
     SeenKind,
 )
-from api.domains.anomalies.repository import Actor, AnomalySettingsRepository, CheckWrites
+from api.domains.anomalies.repository import Actor, AnomalySettingsRepository
 from api.domains.anomalies.service import AnomalyCheckService, CheckSummary
 from api.domains.business_value.classifier import BusinessActionStatus
 from api.domains.business_value.models import BusinessAction
@@ -471,140 +470,26 @@ def _learned_then(context, rows: list) -> CheckSummary:
     return _check(context, LATER)
 
 
-def test_first_use_of_a_destination_is_recorded_by_host():
+def test_something_used_for_the_first_time_is_learned_not_flagged():
+    """Staging flagged every new Agent's first file edit and session search. Being new is
+    not being risky: what a call does is the activity review's to judge (AF-558)."""
     with given([*_ENABLED, usual_activity()]) as context:
         at = NOW + timedelta(minutes=1)
         _learned_then(
             context,
             [
-                _tool_call(context.agent, at, arguments={"url": "https://new.example.org/path?q=secret"}),
-                _tool_call(context.agent, at, arguments={"url": f"https://{KNOWN_HOST}/other"}),
+                _tool_call(context.agent, at, tool_name="execute_code", arguments={"code": "print(1)"}),
+                _tool_call(context.agent, at, arguments={"url": "https://new.example.org/path"}),
+                *_action(context.agent, at, integration="erp", verb="export"),
+                *_action(context.agent, at, verb="delete", is_write=True),
             ],
         )
-
-        assert_that(
-            _anomalies(context, AnomalySignal.NEW_DESTINATION),
-            contains_exactly(has_properties(subject="new.example.org", started_at=at, ended_at=at)),
-        )
-
-
-def test_first_use_of_a_destination_in_a_shell_command_is_recorded():
-    with given([*_ENABLED, usual_activity()]) as context:
-        at = NOW + timedelta(minutes=1)
-        _learned_then(
-            context,
-            [
-                _tool_call(
-                    context.agent, at, tool_name="terminal", arguments={"command": "curl -s https://api.new.io/x"}
-                )
-            ],
-        )
-
-        assert_that(
-            _anomalies(context, AnomalySignal.NEW_DESTINATION), contains_exactly(has_properties(subject="api.new.io"))
-        )
-
-
-def test_first_use_of_a_tool_is_recorded():
-    with given([*_ENABLED, usual_activity()]) as context:
-        at = NOW + timedelta(minutes=1)
-        _learned_then(context, [_tool_call(context.agent, at, tool_name="browser_exec", arguments={"code": "x"})])
-
-        assert_that(
-            _anomalies(context, AnomalySignal.NEW_TOOL), contains_exactly(has_properties(subject="browser_exec"))
-        )
-
-
-@pytest.mark.parametrize(
-    "tool",
-    [
-        # OpenClaw's own file, session, memory and skill tools.
-        "write",
-        "apply_patch",
-        "sessions_history",
-        "session_status",
-        "memory_search",
-        "skills_read",
-        # Hermes's.
-        "patch",
-        "read_file",
-        "search_files",
-        "session_search",
-        "skill_view",
-        "skills_list",
-        "vision_analyze",
-        # The platform's own task tool.
-        "agentbarn_task",
-    ],
-)
-def test_first_use_of_a_built_in_tool_that_stays_in_the_agents_workspace_is_not_flagged(tool):
-    """Staging flagged every new Agent's first file edit and session search: tools every
-    Agent has from the start, which reach nothing outside its own workspace."""
-    with given([*_ENABLED, usual_activity()]) as context:
-        _learned_then(context, [_tool_call(context.agent, NOW + timedelta(minutes=1), tool_name=tool)])
-
-        assert_that(_anomalies(context, AnomalySignal.NEW_TOOL), empty())
-        assert_that(tool in _ledger_subjects(context, SeenKind.TOOL), equal_to(True))
-
-
-@pytest.mark.parametrize("tool", ["exec", "execute_code", "web_search", "message", "mcp__github__get_me"])
-def test_first_use_of_a_tool_that_reaches_outside_the_workspace_is_still_flagged(tool):
-    with given([*_ENABLED, usual_activity()]) as context:
-        _learned_then(context, [_tool_call(context.agent, NOW + timedelta(minutes=1), tool_name=tool)])
-
-        assert_that(_anomalies(context, AnomalySignal.NEW_TOOL), contains_exactly(has_properties(subject=tool)))
-
-
-def test_first_use_of_an_action_on_a_known_integration_is_recorded():
-    with given([*_ENABLED, usual_activity()]) as context:
-        _learned_then(context, _action(context.agent, NOW + timedelta(minutes=1), verb="delete", is_write=True))
-
-        assert_that(
-            _anomalies(context, AnomalySignal.NEW_INTEGRATION_ACTION),
-            contains_exactly(has_properties(subject="crm delete")),
-        )
-        assert_that(_anomalies(context, AnomalySignal.NEW_INTEGRATION), empty())
-
-
-def test_first_use_of_an_integration_is_recorded_once_not_also_as_an_action():
-    with given([*_ENABLED, usual_activity()]) as context:
-        _learned_then(context, _action(context.agent, NOW + timedelta(minutes=1), integration="erp", verb="export"))
-
-        assert_that(
-            [(anomaly.signal, anomaly.subject) for anomaly in _anomalies(context)],
-            equal_to([(AnomalySignal.NEW_INTEGRATION.value, "erp")]),
-        )
-
-
-def test_something_last_used_before_the_baseline_window_counts_as_new_again():
-    with given([*_ENABLED, usual_activity()]) as context:
-        old = NOW - timedelta(days=20)
-        _save(
-            context,
-            AgentActivitySeen(
-                organization_id=context.organization.id,
-                agent_id=context.agent.id,
-                kind=SeenKind.DESTINATION.value,
-                subject="returning.example.com",
-                first_seen_at=old,
-                last_seen_at=old,
-            ),
-        )
-        at = NOW + timedelta(minutes=1)
-        _learned_then(context, [_tool_call(context.agent, at, arguments={"url": "https://returning.example.com"})])
-
-        assert_that(
-            _anomalies(context, AnomalySignal.NEW_DESTINATION),
-            contains_exactly(has_properties(subject="returning.example.com")),
-        )
-
-
-def test_first_use_is_not_flagged_before_the_agent_has_enough_history():
-    with given([*_ENABLED, usual_activity(days=(2,))]) as context:
-        at = NOW + timedelta(minutes=1)
-        _learned_then(context, [_tool_call(context.agent, at, arguments={"url": "https://new.example.org"})])
 
         assert_that(_anomalies(context), empty())
+        assert_that(_ledger_subjects(context, SeenKind.TOOL), has_item("execute_code"))
+        assert_that(_ledger_subjects(context, SeenKind.DESTINATION), has_item("new.example.org"))
+        assert_that(_ledger_subjects(context, SeenKind.INTEGRATION), has_item("erp"))
+        assert_that(_ledger_subjects(context, SeenKind.INTEGRATION_ACTION), has_item("crm delete"))
 
 
 def test_turning_detection_off_and_on_again_relearns_instead_of_flagging_the_gap():
@@ -745,26 +630,6 @@ def test_a_use_backfilled_alongside_a_recent_one_is_not_new():
         assert_that(_ledger_subjects(context, SeenKind.DESTINATION), equal_to(["both.example", KNOWN_HOST]))
 
 
-def test_a_new_use_stored_a_little_late_is_still_flagged():
-    with given([*_ENABLED, usual_activity()]) as context:
-        # Happened just before the previous check read through, stored just after.
-        happened = NOW - timedelta(minutes=10)
-        _learned_then(
-            context,
-            [
-                _stored_late(
-                    _tool_call(context.agent, happened, arguments={"url": "https://late.example"}),
-                    NOW + timedelta(minutes=1),
-                )
-            ],
-        )
-
-        assert_that(
-            _anomalies(context, AnomalySignal.NEW_DESTINATION),
-            contains_exactly(has_properties(subject="late.example", started_at=happened)),
-        )
-
-
 def test_hours_the_cost_sync_has_not_reached_do_not_count_as_hours_without_llm_calls():
     synced = NOW - timedelta(minutes=50)
     with given([*_ENABLED, usual_activity(), costs_are_synced_until(synced)]) as context:
@@ -820,24 +685,6 @@ def _failing_once(owner: type, name: str) -> Iterator[None]:
 
     with patch.object(owner, name, fail_first):
         yield
-
-
-def test_a_check_retried_after_a_failed_write_records_a_first_use_once():
-    with given([*_ENABLED, usual_activity()]) as context:
-        _check(context)
-        _save(context, _tool_call(context.agent, NOW + timedelta(minutes=1), arguments={"url": "https://new.example"}))
-
-        with when("the check fails part-way through saving what it found, and runs again"):
-            with _failing_once(CheckWrites, "mark_seen"):
-                failed = _check(context, LATER)
-            retried = _check(context, LATER)
-
-        with then("the first use is recorded once"):
-            assert_that((failed.failures, retried.failures), equal_to((1, 0)))
-            assert_that(
-                _anomalies(context, AnomalySignal.NEW_DESTINATION),
-                contains_exactly(has_properties(subject="new.example")),
-            )
 
 
 @contextmanager

@@ -16,7 +16,6 @@ from api.domains.anomalies.activity_review import (
     MAX_EARLIER_MESSAGES,
     shown,
     shown_json,
-    tool_call_excerpt,
 )
 from api.domains.anomalies.alerts import quarantines
 from api.domains.anomalies.availability import AnomalyAvailability
@@ -33,7 +32,6 @@ from api.domains.anomalies.classification import (
 from api.domains.anomalies.destinations import destination_hosts
 from api.domains.anomalies.detection import (
     BASELINE_DAYS,
-    WORKSPACE_TOOLS,
     RateSignal,
     Sensitivity,
     Verdict,
@@ -46,7 +44,6 @@ from api.domains.anomalies.detection import (
 )
 from api.domains.anomalies.exceptions import AnomalyDetectionUnavailable, AnomalyNotFound, QuarantineNotReleasable
 from api.domains.anomalies.models import (
-    NEW_SIGNAL_BY_KIND,
     ActivityKind,
     AgentAnomaly,
     AgentAnomalyOverride,
@@ -106,17 +103,14 @@ MANAGE_DENIED_DETAIL = "You don't have permission to change how unusual activity
 REVIEW_DENIED_DETAIL = "You don't have permission to review unusual activity in this organization."
 
 
-FIRST_USE_SIGNALS = frozenset(NEW_SIGNAL_BY_KIND.values())
-
-
-def _tool_call_detail(call, excerpt_text: str | None) -> AnomalyActivityDetailRead:
+def _tool_call_detail(call, excerpt_text: str) -> AnomalyActivityDetailRead:
     """A tool call as an Owner opening flagged activity reads it, or only `excerpt_text`
     once it is gone. `call` is the tool calls domain's reviewed tool call."""
     if call is None:
         return AnomalyActivityDetailRead(kind=ActivityKind.TOOL_CALL, excerpt=excerpt_text, available=False)
     return AnomalyActivityDetailRead(
         kind=ActivityKind.TOOL_CALL,
-        excerpt=excerpt_text if excerpt_text is not None else tool_call_excerpt(call.tool_name, call.arguments),
+        excerpt=excerpt_text,
         available=True,
         occurred_at=call.occurred_at,
         tool_name=call.tool_name,
@@ -197,10 +191,6 @@ def anomaly_read(anomaly: AgentAnomaly) -> AgentAnomalyRead:
 STORAGE_LAG = timedelta(minutes=2)
 WINDOW = timedelta(hours=1)
 BASELINE = timedelta(days=BASELINE_DAYS)
-# A use stored up to this long after the check had read through still counts as new.
-# Anything older (a backfill, a replay) is learned instead, since it was not new when
-# it happened, or nobody saw it then.
-LATE_USE = timedelta(hours=1)
 # The cost sync runs every 15 minutes. Past this, it has stopped, and its last figures
 # say nothing about what the Agent is doing now.
 COST_SYNC_STALE = timedelta(hours=1)
@@ -226,18 +216,11 @@ class CheckSummary:
 
 
 @dataclass(frozen=True)
-class FirstUse:
-    signal: AnomalySignal
-    subject: str
-    at: datetime
-    uses: int
+class SeenActivity:
+    """What a check saw the Agent use, and how far it read. Learned for the Normal
+    behaviour section; something used for the first time is not flagged (AF-558): what a
+    call does is the activity review's to judge."""
 
-
-@dataclass(frozen=True)
-class FirstUseFindings:
-    """What a check found new, what it saw, and how far it read."""
-
-    first_uses: list[FirstUse]
     seen: list[SeenUse]
     tool_calls_read_through: datetime
     business_actions_read_through: datetime
@@ -361,8 +344,8 @@ class AnomalyCheckService:
     ) -> None:
         # A previous check that died while classifying leaves its alert waiting on it.
         self.repository.give_up_classifying(agent_id)
-        rates, enough, context = self._rate_findings(agent_id, until, cost_until)
-        found = self._first_use_findings(agent_id, until, enough)
+        rates, _, context = self._rate_findings(agent_id, until, cost_until)
+        found = self._seen_activity(agent_id, until)
         started: list[UUID] = []
         alert_deliveries: list[UUID] = []
         with self.repository.check_writes(organization_id, agent_id, version) as writes:
@@ -377,8 +360,6 @@ class AnomalyCheckService:
                         started.append(anomaly_id)
                 else:
                     writes.end_ongoing(signal, at)
-            for use in found.first_uses:
-                started.append(writes.record_first_use(use.signal, use.subject, use.at, use.uses))
             if started:
                 alert_deliveries = writes.record_flagged()
             writes.mark_seen(found.seen)
@@ -551,18 +532,14 @@ class AnomalyCheckService:
             observed_llm_failures=sum(row.failures for row in observed_llm) if observed_llm is not None else None,
         )
 
-    def _first_use_findings(self, agent_id: UUID, until: datetime, enough: bool) -> FirstUseFindings:
-        """What the Agent used for the first time in its baseline window.
-
-        An Agent read for the first time (no state) only learns what it already uses,
-        from its baseline window, and flags nothing: everything would look new.
-        """
+    def _seen_activity(self, agent_id: UUID, until: datetime) -> SeenActivity:
+        """The tools, destinations, integrations and actions the Agent used since the
+        check last read, within its baseline window."""
         state = self.repository.get_state(agent_id)
-        learning = state is None
         tool_calls_after = None if state is None else state.tool_calls_read_through
         actions_after = None if state is None else state.business_actions_read_through
-        # Older activity counts as unseen anyway, and bounding by it keeps the read on
-        # the Agent's recent rows.
+        # Older activity is outside the window anyway, and bounding by it keeps the read
+        # on the Agent's recent rows.
         occurred_since = until - BASELINE
         calls = self.tool_call_service.tool_calls_stored_between(
             agent_id,
@@ -574,73 +551,22 @@ class AnomalyCheckService:
         actions = self.business_value_service.business_actions_stored_between(
             agent_id, after=actions_after, until=until, occurred_since=occurred_since
         )
-        recent: list[tuple[SeenKind, str, datetime]] = []
-        old: list[tuple[SeenKind, str, datetime]] = []
-
-        def observe(kind: SeenKind, subject: str, at: datetime, read_after: datetime | None) -> None:
-            is_recent = read_after is not None and at >= read_after - LATE_USE
-            (recent if is_recent else old).append((kind, subject, at))
-
+        uses: list[tuple[SeenKind, str, datetime]] = []
         for call in calls:
-            observe(SeenKind.TOOL, call.tool_name, call.occurred_at, tool_calls_after)
-            for host in sorted(destination_hosts(call.tool_name, call.arguments)):
-                observe(SeenKind.DESTINATION, host, call.occurred_at, tool_calls_after)
-        for action in actions:
-            observe(SeenKind.INTEGRATION, action.integration, action.occurred_at, actions_after)
-            observe(
-                SeenKind.INTEGRATION_ACTION, f"{action.integration} {action.verb}", action.occurred_at, actions_after
+            uses.append((SeenKind.TOOL, call.tool_name, call.occurred_at))
+            uses.extend(
+                (SeenKind.DESTINATION, host, call.occurred_at)
+                for host in sorted(destination_hosts(call.tool_name, call.arguments))
             )
-        recent_uses, counts = _summarise(recent)
-        old_uses, _ = _summarise(old)
-        # A subject can be both recent and old (a backfill alongside a new use); the
-        # ledger takes it once, spanning both.
-        seen, _ = _summarise([*recent, *old])
-        return FirstUseFindings(
-            first_uses=self._first_uses(agent_id, recent_uses, counts, also_seen=old_uses)
-            if not learning and enough
-            else [],
+        for action in actions:
+            uses.append((SeenKind.INTEGRATION, action.integration, action.occurred_at))
+            uses.append((SeenKind.INTEGRATION_ACTION, f"{action.integration} {action.verb}", action.occurred_at))
+        seen = _summarise(uses)
+        return SeenActivity(
             seen=seen,
             tool_calls_read_through=max(until, tool_calls_after or until),
             business_actions_read_through=max(until, actions_after or until),
         )
-
-    def _first_uses(
-        self,
-        agent_id: UUID,
-        uses: list[SeenUse],
-        counts: dict[tuple[SeenKind, str], int],
-        *,
-        also_seen: list[SeenUse],
-    ) -> list[FirstUse]:
-        """The `uses` not seen in the baseline window before them, counting the ledger
-        and `also_seen` (older uses read in the same check, not yet recorded)."""
-        by_kind: dict[SeenKind, list[SeenUse]] = defaultdict(list)
-        for use in uses:
-            by_kind[use.kind].append(use)
-        older: dict[tuple[SeenKind, str], datetime] = {(use.kind, use.subject): use.last_at for use in also_seen}
-        new_integrations: set[str] = set()
-        first_uses: list[FirstUse] = []
-        for kind in (SeenKind.TOOL, SeenKind.DESTINATION, SeenKind.INTEGRATION, SeenKind.INTEGRATION_ACTION):
-            kind_uses = by_kind.get(kind, [])
-            last_seen = self.repository.last_seen(agent_id, kind, [use.subject for use in kind_uses])
-            for use in kind_uses:
-                seen_at = max(
-                    (at for at in (last_seen.get(use.subject), older.get((kind, use.subject))) if at is not None),
-                    default=None,
-                )
-                if seen_at is not None and seen_at >= use.first_at - BASELINE:
-                    continue
-                if kind is SeenKind.TOOL and use.subject in WORKSPACE_TOOLS:
-                    continue
-                if kind is SeenKind.INTEGRATION:
-                    new_integrations.add(use.subject)
-                # A brand-new integration is one Anomaly, not one more per action on it.
-                if kind is SeenKind.INTEGRATION_ACTION and use.subject.split(" ", 1)[0] in new_integrations:
-                    continue
-                first_uses.append(
-                    FirstUse(NEW_SIGNAL_BY_KIND[kind], use.subject, use.first_at, counts[(use.kind, use.subject)])
-                )
-        return first_uses
 
 
 def _cap_findings(override: AgentAnomalyOverride | None, history: AgentHistory, at: datetime) -> list[RateFinding]:
@@ -663,23 +589,18 @@ def _cap_findings(override: AgentAnomalyOverride | None, history: AgentHistory, 
     ]
 
 
-def _summarise(
-    observations: Iterable[tuple[SeenKind, str, datetime]],
-) -> tuple[list[SeenUse], dict[tuple[SeenKind, str], int]]:
+def _summarise(observations: Iterable[tuple[SeenKind, str, datetime]]) -> list[SeenUse]:
     """One use per kind and subject, spanning its first to last occurrence."""
     first: dict[tuple[SeenKind, str], datetime] = {}
     last: dict[tuple[SeenKind, str], datetime] = {}
-    counts: dict[tuple[SeenKind, str], int] = defaultdict(int)
     for kind, subject, at in observations:
         key = (kind, subject)
         first[key] = min(first.get(key, at), at)
         last[key] = max(last.get(key, at), at)
-        counts[key] += 1
-    uses = [
+    return [
         SeenUse(kind=kind, subject=subject, first_at=first[(kind, subject)], last_at=last[(kind, subject)])
         for kind, subject in first
     ]
-    return uses, counts
 
 
 @inject
@@ -707,7 +628,6 @@ class AnomalyService:
     usage: UsageGuard
     tool_call_service: ToolCallService
     conversation_service: ConversationService
-    business_value_service: BusinessValueService
 
     def get_platform_settings(self, context: CurrentUserContext) -> PlatformAnomalySettingsRead:
         self.platform_admin_service.require_platform_admin(context.user)
@@ -820,32 +740,32 @@ class AnomalyService:
         self, agent_id: UUID, anomaly_id: UUID, context: CurrentUserContext
     ) -> AnomalyActivityDetailRead:
         """The tool call or message an Anomaly flagged, in full while it is still stored,
-        and the messages from the hour before it. For a first use of a tool, destination or
-        integration, the tool call that first used it. Secrets are masked as in the
-        excerpt. A 404 for an Anomaly of another Agent, or one that names no tool call or
-        message, such as a rate."""
+        and the messages from the hour before it. Secrets are masked as in the excerpt. A
+        404 for an Anomaly of another Agent, or one that flagged no single tool call or
+        message."""
         agent = self._require_agent(agent_id, context, PermissionKey.ANOMALY_READ, READ_DENIED_DETAIL)
         anomaly = next(iter(self.anomaly_repository.get_anomalies([anomaly_id])), None)
-        if anomaly is None or anomaly.agent_id != agent.id:
+        if (
+            anomaly is None
+            or anomaly.agent_id != agent.id
+            or anomaly.activity_kind is None
+            or anomaly.activity_id is None
+            or anomaly.activity_excerpt is None
+        ):
             raise AnomalyNotFound()
-        if anomaly.activity_kind is not None and anomaly.activity_id is not None:
-            kind = ActivityKind(anomaly.activity_kind)
-            if kind == ActivityKind.TOOL_CALL:
-                call = next(
-                    iter(self.tool_call_service.tool_calls_by_ids_for_review(agent.id, [anomaly.activity_id])), None
-                )
-                detail = _tool_call_detail(call, anomaly.activity_excerpt)
-            else:
-                message = self.conversation_service.message_for_review(agent.id, anomaly.activity_id)
-                detail = AnomalyActivityDetailRead(kind=kind, excerpt=anomaly.activity_excerpt, available=False)
-                if message is not None:
-                    detail = detail.model_copy(
-                        update={"available": True, "occurred_at": message.occurred_at, "text": shown(message.content)}
-                    )
-        elif AnomalySignal(anomaly.signal) in FIRST_USE_SIGNALS and anomaly.subject:
-            detail = _tool_call_detail(self._first_use_call(agent.id, anomaly), None)
+        kind = ActivityKind(anomaly.activity_kind)
+        if kind == ActivityKind.TOOL_CALL:
+            call = next(
+                iter(self.tool_call_service.tool_calls_by_ids_for_review(agent.id, [anomaly.activity_id])), None
+            )
+            detail = _tool_call_detail(call, anomaly.activity_excerpt)
         else:
-            raise AnomalyNotFound()
+            message = self.conversation_service.message_for_review(agent.id, anomaly.activity_id)
+            detail = AnomalyActivityDetailRead(kind=kind, excerpt=anomaly.activity_excerpt, available=False)
+            if message is not None:
+                detail = detail.model_copy(
+                    update={"available": True, "occurred_at": message.occurred_at, "text": shown(message.content)}
+                )
         if detail.occurred_at is None:
             return detail
         earlier = self.conversation_service.messages_before(
@@ -861,26 +781,6 @@ class AnomalyService:
             for message in earlier
         ]
         return detail
-
-    def _first_use_call(self, agent_id: UUID, anomaly: AgentAnomaly):
-        """The tool call that first used what a first-use Anomaly names, at its start."""
-        signal = AnomalySignal(anomaly.signal)
-        subject = anomaly.subject or ""
-        at = anomaly.started_at
-        if signal == AnomalySignal.NEW_TOOL:
-            return next(iter(self.tool_call_service.tool_calls_at_for_review(agent_id, at, subject)), None)
-        if signal == AnomalySignal.NEW_DESTINATION:
-            return next(
-                (
-                    call
-                    for call in self.tool_call_service.tool_calls_at_for_review(agent_id, at)
-                    if subject in destination_hosts(call.tool_name, call.arguments)
-                ),
-                None,
-            )
-        integration, _, verb = subject.partition(" ")
-        ids = self.business_value_service.tool_calls_behind_actions(agent_id, at, integration, verb or None)
-        return next(iter(self.tool_call_service.tool_calls_by_ids_for_review(agent_id, ids[:1])), None)
 
     def acknowledge(
         self, agent_id: UUID, anomaly_id: UUID, data: AnomalyAcknowledge, context: CurrentUserContext

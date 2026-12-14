@@ -70,13 +70,6 @@ class ToolCallService:
         `hourly_tool_activity`."""
         return self.repository.stored_for_review(agent_id, after=after, after_id=after_id, until=until, limit=limit)
 
-    def tool_calls_at_for_review(
-        self, agent_id: UUID, occurred_at: datetime, tool_name: str | None = None
-    ) -> list[ReviewedToolCall]:
-        """An Agent's tool calls that ran at one moment, in full: what a first use of a
-        tool or destination found. For the anomaly read, which authorizes first."""
-        return self.repository.occurred_at_for_review(agent_id, occurred_at, tool_name)
-
     def tool_calls_by_ids_for_review(self, agent_id: UUID, ids: Collection[UUID]) -> list[ReviewedToolCall]:
         """Those of an Agent's tool calls among `ids` that still exist, in full, for the
         activity review to look at again once they have finished. Background work."""

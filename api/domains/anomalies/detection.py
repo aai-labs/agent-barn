@@ -21,65 +21,6 @@ MIN_ACTIVE_DAYS = 3
 MIN_ERROR_RATE_CALLS = 10
 BASELINE_DAYS = 14
 
-# Built-in tools every Agent has from the start for its own files, sessions, memory,
-# skills and tasks, so their first use is not flagged (it is still learned). File tools
-# can write wherever the pod user can; what a call does is the activity review's to judge. Tools that reach outside it (shell and code execution,
-# the web, a browser, messaging, scheduling, MCP and plugin tools) are not here.
-# Names from each runtime's tool reference: OpenClaw https://docs.openclaw.ai/gateway/config-tools/tool-policy
-# (group:fs without exec, group:sessions, group:memory, group:agents' reads) and Hermes
-# https://hermesagent.com/docs/reference/toolsets-reference (file, session_search, memory,
-# skills, todo, vision, clarify), plus the platform's own task tool.
-WORKSPACE_TOOLS = frozenset(
-    {
-        # OpenClaw
-        "ls",
-        "read",
-        "write",
-        "edit",
-        "apply_patch",
-        "sessions",
-        "sessions_list",
-        "sessions_history",
-        "sessions_search",
-        "session_status",
-        "session_project",
-        "sessions_yield",
-        "agents_wait",
-        "agents_list",
-        "subagents",
-        "presence",
-        "suggest_task",
-        "dismiss_task",
-        "memory_search",
-        "memory_get",
-        "personal_instructions",
-        "get_goal",
-        "create_goal",
-        "update_goal",
-        "progress_card",
-        "ask_user",
-        "skills_search",
-        "skills_read",
-        "skill_library",
-        "view_image",
-        # Hermes
-        "read_file",
-        "write_file",
-        "patch",
-        "search_files",
-        "session_search",
-        "memory",
-        "skills_list",
-        "skill_view",
-        "skill_manage",
-        "todo_list",
-        "vision_analyze",
-        "clarify",
-        # The platform's own
-        "agentbarn_task",
-    }
-)
-
 
 class Sensitivity(StrEnum):
     LOW = "LOW"
