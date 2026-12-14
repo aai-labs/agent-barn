@@ -42,7 +42,7 @@ volumeStats:
   resources:
     requests:
       cpu: 5m
-      memory: 16Mi
+      memory: 48Mi
     limits:
       cpu: 50m
       memory: 48Mi

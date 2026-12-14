@@ -100,7 +100,7 @@ prometheus:
           - name: volume-stats
             containerPort: 9101
         resources:
-          requests: {cpu: 5m, memory: 16Mi}
+          requests: {cpu: 5m, memory: 48Mi}
           limits: {cpu: 50m, memory: 48Mi}
         securityContext:
           runAsNonRoot: true
@@ -668,7 +668,7 @@ prometheus:
           - name: volume-stats
             containerPort: 9101
         resources:
-          requests: {cpu: 5m, memory: 16Mi}
+          requests: {cpu: 5m, memory: 48Mi}
           limits: {cpu: 50m, memory: 48Mi}
         securityContext:
           runAsNonRoot: true
