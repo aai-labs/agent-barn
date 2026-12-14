@@ -43,7 +43,7 @@ from api.domains.agents.builders.hermes import (
     bot_passthrough_names,
     with_passthrough_placeholders,
 )
-from api.domains.agents.runtime_policy import build_scheduled_runs_policy_md
+from api.domains.agents.runtime_policy import build_precedence_policy_md, build_scheduled_runs_policy_md
 from api.domains.communications.models import ConversationLocation
 from api.domains.communications.plugins.agentbarn_telegram import AgentBarnTelegramRuntime
 from api.domains.file_sync.rules import rules_manifest
@@ -564,7 +564,7 @@ def test_config_map_contains_runtime_adapter_and_scoped_slack_access_plugin() ->
     assert not any("allowlist" in name or "deny-dms" in name for name in config_map.data)
 
 
-def test_soul_md_carries_the_scheduled_runs_policy() -> None:
+def test_soul_md_carries_the_precedence_and_scheduled_runs_policies() -> None:
     """Pinned Hermes builds a cron run with `skip_context_files` unless the job has a
     workdir, so it loads SOUL.md but not /workspace/AGENTS.md. The scheduled-runs
     policy appended to AGENTS.md never reached those runs, and a Scrum Master's cron
@@ -584,7 +584,7 @@ def test_soul_md_carries_the_scheduled_runs_policy() -> None:
     )
 
     assert config_map.data["SOUL.md"].startswith("soul")
-    assert build_scheduled_runs_policy_md() in config_map.data["SOUL.md"]
+    assert config_map.data["SOUL.md"].endswith(build_precedence_policy_md() + build_scheduled_runs_policy_md())
 
 
 def test_runtime_secret_contains_only_runtime_and_llm_credentials() -> None:

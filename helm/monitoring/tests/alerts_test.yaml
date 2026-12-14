@@ -398,6 +398,148 @@ tests:
         alertname: AgentVolumeNearlyFull
         exp_alerts: []
 
+  # --- Volumes that can't be measured stay quiet: no claim known to
+  # kube-state-metrics (another volume's claim doesn't count), or zero bytes
+  # reported. Neither is the node's disk either. ---
+  - interval: 1m
+    input_series:
+      - series: 'agent_volume_size_bytes{job="agent", app="agent-noclaim", agent_name="nia", org_name="acme", node="n1"}'
+        values: "100x30"
+      - series: 'agent_volume_used_bytes{job="agent", app="agent-noclaim", agent_name="nia", org_name="acme", node="n1"}'
+        values: "95x30"
+      - series: 'agent_volume_available_bytes{job="agent", app="agent-noclaim", agent_name="nia", org_name="acme", node="n1"}'
+        values: "5x30"
+      - series: 'agent_volume_size_bytes{job="agent", app="agent-zero", agent_name="zed", org_name="acme", node="n1"}'
+        values: "0x30"
+      - series: 'agent_volume_used_bytes{job="agent", app="agent-zero", agent_name="zed", org_name="acme", node="n1"}'
+        values: "0x30"
+      - series: 'agent_volume_available_bytes{job="agent", app="agent-zero", agent_name="zed", org_name="acme", node="n1"}'
+        values: "0x30"
+      - series: 'platform_volume_size_bytes{job="volume-stats", claim="data-postgres-app-0", pod="postgres-app-0", node="n1"}'
+        values: "100x30"
+      - series: 'platform_volume_used_bytes{job="volume-stats", claim="data-postgres-app-0", pod="postgres-app-0", node="n1"}'
+        values: "95x30"
+      - series: 'platform_volume_available_bytes{job="volume-stats", claim="data-postgres-app-0", pod="postgres-app-0", node="n1"}'
+        values: "5x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="agent-zero"}'
+        values: "100x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="agent-other"}'
+        values: "100x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AgentVolumeNearlyFull
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PlatformVolumeNearlyFull
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: NodeDiskNearlyFull
+        exp_alerts: []
+
+  # --- PlatformVolumeNearlyFull: a database volume from its volume-stats
+  # sidecar, warning at 75% after 15m; never an Agent alert. ---
+  - interval: 1m
+    input_series:
+      - series: 'platform_volume_size_bytes{job="volume-stats", claim="data-postgres-app-0", pod="postgres-app-0", node="n1"}'
+        values: "100x30"
+      - series: 'platform_volume_used_bytes{job="volume-stats", claim="data-postgres-app-0", pod="postgres-app-0", node="n1"}'
+        values: "80x30"
+      - series: 'platform_volume_available_bytes{job="volume-stats", claim="data-postgres-app-0", pod="postgres-app-0", node="n1"}'
+        values: "20x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="data-postgres-app-0"}'
+        values: "100x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PlatformVolumeNearlyFull
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PlatformVolumeNearlyFull
+        exp_alerts:
+          - exp_labels: {severity: warning, job: volume-stats, claim: data-postgres-app-0, pod: postgres-app-0, node: n1}
+            exp_annotations:
+              summary: Platform volume data-postgres-app-0 has used 80% of its space.
+              description: The volume data-postgres-app-0 (pod postgres-app-0) is filling. What writes to it stops once it is full.
+      - eval_time: 20m
+        alertname: AgentVolumeNearlyFull
+        exp_alerts: []
+
+  # --- PlatformVolumeNearlyFull: Garage's own disk figures, total minus
+  # available as used; over 90% is critical beside the warning. ---
+  - interval: 1m
+    input_series:
+      - series: 'garage_local_disk_total{job="garage", volume="data", claim="data-garage-0", pod="garage-0", node="n1"}'
+        values: "100x30"
+      - series: 'garage_local_disk_avail{job="garage", volume="data", claim="data-garage-0", pod="garage-0", node="n1"}'
+        values: "5x30"
+      - series: 'garage_local_disk_total{job="garage", volume="metadata", claim="metadata-garage-0", pod="garage-0", node="n1"}'
+        values: "100x30"
+      - series: 'garage_local_disk_avail{job="garage", volume="metadata", claim="metadata-garage-0", pod="garage-0", node="n1"}'
+        values: "90x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="data-garage-0"}'
+        values: "100x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="metadata-garage-0"}'
+        values: "100x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PlatformVolumeNearlyFull
+        exp_alerts:
+          - exp_labels: {severity: warning, job: garage, volume: data, claim: data-garage-0, pod: garage-0, node: n1}
+            exp_annotations:
+              summary: Platform volume data-garage-0 has used 95% of its space.
+              description: The volume data-garage-0 (pod garage-0) is filling. What writes to it stops once it is full.
+          - exp_labels: {severity: critical, job: garage, volume: data, claim: data-garage-0, pod: garage-0, node: n1}
+            exp_annotations:
+              summary: Platform volume data-garage-0 has used 95% of its space.
+              description: The volume data-garage-0 (pod garage-0) is nearly full. What writes to it stops once it is.
+
+  # --- NodeDiskNearlyFull: on storage that doesn't enforce sizes
+  # (local-path) every volume reports its node's disk, far larger than its
+  # claim. No volume alert fires for those; the node's disk alerts once, at
+  # the fullest figure on it. A node under 75% stays quiet. ---
+  - interval: 1m
+    input_series:
+      - series: 'agent_volume_size_bytes{job="agent", app="agent-host", agent_name="hal", org_name="acme", node="n1"}'
+        values: "1000x30"
+      - series: 'agent_volume_used_bytes{job="agent", app="agent-host", agent_name="hal", org_name="acme", node="n1"}'
+        values: "800x30"
+      - series: 'agent_volume_available_bytes{job="agent", app="agent-host", agent_name="hal", org_name="acme", node="n1"}'
+        values: "200x30"
+      - series: 'platform_volume_size_bytes{job="volume-stats", claim="data-postgres-app-0", pod="postgres-app-0", node="n1"}'
+        values: "1000x30"
+      - series: 'platform_volume_used_bytes{job="volume-stats", claim="data-postgres-app-0", pod="postgres-app-0", node="n1"}'
+        values: "850x30"
+      - series: 'platform_volume_available_bytes{job="volume-stats", claim="data-postgres-app-0", pod="postgres-app-0", node="n1"}'
+        values: "150x30"
+      - series: 'agent_volume_size_bytes{job="agent", app="agent-calm", agent_name="cal", org_name="acme", node="n2"}'
+        values: "1000x30"
+      - series: 'agent_volume_used_bytes{job="agent", app="agent-calm", agent_name="cal", org_name="acme", node="n2"}'
+        values: "500x30"
+      - series: 'agent_volume_available_bytes{job="agent", app="agent-calm", agent_name="cal", org_name="acme", node="n2"}'
+        values: "500x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="agent-host"}'
+        values: "100x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="data-postgres-app-0"}'
+        values: "100x30"
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", namespace="agent-farm", persistentvolumeclaim="agent-calm"}'
+        values: "100x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NodeDiskNearlyFull
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: NodeDiskNearlyFull
+        exp_alerts:
+          - exp_labels: {severity: warning, node: n1}
+            exp_annotations:
+              summary: The disk of node n1 is 85% full.
+              description: Volumes on storage that doesn't enforce sizes share the disk of node n1. Once it is full, none of them can be written to.
+      - eval_time: 20m
+        alertname: AgentVolumeNearlyFull
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PlatformVolumeNearlyFull
+        exp_alerts: []
+
   # --- AgentsInErrorState: max() — a fresh replica's default-0 gauge must
   # not mask the real count, and no pod labels leak into the alert ---
   - interval: 1m

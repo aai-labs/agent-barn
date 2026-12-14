@@ -13,6 +13,10 @@ Related context: [Web Chat](../web-chat.md), [runtime and deployment](../../arch
 
 ## Changes
 
+### 2026-12-10 — AF-545: connection links as cards
+
+- Added: an Agent's link to add or replace one of its API connections shows under its message as a card instead of the bare link, with the service's name and base URL, a note that the key is entered in Agent Barn and never in chat, and **Add key** or **Replace key**. The button opens the connect page's form in a dialog over the chat, with the page's permission checks. Links to another Agent, Organization or host stay plain links; Slack and other channels keep the plain link to the page. See [Connecting from chat](../integrations.md#connecting-from-chat).
+
 ### 2026-12-10 — The chats in the top bar's section menu
 
 - Changed: below the desktop layout, while Chat is open, the section menu in the top bar lists the chats and New chat above the Agent's sections. On a phone they were reachable only from the small "Chats" button in the chat's header.

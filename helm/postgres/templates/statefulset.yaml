@@ -48,6 +48,45 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql
+        {{- if .Values.volumeStats.enabled }}
+        # The data volume's figures for the platform volume alerts (files/volume_stats.py).
+        - name: volume-stats
+          image: {{ .Values.volumeStats.image | quote }}
+          command: ["python3", "/opt/volume-stats/volume_stats.py"]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # The claim the volumeClaimTemplate below makes for this pod.
+            - name: CLAIM
+              value: "data-$(POD_NAME)"
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          ports:
+            - name: volume-stats
+              containerPort: 9101
+          resources:
+            {{- toYaml .Values.volumeStats.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /volume
+              readOnly: true
+            - name: volume-stats
+              mountPath: /opt/volume-stats
+              readOnly: true
+      volumes:
+        - name: volume-stats
+          configMap:
+            name: {{ .Release.Name }}-volume-stats
+        {{- end }}
   volumeClaimTemplates:
     - metadata:
         name: data

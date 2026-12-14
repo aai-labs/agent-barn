@@ -712,10 +712,13 @@ class CostRepository:
         self,
         window: StatsWindow,
         filters: CostFilter,
+        *,
+        name_spend_without_agent: bool = False,
     ) -> list[tuple[UUID | None, str | None, Decimal, int, int, int]]:
         """Agents ranked by spend, biggest first.
         Unlike `spend_by_agent_series` this is not capped.
         """
+        unassigned_name = sa.case((col(CostRecord.agent_id).is_(None), col(CostRecord.agent_name)))
         # sa.select: sqlmodel's typed overloads stop short of five columns.
         query = (
             sa.select(
@@ -727,7 +730,7 @@ class CostRepository:
                 sa.func.coalesce(sa.func.sum(col(CostRecord.completion_tokens)), 0),
             )
             .where(*self._predicates(window, filters))
-            .group_by(col(CostRecord.agent_id))
+            .group_by(col(CostRecord.agent_id), *([unassigned_name] if name_spend_without_agent else []))
             .order_by(sa.desc("spend"))
         )
         with self.delegate.engine.connect() as connection:

@@ -116,9 +116,9 @@ One cron job drives proactive review health checks. It is created by the Setup F
 
 Read USER.md first. Get `Primary code host`, `Repo owner`, `Repository`, `Team lead Slack handle`, and `Primary review Slack channel`.
 
-1. **Guard**: If `Setup complete: yes` is absent from USER.md, reply `HEARTBEAT_OK` and stop.
+1. **Guard**: If `Setup complete: yes` is absent from USER.md, reply `NO_REPLY` and stop.
 
-2. **Timing guard**: If the current time is between 22:00 and 08:00 in the operator's timezone, reply `HEARTBEAT_OK` and stop. Do not prompt during nighttime wakes.
+2. **Timing guard**: If the current time is between 22:00 and 08:00 in the operator's timezone, reply `NO_REPLY` and stop. Do not prompt during nighttime wakes.
 
 3. **Fetch open PRs**: Using `aai-cli`, list all open PRs for the configured repository.
    - Bitbucket: read `./skills/aai-bitbucket/SKILL.md` first, then:
@@ -128,7 +128,7 @@ Read USER.md first. Get `Primary code host`, `Repo owner`, `Repository`, `Team l
    - GitLab: read `./skills/aai-gitlab/SKILL.md` first, then:
      `aai-cli gitlab mrs list --project <group/project> --state opened --profile gitlab-work`
 
-4. **No open PRs**: If the list is empty, reply `HEARTBEAT_OK`.
+4. **No open PRs**: If the list is empty, reply `NO_REPLY`.
 
 5. **Compose the PR summary**: For each open PR collect: number, title, author, age (days open), and whether it already has review activity (comments or approvals). Sort by age descending.
 
