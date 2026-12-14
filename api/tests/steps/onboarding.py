@@ -54,3 +54,28 @@ def the_tier_is_offered(key: str = FREE_TIER_KEY, *, offered: bool = True):
             session.commit()
 
     return step
+
+
+def sign_up_domains_are(
+    mode: str,
+    *,
+    blocked: list[str] | None = None,
+    allowed: list[str] | None = None,
+    may_subscribe: bool = False,
+):
+    """The sign-up domain policy on the saved trial settings, which must already exist."""
+
+    def step(context):
+        delegate = context.injector.get(PostgresRepositoryDelegate)
+        with Session(delegate.engine) as session:
+            settings = session.get_one(PlatformTrialSettings, 1)
+            settings.signup_domain_mode = mode
+            if blocked is not None:
+                settings.blocked_domains = blocked
+            if allowed is not None:
+                settings.allowed_domains = allowed
+            settings.refused_domains_may_subscribe = may_subscribe
+            session.add(settings)
+            session.commit()
+
+    return step

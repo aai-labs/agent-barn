@@ -97,3 +97,23 @@ def validate_files(files: Sequence[tuple[str, str]], *, entry_path: str = DEFAUL
         raise ValueError(f"A skill must include its entry-point file {DEFAULT_ENTRY_PATH!r}")
 
     return sorted(normalized, key=lambda pair: pair[0])
+
+
+def entry_declares_description(content: str) -> bool:
+    """Whether a SKILL.md opens with YAML frontmatter that has a non-empty ``description``.
+
+    OpenClaw refuses to load a Skill without it, logging
+    ``Skipping invalid skill ... description is required``, so the Agent never
+    sees the Skill. This is a line check, not a YAML parse: it only answers whether
+    a top-level-looking ``description:`` key has a value.
+    """
+    lines = content.lstrip("\ufeff").splitlines()
+    if not lines or lines[0].strip() != "---":
+        return False
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return False
+        key, separator, value = line.partition(":")
+        if separator and key.strip() == "description":
+            return bool(value.strip().strip("\"'"))
+    return False
