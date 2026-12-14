@@ -263,6 +263,50 @@ test.describe("Agent · Unusual activity", () => {
     );
   });
 
+  test("a first use opens to the tool call that first used it", async ({ page }) => {
+    const flagged = mockAnomaly({
+      id: "aaaaaaaa-0000-4000-8000-0000000000d3",
+      signal: "NEW_TOOL",
+      subject: "execute_code",
+      observed_value: 1,
+      usual_value: null,
+      threshold: null,
+      ended_at: "2026-11-16T09:15:00Z",
+    });
+    const { anomaliesPage } = await openTab(page, {
+      anomalies: [flagged],
+      activityDetails: {
+        "aaaaaaaa-0000-4000-8000-0000000000d3": {
+          kind: "TOOL_CALL",
+          excerpt: 'execute_code {"code": "print(1)"}',
+          available: true,
+          occurred_at: "2026-11-16T09:15:00Z",
+          tool_name: "execute_code",
+          status: "SUCCESS",
+          arguments: '{\n  "code": "print(1)"\n}',
+          result: null,
+          text: null,
+          earlier_messages: [],
+        },
+      },
+    });
+
+    const anomaly = anomaliesPage.anomalies().first();
+    await anomaly.getByRole("button", { name: "Show details" }).click();
+
+    const details = anomaly.getByRole("region", { name: "Details" });
+    await expect(details.getByTestId("activity-arguments")).toContainText('"code": "print(1)"');
+    await expect(details).toContainText("No result was recorded.");
+    await expect(details).toContainText("No messages in the hour before.");
+  });
+
+  test("a rate has no details to open", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, { anomalies: [mockAnomaly()] });
+
+    await expect(anomaliesPage.anomalies().first()).toBeVisible();
+    await expect(anomaliesPage.anomalies().first().getByRole("button", { name: "Show details" })).toHaveCount(0);
+  });
+
   test("a concerning message says which way it went and what it said", async ({ page }) => {
     const { anomaliesPage } = await openTab(page, {
       anomalies: [

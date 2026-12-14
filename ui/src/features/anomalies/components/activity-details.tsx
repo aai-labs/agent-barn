@@ -40,9 +40,11 @@ function Detail({ detail }: { detail: AnomalyActivityDetail }) {
   if (!detail.available) {
     return (
       <p className="m-0 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
-        {toolCall
-          ? "The full tool call is no longer available. Only the excerpt above was kept."
-          : "The full message is no longer available. Only the excerpt above was kept."}
+        {detail.excerpt === null
+          ? "The tool call that first used it is no longer available."
+          : toolCall
+            ? "The full tool call is no longer available. Only the excerpt above was kept."
+            : "The full message is no longer available. Only the excerpt above was kept."}
       </p>
     );
   }
@@ -100,7 +102,8 @@ function Detail({ detail }: { detail: AnomalyActivityDetail }) {
   );
 }
 
-/** A flagged tool call or message in full, with what came before it, read when opened. */
+/** A flagged tool call or message in full, or the tool call behind a first use, with what
+ * came before it, read when opened. */
 export function ActivityDetails({ agentId, anomalyId }: { agentId: string; anomalyId: string }) {
   const [open, setOpen] = useState(false);
   const regionId = useId();

@@ -102,10 +102,12 @@ export const EarlierMessageSchema = z.object({
 });
 export type EarlierMessage = z.infer<typeof EarlierMessageSchema>;
 
-/** The tool call or message risky activity was, in full while it is still stored. */
+/** The tool call or message risky activity was, or the tool call that first used what a
+ * first use names, in full while it is still stored. */
 export const AnomalyActivityDetailSchema = z.object({
   kind: ActivityKindSchema,
-  excerpt: z.string(),
+  // Null for a first use whose tool call is gone.
+  excerpt: z.string().nullable(),
   // False once the tool call or message is gone: only the excerpt is left.
   available: z.boolean(),
   occurredAt: z.string().nullish(),
