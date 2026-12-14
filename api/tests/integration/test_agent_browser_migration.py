@@ -12,7 +12,7 @@ from hamcrest import assert_that, contains_inanyorder, equal_to, has_entries
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
-PRE_MIGRATION_REVISION = "a7d1f5c93e28"
+PRE_MIGRATION_REVISION = "f2c8d4b6a017"
 AGENT_BROWSER_REVISION = "3d87eabae790"
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 

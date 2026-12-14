@@ -14,7 +14,7 @@ from uuid import uuid4, uuid7
 
 import pytest
 from fastapi import status
-from hamcrest import assert_that, contains_exactly, equal_to, has_entries, has_item, none, not_none
+from hamcrest import assert_that, contains_exactly, contains_inanyorder, equal_to, has_entries, has_item, none, not_none
 from kubernetes.client import (
     CoreV1Event,
     V1ContainerState,
@@ -58,6 +58,8 @@ from api.domains.agents.models import Agent, AgentRestorePoint, AgentStatus, Res
 from api.domains.agents.repository import AgentRepository
 from api.domains.conversations.models import MessageDirection
 from api.domains.environment_health import cluster
+from api.domains.environment_health.models import VolumeUsageLevel, VolumeUsageSource
+from api.domains.environment_health.service import EnvironmentHealthService
 from api.domains.restore_points.repository import RestorePointRepository
 from api.infrastructure.kubernetes.client import KubernetesClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -1256,3 +1258,205 @@ def test_one_node_that_cannot_answer_keeps_the_others_readings():
         usage = _usage_by_name(body)
         assert_that(usage["data-postgres-app-0"], has_entries(level="ok", source="kubelet"))
         assert_that(usage["data-garage-0"], has_entries(level="not_measured", not_measured="no_reading"))
+
+
+# --- Each Agent's volume, for the storage alerts and the Agent's storage tile (AF-543) ---
+
+
+def _health_service(context) -> EnvironmentHealthService:
+    return context.injector.get(EnvironmentHealthService)
+
+
+def test_each_agents_own_volume_is_measured_the_way_the_page_measures_it():
+    with given([*_BASE_GIVEN, _two_organizations("env-av-a@example.com", "env-av-b@example.com")]) as context:
+        _quiet_cluster(context)
+        ada = context.ada.id
+        k8s = _cluster(context)
+        restore_point_labels = {**_agent_labels(ada), "agentbarn.io/component": "restore-point"}
+        k8s.list_pvcs.return_value = [
+            _claim(f"agent-{ada}", "1Gi", _agent_labels(ada)),
+            _claim("restore-point-1", "1Gi", restore_point_labels),
+            _claim("data-postgres-app-0", "10Gi"),
+        ]
+        k8s.list_pods.return_value = [
+            _mounting_pod(f"agent-{ada}-0", f"agent-{ada}", _agent_labels(ada), node="node-a"),
+            _mounting_pod("postgres-app-0", "data-postgres-app-0", node="node-b"),
+        ]
+        summaries = {
+            _NODE_ADDRESSES["node-a"]: _kubelet_summary(f"agent-{ada}", size=_GiB, used=_GiB // 2),
+            _NODE_ADDRESSES["node-b"]: _kubelet_summary("data-postgres-app-0", size=10 * _GiB, used=_GiB),
+        }
+        k8s.kubelet_stats_summary.side_effect = lambda address: summaries[address]
+
+        usage = _health_service(context).agent_volume_usage()
+
+        # Neither the platform's volume nor the restore point's: only each Agent's own.
+        assert_that(list(usage), contains_exactly(ada))
+        row = usage[ada]
+        assert_that(row.used_bytes, equal_to(_GiB // 2))
+        assert_that(row.level, equal_to(VolumeUsageLevel.OK))
+        assert_that(row.source, equal_to(VolumeUsageSource.KUBELET))
+        assert row.agent is not None
+        assert_that(row.agent.organization_id, equal_to(context.acme.id))
+
+
+def test_without_the_kubelet_an_agent_speaks_for_its_volume_and_a_stopped_one_keeps_its_last_figure():
+    with given([*_BASE_GIVEN, _two_organizations("env-av-c@example.com", "env-av-d@example.com")]) as context:
+        _quiet_cluster(context)
+        ada, cy = context.ada.id, context.cy.id
+        k8s = _cluster(context)
+        stopped_claim = _claim(f"agent-{cy}", "1Gi", _agent_labels(cy))
+        # A last figure counts only once its claim is known to predate it.
+        stopped_claim.metadata.creation_timestamp = datetime(2026, 11, 1, tzinfo=UTC)
+        k8s.list_pvcs.return_value = [_claim(f"agent-{ada}", "1Gi", _agent_labels(ada)), stopped_claim]
+        k8s.list_pods.return_value = [_mounting_pod(f"agent-{ada}-0", f"agent-{ada}", _agent_labels(ada))]
+        k8s.kubelet_stats_summary.side_effect = ApiException(status=403, reason="Forbidden")
+        measured_at = datetime(2026, 12, 6, 9, 30, tzinfo=UTC)
+        target = {"app": f"agent-{cy}", "job": "agent"}
+
+        def answer(promql: str, at):
+            if "last_over_time" in promql:
+                return [
+                    *(
+                        PrometheusSample({**target, "__name__": sample.labels["__name__"]}, sample.value)
+                        for sample in _volume_gauges(cy, size=_GiB, used=int(0.95 * _GiB))
+                    ),
+                    PrometheusSample({**target, "figure": "measured_at"}, measured_at.timestamp()),
+                ]
+            if "agent_volume" in promql:
+                return _volume_gauges(ada, size=_GiB, used=int(0.8 * _GiB))
+            return []
+
+        _prometheus(context).query.side_effect = answer
+
+        usage = _health_service(context).agent_volume_usage()
+
+        assert_that(usage[ada].level, equal_to(VolumeUsageLevel.WARNING))
+        assert_that(usage[ada].source, equal_to(VolumeUsageSource.AGENT))
+        assert_that(usage[ada].last_measured_at, none())
+        assert_that(usage[cy].level, equal_to(VolumeUsageLevel.CRITICAL))
+        assert_that(usage[cy].last_measured_at, equal_to(measured_at))
+
+
+@pytest.mark.parametrize("failing", ["pods", "claims", "prometheus"])
+def test_a_read_that_fails_is_raised_rather_than_reported_as_nothing_measured(failing):
+    # Read as "not measured", a passing outage would look like every volume emptying.
+    with given(
+        [*_BASE_GIVEN, _two_organizations(f"env-av-{failing}-a@example.com", f"env-av-{failing}-b@example.com")]
+    ) as context:
+        _quiet_cluster(context)
+        ada = context.ada.id
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [_claim(f"agent-{ada}", "1Gi", _agent_labels(ada))]
+        k8s.list_pods.return_value = [_mounting_pod(f"agent-{ada}-0", f"agent-{ada}", _agent_labels(ada))]
+        if failing == "pods":
+            k8s.list_pods.side_effect = ApiException(status=500, reason="Internal Server Error")
+        elif failing == "claims":
+            k8s.list_pvcs.side_effect = ApiException(status=500, reason="Internal Server Error")
+        else:
+
+            def answer(promql: str, at):
+                if "last_over_time" not in promql and "agent_volume" in promql:
+                    raise PrometheusError("Prometheus request failed: ReadTimeout")
+                return []
+
+            _prometheus(context).query.side_effect = answer
+
+        with pytest.raises((ApiException, PrometheusError)):
+            _health_service(context).agent_volume_usage()
+
+
+# --- Platform volumes, for the platform storage alerts (AF-544) -----------------
+
+
+def _sidecar_gauges(claim: str, *, size: int, used: int) -> list[PrometheusSample]:
+    target = {"claim": claim, "job": "volume-stats"}
+    return [
+        PrometheusSample({**target, "__name__": "platform_volume_size_bytes"}, float(size)),
+        PrometheusSample({**target, "__name__": "platform_volume_used_bytes"}, float(used)),
+        PrometheusSample({**target, "__name__": "platform_volume_available_bytes"}, float(size - used)),
+    ]
+
+
+def _answer_platform(samples: list[PrometheusSample]):
+    def answer(promql: str, at):
+        return samples if "platform_volume" in promql else []
+
+    return answer
+
+
+def test_without_the_kubelet_the_page_shows_what_is_measured_beside_a_platform_volume():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-vol-sidecar@example.com")]) as context:
+        _quiet_cluster(context)
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [_claim("data-postgres-app-0", "10Gi")]
+        k8s.list_pods.return_value = [_mounting_pod("postgres-app-0", "data-postgres-app-0")]
+        k8s.kubelet_stats_summary.side_effect = ApiException(status=403, reason="Forbidden")
+        _prometheus(context).query.side_effect = _answer_platform(
+            _sidecar_gauges("data-postgres-app-0", size=10 * _GiB, used=8 * _GiB)
+        )
+
+        body = _get(context).json()
+
+        assert_that(_usage_by_name(body)["data-postgres-app-0"], has_entries(level="warning", source="platform"))
+
+
+def test_platform_volumes_and_node_disks_are_measured_for_the_alerts():
+    with given([*_BASE_GIVEN, _two_organizations("env-pv-a@example.com", "env-pv-b@example.com")]) as context:
+        _quiet_cluster(context)
+        ada = context.ada.id
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [
+            _claim(f"agent-{ada}", "1Gi", _agent_labels(ada)),
+            _claim("data-postgres-app-0", "10Gi"),
+            _claim("storage-prometheus-server-0", "10Gi"),
+        ]
+        k8s.list_pods.return_value = [
+            _mounting_pod(f"agent-{ada}-0", f"agent-{ada}", _agent_labels(ada), node="node-a"),
+            _mounting_pod("postgres-app-0", "data-postgres-app-0", node="node-a"),
+            _mounting_pod("prometheus-server-0", "storage-prometheus-server-0", node="node-b"),
+        ]
+        k8s.kubelet_stats_summary.side_effect = ApiException(status=403, reason="Forbidden")
+        _prometheus(context).query.side_effect = _answer_platform(
+            [
+                *_sidecar_gauges("data-postgres-app-0", size=10 * _GiB, used=int(9.5 * _GiB)),
+                # Storage that doesn't enforce sizes: the node's disk, not the claim.
+                *_sidecar_gauges("storage-prometheus-server-0", size=200 * _GiB, used=160 * _GiB),
+            ]
+        )
+
+        usage = _health_service(context).platform_volume_usage()
+
+        # Only the platform's volumes, never an Agent's.
+        by_name = {row.name: row for row in usage.volumes}
+        assert_that(list(by_name), contains_inanyorder("data-postgres-app-0", "storage-prometheus-server-0"))
+        assert_that(by_name["data-postgres-app-0"].level, equal_to(VolumeUsageLevel.CRITICAL))
+        assert_that(by_name["storage-prometheus-server-0"].level, equal_to(VolumeUsageLevel.NOT_MEASURED))
+        (disk,) = usage.nodes
+        assert_that(disk.node, equal_to("node-b"))
+        assert_that(disk.used_ratio, equal_to(0.8))
+        assert_that(disk.level, equal_to(VolumeUsageLevel.WARNING))
+
+
+@pytest.mark.parametrize("failing", ["pods", "claims", "prometheus"])
+def test_a_failed_platform_read_is_raised_rather_than_reported_as_nothing_measured(failing):
+    with given([*_BASE_GIVEN, *_platform_admin(f"env-admin-pv-{failing}@example.com")]) as context:
+        _quiet_cluster(context)
+        k8s = _cluster(context)
+        k8s.list_pvcs.return_value = [_claim("data-postgres-app-0", "10Gi")]
+        k8s.list_pods.return_value = [_mounting_pod("postgres-app-0", "data-postgres-app-0")]
+        if failing == "pods":
+            k8s.list_pods.side_effect = ApiException(status=500, reason="Internal Server Error")
+        elif failing == "claims":
+            k8s.list_pvcs.side_effect = ApiException(status=500, reason="Internal Server Error")
+        else:
+
+            def answer(promql: str, at):
+                if "platform_volume" in promql:
+                    raise PrometheusError("Prometheus request failed: ReadTimeout")
+                return []
+
+            _prometheus(context).query.side_effect = answer
+
+        with pytest.raises((ApiException, PrometheusError)):
+            _health_service(context).platform_volume_usage()

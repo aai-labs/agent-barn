@@ -214,6 +214,9 @@ class StorageMoveService:
         if volume_bytes is None:
             volume_bytes = self.agent_storage_sizes.resolve(agent.storage_move_target_size_id).storage_bytes
         self.repository.record_provisioned_storage(agent.id, volume_bytes)
+        # How full the old volume was, and the alert it raised, no longer describe the Agent:
+        # the new volume is measured, and alerts, afresh.
+        self.repository.forget_volume_state(agent.id)
         self._record_size(agent, actor, actor_display)
         backup_id = agent.storage_move_restore_point_id
         if agent.storage_move_restart and not self.agents.start_for_storage_move(agent.id, actor):
