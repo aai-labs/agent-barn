@@ -17,5 +17,5 @@ You have a headless browser, the `agent-browser` command. Before first use, run
 screenshots; use web tools to read and search. It installs at start; if
 it is missing, read `{BROWSER_DIR}/install.log`. Only `/home/node/.openclaw` survives
 a restart, so install other browser tools under `{BROWSER_DIR}`. Run
-`agent-browser close` when done.
+`agent-browser close` when done. Never pass `--no-sandbox`.
 """
