@@ -63,6 +63,7 @@ from api.domains.events.catalog import (
     AGENT_GENERAL_ACCESS_CHANGED,
     AGENT_LLM_BUDGET_CHANGED,
     AGENT_MANAGED_UPDATE_BACKUP_SKIPPED,
+    AGENT_MEMORY_ENABLED,
     AGENT_QUARANTINE_RELEASED,
     AGENT_QUARANTINED,
     AGENT_SECRET_ADDED,
@@ -1270,6 +1271,25 @@ class AgentRepository:
             )
             self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
             event_ids = [event.event_id]
+            if agent.memory_enabled:
+                # Memory on by default is still memory turned on: audit and adoption count it.
+                memory_event = EVENT_REGISTRY.build_event(
+                    event_name=AGENT_MEMORY_ENABLED,
+                    schema_version=1,
+                    occurred_at=event.occurred_at,
+                    organization_id=agent.organization_id,
+                    actor=actor,
+                    subject=event.subject,
+                    correlation_id=event.correlation_id,
+                    payload={
+                        "organization_id": agent.organization_id,
+                        "agent_id": agent.id,
+                        "actor_display": actor_display or "",
+                        "subject_display": agent.name,
+                    },
+                )
+                self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=memory_event)
+                event_ids.append(memory_event.event_id)
             if size is not None:
                 event_ids.append(
                     self._stage_agent_size_changed(

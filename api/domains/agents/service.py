@@ -1260,6 +1260,11 @@ class AgentService:
             )
             return self._create_agent(definition, context, parent_agent_id=parent.id, bot_slot=slot)
 
+    def _memory_on_by_default(self, organization_id: UUID) -> bool:
+        """A new Agent remembers wherever Agent Memory is deployed and its Tier includes it.
+        Owners can still turn it off; Agents hired before this default keep their setting."""
+        return self.config.is_agent_memory_available and self.usage.allows(organization_id, UsageAction.ENABLE_MEMORY)
+
     def _bot_limit(self, organization_id: UUID) -> int:
         """How many Bots each of the Organization's Parent Agents may hold: its own limit,
         its Tier's, else the platform's default. A lower limit keeps the Bots there are."""
@@ -1349,6 +1354,7 @@ class AgentService:
             agent_storage_size_id=agent_storage_size_id,
             parent_agent_id=parent_agent_id,
             bot_slot=bot_slot,
+            memory_enabled=parent_agent_id is None and self._memory_on_by_default(org_id),
         )
         self._set_pin(agent, template)
 

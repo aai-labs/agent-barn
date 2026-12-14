@@ -6,7 +6,7 @@ Read before changing whether an Agent may use long-term memory, who may turn it 
 
 ## Role in the system
 
-Agent Memory gives an Agent long-term memory backed by a self-hosted Hindsight instance. It is opt-in per Agent and adds to each Runtime's own memory (Hermes `MEMORY.md`/`USER.md`, OpenClaw `memory-core`); it never replaces it.
+Agent Memory gives an Agent long-term memory backed by a self-hosted Hindsight instance. It is a per-Agent setting, on by default for newly hired Agents where it is deployed, and adds to each Runtime's own memory (Hermes `MEMORY.md`/`USER.md`, OpenClaw `memory-core`); it never replaces it.
 
 Delivery is staged; see [`agent-memory/CHANGELOG.md`](agent-memory/CHANGELOG.md). The opt-in, Memory Grants, gateway, per-start credentials, runtime plugins, and the memory UI are implemented. Opted-in Agents automatically recall and retain through Hindsight through the backend and gateway deployed by Helmfile.
 
@@ -20,7 +20,7 @@ Delivery is staged; see [`agent-memory/CHANGELOG.md`](agent-memory/CHANGELOG.md)
 
 ## Implemented invariants
 
-- `agent.memory_enabled` defaults to false. Changing it requires the Agent Permission `agent.memory.manage`, which the locked Agent Owner role holds. In practice that means the Agent Creator (who receives Agent Owner on creation), Organization Owners and Admins (implicit Agent Owner), and anyone later given Agent Owner access. Agent Editors and Viewers cannot.
+- A newly hired Agent starts with `agent.memory_enabled` on when Agent Memory is deployed (the API holds the memory settings key, which the chart sets only with `memory.enabled`) and its Organization's Tier includes Agent Memory; otherwise it starts off. A Bot starts off. Agents hired before this default keep their setting, and the column's database default stays false. A hire that turns it on publishes `agent.memory.enabled` in the same transaction as `agent.created`, with the hiring person as actor. Changing it requires the Agent Permission `agent.memory.manage`, which the locked Agent Owner role holds. In practice that means the Agent Creator (who receives Agent Owner on creation), Organization Owners and Admins (implicit Agent Owner), and anyone later given Agent Owner access. Agent Editors and Viewers cannot.
 - Memory Grants require the Organization Permission `memory.access.manage`, which only Organization Owners and Admins hold. Agent Owner authority over either Agent is not enough.
 - A Memory Grant is directional: it gives its receiving Agent (`agent_id`) the selected access, and gives nothing back to a source Agent.
   - With `source_agent_id` NULL it grants **Organization Memory** with explicit `access`: `read` permits recalling `scope:team`; `read_write` permits both recall and explicit shared saves. An Agent needs that grant even to recall its own shared contributions.
