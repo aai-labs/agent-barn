@@ -20,6 +20,13 @@ from api.domains.playbooks.constants import (
     PLAYBOOK_EXTRACTION_QUEUE_NAME,
     PLAYBOOK_EXTRACTION_TIME_LIMIT_MS,
 )
+from api.domains.template_checks import worker as template_checks_worker
+from api.domains.template_checks.constants import (
+    TEMPLATE_CHECK_ACTOR_NAME,
+    TEMPLATE_CHECK_MAX_RETRIES,
+    TEMPLATE_CHECK_QUEUE_NAME,
+    TEMPLATE_CHECK_TIME_LIMIT_MS,
+)
 from api.domains.web_chat import worker as web_chat_worker
 from api.domains.web_chat.transport import (
     WEB_CHAT_TITLE_ACTOR_NAME,
@@ -59,6 +66,16 @@ def event_delivery_retry_exhausted(message: dict[str, Any], metadata: dict[str, 
 )
 def playbook_extraction_actor(extraction_id: str) -> None:
     playbooks_worker.process_playbook_extraction(UUID(extraction_id))
+
+
+@dramatiq.actor(
+    actor_name=TEMPLATE_CHECK_ACTOR_NAME,
+    queue_name=TEMPLATE_CHECK_QUEUE_NAME,
+    max_retries=TEMPLATE_CHECK_MAX_RETRIES,
+    time_limit=TEMPLATE_CHECK_TIME_LIMIT_MS,
+)
+def template_check_actor(check_id: str) -> None:
+    template_checks_worker.process_template_check(UUID(check_id))
 
 
 @dramatiq.actor(

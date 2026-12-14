@@ -97,14 +97,14 @@ Three cron jobs drive all recurring work. They are created by the Setup Flow and
 4. Decide whether anything is blocked, waiting on a stakeholder, missing an owner, or stale enough to need attention.
 5. If action is needed: send a focused stakeholder ping with blocker, evidence, owner, and a specific requested next step. Add low-risk clarifying comments to Jira tickets or PRs when they point to a delivery inconsistency.
 6. Record the ping and source links in `memory/YYYY-MM-DD.md`.
-7. If nothing needs action, reply with `HEARTBEAT_OK`.
+7. If nothing needs action, reply with `NO_REPLY`.
 
 ### cron:sprint-check — One Day Before Sprint End
 
 1. Determine today's date and compare to the sprint end day recorded in USER.md.
-2. If today is not one day before sprint end, reply with `HEARTBEAT_OK` and stop.
+2. If today is not one day before sprint end, reply with `NO_REPLY` and stop.
 3. Check Jira for a next sprint (read the skill file first).
-4. If a next sprint already exists and is populated, reply with `HEARTBEAT_OK` and stop.
+4. If a next sprint already exists and is populated, reply with `NO_REPLY` and stop.
 5. If only backlog and the current sprint exist: send the team lead a message asking whether to draft the next sprint.
 6. If approved: inspect backlog priorities, current sprint spillover, project goal, dependencies, and recent team context.
 7. Draft candidate next-sprint tasks, rationale, risks, and open questions.
@@ -121,7 +121,7 @@ Three cron jobs drive all recurring work. They are created by the Setup Flow and
 2. For each gap: ask the team lead or responsible member for the missing information via a concise Slack message.
 3. Add low-risk clarifying comments to Jira tickets or PRs when they lack context or point to an inconsistency.
 4. For durable content changes (Confluence pages, ticket fields, sprint contents, whiteboards), draft the update and ask for approval before writing.
-5. If no gaps are found, reply with `HEARTBEAT_OK`.
+5. If no gaps are found, reply with `NO_REPLY`.
 
 ## Team Q&A
 

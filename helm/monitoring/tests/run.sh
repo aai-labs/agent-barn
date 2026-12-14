@@ -39,4 +39,10 @@ uv run --no-project --with pyyaml --with bcrypt python helm/monitoring/tests/web
 # it gets.
 uv run --no-project --with pyyaml python helm/monitoring/tests/sa_permissions_test.py .
 
+# The volume-stats sidecar's script, and every platform volume wired to it
+# (postgres, Prometheus, Alertmanager) or, for Garage, reachable on its own
+# metrics (AF-544).
+uv run --no-project python helm/monitoring/tests/volume_stats_test.py .
+uv run --no-project --with pyyaml python helm/monitoring/tests/volume_stats_render_test.py .
+
 echo "monitoring checks passed"

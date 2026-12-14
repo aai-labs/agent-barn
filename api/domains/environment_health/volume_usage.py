@@ -23,6 +23,7 @@ from api.domains.environment_health.cluster import (
     requested_storage,
 )
 from api.domains.environment_health.models import (
+    NodeDiskRead,
     NotMeasuredReason,
     VolumeGroup,
     VolumeUsageLevel,
@@ -162,6 +163,41 @@ def agent_volume_stats(samples: Iterable[PrometheusSample], pods: Sequence[V1Pod
     return stats
 
 
+# A platform volume's figures, by the field each fills: the volume-stats sidecar's gauges, and
+# Garage's own disk figures, whose used is the total less what is available (AF-544).
+_PLATFORM_VOLUME_GAUGES = {
+    "platform_volume_size_bytes": "size",
+    "platform_volume_used_bytes": "used",
+    "platform_volume_available_bytes": "available",
+    "garage_local_disk_total": "total",
+    "garage_local_disk_avail": "available",
+}
+
+
+def platform_volume_stats(samples: Iterable[PrometheusSample]) -> dict[str, VolumeStats]:
+    """Each platform volume's figures, by the claim the scrape labelled them with."""
+    by_claim: dict[str, dict[str, float]] = {}
+    for sample in samples:
+        field_name = _PLATFORM_VOLUME_GAUGES.get(sample.labels.get("__name__", ""))
+        claim = sample.labels.get("claim")
+        if field_name and claim:
+            by_claim.setdefault(claim, {})[field_name] = sample.value
+    stats: dict[str, VolumeStats] = {}
+    for claim, figures in by_claim.items():
+        if "total" in figures and "available" in figures:
+            size, available = _byte_count(figures["total"]), _byte_count(figures["available"])
+            figure = (
+                None
+                if size is None or available is None or available > size
+                else VolumeStats(size=size, used=size - available, available=available)
+            )
+        else:
+            figure = _stats(figures.get("size"), figures.get("used"), figures.get("available"))
+        if figure is not None:
+            stats[claim] = figure
+    return stats
+
+
 @dataclass(frozen=True)
 class LastVolumeStats:
     """An Agent's last figures before it stopped reporting, and when they were taken."""
@@ -236,6 +272,32 @@ def _claim_capacity(claim: V1PersistentVolumeClaim) -> float | None:
     return quantity(capacity.get("storage")) or requested_storage(claim)
 
 
+_STOPPED_GROUPS = frozenset({VolumeGroup.STOPPED_AGENTS, VolumeGroup.ORPHANED})
+
+
+def _size_not_enforced(figures: VolumeStats, capacity: float | None) -> bool:
+    return capacity is not None and figures.size > capacity * SIZE_NOT_ENFORCED_RATIO
+
+
+def _current_figures(
+    name: str,
+    group: VolumeGroup,
+    *,
+    kubelet: Mapping[str, VolumeStats],
+    agent: Mapping[str, VolumeStats],
+    platform: Mapping[str, VolumeStats],
+) -> tuple[VolumeUsageSource | None, VolumeStats | None]:
+    """A reading of now: the kubelet's, else the Agent's own, else, for a platform volume only,
+    what is measured beside it. A platform figure naming an Agent's claim is ignored."""
+    if name in kubelet:
+        return VolumeUsageSource.KUBELET, kubelet[name]
+    if name in agent:
+        return VolumeUsageSource.AGENT, agent[name]
+    if name in platform and group == VolumeGroup.INFRASTRUCTURE:
+        return VolumeUsageSource.PLATFORM, platform[name]
+    return None, None
+
+
 _USAGE_ORDER = {
     VolumeUsageLevel.CRITICAL: 0,
     VolumeUsageLevel.WARNING: 1,
@@ -252,8 +314,10 @@ def volume_usage(
     kubelet: Mapping[str, VolumeStats],
     agent: Mapping[str, VolumeStats],
     last: Mapping[str, LastVolumeStats],
+    platform: Mapping[str, VolumeStats] | None = None,
 ) -> list[VolumeUsageRead]:
-    """How full each claim is: the kubelet's figure, else the Agent's own, else not measured.
+    """How full each claim is: the kubelet's figure, else the Agent's own or, for a platform
+    volume, what is measured beside it, else not measured.
 
     A volume nothing runs on, a stopped or orphaned Agent's, shows the last figure the Agent
     reported instead, marked with when it was taken. A running Agent never does: an old figure
@@ -275,14 +339,9 @@ def volume_usage(
             level=VolumeUsageLevel.NOT_MEASURED,
         )
         measured_at: datetime | None = None
-        if name in kubelet:
-            source, figures = VolumeUsageSource.KUBELET, kubelet[name]
-        elif name in agent:
-            source, figures = VolumeUsageSource.AGENT, agent[name]
-        elif name in last and name not in mounted and group in {VolumeGroup.STOPPED_AGENTS, VolumeGroup.ORPHANED}:
+        source, figures = _current_figures(name, group, kubelet=kubelet, agent=agent, platform=platform or {})
+        if figures is None and name in last and name not in mounted and group in _STOPPED_GROUPS:
             source, figures, measured_at = VolumeUsageSource.AGENT, last[name].stats, last[name].measured_at
-        else:
-            source, figures = None, None
         capacity = _claim_capacity(claim)
         writable = 0 if figures is None else figures.used + figures.available
         if figures is None:
@@ -291,7 +350,7 @@ def volume_usage(
         elif figures.size == 0 or writable == 0:
             # Zeros come from a volume just mounted or a driver that reports nothing: not a full volume.
             row = row.model_copy(update={"not_measured": NotMeasuredReason.NO_READING})
-        elif capacity is not None and figures.size > capacity * SIZE_NOT_ENFORCED_RATIO:
+        elif _size_not_enforced(figures, capacity):
             row = row.model_copy(update={"not_measured": NotMeasuredReason.SIZE_NOT_ENFORCED})
         else:
             ratio = figures.used / writable
@@ -309,3 +368,51 @@ def volume_usage(
         rows.append(row)
     rows.sort(key=lambda row: (_USAGE_ORDER[row.level], -(row.used_ratio or 0.0), row.name))
     return rows
+
+
+def node_disks(
+    claims: Sequence[V1PersistentVolumeClaim],
+    pods: Sequence[V1Pod],
+    *,
+    kubelet: Mapping[str, VolumeStats],
+    agent: Mapping[str, VolumeStats],
+    platform: Mapping[str, VolumeStats],
+) -> list[NodeDiskRead]:
+    """Each node's disk, where volumes on it are on storage that doesn't enforce sizes.
+
+    Such a volume reports its node's disk rather than itself, so its figure is the disk's: the
+    fullest of them on a node stands for the node, as the monitoring chart's NodeDiskNearlyFull
+    does. A volume held to its size says nothing of the disk under it.
+    """
+    nodes = {
+        claim: pod.spec.node_name
+        for pod in pods
+        if _running(pod) and pod.spec and pod.spec.node_name
+        for claim in _mounted_claims(pod)
+    }
+    fullest: dict[str, NodeDiskRead] = {}
+    for claim in claims:
+        name = _name(claim.metadata.name)
+        node = nodes.get(name or "")
+        if name is None or node is None:
+            continue
+        group, _ = _claim_group(claim, {})
+        _, figures = _current_figures(name, group, kubelet=kubelet, agent=agent, platform=platform)
+        if figures is None or not _size_not_enforced(figures, _claim_capacity(claim)):
+            continue
+        writable = figures.used + figures.available
+        if writable == 0:
+            continue
+        ratio = figures.used / writable
+        if node in fullest and fullest[node].used_ratio >= ratio:
+            continue
+        fullest[node] = NodeDiskRead(
+            node=node,
+            claim=name,
+            size_bytes=figures.size,
+            used_bytes=figures.used,
+            available_bytes=figures.available,
+            used_ratio=ratio,
+            level=_usage_level(ratio),
+        )
+    return sorted(fullest.values(), key=lambda disk: disk.node)

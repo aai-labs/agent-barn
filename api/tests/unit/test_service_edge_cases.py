@@ -108,6 +108,7 @@ def test_organization_service_update_not_found_raises_404():
     org_service = OrganizationService(
         llm_budgets=Mock(),
         memory_keys=Mock(),
+        template_check_keys=Mock(),
         organization_repository=repo,
         agent_service=Mock(),
         permission_policy=Mock(),
