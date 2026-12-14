@@ -1,4 +1,7 @@
 from types import SimpleNamespace as NS
+from typing import cast
+
+from kubernetes import client as k8s_client
 
 from api.scripts import cgroup_sampler as sampler
 
@@ -70,7 +73,7 @@ def test_targets_keep_running_platform_containers_only():
 
 
 def test_collect_exports_seconds_working_set_and_failed_reads():
-    s = sampler.Sampler("ns", core=None, stream_core=None)
+    s = sampler.Sampler("ns", core=cast(k8s_client.CoreV1Api, None), stream_core=cast(k8s_client.CoreV1Api, None))
     ok, broken = sampler.Target("api", "api-1", "api"), sampler.Target("garage", "garage-0", "garage")
     s.latest = {ok: sampler.parse(OUTPUT), broken: sampler.Sample(ok=False)}
 
