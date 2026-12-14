@@ -149,7 +149,7 @@ export function AgentsBySpend({
               const isSelected = !!id && id === selectedAgentId;
               return (
                 <tr
-                  key={id ?? "unattributed"}
+                  key={id ?? agent.agentName ?? "unattributed"}
                   className={id ? "af-hover-bg cursor-pointer" : undefined}
                   style={{
                     background: isSelected ? "var(--bg-soft)" : "transparent",

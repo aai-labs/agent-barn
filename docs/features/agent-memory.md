@@ -391,7 +391,8 @@ silently discard stored credentials; migrate encryption as described in operatio
 
 Remote cleanup uses a hash-only `memory_key_revocation` journal. Organization
 deletion queues its current key atomically with deleting the Organization and
-uses the same advisory lock as provisioning. Failed registration attempts revoke
+uses the same advisory lock as provisioning. It also queues the Organization's
+[Template Check](templates-and-skills.md#template-checks) key there. Failed registration attempts revoke
 the newly issued key immediately, or queue cleanup if remote deletion fails.
 The budget reconciler retries pending revocations, including after Organization
 deletion. Cleanup errors do not stop the budget reconciliation pass; completed

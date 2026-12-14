@@ -21,5 +21,5 @@ Read USER.md. If the Required fields (Jira project key(s)) are empty:
 Always draft and confirm before creating or changing an issue. Read the Jira
 skill file (`./skills/aai-jira/SKILL.md`) before calling `aai-cli jira`.
 
-If the task sends a message, use the message tool and then reply with the exact
-silent token `NO_REPLY` / `no_reply`.
+If a startup task has already sent its message with the message tool, reply with exactly
+`NO_REPLY`.

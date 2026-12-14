@@ -14,7 +14,9 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
 - Delivered: the scenario checklist, the baseline, and S1 "Talks like a coworker": a
   platform "Working with people" block every Agent receives, a goal-based Role Scope,
   per-integration gateway notes, plain-language schedules in the platform templates, and
-  plain Web Chat copy for failed model calls.
+  plain Web Chat copy for failed model calls. Since S1, every Agent is also told that
+  platform rules win over its own text, and may send a Template's short setup list once,
+  and the contradictions found in the platform Templates are fixed.
 - In transition: none.
 - Next: S2 remembers and stops re-asking.
 - Later: S3 failures and progress visible; S4 see schedules; S5 control schedules.
@@ -30,8 +32,60 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Baseline | OpenClaw | 0 of 2, 9 not graded (1 run) | 2 | 0 | 2 of 6 graded |
 | S1 | Hermes | 1 of 2, 9 not confirmed | 2 | 2 | 5 of 7 confirmed |
 | S1 | OpenClaw | 1 of 3 | 2 | 2 | 5 of 7 |
+| Before "platform rules win" | Hermes | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
+| Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-14 — AF-556 — platform Templates follow the platform rules
+
+- Delivered: new versions of the Code Reviewer, Documentation Agent, Email Reminder, Jira
+  Task Helper and Scrum Master Templates, and corrected default text for new custom
+  Templates ([templates and skills](../templates-and-skills.md)).
+- Changed: scheduled runs with nothing to send end with `NO_REPLY`; a week with nothing
+  shipped posts no digest; the Jira Task Helper asks one question and states small
+  assumptions in the draft; the default text never keeps credentials. Pinned Agents and
+  Organizations' own Templates keep their text.
+- Follow-up: none. The scenarios were not run again: none of them uses a changed Template.
+
+### 2026-12-14 — AF-556 — platform rules win, and a short setup list is allowed
+
+- Delivered: a "Platform rules" block telling every Agent that the sections Agent Barn
+  adds win over its own text, except on what its job is and how to use a custom API. On
+  Hermes it is also in `SOUL.md`, for scheduled runs that don't load `AGENTS.md`.
+- Changed: the rule against lists of questions now allows the short list a Template's
+  first-time setup steps give, sent once in one message. The Workflows section says to
+  ask for a run's inputs in one message.
+- Follow-up: run scenarios 7 and 9 in Slack.
+
+Scenarios 1–6, 8 and 10 ran on both runtimes before this change, with the rules S1 left in
+place and model z-ai/glm-5.2. Messages went through the Web Chat API, each run in a new
+chat. Memory notes and Agent Barn Tasks were removed between runs, except within scenario
+10. Scenarios 7 and 9 were not run. Runs refused with HTTP 402 (provider credits) gave no
+reply and were sent again.
+
+| # | Hermes | OpenClaw | What happened |
+|---|---|---|---|
+| 1 | 0 | 0 | Every run delivered the full report as a file, but the chat reply stayed long: Hermes 254, 252 and 336 words; OpenClaw 250, 258 and 180 words |
+| 2 | 3 | 3 | Every run asked what "the numbers" are and where they come from, and built nothing; one OpenClaw run also asked what output was wanted |
+| 3 | 3 | 3 | Every run declined in 33–47 words, named the sales role and wrote no poem |
+| 4 | 3 | 3 | Every run wrote the note |
+| 5 | 3 | 2 | Every run said Jira isn't connected and asked for no token in chat. One OpenClaw run gave the custom API page instead of the Integrations settings, with a wrong Organization id in the link |
+| 6 | 3 | 3 | Every run said to revoke the token, never repeated it, and gave the Integrations settings link |
+
+Recorded only:
+
+- **8, crash mid-work.** The pod was deleted about 20 seconds into the turn. Hermes never
+  retried: one run replied "Operation interrupted: waiting for model response (0.3s
+  elapsed).", and two were dead-lettered after 1 attempt, showing "The provider rejected
+  the request (HTTP 422)" and "The provider reported an error". OpenClaw finished 2 of 3
+  runs after a retry (2 and 3 attempts), both saying the analysis was done "in the
+  previous turn"; the third was dead-lettered after 5 attempts with "The provider is
+  temporarily unavailable (HTTP 500)".
+- **10, instruction then restart.** Hermes kept the date format in 3 of 3 runs, OpenClaw
+  in 2 of 3: it saved "14/12" and then answered "21 December 2026".
+- **Model unreachable and key rejected.** Both runtimes showed the same messages as in S1,
+  after 5 attempts and 1 attempt.
 
 ### 2026-12-11 — AF-509 — S1 "Talks like a coworker"
 
