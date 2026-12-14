@@ -2,7 +2,7 @@
 
 Status: Proposed
 Date: 2026-12-09
-Origin: Jira-triggered Agents design (ticket to be created)
+Origin: AF-540 (Jira-triggered Agents design)
 
 Agent Webhooks only accepted requests signed with HMAC-SHA256 over the timestamp and raw body, with a 300-second window. Jira Automation's "Send web request" action can send custom headers and a JSON body but cannot compute an HMAC, and teams need their Agents pingable from Jira within seconds. An Agent Webhook therefore gets an authentication mode, fixed at creation: `signed` (the default, unchanged) or `token`, where the caller sends a per-webhook secret as `Authorization: Bearer <token>`.
 
