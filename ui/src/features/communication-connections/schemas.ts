@@ -232,6 +232,8 @@ export type CommunicationJournalWindow = Pick<CommunicationJournalFilters, "sinc
 export const DELIVERY_JOURNAL_STAGES = [
   "queued",
   "agent_claimed",
+  "approval_requested",
+  "approval_answered",
   "model_completed",
   "reply_queued",
   "initiated_queued",
