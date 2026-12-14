@@ -2,11 +2,12 @@ import enum
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import sqlalchemy as sa
 from pydantic import BaseModel as PydanticBaseModel
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlmodel import Column, Enum, SQLModel
+from sqlmodel import Column, Enum
 from sqlmodel import Field as SqlField
 
 from api.infrastructure.postgres.models import BaseModel
@@ -44,8 +45,17 @@ class TemplateCheckError(str, enum.Enum):
 
 class TemplateCheck(BaseModel, table=True):
     __tablename__: str = "template_check"
-    __table_args__ = (sa.UniqueConstraint("template_key", "input_hash", name="uq_template_check_input"),)
+    __table_args__ = (
+        sa.UniqueConstraint(
+            "organization_id",
+            "template_key",
+            "input_hash",
+            name="uq_template_check_input",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
 
+    organization_id: UUID | None = SqlField(default=None, foreign_key="organization.id", ondelete="CASCADE")
     template_key: str = SqlField(max_length=255, nullable=False)
     input_hash: str = SqlField(max_length=64, nullable=False)
     status: TemplateCheckStatus = SqlField(
@@ -65,13 +75,17 @@ class TemplateCheck(BaseModel, table=True):
     finished_at: datetime | None = SqlField(default=None, sa_column=Column(sa.DateTime(timezone=True), nullable=True))
 
 
-class TemplateCheckKey(SQLModel, table=True):
+class TemplateCheckKey(BaseModel, table=True):
     __tablename__: str = "template_check_key"
-    __table_args__ = (sa.CheckConstraint("id = 1", name="ck_template_check_key_singleton"),)
+    __table_args__ = (
+        sa.UniqueConstraint(
+            "organization_id", name="uq_template_check_key_organization", postgresql_nulls_not_distinct=True
+        ),
+    )
 
-    id: int = SqlField(default=1, primary_key=True)
-    key_encrypted: str = SqlField(nullable=False)
-    created_at: datetime = SqlField(sa_column=Column(sa.DateTime(timezone=True), nullable=False))
+    organization_id: UUID | None = SqlField(default=None, foreign_key="organization.id", ondelete="CASCADE")
+    key_encrypted: str = SqlField(nullable=False, repr=False)
+    key_hash: str = SqlField(max_length=64, nullable=False)
 
 
 class TemplateConflictRead(PydanticBaseModel):

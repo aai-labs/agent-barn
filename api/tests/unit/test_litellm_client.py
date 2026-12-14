@@ -503,18 +503,19 @@ def test_generate_key_sends_the_models_it_is_given():
     assert _generate_key(LISTED_MODELS)["models"] == LISTED_MODELS
 
 
-def _generate_platform_key(response: httpx.Response) -> tuple[str, dict]:
+def _generate_service_key(response: httpx.Response, **team: str) -> tuple[str, dict]:
     client = _client()
     with patch.object(client, "_master_key", return_value=MASTER_KEY):
         with patch("api.infrastructure.litellm.client.httpx.post", return_value=response) as post:
-            key = client.generate_platform_key("agentbarn-checks", 20.0, "30d", LISTED_MODELS)
+            key = client.generate_service_key("agentbarn-checks", 20.0, "30d", LISTED_MODELS, **team)
     return key, post.call_args.kwargs["json"]
 
 
-def test_a_platform_key_belongs_to_no_team_and_has_its_limits_from_the_start():
+def test_a_service_key_joins_only_the_team_it_is_given_and_has_its_limits_from_the_start():
     generated = httpx.Response(200, json={"key": AGENT_KEY}, request=httpx.Request("POST", "http://litellm:4000"))
 
-    key, sent = _generate_platform_key(generated)
+    key, sent = _generate_service_key(generated)
+    _, sent_for_team = _generate_service_key(generated, team_id="org")
 
     assert key == AGENT_KEY
     assert sent == {
@@ -523,14 +524,15 @@ def test_a_platform_key_belongs_to_no_team_and_has_its_limits_from_the_start():
         "budget_duration": "30d",
         "models": LISTED_MODELS,
     }
+    assert sent_for_team == {**sent, "team_id": "org"}
 
 
 @pytest.mark.parametrize(("status", "body"), [(500, {"error": AGENT_KEY}), (200, {"token": AGENT_KEY})])
-def test_a_platform_key_that_could_not_be_made_says_so_without_the_response(status, body):
+def test_a_service_key_that_could_not_be_made_says_so_without_the_response(status, body):
     response = httpx.Response(status, json=body, request=httpx.Request("POST", "http://litellm:4000"))
 
     with pytest.raises(LiteLLMError) as raised:
-        _generate_platform_key(response)
+        _generate_service_key(response)
 
     assert AGENT_KEY not in str(raised.value)
 

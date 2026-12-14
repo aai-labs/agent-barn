@@ -14,7 +14,8 @@ A Template Check finds those lines and quotes them, so the owner can edit them.
   automatically, and neither saving nor publishing waits for a check.
 - The check runs by itself when text is saved or published, not behind a button people can
   skip.
-- The Template's owner pays: the platform for built-in Templates.
+- The Template's owner pays: the platform for built-in Templates, the Organization, from its
+  AI budget, for its own.
 - Nothing has to be set by hand. The API creates the key that pays, and the model and the
   spending limit are set in code.
 - Each text is read twice by `z-ai/glm-5.2` and the two answers are merged, then the
@@ -26,15 +27,34 @@ A Template Check finds those lines and quotes them, so the owner can edit them.
 
 ## Current state
 
-- Delivered: checks of built-in Templates in the Platform View.
+- Delivered: checks of built-in Templates in the Platform View, and of an Organization's own
+  Templates in its settings.
 - In transition: none.
-- Next: Organizations check their own Templates and pay for it.
-- Later: warnings in the file with Dismiss and the affected Agents, suggested wording,
+- Next: warnings in the file with Dismiss and the affected Agents.
+- Later: suggested wording,
   conflicts in the publish confirmation, the Agent Template Override editor, and a check
   for developers who change a platform rule.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-14 — AF-556 — Organizations check their own Templates
+
+- Delivered: checks when an Organization saves or publishes a Template, adds its own rules to
+  a draft or applies a Template Update, `GET` and `POST
+  /organizations/{organization_id}/templates/{template_key}/check` for people who manage
+  Templates, and the same Conflict check panel in Organization settings.
+- Changed: each Organization has its own LiteLLM key on its team, its checks appear as
+  "Template checks" on its Costs page, and deleting the Organization deletes the key. Checks,
+  built-in ones included, stop while OpenRouter's platform features are off.
+- Changed: the default `BOOT.md` words its `NO_REPLY` line differently. The check warned
+  about the old wording in 7 of 10 runs on untouched default text, and about the new one in
+  none of 14.
+- Migration: `a7d1f5c93e28` gives checks and keys an owner. It drops the stored platform key,
+  and the next check of a built-in Template creates a new one.
+- Follow-up: Organization Templates saved before this change show "Not checked for conflicts
+  yet" until someone checks or edits them. Those that still have the old default `BOOT.md`
+  line can get a warning about it.
 
 ### 2026-12-14 — AF-556 — built-in Templates are checked when they are saved
 

@@ -14,6 +14,7 @@ from api.tests.steps.database import database_is_clean, database_repo_is_ready
 from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
 
 PLATFORM_KEY = "sk-platform-test"
+ORGANIZATION_KEY = "sk-organization-test"
 
 
 class RecordingTemplateCheckQueue(TemplateCheckQueue):
@@ -43,7 +44,9 @@ def template_checks_api_setup(*steps: Any, litellm_url: str = "http://litellm:40
     def remember_queue_and_litellm(context: Any) -> None:
         context.queue = queue_module.queue
         context.litellm = context.injector.get(LiteLLMClient)
-        context.litellm.generate_platform_key.return_value = PLATFORM_KEY
+        context.litellm.generate_service_key.side_effect = lambda *_, team_id=None: (
+            ORGANIZATION_KEY if team_id else PLATFORM_KEY
+        )
 
     return [
         set_env_variable(
@@ -51,6 +54,7 @@ def template_checks_api_setup(*steps: Any, litellm_url: str = "http://litellm:40
                 "AGENT_TOKEN_ENCRYPTION_KEY": TEST_ENCRYPTION_KEY,
                 "LITELLM_BASE_URL": litellm_url,
                 "LITELLM_SECRET_NAME": "litellm",
+                "OPENROUTER_API_KEY": "sk-or-test",
                 "AGENT_DEFAULT_MODEL": "litellm/openrouter/gpt-5-mini",
             }
         ),

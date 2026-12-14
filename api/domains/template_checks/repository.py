@@ -25,19 +25,27 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 class TemplateCheckRepository:
     delegate: PostgresRepositoryDelegate
 
-    def find(self, template_key: str, input_hash: str) -> TemplateCheck | None:
-        self._expire_abandoned(template_key)
+    def find(self, organization_id: UUID | None, template_key: str, input_hash: str) -> TemplateCheck | None:
+        self._expire_abandoned(organization_id, template_key)
         with Session(self.delegate.engine) as session:
             return session.exec(
                 select(TemplateCheck).where(
-                    col(TemplateCheck.template_key) == template_key, col(TemplateCheck.input_hash) == input_hash
+                    col(TemplateCheck.organization_id) == organization_id,
+                    col(TemplateCheck.template_key) == template_key,
+                    col(TemplateCheck.input_hash) == input_hash,
                 )
             ).first()
 
-    def queue(self, template_key: str, input_hash: str) -> UUID | None:
-        self._expire_abandoned(template_key)
+    def queue(self, organization_id: UUID | None, template_key: str, input_hash: str) -> UUID | None:
+        self._expire_abandoned(organization_id, template_key)
         now = datetime.now(UTC)
-        fresh = TemplateCheck(template_key=template_key, input_hash=input_hash, created_at=now, updated_at=now)
+        fresh = TemplateCheck(
+            organization_id=organization_id,
+            template_key=template_key,
+            input_hash=input_hash,
+            created_at=now,
+            updated_at=now,
+        )
         restart = {
             "status": TemplateCheckStatus.QUEUED,
             "error_code": None,
@@ -60,10 +68,11 @@ class TemplateCheckRepository:
             session.commit()
             return queued
 
-    def keep_only(self, template_key: str, input_hashes: Collection[str]) -> None:
+    def keep_only(self, organization_id: UUID | None, template_key: str, input_hashes: Collection[str]) -> None:
         with Session(self.delegate.engine) as session:
             session.exec(
                 delete(TemplateCheck).where(
+                    col(TemplateCheck.organization_id) == organization_id,
                     col(TemplateCheck.template_key) == template_key,
                     col(TemplateCheck.input_hash).not_in(list(input_hashes)),
                 )
@@ -119,7 +128,7 @@ class TemplateCheckRepository:
             session.commit()
             return check
 
-    def _expire_abandoned(self, template_key: str) -> None:
+    def _expire_abandoned(self, organization_id: UUID | None, template_key: str) -> None:
         now = datetime.now(UTC)
         running_since = now - timedelta(seconds=TEMPLATE_CHECK_STALE_AFTER_SECONDS)
         queued_since = now - timedelta(seconds=TEMPLATE_CHECK_QUEUED_STALE_AFTER_SECONDS)
@@ -136,7 +145,11 @@ class TemplateCheckRepository:
         with Session(self.delegate.engine) as session:
             session.exec(
                 update(TemplateCheck)
-                .where(col(TemplateCheck.template_key) == template_key, abandoned)
+                .where(
+                    col(TemplateCheck.organization_id) == organization_id,
+                    col(TemplateCheck.template_key) == template_key,
+                    abandoned,
+                )
                 .values(
                     status=TemplateCheckStatus.FAILED,
                     error_code=TemplateCheckError.INTERRUPTED.value,

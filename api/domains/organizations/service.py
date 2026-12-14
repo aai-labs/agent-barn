@@ -57,6 +57,7 @@ from api.domains.organizations.repository import OrganizationRepository
 from api.domains.organizations.settings_service import OrganizationSettingsService
 from api.domains.rbac.catalog import ORG_OWNER_ONLY_ROLES, PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
+from api.domains.template_checks.keys import TemplateCheckKeys
 from api.domains.usage.guard import UsageGuard
 from api.domains.usage.plans import OrganizationPlans
 from api.infrastructure.litellm.client import ONE_OFF_BUDGET_WINDOW
@@ -87,6 +88,7 @@ class OrganizationService:
     agent_settings_lookup: AgentSettingsLookupService
     agent_repository: AgentRepository
     memory_keys: MemoryKeyRepository
+    template_check_keys: TemplateCheckKeys
     trial_settings: TrialSettingsService
     organization_settings: OrganizationSettingsService
     usage: UsageGuard
@@ -666,6 +668,7 @@ class OrganizationService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(f"Delete this organization's agents before deleting it ({active_agents} still active)."),
             )
+        self.template_check_keys.delete_at_litellm(organization.id)
         delivery_ids = self.organization_repository.delete_with_event(
             organization.id,
             ActorIdentity(type=ActorIdentityType.USER, id=context.user.id),

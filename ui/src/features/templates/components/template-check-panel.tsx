@@ -68,8 +68,8 @@ export function TemplateCheckPanel({
   }
   if (check.status === "UNAVAILABLE") {
     return (
-      <Panel icon={<CircleDashed size={16} />} title="Conflict checks are not set up">
-        This deployment has no model service for checking Templates.
+      <Panel icon={<CircleDashed size={16} />} title="Conflict checks are not available">
+        There is no model available for checking Templates. You can still save and publish.
       </Panel>
     );
   }

@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -7,11 +8,16 @@ import pytest
 from dramatiq.middleware.time_limit import TimeLimitExceeded
 from fastapi import status
 from hamcrest import assert_that, contains_exactly, empty, equal_to, has_entries, has_length, is_not, none
+from sqlalchemy import text
 
+from api.domains.costs.models import CostRecord
+from api.domains.costs.repository import CostRepository
 from api.domains.template_checks.constants import TEMPLATE_CHECK_QUEUED_STALE_AFTER_SECONDS
+from api.domains.template_checks.keys import TemplateCheckKeys
 from api.domains.template_checks.models import TemplateCheckError, TemplateCheckStatus
 from api.domains.templates.models import PlatformTemplate
 from api.domains.templates.repository import TemplateRepository
+from api.domains.users.organization_users.models import OrganizationRole
 from api.infrastructure.crypto import decrypt_token
 from api.infrastructure.litellm.client import LiteLLMError, LiteLLMKeyNotFound
 from api.infrastructure.litellm.completions import (
@@ -29,14 +35,18 @@ from api.infrastructure.litellm.decisions import (
 )
 from api.tests.core.givenpy import given, then, when
 from api.tests.steps.agent import TEST_ENCRYPTION_KEY
+from api.tests.steps.cost import cost_records_are_clean
 from api.tests.steps.decisions import a_platform_admin_without_membership
+from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
 from api.tests.steps.template_checks import (
+    ORGANIZATION_KEY,
     PLATFORM_KEY,
     process_queued_check,
     stored_keys,
     template_check_rows,
     template_checks_api_setup,
 )
+from api.tests.steps.user import there_is_a_user, there_is_an_access_token_for_user
 
 BASE = "/api/v1/platform/templates"
 FILE_FIELDS = (
@@ -180,8 +190,8 @@ def test_the_first_check_makes_the_platform_key_and_later_checks_reuse_it():
 
         with then("one key was made, with the spending limit and only the two models it needs"):
             assert_that(before, empty())
-            context.litellm.generate_platform_key.assert_called_once()
-            _, limit, period, models = context.litellm.generate_platform_key.call_args.args
+            context.litellm.generate_service_key.assert_called_once()
+            _, limit, period, models = context.litellm.generate_service_key.call_args.args
             assert_that((limit, period), equal_to((20.0, "30d")))
             assert_that(models, equal_to(["openrouter/z-ai/glm-5.2", "openrouter/typesafe/jev-1.14"]))
 
@@ -197,7 +207,7 @@ def test_a_key_that_litellm_no_longer_knows_is_replaced():
     with given(_setup(a_saved_draft())) as context:
         process_queued_check(context)
         context.litellm.apply_key_budget.side_effect = LiteLLMKeyNotFound()
-        context.litellm.generate_platform_key.return_value = "sk-platform-second"
+        context.litellm.generate_service_key.side_effect = ["sk-platform-second"]
 
         with when("the next text is checked"):
             _save(context, agents_md=f"{CONFLICTING}\nBe brief.")
@@ -212,12 +222,13 @@ def test_a_key_that_litellm_no_longer_knows_is_replaced():
 
 def test_a_check_without_a_key_fails_and_can_be_tried_again():
     with given(_setup(a_saved_draft())) as context:
-        context.litellm.generate_platform_key.side_effect = LiteLLMError("LiteLLM is down")
+        make_key = context.litellm.generate_service_key.side_effect
+        context.litellm.generate_service_key.side_effect = LiteLLMError("LiteLLM is down")
 
         with when("LiteLLM can't make the key, then comes back"):
             process_queued_check(context)
             failed = _check(context).json()
-            context.litellm.generate_platform_key.side_effect = None
+            context.litellm.generate_service_key.side_effect = make_key
             _start(context)
             process_queued_check(context)
 
@@ -432,3 +443,248 @@ def test_the_row_keeps_the_suggestion_and_no_template_text_beyond_the_quote():
             assert_that(row.conflicts[0]["suggestion"], equal_to("reply NO_REPLY and stop"))
             assert_that("Post the weekly numbers" in json.dumps(row.conflicts), equal_to(False))
             assert_that(row.finished_at, is_not(none()))
+
+
+def _org_base(context):
+    return f"/api/v1/organizations/{context.organization.id}/templates"
+
+
+def _org_check(context, key, source="draft"):
+    return context.client.get(f"{_org_base(context)}/{key}/check?source={source}", headers=_auth(context))
+
+
+def an_organization_draft(**files):
+    def step(context):
+        response = context.client.post(
+            _org_base(context),
+            json={"template_name": "Our reports", **(files or {"agents_md": CONFLICTING})},
+            headers=_auth(context),
+        )
+        assert response.status_code == status.HTTP_201_CREATED, response.text
+        context.template_key = response.json()["template_key"]
+
+    return step
+
+
+def _organization_setup(*steps, **options):
+    return template_checks_api_setup(
+        there_is_a_published_template(agents_md=CONFLICTING), the_models_find(FINDING), *steps, **options
+    )
+
+
+def the_caller_is_another_member(role):
+    def step(context):
+        organization = context.organization
+        there_is_a_user(email="colleague@example.com", role=role, organization_id=organization.id)(context)
+        there_is_an_access_token_for_user()(context)
+        context.organization = organization
+
+    return step
+
+
+def test_an_organizations_draft_is_checked_on_its_own_key():
+    with given(_organization_setup(an_organization_draft())) as context:
+        with when("the worker runs the check its first save queued"):
+            process_queued_check(context)
+
+        with then("the owner sees the conflict"):
+            body = _org_check(context, context.template_key).json()
+            assert_that(body["status"], equal_to("SUCCEEDED"))
+            assert_that(body["conflicts"], has_length(1))
+
+        with then("a key on the Organization's team, with the spending limit, paid for every call"):
+            organization_id = str(context.organization.id)
+            assert_that({call.args[0] for call in context.complete.call_args_list}, equal_to({ORGANIZATION_KEY}))
+            assert_that({call.args[0] for call in context.decide.call_args_list}, equal_to({ORGANIZATION_KEY}))
+            context.litellm.ensure_team_exists.assert_called_once()
+            assert_that(context.litellm.ensure_team_exists.call_args.args[0], equal_to(organization_id))
+            assert_that(context.litellm.generate_service_key.call_args.kwargs, equal_to({"team_id": organization_id}))
+            context.litellm.attach_key_to_team.assert_called_once_with(ORGANIZATION_KEY, organization_id)
+            (stored,) = stored_keys(context)
+            assert_that(stored.organization_id, equal_to(context.organization.id))
+            assert_that(decrypt_token(stored.key_encrypted, TEST_ENCRYPTION_KEY), equal_to(ORGANIZATION_KEY))
+
+
+def test_every_change_to_an_organizations_text_is_checked():
+    with given(_organization_setup(an_organization_draft(agents_md="Post the numbers."))) as context:
+        draft = f"{_org_base(context)}/{context.template_key}/draft"
+        process_queued_check(context)
+
+        with when("the draft is saved, gets conventions and is published"):
+            context.client.patch(draft, json={"agents_md": CONFLICTING}, headers=_auth(context))
+            process_queued_check(context)
+            context.client.post(f"{draft}/conventions", json={"rules": ["Use euros."]}, headers=_auth(context))
+            process_queued_check(context)
+            published = context.client.post(f"{draft}/publish", headers=_auth(context))
+
+        with then("each new text was checked once and publishing the checked text queued nothing"):
+            assert_that(published.status_code, equal_to(status.HTTP_201_CREATED))
+            assert_that(context.queue.enqueued, empty())
+            assert_that(_org_check(context, context.template_key, "published").json()["status"], equal_to("SUCCEEDED"))
+            assert_that(template_check_rows(context), has_length(1))
+
+
+def test_a_template_update_is_checked_as_the_organizations_text():
+    with given(_organization_setup()) as context:
+        draft = f"{_org_base(context)}/reports/draft"
+        context.client.post(draft, headers=_auth(context))
+        context.client.post(f"{draft}/publish", headers=_auth(context))
+        context.injector.get(TemplateRepository).save_platform_template(
+            PlatformTemplate(
+                template_key="reports",
+                template_name="Reports",
+                version=2,
+                **{field: "Be kind and brief." for field in FILE_FIELDS},
+            )
+        )
+        context.queue.enqueued.clear()
+
+        with when("the Organization applies the update"):
+            updated = context.client.post(f"{_org_base(context)}/reports/platform-update", headers=_auth(context))
+
+        with then("the new text is queued"):
+            assert_that(updated.status_code, equal_to(status.HTTP_201_CREATED))
+            assert_that(context.queue.enqueued, has_length(1))
+            assert_that(_org_check(context, "reports", "published").json()["status"], equal_to("QUEUED"))
+
+
+def test_the_same_text_is_checked_and_paid_for_by_each_owner():
+    with given(_organization_setup()) as context:
+        with when("the platform and the Organization each have the same published text"):
+            context.client.post(f"{_org_base(context)}/reports/draft", headers=_auth(context))
+            context.client.post(f"{_org_base(context)}/reports/draft/publish", headers=_auth(context))
+            process_queued_check(context)
+            own = _org_check(context, "reports", "published").json()
+            a_platform_admin_without_membership()(context)
+            platform = _check(context, "published").json()
+            _start(context, "published")
+            process_queued_check(context)
+
+        with then("neither reads the other's result"):
+            assert_that(own["status"], equal_to("SUCCEEDED"))
+            assert_that(platform["status"], equal_to("NOT_CHECKED"))
+            assert_that(
+                {row.organization_id for row in template_check_rows(context)}, equal_to({None, context.organization.id})
+            )
+            assert_that(
+                {call.args[0] for call in context.complete.call_args_list}, equal_to({ORGANIZATION_KEY, PLATFORM_KEY})
+            )
+
+
+def test_members_and_other_organizations_cannot_reach_a_check():
+    with given(
+        _organization_setup(an_organization_draft(), the_caller_is_another_member(OrganizationRole.MEMBER))
+    ) as context:
+        url = f"{_org_base(context)}/{context.template_key}/check?source=draft"
+        queued = list(context.queue.enqueued)
+
+        with when("a Member asks, and then the Owner of another Organization"):
+            answers = [context.client.request(method, url, headers=_auth(context)) for method in ("GET", "POST")]
+            context.organization = None
+            there_is_an_organization_with_user_and_access_token(email="owner@other.example", name="Other")(context)
+            answers += [context.client.request(method, url, headers=_auth(context)) for method in ("GET", "POST")]
+            own_address = _org_check(context, context.template_key)
+
+        with then("they are refused, and the key is unknown in the other Organization"):
+            assert_that({answer.status_code for answer in answers}, equal_to({status.HTTP_403_FORBIDDEN}))
+            assert_that(own_address.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+            assert_that(context.queue.enqueued, equal_to(queued))
+
+
+def test_an_organization_past_its_budget_can_still_save_and_publish():
+    with given(_organization_setup(an_organization_draft())) as context:
+        context.complete.side_effect = CompletionError(CompletionFailure.BUDGET_EXCEEDED)
+
+        with when("the check hits the limit"):
+            process_queued_check(context)
+            body = _org_check(context, context.template_key).json()
+            published = context.client.post(
+                f"{_org_base(context)}/{context.template_key}/draft/publish", headers=_auth(context)
+            )
+
+        with then("it says so and publishing works"):
+            assert_that(body, has_entries(status="FAILED", error_code="spend_limit_reached", conflicts=[]))
+            assert_that(published.status_code, equal_to(status.HTTP_201_CREATED))
+
+
+def test_a_deleted_template_leaves_no_check_behind():
+    with given(_organization_setup(an_organization_draft())) as context:
+        context.client.post(f"{_org_base(context)}/{context.template_key}/draft/publish", headers=_auth(context))
+
+        with when("the Template is deleted"):
+            deleted = context.client.delete(f"{_org_base(context)}/{context.template_key}", headers=_auth(context))
+
+        with then("its check is gone"):
+            assert_that(deleted.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that(template_check_rows(context), empty())
+
+
+def test_deleting_an_organization_deletes_its_key_and_keeps_the_platforms():
+    with given(_organization_setup(an_organization_draft())) as context:
+        process_queued_check(context)
+        context.injector.get(TemplateCheckKeys).key_for(None, [])
+
+        with when("the Organization is deleted"):
+            deleted = context.client.delete(f"/api/v1/organizations/{context.organization.id}", headers=_auth(context))
+
+        with then("LiteLLM was told to delete its key, and only the platform's is stored"):
+            assert_that(deleted.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            context.litellm.delete_key.assert_any_call(hashlib.sha256(ORGANIZATION_KEY.encode()).hexdigest())
+            assert_that([key.organization_id for key in stored_keys(context)], equal_to([None]))
+            assert_that(template_check_rows(context), empty())
+
+
+def _spend_without_an_agent(name, spend):
+    def step(context):
+        record = CostRecord(
+            request_id=f"gen-{name}",
+            litellm_key_hash="0" * 64,
+            occurred_at=datetime.now(UTC),
+            spend=Decimal(spend),
+            model="test",
+            status="success",
+            agent_name=name,
+            organization_id=context.organization.id,
+        )
+        context.injector.get(CostRepository).upsert_many([record])
+
+    return step
+
+
+def test_the_costs_page_shows_template_checks_beside_agent_memory():
+    with given(
+        template_checks_api_setup(
+            cost_records_are_clean(),
+            _spend_without_an_agent("Template checks", "0.25"),
+            _spend_without_an_agent("Agent Memory", "0.75"),
+        )
+    ) as context:
+        with when("the Owner reads spending by Agent"):
+            response = context.client.get(
+                f"/api/v1/organizations/{context.organization.id}/costs/agents", headers=_auth(context)
+            )
+
+        with then("each has its own row"):
+            assert_that(
+                [(row["agent_id"], row["agent_name"], row["spend"]) for row in response.json()],
+                equal_to([(None, "Agent Memory", 0.75), (None, "Template checks", 0.25)]),
+            )
+
+
+def test_checks_stop_while_platform_features_may_not_use_the_provider():
+    with given(_organization_setup(an_organization_draft())) as context:
+        with context.postgres_delegate.engine.begin() as connection:
+            connection.execute(text("UPDATE llm_provider_connection SET platform_features = false"))
+
+        with when("a queued check runs and another draft is saved"):
+            process_queued_check(context)
+            (failed,) = template_check_rows(context)
+            shown = _org_check(context, context.template_key).json()
+            an_organization_draft()(context)
+
+        with then("nothing is sent, and the new draft shows checks as unavailable"):
+            assert_that(failed.error_code, equal_to("model_unavailable"))
+            assert_that(shown["status"], equal_to("UNAVAILABLE"))
+            assert_that(context.complete.call_count, equal_to(0))
+            assert_that(context.queue.enqueued, empty())
+            assert_that(_org_check(context, context.template_key).json()["status"], equal_to("UNAVAILABLE"))

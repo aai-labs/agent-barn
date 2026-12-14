@@ -718,7 +718,7 @@ export function TemplateEditor({
                     using this template.
                   </p>
                 </div>
-                {isPlatform && !isNew && templateKey && (
+                {!isNew && templateKey && (
                   <TemplateCheckPanel
                     scope={scope}
                     templateKey={templateKey}

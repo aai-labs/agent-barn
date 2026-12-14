@@ -244,7 +244,7 @@ export function TemplatePublishedView({
                     template.
                   </p>
                 </div>
-                {!isOrg && isCurrentVersion && (
+                {canManage && isCurrentVersion && (!isOrg || template.organizationId !== null) && (
                   <TemplateCheckPanel
                     scope={scope}
                     templateKey={template.templateKey}

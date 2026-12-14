@@ -68,7 +68,7 @@ class TemplateCheckProcessor:
             files = self.checks.files_for(check)
             if files is None:
                 raise TemplateCheckFailed(TemplateCheckError.INTERRUPTED)
-            conflicts = self._find(files, spend)
+            conflicts = self._find(files, check.organization_id, spend)
         except TemplateCheckFailed as failure:
             logger.info("Template check %s failed: %s", check.id, failure.error.value)
             self.repository.fail(check.id, failure.error, TEMPLATE_CHECK_MODEL, spend.total())
@@ -82,9 +82,11 @@ class TemplateCheckProcessor:
         else:
             self.repository.succeed(check.id, conflicts, TEMPLATE_CHECK_MODEL, spend.total())
 
-    def _find(self, files: Mapping[str, str], spend: _Spend) -> list[Conflict]:
+    def _find(self, files: Mapping[str, str], organization_id: UUID | None, spend: _Spend) -> list[Conflict]:
+        if not self.checks.available():
+            raise TemplateCheckFailed(TemplateCheckError.MODEL_UNAVAILABLE)
         try:
-            api_key = self.keys.platform_key([TEMPLATE_CHECK_MODEL, self.decisions.current_model()])
+            api_key = self.keys.key_for(organization_id, [TEMPLATE_CHECK_MODEL, self.decisions.current_model()])
         except LiteLLMError:
             raise TemplateCheckFailed(TemplateCheckError.MODEL_UNAVAILABLE) from None
 

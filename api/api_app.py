@@ -99,7 +99,7 @@ from api.domains.subscriptions.routes import (
     platform_subscription_router,
 )
 from api.domains.sync_provider.routes import sync_provider_callback_router, sync_provider_router
-from api.domains.template_checks.routes import platform_template_checks_router
+from api.domains.template_checks.routes import platform_template_checks_router, template_checks_router
 from api.domains.templates.routes import platform_templates_router, templates_router
 from api.domains.templates.service import TemplateService
 from api.domains.tiers.routes import organization_tier_holds_router, platform_tiers_router, public_tiers_router
@@ -270,6 +270,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(templates_router)
     subapi.include_router(platform_templates_router)
     subapi.include_router(platform_template_checks_router)
+    subapi.include_router(template_checks_router)
     subapi.include_router(tool_calls_router)
     subapi.include_router(activity_router)
     subapi.include_router(resource_usage_router)

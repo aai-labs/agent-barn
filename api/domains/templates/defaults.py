@@ -159,7 +159,7 @@ DEFAULT_BOOT_MD = """\
 # BOOT.md
 
 Add short, explicit instructions for what this agent should do on startup.
-If the task sends a message, use the message tool and then reply with exactly
+If a startup task has already sent its message with the message tool, reply with exactly
 `NO_REPLY`.
 """
 DEFAULT_BOOTSTRAP_MD = "# BOOTSTRAP\n\n<!-- Add bootstrap configuration here. -->\n"
