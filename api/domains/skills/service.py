@@ -11,7 +11,7 @@ from api.domains.agents.models import Agent, SecretProvider
 from api.domains.auth.models import CurrentUserContext
 from api.domains.rbac.catalog import PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
-from api.domains.skills.files import DEFAULT_ENTRY_PATH, validate_files
+from api.domains.skills.files import DEFAULT_ENTRY_PATH, entry_declares_description, validate_files
 from api.domains.skills.models import (
     Skill,
     SkillCreate,
@@ -341,6 +341,18 @@ class SkillService:
         if draft is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No draft for skill {skill_id}")
         files = [(file.path, file.content) for file in self.repository.get_draft_files(draft.id)]
+        if skill.source == SkillSource.AAI_CLI and not any(
+            path == DEFAULT_ENTRY_PATH and entry_declares_description(content) for path, content in files
+        ):
+            # API startup republishes the bundle over a built-in whose latest SKILL.md
+            # has no description, so accepting this would be silently undone.
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"A built-in Skill's {DEFAULT_ENTRY_PATH} must start with YAML frontmatter "
+                    "that has a non-empty description"
+                ),
+            )
         published = self.repository.publish_draft(skill.id, draft.id, files, created_by=context.user.id)
         return self._to_read(skill, published.version, has_draft=False)
 
