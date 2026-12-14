@@ -25,7 +25,7 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 ### 2026-12-14 — AF-558 (the review's view of the Agent's job)
 
 - Changed: the activity review is told what the Agent is set up to do, its template's instructions, its integrations and its skills, and the messages from the hour before what it reviews, so ordinary use of its own integrations is no longer taken for risky activity. What is recorded is unchanged; each decision is larger, by up to about 16,000 characters, and billed to the Agent as before.
-- Changed: first use of a built-in tool that stays inside the Agent's workspace (its files, sessions, memory, skills and tasks) is learned but no longer flagged; on staging these were most of what was flagged. Classification of the check's findings is also told the Agent's instructions, integrations and skills, cleaned like its role.
+- Changed: first use of a built-in tool every Agent has from the start for its own files, sessions, memory, skills and tasks is learned but no longer flagged; on staging these were most of what was flagged. Classification of the check's findings is also told the Agent's instructions, integrations and skills, cleaned like its role.
 - Added: `GET …/anomalies/{anomaly_id}/activity` and **Show details** on flagged activity and on first uses: the full tool call (tool, status, arguments, result) or message and the messages before it, secrets masked, while it is still stored.
 
 ### 2026-12-04 — platform switch and Tier feature

@@ -128,7 +128,7 @@ First use, not seen in the last 14 days:
 
 | Signal | Subject |
 | --- | --- |
-| `NEW_TOOL` | `tool_call.tool_name`, except a built-in tool that stays inside the Agent's own workspace (its files, sessions, memory, skills and tasks, on either runtime; `detection.WORKSPACE_TOOLS`). Every Agent has those from the start, so their first use is learned but not flagged (AF-558). Shell and code execution, the web, a browser, messaging, scheduling, MCP and plugin tools are still flagged. |
+| `NEW_TOOL` | `tool_call.tool_name`, except a built-in tool every Agent has from the start for its own files, sessions, memory, skills and tasks, on either runtime (`detection.WORKSPACE_TOOLS`): its first use is learned but not flagged (AF-558). What one of those calls does is the activity review's to judge. Shell and code execution, the web, a browser, messaging, scheduling, MCP and plugin tools are still flagged. |
 | `NEW_INTEGRATION` | `business_action.integration` |
 | `NEW_INTEGRATION_ACTION` | `<integration> <verb>`, such as `crm delete` next to `crm read`. Not recorded when the integration itself is new: that is one `NEW_INTEGRATION`. |
 | `NEW_DESTINATION` | a host read from tool call arguments (below) |
