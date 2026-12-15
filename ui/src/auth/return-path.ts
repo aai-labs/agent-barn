@@ -1,3 +1,5 @@
+import { FRAGMENT_RETURN_PATHS } from "@/auth/constants";
+
 const MAX_RETURN_PATH_LENGTH = 2048;
 
 /** A path on this web app to return to after logging in, or null for anything that could leave it. */
@@ -29,14 +31,20 @@ export function loginPathReturningTo(path: string): string {
 // `next` carries a path only, since it reaches servers and their logs, and a fragment can hold a
 // secret: the link Agent Barn sends in Slack carries its secret there. The fragment of the page a
 // session ended on is kept in this tab instead, long enough to log in, for that page to take back.
+// Only pages in FRAGMENT_RETURN_PATHS keep theirs.
 const RETURN_FRAGMENT_KEY = "agentbarn.return-fragment";
 const RETURN_FRAGMENT_LIFETIME_MS = 15 * 60 * 1000;
 
 type ReturnFragment = { path: string; fragment: string; keptAt: number };
 
-/** Keep the fragment of the page at `path` in this tab while its person logs in. */
+/** Keep the fragment of the page at `path` in this tab while its person logs in, for the pages that need it. */
 export function rememberReturnFragment(path: string, fragment: string): void {
-  if (!fragment) return;
+  const pathname = path.split("?", 1)[0];
+  if (!fragment || !FRAGMENT_RETURN_PATHS.some((page) => page.test(pathname))) {
+    // A secret kept for an earlier page is not left behind for a later session to find.
+    forgetReturnFragment();
+    return;
+  }
   try {
     sessionStorage.setItem(
       RETURN_FRAGMENT_KEY,
@@ -51,15 +59,10 @@ export function rememberReturnFragment(path: string, fragment: string): void {
 export function returnFragment(path: string): string | null {
   try {
     const kept = JSON.parse(sessionStorage.getItem(RETURN_FRAGMENT_KEY) ?? "null") as Partial<ReturnFragment> | null;
-    if (
-      kept?.path !== path ||
-      typeof kept.fragment !== "string" ||
-      typeof kept.keptAt !== "number" ||
-      Date.now() - kept.keptAt > RETURN_FRAGMENT_LIFETIME_MS
-    ) {
-      return null;
-    }
-    return kept.fragment;
+    if (kept?.path !== path || typeof kept.fragment !== "string" || typeof kept.keptAt !== "number") return null;
+    // A clock set back since it was kept counts as expired too, or the secret would outlive its 15 minutes.
+    const age = Date.now() - kept.keptAt;
+    return age >= 0 && age <= RETURN_FRAGMENT_LIFETIME_MS ? kept.fragment : null;
   } catch {
     return null;
   }

@@ -106,6 +106,82 @@ test.describe("Linking Slack from the link sent in Slack", () => {
     await expect(confirm.card().getByRole("alert")).toContainText("This page needs the link Agent Barn sent you in Slack.");
   });
 
+  test.describe("the secret kept while signing in", () => {
+    const NEEDS_LINK = "This page needs the link Agent Barn sent you in Slack.";
+
+    /** Opens `path` signed out, so the session ends there and the browser goes to log in. */
+    async function openSignedOut(page: Page, path: string) {
+      await page.goto(path);
+      await page.waitForURL(/\/login(\?|$)/);
+    }
+
+    /** Signs in the way Google does: a full page load of `path`, without the fragment. */
+    async function returnSignedIn(page: Page, data: DataSupport, path: string) {
+      await page.unroute("**/api/v1/auth/refresh");
+      await data.auth.interceptRefreshRequest();
+      await page.goto(path);
+    }
+
+    async function setUp(page: Page) {
+      const data = new DataSupport(page);
+      await page.route("**/api/v1/auth/refresh", (route) => route.fulfill({ status: 401, json: { detail: "Expired" } }));
+      await data.users.interceptGetUserContextRequest();
+      await data.users.interceptGetOrganizationsRequest();
+      const slack = await data.slackLinks.interceptSlackLinkRequests({ requests: { [TOKEN]: mockSlackLinkRequest() } });
+      return { data, slack, confirm: new SlackLinkConfirmPage(page) };
+    }
+
+    const slackLinkPath = `/dashboard/${TEST_ORG_ID}/slack-link`;
+
+    test("is gone once 15 minutes have passed", async ({ page }) => {
+      await page.clock.install();
+      const { data, slack, confirm } = await setUp(page);
+
+      await openSignedOut(page, `${slackLinkPath}#${TOKEN}`);
+      await page.clock.fastForward("15:01");
+      await returnSignedIn(page, data, slackLinkPath);
+
+      await expect(confirm.card().getByRole("alert")).toContainText(NEEDS_LINK);
+      expect(slack.tokens()).toEqual([]);
+    });
+
+    test("is gone if the clock was set back after it was kept", async ({ page }) => {
+      const keptAt = new Date("2026-12-15T12:00:00Z");
+      await page.clock.install({ time: keptAt });
+      const { data, slack, confirm } = await setUp(page);
+
+      await openSignedOut(page, `${slackLinkPath}#${TOKEN}`);
+      await page.clock.setSystemTime(new Date(keptAt.getTime() - 60_000));
+      await returnSignedIn(page, data, slackLinkPath);
+
+      await expect(confirm.card().getByRole("alert")).toContainText(NEEDS_LINK);
+      expect(slack.tokens()).toEqual([]);
+    });
+
+    test("is given back only to the exact page it was kept for", async ({ page }) => {
+      const { data, slack, confirm } = await setUp(page);
+
+      await openSignedOut(page, `${slackLinkPath}?from=slack#${TOKEN}`);
+      await returnSignedIn(page, data, slackLinkPath);
+
+      await expect(confirm.card().getByRole("alert")).toContainText(NEEDS_LINK);
+      expect(slack.tokens()).toEqual([]);
+    });
+
+    test("is not kept for any other page, and another page's session ending drops it", async ({ page }) => {
+      await setUp(page);
+      const kept = () => page.evaluate(() => sessionStorage.getItem("agentbarn.return-fragment"));
+
+      await openSignedOut(page, `/dashboard/${TEST_ORG_ID}#${TOKEN}`);
+      expect(await kept()).toBeNull();
+
+      await openSignedOut(page, `${slackLinkPath}#${TOKEN}`);
+      expect(await kept()).toContain(TOKEN);
+      await openSignedOut(page, `/dashboard/${TEST_ORG_ID}/agents`);
+      expect(await kept()).toBeNull();
+    });
+  });
+
   test("without the link from Slack the page explains where it comes from", async ({ page }) => {
     const data = await signIn(page);
     const slack = await data.slackLinks.interceptSlackLinkRequests();
