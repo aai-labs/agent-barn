@@ -712,6 +712,48 @@ logged and retried next pass; after an hour of failures the review moves past th
 Agent's backlog with a warning. Locally, `./run.sh` runs it as Compose's
 `activity-review` service; `make run-activity-review` runs one pass from the host.
 
+## Job engine
+
+Periodic jobs are moving onto a self-hosted Hatchet engine
+([ADR](../adr/2026-12-15-hatchet-runs-platform-jobs.md),
+[delivery state](../features/platform-jobs/CHANGELOG.md)). Clusters are unchanged: every
+job there is still a CronJob. Locally the engine is opt-in:
+
+```bash
+./run.sh --detach   # the usual stack first
+make jobs-up        # engine + jobs worker; stops the loop services that run the same jobs
+```
+
+`make jobs-up` (`docker/hatchet/jobs-up.sh`) is safe to repeat. It creates a `hatchet`
+database on the app Postgres server, starts `hatchet-lite`, mints a one-year worker token
+into `.env` as `HATCHET_CLIENT_TOKEN` when none is set, stops the Compose loop services
+(`cost-sync`, `tier-sweep`, `anomaly-checks`, `workflow-maintenance`, `agent-autostop`,
+`restore-point-scheduler`, `restore-point-reconciler`, `budget-snapshots`,
+`artifact-purge`) and starts the `jobs` worker. `./run.sh` starts those loop services
+again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the worker.
+
+- **Dashboard:** `http://localhost:8888` (`HATCHET_PORT`), bound to loopback. Sign in as
+  `admin@example.com` with `HATCHET_ADMIN_PASSWORD` (default `Admin123!!`, read only when
+  the engine first starts). Sign-up is off, so there is one tenant and the worker's token
+  belongs to it.
+- **Which jobs run:** all sixteen, including the seven that have no loop service. That
+  includes `agent-autostop`, which stops local Agents nobody has used for the idle
+  window. Set `JOBS_ENABLED` in `.env` to a comma-separated list to run fewer.
+- **What a job needs:** the same as its CronJob. `volume-alerts` fails without the k3d
+  cluster and `artifact-purge` without Garage, both of which `./run.sh` starts.
+- **Adding a job:** one `Job(...)` line in `api/jobs_app.py` naming the module whose
+  `main()` is one pass. Job code never imports the engine's SDK. Until the CronJobs are
+  removed it also needs its CronJob template, and `api/tests/unit/test_jobs_app.py` fails
+  when the two disagree on name, schedule, time limit, entry point or retries.
+- **How a run behaves:** each pass is a child process of the worker, so its output is in
+  `docker compose --profile hatchet logs jobs` and the end of its stderr is on the failed
+  run in the dashboard. A pass is killed at its time limit or when the run is cancelled,
+  and a failed pass is retried as often as its CronJob would be.
+- **Starting over:** `docker compose --profile hatchet rm -sf hatchet-lite jobs`, drop the
+  `hatchet` database, remove the `hatchet_lite_config` volume and clear
+  `HATCHET_CLIENT_TOKEN`. The volume holds the keys that sign tokens, so a token minted
+  before it was removed no longer works.
+
 ## Tier subscriptions and the Tier sweep
 
 Paid Tiers are kept by subscriptions ([Tiers](../features/tiers.md#subscriptions)). Stripe
