@@ -172,9 +172,10 @@ Platform Administrators use the Platform View's Platform Templates catalog (`/da
 ### Template Checks
 
 A Template Check looks for lines of a Template that conflict with the platform rules, the
-sections Agent Barn adds to every Agent's instructions. Owners fix the line themselves; the
-check changes nothing and never holds up a save or a publish. Built-in Templates are checked
-in the Platform View and an Organization's own Templates in its settings.
+sections Agent Barn adds to every Agent's instructions. Owners fix the line themselves,
+with a suggested wording when there is a usable one; the check changes nothing and never
+holds up a save or a publish. Built-in Templates are checked in the Platform View and an
+Organization's own Templates in its settings.
 
 - **When.** Saving a new Template, saving a draft and publishing each queue a check of the
   current text, and so do adding an Organization's own rules to a draft and applying a
@@ -194,13 +195,19 @@ in the Platform View and an Organization's own Templates in its settings.
   produce, with placeholders for links, and adds the sentence an owner sees. A rule that
   applies only to some Agents, such as those on Hermes, says so in that sentence.
 - **Reading it.** `GET /platform/templates/{template_key}/check?source=draft|published`
-  returns the status, an error code, and each conflict's file, lines, quote and rule; `POST`
-  starts a check. Both need a Platform Administrator. The same two under
+  returns the status, an error code, and each conflict's file, lines, quote, rule and
+  suggestion; `POST` starts a check. Both need a Platform Administrator. The same two under
   `/organizations/{organization_id}/templates` need `template.manage` there, so Members see
   no results, and cover only that Organization's own Templates. `published` is the latest
   version. `UNAVAILABLE` means the deployment has no `LITELLM_BASE_URL`, or OpenRouter has no
   key or its [platform features](llm-providers.md#the-connection) are off. Nothing is queued
   then, and a check already queued fails with `model_unavailable`.
+- **Suggested wording.** The first model proposes text to put in place of the quote.
+  `suggestion` is `null`, and the conflict is still shown, when there is none, when it is
+  longer than 600 characters, when the decision model says it still breaks the rule, or when
+  it contains a link placeholder from `rules.py` or a web address that is not in the quote.
+  "Use this" replaces the quote in the open draft only; nothing is saved until the owner
+  saves.
 - **Dismissing.** `POST …/{template_key}/check/dismissals/{conflict_id}?source=` dismisses a
   conflict and `DELETE` undoes it, with the same permissions as the check. An `id` that is not
   in the current result is `404`. A dismissal is for everyone who manages the Template and
@@ -212,7 +219,7 @@ in the Platform View and an Organization's own Templates in its settings.
 - **What is stored.** `template_check` keeps the owner, the hash, the conflicting quotes, the
   suggested wording, the model and the cost, never the rest of the text. Only results for the
   current draft and the latest published version are kept, and an Organization's go when it
-  is deleted. The suggested wording is not returned.
+  is deleted.
 - **What leaves the platform.** The Template's eight files go to the model provider, and the
   editor says so. This includes Organizations that may not choose OpenRouter models for their
   Agents.
@@ -227,8 +234,8 @@ in the Platform View and an Organization's own Templates in its settings.
   saving and publishing still work. The limit and the model are set in
   `template_checks/constants.py`.
 
-The editor hides a result while there are unsaved changes, so a warning never describes text
-that is no longer there. Delivery state is in
+While there are unsaved changes the editor lists only the conflicts from the last save whose
+quoted text is still there, so a warning never describes text that is gone. Delivery state is in
 [`template-conflict-checks/CHANGELOG.md`](template-conflict-checks/CHANGELOG.md).
 
 ### Author Organization Templates

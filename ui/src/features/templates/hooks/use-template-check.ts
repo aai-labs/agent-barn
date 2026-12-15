@@ -15,7 +15,6 @@ export function useTemplateCheck(
   scope: TemplateScopeRef,
   templateKey: string,
   source: TemplateCheckSource,
-  enabled: boolean,
 ) {
   const queryClient = useQueryClient();
   const checkPath = `${useTemplatesBasePath(scope)}/${templateKey}/check`;
@@ -25,7 +24,6 @@ export function useTemplateCheck(
     queryKey,
     queryFn: async () =>
       (await api.get<TemplateCheck>(url, { schema: TemplateCheckSchema })).data,
-    enabled,
     refetchInterval: (current) =>
       current.state.data?.status === "QUEUED" || current.state.data?.status === "RUNNING"
         ? POLL_INTERVAL_MS

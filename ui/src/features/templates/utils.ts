@@ -1,5 +1,6 @@
 import { createQueryKeyStructure } from "@/shared/query-keys";
 
+import type { TemplateConflict } from "./schemas";
 import { templateScopeCacheKey, type TemplateScopeRef } from "./scope";
 
 export const templatesKey = createQueryKeyStructure("templates");
@@ -121,10 +122,65 @@ export function requiredSkillPayload(form: TemplateForm) {
 export function showQuote(tabs: HTMLElement | null, quote: string, firstLine: number) {
   const box = tabs?.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"] > *');
   if (box instanceof HTMLTextAreaElement) {
-    showInTextarea(box, quote.replace(/\r\n?/g, "\n"), firstLine);
+    showInTextarea(box, unixLines(quote), firstLine);
   } else if (box) {
     showInText(box, quote, firstLine);
   }
+}
+
+export function remainingConflicts(
+  conflicts: TemplateConflict[],
+  files: TemplateFileValues,
+): TemplateConflict[] {
+  const taken = new Set<string>();
+  return conflicts.flatMap((conflict) => {
+    const file = TEMPLATE_FILES.find((candidate) => candidate.label === conflict.file);
+    if (!file) return [];
+    const text = unixLines(files[file.key]);
+    const quote = unixLines(conflict.quote);
+    const distance = (start: number) => Math.abs(lineAt(text, start) - conflict.firstLine);
+    const [nearest] = placesOf(text, quote)
+      .filter((start) => !taken.has(`${conflict.id}:${start}`))
+      .filter((start) => !isSuggestionApplied(text, start, quote, conflict.suggestion))
+      .sort((one, other) => distance(one) - distance(other));
+    if (nearest === undefined) return [];
+    taken.add(`${conflict.id}:${nearest}`);
+    const firstLine = lineAt(text, nearest);
+    return [{ ...conflict, firstLine, lastLine: firstLine + quote.split("\n").length - 1 }];
+  });
+}
+
+export function withSuggestion(text: string, conflict: TemplateConflict): string | null {
+  if (conflict.suggestion === null) return null;
+  const current = unixLines(text);
+  const quote = unixLines(conflict.quote);
+  const start = quoteStart(current, quote, conflict.firstLine);
+  if (start < 0) return null;
+  return current.slice(0, start) + unixLines(conflict.suggestion) + current.slice(start + quote.length);
+}
+
+function unixLines(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
+
+function lineAt(text: string, position: number): number {
+  return text.slice(0, position).split("\n").length;
+}
+
+function placesOf(text: string, quote: string): number[] {
+  const places: number[] = [];
+  let start = text.indexOf(quote);
+  while (start >= 0) {
+    places.push(start);
+    start = text.indexOf(quote, start + quote.length);
+  }
+  return places;
+}
+
+function isSuggestionApplied(text: string, start: number, quote: string, suggestion: string | null) {
+  const applied = unixLines(suggestion ?? "");
+  const offset = applied.indexOf(quote);
+  return offset >= 0 && start >= offset && text.startsWith(applied, start - offset);
 }
 
 function quoteStart(text: string, quote: string, firstLine: number): number {

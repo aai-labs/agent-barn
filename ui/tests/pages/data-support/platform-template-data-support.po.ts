@@ -116,6 +116,7 @@ export const mockTemplateConflict = {
   first_line: 3,
   last_line: 3,
   rule: "Scheduled runs with nothing to send reply NO_REPLY. Any other text is posted to the channel.",
+  suggestion: null as string | null,
   dismissed: false,
 };
 

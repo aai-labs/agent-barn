@@ -33,6 +33,7 @@ import {
   formFromDraft,
   requiredSkillPayload,
   showQuote,
+  withSuggestion,
   type TemplateFileKey,
   type TemplateForm,
 } from "../utils";
@@ -187,10 +188,20 @@ export function TemplateEditor({
     showQuote(tabsRef.current, conflict.quote, conflict.firstLine);
   }
 
-  function setFileValue(value: string) {
+  function applySuggestion(file: TemplateFileKey, conflict: TemplateConflict) {
+    const text = withSuggestion(form.files[file], conflict);
+    if (text === null || conflict.suggestion === null) return;
+    flushSync(() => {
+      setSelectedFile(file);
+      setFileValue(file, text);
+    });
+    showQuote(tabsRef.current, conflict.suggestion, conflict.firstLine);
+  }
+
+  function setFileValue(file: TemplateFileKey, value: string) {
     patchForm((previous) => ({
       ...previous,
-      files: { ...previous.files, [selectedFile]: value },
+      files: { ...previous.files, [file]: value },
     }));
   }
 
@@ -732,8 +743,9 @@ export function TemplateEditor({
                     scope={scope}
                     templateKey={templateKey}
                     source="draft"
-                    dirty={dirty}
+                    unsavedFiles={dirty ? form.files : undefined}
                     onOpenConflict={openConflict}
+                    onUseSuggestion={applySuggestion}
                   />
                 )}
                 <div ref={tabsRef}>
@@ -745,7 +757,7 @@ export function TemplateEditor({
                         className="af-input font-mono text-[12.5px] leading-[1.65] resize-y min-h-[360px]"
                         aria-label={`${label} content`}
                         value={form.files[key]}
-                        onChange={(event) => setFileValue(event.target.value)}
+                        onChange={(event) => setFileValue(key, event.target.value)}
                         spellCheck={false}
                       />
                     )}

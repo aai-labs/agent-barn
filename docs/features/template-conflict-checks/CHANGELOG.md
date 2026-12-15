@@ -28,13 +28,28 @@ A Template Check finds those lines and quotes them, so the owner can edit them.
 ## Current state
 
 - Delivered: checks of built-in Templates in the Platform View, and of an Organization's own
-  Templates in its settings. A conflict opens at its line and can be dismissed.
+  Templates in its settings. A conflict opens at its line, can be dismissed, and shows a
+  suggested wording when there is a usable one.
 - In transition: none.
-- Next: suggested wording.
-- Later: conflicts in the publish confirmation and the Agent Template Override editor.
+- Next: conflicts in the publish confirmation.
+- Later: the Agent Template Override editor.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-15 — AF-560 — suggested wording
+
+- Delivered: a conflict shows a suggested wording, and "Use this" in the editor puts it in
+  place of the quoted text. The draft stays unsaved until the owner saves it. While there are
+  unsaved changes the panel keeps the conflicts whose quoted text is still there.
+- Changed: each conflict in the check response has a `suggestion`, or `null`. The decision
+  model no longer rejects a suggestion for changing more than the rule requires. One that
+  still breaks the rule, or contains a link placeholder or a web address the quoted text does
+  not have, is withheld.
+- Checked first: at least 12 of 15 suggestions from the test Templates were judged usable.
+  Two repeated the sentence before the quoted text.
+- Follow-up: the decision model's questions are part of the hash, so every Template shows
+  "Not checked for conflicts yet" until someone saves it or clicks "Check now".
 
 ### 2026-12-15 — AF-560 — show a conflict in its file, and dismiss it
 

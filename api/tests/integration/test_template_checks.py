@@ -130,7 +130,6 @@ def the_models_find(*findings):
                 answers={
                     "breaks": YesNoAnswer(0.9),
                     "remains": YesNoAnswer(0.1),
-                    "changes_more": YesNoAnswer(0.1),
                 },
                 input_tokens=10,
                 output_tokens=1,
@@ -199,6 +198,7 @@ def test_saving_a_draft_checks_it_and_shows_its_conflicts():
                         "first_line": 4,
                         "last_line": 4,
                         "dismissed": False,
+                        "suggestion": "reply NO_REPLY and stop",
                         "rule": "Scheduled runs with nothing to send reply NO_REPLY. Any other text is posted to the channel.",
                     }
                 ),

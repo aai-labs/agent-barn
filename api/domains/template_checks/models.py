@@ -107,6 +107,7 @@ class TemplateConflictRead(PydanticBaseModel):
     first_line: int
     last_line: int
     rule: str
+    suggestion: str | None
     dismissed: bool
 
 

@@ -271,6 +271,7 @@ def _read(check: TemplateCheck, dismissals: Sequence[TemplateCheckDismissal] = (
                 first_line=conflict["first_line"],
                 last_line=conflict["last_line"],
                 rule=statements[conflict["rule_id"]],
+                suggestion=conflict["suggestion"],
                 dismissed=bool(_matching(conflict, dismissals)),
             )
             for conflict in shown

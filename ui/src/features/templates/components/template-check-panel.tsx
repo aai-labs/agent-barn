@@ -6,7 +6,13 @@ import { CircleCheck, CircleDashed, Loader2, TriangleAlert } from "lucide-react"
 import { useTemplateCheck } from "../hooks/use-template-check";
 import type { TemplateCheck, TemplateConflict } from "../schemas";
 import type { TemplateScopeRef } from "../scope";
-import { TEMPLATE_FILES, type TemplateCheckSource, type TemplateFileKey } from "../utils";
+import {
+  remainingConflicts,
+  TEMPLATE_FILES,
+  type TemplateCheckSource,
+  type TemplateFileKey,
+  type TemplateFileValues,
+} from "../utils";
 
 const FAILURES: Record<NonNullable<TemplateCheck["errorCode"]>, string> = {
   enqueue_failed: "The check could not be started.",
@@ -21,14 +27,16 @@ export function TemplateCheckPanel({
   scope,
   templateKey,
   source,
-  dirty = false,
+  unsavedFiles,
   onOpenConflict,
+  onUseSuggestion,
 }: {
   scope: TemplateScopeRef;
   templateKey: string;
   source: TemplateCheckSource;
-  dirty?: boolean;
+  unsavedFiles?: TemplateFileValues;
   onOpenConflict: (file: TemplateFileKey, conflict: TemplateConflict) => void;
+  onUseSuggestion?: (file: TemplateFileKey, conflict: TemplateConflict) => void;
 }) {
   const {
     check,
@@ -39,10 +47,15 @@ export function TemplateCheckPanel({
     isStartingCheck,
     setDismissed,
     isSavingDismissal,
-  } = useTemplateCheck(scope, templateKey, source, !dirty);
+  } = useTemplateCheck(scope, templateKey, source);
   const [showDismissed, setShowDismissed] = useState(false);
 
-  if (dirty) {
+  const found = check?.status === "SUCCEEDED" ? check.conflicts : [];
+  const conflicts = unsavedFiles ? remainingConflicts(found, unsavedFiles) : found;
+  const open = conflicts.filter((conflict) => !conflict.dismissed);
+  const dismissed = conflicts.filter((conflict) => conflict.dismissed);
+
+  if (unsavedFiles && open.length === 0) {
     return (
       <Panel icon={<CircleDashed size={16} />} title="Save the draft to check it">
         Saving checks the text for lines that conflict with the platform rules. It sends the
@@ -50,7 +63,7 @@ export function TemplateCheckPanel({
       </Panel>
     );
   }
-  if (checkError) {
+  if (checkError && !unsavedFiles) {
     return (
       <Panel
         icon={<TriangleAlert size={16} />}
@@ -61,7 +74,7 @@ export function TemplateCheckPanel({
       </Panel>
     );
   }
-  if (startError) {
+  if (startError && !unsavedFiles) {
     return (
       <Panel
         icon={<TriangleAlert size={16} />}
@@ -112,15 +125,13 @@ export function TemplateCheckPanel({
       </Panel>
     );
   }
-  if (check.conflicts.length === 0) {
+  if (conflicts.length === 0) {
     return (
       <Panel icon={<CircleCheck size={16} />} title="No conflicts found">
         The check found no lines that conflict with the platform rules. It can miss some.
       </Panel>
     );
   }
-  const open = check.conflicts.filter((conflict) => !conflict.dismissed);
-  const dismissed = check.conflicts.filter((conflict) => conflict.dismissed);
   return (
     <Panel
       icon={open.length > 0 ? <TriangleAlert size={16} /> : <CircleCheck size={16} />}
@@ -134,7 +145,9 @@ export function TemplateCheckPanel({
       warning={open.length > 0}
     >
       Agents are told to follow the platform rule where the two differ.
-      {source === "draft" && open.length > 0 && " Edit the line and save to check again."}
+      {unsavedFiles
+        ? " From your last save. Save to check again."
+        : source === "draft" && open.length > 0 && " Edit the line and save to check again."}
       {open.length > 0 && (
         <ConflictList
           label="Conflicts"
@@ -143,6 +156,7 @@ export function TemplateCheckPanel({
           disabled={isSavingDismissal}
           onAction={(conflictId) => setDismissed({ conflictId, dismissed: true })}
           onOpenConflict={onOpenConflict}
+          onUseSuggestion={onUseSuggestion}
         />
       )}
       {dismissed.length > 0 && (
@@ -181,6 +195,7 @@ function ConflictList({
   disabled,
   onAction,
   onOpenConflict,
+  onUseSuggestion,
 }: {
   label: string;
   conflicts: TemplateConflict[];
@@ -188,6 +203,7 @@ function ConflictList({
   disabled: boolean;
   onAction: (conflictId: string) => void;
   onOpenConflict: (file: TemplateFileKey, conflict: TemplateConflict) => void;
+  onUseSuggestion?: (file: TemplateFileKey, conflict: TemplateConflict) => void;
 }) {
   return (
     <ul className="mt-3 flex flex-col gap-3 list-none p-0 m-0" aria-label={label}>
@@ -231,6 +247,29 @@ function ConflictList({
               {conflict.quote}
             </blockquote>
             <p className="m-0">Platform rule: {conflict.rule}</p>
+            {conflict.suggestion !== null && (
+              <div className="mt-2 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-semibold">Suggested wording</div>
+                  <div
+                    className="mt-0.5 whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.6]"
+                    style={{ color: "var(--ink-2)" }}
+                  >
+                    {conflict.suggestion}
+                  </div>
+                </div>
+                {file && onUseSuggestion && (
+                  <button
+                    type="button"
+                    className="af-btn af-btn-sm flex-shrink-0"
+                    aria-describedby={placeId}
+                    onClick={() => onUseSuggestion(file.key, conflict)}
+                  >
+                    Use this
+                  </button>
+                )}
+              </div>
+            )}
           </li>
         );
       })}

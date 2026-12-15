@@ -433,6 +433,104 @@ test.describe("Platform Template Admin", () => {
     await expect(check.getByText("2 lines conflict with platform rules")).toBeVisible();
   });
 
+  test("puts a suggested wording into the draft and keeps the other conflicts until the next save", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetVersions();
+    await data.platformTemplates.interceptGetGlobalSkills();
+    await data.platformTemplates.interceptUpdateDraft();
+    const quote = mockTemplateConflict.quote;
+    const suggestion = "If nothing changed, reply NO_REPLY.\nSay nothing else.";
+    const memory = "Save what people tell you.";
+    await data.platformTemplates.interceptGetDraft({
+      body: {
+        ...mockPlatformTemplateDraft,
+        heartbeat_md: `${quote}\r\nBe kind.\r\n${quote}\r\nBe brief.`,
+        soul_md: `# Soul\n${memory}`,
+      },
+    });
+    const found = {
+      ...mockTemplateCheck,
+      conflicts: [
+        { ...mockTemplateConflict, id: "memory", file: "SOUL.md", quote: memory, first_line: 2, last_line: 2,
+          suggestion: `${memory.slice(0, -1)} when they ask.` },
+        { ...mockTemplateConflict, id: "memory-all", file: "SOUL.md", quote: memory, first_line: 2, last_line: 2,
+          suggestion: `Only on request: ${memory}` },
+        { ...mockTemplateConflict, first_line: 1, last_line: 1, suggestion },
+        { ...mockTemplateConflict, first_line: 3, last_line: 3, suggestion },
+      ],
+    };
+    await data.platformTemplates.interceptCheck({ source: "published", answers: [found] });
+    await data.platformTemplates.interceptCheck({ source: "draft", answers: [found, mockTemplateCheck] });
+
+    await page.goto("/dashboard/platform/templates/code-reviewer");
+    const check = page.getByRole("region", { name: "Conflict check" });
+    const first = check.getByRole("listitem").filter({ hasText: "HEARTBEAT.md, line 1" });
+    await expect(first.getByText("Suggested wording")).toBeVisible();
+    await expect(first.getByText("Say nothing else.")).toBeVisible();
+    await expect(check.getByRole("button", { name: "Use this" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: /continue editing draft/i }).click();
+    await first.getByRole("button", { name: "Use this" }).click();
+    const heartbeat = page.getByRole("textbox", { name: "HEARTBEAT.md content" });
+    await expect(heartbeat).toHaveValue(`${suggestion}\nBe kind.\n${quote}\nBe brief.`);
+    const selected = await heartbeat.evaluate((element: HTMLTextAreaElement) =>
+      element.value.slice(element.selectionStart, element.selectionEnd),
+    );
+    expect(selected).toBe(suggestion);
+    await expect(check.getByText("From your last save. Save to check again.")).toBeVisible();
+    await expect(check.getByText("3 lines conflict with platform rules")).toBeVisible();
+
+    const second = check.getByRole("listitem").filter({ hasText: "HEARTBEAT.md, line 4" });
+    await second.getByRole("button", { name: "Use this" }).click();
+    await expect(heartbeat).toHaveValue(`${suggestion}\nBe kind.\n${suggestion}\nBe brief.`);
+    await expect(check.getByText("2 lines conflict with platform rules")).toBeVisible();
+
+    const onRequest = check.getByRole("listitem").filter({ hasText: "Only on request" });
+    await onRequest.getByRole("button", { name: "Use this" }).click();
+    await expect(page.getByLabel("SOUL.md content")).toHaveValue(`# Soul\nOnly on request: ${memory}`);
+    await expect(onRequest).toHaveCount(0);
+    await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
+
+    const saved = page.waitForRequest((request) => request.method() === "PATCH");
+    await page.getByRole("button", { name: /save draft/i }).click();
+    expect((await saved).postDataJSON().soul_md).toBe(`# Soul\nOnly on request: ${memory}`);
+    await expect(check.getByText("No conflicts found", { exact: true })).toBeVisible();
+  });
+
+  test("dismisses a conflict while other edits are unsaved", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetVersions();
+    await data.platformTemplates.interceptGetGlobalSkills();
+    await data.platformTemplates.interceptGetDraft({
+      body: { ...mockPlatformTemplateDraft, heartbeat_md: mockTemplateConflict.quote },
+    });
+    await data.platformTemplates.interceptDismissals();
+    await data.platformTemplates.interceptCheck({ source: "published" });
+    await data.platformTemplates.interceptCheck({
+      source: "draft",
+      answers: [
+        { ...mockTemplateCheck, conflicts: [mockTemplateConflict] },
+        { ...mockTemplateCheck, conflicts: [{ ...mockTemplateConflict, dismissed: true }] },
+      ],
+    });
+
+    await page.goto("/dashboard/platform/templates/code-reviewer");
+    await page.getByRole("button", { name: /continue editing draft/i }).click();
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
+    await page.getByLabel("SOUL.md content").fill("You review code and post a summary.");
+    await check.getByRole("button", { name: "Dismiss" }).click();
+    await expect(check.getByText("Save the draft to check it")).toBeVisible();
+  });
+
   test("says so when a conflict could not be dismissed", async ({ page }) => {
     const data = new DataSupport(page);
     await data.auth.interceptRefreshRequest();

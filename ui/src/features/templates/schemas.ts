@@ -137,6 +137,7 @@ export const TemplateCheckSchema = z.object({
       firstLine: z.number().int(),
       lastLine: z.number().int(),
       rule: z.string(),
+      suggestion: z.string().nullable(),
       dismissed: z.boolean(),
     }),
   ),
