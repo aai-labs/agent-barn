@@ -15,7 +15,7 @@ secretName: hatchet
 # different one later does not change the account, and the token hook would then fail to
 # sign in.
 admin:
-  email: admin@example.com
+  email: admin@agent-barn.com
   password: ""
 
 # Hatchet seeds this tenant on first start (its documented DEFAULT_TENANT_ID).

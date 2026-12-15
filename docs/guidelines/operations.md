@@ -823,7 +823,7 @@ install it.
   before anything changes; a job whose own chart switch is off stays off. The CronJob
   templates stay in the chart for this until the engine has proved itself.
 - **Dashboard:** there is no ingress. `kubectl -n <namespace> port-forward svc/hatchet
-  8888:8888`, then `http://localhost:8888` as `admin@example.com` with the password above.
+  8888:8888`, then `http://localhost:8888` as `admin@agent-barn.com` with the password above.
 - **Worker token:** the `hatchet-worker-token` hook Job keeps it in the
   `hatchet-jobs-token` Secret and mints a new one only when the engine no longer accepts
   it or it expires within 60 days. To force a new one, delete the Secret and deploy.
