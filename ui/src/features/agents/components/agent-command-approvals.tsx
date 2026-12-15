@@ -3,13 +3,15 @@
 import { useState } from "react";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
-import { Separator } from "@/components/ui/separator";
 
 import { hasCommandApprovals, useCommandApprovals } from "../hooks/use-command-approvals";
 import type { Agent } from "../schemas";
 import { canAgent } from "../utils";
 
-/** Commands someone answered "Always" for, with a way to take each one back. */
+/**
+ * The Allowed commands section of the Agent's settings: commands someone
+ * answered "Always" for, with a way to take each one back. The page gives the heading.
+ */
 export function AgentCommandApprovals({ agent }: { agent: Agent }) {
   const { patterns, isLoadingPatterns, patternsError, refetchPatterns, revoke } = useCommandApprovals(agent);
   const [pending, setPending] = useState<string | null>(null);
@@ -28,14 +30,7 @@ export function AgentCommandApprovals({ agent }: { agent: Agent }) {
 
   return (
     <>
-      <Separator className="my-6" />
-      <section aria-labelledby="always-allowed-commands">
-        <h3 id="always-allowed-commands" className="m-0 text-[0.92rem] font-semibold" style={{ color: "var(--ink-2)" }}>
-          Always-allowed commands
-        </h3>
-        <p className="mb-4 mt-1 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
-          Commands someone approved with &ldquo;Always&rdquo;. The Agent runs these without asking again.
-        </p>
+      <section aria-label="Allowed commands">
         {agent.status !== "RUNNING" ? (
           <p className="m-0 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
             Start the Agent to see the commands it always runs.
@@ -44,7 +39,7 @@ export function AgentCommandApprovals({ agent }: { agent: Agent }) {
           <p className="m-0 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>Loading…</p>
         ) : patternsError ? (
           <div className="flex items-center gap-3 text-[0.84rem]" style={{ color: "var(--err)" }}>
-            Couldn&rsquo;t load the always-allowed commands.
+            Couldn&rsquo;t load the allowed commands.
             <button type="button" className="af-btn af-btn-sm" onClick={() => void refetchPatterns()}>
               Try again
             </button>

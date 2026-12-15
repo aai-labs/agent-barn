@@ -9,7 +9,7 @@ import { type Agent, type AgentCommandApprovals, AgentCommandApprovalsSchema } f
 import { agentsKey, canAgent } from "../utils";
 
 /** Whether an Agent can have commands always allowed: a Hermes Agent that is not a Bot. */
-export function hasCommandApprovals(agent: Agent): boolean {
+export function hasCommandApprovals(agent: Pick<Agent, "agentType" | "parentAgentId">): boolean {
   return agent.agentType === "hermes" && !agent.parentAgentId;
 }
 
