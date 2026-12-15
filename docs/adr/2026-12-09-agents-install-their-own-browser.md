@@ -40,8 +40,8 @@ Decided:
 - Containment is an egress NetworkPolicy for Agent pods, in two steps that land separately:
   1. In this repository, `helm/agentbarn-api` gets a policy selecting `agentbarn.io/component: agent` that allows only DNS, the platform services Agents call, and the internet outside private, shared, link-local and the nodes' own addresses. It lives with the application because it names the application's services and ports, which change with it, and it then reaches every environment the chart deploys to. Merged alone it changes nothing, because `allow-all-egress` still selects Agent pods.
   2. In the tenant release, `allow-all-egress` stops selecting Agent pods. That turns the first step on, and reverting it is the rollback. It must not go out before the first step is deployed in that environment, or Agents keep only DNS.
-- It is not Browser-specific: it contains the Agent's own shell as well, so it gets its own ticket and pull request.
-- Separately ticketed: removing `allow-all-egress` so each workload declares its own egress; a password on Redis; kube-state-metrics answering any pod; seccomp off on Agent pods.
+- It is not Browser-specific: it contains the Agent's own shell as well, so it gets its own ticket and pull request (AF-565).
+- Separately ticketed: removing `allow-all-egress` so each workload declares its own egress (AF-566); a password on Redis (AF-567); kube-state-metrics answering any pod (AF-568); seccomp off on Agent pods (AF-569).
 
 ## Consequences
 
