@@ -128,6 +128,16 @@ export function showQuote(tabs: HTMLElement | null, quote: string, firstLine: nu
   }
 }
 
+export function conflictCount(count: number): string {
+  return count === 1
+    ? "1 line conflicts with a platform rule"
+    : `${count} lines conflict with platform rules`;
+}
+
+export function conflictPlace({ file, firstLine, lastLine }: TemplateConflict): string {
+  return `${file}, line ${lastLine > firstLine ? `${firstLine}–${lastLine}` : firstLine}`;
+}
+
 export function remainingConflicts(
   conflicts: TemplateConflict[],
   files: TemplateFileValues,

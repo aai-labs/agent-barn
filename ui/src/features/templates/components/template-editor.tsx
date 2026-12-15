@@ -42,6 +42,7 @@ import { TemplatePublishedView } from "./template-published-view";
 import { PlatformTemplateSkillCheckbox } from "./platform-template-skill-checkbox";
 import { PlatformTemplateSkillGroup } from "./platform-template-skill-group";
 import { TemplateCheckPanel } from "./template-check-panel";
+import { TemplatePublishCheck } from "./template-publish-check";
 
 type ConfirmationKind = "publish" | "discard" | "close" | "view-published";
 
@@ -408,27 +409,30 @@ export function TemplateEditor({
           isPending: publishDraft.isPending,
           icon: <Upload size={18} />,
           children: (
-            <div
-              className="mt-5 rounded-xl px-4 py-3"
-              style={{
-                background: "var(--bg-soft)",
-                border: "1px solid var(--line)",
-              }}
-            >
+            <>
+              {templateKey && <TemplatePublishCheck scope={scope} templateKey={templateKey} />}
               <div
-                className="text-[12.5px] font-semibold"
-                style={{ color: "var(--ink-2)" }}
+                className="mt-5 rounded-xl px-4 py-3"
+                style={{
+                  background: "var(--bg-soft)",
+                  border: "1px solid var(--line)",
+                }}
               >
-                What happens next
+                <div
+                  className="text-[12.5px] font-semibold"
+                  style={{ color: "var(--ink-2)" }}
+                >
+                  What happens next
+                </div>
+                <div
+                  className="mt-1 text-[12.5px] leading-[1.5]"
+                  style={{ color: "var(--ink-3)" }}
+                >
+                  A new immutable version will be created and this draft will be
+                  cleared. Existing agents stay on their current versions.
+                </div>
               </div>
-              <div
-                className="mt-1 text-[12.5px] leading-[1.5]"
-                style={{ color: "var(--ink-3)" }}
-              >
-                A new immutable version will be created and this draft will be
-                cleared. Existing agents stay on their current versions.
-              </div>
-            </div>
+            </>
           ),
         }
       : confirmation === "discard"

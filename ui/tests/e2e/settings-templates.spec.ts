@@ -172,7 +172,10 @@ test.describe("Settings · Templates", () => {
 
     await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
     await expect(check.getByText(mockTemplateConflict.quote)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeEnabled();
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Publish template?" });
+    await expect(dialog.getByText("HEARTBEAT.md, line 3", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Publish template" })).toBeEnabled();
   });
 
   test("dismisses a conflict for everyone who manages the Organization's Template", async ({ page }) => {

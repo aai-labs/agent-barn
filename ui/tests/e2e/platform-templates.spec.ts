@@ -531,6 +531,69 @@ test.describe("Platform Template Admin", () => {
     await expect(check.getByText("Save the draft to check it")).toBeVisible();
   });
 
+  const soulConflict = { ...mockTemplateConflict, id: "conflict-soul", file: "SOUL.md", first_line: 1, last_line: 2 };
+  const publishCases = [
+    {
+      name: "names the open conflicts",
+      check: { ...mockTemplateCheck, conflicts: [{ ...mockTemplateConflict, dismissed: true }, soulConflict] },
+      shown: ["1 line conflicts with a platform rule", "SOUL.md, line 1–2"],
+    },
+    {
+      name: "says that the check is still running",
+      check: { ...mockTemplateCheck, status: "RUNNING", finished_at: null },
+      shown: ["The check hasn't finished."],
+    },
+    {
+      name: "says that the check failed",
+      check: { ...mockTemplateCheck, status: "FAILED", error_code: "model_error" },
+      shown: ["This text hasn't been checked."],
+    },
+    {
+      name: "says that nothing was checked",
+      check: { ...mockTemplateCheck, status: "NOT_CHECKED", finished_at: null },
+      shown: ["This text hasn't been checked."],
+    },
+    {
+      name: "says that checks are not available",
+      check: { ...mockTemplateCheck, status: "UNAVAILABLE", finished_at: null },
+      shown: ["This text hasn't been checked."],
+    },
+    { name: "adds nothing when every conflict is dismissed",
+      check: { ...mockTemplateCheck, conflicts: [{ ...mockTemplateConflict, dismissed: true }] },
+      shown: [],
+    },
+    { name: "adds nothing when there are no conflicts", check: mockTemplateCheck, shown: [] },
+  ];
+
+  for (const { name, check, shown } of publishCases) {
+    test(`the publish dialog ${name} and still publishes`, async ({ page }) => {
+      const data = new DataSupport(page);
+      await data.auth.interceptRefreshRequest();
+      await data.users.interceptGetUserContextRequest();
+      await data.users.interceptGetOrganizationsRequest();
+      await data.platformTemplates.interceptGetLineages();
+      await data.platformTemplates.interceptGetVersions();
+      await data.platformTemplates.interceptGetDraft();
+      await data.platformTemplates.interceptGetGlobalSkills();
+      await data.platformTemplates.interceptPublishDraft();
+      await data.platformTemplates.interceptCheck({ source: "published" });
+      await data.platformTemplates.interceptCheck({ source: "draft", answers: [check] });
+
+      await page.goto("/dashboard/platform/templates/code-reviewer");
+      await page.getByRole("button", { name: /continue editing draft/i }).click();
+      await page.getByRole("button", { name: "Publish", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Publish platform template?" });
+      await expect(dialog).toBeVisible();
+      for (const text of shown) await expect(dialog.getByText(text, { exact: true })).toBeVisible();
+      await expect(dialog.getByRole("region", { name: "Conflict check" })).toHaveCount(shown.length ? 1 : 0);
+      await expect(dialog.getByText("HEARTBEAT.md")).toHaveCount(0);
+
+      const published = page.waitForRequest((request) => request.url().endsWith("/draft/publish"));
+      await dialog.getByRole("button", { name: "Publish template" }).click();
+      await published;
+    });
+  }
+
   test("says so when a conflict could not be dismissed", async ({ page }) => {
     const data = new DataSupport(page);
     await data.auth.interceptRefreshRequest();

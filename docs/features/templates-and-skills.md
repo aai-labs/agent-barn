@@ -235,7 +235,9 @@ Organization's own Templates in its settings.
   `template_checks/constants.py`.
 
 While there are unsaved changes the editor lists only the conflicts from the last save whose
-quoted text is still there, so a warning never describes text that is gone. Delivery state is in
+quoted text is still there, so a warning never describes text that is gone. The publish
+confirmation names the open conflicts, or says that the check hasn't finished or that the text
+hasn't been checked, and never blocks publishing. Delivery state is in
 [`template-conflict-checks/CHANGELOG.md`](template-conflict-checks/CHANGELOG.md).
 
 ### Author Organization Templates

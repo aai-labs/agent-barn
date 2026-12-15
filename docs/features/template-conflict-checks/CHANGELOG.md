@@ -29,13 +29,18 @@ A Template Check finds those lines and quotes them, so the owner can edit them.
 
 - Delivered: checks of built-in Templates in the Platform View, and of an Organization's own
   Templates in its settings. A conflict opens at its line, can be dismissed, and shows a
-  suggested wording when there is a usable one.
+  suggested wording when there is a usable one. The publish confirmation names the open ones.
 - In transition: none.
-- Next: conflicts in the publish confirmation.
-- Later: the Agent Template Override editor.
+- Next: the Agent Template Override editor.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-15 — AF-560 — open conflicts in the publish confirmation
+
+- Delivered: before a draft is published, the confirmation names the file and line of each
+  open conflict, or says that the check hasn't finished or that the text hasn't been checked.
+  Publishing is never blocked, and dismissed conflicts are not counted.
 
 ### 2026-12-15 — AF-560 — suggested wording
 

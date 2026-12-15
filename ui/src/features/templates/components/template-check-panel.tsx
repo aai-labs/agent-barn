@@ -7,6 +7,8 @@ import { useTemplateCheck } from "../hooks/use-template-check";
 import type { TemplateCheck, TemplateConflict } from "../schemas";
 import type { TemplateScopeRef } from "../scope";
 import {
+  conflictCount,
+  conflictPlace,
   remainingConflicts,
   TEMPLATE_FILES,
   type TemplateCheckSource,
@@ -135,13 +137,7 @@ export function TemplateCheckPanel({
   return (
     <Panel
       icon={open.length > 0 ? <TriangleAlert size={16} /> : <CircleCheck size={16} />}
-      title={
-        open.length === 0
-          ? "No open conflicts"
-          : open.length === 1
-            ? "1 line conflicts with a platform rule"
-            : `${open.length} lines conflict with platform rules`
-      }
+      title={open.length === 0 ? "No open conflicts" : conflictCount(open.length)}
       warning={open.length > 0}
     >
       Agents are told to follow the platform rule where the two differ.
@@ -209,10 +205,6 @@ function ConflictList({
     <ul className="mt-3 flex flex-col gap-3 list-none p-0 m-0" aria-label={label}>
       {conflicts.map((conflict) => {
         const file = TEMPLATE_FILES.find((candidate) => candidate.label === conflict.file);
-        const lines =
-          conflict.lastLine > conflict.firstLine
-            ? `${conflict.firstLine}–${conflict.lastLine}`
-            : `${conflict.firstLine}`;
         const placeId = `conflict-${conflict.id}-${conflict.firstLine}`;
         return (
           <li
@@ -228,7 +220,7 @@ function ConflictList({
                 style={{ color: "var(--ink-2)" }}
                 onClick={() => file && onOpenConflict(file.key, conflict)}
               >
-                {conflict.file}, line {lines}
+                {conflictPlace(conflict)}
               </button>
               <button
                 type="button"
