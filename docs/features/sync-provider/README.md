@@ -173,7 +173,9 @@ Paths are relative to the runtime's root: `/opt/data` for Hermes, whose `workspa
 Every Hermes and OpenClaw ConfigMap carries `file-sync.py` and `file-sync-rules.json`, which is `rules_manifest` for that runtime. After the Template files and skills are written, `start.sh` runs the helper once, bounded at 60 s and never failing the start, then keeps it running every 15 s while the runtime starts.
 - **Each round:** it scans the synced paths, reports them, uploads what the server asks for, and applies its download and re-upload jobs.
 - **Files being written:** in the background loop, a file changed within the last 5 s keeps its last reported version, or is left out and the report marked incomplete. The run before start skips this wait, because the runtime is not yet writing, so the files `start.sh` has just written are offered at once.
-- **When it stops:** a refused key (401) stops it. An Agent without an active folder gets 409 and keeps asking, so sync starts once a connection is made. An Agent whose File Sync switch is off gets 409 on every round, so its Logs show `[file-sync] ingest answered 409` every 15 s until the switch is turned on.
+- **When it stops:** a refused key (401) stops it. An Agent that can't sync yet gets 409 with `Retry-After` and keeps asking, no sooner than it says, so sync starts once the Agent is ready ([Ingest](../activity-and-ingest.md)):
+  - with no active connection, or a provider without `file_sync`, every 5 minutes, so sync starts up to 5 minutes after a connection is made;
+  - with the File Sync switch off, or the folder turned off or not yet set up, every 60 s. Its Logs show `[file-sync] ingest answered 409` each time.
 - **Slow or failed answers:** it waits up to 120 s for Ingest. A confirmation or job that times out or is refused is logged and retried next round, and the rest of the round still runs.
 - **No provider credentials:** the pod only ever holds per-file upload and download links.
 
@@ -283,7 +285,7 @@ The state is the first of these that holds:
 | `turned_off` | The Agent's switch is off. |
 | `setting_up` | The engine hasn't made the folder yet, hasn't created it at the provider yet, or hasn't yet resumed it after the switch was turned on. |
 | `throttled` | The provider asked Agent Barn to wait; the Sync Engine resumes this connection at `retry_at`. |
-| `waiting_for_restart` | The pod has never got through. A pod started before AF-384 has no helper, so this lasts until the Agent's next restart or managed update; a pod with the helper gets through within one round (15 s). |
+| `waiting_for_restart` | The pod has never got through. A pod started before AF-384 has no helper, so this lasts until the Agent's next restart or managed update; a pod with the helper gets through on its next ask: within 5 minutes of connecting, or 60 s of the switch being turned on (see [The Agent's pod](#the-agents-pod)). |
 | `not_syncing` | The Agent is running, or in error, and its pod last got through more than 10 minutes ago. |
 | `synced` | Otherwise. A stopped Agent whose pod has got through before reads as synced. |
 
@@ -338,7 +340,7 @@ Everything File Sync does that a person should be able to see is stored in `sync
 - **Stopped Agents:** undos, restores and people's edits wait for the Agent's next start, with no time limit. The Agent then gets each file's latest version.
 - **Conflicts keep the Agent's version.** The person's edit survives only in the provider's version history.
 - **Running Agents** start syncing after their next restart or managed update.
-- **Pods ask Ingest every 15 s** even when their Organization has no connection, so that sync starts as soon as one is made.
+- **Pods ask Ingest every 5 minutes** even when their Organization has no connection, so that sync starts within 5 minutes of one being made.
 - **Turning sync on re-lists the whole connection,** every Agent's folder, not only the one turned on: one provider call per page of the whole "Agent Barn" folder, and one database read per item. Nothing limits how often a user with `agent.update` can turn sync off and on; each turn-on that a pass sees costs one re-list, and frequent toggling across many Agents could lead the provider to throttle the Organization's connection.
 
 ## OneDrive provider

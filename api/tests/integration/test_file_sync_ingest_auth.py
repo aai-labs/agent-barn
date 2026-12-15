@@ -7,6 +7,7 @@ from sqlmodel import Session
 
 from api.domains.agents.models import Agent, AgentType
 from api.domains.file_sync.engine import FileSyncEngine
+from api.domains.file_sync.ingest_service import NOT_CONNECTED_RETRY_SECONDS, NOT_READY_RETRY_SECONDS
 from api.domains.file_sync.models import SyncAgentFolder, SyncFolderStatus
 from api.domains.file_sync.repository import FileSyncRepository
 from api.domains.sync_provider.repository import SyncProviderRepository
@@ -157,13 +158,15 @@ def test_a_deleted_agent_with_its_last_key_is_not_found():
         assert_that(response.status_code, equal_to(status.HTTP_404_NOT_FOUND))
 
 
-def test_an_organization_without_a_connection_is_a_conflict():
+def test_an_organization_without_a_connection_is_a_conflict_that_asks_the_pod_to_wait_minutes():
     with given(_BASE) as context:
         agent = _agent(context)
 
         response = _report(context, agent)
 
         assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+        assert_that(response.json()["detail"], equal_to("The Organization has no active sync connection"))
+        assert_that(response.headers.get("Retry-After"), equal_to(str(NOT_CONNECTED_RETRY_SECONDS)))
 
 
 def test_a_connection_whose_provider_has_no_file_sync_is_a_conflict():
@@ -174,6 +177,7 @@ def test_a_connection_whose_provider_has_no_file_sync_is_a_conflict():
         response = _report(context, agent)
 
         assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+        assert_that(response.headers.get("Retry-After"), equal_to(str(NOT_CONNECTED_RETRY_SECONDS)))
 
 
 def test_a_disconnected_organization_is_a_conflict():
@@ -197,6 +201,7 @@ def test_an_agent_whose_folder_the_engine_has_not_made_yet_is_told_to_come_back(
 
         assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
         assert_that(response.json()["detail"], contains_string("not ready"))
+        assert_that(response.headers.get("Retry-After"), equal_to(str(NOT_READY_RETRY_SECONDS)))
 
 
 def test_a_key_with_characters_outside_ascii_is_refused_not_a_crash():
@@ -264,6 +269,7 @@ def test_an_agent_switched_off_is_refused_while_its_folder_is_still_active():
         assert_that(_folder_of(context, agent).status, equal_to(SyncFolderStatus.ACTIVE))
         assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
         assert_that(response.json()["detail"], equal_to("File sync is turned off for this Agent"))
+        assert_that(response.headers.get("Retry-After"), equal_to(str(NOT_READY_RETRY_SECONDS)))
 
 
 def test_an_agent_switched_off_before_it_has_a_folder_is_refused_not_missing():
