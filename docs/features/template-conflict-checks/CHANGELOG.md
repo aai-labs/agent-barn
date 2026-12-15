@@ -1,7 +1,7 @@
 # Template conflict checks — change log
 
 Status: Active
-Epic: AF-556
+Epic: AF-556, AF-560
 Related context: [`../templates-and-skills.md`](../templates-and-skills.md#template-checks), [`../decisions.md`](../decisions.md), [`../agent-coworker/CHANGELOG.md`](../agent-coworker/CHANGELOG.md)
 
 An Agent's instructions are its Template plus the rules Agent Barn adds when it starts.
@@ -28,15 +28,24 @@ A Template Check finds those lines and quotes them, so the owner can edit them.
 ## Current state
 
 - Delivered: checks of built-in Templates in the Platform View, and of an Organization's own
-  Templates in its settings.
+  Templates in its settings. A conflict opens at its line and can be dismissed.
 - In transition: none.
-- Next: warnings in the file with Dismiss and the affected Agents.
-- Later: suggested wording,
-  conflicts in the publish confirmation, the Agent Template Override editor, and a check
-  for developers who change a platform rule.
+- Next: suggested wording.
+- Later: conflicts in the publish confirmation and the Agent Template Override editor.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-15 — AF-560 — show a conflict in its file, and dismiss it
+
+- Delivered: clicking a conflict opens its file, selects the text and scrolls to it, in the
+  editor and the published view. Dismiss hides a conflict for everyone who manages the
+  Template, until its quoted text is gone, and Undo brings it back.
+- Changed: new table `template_check_dismissal` (migration `c4e9a1d7b635`). Each conflict in
+  the check response has an `id` and `dismissed`. `POST` and `DELETE
+  …/{template_key}/check/dismissals/{conflict_id}` exist for built-in and Organization
+  Templates.
+- Changed: a check for developers who change a platform rule is no longer planned.
 
 ### 2026-12-14 — AF-556 — review fixes
 

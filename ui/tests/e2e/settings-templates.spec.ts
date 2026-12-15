@@ -175,6 +175,28 @@ test.describe("Settings · Templates", () => {
     await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeEnabled();
   });
 
+  test("dismisses a conflict for everyone who manages the Organization's Template", async ({ page }) => {
+    await dataSupport.orgTemplates.interceptGetVersions();
+    await dataSupport.orgTemplates.interceptDismissals();
+    await dataSupport.orgTemplates.interceptCheck({
+      source: "published",
+      answers: [
+        { ...mockTemplateCheck, conflicts: [mockTemplateConflict] },
+        { ...mockTemplateCheck, conflicts: [{ ...mockTemplateConflict, dismissed: true }] },
+      ],
+    });
+    await page.goto(`${TEMPLATES_TAB}/templates/${MOCK_ORG_TEMPLATE_KEY}`);
+    const check = page.getByRole("region", { name: "Conflict check" });
+    const saved = page.waitForRequest((request) => request.url().includes("/check/dismissals/"));
+    await check.getByRole("button", { name: "Dismiss" }).click();
+
+    expect((await saved).method()).toBe("POST");
+    expect((await saved).url()).toContain(
+      `/templates/${MOCK_ORG_TEMPLATE_KEY}/check/dismissals/${mockTemplateConflict.id}?source=published`,
+    );
+    await expect(check.getByText("No open conflicts", { exact: true })).toBeVisible();
+  });
+
   test("guards against leaving the editor with unsaved changes", async ({ page }) => {
     await dataSupport.orgTemplates.interceptGetVersions();
     await dataSupport.orgTemplates.interceptGetDraft();

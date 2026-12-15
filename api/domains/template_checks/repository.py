@@ -16,7 +16,12 @@ from api.domains.template_checks.constants import (
     TEMPLATE_CHECK_QUEUED_STALE_AFTER_SECONDS,
     TEMPLATE_CHECK_STALE_AFTER_SECONDS,
 )
-from api.domains.template_checks.models import TemplateCheck, TemplateCheckError, TemplateCheckStatus
+from api.domains.template_checks.models import (
+    TemplateCheck,
+    TemplateCheckDismissal,
+    TemplateCheckError,
+    TemplateCheckStatus,
+)
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
 
@@ -87,6 +92,29 @@ class TemplateCheckRepository:
                     col(TemplateCheck.input_hash).not_in(list(input_hashes)),
                 )
             )
+            session.commit()
+
+    def dismissals(self, organization_id: UUID | None, template_key: str) -> list[TemplateCheckDismissal]:
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(TemplateCheckDismissal).where(
+                        col(TemplateCheckDismissal.organization_id) == organization_id,
+                        col(TemplateCheckDismissal.template_key) == template_key,
+                    )
+                ).all()
+            )
+
+    def save_dismissal(self, dismissal: TemplateCheckDismissal) -> None:
+        with Session(self.delegate.engine) as session:
+            session.add(dismissal)
+            session.commit()
+
+    def delete_dismissals(self, dismissal_ids: Collection[UUID]) -> None:
+        if not dismissal_ids:
+            return
+        with Session(self.delegate.engine) as session:
+            session.exec(delete(TemplateCheckDismissal).where(col(TemplateCheckDismissal.id).in_(list(dismissal_ids))))
             session.commit()
 
     def claim(self, check_id: UUID) -> TemplateCheck | None:

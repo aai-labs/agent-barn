@@ -201,6 +201,14 @@ in the Platform View and an Organization's own Templates in its settings.
   version. `UNAVAILABLE` means the deployment has no `LITELLM_BASE_URL`, or OpenRouter has no
   key or its [platform features](llm-providers.md#the-connection) are off. Nothing is queued
   then, and a check already queued fails with `model_unavailable`.
+- **Dismissing.** `POST …/{template_key}/check/dismissals/{conflict_id}?source=` dismisses a
+  conflict and `DELETE` undoes it, with the same permissions as the check. An `id` that is not
+  in the current result is `404`. A dismissal is for everyone who manages the Template and
+  covers its draft and published text. It matches a later finding when the file and the rule
+  are the same and one quote contains the other, ignoring spacing, so identical lines in a
+  file are dismissed together. It is deleted when its quote is in neither the draft nor the
+  latest published version after a save, publish, discard or deletion. Words added around the
+  quote do not end it. `template_check_dismissal` keeps the quote and who dismissed it.
 - **What is stored.** `template_check` keeps the owner, the hash, the conflicting quotes, the
   suggested wording, the model and the cost, never the rest of the text. Only results for the
   current draft and the latest published version are kept, and an Organization's go when it

@@ -3,10 +3,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
+import { toastError } from "@/shared/toast";
 
 import { TemplateCheckSchema, type TemplateCheck } from "../schemas";
 import { useTemplatesBasePath, type TemplateScopeRef } from "../scope";
-import { templateCheckKey, type TemplateCheckSource } from "../utils";
+import { templateCheckKey, templateChecksKey, type TemplateCheckSource } from "../utils";
 
 const POLL_INTERVAL_MS = 3_000;
 
@@ -17,7 +18,8 @@ export function useTemplateCheck(
   enabled: boolean,
 ) {
   const queryClient = useQueryClient();
-  const url = `${useTemplatesBasePath(scope)}/${templateKey}/check?source=${source}`;
+  const checkPath = `${useTemplatesBasePath(scope)}/${templateKey}/check`;
+  const url = `${checkPath}?source=${source}`;
   const queryKey = templateCheckKey(templateKey, scope, source);
   const query = useQuery({
     queryKey,
@@ -34,6 +36,15 @@ export function useTemplateCheck(
       (await api.post<TemplateCheck>(url, undefined, { schema: TemplateCheckSchema })).data,
     onSuccess: (check) => queryClient.setQueryData(queryKey, check),
   });
+  const dismissal = useMutation({
+    mutationFn: async ({ conflictId, dismissed }: { conflictId: string; dismissed: boolean }) => {
+      const dismissalUrl = `${checkPath}/dismissals/${conflictId}?source=${source}`;
+      await (dismissed ? api.post(dismissalUrl) : api.delete(dismissalUrl));
+    },
+    onError: (error) => toastError(error, "Could not save the change."),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: templateChecksKey(templateKey, scope) }),
+  });
 
   return {
     check: query.data,
@@ -42,5 +53,7 @@ export function useTemplateCheck(
     startCheck: start.mutate,
     startError: start.error,
     isStartingCheck: start.isPending,
+    setDismissed: dismissal.mutate,
+    isSavingDismissal: dismissal.isPending,
   };
 }

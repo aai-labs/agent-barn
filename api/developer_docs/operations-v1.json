@@ -141,6 +141,11 @@
   ],
   [
     "DELETE",
+    "/organizations/{organization_id}/templates/{template_key}/check/dismissals/{conflict_id}",
+    "undo_organization_template_conflict_dismissal_organizations__organization_id__templates__template_key__check_dismissals__conflict_id__delete"
+  ],
+  [
+    "DELETE",
     "/organizations/{organization_id}/templates/{template_key}/draft",
     "discard_org_draft_organizations__organization_id__templates__template_key__draft_delete"
   ],
@@ -173,6 +178,11 @@
     "DELETE",
     "/platform/skills/{skill_id}/versions/{version}",
     "delete_platform_skill_version_platform_skills__skill_id__versions__version__delete"
+  ],
+  [
+    "DELETE",
+    "/platform/templates/{template_key}/check/dismissals/{conflict_id}",
+    "undo_template_conflict_dismissal_platform_templates__template_key__check_dismissals__conflict_id__delete"
   ],
   [
     "DELETE",
@@ -1836,6 +1846,11 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/templates/{template_key}/check/dismissals/{conflict_id}",
+    "dismiss_organization_template_conflict_organizations__organization_id__templates__template_key__check_dismissals__conflict_id__post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/templates/{template_key}/draft",
     "start_org_draft_organizations__organization_id__templates__template_key__draft_post"
   ],
@@ -1988,6 +2003,11 @@
     "POST",
     "/platform/templates/{template_key}/check",
     "start_template_check_platform_templates__template_key__check_post"
+  ],
+  [
+    "POST",
+    "/platform/templates/{template_key}/check/dismissals/{conflict_id}",
+    "dismiss_template_conflict_platform_templates__template_key__check_dismissals__conflict_id__post"
   ],
   [
     "POST",

@@ -344,7 +344,7 @@ An automatic reading of a Template's saved text that finds its Template Conflict
 _Avoid_: template validation, lint, review
 
 **Template Conflict**:
-A line of a Template that tells an Agent to do something a platform rule forbids, or not to do something it requires. Platform rules are the sections Agent Barn adds to an Agent's instructions, and they win.
+A line of a Template that tells an Agent to do something a platform rule forbids, or not to do something it requires. Platform rules are the sections Agent Barn adds to an Agent's instructions, and they win. The people who manage the Template can dismiss one, which hides it until the quoted text is gone.
 _Avoid_: error, violation
 
 **Agent Template Override**:

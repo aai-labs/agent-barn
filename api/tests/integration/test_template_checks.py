@@ -64,6 +64,7 @@ from api.tests.steps.organization import there_is_an_organization_with_user_and_
 from api.tests.steps.template_checks import (
     ORGANIZATION_KEY,
     PLATFORM_KEY,
+    dismissal_rows,
     process_queued_check,
     stored_keys,
     template_check_rows,
@@ -91,6 +92,9 @@ FINDING = {
     "rule": "scheduled-silence",
     "suggestion": "reply NO_REPLY and stop",
 }
+CONFLICT_ID = hashlib.sha256(
+    json.dumps(["agents.md", "scheduled-silence", "reply HEARTBEAT_OK and stop"]).encode()
+).hexdigest()
 
 
 def _auth(context):
@@ -189,10 +193,12 @@ def test_saving_a_draft_checks_it_and_shows_its_conflicts():
                 body["conflicts"],
                 contains_exactly(
                     {
+                        "id": CONFLICT_ID,
                         "file": "AGENTS.md",
                         "quote": "reply HEARTBEAT_OK and stop",
                         "first_line": 4,
                         "last_line": 4,
+                        "dismissed": False,
                         "rule": "Scheduled runs with nothing to send reply NO_REPLY. Any other text is posted to the channel.",
                     }
                 ),
@@ -885,3 +891,177 @@ def test_checks_stop_while_platform_features_may_not_use_the_provider():
             assert_that(context.complete.call_count, equal_to(0))
             assert_that(context.queue.enqueued, empty())
             assert_that(_org_check(context, context.template_key).json()["status"], equal_to("UNAVAILABLE"))
+
+
+def _dismissal(context, method="POST", conflict_id=CONFLICT_ID, base=BASE, key="reports", source="draft"):
+    return context.client.request(
+        method, f"{base}/{key}/check/dismissals/{conflict_id}?source={source}", headers=_auth(context)
+    )
+
+
+def _dismissed(context, source="draft"):
+    return [conflict["dismissed"] for conflict in _check(context, source).json()["conflicts"]]
+
+
+def test_a_dismissed_conflict_stays_dismissed_after_the_next_check():
+    with given(_setup(a_saved_draft())) as context:
+        process_queued_check(context)
+
+        with when("the owner dismisses it, saves another edit, and the model quotes more of the line"):
+            answer = _dismissal(context)
+            at_once = _dismissed(context)
+            the_models_find(FINDING | {"quote": "If nothing changed, reply  HEARTBEAT_OK and stop."})(context)
+            _save(context, agents_md=f"{CONFLICTING}\nBe brief.")
+            process_queued_check(context)
+
+        with then("it is dismissed at once and after the new check, and the row says who did it"):
+            assert_that(answer.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that((at_once, _dismissed(context)), equal_to(([True], [True])))
+            (row,) = dismissal_rows(context)
+            assert_that(row.dismissed_by, equal_to(context.user.id))
+
+
+def test_a_dismissal_covers_the_same_line_once_published():
+    with given(_setup(a_saved_draft())) as context:
+        process_queued_check(context)
+
+        with when("a dismissed draft is published"):
+            _dismissal(context)
+            context.client.post(f"{BASE}/reports/draft/publish", headers=_auth(context))
+
+        with then("the published Template shows it dismissed"):
+            assert_that(_dismissed(context, "published"), equal_to([True]))
+
+
+def test_rewording_the_line_ends_its_dismissal():
+    with given(_setup(a_saved_draft())) as context:
+        process_queued_check(context)
+        _dismissal(context)
+
+        with when("the line is reworded and later put back"):
+            _save(context, agents_md="If nothing changed, reply HEARTBEAT_OK.")
+            after_rewording = dismissal_rows(context)
+            _save(context)
+            while context.queue.enqueued:
+                process_queued_check(context)
+
+        with then("the warning is open again"):
+            assert_that(after_rewording, empty())
+            assert_that(_dismissed(context), equal_to([False]))
+
+
+def test_undo_opens_the_conflict_again_and_repeating_either_changes_nothing():
+    with given(_setup(a_saved_draft())) as context:
+        process_queued_check(context)
+
+        with when("the conflict is dismissed twice and then undone twice"):
+            dismissed = [_dismissal(context).status_code for _ in range(2)]
+            rows = dismissal_rows(context)
+            undone = [_dismissal(context, "DELETE").status_code for _ in range(2)]
+
+        with then("one row was saved, and it is gone"):
+            assert_that({*dismissed, *undone}, equal_to({status.HTTP_204_NO_CONTENT}))
+            assert_that(rows, has_length(1))
+            assert_that(dismissal_rows(context), empty())
+            assert_that(_dismissed(context), equal_to([False]))
+
+
+def test_a_conflict_that_is_not_in_the_result_cannot_be_dismissed():
+    with given(_setup(a_saved_draft())) as context:
+        with when("it is dismissed before the check ran, by a wrong id, and for a missing Template"):
+            before = _dismissal(context)
+            process_queued_check(context)
+            answers = [
+                before,
+                _dismissal(context, conflict_id="nope"),
+                _dismissal(context, "DELETE", conflict_id="nope"),
+                _dismissal(context, key="nobody"),
+                _dismissal(context, source="published"),
+            ]
+
+        with then("each is not found and nothing is saved"):
+            assert_that({answer.status_code for answer in answers}, equal_to({status.HTTP_404_NOT_FOUND}))
+            assert_that(dismissal_rows(context), empty())
+
+
+def test_a_discarded_draft_takes_its_dismissals_with_it():
+    with given(_setup(a_saved_draft())) as context:
+        process_queued_check(context)
+        _dismissal(context)
+
+        with when("the draft is discarded and the published text has no such line"):
+            context.client.delete(f"{BASE}/reports/draft", headers=_auth(context))
+
+        with then("the dismissal is gone"):
+            assert_that(dismissal_rows(context), empty())
+
+
+def test_dismissing_a_built_in_templates_conflict_is_for_platform_administrators():
+    with given(template_checks_api_setup(there_is_a_published_template(), the_models_find())) as context:
+        with when("an Organization Owner tries"):
+            answers = [_dismissal(context, method, source="published") for method in ("POST", "DELETE")]
+
+        with then("both are refused"):
+            assert_that({answer.status_code for answer in answers}, equal_to({status.HTTP_403_FORBIDDEN}))
+
+
+def test_one_owners_dismissal_leaves_the_others_alone():
+    with given(_organization_setup()) as context:
+        context.client.post(f"{_org_base(context)}/reports/draft", headers=_auth(context))
+        context.client.post(f"{_org_base(context)}/reports/draft/publish", headers=_auth(context))
+        process_queued_check(context)
+
+        with when("the Organization dismisses the conflict in its copy, and the platform checks the same text"):
+            answer = _dismissal(context, base=_org_base(context), source="published")
+            own = _org_check(context, "reports", "published").json()["conflicts"]
+            a_platform_admin_without_membership()(context)
+            _start(context, "published")
+            process_queued_check(context)
+
+        with then("only the Organization's is dismissed"):
+            assert_that(answer.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that([conflict["dismissed"] for conflict in own], equal_to([True]))
+            assert_that(_dismissed(context, "published"), equal_to([False]))
+
+
+def test_members_and_other_organizations_cannot_dismiss_or_undo():
+    with given(_organization_setup(an_organization_draft())) as context:
+        process_queued_check(context)
+        base = _org_base(context)
+        _dismissal(context, base=base, key=context.template_key)
+        the_caller_is_another_member(OrganizationRole.MEMBER)(context)
+
+        with when("a Member tries, and then the Owner of another Organization"):
+            answers = [
+                _dismissal(context, method, base=base, key=context.template_key) for method in ("POST", "DELETE")
+            ]
+            context.organization = None
+            there_is_an_organization_with_user_and_access_token(email="owner@other.example", name="Other")(context)
+            answers += [
+                _dismissal(context, method, base=base, key=context.template_key) for method in ("POST", "DELETE")
+            ]
+            own_address = _dismissal(context, "DELETE", base=_org_base(context), key=context.template_key)
+
+        with then("they are refused and the dismissal stays"):
+            assert_that({answer.status_code for answer in answers}, equal_to({status.HTTP_403_FORBIDDEN}))
+            assert_that(own_address.status_code, equal_to(status.HTTP_404_NOT_FOUND))
+            assert_that(dismissal_rows(context), has_length(1))
+
+
+@pytest.mark.parametrize("deleted", ["template", "organization"])
+def test_dismissals_go_with_their_template_and_organization(deleted):
+    with given(_organization_setup(an_organization_draft())) as context:
+        process_queued_check(context)
+        _dismissal(context, base=_org_base(context), key=context.template_key)
+        context.client.post(f"{_org_base(context)}/{context.template_key}/draft/publish", headers=_auth(context))
+        saved = dismissal_rows(context)
+
+        with when("the owner deletes it"):
+            if deleted == "template":
+                context.client.delete(f"{_org_base(context)}/{context.template_key}", headers=_auth(context))
+            else:
+                _delete_organization(context)
+
+        with then("nothing is left"):
+            assert_that(saved, has_length(1))
+            assert_that(dismissal_rows(context), empty())

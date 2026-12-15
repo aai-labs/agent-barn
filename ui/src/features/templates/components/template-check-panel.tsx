@@ -1,10 +1,10 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { CircleCheck, CircleDashed, Loader2, TriangleAlert } from "lucide-react";
 
 import { useTemplateCheck } from "../hooks/use-template-check";
-import type { TemplateCheck } from "../schemas";
+import type { TemplateCheck, TemplateConflict } from "../schemas";
 import type { TemplateScopeRef } from "../scope";
 import { TEMPLATE_FILES, type TemplateCheckSource, type TemplateFileKey } from "../utils";
 
@@ -22,16 +22,25 @@ export function TemplateCheckPanel({
   templateKey,
   source,
   dirty = false,
-  onOpenFile,
+  onOpenConflict,
 }: {
   scope: TemplateScopeRef;
   templateKey: string;
   source: TemplateCheckSource;
   dirty?: boolean;
-  onOpenFile: (file: TemplateFileKey) => void;
+  onOpenConflict: (file: TemplateFileKey, conflict: TemplateConflict) => void;
 }) {
-  const { check, checkError, refetchCheck, startCheck, startError, isStartingCheck } =
-    useTemplateCheck(scope, templateKey, source, !dirty);
+  const {
+    check,
+    checkError,
+    refetchCheck,
+    startCheck,
+    startError,
+    isStartingCheck,
+    setDismissed,
+    isSavingDismissal,
+  } = useTemplateCheck(scope, templateKey, source, !dirty);
+  const [showDismissed, setShowDismissed] = useState(false);
 
   if (dirty) {
     return (
@@ -110,48 +119,122 @@ export function TemplateCheckPanel({
       </Panel>
     );
   }
+  const open = check.conflicts.filter((conflict) => !conflict.dismissed);
+  const dismissed = check.conflicts.filter((conflict) => conflict.dismissed);
   return (
     <Panel
-      icon={<TriangleAlert size={16} />}
+      icon={open.length > 0 ? <TriangleAlert size={16} /> : <CircleCheck size={16} />}
       title={
-        check.conflicts.length === 1
-          ? "1 line conflicts with a platform rule"
-          : `${check.conflicts.length} lines conflict with platform rules`
+        open.length === 0
+          ? "No open conflicts"
+          : open.length === 1
+            ? "1 line conflicts with a platform rule"
+            : `${open.length} lines conflict with platform rules`
       }
-      warning
+      warning={open.length > 0}
     >
       Agents are told to follow the platform rule where the two differ.
-      {source === "draft" && " Edit the line and save to check again."}
-      <ul className="mt-3 flex flex-col gap-3 list-none p-0 m-0" aria-label="Conflicts">
-        {check.conflicts.map((conflict) => {
-          const file = TEMPLATE_FILES.find(({ label }) => label === conflict.file);
-          return (
-            <li
-              key={`${conflict.file}:${conflict.firstLine}:${conflict.rule}`}
-              className="border-t pt-3"
-              style={{ borderColor: "var(--line)" }}
-            >
+      {source === "draft" && open.length > 0 && " Edit the line and save to check again."}
+      {open.length > 0 && (
+        <ConflictList
+          label="Conflicts"
+          conflicts={open}
+          actionLabel="Dismiss"
+          disabled={isSavingDismissal}
+          onAction={(conflictId) => setDismissed({ conflictId, dismissed: true })}
+          onOpenConflict={onOpenConflict}
+        />
+      )}
+      {dismissed.length > 0 && (
+        <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--line)" }}>
+          <span>{dismissed.length} dismissed</span>{" "}
+          <button
+            type="button"
+            className="font-semibold underline underline-offset-2"
+            style={{ color: "var(--ink-2)" }}
+            aria-label={`${showDismissed ? "Hide" : "Show"} dismissed`}
+            aria-expanded={showDismissed}
+            onClick={() => setShowDismissed(!showDismissed)}
+          >
+            {showDismissed ? "Hide" : "Show"}
+          </button>
+          {showDismissed && (
+            <ConflictList
+              label="Dismissed conflicts"
+              conflicts={dismissed}
+              actionLabel="Undo"
+              disabled={isSavingDismissal}
+              onAction={(conflictId) => setDismissed({ conflictId, dismissed: false })}
+              onOpenConflict={onOpenConflict}
+            />
+          )}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function ConflictList({
+  label,
+  conflicts,
+  actionLabel,
+  disabled,
+  onAction,
+  onOpenConflict,
+}: {
+  label: string;
+  conflicts: TemplateConflict[];
+  actionLabel: string;
+  disabled: boolean;
+  onAction: (conflictId: string) => void;
+  onOpenConflict: (file: TemplateFileKey, conflict: TemplateConflict) => void;
+}) {
+  return (
+    <ul className="mt-3 flex flex-col gap-3 list-none p-0 m-0" aria-label={label}>
+      {conflicts.map((conflict) => {
+        const file = TEMPLATE_FILES.find((candidate) => candidate.label === conflict.file);
+        const lines =
+          conflict.lastLine > conflict.firstLine
+            ? `${conflict.firstLine}–${conflict.lastLine}`
+            : `${conflict.firstLine}`;
+        const placeId = `conflict-${conflict.id}-${conflict.firstLine}`;
+        return (
+          <li
+            key={`${conflict.id}:${conflict.firstLine}`}
+            className="border-t pt-3"
+            style={{ borderColor: "var(--line)" }}
+          >
+            <div className="flex items-start justify-between gap-3">
               <button
+                id={placeId}
                 type="button"
                 className="font-mono text-[12px] font-semibold underline underline-offset-2"
                 style={{ color: "var(--ink-2)" }}
-                onClick={() => file && onOpenFile(file.key)}
+                onClick={() => file && onOpenConflict(file.key, conflict)}
               >
-                {conflict.file}, line {conflict.firstLine}
-                {conflict.lastLine > conflict.firstLine && `–${conflict.lastLine}`}
+                {conflict.file}, line {lines}
               </button>
-              <blockquote
-                className="my-1.5 mx-0 whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.6]"
-                style={{ color: "var(--ink-2)" }}
+              <button
+                type="button"
+                className="af-btn af-btn-sm flex-shrink-0"
+                aria-describedby={placeId}
+                disabled={disabled}
+                onClick={() => onAction(conflict.id)}
               >
-                {conflict.quote}
-              </blockquote>
-              <p className="m-0">Platform rule: {conflict.rule}</p>
-            </li>
-          );
-        })}
-      </ul>
-    </Panel>
+                {actionLabel}
+              </button>
+            </div>
+            <blockquote
+              className="my-1.5 mx-0 whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.6]"
+              style={{ color: "var(--ink-2)" }}
+            >
+              {conflict.quote}
+            </blockquote>
+            <p className="m-0">Platform rule: {conflict.rule}</p>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

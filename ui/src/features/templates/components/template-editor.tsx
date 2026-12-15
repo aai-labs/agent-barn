@@ -11,6 +11,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
@@ -25,12 +26,13 @@ import {
 import { useTemplateSkills } from "../hooks/use-template-skills";
 import { useTemplateDraft } from "../hooks/use-template-draft";
 import { useTemplateVersions } from "../hooks/use-template-versions";
-import type { TemplateLineageSummary } from "../schemas";
+import type { TemplateConflict, TemplateLineageSummary } from "../schemas";
 import { type TemplateScopeRef, templateSkillScope } from "../scope";
 import {
   blankTemplateFiles,
   formFromDraft,
   requiredSkillPayload,
+  showQuote,
   type TemplateFileKey,
   type TemplateForm,
 } from "../utils";
@@ -126,6 +128,7 @@ export function TemplateEditor({
     null,
   );
   const initializedDraftId = useRef<string | null>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
 
   const currentDraft = draft ?? startDraft.data;
   const canEdit = isNew || Boolean(currentDraft);
@@ -177,6 +180,11 @@ export function TemplateEditor({
   ) {
     setForm((previous) => updater(previous));
     setDirty(true);
+  }
+
+  function openConflict(file: TemplateFileKey, conflict: TemplateConflict) {
+    flushSync(() => setSelectedFile(file));
+    showQuote(tabsRef.current, conflict.quote, conflict.firstLine);
   }
 
   function setFileValue(value: string) {
@@ -725,22 +733,24 @@ export function TemplateEditor({
                     templateKey={templateKey}
                     source="draft"
                     dirty={dirty}
-                    onOpenFile={setSelectedFile}
+                    onOpenConflict={openConflict}
                   />
                 )}
-                <PlatformTemplateArtifactTabs
-                  value={selectedFile}
-                  onValueChange={setSelectedFile}
-                  renderContent={({ key, label }) => (
-                    <textarea
-                      className="af-input font-mono text-[12.5px] leading-[1.65] resize-y min-h-[360px]"
-                      aria-label={`${label} content`}
-                      value={form.files[key]}
-                      onChange={(event) => setFileValue(event.target.value)}
-                      spellCheck={false}
-                    />
-                  )}
-                />
+                <div ref={tabsRef}>
+                  <PlatformTemplateArtifactTabs
+                    value={selectedFile}
+                    onValueChange={setSelectedFile}
+                    renderContent={({ key, label }) => (
+                      <textarea
+                        className="af-input font-mono text-[12.5px] leading-[1.65] resize-y min-h-[360px]"
+                        aria-label={`${label} content`}
+                        value={form.files[key]}
+                        onChange={(event) => setFileValue(event.target.value)}
+                        spellCheck={false}
+                      />
+                    )}
+                  />
+                </div>
               </section>
 
               <section className="flex flex-col gap-3">

@@ -354,4 +354,103 @@ test.describe("Platform Template Admin", () => {
     await page.getByRole("button", { name: /save draft/i }).click();
     await expect(check.getByText("No conflicts found", { exact: true })).toBeVisible();
   });
+
+  const FILLER = Array.from({ length: 150 }, (_, index) => `Step ${index + 1}.`).join("\n");
+  const longConflict = { ...mockTemplateConflict, first_line: 152, last_line: 152 };
+  const longText = `${mockTemplateConflict.quote.slice(0, 10)}\n${FILLER}\n${mockTemplateConflict.quote}\n${FILLER}`;
+
+  test("shows a conflict's line in the editor and in the published view", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetVersions({
+      body: [{ ...mockPlatformTemplatePublished, heartbeat_md: longText }],
+    });
+    await data.platformTemplates.interceptGetDraft({
+      body: { ...mockPlatformTemplateDraft, heartbeat_md: longText.replaceAll("\n", "\r\n") },
+    });
+    await data.platformTemplates.interceptGetGlobalSkills();
+    for (const source of ["published", "draft"] as const) {
+      await data.platformTemplates.interceptCheck({
+        source,
+        answers: [{ ...mockTemplateCheck, conflicts: [longConflict] }],
+      });
+    }
+
+    await page.goto("/dashboard/platform/templates/code-reviewer");
+    const line = page.getByRole("button", { name: "HEARTBEAT.md, line 152", exact: true });
+    await line.click();
+    const published = await page.evaluate(() => {
+      const selection = window.getSelection()!;
+      const { top, bottom } = selection.getRangeAt(0).getBoundingClientRect();
+      return { text: selection.toString(), visible: top >= 0 && bottom <= window.innerHeight };
+    });
+    expect(published).toEqual({ text: mockTemplateConflict.quote, visible: true });
+
+    await page.getByRole("button", { name: /continue editing draft/i }).click();
+    await line.click();
+    const box = page.getByRole("textbox", { name: "HEARTBEAT.md content" });
+    await expect(box).toBeFocused();
+    const edited = await box.evaluate((element: HTMLTextAreaElement) => {
+      const lineTop = 151 * parseFloat(getComputedStyle(element).lineHeight);
+      return {
+        text: element.value.slice(element.selectionStart, element.selectionEnd),
+        visible: lineTop >= element.scrollTop && lineTop <= element.scrollTop + element.clientHeight,
+      };
+    });
+    expect(edited).toEqual({ text: mockTemplateConflict.quote, visible: true });
+    await expect(box).toBeInViewport({ ratio: 0.5 });
+  });
+
+  test("dismisses a conflict, shows it again on request and undoes it", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetVersions();
+    await data.platformTemplates.interceptGetGlobalSkills();
+    await data.platformTemplates.interceptDismissals();
+    const other = { ...mockTemplateConflict, id: "conflict-soul", file: "SOUL.md", first_line: 1, last_line: 1 };
+    const open = { ...mockTemplateCheck, conflicts: [mockTemplateConflict, other] };
+    const dismissed = { ...mockTemplateCheck, conflicts: [{ ...mockTemplateConflict, dismissed: true }, other] };
+    await data.platformTemplates.interceptCheck({ source: "published", answers: [open, dismissed, open] });
+
+    await page.goto("/dashboard/platform/templates/code-reviewer");
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await expect(check.getByText("2 lines conflict with platform rules")).toBeVisible();
+    await check.getByRole("listitem").filter({ hasText: "HEARTBEAT.md" }).getByRole("button", { name: "Dismiss" }).click();
+    await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
+    await expect(check.getByText("1 dismissed")).toBeVisible();
+    await expect(check.getByRole("button", { name: "HEARTBEAT.md, line 3", exact: true })).not.toBeVisible();
+
+    await check.getByRole("button", { name: "Show dismissed" }).click();
+    const undone = page.waitForRequest((request) => request.method() === "DELETE");
+    await check.getByRole("button", { name: "Undo" }).click();
+    expect((await undone).url()).toContain(`/check/dismissals/${mockTemplateConflict.id}?source=published`);
+    await expect(check.getByText("2 lines conflict with platform rules")).toBeVisible();
+  });
+
+  test("says so when a conflict could not be dismissed", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetVersions();
+    await data.platformTemplates.interceptGetGlobalSkills();
+    await data.platformTemplates.interceptDismissals({ status: 404 });
+    await data.platformTemplates.interceptCheck({
+      source: "published",
+      answers: [{ ...mockTemplateCheck, conflicts: [mockTemplateConflict] }],
+    });
+
+    await page.goto("/dashboard/platform/templates/code-reviewer");
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await check.getByRole("listitem").filter({ hasText: "HEARTBEAT.md" }).getByRole("button", { name: "Dismiss" }).click();
+    await expect(page.getByText("Conflict not found")).toBeVisible();
+    await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
+  });
 });

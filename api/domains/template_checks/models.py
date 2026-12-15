@@ -88,12 +88,26 @@ class TemplateCheckKey(BaseModel, table=True):
     key_hash: str = SqlField(max_length=64, nullable=False)
 
 
+class TemplateCheckDismissal(BaseModel, table=True):
+    __tablename__: str = "template_check_dismissal"
+    __table_args__ = (sa.Index("ix_template_check_dismissal_template", "organization_id", "template_key"),)
+
+    organization_id: UUID | None = SqlField(default=None, foreign_key="organization.id", ondelete="CASCADE")
+    template_key: str = SqlField(max_length=255, nullable=False)
+    file: str = SqlField(max_length=64, nullable=False)
+    rule_id: str = SqlField(max_length=64, nullable=False)
+    quote: str = SqlField(sa_column=Column(sa.Text(), nullable=False))
+    dismissed_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+
+
 class TemplateConflictRead(PydanticBaseModel):
+    id: str
     file: str
     quote: str
     first_line: int
     last_line: int
     rule: str
+    dismissed: bool
 
 
 class TemplateCheckRead(PydanticBaseModel):

@@ -4,7 +4,7 @@ from uuid import UUID
 from injector import Module, provider, singleton
 from sqlmodel import Session, col, select
 
-from api.domains.template_checks.models import TemplateCheck, TemplateCheckKey
+from api.domains.template_checks.models import TemplateCheck, TemplateCheckDismissal, TemplateCheckKey
 from api.domains.template_checks.processor import TemplateCheckProcessor
 from api.domains.template_checks.transport import TemplateCheckQueue
 from api.infrastructure.litellm.client import LiteLLMClient
@@ -73,6 +73,11 @@ def template_checks_api_setup(*steps: Any, litellm_url: str = "http://litellm:40
 def template_check_rows(context: Any) -> list[TemplateCheck]:
     with Session(context.postgres_delegate.engine) as session:
         return list(session.exec(select(TemplateCheck).order_by(col(TemplateCheck.created_at))).all())
+
+
+def dismissal_rows(context: Any) -> list[TemplateCheckDismissal]:
+    with Session(context.postgres_delegate.engine) as session:
+        return list(session.exec(select(TemplateCheckDismissal)).all())
 
 
 def stored_keys(context: Any) -> list[TemplateCheckKey]:
