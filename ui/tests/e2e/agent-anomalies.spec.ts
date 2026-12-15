@@ -135,7 +135,7 @@ test.describe("Agent · Unusual activity", () => {
     await expect(anomaly).toContainText("usually 5%");
   });
 
-  test("a first use names the destination and says where it was seen", async ({ page }) => {
+  test("a first use recorded earlier still names the destination", async ({ page }) => {
     const { anomaliesPage } = await openTab(page, {
       anomalies: [
         mockAnomaly({
@@ -152,7 +152,7 @@ test.describe("Agent · Unusual activity", () => {
     const anomaly = anomaliesPage.anomalies().first();
     await expect(anomaly).toContainText("New destination");
     await expect(anomaly).toContainText("new.example.org");
-    await expect(anomaliesPage.anomalyList()).toContainText("seen in tool calls");
+    await expect(anomaliesPage.anomalyList()).not.toContainText("seen in tool calls");
   });
 
   test("a risky tool call shows what the Agent ran and how it was classified", async ({ page }) => {
