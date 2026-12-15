@@ -41,7 +41,8 @@ Decided:
   1. In this repository, `helm/agentbarn-api` gets a policy selecting `agentbarn.io/component: agent` that allows only DNS, the platform services Agents call, and the internet outside private, shared, link-local and the nodes' own addresses. It lives with the application because it names the application's services and ports, which change with it, and it then reaches every environment the chart deploys to. Merged alone it changes nothing, because `allow-all-egress` still selects Agent pods.
   2. In the tenant release, `allow-all-egress` stops selecting Agent pods. That turns the first step on, and reverting it is the rollback. It must not go out before the first step is deployed in that environment, or Agents keep only DNS.
 - It is not Browser-specific: it contains the Agent's own shell as well, so it gets its own ticket and pull request (AF-565).
-- Separately ticketed: removing `allow-all-egress` so each workload declares its own egress (AF-566); a password on Redis (AF-567); kube-state-metrics answering any pod (AF-568); seccomp off on Agent pods (AF-569).
+- It does not contain an Agent on its own: Agents stay allowed to call Firecrawl, which fetches whatever URL it is given, so an Agent can have Firecrawl fetch in-cluster addresses until Firecrawl's own egress is narrowed. That, and only Prometheus reaching kube-state-metrics and Grafana, is part of removing `allow-all-egress` so each workload declares its own egress (AF-566).
+- Separately ticketed: a password on Redis (AF-567), which the API and Firecrawl share and still reach after AF-566; seccomp off on Agent pods (AF-569).
 
 ## Consequences
 

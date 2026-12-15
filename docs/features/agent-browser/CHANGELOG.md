@@ -18,7 +18,7 @@ An Organization turns Browser on for an Agent; at its next start the Agent gets 
 ### 2026-12-15 — Egress decision for PR #481 — branch `agent-browser-setting`
 
 - Measured on staging from a pod with the Agent image: it reaches the internet, every Service in the namespace, other Agents, the Kubernetes API and every node's kubelet and SSH, not `169.254.169.254`; unprivileged user namespaces work on the node checked.
-- Decided (ADR): Browser ships with that reach documented. Containment is an Agent egress NetworkPolicy in `helm/agentbarn-api`, then the tenant release no longer giving Agent pods `allow-all-egress`; its own ticket and pull request, AF-565. Ticketed separately: removing `allow-all-egress` (AF-566), Redis without a password (AF-567), kube-state-metrics open to any pod (AF-568), seccomp off on Agent pods (AF-569).
+- Decided (ADR): Browser ships with that reach documented. Containment is an Agent egress NetworkPolicy in `helm/agentbarn-api`, then the tenant release no longer giving Agent pods `allow-all-egress`; its own ticket and pull request, AF-565. Ticketed separately: removing `allow-all-egress`, which also narrows Firecrawl's egress and closes kube-state-metrics to all but Prometheus (AF-566); Redis without a password (AF-567); seccomp off on Agent pods (AF-569).
 - Merged staging: the Browser migration now follows `e7b2d4f8a916`.
 
 ### 2026-12-14 — Re-review of PR #481 — branch `agent-browser-setting`
