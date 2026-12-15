@@ -1,12 +1,20 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { CircleCheck, CircleDashed, Loader2, TriangleAlert } from "lucide-react";
 
 import { useTemplateCheck } from "../hooks/use-template-check";
-import type { TemplateCheck } from "../schemas";
-import type { TemplateScopeRef } from "../scope";
-import { TEMPLATE_FILES, type TemplateCheckSource, type TemplateFileKey } from "../utils";
+import type { TemplateCheck, TemplateConflict } from "../schemas";
+import {
+  CHECK_NOTICE,
+  conflictCount,
+  conflictPlace,
+  remainingConflicts,
+  TEMPLATE_FILES,
+  type TemplateCheckAddress,
+  type TemplateFileKey,
+  type TemplateFileValues,
+} from "../utils";
 
 const FAILURES: Record<NonNullable<TemplateCheck["errorCode"]>, string> = {
   enqueue_failed: "The check could not be started.",
@@ -18,30 +26,72 @@ const FAILURES: Record<NonNullable<TemplateCheck["errorCode"]>, string> = {
 };
 
 export function TemplateCheckPanel({
-  scope,
-  templateKey,
-  source,
-  dirty = false,
-  onOpenFile,
+  address,
+  unsavedFiles,
+  savedFiles,
+  onOpenConflict,
+  onUseSuggestion,
 }: {
-  scope: TemplateScopeRef;
-  templateKey: string;
-  source: TemplateCheckSource;
-  dirty?: boolean;
-  onOpenFile: (file: TemplateFileKey) => void;
+  address: TemplateCheckAddress;
+  unsavedFiles?: TemplateFileValues;
+  savedFiles?: TemplateFileValues;
+  onOpenConflict: (file: TemplateFileKey, conflict: TemplateConflict) => void;
+  onUseSuggestion?: (file: TemplateFileKey, conflict: TemplateConflict) => void;
 }) {
-  const { check, checkError, refetchCheck, startCheck, startError, isStartingCheck } =
-    useTemplateCheck(scope, templateKey, source, !dirty);
+  const {
+    check,
+    checkError,
+    refetchCheck,
+    startCheck,
+    startError,
+    isStartingCheck,
+    setDismissed,
+    isSavingDismissal,
+  } = useTemplateCheck(address);
+  const [showDismissed, setShowDismissed] = useState(false);
 
-  if (dirty) {
+  const found = check?.status === "SUCCEEDED" ? check.conflicts : [];
+  const conflicts =
+    unsavedFiles && savedFiles ? remainingConflicts(found, unsavedFiles, savedFiles) : found;
+  const open = conflicts.filter((conflict) => !conflict.dismissed);
+  const dismissed = conflicts.filter((conflict) => conflict.dismissed);
+
+  const dismissedList = dismissed.length > 0 && (
+    <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--line)" }}>
+      <span>{dismissed.length} dismissed</span>{" "}
+      <button
+        type="button"
+        className="font-semibold underline underline-offset-2"
+        style={{ color: "var(--ink-2)" }}
+        aria-label={`${showDismissed ? "Hide" : "Show"} dismissed`}
+        aria-expanded={showDismissed}
+        onClick={() => setShowDismissed(!showDismissed)}
+      >
+        {showDismissed ? "Hide" : "Show"}
+      </button>
+      {showDismissed && (
+        <ConflictList
+          label="Dismissed conflicts"
+          conflicts={dismissed}
+          actionLabel="Undo"
+          disabled={isSavingDismissal}
+          onAction={(conflictId) => setDismissed({ conflictId, dismissed: false })}
+          onOpenConflict={onOpenConflict}
+        />
+      )}
+    </div>
+  );
+
+  if (unsavedFiles && open.length === 0) {
     return (
       <Panel icon={<CircleDashed size={16} />} title="Save the draft to check it">
         Saving checks the text for lines that conflict with the platform rules. It sends the
         Template&apos;s files to the model provider.
+        {dismissedList}
       </Panel>
     );
   }
-  if (checkError) {
+  if (checkError && !unsavedFiles) {
     return (
       <Panel
         icon={<TriangleAlert size={16} />}
@@ -52,7 +102,7 @@ export function TemplateCheckPanel({
       </Panel>
     );
   }
-  if (startError) {
+  if (startError && !unsavedFiles) {
     return (
       <Panel
         icon={<TriangleAlert size={16} />}
@@ -87,8 +137,7 @@ export function TemplateCheckPanel({
         title="Not checked for conflicts yet"
         action={{ label: "Check now", onClick: () => startCheck(), pending: isStartingCheck }}
       >
-        The check looks for lines that conflict with the platform rules. It sends the
-        Template&apos;s files to the model provider.
+        {CHECK_NOTICE}
       </Panel>
     );
   }
@@ -103,7 +152,7 @@ export function TemplateCheckPanel({
       </Panel>
     );
   }
-  if (check.conflicts.length === 0) {
+  if (conflicts.length === 0) {
     return (
       <Panel icon={<CircleCheck size={16} />} title="No conflicts found">
         The check found no lines that conflict with the platform rules. It can miss some.
@@ -112,46 +161,112 @@ export function TemplateCheckPanel({
   }
   return (
     <Panel
-      icon={<TriangleAlert size={16} />}
-      title={
-        check.conflicts.length === 1
-          ? "1 line conflicts with a platform rule"
-          : `${check.conflicts.length} lines conflict with platform rules`
-      }
-      warning
+      icon={open.length > 0 ? <TriangleAlert size={16} /> : <CircleCheck size={16} />}
+      title={open.length === 0 ? "No open conflicts" : conflictCount(open.length)}
+      warning={open.length > 0}
     >
       Agents are told to follow the platform rule where the two differ.
-      {source === "draft" && " Edit the line and save to check again."}
-      <ul className="mt-3 flex flex-col gap-3 list-none p-0 m-0" aria-label="Conflicts">
-        {check.conflicts.map((conflict) => {
-          const file = TEMPLATE_FILES.find(({ label }) => label === conflict.file);
-          return (
-            <li
-              key={`${conflict.file}:${conflict.firstLine}:${conflict.rule}`}
-              className="border-t pt-3"
-              style={{ borderColor: "var(--line)" }}
-            >
+      {unsavedFiles
+        ? " From your last save. Save to check again."
+        : address.source === "draft" && open.length > 0 && " Edit the line and save to check again."}
+      {open.length > 0 && (
+        <ConflictList
+          label="Conflicts"
+          conflicts={open}
+          actionLabel="Dismiss"
+          disabled={isSavingDismissal}
+          onAction={(conflictId) => setDismissed({ conflictId, dismissed: true })}
+          onOpenConflict={onOpenConflict}
+          onUseSuggestion={onUseSuggestion}
+        />
+      )}
+      {dismissedList}
+    </Panel>
+  );
+}
+
+function ConflictList({
+  label,
+  conflicts,
+  actionLabel,
+  disabled,
+  onAction,
+  onOpenConflict,
+  onUseSuggestion,
+}: {
+  label: string;
+  conflicts: TemplateConflict[];
+  actionLabel: string;
+  disabled: boolean;
+  onAction: (conflictId: string) => void;
+  onOpenConflict: (file: TemplateFileKey, conflict: TemplateConflict) => void;
+  onUseSuggestion?: (file: TemplateFileKey, conflict: TemplateConflict) => void;
+}) {
+  return (
+    <ul className="mt-3 flex flex-col gap-3 list-none p-0 m-0" aria-label={label}>
+      {conflicts.map((conflict) => {
+        const file = TEMPLATE_FILES.find((candidate) => candidate.label === conflict.file);
+        const placeId = `conflict-${conflict.id}-${conflict.firstLine}`;
+        return (
+          <li
+            key={`${conflict.id}:${conflict.firstLine}`}
+            className="border-t pt-3"
+            style={{ borderColor: "var(--line)" }}
+          >
+            <div className="flex items-start justify-between gap-3">
               <button
+                id={placeId}
                 type="button"
                 className="font-mono text-[12px] font-semibold underline underline-offset-2"
                 style={{ color: "var(--ink-2)" }}
-                onClick={() => file && onOpenFile(file.key)}
+                onClick={() => file && onOpenConflict(file.key, conflict)}
               >
-                {conflict.file}, line {conflict.firstLine}
-                {conflict.lastLine > conflict.firstLine && `–${conflict.lastLine}`}
+                {conflictPlace(conflict)}
               </button>
-              <blockquote
-                className="my-1.5 mx-0 whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.6]"
-                style={{ color: "var(--ink-2)" }}
+              <button
+                type="button"
+                className="af-btn af-btn-sm flex-shrink-0"
+                aria-describedby={placeId}
+                disabled={disabled}
+                onClick={() => onAction(conflict.id)}
               >
-                {conflict.quote}
-              </blockquote>
-              <p className="m-0">Platform rule: {conflict.rule}</p>
-            </li>
-          );
-        })}
-      </ul>
-    </Panel>
+                {actionLabel}
+              </button>
+            </div>
+            <blockquote
+              className="my-1.5 mx-0 whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.6]"
+              style={{ color: "var(--ink-2)" }}
+            >
+              {conflict.quote}
+            </blockquote>
+            <p className="m-0">Platform rule: {conflict.rule}</p>
+            {conflict.suggestion !== null && (
+              <div className="mt-2 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-semibold">Suggested wording</div>
+                  <div
+                    className="mt-0.5 whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.6]"
+                    style={{ color: "var(--ink-2)" }}
+                  >
+                    {conflict.suggestion}
+                  </div>
+                </div>
+                {file && onUseSuggestion && (
+                  <button
+                    type="button"
+                    className="af-btn af-btn-sm flex-shrink-0"
+                    aria-describedby={placeId}
+                    onClick={() => onUseSuggestion(file.key, conflict)}
+                  >
+                    Use this
+                  </button>
+                )}
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

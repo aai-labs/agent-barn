@@ -356,6 +356,19 @@ jobs:
       memory: 512Mi
       cpu: 500m
 
+# Temporary sizing aid (templates/cgroup-sampler-deployment.yaml): samples every platform
+# container's cgroup CPU and memory for Prometheus. Off unless helmfile switches it on.
+cgroupSampler:
+  enabled: false
+  intervalSeconds: 60
+  resources:
+    requests:
+      memory: 128Mi
+      cpu: 20m
+    limits:
+      memory: 256Mi
+      cpu: 200m
+
 syncEngine:
   enabled: true
   replicaCount: 1

@@ -110,11 +110,14 @@ export const mockTemplateCheck = {
 };
 
 export const mockTemplateConflict = {
+  id: "conflict-heartbeat-ok",
   file: "HEARTBEAT.md",
   quote: "If nothing changed, reply HEARTBEAT_OK.",
   first_line: 3,
   last_line: 3,
   rule: "Scheduled runs with nothing to send reply NO_REPLY. Any other text is posted to the channel.",
+  suggestion: null as string | null,
+  dismissed: false,
 };
 
 export class PlatformTemplateDataSupport {
@@ -150,6 +153,16 @@ export class PlatformTemplateDataSupport {
           body: JSON.stringify(body),
         });
       },
+    );
+  }
+
+  async interceptDismissals({ status = 204 }: { status?: number } = {}) {
+    await this.page.route(
+      `**/api/v1/platform/templates/${MOCK_PLATFORM_TEMPLATE_KEY}/check/dismissals/${mockTemplateConflict.id}?source=*`,
+      (route) =>
+        status === 204
+          ? route.fulfill({ status })
+          : route.fulfill({ status, json: { detail: "Conflict not found" } }),
     );
   }
 

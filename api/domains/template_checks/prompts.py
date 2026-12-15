@@ -41,9 +41,4 @@ JUDGE_QUESTIONS = {
         yes_means="The suggested wording still conflicts with the rule.",
         no_means="The suggested wording follows the rule.",
     ),
-    "changes_more": YesNoQuestion(
-        "Does the suggested wording change or lose anything the passage asked for that the rule does not require changing?",
-        yes_means="It adds, removes or alters something the rule did not require.",
-        no_means="It changes only what the rule requires.",
-    ),
 }

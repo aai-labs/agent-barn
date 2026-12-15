@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { useSkills } from "@/features/skills/hooks/use-skills";
 import { PlatformTemplateSkillCheckbox } from "@/features/templates/components/platform-template-skill-checkbox";
 import { PlatformTemplateSkillGroup } from "@/features/templates/components/platform-template-skill-group";
-import { TEMPLATE_FILES } from "@/features/templates/utils";
+import { TEMPLATE_FILES, type TemplateFileKey } from "@/features/templates/utils";
 
 import type { AgentOverrideDraft } from "../schemas";
 import {
@@ -28,6 +28,8 @@ export function AgentOverrideDraftEditor({
   onSave,
   onCancel,
   isSaving,
+  openFile,
+  onOpenFile,
 }: {
   draft: AgentOverrideDraft;
   form: DraftForm;
@@ -39,6 +41,8 @@ export function AgentOverrideDraftEditor({
   onSave: () => void;
   onCancel: () => void;
   isSaving: boolean;
+  openFile: TemplateFileKey;
+  onOpenFile: (artifact: TemplateFileKey) => void;
 }) {
   const { skills, isLoading: skillsLoading } = useSkills({ scope: { kind: "organization" }, pageSize: 100 });
   const original = draftToForm(draft);
@@ -156,6 +160,8 @@ export function AgentOverrideDraftEditor({
           editable
           values={form}
           onChange={(artifact, value) => onChange(artifact, value)}
+          openFile={openFile}
+          onOpenFile={onOpenFile}
         />
 
         <div className="mt-5">

@@ -483,10 +483,7 @@ test.describe("Agent Detail Page", () => {
 
     await expect.poll(() => streamFromIds.length).toBeGreaterThan(connectionsBefore);
     expect(streamFromIds[connectionsBefore]).toBe(webChatId(2));
-    await expect(page.getByText("Sent from another tab")).toBeVisible();
-    const fromOtherTab = await page.getByText("Sent from another tab").boundingBox();
-    const fromThisTab = await page.getByText("Sent from this tab").boundingBox();
-    expect(fromOtherTab!.y).toBeLessThan(fromThisTab!.y);
+    await expect(page.getByText(/^Sent from (this|another) tab$/)).toHaveText(["Sent from another tab", "Sent from this tab"]);
     await expect(page.getByRole("button", { name: "Stop generating" })).toBeVisible();
   });
 
@@ -635,13 +632,14 @@ test.describe("Agent Detail Page", () => {
         last_content: "Hello",
       };
       let detailReads = 0;
+      let isUnavailable = false;
       let releaseStream = () => {};
       const streamHeld = new Promise<void>((resolve) => (releaseStream = resolve));
       await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
         const url = new URL(route.request().url());
         if (url.pathname.endsWith("/threads/thread-a/details")) {
           detailReads += 1;
-          if (detailReads > 1) {
+          if (isUnavailable) {
             await route.fulfill({ status: 500, json: { detail: "unavailable" } });
             return;
           }
@@ -670,16 +668,19 @@ test.describe("Agent Detail Page", () => {
       });
 
       await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}?tab=chat&thread=thread-a`);
+      await expect(page.getByRole("button", { name: /Chat A/ }).locator("visible=true").first()).toBeVisible();
       await expect(page.getByLabel("Message input")).toBeEnabled();
+      const readsBefore = detailReads;
+      isUnavailable = true;
 
       releaseStream();
 
       if (listed) {
         await page.waitForTimeout(1000);
-        expect(detailReads).toBe(1);
+        expect(detailReads).toBe(readsBefore);
         await expect(page.getByLabel("Message input")).toBeEnabled();
       } else {
-        await expect.poll(() => detailReads).toBeGreaterThan(1);
+        await expect.poll(() => detailReads).toBeGreaterThan(readsBefore);
         await expect(page.getByLabel("Message input")).toBeDisabled();
       }
     });
@@ -694,14 +695,16 @@ test.describe("Agent Detail Page", () => {
       last_content: "Hello",
     };
     let detailReads = 0;
+    let isArchivedElsewhere = false;
     let releaseRead = () => {};
     const rereadHeld = new Promise<void>((resolve) => (releaseRead = resolve));
     await page.route("**/api/v1/organizations/*/agents/*/web-chat/**", async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/threads/thread-a/details")) {
         detailReads += 1;
-        if (detailReads > 1) await rereadHeld;
-        await route.fulfill({ json: { ...chatA, archived: detailReads > 1 } });
+        const archived = isArchivedElsewhere;
+        if (archived) await rereadHeld;
+        await route.fulfill({ json: { ...chatA, archived } });
         return;
       }
       if (url.pathname.endsWith("/details")) {
@@ -724,13 +727,16 @@ test.describe("Agent Detail Page", () => {
     });
 
     await page.goto(`/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}?tab=chat&thread=thread-a`);
+    await expect(page.getByRole("button", { name: /Chat A/ }).locator("visible=true").first()).toBeVisible();
     await expect(page.getByLabel("Message input")).toBeEnabled();
+    const readsBefore = detailReads;
+    isArchivedElsewhere = true;
     await agentDetailPage.openSection("Overview");
     await expect(page.getByTestId("agent-about-overview")).toBeVisible();
     await agentDetailPage.openSection("Chat");
     await page.getByRole("button", { name: /Chat A/ }).locator("visible=true").first().click();
 
-    await expect.poll(() => detailReads).toBeGreaterThan(1);
+    await expect.poll(() => detailReads).toBeGreaterThan(readsBefore);
     await expect(page.getByLabel("Message input")).toBeDisabled();
     releaseRead();
     await expect(page.getByRole("button", { name: "Restore chat" })).toBeVisible();

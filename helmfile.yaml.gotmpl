@@ -32,6 +32,10 @@ releases:
   - name: postgres-hindsight
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/postgres
+    # A StatefulSet replaces its single pod by deleting it first, so a rollout
+    # whose new pod never becomes ready leaves the database down. Atomic makes a
+    # failed --wait roll the release back to its last good revision.
+    atomic: true
     values:
       - secretName: postgres-hindsight
         image:
@@ -61,12 +65,22 @@ releases:
   - name: postgres-app
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/postgres
+    atomic: true
     labels:
       name: postgres-app
     values:
       - secretName: postgres-app
         storage:
           size: 5Gi
+        # 512Mi left no room past shared_buffers (128MB) and ~40 connections: the
+        # kernel killed a backend four times (2026-11-09 to 12-08 on prod), and each
+        # kill restarted every connection through crash recovery. The other
+        # databases except postgres-litellm keep the chart's 256Mi / 512Mi.
+        resources:
+          requests:
+            memory: 512Mi
+          limits:
+            memory: 1Gi
     set:
       - name: storage.storageClass
         value: {{ env "STORAGE_CLASS" | default "" | quote }}
@@ -80,12 +94,20 @@ releases:
   - name: postgres-litellm
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/postgres
+    atomic: true
     labels:
       name: postgres-litellm
     values:
       - secretName: postgres-litellm
         storage:
           size: 2Gi
+        # Headroom: prod sat at the chart's 512Mi limit, mostly page cache, with
+        # shared_buffers (128MB) fixed on top. Same size as postgres-app.
+        resources:
+          requests:
+            memory: 512Mi
+          limits:
+            memory: 1Gi
     set:
       - name: storage.storageClass
         value: {{ env "STORAGE_CLASS" | default "" | quote }}
@@ -99,6 +121,7 @@ releases:
   - name: postgres-firecrawl
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/postgres
+    atomic: true
     labels:
       name: postgres-firecrawl
     values:
@@ -330,6 +353,9 @@ releases:
       # would be refused by every node.
       - name: kubeletStats.enabled
         value: {{ if env "KUBELET_STATS_SERVICE_ACCOUNT" }}true{{ else }}false{{ end }}
+      # Temporary sizing aid; deploy.yml sets it on staging only.
+      - name: cgroupSampler.enabled
+        value: {{ if eq (env "CGROUP_SAMPLER_ENABLED") "true" }}true{{ else }}false{{ end }}
     needs:
       - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
       - {{ env "NAMESPACE" | default "agent-farm" }}/litellm
@@ -370,6 +396,7 @@ releases:
   - name: monitoring
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/monitoring
+    atomic: true
     labels:
       name: monitoring
     set:

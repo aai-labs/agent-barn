@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { useCurrentUserContext } from "@/auth/hooks/use-current-user-context";
+import { forgetReturnFragment, returnFragment } from "@/auth/return-path";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { ApiError } from "@/shared/api/error/errors";
 
@@ -15,17 +16,19 @@ const unchanging = () => () => {};
 /** The secret of the link Agent Barn sent in Slack, from the fragment; undefined until the browser renders. */
 function useLinkToken(): string | null | undefined {
   // The fragment is cleared once read, so later renders of this page keep what the first one found.
-  // Kept per page, not per tab: coming back without a fragment finds no link.
+  // A Member who had to log in first gets it back from the tab, kept for this page while they did.
   const captured = useRef<string | null>(null);
   const linkToken = useCallback((): string | null => {
-    const fragment = window.location.hash.slice(1);
+    const fragment =
+      window.location.hash.slice(1) || returnFragment(`${window.location.pathname}${window.location.search}`);
     if (fragment) captured.current = fragment;
     return captured.current;
   }, []);
   const token = useSyncExternalStore<string | null | undefined>(unchanging, linkToken, () => undefined);
   useEffect(() => {
-    // Off the address bar and out of history, so the secret is not left behind.
+    // Off the address bar, out of history and out of the tab, so the secret is not left behind.
     if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    forgetReturnFragment();
   }, []);
   return token;
 }

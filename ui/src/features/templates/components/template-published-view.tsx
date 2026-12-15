@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowLeft, Loader2, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { AppErrorState } from "@/components/app-error-state";
@@ -23,17 +24,20 @@ import {
 } from "@/components/ui/select";
 
 import type {
+  TemplateConflict,
   TemplateLineageSummary,
   TemplateRead as PublishedPlatformTemplate,
 } from "../schemas";
 import { type TemplateScopeRef } from "../scope";
 import {
   formFromDraft,
+  showQuote,
   type TemplateFileKey,
 } from "../utils";
 import { useUpdateTemplateFromPlatform } from "../hooks/use-update-template-from-platform";
 import { DeleteTemplateDialog } from "./delete-template-dialog";
 import { PlatformTemplateArtifactTabs } from "./platform-template-artifact-tabs";
+import { useTemplateCheckAddress } from "../hooks/use-template-check-address";
 import { TemplateCheckPanel } from "./template-check-panel";
 
 export function TemplatePublishedView({
@@ -67,6 +71,8 @@ export function TemplatePublishedView({
 }) {
   const [selectedFile, setSelectedFile] =
     useState<TemplateFileKey>("soulMd");
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const checkAddress = useTemplateCheckAddress(scope, template?.templateKey ?? "", "published");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
   const applyPlatformUpdate = useUpdateTemplateFromPlatform();
@@ -85,6 +91,11 @@ export function TemplatePublishedView({
     versions.find((version) => version.organizationId !== null) ?? versions[0];
   const isCurrentVersion = template?.id === currentVersion?.id;
   const isBuiltInRestore = isOrg && lineage?.isFork && template?.organizationId === null;
+
+  function openConflict(file: TemplateFileKey, conflict: TemplateConflict) {
+    flushSync(() => setSelectedFile(file));
+    showQuote(tabsRef.current, conflict.quote, conflict.firstLine);
+  }
 
   return (
     <div>
@@ -247,24 +258,24 @@ export function TemplatePublishedView({
                 {canManage && isCurrentVersion && (!isOrg || template.organizationId !== null) && (
                   <TemplateCheckPanel
                     key={template.id}
-                    scope={scope}
-                    templateKey={template.templateKey}
-                    source="published"
-                    onOpenFile={setSelectedFile}
+                    address={checkAddress}
+                    onOpenConflict={openConflict}
                   />
                 )}
-                <PlatformTemplateArtifactTabs
-                  value={selectedFile}
-                  onValueChange={setSelectedFile}
-                  renderContent={({ key, label }) => (
-                    <pre
-                      className="af-input min-h-[360px] overflow-auto whitespace-pre-wrap font-mono text-[12.5px] leading-[1.65]"
-                      aria-label={`${label} content`}
-                    >
-                      {templateForm.files[key]}
-                    </pre>
-                  )}
-                />
+                <div ref={tabsRef}>
+                  <PlatformTemplateArtifactTabs
+                    value={selectedFile}
+                    onValueChange={setSelectedFile}
+                    renderContent={({ key, label }) => (
+                      <pre
+                        className="af-input min-h-[360px] overflow-auto whitespace-pre-wrap font-mono text-[12.5px] leading-[1.65]"
+                        aria-label={`${label} content`}
+                      >
+                        {templateForm.files[key]}
+                      </pre>
+                    )}
+                  />
+                </div>
               </section>
 
               <section>

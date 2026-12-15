@@ -344,11 +344,11 @@ A numbered configuration within a Template lineage. An Agent pins a specific ver
 _Avoid_: template revision
 
 **Template Check**:
-An automatic reading of a Template's saved text that finds its Template Conflicts. It changes nothing and never holds up saving or publishing.
+An automatic reading of the saved text of a Template, or of an Agent's Override Draft, that finds its Template Conflicts. It changes nothing and never holds up saving or publishing.
 _Avoid_: template validation, lint, review
 
 **Template Conflict**:
-A line of a Template that tells an Agent to do something a platform rule forbids, or not to do something it requires. Platform rules are the sections Agent Barn adds to an Agent's instructions, and they win.
+A line of a Template or Override Draft that tells an Agent to do something a platform rule forbids, or not to do something it requires. Platform rules are the sections Agent Barn adds to an Agent's instructions, and they win. The people who manage the Template, or may edit the Agent, can dismiss one, which hides it until the quoted text is gone.
 _Avoid_: error, violation
 
 **Agent Template Override**:

@@ -34,6 +34,7 @@ export const agentsKey = {
   idleAutostop: (id: string) => [..._agentsKeyBase.detail(id), "idle-autostop"] as const,
   bots: (id: string) => [..._agentsKeyBase.detail(id), "bots"] as const,
   configuration: (id: string) => [..._agentsKeyBase.detail(id), "configuration"] as const,
+  draftCheck: (id: string) => [..._agentsKeyBase.detail(id), "draft-check"] as const,
   llmBudget: (id: string) => [..._agentsKeyBase.detail(id), "llm-budget"] as const,
   llmBudgets: (organizationId: string) => [..._agentsKeyBase.all, "llm-budgets", organizationId] as const,
   shareSettings: (id: string) => [..._agentsKeyBase.detail(id), "share"] as const,

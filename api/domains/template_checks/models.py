@@ -1,4 +1,5 @@
 import enum
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -43,6 +44,13 @@ class TemplateCheckError(str, enum.Enum):
     INTERNAL_ERROR = "internal_error"
 
 
+@dataclass(frozen=True)
+class TemplateOwner:
+    organization_id: UUID | None
+    template_key: str
+    agent_id: UUID | None = None
+
+
 class TemplateCheck(BaseModel, table=True):
     __tablename__: str = "template_check"
     __table_args__ = (
@@ -50,12 +58,15 @@ class TemplateCheck(BaseModel, table=True):
             "organization_id",
             "template_key",
             "input_hash",
+            "agent_id",
             name="uq_template_check_input",
             postgresql_nulls_not_distinct=True,
         ),
+        sa.Index("ix_template_check_agent", "agent_id"),
     )
 
     organization_id: UUID | None = SqlField(default=None, foreign_key="organization.id", ondelete="CASCADE")
+    agent_id: UUID | None = SqlField(default=None, foreign_key="agent.id", ondelete="CASCADE")
     template_key: str = SqlField(max_length=255, nullable=False)
     input_hash: str = SqlField(max_length=64, nullable=False)
     status: TemplateCheckStatus = SqlField(
@@ -88,12 +99,31 @@ class TemplateCheckKey(BaseModel, table=True):
     key_hash: str = SqlField(max_length=64, nullable=False)
 
 
+class TemplateCheckDismissal(BaseModel, table=True):
+    __tablename__: str = "template_check_dismissal"
+    __table_args__ = (
+        sa.Index("ix_template_check_dismissal_template", "organization_id", "template_key"),
+        sa.Index("ix_template_check_dismissal_agent", "agent_id"),
+    )
+
+    organization_id: UUID | None = SqlField(default=None, foreign_key="organization.id", ondelete="CASCADE")
+    agent_id: UUID | None = SqlField(default=None, foreign_key="agent.id", ondelete="CASCADE")
+    template_key: str = SqlField(max_length=255, nullable=False)
+    file: str = SqlField(max_length=64, nullable=False)
+    rule_id: str = SqlField(max_length=64, nullable=False)
+    quote: str = SqlField(sa_column=Column(sa.Text(), nullable=False))
+    dismissed_by: UUID | None = SqlField(default=None, foreign_key="user.id", ondelete="SET NULL")
+
+
 class TemplateConflictRead(PydanticBaseModel):
+    id: str
     file: str
     quote: str
     first_line: int
     last_line: int
     rule: str
+    suggestion: str | None
+    dismissed: bool
 
 
 class TemplateCheckRead(PydanticBaseModel):

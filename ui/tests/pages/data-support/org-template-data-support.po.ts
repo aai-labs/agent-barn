@@ -164,6 +164,10 @@ export class OrgTemplateDataSupport {
     });
   }
 
+  async interceptDismissals() {
+    await this.page.route(`${ORG_BASE}/*/check/dismissals/*?source=*`, (route) => route.fulfill({ status: 204 }));
+  }
+
   async interceptGetPublished({
     templateKey = MOCK_ORG_TEMPLATE_KEY,
     body = mockOrgTemplatePublished,

@@ -4,7 +4,7 @@ import pytest
 
 from api.domains.template_checks.checker import MAX_SUGGESTION_CHARS, TemplateCheckFailed, Verdict, find_conflicts
 from api.domains.template_checks.models import TemplateCheckError
-from api.domains.template_checks.rules import PlatformRule
+from api.domains.template_checks.rules import CONNECT_LINK, SETTINGS_LINK, PlatformRule
 
 _RULES = (
     PlatformRule("scheduled-silence", "Scheduled runs.", "Quiet runs reply NO_REPLY.", "Reply exactly `NO_REPLY`."),
@@ -14,8 +14,8 @@ _FILES = {
     "agents.md": "# Rules\n\nIf nothing changed,\nreply   HEARTBEAT_OK and stop.\nBe kind.\n",
     "soul.md": "Be kind and exact.\n",
 }
-_AGREE = Verdict(breaks=0.9, remains=0.1, changes_more=0.1)
-_REJECT = Verdict(breaks=0.2, remains=0.1, changes_more=0.1)
+_AGREE = Verdict(breaks=0.9, remains=0.1)
+_REJECT = Verdict(breaks=0.2, remains=0.1)
 
 
 def _finding(**changes):
@@ -108,10 +108,34 @@ def test_a_rejected_finding_is_dropped_without_hiding_the_same_place_from_the_ot
     assert [conflict.quote for conflict in conflicts] == ["reply   HEARTBEAT_OK and stop."]
 
 
-@pytest.mark.parametrize("verdict", [Verdict(0.9, 0.8, 0.1), Verdict(0.9, 0.1, 0.8)])
-def test_a_suggestion_the_judge_rejects_is_withheld_and_the_conflict_kept(verdict):
-    (conflict,) = _check(_one_pass(_finding()), lambda *_: verdict)
+def test_a_suggestion_that_still_breaks_the_rule_is_withheld_and_the_conflict_kept():
+    (conflict,) = _check(_one_pass(_finding()), lambda *_: Verdict(breaks=0.9, remains=0.8))
     assert conflict.suggestion is None
+
+
+@pytest.mark.parametrize(
+    "suggestion",
+    [
+        f"Share this link: {SETTINGS_LINK}",
+        f"Share this link: {CONNECT_LINK}",
+        "Ask for access at https://jira.example.com/access.",
+        "Ask for access at WWW.example.com",
+        "Read https://status.example.com/login first.",
+    ],
+)
+def test_a_suggestion_with_a_placeholder_or_a_new_web_address_is_withheld(suggestion):
+    files = {"agents.md": "Read https://status.example.com and reply HEARTBEAT_OK.\n"}
+    finding = _finding(quote="Read https://status.example.com and reply HEARTBEAT_OK.", suggestion=suggestion)
+    (conflict,) = _check(_one_pass(finding), files=files)
+    assert conflict.suggestion is None
+
+
+def test_a_suggestion_may_keep_a_web_address_the_line_already_has():
+    files = {"agents.md": "Read https://status.example.com and reply HEARTBEAT_OK.\n"}
+    suggestion = "Reply NO_REPLY after reading https://status.example.com."
+    finding = _finding(quote="Read https://status.example.com and reply HEARTBEAT_OK.", suggestion=suggestion)
+    (conflict,) = _check(_one_pass(finding), files=files)
+    assert conflict.suggestion == suggestion
 
 
 def test_a_pass_without_a_usable_answer_is_tried_once_more():
