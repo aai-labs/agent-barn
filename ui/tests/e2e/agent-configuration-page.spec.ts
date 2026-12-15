@@ -316,6 +316,61 @@ test.describe("Agent configuration page", () => {
     await expect(check.getByText("No open conflicts", { exact: true })).toBeVisible();
   });
 
+  test("jumps to the clicked line of a long Agent draft, while viewing and editing", async ({ page }) => {
+    const dataSupport = new DataSupport(page);
+    const configurationPage = new AgentConfigurationPage(page);
+    const lines = Array.from(
+      { length: 300 },
+      (_, index) =>
+        `Team ${String(index + 1).padStart(3, "0")} sends its weekly numbers to the shared sheet, and the totals are added up in euros before the report is written and posted for everyone to read.`,
+    );
+    const places = [20, 290, 150];
+    await dataSupport.auth.interceptRefreshRequest();
+    await dataSupport.users.interceptGetUserContextRequest();
+    await dataSupport.users.interceptGetOrganizationsRequest();
+    await dataSupport.agents.interceptGetAgentRequest({ body: { ...mockAgent, status: "STOPPED" } });
+    await dataSupport.skills.interceptGetSkillsRequest();
+    await dataSupport.skills.interceptGetAgentSkillsRequest();
+    await dataSupport.agents.interceptGetAgentConfigurationRequest({
+      body: { ...mockAgentConfiguration, draft: { ...mockAgentOverrideDraft, heartbeat_md: lines.join("\n") } },
+    });
+    await dataSupport.agents.interceptAgentDraftCheck(() => ({
+      ...mockTemplateCheck,
+      conflicts: places.map((line) => ({
+        ...mockTemplateConflict,
+        id: `conflict-${line}`,
+        quote: lines[line - 1],
+        first_line: line,
+        last_line: line,
+      })),
+    }));
+
+    await configurationPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    await configurationPage.sectionLink("Agent-owned override").click();
+    const check = page.getByRole("region", { name: "Conflict check" });
+    const box = configurationPage.artifact("HEARTBEAT.md").last();
+    for (const [mode, width] of [["viewing", 1920], ["viewing", 800], ["editing", 800], ["editing", 1920]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      const edit = page.getByRole("button", { name: "Edit", exact: true });
+      if (mode === "editing" && (await edit.isVisible())) await edit.click();
+      for (const line of places) {
+        await check.getByRole("button", { name: `HEARTBEAT.md, line ${line}`, exact: true }).click();
+        const shown = await box.evaluate((element: HTMLTextAreaElement, index) => {
+          const { paddingTop, paddingBottom } = getComputedStyle(element);
+          const padding = parseFloat(paddingTop) + parseFloat(paddingBottom);
+          const height = (element.scrollHeight - padding) / element.value.split("\n").length;
+          const top = element.getBoundingClientRect().top - element.scrollTop + parseFloat(paddingTop);
+          return {
+            selected: element.value.slice(element.selectionStart, element.selectionEnd),
+            fromMiddle: Math.abs(top + (index + 0.5) * height - window.innerHeight / 2),
+          };
+        }, line - 1);
+        expect(shown.selected, mode).toBe(lines[line - 1]);
+        expect(shown.fromMiddle, `line ${line} while ${mode} at ${width}`).toBeLessThan(100);
+      }
+    }
+  });
+
   test("does not ask for an Agent draft's check for someone who may not edit the Agent", async ({ page }) => {
     const dataSupport = new DataSupport(page);
     const configurationPage = new AgentConfigurationPage(page);

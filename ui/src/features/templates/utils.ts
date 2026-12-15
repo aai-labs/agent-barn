@@ -33,6 +33,21 @@ export type TemplateCheckAddress = {
   relatedKey: readonly unknown[];
 };
 
+const TEXT_LAYOUT = [
+  "fontFamily",
+  "fontFeatureSettings",
+  "fontSize",
+  "fontStretch",
+  "fontStyle",
+  "fontVariationSettings",
+  "fontWeight",
+  "letterSpacing",
+  "lineHeight",
+  "padding",
+  "tabSize",
+  "wordSpacing",
+] as const;
+
 export const TEMPLATE_FILES = [
   { key: "soulMd", label: "SOUL.md" },
   { key: "identityMd", label: "IDENTITY.md" },
@@ -213,14 +228,10 @@ function quoteStart(text: string, quote: string, firstLine: number): number {
 function showInTextarea(box: HTMLTextAreaElement, quote: string, firstLine: number) {
   const start = quoteStart(box.value, quote, firstLine);
   if (start < 0) return;
-  const { font, letterSpacing, lineHeight, padding, tabSize } = getComputedStyle(box);
+  const style = getComputedStyle(box);
   const copy = document.createElement("div");
+  for (const property of TEXT_LAYOUT) copy.style[property] = style[property];
   Object.assign(copy.style, {
-    font,
-    letterSpacing,
-    lineHeight,
-    padding,
-    tabSize,
     position: "absolute",
     top: "0",
     visibility: "hidden",
@@ -233,14 +244,14 @@ function showInTextarea(box: HTMLTextAreaElement, quote: string, firstLine: numb
   mark.textContent = quote;
   copy.append(box.value.slice(0, start), mark, box.value.slice(start + quote.length));
   document.body.append(copy);
-  const spaceAbove = Math.max(0, (box.clientHeight - mark.offsetHeight) / 2);
-  const scrollTop = mark.offsetTop - spaceAbove;
+  const { offsetTop, offsetHeight } = mark;
   copy.remove();
 
   box.focus({ preventScroll: true });
   box.setSelectionRange(start, start + quote.length);
-  box.scrollTop = scrollTop;
-  box.scrollIntoView({ block: "center" });
+  box.scrollTop = offsetTop - Math.max(0, (box.clientHeight - offsetHeight) / 2);
+  const boxTop = box.getBoundingClientRect().top + box.clientTop;
+  centerOnScreen(box, boxTop + offsetTop - box.scrollTop, offsetHeight);
 }
 
 function showInText(box: HTMLElement, quote: string, firstLine: number) {
@@ -254,9 +265,13 @@ function showInText(box: HTMLElement, quote: string, firstLine: number) {
   selection?.removeAllRanges();
   selection?.addRange(range);
 
+  const { top, height } = range.getBoundingClientRect();
+  centerOnScreen(box, top, height);
+}
+
+function centerOnScreen(box: HTMLElement, top: number, height: number) {
   const marker = document.createElement("div");
   box.after(marker);
-  const { top, height } = range.getBoundingClientRect();
   Object.assign(marker.style, {
     position: "relative",
     top: `${top - marker.getBoundingClientRect().top}px`,
