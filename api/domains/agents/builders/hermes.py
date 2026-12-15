@@ -85,6 +85,11 @@ _HERMES_APPROVAL_MODE = {"manual": "manual", "auto": "smart", "off": "off"}
 # Turns one Hermes run may take before the runtime stops it. An Agent's own
 # `max_turns` replaces it; a review of a large pull request needs more than this.
 HERMES_DEFAULT_MAX_TURNS = 50
+# Hermes caps MEMORY.md at 2,200 and USER.md at 1,375 characters by default, and
+# once a file is full it drops older entries to make room. Both files go into the
+# prompt on every turn, so raise the caps without removing them.
+HERMES_MEMORY_CHAR_LIMIT = 5000
+HERMES_USER_CHAR_LIMIT = 3000
 HERMES_SESSION_RETENTION_DAYS = 30
 _HERMES_APPROVAL_TIMEOUT_SECONDS = 300
 _HERMES_HEADLESS_APPROVAL_MODE = "deny"
@@ -176,6 +181,8 @@ def _hermes_config_core(
         "memory": {
             "memory_enabled": True,
             "user_profile_enabled": True,
+            "memory_char_limit": HERMES_MEMORY_CHAR_LIMIT,
+            "user_char_limit": HERMES_USER_CHAR_LIMIT,
         },
         "compression": {
             "enabled": True,

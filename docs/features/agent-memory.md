@@ -244,7 +244,11 @@ Agents. The executable remains installed for both runtimes; disabled Agents reta
 their native prompts without shared-memory instructions.
 
 At start, `memory_enabled` selects the Hindsight provider alongside native memory.
-Hermes keeps its `MEMORY.md` and `USER.md` stores enabled. OpenClaw keeps its
+Hermes keeps its `MEMORY.md` and `USER.md` stores enabled, with their caps raised
+from Hermes' defaults (2,200 and 1,375 characters) to 5,000 and 3,000. Both files
+go into the prompt on every turn, so the caps stay. A file already over its cap is
+kept whole, but Hermes refuses new saves to it until the Agent consolidates it.
+These caps are Hermes settings; OpenClaw's memory is unchanged. OpenClaw keeps its
 `memory-core` slot; the image removes `kind: memory` from the pinned Hindsight
 plugin manifest so its generic hooks can run alongside that slot.
 
