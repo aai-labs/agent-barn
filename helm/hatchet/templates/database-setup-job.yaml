@@ -49,10 +49,22 @@ spec:
           command:
             - sh
             - -c
-            - >-
-              psql -v ON_ERROR_STOP=1 -v role="$HATCHET_DB_USER" -v db="$HATCHET_DB_NAME"
-              -v limit="$HATCHET_DB_CONNECTION_LIMIT" -v password="$HATCHET_DB_PASSWORD"
-              -f /setup/setup.sql > /dev/null && echo "The engine's role and database are in place"
+            # A new pod's first connections can be refused until the cluster's network
+            # policy knows the pod, and the server may still be starting: wait for it
+            # (two minutes at most) instead of failing on the first try.
+            - |
+              tries=0
+              until pg_isready -q -t 3; do
+                tries=$((tries + 1))
+                if [ "$tries" -ge 40 ]; then
+                  echo "PostgreSQL at $PGHOST:$PGPORT did not accept connections within two minutes" >&2
+                  exit 1
+                fi
+                sleep 3
+              done
+              psql -v ON_ERROR_STOP=1 -v role="$HATCHET_DB_USER" -v db="$HATCHET_DB_NAME" \
+                -v limit="$HATCHET_DB_CONNECTION_LIMIT" -v password="$HATCHET_DB_PASSWORD" \
+                -f /setup/setup.sql > /dev/null && echo "The engine's role and database are in place"
           env:
             - name: PGHOST
               value: {{ .Values.database.host | quote }}
