@@ -6,11 +6,12 @@ credit and Agent limit are stored on the Free row (Tiers, PR 4)."""
 from uuid import uuid7
 
 import pytest
-from hamcrest import assert_that, equal_to, has_entries, has_length, none, not_none
+from hamcrest import assert_that, equal_to, has_entries, has_items, has_length, none, not_none
 from sqlmodel import Session, col, select
 
-from api.domains.events.catalog import PLATFORM_TIER_CHANGED, PLATFORM_TRIAL_SETTINGS_CHANGED
+from api.domains.events.catalog import MAX_LISTED_DOMAINS, PLATFORM_TIER_CHANGED, PLATFORM_TRIAL_SETTINGS_CHANGED
 from api.domains.events.models import OutboxMessage
+from api.domains.onboarding.models import DEFAULT_BLOCKED_DOMAINS
 from api.domains.onboarding.repository import TrialSettingsRepository
 from api.domains.organizations.models import Organization
 from api.domains.organizations.repository import OrganizationRepository
@@ -397,3 +398,163 @@ def test_unauthenticated_callers_cannot_change_signup_policy(method):
             method, BASE, json={"self_signup_enabled": True, "credit_usd": 20} if method == "PUT" else None
         )
         assert_that(response.status_code, equal_to(401))
+
+
+# --- sign-up domains -------------------------------------------------------------------
+
+
+def test_sign_up_domains_start_open_with_the_common_free_providers_ready_to_block():
+    with given(_setup(a_platform_admin())) as context:
+        response = context.client.get(BASE, headers=auth(context))
+
+        assert_that(
+            response.json(),
+            has_entries(
+                signup_domain_mode="any",
+                allowed_domains=[],
+                refused_domains_may_subscribe=False,
+                blocked_domains=has_items("gmail.com", "outlook.com", "yahoo.com", "icloud.com"),
+            ),
+        )
+
+
+def test_a_platform_administrator_blocks_free_email_providers():
+    with given(_setup(a_platform_admin())) as context:
+        with when("they switch to blocking the listed domains"):
+            saved = context.client.put(BASE, headers=auth(context), json={"signup_domain_mode": "blocklist"})
+
+        with then("it is stored and audited"):
+            assert_that(saved.status_code, equal_to(200), saved.text)
+            assert_that(saved.json(), has_entries(signup_domain_mode="blocklist"))
+            (event,) = _trial_setting_events(context)
+            assert_that(event.payload, has_entries(setting="signup_domain_mode", previous="any", current="blocklist"))
+
+
+def test_the_blocklist_can_be_edited_and_is_stored_tidied():
+    with given(_setup(a_platform_admin())) as context:
+        with when("they replace the blocklist with untidy entries"):
+            saved = context.client.put(
+                BASE,
+                headers=auth(context),
+                json={
+                    "blocked_domains": [
+                        " Mailinator.com ",
+                        "@gmail.com",
+                        "gmail.com",
+                        "competitor.example.",
+                        "Bücher.de",
+                    ]
+                },
+            )
+
+        with then("each domain is stored once, lowercased, in ASCII, without @ or a trailing dot"):
+            assert_that(saved.status_code, equal_to(200), saved.text)
+            assert_that(
+                saved.json()["blocked_domains"],
+                equal_to(["competitor.example", "gmail.com", "mailinator.com", "xn--bcher-kva.de"]),
+            )
+            (event,) = _trial_setting_events(context)
+            assert_that(
+                event.payload,
+                has_entries(
+                    setting="blocked_domains",
+                    previous=None,
+                    current=None,
+                    added=["competitor.example", "mailinator.com", "xn--bcher-kva.de"],
+                    added_count=3,
+                    # Every default but gmail.com, which stays: counted, and a few named.
+                    removed_count=len(DEFAULT_BLOCKED_DOMAINS) - 1,
+                    removed=has_length(MAX_LISTED_DOMAINS),
+                ),
+            )
+
+
+def test_a_full_blocklist_of_long_domains_is_saved_and_audited():
+    """The audit Event names what changed, at most a few domains each way, so a full
+    list of long domains still fits in its payload."""
+    long_domains = [f"{index:04d}-{'x' * 50}.{'y' * 50}.example" for index in range(1_000)]
+    with given(_setup(a_platform_admin())) as context:
+        with when("they save the most domains a list may hold"):
+            saved = context.client.put(BASE, headers=auth(context), json={"blocked_domains": long_domains})
+
+        with then("it is stored, and the Event counts the change and names a few of the domains"):
+            assert_that(saved.status_code, equal_to(200), saved.text)
+            assert_that(saved.json()["blocked_domains"], has_length(1_000))
+            (event,) = _trial_setting_events(context)
+            assert_that(event.payload, has_entries(added_count=1_000, added=has_length(MAX_LISTED_DOMAINS)))
+
+
+def test_duplicates_do_not_count_towards_the_domain_limit():
+    with given(_setup(a_platform_admin())) as context:
+        domains = [f"d{index}.example" for index in range(1_000)] * 2
+
+        saved = context.client.put(BASE, headers=auth(context), json={"blocked_domains": domains})
+
+        assert_that(saved.status_code, equal_to(200), saved.text)
+        assert_that(saved.json()["blocked_domains"], has_length(1_000))
+
+
+def test_an_allowlist_and_the_subscribe_toggle_are_saved_together():
+    with given(_setup(a_platform_admin())) as context:
+        saved = context.client.put(
+            BASE,
+            headers=auth(context),
+            json={
+                "signup_domain_mode": "allowlist",
+                "allowed_domains": ["acme.com"],
+                "refused_domains_may_subscribe": True,
+            },
+        )
+
+        assert_that(saved.status_code, equal_to(200), saved.text)
+        assert_that(
+            context.client.get(BASE, headers=auth(context)).json(),
+            has_entries(
+                signup_domain_mode="allowlist", allowed_domains=["acme.com"], refused_domains_may_subscribe=True
+            ),
+        )
+        settings = {event.payload["setting"] for event in _trial_setting_events(context)}
+        assert_that(settings, equal_to({"signup_domain_mode", "allowed_domains", "refused_domains_may_subscribe"}))
+
+
+def test_allowing_only_listed_domains_needs_at_least_one():
+    with given(_setup(a_platform_admin())) as context:
+        with when("they allow only listed domains with none listed"):
+            response = context.client.put(BASE, headers=auth(context), json={"signup_domain_mode": "allowlist"})
+
+        with then("it is refused and nothing changes"):
+            assert_that(response.status_code, equal_to(400))
+            assert_that(response.json()["detail"], equal_to("Add at least one allowed domain first."))
+            assert_that(context.client.get(BASE, headers=auth(context)).json(), has_entries(signup_domain_mode="any"))
+            assert_that(_trial_setting_events(context), has_length(0))
+
+
+def test_the_last_allowed_domain_cannot_be_removed_while_only_listed_domains_are_allowed():
+    with given(_setup(a_platform_admin())) as context:
+        context.client.put(
+            BASE, headers=auth(context), json={"signup_domain_mode": "allowlist", "allowed_domains": ["acme.com"]}
+        )
+
+        response = context.client.put(BASE, headers=auth(context), json={"allowed_domains": []})
+
+        assert_that(response.status_code, equal_to(400))
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"signup_domain_mode": "everyone"},
+        {"signup_domain_mode": None},
+        {"blocked_domains": None},
+        {"allowed_domains": ["not a domain"]},
+        {"allowed_domains": ["localhost"]},
+        {"blocked_domains": ["user@gmail.com"]},
+        {"allowed_domains": [f"d{index}.example" for index in range(1001)]},
+        {"refused_domains_may_subscribe": None},
+    ],
+)
+def test_invalid_sign_up_domain_settings_are_refused(payload):
+    with given(_setup(a_platform_admin())) as context:
+        response = context.client.put(BASE, headers=auth(context), json=payload)
+
+        assert_that(response.status_code, equal_to(422))

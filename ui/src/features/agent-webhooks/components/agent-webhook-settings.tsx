@@ -31,8 +31,22 @@ import {
   useAgentWebhooks,
   useWebhookDeliveryPlatforms,
 } from "../hooks/use-agent-webhooks";
-import type { AgentWebhook, WebhookDeliveryPlatform } from "../schemas";
-import { deliveryPlatformOptionLabel, PLATFORM_LABEL } from "../utils";
+import type {
+  AgentWebhook,
+  WebhookAuthMode,
+  WebhookDeliveryPlatform,
+} from "../schemas";
+import {
+  AUTH_MODE_LABEL,
+  CREDENTIAL_LABEL,
+  type DeliveryChoice,
+  deliveryLabel,
+  deliveryPlatformOf,
+  deliveryPlatformOptionLabel,
+  NO_CHANNEL_POST,
+  NO_CHANNEL_POST_OPTION_LABEL,
+  revealedCredential,
+} from "../utils";
 import { WebhookDetail } from "./webhook-detail";
 
 export function curlExample(url: string, secret: string): string {
@@ -52,6 +66,17 @@ export function curlExample(url: string, secret: string): string {
   ].join("\n");
 }
 
+/** Token mode needs no signing step, so any tool that can set a header can call it. */
+export function bearerCurlExample(url: string, token: string): string {
+  return [
+    `curl -X POST '${url}' \\`,
+    `  -H 'X-AgentBarn-Webhook-Version: 1' \\`,
+    `  -H 'Authorization: Bearer ${token}' \\`,
+    `  -H 'Content-Type: application/json' \\`,
+    `  -d '{"event_id":"example-1","prompt":"Say Hi!"}'`,
+  ].join("\n");
+}
+
 export function CopyButton({ value, label }: { value: string; label: string }) {
   return (
     <button
@@ -68,7 +93,18 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   );
 }
 
-export function PayloadHint() {
+export function PayloadHint({ authMode }: { authMode: WebhookAuthMode }) {
+  if (authMode === "token")
+    return (
+      <p className="mt-2 text-xs text-[var(--ink-4)]">
+        Send <code>Authorization: Bearer &lt;token&gt;</code> and{" "}
+        <code>X-AgentBarn-Webhook-Version: 1</code>. The body needs{" "}
+        <code>prompt</code>, up to 5,000 characters, and a unique{" "}
+        <code>event_id</code>: it is required for this webhook, and a repeated{" "}
+        <code>event_id</code> returns the original invocation instead of
+        triggering the Agent again.
+      </p>
+    );
   return (
     <p className="mt-2 text-xs text-[var(--ink-4)]">
       Only <code>prompt</code> is required, up to 5,000 characters. Add an
@@ -88,7 +124,7 @@ export function AgentWebhookSettings({
 }: {
   agent: Agent;
   canEdit: boolean;
-  /** Create, rotate, and remove issue or destroy a signing secret. */
+  /** Create, rotate, and remove issue or destroy a signing secret or token. */
   canManageSecrets: boolean;
 }) {
   const webhooks = useAgentWebhooks(agent.id);
@@ -102,9 +138,8 @@ export function AgentWebhookSettings({
   );
   const [adding, setAdding] = useState(false);
   const [displayName, setDisplayName] = useState("");
-  const [deliveryPlatform, setDeliveryPlatform] = useState<
-    WebhookDeliveryPlatform | ""
-  >("");
+  const [authMode, setAuthMode] = useState<WebhookAuthMode>("signed");
+  const [delivery, setDelivery] = useState<DeliveryChoice | "">("");
   const [formError, setFormError] = useState<string | null>(null);
   const [retiring, setRetiring] = useState<AgentWebhook | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
@@ -112,22 +147,30 @@ export function AgentWebhookSettings({
   const selected = selectedId
     ? (webhooks.data?.find((webhook) => webhook.id === selectedId) ?? null)
     : null;
-  const selectedPlatform = deliveryPlatform || platforms.data?.[0]?.key || "";
+  // Default to the first eligible channel, or to No channel post when none is.
+  // A failed lookup proves nothing, so it leaves the choice to the user.
+  const selectedDelivery: DeliveryChoice | "" =
+    delivery ||
+    (platforms.isPending || platforms.isError
+      ? ""
+      : (platforms.data?.[0]?.key ?? NO_CHANNEL_POST));
 
   async function addWebhook() {
-    if (!selectedPlatform) return;
+    if (!selectedDelivery) return;
     try {
       const created = await createWebhook.mutateAsync({
         agentId: agent.id,
         displayName: displayName.trim(),
-        deliveryPlatform: selectedPlatform,
+        authMode,
+        deliveryPlatform: deliveryPlatformOf(selectedDelivery),
       });
       setAdding(false);
       setDisplayName("");
-      setDeliveryPlatform("");
+      setAuthMode("signed");
+      setDelivery("");
       setFormError(null);
-      if (created.signingSecret)
-        setReveal({ webhook: created, secret: created.signingSecret });
+      const secret = revealedCredential(created);
+      if (secret) setReveal({ webhook: created, secret });
       else void setSelectedId(created.id);
     } catch (error) {
       setFormError(
@@ -182,7 +225,7 @@ export function AgentWebhookSettings({
       ) : (
         <AgentConfigurationSection
           title="Webhooks"
-          description="Signed URLs that submit one-shot jobs to this Agent. Results go to the selected native channel."
+          description="URLs that submit one-shot jobs to this Agent, authenticated by a request signature or a bearer token. Results post to the selected native channel, or nowhere when the Agent replies through its own tools."
           footer={
             canManageSecrets && !adding ? (
               tierAllowsWebhooks ? (
@@ -231,7 +274,8 @@ export function AgentWebhookSettings({
                   </p>
                   <p className="m-0 max-w-md text-sm text-[var(--ink-3)]">
                     Connect a CI job, Jira automation, or another machine. Each
-                    webhook gets its own URL and signing secret.
+                    webhook gets its own URL and its own signing secret or
+                    token.
                   </p>
                 </div>
               )}
@@ -252,7 +296,8 @@ export function AgentWebhookSettings({
                       {webhook.displayName}
                     </span>
                     <span className="text-xs text-[var(--ink-4)]">
-                      {PLATFORM_LABEL[webhook.deliveryPlatform]}
+                      {deliveryLabel(webhook.deliveryPlatform)} ·{" "}
+                      {AUTH_MODE_LABEL[webhook.authMode]}
                     </span>
                   </div>
                   <div className="mt-1 truncate font-mono text-xs text-[var(--ink-4)]">
@@ -268,13 +313,17 @@ export function AgentWebhookSettings({
             {adding && (
               <CreateWebhookForm
                 displayName={displayName}
-                platform={selectedPlatform}
+                authMode={authMode}
+                delivery={selectedDelivery}
                 platforms={platforms.data ?? []}
                 platformsLoading={platforms.isPending}
+                platformsFailed={platforms.isError}
+                onRetryPlatforms={() => void platforms.refetch()}
                 error={formError}
                 pending={createWebhook.isPending}
                 onDisplayNameChange={setDisplayName}
-                onPlatformChange={setDeliveryPlatform}
+                onAuthModeChange={setAuthMode}
+                onDeliveryChange={setDelivery}
                 onCancel={() => {
                   setAdding(false);
                   setFormError(null);
@@ -309,24 +358,32 @@ export function AgentWebhookSettings({
 
 function CreateWebhookForm({
   displayName,
-  platform,
+  authMode,
+  delivery,
   platforms,
   platformsLoading,
+  platformsFailed,
+  onRetryPlatforms,
   error,
   pending,
   onDisplayNameChange,
-  onPlatformChange,
+  onAuthModeChange,
+  onDeliveryChange,
   onCancel,
   onSubmit,
 }: {
   displayName: string;
-  platform: WebhookDeliveryPlatform | "";
+  authMode: WebhookAuthMode;
+  delivery: DeliveryChoice | "";
   platforms: { key: WebhookDeliveryPlatform; displayName: string }[];
   platformsLoading: boolean;
+  platformsFailed: boolean;
+  onRetryPlatforms: () => void;
   error: string | null;
   pending: boolean;
   onDisplayNameChange: (value: string) => void;
-  onPlatformChange: (value: WebhookDeliveryPlatform) => void;
+  onAuthModeChange: (value: WebhookAuthMode) => void;
+  onDeliveryChange: (value: DeliveryChoice) => void;
   onCancel: () => void;
   onSubmit: () => void;
 }) {
@@ -347,17 +404,44 @@ function CreateWebhookForm({
         autoFocus
       />
       <label
+        htmlFor="webhook-auth-mode"
+        className="mb-1.5 mt-3 block text-sm font-medium text-[var(--ink)]"
+      >
+        Authentication
+      </label>
+      <Select
+        value={authMode}
+        onValueChange={(value) => onAuthModeChange(value as WebhookAuthMode)}
+      >
+        <SelectTrigger id="webhook-auth-mode" className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            <SelectItem value="signed">Signed (HMAC)</SelectItem>
+            <SelectItem value="token">
+              Bearer token (for tools that can&apos;t sign, e.g. Jira
+              Automation)
+            </SelectItem>
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      <p className="mt-2 text-xs text-[var(--ink-4)]">
+        {authMode === "token"
+          ? "The caller sends the token in every request, so anyone holding it can trigger this Agent until you rotate it. Each request must carry a unique event_id."
+          : "The caller signs each request with the secret and the current time; the secret never travels with the request."}{" "}
+        This can&apos;t be changed later.
+      </p>
+      <label
         htmlFor="webhook-platform"
         className="mb-1.5 mt-3 block text-sm font-medium text-[var(--ink)]"
       >
         Deliver results to
       </label>
       <Select
-        value={platform}
-        onValueChange={(value) =>
-          onPlatformChange(value as WebhookDeliveryPlatform)
-        }
-        disabled={platformsLoading || platforms.length === 0}
+        value={delivery}
+        onValueChange={(value) => onDeliveryChange(value as DeliveryChoice)}
+        disabled={platformsLoading}
       >
         <SelectTrigger id="webhook-platform" className="w-full">
           <SelectValue
@@ -373,33 +457,34 @@ function CreateWebhookForm({
                 {deliveryPlatformOptionLabel(item)}
               </SelectItem>
             ))}
+            <SelectItem value={NO_CHANNEL_POST}>
+              {NO_CHANNEL_POST_OPTION_LABEL}
+            </SelectItem>
           </SelectGroup>
         </SelectContent>
       </Select>
-      {!platformsLoading && platforms.length === 0 && (
+      {platformsFailed && (
         <div
-          className="mt-3 flex items-start gap-3 rounded-lg border p-3"
-          style={{
-            borderColor: "color-mix(in srgb, var(--err) 30%, transparent)",
-            background: "var(--err-soft)",
-            color: "var(--err)",
-          }}
+          className="mt-2 flex items-center gap-2 text-xs text-[var(--err)]"
           role="alert"
         >
-          <CircleAlert
-            size={16}
-            className="mt-0.5 flex-shrink-0"
-            aria-hidden="true"
-          />
-          <p className="m-0 text-xs leading-5">
-            Configure and enable Slack, Discord, Telegram, or Teams with a
-            default channel before adding a webhook.
-          </p>
+          <CircleAlert size={14} aria-hidden="true" /> Could not load this
+          Agent&apos;s channels.
+          <button
+            type="button"
+            className="af-btn af-btn-sm"
+            onClick={onRetryPlatforms}
+          >
+            Retry
+          </button>
         </div>
       )}
-      <p className="mt-2 text-xs text-[var(--ink-4)]">
-        A default channel is required to post webhook-triggered Agent messages.
-      </p>
+      <DeliveryNote
+        delivery={delivery}
+        noEligibleChannel={
+          !platformsLoading && !platformsFailed && platforms.length === 0
+        }
+      />
       {error && (
         <p className="mt-2 text-xs text-[var(--err)]" role="alert">
           {error}
@@ -412,13 +497,40 @@ function CreateWebhookForm({
         <button
           type="button"
           className="af-btn af-btn-primary"
-          disabled={!displayName.trim() || !platform || pending}
+          disabled={!displayName.trim() || !delivery || pending}
           onClick={onSubmit}
         >
           {pending ? "Creating…" : "Create webhook"}
         </button>
       </div>
     </div>
+  );
+}
+
+/** What the delivery choice does; shared by the create form and the detail edit. */
+export function DeliveryNote({
+  delivery,
+  noEligibleChannel = false,
+}: {
+  delivery: DeliveryChoice | "";
+  noEligibleChannel?: boolean;
+}) {
+  if (delivery === NO_CHANNEL_POST)
+    return (
+      <p className="mt-2 text-xs text-[var(--ink-4)]">
+        {noEligibleChannel &&
+          "No Slack, Discord, Telegram, or Teams Connection with a default channel is enabled for this Agent. "}
+        Nothing is posted to a chat channel; the Agent acts and replies through
+        its own tools, such as its Jira integration. The Agent must be up to
+        date before this works: if it shows an available update, update it
+        first.
+      </p>
+    );
+  return (
+    <p className="mt-2 text-xs text-[var(--ink-4)]">
+      The native runtime posts the final result to this platform&apos;s
+      configured default channel.
+    </p>
   );
 }
 
@@ -430,6 +542,12 @@ function SecretReveal({
   onAcknowledge: () => void;
 }) {
   const url = reveal.webhook.webhookUrl ?? "";
+  const authMode = reveal.webhook.authMode;
+  const credentialLabel = CREDENTIAL_LABEL[authMode];
+  const example =
+    authMode === "token"
+      ? bearerCurlExample(url, reveal.secret)
+      : curlExample(url, reveal.secret);
   return (
     <AgentConfigurationSection
       title="Webhook secret"
@@ -438,14 +556,16 @@ function SecretReveal({
     >
       <div className="af-card p-6">
         <h2 className="m-0 text-lg font-semibold text-[var(--ink)]">
-          Signing secret ready
+          {credentialLabel} ready
         </h2>
         <p className="mt-1 text-sm text-[var(--ink-3)]">
-          This secret cannot be viewed again. Store it in the calling system.
+          {authMode === "token"
+            ? "This token cannot be viewed again. Store it in the calling system, hidden if it offers that (in Jira Automation, tick Hidden on the header)."
+            : "This secret cannot be viewed again. Store it in the calling system."}
         </p>
         {[
           ["webhook-reveal-url", "Webhook URL", url],
-          ["webhook-reveal-secret", "Signing secret", reveal.secret],
+          ["webhook-reveal-secret", credentialLabel, reveal.secret],
         ].map(([id, label, value]) => (
           <div className="mt-4" key={id}>
             <label
@@ -468,22 +588,21 @@ function SecretReveal({
         ))}
         <div className="mt-5 flex items-center justify-between">
           <span className="text-sm font-medium">Try it</span>
-          <CopyButton
-            value={curlExample(url, reveal.secret)}
-            label="Copy example request"
-          />
+          <CopyButton value={example} label="Copy example request" />
         </div>
         <pre className="mt-1 overflow-x-auto rounded-lg bg-[var(--bg-soft)] p-3 text-xs text-[var(--ink-2)]">
-          {curlExample(url, reveal.secret)}
+          {example}
         </pre>
-        <PayloadHint />
+        <PayloadHint authMode={authMode} />
         <div className="mt-6 flex justify-end">
           <button
             type="button"
             className="af-btn af-btn-primary"
             onClick={onAcknowledge}
           >
-            I&apos;ve copied the secret
+            {authMode === "token"
+              ? "I've copied the token"
+              : "I've copied the secret"}
           </button>
         </div>
       </div>

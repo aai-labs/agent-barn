@@ -70,6 +70,7 @@ from api.domains.events.catalog import (
     AGENT_UPDATED,
     EVENT_REGISTRY,
 )
+from api.domains.events.models import DomainEventEnvelope
 from api.domains.events.repository import OutboxMessageRepository
 from api.domains.integrations.isolation import default_isolation, isolation_read
 from api.domains.integrations.models import AgentIntegrationIsolation, AgentIntegrationRuntime
@@ -211,6 +212,83 @@ class AgentRepository:
                 )
             ).all()
             return [(row[0], row[1], row[2]) for row in rows]
+
+    def list_volume_alert_targets(self) -> list[Agent]:
+        """Every live Agent, for the volume alerts pass (AF-543). Platform-wide by design: a
+        system pass, never a request."""
+        with Session(self.delegate.engine) as session:
+            # Not bots: they share their Agent's volume and are never measured on their own.
+            query = (
+                select(Agent)
+                .where(col(Agent.deleted_at).is_(None), col(Agent.parent_agent_id).is_(None))
+                .order_by(col(Agent.created_at).asc())
+            )
+            return list(session.exec(query).all())
+
+    # The only columns the volume alerts pass writes.
+    _VOLUME_STATE_COLUMNS = frozenset(
+        {
+            "volume_used_bytes",
+            "volume_available_bytes",
+            "volume_measured_at",
+            "volume_not_measured",
+            "volume_alerted_level",
+        }
+    )
+
+    def record_volume_state(
+        self,
+        agent_id: UUID,
+        *,
+        as_of: Agent | None = None,
+        event: DomainEventEnvelope | None = None,
+        **values: object,
+    ) -> list[UUID] | None:
+        """Write only the volume columns, and stage `event` in the same transaction, returning
+        its deliveries to dispatch once committed.
+
+        Only those columns, so the pass never overwrites a change made to the Agent while it
+        ran; and not `updated_at`, which says when a person last changed the Agent and guards
+        their saves against each other: a pass every 10 minutes must not look like an edit.
+
+        With `as_of`, the Agent as the pass read it, nothing is written or staged, and None is
+        returned, if its volume was replaced since: a storage move that finished meanwhile
+        forgot the old volume, whose figures and alert must not come back.
+        """
+        unknown = set(values) - self._VOLUME_STATE_COLUMNS
+        if unknown:
+            raise ValueError(f"not volume state columns: {sorted(unknown)}")
+        conditions = [col(Agent.id) == agent_id]
+        if as_of is not None:
+            conditions += [
+                col(Agent.provisioned_storage_bytes).is_not_distinct_from(as_of.provisioned_storage_bytes),
+                col(Agent.storage_move_step).is_not_distinct_from(as_of.storage_move_step),
+            ]
+        with Session(self.delegate.engine) as session:
+            result = session.exec(
+                sa.update(Agent).where(*conditions).values(**values, updated_at=col(Agent.updated_at))
+            )
+            if as_of is not None and result.rowcount == 0:
+                session.rollback()
+                return None
+            delivery_ids: list[UUID] = []
+            if event is not None:
+                self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+                delivery_ids = self.outbox_repository.delivery_ids_for_event(session, event.event_id)
+            session.commit()
+        return delivery_ids
+
+    def forget_volume_state(self, agent_id: UUID) -> None:
+        """Forget how full the Agent's volume was and the alert it raised, as once the volume
+        is replaced. Unmeasured until the next pass."""
+        self.record_volume_state(
+            agent_id,
+            volume_used_bytes=None,
+            volume_available_bytes=None,
+            volume_measured_at=None,
+            volume_not_measured=None,
+            volume_alerted_level=None,
+        )
 
     def list_llm_budget_targets(self, organization_id: UUID | None = None, *, with_key: bool = True) -> list[Agent]:
         """Live Agents for spend-limit work: by default only those holding a key a
@@ -1253,13 +1331,15 @@ class AgentRepository:
         request fails fast with 409 instead of racing this one through runtime
         provisioning or teardown.
 
-        Uses a session-scoped Postgres advisory lock (non-blocking): it is not tied
-        to any single transaction, so the caller may commit intermediate work while
-        still holding it. It is released when this context manager exits, or, as a
-        crash safety net, automatically by Postgres when the underlying connection
-        closes. Callers must not release it (let the `with` block exit) until after
-        their own writes have committed, or a losing request could still observe
-        stale state once it acquires the lock.
+        Uses a non-blocking, transaction-level Postgres advisory lock in a transaction
+        held open on its own connection, so a transaction-pooling proxy (PgBouncer)
+        keeps it on one server connection. The caller's own work runs in other
+        sessions, so it may commit intermediate work while the lock is held. The lock
+        is released when this context manager exits, or, as a crash safety net, by
+        Postgres when the transaction ends with the connection. Callers must not
+        release it (let the `with` block exit) until after their own writes have
+        committed, or a losing request could still observe stale state once it
+        acquires the lock.
         """
         with Session(self.delegate.engine) as session:
             parent_id = session.scalar(select(Agent.parent_agent_id).where(col(Agent.id) == agent_id))
@@ -1270,21 +1350,20 @@ class AgentRepository:
     def sharepoint_sign_in_lock(self, agent_id: UUID) -> Iterator[bool]:
         """Serialize finishing SharePoint sign-ins for one Agent, so two administrators'
         sign-ins can't each read the granted sites and overwrite the other's result. Same
-        non-blocking, session-scoped advisory lock as ``lifecycle_lock``."""
+        non-blocking advisory lock as ``lifecycle_lock``."""
         with self._try_advisory_lock(f"agent-sharepoint-sign-in:{agent_id}") as acquired:
             yield acquired
 
     @contextmanager
     def _try_advisory_lock(self, lock_key: str) -> Iterator[bool]:
+        # Transaction-level, never session-level: behind a transaction-pooling proxy a
+        # session lock taken outside a transaction stays on a server connection that
+        # other clients then share. The session's transaction ends, and the lock with
+        # it, when the block does.
         with Session(self.delegate.engine) as session:
-            acquired = bool(
-                session.scalar(text("SELECT pg_try_advisory_lock(hashtext(:lock_key))"), {"lock_key": lock_key})
+            yield bool(
+                session.scalar(text("SELECT pg_try_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": lock_key})
             )
-            try:
-                yield acquired
-            finally:
-                if acquired:
-                    session.scalar(text("SELECT pg_advisory_unlock(hashtext(:lock_key))"), {"lock_key": lock_key})
 
     def claim_managed_update(self, agent_id: UUID) -> bool:
         """Mark a managed update as running, unless one already is.

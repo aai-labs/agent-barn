@@ -20,6 +20,7 @@ import {
   WebhookInvocationSchema,
   type AgentWebhook,
   type PaginatedWebhookInvocations,
+  type WebhookAuthMode,
   type WebhookDeliveryPlatform,
   type WebhookDeliveryPlatformRead,
   type WebhookInvocation,
@@ -117,7 +118,8 @@ export function useAgentWebhookActions() {
     }: {
       agentId: string;
       displayName: string;
-      deliveryPlatform: WebhookDeliveryPlatform;
+      authMode: WebhookAuthMode;
+      deliveryPlatform: WebhookDeliveryPlatform | null;
     }) => {
       const response = await api.post<AgentWebhook>(
         `${orgApiBase}/agents/${agentId}/webhooks`,
@@ -141,7 +143,7 @@ export function useAgentWebhookActions() {
       webhookId: string;
       revision: number;
       displayName?: string;
-      deliveryPlatform?: WebhookDeliveryPlatform;
+      deliveryPlatform?: WebhookDeliveryPlatform | null;
       enabled?: boolean;
     }) => {
       const response = await api.patch<AgentWebhook>(

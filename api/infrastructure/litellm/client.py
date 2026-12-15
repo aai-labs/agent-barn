@@ -455,6 +455,30 @@ class LiteLLMClient:
                 self.block_key(key)
             raise LiteLLMError("Could not provision memory processing key") from None
 
+    def generate_service_key(
+        self, alias: str, max_budget: float, budget_duration: str, models: list[str], team_id: str | None = None
+    ) -> str:
+        try:
+            response = httpx.post(
+                f"{self.config.litellm_base_url}/key/generate",
+                headers=self._headers(self._master_key()),
+                json={
+                    "key_alias": alias,
+                    "max_budget": max_budget,
+                    "budget_duration": _budget_duration(budget_duration),
+                    "models": models,
+                    **({"team_id": team_id} if team_id is not None else {}),
+                },
+                timeout=self._TIMEOUT,
+            )
+            response.raise_for_status()
+            key = response.json()["key"]
+            if not isinstance(key, str) or not key:
+                raise ValueError()
+            return key
+        except httpx.HTTPError, KeyError, ValueError, TypeError:
+            raise LiteLLMError("Could not create the service key") from None
+
     def generate_key(
         self,
         agent_id: str,

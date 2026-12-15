@@ -867,6 +867,12 @@ export class AgentDataSupport {
     );
   }
 
+  async interceptAgentDraftCheck(answer: () => unknown) {
+    const check = `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/configuration/draft/check`;
+    await this.page.route(check, (route) => route.fulfill({ status: 200, json: answer() }));
+    await this.page.route(`${check}/dismissals/*`, (route) => route.fulfill({ status: 204 }));
+  }
+
   async interceptUpdateAgentOverrideDraftRequest({
     agentId = MOCK_AGENT_ID,
     status = 200,

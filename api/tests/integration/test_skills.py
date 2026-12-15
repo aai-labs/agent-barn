@@ -524,6 +524,189 @@ def test_aai_cli_seeder_publishes_the_bundled_skill_tree():
             assert_that(paths, has_items(*required_paths))
 
 
+def _legacy_builtin(repository, slug: str, name: str, entry: str):
+    """A built-in as migration b6c7d8e9f0a1 left a pre-Skill-Library archive."""
+    from api.domains.skills.models import Skill, SkillSource
+
+    skill = Skill(
+        organization_id=None,
+        agent_id=None,
+        name=name,
+        slug=slug,
+        root_dir=slug,
+        entry_path="SKILL.md",
+        source=SkillSource.AAI_CLI,
+        required_providers=[],
+    )
+    repository.save(skill)
+    repository.publish_version(skill.id, [("SKILL.md", entry)])
+    return skill
+
+
+def _builtin(repository, slug: str):
+    skill = repository.get_by_slug_global(slug)
+    assert skill is not None, slug
+    return skill
+
+
+def test_aai_cli_seeder_republishes_a_builtin_whose_skill_md_has_no_description():
+    with given(_GIVEN) as context:
+        from api.domains.skills.files import entry_declares_description
+        from api.domains.skills.skill_seeder import seed_aai_cli_skills
+
+        repository: SkillRepository = context.injector.get(SkillRepository)
+        legacy = _legacy_builtin(repository, "aai-jira", "Jira", "# aai-cli Jira Skill\n\nUse --profile jira-work.\n")
+
+        with when("the API starts twice"):
+            seed_aai_cli_skills(repository)
+            seed_aai_cli_skills(repository)
+
+        with then("the bundled tree is appended once, keeping the legacy version"):
+            versions = repository.list_versions(legacy.id)
+            assert_that([v.version for v in versions], equal_to([2, 1]))
+            files = {f.path: f.content for f in repository.get_files(versions[0].id)}
+            assert_that(entry_declares_description(files["SKILL.md"]), equal_to(True))
+            assert_that(list(files), has_items("references/command-reference.md"))
+            assert_that(versions[0].description or "", contains_string("Jira"))
+            original = {f.path: f.content for f in repository.get_files(versions[1].id)}
+            assert_that(original["SKILL.md"], starts_with("# aai-cli Jira Skill"))
+
+        with then("the lineage takes the bundle's metadata, so implicit mounting finds it"):
+            repaired = _builtin(repository, "aai-jira")
+            assert_that(repaired.required_providers, equal_to([SecretProvider.JIRA]))
+            assert_that(versions[0].required_providers, equal_to([SecretProvider.JIRA]))
+            assert_that(repaired.description, equal_to(versions[0].description))
+
+
+def _run_as_two_replicas(target, *, gate, at):
+    """Run ``target`` on two threads, holding both at ``gate`` until each has reached it.
+
+    ``gate`` is a ``(module, attribute)`` pair; the wrapper waits only when its first
+    argument's slug (or the argument itself) is in ``at``, so the threads collide on
+    exactly those Skills and then carry on independently.
+    """
+    import threading
+    from unittest.mock import patch
+
+    module, attribute = gate
+    real = getattr(module, attribute)
+    barrier = threading.Barrier(2)
+
+    def gated(*args, **kwargs):
+        result = real(*args, **kwargs)
+        slugs = {arg if isinstance(arg, str) else getattr(arg, "slug", None) for arg in args}
+        if slugs & at:
+            barrier.wait(timeout=10)
+        return result
+
+    errors: list[BaseException] = []
+
+    def run():
+        try:
+            target()
+        except BaseException as error:  # surfaced by the assertion below
+            errors.append(error)
+
+    with patch.object(module, attribute, gated):
+        threads = [threading.Thread(target=run) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+    return errors
+
+
+def test_aai_cli_seeder_repair_race_between_two_replicas_publishes_once():
+    with given(_GIVEN) as context:
+        from api.domains.skills import skill_seeder
+
+        repository: SkillRepository = context.injector.get(SkillRepository)
+        skill_seeder.seed_aai_cli_skills(repository)
+        jira = _builtin(repository, "aai-jira")
+        github = _builtin(repository, "aai-github")
+        repository.publish_version(jira.id, [("SKILL.md", "# aai-cli Jira Skill\n")])
+        repository.publish_version(github.id, [("SKILL.md", "# aai-cli GitHub Skill\n")])
+
+        with when("two replicas both find the built-ins unloadable before either publishes"):
+            errors = _run_as_two_replicas(
+                lambda: skill_seeder.seed_aai_cli_skills(repository),
+                gate=(skill_seeder, "_version_to_supersede"),
+                at={"aai-jira", "aai-github"},
+            )
+
+        with then("each built-in is repaired exactly once and neither replica fails"):
+            assert_that(errors, equal_to([]))
+            assert_that([v.version for v in repository.list_versions(jira.id)], equal_to([3, 2, 1]))
+            assert_that([v.version for v in repository.list_versions(github.id)], equal_to([3, 2, 1]))
+
+
+def test_aai_cli_seeder_replica_that_read_before_another_repaired_appends_nothing():
+    """Replica B saw the legacy latest version; replica A repaired and committed
+    before B published. B must not append a second copy of the bundle."""
+    with given(_GIVEN) as context:
+        from unittest.mock import patch
+
+        from api.domains.skills import skill_seeder
+
+        repository: SkillRepository = context.injector.get(SkillRepository)
+        skill_seeder.seed_aai_cli_skills(repository)
+        jira = _builtin(repository, "aai-jira")
+        repository.publish_version(jira.id, [("SKILL.md", "# aai-cli Jira Skill\n")])
+
+        with when("B reads the legacy version, A repairs, then B carries on"):
+            stale = {"aai-jira": skill_seeder._version_to_supersede(repository, jira)}
+            skill_seeder.seed_aai_cli_skills(repository)
+            real = skill_seeder._version_to_supersede
+            with patch.object(
+                skill_seeder,
+                "_version_to_supersede",
+                lambda repo, skill: stale.get(skill.slug, real(repo, skill)),
+            ):
+                skill_seeder.seed_aai_cli_skills(repository)
+
+        with then("the lineage holds A's repair only"):
+            assert_that([v.version for v in repository.list_versions(jira.id)], equal_to([3, 2, 1]))
+
+
+def test_aai_cli_seeder_clean_install_race_between_two_replicas_seeds_once():
+    with given(_GIVEN) as context:
+        from api.domains.skills import skill_seeder
+
+        repository: SkillRepository = context.injector.get(SkillRepository)
+
+        with when("two replicas both find aai-jira missing before either inserts it"):
+            errors = _run_as_two_replicas(
+                lambda: skill_seeder.seed_aai_cli_skills(repository),
+                gate=(repository, "get_by_slug_global"),
+                at={"aai-jira"},
+            )
+
+        with then("every built-in exists at exactly v1 and neither replica fails"):
+            assert_that(errors, equal_to([]))
+            for skill in repository.get_aai_cli_skills():
+                assert_that([v.version for v in repository.list_versions(skill.id)], equal_to([1]))
+
+
+def test_aai_cli_seeder_leaves_a_loadable_curated_builtin_alone():
+    with given(_GIVEN) as context:
+        from api.domains.skills.skill_seeder import seed_aai_cli_skills
+
+        repository: SkillRepository = context.injector.get(SkillRepository)
+        curated = _legacy_builtin(
+            repository,
+            "aai-github",
+            "GitHub",
+            "---\nname: aai-github\ndescription: Curated by a Platform Administrator.\n---\n# GitHub\n",
+        )
+
+        seed_aai_cli_skills(repository)
+
+        versions = repository.list_versions(curated.id)
+        assert_that([v.version for v in versions], equal_to([1]))
+        (entry,) = repository.get_files(versions[0].id)
+        assert_that(entry.content, contains_string("Curated by a Platform Administrator."))
+
+
 def test_platform_admin_can_list_global_skills():
     platform_admin_id = uuid7()
     with given(
@@ -569,7 +752,7 @@ def test_platform_admin_can_draft_and_publish_a_builtin_skill_that_requires_a_pr
             started = client.post(f"{_PLATFORM_BASE}/{skill_id}/draft", headers=_auth(context))
             updated = client.patch(
                 f"{_PLATFORM_BASE}/{skill_id}/draft",
-                json={"files": _files(content="# Pipedrive v2")},
+                json={"files": _files(content="---\ndescription: Pipedrive v2.\n---\n# Pipedrive v2")},
                 headers=_auth(context),
             )
             published = client.post(f"{_PLATFORM_BASE}/{skill_id}/draft/publish", headers=_auth(context))
@@ -581,6 +764,43 @@ def test_platform_admin_can_draft_and_publish_a_builtin_skill_that_requires_a_pr
             assert_that(published.status_code, equal_to(status.HTTP_201_CREATED))
             assert_that(published.json()["version"], equal_to(2))
             assert_that(published.json()["required_providers"], equal_to(["pipedrive"]))
+
+
+def test_platform_admin_cannot_publish_a_builtin_draft_without_a_description():
+    """Startup would republish the bundle over it, silently undoing the edit."""
+    platform_admin_id = uuid7()
+    with given(
+        [
+            *_GIVEN,
+            there_is_a_skill(name="Pipedrive", global_skill=True, required_providers=[SecretProvider.PIPEDRIVE]),
+            there_is_a_user(
+                id=platform_admin_id,
+                email="platform-skill-editor@example.com",
+                role=OrganizationRole.MEMBER,
+                is_platform_admin=True,
+            ),
+            there_is_an_access_token_for_user(user_id=platform_admin_id),
+        ]
+    ) as context:
+        client: TestClient = context.client
+        skill_id = context.skill.id
+
+        with when("I publish a draft whose SKILL.md has no description frontmatter"):
+            client.post(f"{_PLATFORM_BASE}/{skill_id}/draft", headers=_auth(context))
+            client.patch(
+                f"{_PLATFORM_BASE}/{skill_id}/draft",
+                json={"files": _files(content="---\nname: pipedrive\n---\n# Pipedrive v2")},
+                headers=_auth(context),
+            )
+            published = client.post(f"{_PLATFORM_BASE}/{skill_id}/draft/publish", headers=_auth(context))
+
+        with then("it is rejected and the draft stays unpublished"):
+            assert_that(published.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
+            assert_that(published.json()["detail"], contains_string("description"))
+            versions = context.injector.get(SkillRepository).list_versions(skill_id)
+            assert_that([v.version for v in versions], equal_to([1]))
+            draft = client.get(f"{_PLATFORM_BASE}/{skill_id}/draft", headers=_auth(context))
+            assert_that(draft.status_code, equal_to(status.HTTP_200_OK))
 
 
 def test_fork_builtin_skill_that_requires_a_provider_keeps_it():

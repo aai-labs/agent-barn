@@ -288,7 +288,7 @@ A durable request accepted through one Agent Webhook, identified idempotently by
 _Avoid_: webhook message, Communication Delivery
 
 **Agent Trigger Job**:
-A one-shot job accepted and owned by an Agent Runtime after a Webhook Invocation. Its result is delivered through the Agent Webhook's selected runtime-owned Communication Connection.
+A one-shot job accepted and owned by an Agent Runtime after a Webhook Invocation. Its result is delivered through the Agent Webhook's selected runtime-owned Communication Connection when one is selected; with "No channel post" nothing is posted to chat.
 _Avoid_: Communication Delivery, webhook reply
 
 **Runtime-owned Connection**:
@@ -338,6 +338,14 @@ _Avoid_: template slug, editable identifier
 **Template Version**:
 A numbered configuration within a Template lineage. An Agent pins a specific version rather than following the latest automatically.
 _Avoid_: template revision
+
+**Template Check**:
+An automatic reading of the saved text of a Template, or of an Agent's Override Draft, that finds its Template Conflicts. It changes nothing and never holds up saving or publishing.
+_Avoid_: template validation, lint, review
+
+**Template Conflict**:
+A line of a Template or Override Draft that tells an Agent to do something a platform rule forbids, or not to do something it requires. Platform rules are the sections Agent Barn adds to an Agent's instructions, and they win. The people who manage the Template, or may edit the Agent, can dismiss one, which hides it until the quoted text is gone.
+_Avoid_: error, violation
 
 **Agent Template Override**:
 An Agent-scoped version lineage containing private customizations of a Template. Its versions are available only through that Agent and can be selected independently of the shared Template lineage.

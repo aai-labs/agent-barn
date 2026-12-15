@@ -162,7 +162,7 @@ def _start_test_postgres(pytest_config) -> None:
     workers = getattr(pytest_config.option, "numprocesses", None) or 1
     logger.info("Starting test Postgres container using image %s", postgres_image)
     postgres = PostgresContainer(postgres_image, driver="psycopg2", dbname=TEMPLATE_DATABASE).with_command(
-        # The engine pools up to 60 connections, and a worker had a server with 100 to
+        # The engine pools up to 40 connections, and a worker had a server with 100 to
         # itself before. Nothing here has to survive a crash, so skip the fsyncs.
         f"postgres -c max_connections={100 * workers} -c fsync=off"
     )

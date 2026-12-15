@@ -24,6 +24,11 @@ URL_SCHEME_SEPARATOR = "://"
 
 class Config(BaseSettings):
     db_connection_url: PostgresDsn
+    # Each process's own pool of connections to PgBouncer, which holds the real limit on
+    # PostgreSQL connections (docs/architecture/connection-pooling.md). A process keeps
+    # up to db_pool_size open while idle and opens up to db_max_overflow more under load.
+    db_pool_size: int = Field(default=5, ge=1)
+    db_max_overflow: int = Field(default=35, ge=0)
     secret_signing_key: str
     platform_admin_credentials: str
     platform_admin_full_name: str = "Super User"

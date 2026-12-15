@@ -13,19 +13,23 @@ export function ConfigurationArtifactSurface({
   editable = false,
   values,
   onChange,
+  openFile,
+  onOpenFile,
 }: {
   snapshot: Snapshot;
   editable?: boolean;
   values?: Partial<Record<TemplateFileKey, string>>;
   onChange?: (artifact: TemplateFileKey, value: string) => void;
+  openFile?: TemplateFileKey;
+  onOpenFile?: (artifact: TemplateFileKey) => void;
 }) {
-  const [selectedArtifact, setSelectedArtifact] =
-    useState<TemplateFileKey>("soulMd");
+  const [ownFile, setOwnFile] = useState<TemplateFileKey>("soulMd");
+  const selectedArtifact = openFile ?? ownFile;
 
   return (
     <PlatformTemplateArtifactTabs
       value={selectedArtifact}
-      onValueChange={setSelectedArtifact}
+      onValueChange={onOpenFile ?? setOwnFile}
       renderContent={({ key, label }) => {
         const isSelected = key === selectedArtifact;
         const content =

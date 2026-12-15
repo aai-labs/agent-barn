@@ -57,6 +57,7 @@ from api.domains.organizations.repository import OrganizationRepository
 from api.domains.organizations.settings_service import OrganizationSettingsService
 from api.domains.rbac.catalog import ORG_OWNER_ONLY_ROLES, PermissionKey
 from api.domains.rbac.policy import PermissionPolicy
+from api.domains.template_checks.keys import TemplateCheckKeys
 from api.domains.usage.guard import UsageGuard
 from api.domains.usage.plans import OrganizationPlans
 from api.infrastructure.litellm.client import ONE_OFF_BUDGET_WINDOW
@@ -87,6 +88,7 @@ class OrganizationService:
     agent_settings_lookup: AgentSettingsLookupService
     agent_repository: AgentRepository
     memory_keys: MemoryKeyRepository
+    template_check_keys: TemplateCheckKeys
     trial_settings: TrialSettingsService
     organization_settings: OrganizationSettingsService
     usage: UsageGuard
@@ -297,6 +299,15 @@ class OrganizationService:
         # who signed themselves up has had theirs, whatever the record says.
         email = actor.user.email
         trial = on_credit and actor.user.signed_up_at is None and not self._has_had_trial(email)
+        # A domain the platform refuses has no trial here either: no Organization, or,
+        # when the platform lets it subscribe, one on credit.
+        if trial and not policy.domain_allowed(email):
+            if not policy.refused_domains_may_subscribe:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Organizations can't be created with your email domain.",
+                )
+            trial = False
         opening_credit = Decimal(0)
         if on_credit:
             if trial:
@@ -666,14 +677,19 @@ class OrganizationService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(f"Delete this organization's agents before deleting it ({active_agents} still active)."),
             )
+
+        def keep_keys_to_delete(session: Session) -> None:
+            self.memory_keys.enqueue_deletion(organization.id, session)
+            self.template_check_keys.enqueue_deletion(organization.id, session)
+
         delivery_ids = self.organization_repository.delete_with_event(
             organization.id,
             ActorIdentity(type=ActorIdentityType.USER, id=context.user.id),
-            before_delete=lambda session: self.memory_keys.enqueue_deletion(organization.id, session),
+            before_delete=keep_keys_to_delete,
         )
         self.event_delivery_dispatcher.enqueue_immediate(delivery_ids)
         try:
             self.memory_keys.revoke_pending(self.llm_budgets.litellm.revoke_memory_key, organization_id=organization.id)
         except Exception as exc:
             # The durable cleanup intent already committed with deletion.
-            logger.warning("Memory credential cleanup deferred: %s", type(exc).__name__)
+            logger.warning("Credential cleanup deferred: %s", type(exc).__name__)

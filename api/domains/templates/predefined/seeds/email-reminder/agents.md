@@ -57,7 +57,7 @@ Send a confirmation Slack message to the configured notification channel:
 
 Run this loop when the `email-check` cron job fires.
 
-**Guard:** if `setup_complete` is `false`, skip all work and reply `HEARTBEAT_OK`.
+**Guard:** if `setup_complete` is `false`, skip all work and reply `NO_REPLY`.
 
 ### 1. Read configuration
 

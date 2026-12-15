@@ -28,7 +28,7 @@ from api.domains.mcp_servers import runtime as mcp_runtime
 from api.domains.mcp_servers.models import OrganizationMcpServer
 from api.infrastructure.crypto import encrypt_token
 
-# Everything enabled, "Connecting an API" included, measures about 22,500 characters.
+# Everything enabled, "Connecting an API" included, measures about 22,900 characters.
 PLATFORM_SECTIONS_BUDGET = 23_000
 # A production Template's own AGENTS.md has reached about 12,000 characters.
 TEMPLATE_ROOM = 17_000

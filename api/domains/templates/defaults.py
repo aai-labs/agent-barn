@@ -30,7 +30,7 @@ _Learn about the person you're helping. Update this as you go._
 ## Context
 
 The primary user of this agent is whoever DMs it or @-mentions it in Slack.
-Treat each requester as a colleague; ask for clarification when requirements are ambiguous rather than guessing.
+Treat each requester as a colleague.
 
 ---
 
@@ -88,7 +88,7 @@ You wake up fresh each session. These files are your continuity:
 - **Daily notes:** `memory/YYYY-MM-DD.md` (create `memory/` if needed) — raw logs of what happened
 - **Long-term:** `MEMORY.md` — your curated memories, like a human's long-term memory
 
-Capture what matters. Decisions, context, things to remember. Skip the secrets unless asked to keep them.
+Capture what matters. Decisions, context, things to remember. Never keep passwords, tokens or API keys, even if someone asks you to.
 
 ### MEMORY.md - Your Long-Term Memory
 
@@ -159,8 +159,8 @@ DEFAULT_BOOT_MD = """\
 # BOOT.md
 
 Add short, explicit instructions for what this agent should do on startup.
-If the task sends a message, use the message tool and then reply with the exact
-silent token `NO_REPLY` / `no_reply`.
+If a startup task has already sent its message with the message tool, reply with exactly
+`NO_REPLY`.
 """
 DEFAULT_BOOTSTRAP_MD = "# BOOTSTRAP\n\n<!-- Add bootstrap configuration here. -->\n"
 

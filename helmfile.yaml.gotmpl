@@ -32,6 +32,10 @@ releases:
   - name: postgres-hindsight
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/postgres
+    # A StatefulSet replaces its single pod by deleting it first, so a rollout
+    # whose new pod never becomes ready leaves the database down. Atomic makes a
+    # failed --wait roll the release back to its last good revision.
+    atomic: true
     values:
       - secretName: postgres-hindsight
         image:
@@ -61,12 +65,22 @@ releases:
   - name: postgres-app
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/postgres
+    atomic: true
     labels:
       name: postgres-app
     values:
       - secretName: postgres-app
         storage:
           size: 5Gi
+        # 512Mi left no room past shared_buffers (128MB) and ~40 connections: the
+        # kernel killed a backend four times (2026-11-09 to 12-08 on prod), and each
+        # kill restarted every connection through crash recovery. The other
+        # databases except postgres-litellm keep the chart's 256Mi / 512Mi.
+        resources:
+          requests:
+            memory: 512Mi
+          limits:
+            memory: 1Gi
     set:
       - name: storage.storageClass
         value: {{ env "STORAGE_CLASS" | default "" | quote }}
@@ -77,15 +91,50 @@ releases:
       - name: db.name
         value: {{ env "POSTGRES_APP_DB" | required "POSTGRES_APP_DB is required" | quote }}
 
+  # The application's connections to postgres-app go through this pooler; only the
+  # migration hook connects to the server directly
+  # (docs/architecture/connection-pooling.md).
+  - name: pgbouncer-app
+    namespace: {{ env "NAMESPACE" | default "agent-farm" }}
+    chart: ./helm/pgbouncer
+    atomic: true
+    labels:
+      name: pgbouncer-app
+    needs:
+      - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
+    values:
+      - server:
+          host: postgres-app
+        # 60 of postgres-app's 100 connections (max_connections is PostgreSQL's
+        # default). The rest is for the migration hook, operators and, once it is
+        # deployed, the job engine.
+        databases:
+          - name: {{ env "POSTGRES_APP_DB" | required "POSTGRES_APP_DB is required" | quote }}
+            poolSize: 50
+            reservePoolSize: 10
+    set:
+      - name: db.user
+        value: {{ env "POSTGRES_APP_USER" | required "POSTGRES_APP_USER is required" | quote }}
+      - name: db.password
+        value: {{ env "POSTGRES_APP_PASSWORD" | required "POSTGRES_APP_PASSWORD is required" | quote }}
+
   - name: postgres-litellm
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/postgres
+    atomic: true
     labels:
       name: postgres-litellm
     values:
       - secretName: postgres-litellm
         storage:
           size: 2Gi
+        # Headroom: prod sat at the chart's 512Mi limit, mostly page cache, with
+        # shared_buffers (128MB) fixed on top. Same size as postgres-app.
+        resources:
+          requests:
+            memory: 512Mi
+          limits:
+            memory: 1Gi
     set:
       - name: storage.storageClass
         value: {{ env "STORAGE_CLASS" | default "" | quote }}
@@ -99,6 +148,7 @@ releases:
   - name: postgres-firecrawl
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/postgres
+    atomic: true
     labels:
       name: postgres-firecrawl
     values:
@@ -220,7 +270,10 @@ releases:
         value: {{ env "HERMES_IMAGE_REPOSITORY" | default "agentbarn-hermes-base" | quote }}
       - name: hermesImage.tag
         value: {{ env "HERMES_IMAGE_TAG" | default "latest" | quote }}
+      # The application connects through the pooler; the migration hook does not.
       - name: dbConnectionUrl
+        value: {{ printf "postgresql://%s:%s@pgbouncer-app:5432/%s" (env "POSTGRES_APP_USER") (env "POSTGRES_APP_PASSWORD") (env "POSTGRES_APP_DB") | quote }}
+      - name: migrationDbConnectionUrl
         value: {{ printf "postgresql://%s:%s@postgres-app:5432/%s" (env "POSTGRES_APP_USER") (env "POSTGRES_APP_PASSWORD") (env "POSTGRES_APP_DB") | quote }}
       - name: memory.defaultModel
         value: {{ env "MEMORY_DEFAULT_MODEL" | default "openrouter/openai/gpt-4.1-mini" | quote }}
@@ -330,8 +383,12 @@ releases:
       # would be refused by every node.
       - name: kubeletStats.enabled
         value: {{ if env "KUBELET_STATS_SERVICE_ACCOUNT" }}true{{ else }}false{{ end }}
+      # Temporary sizing aid; deploy.yml sets it on staging only.
+      - name: cgroupSampler.enabled
+        value: {{ if eq (env "CGROUP_SAMPLER_ENABLED") "true" }}true{{ else }}false{{ end }}
     needs:
       - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
+      - {{ env "NAMESPACE" | default "agent-farm" }}/pgbouncer-app
       - {{ env "NAMESPACE" | default "agent-farm" }}/litellm
       - {{ env "NAMESPACE" | default "agent-farm" }}/firecrawl
       - {{ env "NAMESPACE" | default "agent-farm" }}/redis
@@ -370,6 +427,7 @@ releases:
   - name: monitoring
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/monitoring
+    atomic: true
     labels:
       name: monitoring
     set:

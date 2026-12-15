@@ -182,6 +182,7 @@ def test_completing_with_no_upload_under_way_is_a_conflict():
         response = complete_upload(context, agent, "workspace/notes.md")
 
         assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+        assert_that(response.headers.get("Retry-After"), none())
 
 
 def test_completing_before_the_file_reached_the_provider_is_a_conflict():

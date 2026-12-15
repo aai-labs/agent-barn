@@ -102,8 +102,69 @@ export const mockPlatformTemplateVersions = [
   mockPlatformTemplatePublishedV1,
 ];
 
+export const mockTemplateCheck = {
+  status: "SUCCEEDED",
+  error_code: null,
+  conflicts: [] as unknown[],
+  finished_at: "2026-12-14T10:00:00Z",
+};
+
+export const mockTemplateConflict = {
+  id: "conflict-heartbeat-ok",
+  file: "HEARTBEAT.md",
+  quote: "If nothing changed, reply HEARTBEAT_OK.",
+  first_line: 3,
+  last_line: 3,
+  rule: "Scheduled runs with nothing to send reply NO_REPLY. Any other text is posted to the channel.",
+  suggestion: null as string | null,
+  dismissed: false,
+};
+
 export class PlatformTemplateDataSupport {
   constructor(private page: Page) {}
+
+  async interceptCheck({
+    source,
+    templateKey = MOCK_PLATFORM_TEMPLATE_KEY,
+    answers = [mockTemplateCheck],
+    started = { ...mockTemplateCheck, status: "QUEUED", finished_at: null },
+    failedStarts = 0,
+  }: {
+    source: "draft" | "published";
+    templateKey?: string;
+    answers?: unknown[];
+    started?: unknown;
+    failedStarts?: number;
+  }) {
+    let read = 0;
+    let failed = 0;
+    await this.page.route(
+      `**/api/v1/platform/templates/${templateKey}/check?source=${source}`,
+      async (route) => {
+        const starting = route.request().method() === "POST";
+        if (starting && failed++ < failedStarts) {
+          await route.fulfill({ status: 503, json: { detail: "No model is available for checking Templates." } });
+          return;
+        }
+        const body = starting ? started : answers[Math.min(read++, answers.length - 1)];
+        await route.fulfill({
+          status: starting ? 202 : 200,
+          contentType: "application/json",
+          body: JSON.stringify(body),
+        });
+      },
+    );
+  }
+
+  async interceptDismissals({ status = 204 }: { status?: number } = {}) {
+    await this.page.route(
+      `**/api/v1/platform/templates/${MOCK_PLATFORM_TEMPLATE_KEY}/check/dismissals/${mockTemplateConflict.id}?source=*`,
+      (route) =>
+        status === 204
+          ? route.fulfill({ status })
+          : route.fulfill({ status, json: { detail: "Conflict not found" } }),
+    );
+  }
 
   async interceptGetLineages({
     status = 200,
@@ -186,7 +247,10 @@ export class PlatformTemplateDataSupport {
           await route.fallback();
           return;
         }
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(mockPlatformTemplateDraft) });
+        await route.fulfill({
+          status: 200,
+          json: { ...mockPlatformTemplateDraft, updated_at: "2026-08-04T00:00:00Z" },
+        });
       },
     );
   }

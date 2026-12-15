@@ -34,7 +34,10 @@ export function useStartAgentOverrideDraft() {
       );
       return response.data;
     },
-    onSuccess: (data) => invalidateAgentConfiguration(queryClient, data.agentId),
+    onSuccess: (data) => {
+      void queryClient.resetQueries({ queryKey: agentsKey.draftCheck(data.agentId) });
+      invalidateAgentConfiguration(queryClient, data.agentId);
+    },
   });
 }
 
@@ -68,7 +71,10 @@ export function useUpdateAgentOverrideDraft() {
       );
       return response.data;
     },
-    onSuccess: (data) => invalidateAgentConfiguration(queryClient, data.agentId),
+    onSuccess: (data) => {
+      void queryClient.resetQueries({ queryKey: agentsKey.draftCheck(data.agentId) });
+      invalidateAgentConfiguration(queryClient, data.agentId);
+    },
   });
 }
 
@@ -85,7 +91,10 @@ export function usePublishAgentOverride() {
       );
       return response.data;
     },
-    onSuccess: (data) => invalidateAgentConfiguration(queryClient, data.agentId),
+    onSuccess: (data) => {
+      queryClient.removeQueries({ queryKey: agentsKey.draftCheck(data.agentId) });
+      invalidateAgentConfiguration(queryClient, data.agentId);
+    },
   });
 }
 

@@ -23,10 +23,12 @@ databaseUrl: ""
 service:
   port: 4000
 
+# CPU peaked at 0.068 cores (1-minute rate) over the 15 days to 2026-12-14 and
+# was never throttled at 1 core; 500m keeps 7x headroom. Memory peaked at 876Mi.
 resources:
   requests:
     memory: 512Mi
     cpu: 200m
   limits:
     memory: 2Gi
-    cpu: 1000m
+    cpu: 500m

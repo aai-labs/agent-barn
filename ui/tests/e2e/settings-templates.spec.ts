@@ -14,6 +14,10 @@ import {
   mockOrgForkV2,
   mockRestoredBuiltInDraft,
 } from "../pages/data-support/org-template-data-support.po";
+import {
+  mockTemplateCheck,
+  mockTemplateConflict,
+} from "../pages/data-support/platform-template-data-support.po";
 import { TemplatePublishedPage } from "../pages/template-published-page.po";
 
 const TEMPLATES_TAB = `/dashboard/${TEST_ORG_ID}/settings`;
@@ -34,6 +38,7 @@ test.describe("Settings · Templates", () => {
     await dataSupport.organizations.interceptGetOrganizationLlmBudget();
     await dataSupport.orgTemplates.interceptGetLineages();
     await dataSupport.orgTemplates.interceptGetOrgSkills();
+    await dataSupport.orgTemplates.interceptCheck();
   });
 
   async function openTemplatesTab(page: import("@playwright/test").Page) {
@@ -144,6 +149,55 @@ test.describe("Settings · Templates", () => {
     );
     await page.getByRole("button", { name: "Publish template" }).click();
     await publishRequest;
+  });
+
+  test("saving a draft checks it and names the conflicting line", async ({ page }) => {
+    await dataSupport.orgTemplates.interceptGetVersions();
+    await dataSupport.orgTemplates.interceptGetDraft();
+    await dataSupport.orgTemplates.interceptStartDraft();
+    await dataSupport.orgTemplates.interceptUpdateDraft();
+    await dataSupport.orgTemplates.interceptCheck({
+      source: "draft",
+      answers: [mockTemplateCheck, { ...mockTemplateCheck, conflicts: [mockTemplateConflict] }],
+    });
+    await page.goto(`${TEMPLATES_TAB}/templates/${MOCK_ORG_TEMPLATE_KEY}`);
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await expect(check.getByText("No conflicts found", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: /Continue editing draft|Start draft/ }).click();
+    await expect(check.getByText("No conflicts found", { exact: true })).toBeVisible();
+    await page.getByLabel("SOUL.md content").fill("# Edited by the org");
+    await expect(check.getByText("Save the draft to check it")).toBeVisible();
+    await page.getByRole("button", { name: "Save draft" }).click();
+
+    await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
+    await expect(check.getByText(mockTemplateConflict.quote)).toBeVisible();
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Publish template?" });
+    await expect(dialog.getByText("HEARTBEAT.md, line 3", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Publish template" })).toBeEnabled();
+  });
+
+  test("dismisses a conflict for everyone who manages the Organization's Template", async ({ page }) => {
+    await dataSupport.orgTemplates.interceptGetVersions();
+    await dataSupport.orgTemplates.interceptDismissals();
+    await dataSupport.orgTemplates.interceptCheck({
+      source: "published",
+      answers: [
+        { ...mockTemplateCheck, conflicts: [mockTemplateConflict] },
+        { ...mockTemplateCheck, conflicts: [{ ...mockTemplateConflict, dismissed: true }] },
+      ],
+    });
+    await page.goto(`${TEMPLATES_TAB}/templates/${MOCK_ORG_TEMPLATE_KEY}`);
+    const check = page.getByRole("region", { name: "Conflict check" });
+    const saved = page.waitForRequest((request) => request.url().includes("/check/dismissals/"));
+    await check.getByRole("button", { name: "Dismiss" }).click();
+
+    expect((await saved).method()).toBe("POST");
+    expect((await saved).url()).toContain(
+      `/templates/${MOCK_ORG_TEMPLATE_KEY}/check/dismissals/${mockTemplateConflict.id}?source=published`,
+    );
+    await expect(check.getByText("No open conflicts", { exact: true })).toBeVisible();
   });
 
   test("guards against leaving the editor with unsaved changes", async ({ page }) => {

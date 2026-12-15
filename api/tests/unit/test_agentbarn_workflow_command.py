@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from hamcrest import assert_that, contains_string, equal_to, has_entries, has_length, is_, not_
 
+from api.domains.agents.builders.workflows import WORKFLOW_TOOL_INSTRUCTIONS
 from api.tests.core.givenpy import then
 
 _COMMAND = Path(__file__).parents[2] / "domains/agents/scripts/agentbarn_workflow.py"
@@ -328,3 +329,10 @@ def test_proposal_and_confirm_pass_the_proposal_on_with_the_grant(platform: _Pla
         result = platform.run(*args)
         assert_that(result.returncode, equal_to(0), result.stderr)
         assert_that(platform.calls[-1], has_entries(method=method, path=path, grant="grant-1"))
+
+
+def test_the_instructions_ask_for_a_run_s_inputs_in_one_message() -> None:
+    assert_that(
+        " ".join(WORKFLOW_TOOL_INSTRUCTIONS.split()),
+        contains_string("ask the person for every required input in one message, then `start` it"),
+    )
