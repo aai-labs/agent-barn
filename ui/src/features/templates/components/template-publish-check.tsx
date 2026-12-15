@@ -3,17 +3,10 @@
 import type { ReactNode } from "react";
 
 import { useTemplateCheck } from "../hooks/use-template-check";
-import type { TemplateScopeRef } from "../scope";
-import { conflictCount, conflictPlace } from "../utils";
+import { conflictCount, conflictPlace, type TemplateCheckAddress } from "../utils";
 
-export function TemplatePublishCheck({
-  scope,
-  templateKey,
-}: {
-  scope: TemplateScopeRef;
-  templateKey: string;
-}) {
-  const { check, checkError } = useTemplateCheck(scope, templateKey, "draft");
+export function TemplatePublishCheck({ address }: { address: TemplateCheckAddress }) {
+  const { check, checkError } = useTemplateCheck(address);
   if (checkError) return <Notice title="Couldn&apos;t load the conflict check." />;
   if (!check) return null;
   if (check.status === "QUEUED" || check.status === "RUNNING") {

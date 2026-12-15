@@ -24,10 +24,14 @@ from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, select
 
 from api.domains.agent_memory.models import MemoryKeyRevocation
+from api.domains.agents.models import AgentOverrideEdit
+from api.domains.agents.service import AgentService
+from api.domains.auth.models import CurrentUserContext
 from api.domains.costs.models import CostRecord
 from api.domains.costs.repository import CostRepository
 from api.domains.organizations.llm_budget_service import OrganizationLlmBudgetService
 from api.domains.organizations.repository import OrganizationRepository
+from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_VIEWER_ROLE_ID
 from api.domains.template_checks.constants import TEMPLATE_CHECK_QUEUED_STALE_AFTER_SECONDS
 from api.domains.template_checks.keys import TemplateCheckKeys
 from api.domains.template_checks.models import (
@@ -57,7 +61,7 @@ from api.infrastructure.litellm.decisions import (
     YesNoAnswer,
 )
 from api.tests.core.givenpy import given, then, when
-from api.tests.steps.agent import TEST_ENCRYPTION_KEY
+from api.tests.steps.agent import TEST_ENCRYPTION_KEY, there_is_agent_access, there_is_an_agent
 from api.tests.steps.cost import cost_records_are_clean
 from api.tests.steps.decisions import a_platform_admin_without_membership
 from api.tests.steps.organization import there_is_an_organization_with_user_and_access_token
@@ -1064,4 +1068,220 @@ def test_dismissals_go_with_their_template_and_organization(deleted):
 
         with then("nothing is left"):
             assert_that(saved, has_length(1))
+            assert_that(dismissal_rows(context), empty())
+
+
+def _agent_draft(context, agent=None):
+    agent_id = (agent or context.agent).id
+    return f"/api/v1/organizations/{context.organization.id}/agents/{agent_id}/configuration/draft"
+
+
+def _agent_check(context, agent=None):
+    return context.client.get(f"{_agent_draft(context, agent)}/check", headers=_auth(context))
+
+
+def _agent_dismissal(context, method="POST", agent=None, conflict_id=CONFLICT_ID):
+    return context.client.request(
+        method, f"{_agent_draft(context, agent)}/check/dismissals/{conflict_id}", headers=_auth(context)
+    )
+
+
+def _start_agent_draft(context, agent=None):
+    response = context.client.post(_agent_draft(context, agent), headers=_auth(context))
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+    return response.json()
+
+
+def _save_agent_draft(context, draft, **files):
+    response = context.client.patch(
+        _agent_draft(context), json={"expected_updated_at": draft["updated_at"], **files}, headers=_auth(context)
+    )
+    assert response.status_code == status.HTTP_200_OK, response.text
+    return response.json()
+
+
+def an_agent_draft(context):
+    context.draft = _start_agent_draft(context)
+
+
+def _agent_setup(*steps):
+    return template_checks_api_setup(
+        the_models_find(FINDING), there_is_an_agent(agents_md=CONFLICTING), an_agent_draft, *steps
+    )
+
+
+def test_an_agents_own_draft_is_checked_on_the_organizations_key():
+    with given(_agent_setup()) as context:
+        with then("starting the draft queued a check"):
+            assert_that(_agent_check(context).json(), has_entries(status="QUEUED", conflicts=[]))
+
+        with when("the worker runs it"):
+            process_queued_check(context)
+
+        with then("the conflict is shown, paid for by the Organization, and stored for that Agent"):
+            (conflict,) = _agent_check(context).json()["conflicts"]
+            assert_that(conflict, has_entries(id=CONFLICT_ID, file="AGENTS.md", first_line=4, dismissed=False))
+            assert_that({call.args[0] for call in context.complete.call_args_list}, equal_to({ORGANIZATION_KEY}))
+            (row,) = template_check_rows(context)
+            assert_that((row.organization_id, row.agent_id), equal_to((context.organization.id, context.agent.id)))
+
+        with when("the line is fixed and saved, then another field, then the draft is opened again"):
+            the_models_find()(context)
+            fixed = _save_agent_draft(context, context.draft, agents_md="Post the weekly numbers.")
+            _save_agent_draft(context, fixed, description="For the weekly report")
+            _start_agent_draft(context)
+
+        with then("only the new text is checked, once"):
+            assert_that(context.queue.enqueued, has_length(1))
+            process_queued_check(context)
+            assert_that(_agent_check(context).json(), has_entries(status="SUCCEEDED", conflicts=[]))
+            assert_that(template_check_rows(context), has_length(1))
+
+
+def test_an_edit_through_the_connector_is_checked():
+    with given(_agent_setup()) as context:
+        process_queued_check(context)
+
+        with when("a connected assistant edits the draft"):
+            context.injector.get(AgentService).edit_agent_override(
+                context.agent.id,
+                AgentOverrideEdit(
+                    draft_updated_at=datetime.fromisoformat(context.draft["updated_at"]), agents_md="Newest text."
+                ),
+                CurrentUserContext(user=context.user, current_user_organization=context.organization_user),
+            )
+
+        with then("the new text is queued"):
+            assert_that(context.queue.enqueued, has_length(1))
+            assert_that(_agent_check(context).json()["status"], equal_to("QUEUED"))
+
+
+def test_an_agents_check_can_be_started_again_and_needs_a_draft():
+    with given(_agent_setup()) as context:
+        context.injector.get(TemplateCheckRepository).fail(
+            context.queue.enqueued.pop(), TemplateCheckError.INTERNAL_ERROR
+        )
+
+        with when("the owner tries again"):
+            again = context.client.post(f"{_agent_draft(context)}/check", headers=_auth(context))
+
+        with then("it is queued"):
+            assert_that(again.status_code, equal_to(status.HTTP_202_ACCEPTED))
+            assert_that(again.json()["status"], equal_to("QUEUED"))
+
+        with when("the Agent has no draft"):
+            there_is_an_agent(name="No draft")(context)
+            missing = [
+                _agent_check(context),
+                context.client.post(f"{_agent_draft(context)}/check", headers=_auth(context)),
+                _agent_dismissal(context),
+                _agent_dismissal(context, "DELETE"),
+            ]
+
+        with then("there is nothing to check"):
+            assert_that({answer.status_code for answer in missing}, equal_to({status.HTTP_404_NOT_FOUND}))
+
+
+def test_agents_and_the_shared_template_keep_their_own_checks_and_dismissals():
+    with given(_agent_setup()) as context:
+        first = context.agent
+        there_is_an_agent(name="Second", agents_md=CONFLICTING)(context)
+        second = context.agent
+        _start_agent_draft(context, second)
+        shared_key = context.draft["source_template_key"]
+        context.client.post(f"{_org_base(context)}/{shared_key}/check?source=published", headers=_auth(context))
+        while context.queue.enqueued:
+            process_queued_check(context)
+
+        with when("the first Agent's conflict is dismissed and its draft changed"):
+            dismissed = _agent_dismissal(context, agent=first)
+            shown = _agent_check(context, first).json()["conflicts"]
+            context.agent = first
+            _save_agent_draft(context, context.draft, agents_md="Post the weekly numbers.")
+
+        with then("the other Agent and the shared Template are untouched"):
+            assert_that(dismissed.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that([conflict["dismissed"] for conflict in shown], equal_to([True]))
+            (others,) = _agent_check(context, second).json()["conflicts"]
+            (shared,) = _org_check(context, shared_key, "published").json()["conflicts"]
+            assert_that((others["dismissed"], shared["dismissed"]), equal_to((False, False)))
+            assert_that(dismissal_rows(context), empty())
+
+
+def test_a_dismissal_survives_publishing_and_a_new_draft_from_it():
+    with given(_agent_setup()) as context:
+        process_queued_check(context)
+        _agent_dismissal(context)
+
+        with when("the draft is published, applied and a new one started from the same text"):
+            published = context.client.post(
+                f"{_agent_draft(context)}/publish",
+                json={"expected_updated_at": context.draft["updated_at"]},
+                headers=_auth(context),
+            )
+            _start_agent_draft(context)
+
+        with then("nothing is checked again and the conflict is still dismissed"):
+            assert_that(published.status_code, equal_to(status.HTTP_201_CREATED))
+            assert_that(context.queue.enqueued, empty())
+            assert_that([c["dismissed"] for c in _agent_check(context).json()["conflicts"]], equal_to([True]))
+
+        with when("the dismissal is undone"):
+            undone = _agent_dismissal(context, "DELETE")
+
+        with then("it is open again"):
+            assert_that(undone.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that([c["dismissed"] for c in _agent_check(context).json()["conflicts"]], equal_to([False]))
+
+
+@pytest.mark.parametrize(
+    ("role_id", "refused"),
+    [
+        (None, status.HTTP_404_NOT_FOUND),
+        (AGENT_VIEWER_ROLE_ID, status.HTTP_403_FORBIDDEN),
+        (AGENT_EDITOR_ROLE_ID, None),
+    ],
+)
+def test_an_agents_check_is_for_people_who_may_edit_that_agent(role_id, refused):
+    with given(_agent_setup()) as context:
+        process_queued_check(context)
+        the_caller_is_another_member(OrganizationRole.MEMBER)(context)
+        if role_id is not None:
+            there_is_agent_access(access_role_id=role_id)(context)
+
+        with when("the Member uses every route"):
+            answers = [
+                _agent_check(context),
+                context.client.post(f"{_agent_draft(context)}/check", headers=_auth(context)),
+                _agent_dismissal(context),
+                _agent_dismissal(context, "DELETE"),
+            ]
+
+        with then("only someone who may edit the Agent gets through"):
+            expected = [refused] * 4 if refused else [200, 202, 204, 204]
+            assert_that([answer.status_code for answer in answers], equal_to(expected))
+
+
+def test_another_organization_cannot_reach_an_agents_check():
+    with given(_agent_setup()) as context:
+        process_queued_check(context)
+        theirs = _agent_draft(context)
+        context.organization = None
+        there_is_an_organization_with_user_and_access_token(email="owner@other.example", name="Other")(context)
+
+        with when("its Owner tries both addresses"):
+            answers = [
+                context.client.request(method, f"{base}/check{path}", headers=_auth(context))
+                for base in (theirs, _agent_draft(context))
+                for method, path in (
+                    ("GET", ""),
+                    ("POST", ""),
+                    ("POST", f"/dismissals/{CONFLICT_ID}"),
+                    ("DELETE", f"/dismissals/{CONFLICT_ID}"),
+                )
+            ]
+
+        with then("every one is refused"):
+            assert_that({answer.status_code for answer in answers[:4]}, equal_to({status.HTTP_403_FORBIDDEN}))
+            assert_that({answer.status_code for answer in answers[4:]}, equal_to({status.HTTP_404_NOT_FOUND}))
             assert_that(dismissal_rows(context), empty())

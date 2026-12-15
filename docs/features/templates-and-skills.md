@@ -174,14 +174,21 @@ Platform Administrators use the Platform View's Platform Templates catalog (`/da
 A Template Check looks for lines of a Template that conflict with the platform rules, the
 sections Agent Barn adds to every Agent's instructions. Owners fix the line themselves,
 with a suggested wording when there is a usable one; the check changes nothing and never
-holds up a save or a publish. Built-in Templates are checked in the Platform View and an
-Organization's own Templates in its settings.
+holds up a save or a publish. Built-in Templates are checked in the Platform View, an
+Organization's own Templates in its settings, and an Agent's Override Draft on the Agent's
+configuration page.
 
 - **When.** Saving a new Template, saving a draft and publishing each queue a check of the
   current text, and so do adding an Organization's own rules to a draft and applying a
   Template Update. The key is a hash of the eight Markdown files, the platform rules and the
   prompts, so text already checked is not checked again, and text saved after a platform
   rule changed is. A failed check is queued again by the next save or by "Try again".
+- **An Agent's Override Draft.** Starting or saving the draft queues a check, through the UI
+  or the connector. A published override has no check of its own. Results and dismissals
+  belong to the Agent, never to the shared Template it was copied from, and stay when the
+  draft is published, so a new draft of the same text shows them again. Only people who may
+  edit the Agent can see or use the check
+  ([permissions](rbac/IMPLEMENTATION-BRIEF.md#agent-access-roles)).
   "Check now" checks published text that no save has checked. Queueing and removing old
   results take one lock per owner and Template and read the current text under it, so of two
   saves close together the newer text keeps its check. Saving itself takes no lock.

@@ -37,6 +37,7 @@ import {
 import { useUpdateTemplateFromPlatform } from "../hooks/use-update-template-from-platform";
 import { DeleteTemplateDialog } from "./delete-template-dialog";
 import { PlatformTemplateArtifactTabs } from "./platform-template-artifact-tabs";
+import { useTemplateCheckAddress } from "../hooks/use-template-check-address";
 import { TemplateCheckPanel } from "./template-check-panel";
 
 export function TemplatePublishedView({
@@ -71,6 +72,7 @@ export function TemplatePublishedView({
   const [selectedFile, setSelectedFile] =
     useState<TemplateFileKey>("soulMd");
   const tabsRef = useRef<HTMLDivElement>(null);
+  const checkAddress = useTemplateCheckAddress(scope, template?.templateKey ?? "", "published");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
   const applyPlatformUpdate = useUpdateTemplateFromPlatform();
@@ -256,9 +258,7 @@ export function TemplatePublishedView({
                 {canManage && isCurrentVersion && (!isOrg || template.organizationId !== null) && (
                   <TemplateCheckPanel
                     key={template.id}
-                    scope={scope}
-                    templateKey={template.templateKey}
-                    source="published"
+                    address={checkAddress}
                     onOpenConflict={openConflict}
                   />
                 )}

@@ -78,7 +78,7 @@ A [Playbook Extraction](playbooks.md#model-and-billing) calls models with its so
 
 ## Template Check attribution
 
-[Template Checks](templates-and-skills.md#template-checks) use LiteLLM keys of their own, which belong to no Agent. An Organization's key is on its team, so its checks count against the Organization's AI budget. Cost sync recognizes the key by its hash and records the call with the Organization, `agent_id=NULL` and the display name `Template checks`. The ranked Agent table lists calls without an Agent by that name, so checks and Agent Memory each have a row. The platform's own key belongs to no Organization, so its spend is in the platform's unattributed totals. Each check also records its own LiteLLM-reported cost.
+[Template Checks](templates-and-skills.md#template-checks) use LiteLLM keys of their own, which belong to no Agent. An Organization's key is on its team, so its checks, including those of an Agent's Override Draft, count against the Organization's AI budget and not the Agent's. Cost sync recognizes the key by its hash and records the call with the Organization, `agent_id=NULL` and the display name `Template checks`. The ranked Agent table lists calls without an Agent by that name, so checks and Agent Memory each have a row. The platform's own key belongs to no Organization, so its spend is in the platform's unattributed totals. Each check also records its own LiteLLM-reported cost.
 
 ## Agent Memory attribution
 

@@ -6,20 +6,13 @@ import { api } from "@/shared/api";
 import { toastError } from "@/shared/toast";
 
 import { TemplateCheckSchema, type TemplateCheck } from "../schemas";
-import { useTemplatesBasePath, type TemplateScopeRef } from "../scope";
-import { templateCheckKey, templateChecksKey, type TemplateCheckSource } from "../utils";
+import type { TemplateCheckAddress } from "../utils";
 
 const POLL_INTERVAL_MS = 3_000;
 
-export function useTemplateCheck(
-  scope: TemplateScopeRef,
-  templateKey: string,
-  source: TemplateCheckSource,
-) {
+export function useTemplateCheck({ path, query: search, queryKey, relatedKey }: TemplateCheckAddress) {
   const queryClient = useQueryClient();
-  const checkPath = `${useTemplatesBasePath(scope)}/${templateKey}/check`;
-  const url = `${checkPath}?source=${source}`;
-  const queryKey = templateCheckKey(templateKey, scope, source);
+  const url = `${path}${search}`;
   const query = useQuery({
     queryKey,
     queryFn: async () =>
@@ -36,12 +29,11 @@ export function useTemplateCheck(
   });
   const dismissal = useMutation({
     mutationFn: async ({ conflictId, dismissed }: { conflictId: string; dismissed: boolean }) => {
-      const dismissalUrl = `${checkPath}/dismissals/${conflictId}?source=${source}`;
+      const dismissalUrl = `${path}/dismissals/${conflictId}${search}`;
       await (dismissed ? api.post(dismissalUrl) : api.delete(dismissalUrl));
     },
     onError: (error) => toastError(error, "Could not save the change."),
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: templateChecksKey(templateKey, scope) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: relatedKey }),
   });
 
   return {

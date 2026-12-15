@@ -27,14 +27,23 @@ A Template Check finds those lines and quotes them, so the owner can edit them.
 
 ## Current state
 
-- Delivered: checks of built-in Templates in the Platform View, and of an Organization's own
-  Templates in its settings. A conflict opens at its line, can be dismissed, and shows a
+- Delivered: checks of built-in Templates in the Platform View, of an Organization's own
+  Templates in its settings, and of an Agent's Override Draft on its page. A conflict opens at its line, can be dismissed, and shows a
   suggested wording when there is a usable one. The publish confirmation names the open ones.
 - In transition: none.
-- Next: the Agent Template Override editor.
+- Next: none.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-15 — AF-560 — an Agent's own Template
+
+- Delivered: starting or saving an Agent's Override Draft checks it, and the Agent's page has
+  the same panel, "Use this", dismissals and publish confirmation as a shared Template.
+- Changed: `template_check` and `template_check_dismissal` have an optional `agent_id`, so an
+  Agent's results are kept apart from those of the Template it was copied from. New routes
+  under `/organizations/{organization_id}/agents/{agent_id}/configuration/draft/check`.
+- Permissions: every route needs `agent.update` on the Agent.
 
 ### 2026-12-15 — AF-560 — open conflicts in the publish confirmation
 

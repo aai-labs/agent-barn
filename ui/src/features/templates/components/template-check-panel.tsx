@@ -5,13 +5,12 @@ import { CircleCheck, CircleDashed, Loader2, TriangleAlert } from "lucide-react"
 
 import { useTemplateCheck } from "../hooks/use-template-check";
 import type { TemplateCheck, TemplateConflict } from "../schemas";
-import type { TemplateScopeRef } from "../scope";
 import {
   conflictCount,
   conflictPlace,
   remainingConflicts,
   TEMPLATE_FILES,
-  type TemplateCheckSource,
+  type TemplateCheckAddress,
   type TemplateFileKey,
   type TemplateFileValues,
 } from "../utils";
@@ -26,16 +25,12 @@ const FAILURES: Record<NonNullable<TemplateCheck["errorCode"]>, string> = {
 };
 
 export function TemplateCheckPanel({
-  scope,
-  templateKey,
-  source,
+  address,
   unsavedFiles,
   onOpenConflict,
   onUseSuggestion,
 }: {
-  scope: TemplateScopeRef;
-  templateKey: string;
-  source: TemplateCheckSource;
+  address: TemplateCheckAddress;
   unsavedFiles?: TemplateFileValues;
   onOpenConflict: (file: TemplateFileKey, conflict: TemplateConflict) => void;
   onUseSuggestion?: (file: TemplateFileKey, conflict: TemplateConflict) => void;
@@ -49,7 +44,7 @@ export function TemplateCheckPanel({
     isStartingCheck,
     setDismissed,
     isSavingDismissal,
-  } = useTemplateCheck(scope, templateKey, source);
+  } = useTemplateCheck(address);
   const [showDismissed, setShowDismissed] = useState(false);
 
   const found = check?.status === "SUCCEEDED" ? check.conflicts : [];
@@ -143,7 +138,7 @@ export function TemplateCheckPanel({
       Agents are told to follow the platform rule where the two differ.
       {unsavedFiles
         ? " From your last save. Save to check again."
-        : source === "draft" && open.length > 0 && " Edit the line and save to check again."}
+        : address.source === "draft" && open.length > 0 && " Edit the line and save to check again."}
       {open.length > 0 && (
         <ConflictList
           label="Conflicts"

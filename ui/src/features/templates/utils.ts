@@ -25,6 +25,14 @@ export const templateSkillsKey = (scope: TemplateScopeRef) =>
 
 export type TemplateCheckSource = "draft" | "published";
 
+export type TemplateCheckAddress = {
+  path: string;
+  query: string;
+  source: TemplateCheckSource;
+  queryKey: readonly unknown[];
+  relatedKey: readonly unknown[];
+};
+
 export const TEMPLATE_FILES = [
   { key: "soulMd", label: "SOUL.md" },
   { key: "identityMd", label: "IDENTITY.md" },

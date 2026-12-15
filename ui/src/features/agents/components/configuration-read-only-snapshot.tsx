@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { LockKeyhole } from "lucide-react";
 
+import type { TemplateFileKey } from "@/features/templates/utils";
+
 import type { Snapshot } from "./agent-configuration-utils";
 import { ConfigurationArtifactSurface } from "./configuration-artifact-surface";
 import { ConfigurationRequiredSkills } from "./configuration-required-skills";
@@ -10,10 +12,14 @@ export function ConfigurationReadOnlySnapshot({
   snapshot,
   title,
   actions,
+  openFile,
+  onOpenFile,
 }: {
   snapshot: Snapshot;
   title: string;
   actions?: ReactNode;
+  openFile?: TemplateFileKey;
+  onOpenFile?: (artifact: TemplateFileKey) => void;
 }) {
   return (
     <section className="af-card overflow-hidden">
@@ -44,7 +50,11 @@ export function ConfigurationReadOnlySnapshot({
         >
           {snapshot.description || "No description"}
         </p>
-        <ConfigurationArtifactSurface snapshot={snapshot} />
+        <ConfigurationArtifactSurface
+          snapshot={snapshot}
+          openFile={openFile}
+          onOpenFile={onOpenFile}
+        />
         <ConfigurationRequiredSkills snapshot={snapshot} />
       </div>
     </section>

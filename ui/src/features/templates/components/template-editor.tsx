@@ -23,6 +23,7 @@ import {
   useStartTemplateDraft,
   useUpdateTemplateDraft,
 } from "../hooks/use-template-actions";
+import { useTemplateCheckAddress } from "../hooks/use-template-check-address";
 import { useTemplateSkills } from "../hooks/use-template-skills";
 import { useTemplateDraft } from "../hooks/use-template-draft";
 import { useTemplateVersions } from "../hooks/use-template-versions";
@@ -131,6 +132,7 @@ export function TemplateEditor({
   );
   const initializedDraftId = useRef<string | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
+  const checkAddress = useTemplateCheckAddress(scope, templateKey ?? "", "draft");
 
   const currentDraft = draft ?? startDraft.data;
   const canEdit = isNew || Boolean(currentDraft);
@@ -410,7 +412,7 @@ export function TemplateEditor({
           icon: <Upload size={18} />,
           children: (
             <>
-              {templateKey && <TemplatePublishCheck scope={scope} templateKey={templateKey} />}
+              {templateKey && <TemplatePublishCheck address={checkAddress} />}
               <div
                 className="mt-5 rounded-xl px-4 py-3"
                 style={{
@@ -744,9 +746,7 @@ export function TemplateEditor({
                 {!isNew && templateKey && (
                   <TemplateCheckPanel
                     key={currentDraft?.updatedAt}
-                    scope={scope}
-                    templateKey={templateKey}
-                    source="draft"
+                    address={checkAddress}
                     unsavedFiles={dirty ? form.files : undefined}
                     onOpenConflict={openConflict}
                     onUseSuggestion={applySuggestion}
