@@ -1,3 +1,4 @@
+{{- include "hatchet.passwords" . -}}
 # Creates the engine's role and database on the application's Postgres server before the
 # engine starts, and keeps the role's password and connection limit as the values say.
 apiVersion: v1
@@ -11,7 +12,7 @@ metadata:
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
 type: Opaque
 stringData:
-  HATCHET_DB_PASSWORD: {{ required "database.password is required" .Values.database.password | quote }}
+  HATCHET_DB_PASSWORD: {{ .Values.generated.database | quote }}
   setup.sql: |
     SELECT format('CREATE ROLE %I LOGIN', :'role')
       WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'role') \gexec

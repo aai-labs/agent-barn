@@ -5,12 +5,15 @@ image:
   digest: sha256:de05db2be0287955b6c335fbdffe1af294caabc87d0a2ac343c0ef19bbce3f3a
   pullPolicy: IfNotPresent
 
-# Name of the k8s Secret this chart writes: DATABASE_URL, ADMIN_EMAIL and ADMIN_PASSWORD.
+# Name of the k8s Secret this chart writes: the engine's database URLs and the
+# administrator's sign-in (ADMIN_EMAIL, ADMIN_PASSWORD). Kept when the release is removed.
 secretName: hatchet
 
-# The seeded administrator. The engine reads the password only when it first starts on
-# an empty database; changing it here later does not change the account, and the token
-# hook would then fail to sign in.
+# The seeded administrator, who signs in to the dashboard with this email. Leave the
+# password empty and the chart makes one on the first install and keeps it in the Secret
+# above. The engine reads it only when it first starts on an empty database; setting a
+# different one later does not change the account, and the token hook would then fail to
+# sign in.
 admin:
   email: admin@example.com
   password: ""
@@ -35,6 +38,8 @@ database:
     port: 5432
   name: hatchet
   user: hatchet
+  # Empty: made on the first install and kept in the Secret. The setup hook sets it on
+  # the role on every deploy, so giving a new one here changes it.
   password: ""
   adminSecretName: postgres-app
   # The role cannot take more than this from the server, pooled and direct together.

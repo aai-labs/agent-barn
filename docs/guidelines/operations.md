@@ -795,29 +795,35 @@ again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the work
 
 ### In a cluster
 
-The engine is installed only where the deploy sets `HATCHET_DB_PASSWORD`; without it the
-Helmfile renders no engine and every job stays a CronJob.
+The engine is installed only where the deploy sets `JOB_ENGINE_ENABLED=true`; without it
+the Helmfile renders no engine and every job stays a CronJob. Where it is installed, every
+job runs on it and no CronJob is deployed. It needs no secret from the deploy.
 
 | Setting | CI on staging | Operator deploy (`.env.deploy`) | Meaning |
 |---|---|---|---|
-| Engine database password | secret `STAGING_HATCHET_DB_PASSWORD` | `HATCHET_DB_PASSWORD` | Installs `hatchet`, and is the password of the `hatchet` role it creates on `postgres-app`. May be changed; the next deploy applies it. |
-| Dashboard administrator password | secret `STAGING_HATCHET_ADMIN_PASSWORD` | `HATCHET_ADMIN_PASSWORD` | Read only when the engine first starts on an empty database. |
-| Jobs on the engine | variable `STAGING_JOBS_ON_ENGINE` | `JOBS_ON_ENGINE` | Comma-separated job names; each loses its CronJob and runs on the `agentbarn-api-jobs` worker. |
+| Engine on | set by `deploy.yml` | `JOB_ENGINE_ENABLED=true` | Installs `hatchet` and the `agentbarn-api-jobs` worker, and stops deploying the CronJobs. |
+| Jobs on the engine (optional) | variable `STAGING_JOBS_ON_ENGINE` | `JOBS_ON_ENGINE` | Comma-separated job names. Only these run on the engine; the others go back to their CronJobs. Unset means every job. |
 
-`deploy.yml` passes these on staging only; production and public releases do not install
-the engine.
+`deploy.yml` turns the engine on for staging only; production and public releases do not
+install it.
 
+- **Passwords:** the chart makes the `hatchet` role's password and the dashboard
+  administrator's on the first install and keeps them in the `hatchet` Secret, which
+  survives removing the release. Read the administrator's with `kubectl -n <namespace> get
+  secret hatchet -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d`. The engine reads it only
+  when it first starts on an empty database, so editing the Secret does not change the
+  account.
 - **Database:** a `hatchet` database on `postgres-app`, owned by a `hatchet` role limited
   to 30 connections. The engine's queries go through `pgbouncer-app`, which gets a
-  `hatchet` pool of 15 and the role's password in the same deploy; its schema changes and
-  `LISTEN` sessions connect to `postgres-app` directly. Changing `HATCHET_DB_PASSWORD`
-  restarts the pooler as well as the engine.
-- **Moving a job:** add its name to `STAGING_JOBS_ON_ENGINE` and deploy. The same render
-  removes its CronJob and adds it to the worker, so it never runs in both places. Remove
-  the name to move it back. A name that is not a job fails the deploy before anything
-  changes; a job whose own chart switch is off stays off.
+  `hatchet` pool of 15 and checks the role's password against PostgreSQL itself; its
+  schema changes and `LISTEN` sessions connect to `postgres-app` directly.
+- **Sending a job back to its CronJob:** set `STAGING_JOBS_ON_ENGINE` to the names that
+  should stay on the engine and deploy. The same render gives every other job its CronJob
+  again, so a job never runs in both places. A name that is not a job fails the deploy
+  before anything changes; a job whose own chart switch is off stays off. The CronJob
+  templates stay in the chart for this until the engine has proved itself.
 - **Dashboard:** there is no ingress. `kubectl -n <namespace> port-forward svc/hatchet
-  8888:8888`, then `http://localhost:8888` as `admin@example.com`.
+  8888:8888`, then `http://localhost:8888` as `admin@example.com` with the password above.
 - **Worker token:** the `hatchet-worker-token` hook Job keeps it in the
   `hatchet-jobs-token` Secret and mints a new one only when the engine no longer accepts
   it or it expires within 60 days. To force a new one, delete the Secret and deploy.

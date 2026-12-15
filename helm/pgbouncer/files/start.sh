@@ -6,7 +6,6 @@
 #   PGBOUNCER_SERVER_HOST, PGBOUNCER_SERVER_PORT   the PostgreSQL server (port: 5432)
 #   PGBOUNCER_USER, PGBOUNCER_PASSWORD             the one role clients sign in as
 #   PGBOUNCER_DATABASES                            one "name pool_size reserve_pool_size" per line
-#   PGBOUNCER_EXTRA_USERLIST                       further roles, as auth_file lines (optional)
 #   PGBOUNCER_MAX_CLIENT_CONN                      client connections accepted (1000)
 set -eu
 
@@ -22,9 +21,6 @@ umask 077
 # A double quote inside a quoted value is written twice.
 quoted() { printf '%s' "$1" | sed 's/"/""/g'; }
 printf '"%s" "%s"\n' "$(quoted "$PGBOUNCER_USER")" "$(quoted "$PGBOUNCER_PASSWORD")" > "$directory/userlist.txt"
-if [ -n "${PGBOUNCER_EXTRA_USERLIST:-}" ]; then
-  printf '%s\n' "$PGBOUNCER_EXTRA_USERLIST" >> "$directory/userlist.txt"
-fi
 
 {
   echo "[databases]"
@@ -43,6 +39,11 @@ listen_port = 5432
 unix_socket_dir =
 auth_type = scram-sha-256
 auth_file = $directory/userlist.txt
+; A role that is not in that file (a workload with a role and database of its own on this
+; server, such as the job engine) is checked against the password PostgreSQL holds for
+; it, which PgBouncer reads as the role above. Such a role needs no entry here and its
+; password can change without a restart.
+auth_user = $PGBOUNCER_USER
 ; A server connection goes back to its pool at the end of every transaction. Nothing
 ; that connects here may depend on a session: no session-level advisory locks, LISTEN,
 ; session SET, WITH HOLD cursors or temporary tables that outlive a transaction.

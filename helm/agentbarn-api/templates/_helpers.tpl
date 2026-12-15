@@ -153,12 +153,17 @@ workflow-maintenance: true
 
 {{/*
 The jobs the engine's worker owns, comma-separated: those `jobsWorker.jobs` names whose
-switch is on. A name that is not a job fails the render, as it stops the worker.
+switch is on; `all` names every job. A name that is not a job fails the render, as it
+stops the worker.
 */}}
 {{- define "agentbarn-api.jobsOnEngine" -}}
 {{- $switches := include "agentbarn-api.jobSwitches" . | fromYaml -}}
 {{- $moved := list -}}
-{{- range splitList "," (toString .Values.jobsWorker.jobs) -}}
+{{- $named := splitList "," (toString .Values.jobsWorker.jobs) -}}
+{{- if eq (trim (toString .Values.jobsWorker.jobs)) "all" -}}
+{{- $named = keys $switches | sortAlpha -}}
+{{- end -}}
+{{- range $named -}}
 {{- $name := trim . -}}
 {{- if $name -}}
 {{- if not (hasKey $switches $name) -}}

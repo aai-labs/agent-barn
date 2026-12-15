@@ -246,12 +246,11 @@ AGENT_DEFAULT_MODEL=
 # Maintenance defaults to enabled.
 ARTIFACT_PURGE_ENABLED=
 
-# Job engine (optional). Setting HATCHET_DB_PASSWORD installs the hatchet release and
-# creates its role and database on postgres-app; leave it empty to keep every periodic
-# job a CronJob.
-# HATCHET_ADMIN_PASSWORD is the engine dashboard's administrator and is read only when
-# the engine first starts. JOBS_ON_ENGINE names the jobs that run on the engine instead
-# of as CronJobs (comma-separated names from api/jobs_app.py).
-HATCHET_DB_PASSWORD=
-HATCHET_ADMIN_PASSWORD=
+# Job engine (optional). JOB_ENGINE_ENABLED=true installs the hatchet release, creates
+# its role and database on postgres-app, and runs every periodic job on it instead of as
+# a CronJob; leave it empty to keep every job a CronJob. The chart makes the engine's
+# passwords and keeps them in the `hatchet` Secret.
+# JOBS_ON_ENGINE (optional) narrows the engine to the jobs it names (comma-separated
+# names from api/jobs_app.py); the others go back to their CronJobs.
+JOB_ENGINE_ENABLED=
 JOBS_ON_ENGINE=

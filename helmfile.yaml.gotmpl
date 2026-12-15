@@ -117,12 +117,11 @@ releases:
           - name: {{ env "POSTGRES_APP_DB" | required "POSTGRES_APP_DB is required" | quote }}
             poolSize: 50
             reservePoolSize: 10
-          {{- if ne (env "HATCHET_DB_PASSWORD") "" }}
+          # The job engine signs in as its own role, which PgBouncer checks against
+          # PostgreSQL (helm/pgbouncer/files/start.sh, auth_user).
+          {{- if eq (env "JOB_ENGINE_ENABLED") "true" }}
           - name: hatchet
             poolSize: 15
-        extraUsers:
-          - name: hatchet
-            password: {{ env "HATCHET_DB_PASSWORD" | quote }}
           {{- end }}
     set:
       - name: db.user
@@ -189,22 +188,19 @@ releases:
 
   # The job engine for the platform's periodic jobs
   # (docs/adr/2026-12-15-hatchet-runs-platform-jobs.md). Installed only where the deploy
-  # supplies HATCHET_DB_PASSWORD; without it nothing here changes and every job stays a
-  # CronJob. Its database is a `hatchet` database on postgres-app, owned by a `hatchet`
-  # role with that password; the chart's pre-install hook creates both.
+  # sets JOB_ENGINE_ENABLED=true; without it every job stays a CronJob. Its database is a
+  # `hatchet` database on postgres-app, owned by a `hatchet` role; the chart's pre-install
+  # hook creates both, and the chart makes and keeps the passwords itself.
   - name: hatchet
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/hatchet
-    installed: {{ ne (env "HATCHET_DB_PASSWORD") "" }}
+    installed: {{ eq (env "JOB_ENGINE_ENABLED") "true" }}
     labels:
       name: hatchet
     values:
       - database:
-          password: {{ env "HATCHET_DB_PASSWORD" | quote }}
           pooler:
             host: pgbouncer-app
-        admin:
-          password: {{ env "HATCHET_ADMIN_PASSWORD" | quote }}
         config:
           storageClass: {{ env "STORAGE_CLASS" | default "" | quote }}
         workerToken:
@@ -424,15 +420,16 @@ releases:
       # Temporary sizing aid; deploy.yml sets it on staging only.
       - name: cgroupSampler.enabled
         value: {{ if eq (env "CGROUP_SAMPLER_ENABLED") "true" }}true{{ else }}false{{ end }}
-      # The periodic jobs that run on the job engine instead of as CronJobs
-      # (comma-separated names from api/jobs_app.py). Needs the hatchet release.
+      # Where the job engine is installed every periodic job runs on it and its CronJob
+      # is not rendered. JOBS_ON_ENGINE narrows that to the names given (comma-separated,
+      # from api/jobs_app.py), which sends the others back to their CronJobs.
       - name: jobsWorker.jobs
-        value: {{ env "JOBS_ON_ENGINE" | default "" | quote }}
+        value: {{ if eq (env "JOB_ENGINE_ENABLED") "true" }}{{ env "JOBS_ON_ENGINE" | default "all" | quote }}{{ else }}""{{ end }}
     needs:
-{{- if and (env "JOBS_ON_ENGINE") (eq (env "HATCHET_DB_PASSWORD") "") }}
-{{ fail "JOBS_ON_ENGINE moves jobs to the job engine, which is installed only when HATCHET_DB_PASSWORD is set" }}
+{{- if and (env "JOBS_ON_ENGINE") (ne (env "JOB_ENGINE_ENABLED") "true") }}
+{{ fail "JOBS_ON_ENGINE names jobs for the job engine, which is installed only when JOB_ENGINE_ENABLED is true" }}
 {{- end }}
-{{- if env "HATCHET_DB_PASSWORD" }}
+{{- if eq (env "JOB_ENGINE_ENABLED") "true" }}
       - {{ env "NAMESPACE" | default "agent-farm" }}/hatchet
 {{- end }}
       - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
