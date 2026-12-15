@@ -1331,13 +1331,15 @@ class AgentRepository:
         request fails fast with 409 instead of racing this one through runtime
         provisioning or teardown.
 
-        Uses a session-scoped Postgres advisory lock (non-blocking): it is not tied
-        to any single transaction, so the caller may commit intermediate work while
-        still holding it. It is released when this context manager exits, or, as a
-        crash safety net, automatically by Postgres when the underlying connection
-        closes. Callers must not release it (let the `with` block exit) until after
-        their own writes have committed, or a losing request could still observe
-        stale state once it acquires the lock.
+        Uses a non-blocking, transaction-level Postgres advisory lock in a transaction
+        held open on its own connection, so a transaction-pooling proxy (PgBouncer)
+        keeps it on one server connection. The caller's own work runs in other
+        sessions, so it may commit intermediate work while the lock is held. The lock
+        is released when this context manager exits, or, as a crash safety net, by
+        Postgres when the transaction ends with the connection. Callers must not
+        release it (let the `with` block exit) until after their own writes have
+        committed, or a losing request could still observe stale state once it
+        acquires the lock.
         """
         with Session(self.delegate.engine) as session:
             parent_id = session.scalar(select(Agent.parent_agent_id).where(col(Agent.id) == agent_id))
@@ -1348,21 +1350,20 @@ class AgentRepository:
     def sharepoint_sign_in_lock(self, agent_id: UUID) -> Iterator[bool]:
         """Serialize finishing SharePoint sign-ins for one Agent, so two administrators'
         sign-ins can't each read the granted sites and overwrite the other's result. Same
-        non-blocking, session-scoped advisory lock as ``lifecycle_lock``."""
+        non-blocking advisory lock as ``lifecycle_lock``."""
         with self._try_advisory_lock(f"agent-sharepoint-sign-in:{agent_id}") as acquired:
             yield acquired
 
     @contextmanager
     def _try_advisory_lock(self, lock_key: str) -> Iterator[bool]:
+        # Transaction-level, never session-level: behind a transaction-pooling proxy a
+        # session lock taken outside a transaction stays on a server connection that
+        # other clients then share. The session's transaction ends, and the lock with
+        # it, when the block does.
         with Session(self.delegate.engine) as session:
-            acquired = bool(
-                session.scalar(text("SELECT pg_try_advisory_lock(hashtext(:lock_key))"), {"lock_key": lock_key})
+            yield bool(
+                session.scalar(text("SELECT pg_try_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": lock_key})
             )
-            try:
-                yield acquired
-            finally:
-                if acquired:
-                    session.scalar(text("SELECT pg_advisory_unlock(hashtext(:lock_key))"), {"lock_key": lock_key})
 
     def claim_managed_update(self, agent_id: UUID) -> bool:
         """Mark a managed update as running, unless one already is.

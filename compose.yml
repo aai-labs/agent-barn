@@ -9,8 +9,10 @@ include:
   - path: docker/garage/compose.yml
 
 x-api-env: &api-env
-  # Container-network hostnames override the localhost defaults in .env.
-  DB_CONNECTION_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+  # Container-network hostnames override the localhost defaults in .env. The application
+  # reaches PostgreSQL through the pooler; only migrations and the job engine's own
+  # schema changes connect to `db` directly (docs/architecture/connection-pooling.md).
+  DB_CONNECTION_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@pgbouncer:5432/${POSTGRES_DB:?POSTGRES_DB is required}
   REDIS_URL: redis://redis:6379/0
   SECRET_SIGNING_KEY: ${SECRET_SIGNING_KEY:?SECRET_SIGNING_KEY is required}
   PLATFORM_ADMIN_CREDENTIALS: ${PLATFORM_ADMIN_CREDENTIALS:?PLATFORM_ADMIN_CREDENTIALS is required}
@@ -98,6 +100,39 @@ services:
       timeout: 5s
       retries: 20
 
+  # Every application process reaches PostgreSQL through this pooler, as in the clusters
+  # (helm/pgbouncer runs the same start script). Transaction mode: see
+  # docs/architecture/connection-pooling.md before adding anything that needs a session.
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
+    restart: unless-stopped
+    entrypoint: ["sh", "/opt/pgbouncer/start.sh"]
+    # SIGINT lets the transactions in progress finish before PgBouncer exits.
+    stop_signal: SIGINT
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGBOUNCER_SERVER_HOST: db
+      PGBOUNCER_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      PGBOUNCER_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      # name, pool size, reserve. 75 of the server's 100 connections; the rest is for
+      # migrations, the job engine's direct pools and psql. The `hatchet` database exists
+      # only after `make jobs-up`.
+      PGBOUNCER_DATABASES: |
+        ${POSTGRES_DB:?POSTGRES_DB is required} 50 10
+        hatchet 15 0
+    volumes:
+      - ./helm/pgbouncer/files/start.sh:/opt/pgbouncer/start.sh:ro
+    ports:
+      # For host-run tools that should pool like the containers do (see .env.spec).
+      - "127.0.0.1:${PGBOUNCER_PORT:-6432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   redis:
     image: redis:7-alpine
     container_name: aai_redis
@@ -123,7 +158,7 @@ services:
     depends_on:
       garage:
         condition: service_healthy
-      db:
+      pgbouncer:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -209,10 +244,10 @@ services:
     restart: unless-stopped
     command: ["uvicorn", "api.memory_main:app", "--host", "0.0.0.0", "--port", "8003", "--reload", "--no-access-log"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
     environment:
-      DB_CONNECTION_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+      DB_CONNECTION_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@pgbouncer:5432/${POSTGRES_DB:?POSTGRES_DB is required}
       SECRET_SIGNING_KEY: ${SECRET_SIGNING_KEY:?SECRET_SIGNING_KEY is required}
       PLATFORM_ADMIN_CREDENTIALS: ""
       ENVIRONMENT: ${ENVIRONMENT:?ENVIRONMENT is required}
@@ -239,7 +274,7 @@ services:
     restart: unless-stopped
     command: ["dramatiq", "api.worker_app", "--processes", "1", "--threads", "4", "--watch", "/app/api"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -268,7 +303,7 @@ services:
     restart: unless-stopped
     command: ["python", "-c", "from api.sync_engine_main import main; main()"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
     env_file:
       - .env
@@ -286,7 +321,7 @@ services:
     restart: unless-stopped
     command: ["sh", "-c", "while true; do python -m api.domains.workflows.maintenance; sleep 60; done"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -310,7 +345,7 @@ services:
     restart: unless-stopped
     command: ["python", "-c", "from api.domains.costs.sync import main; main()", "--watch"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
       litellm:
         condition: service_started
@@ -334,7 +369,7 @@ services:
     restart: unless-stopped
     command: ["python", "-c", "from api.domains.anomalies.checks import main; main()", "--watch"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
     env_file:
       - .env
@@ -351,7 +386,7 @@ services:
     restart: unless-stopped
     command: ["python", "-c", "from api.domains.anomalies.reviews import main; main()", "--watch"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
     env_file:
       - .env
@@ -368,7 +403,7 @@ services:
     restart: unless-stopped
     command: ["python", "-c", "from api.domains.subscriptions.sweep import main; main()", "--watch"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
       litellm:
         condition: service_started
@@ -395,7 +430,7 @@ services:
     restart: unless-stopped
     command: ["python", "-c", "from api.domains.agents.idle_autostop import main; main()", "--watch"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
     env_file:
       - .env
@@ -417,7 +452,7 @@ services:
     restart: unless-stopped
     command: ["python", "-c", "from api.domains.restore_points.scheduling import main; main()", "--watch"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
     env_file:
       - .env
@@ -438,7 +473,7 @@ services:
     restart: unless-stopped
     command: ["python", "-c", "from api.domains.restore_points.reconciliation import main; main()", "--watch"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
     env_file:
       - .env
@@ -459,7 +494,7 @@ services:
     restart: unless-stopped
     command: ["python", "-c", "from api.domains.organizations.llm_budget_alerts import main; main()", "--watch"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
       litellm:
         condition: service_started
@@ -483,7 +518,7 @@ services:
     restart: unless-stopped
     command: ["uvicorn", "api.communications_main:app", "--host", "0.0.0.0", "--port", "8002", "--reload", "--timeout-graceful-shutdown", "5"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
     env_file:
       - .env
@@ -505,7 +540,7 @@ services:
     restart: unless-stopped
     command: ["uvicorn", "api.gateway_main:app", "--host", "0.0.0.0", "--port", "8003", "--reload"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
     env_file:
       - .env
@@ -539,7 +574,7 @@ services:
     depends_on:
       garage:
         condition: service_healthy
-      db:
+      pgbouncer:
         condition: service_healthy
 
   # Job engine (docs/adr/2026-12-15-hatchet-runs-platform-jobs.md). Opt in with
@@ -554,9 +589,16 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
     environment:
+      # The direct connection: the engine's schema changes and its pub/sub listeners.
       DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/hatchet?sslmode=disable
-      # The engine opens about two dozen connections at its defaults' floor; keep its pools small.
+      # Everything else goes through the pooler. The two timeouts are the engine's own
+      # defaults; in transaction mode they only reach every server connection as
+      # connection parameters, which PgBouncer tracks (helm/pgbouncer/files/start.sh).
+      DATABASE_PGBOUNCER_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@pgbouncer:5432/hatchet?sslmode=disable&statement_timeout=30000&idle_in_transaction_session_timeout=30000
+      # Keep the engine's pools small; the pooler gives its database 15 server connections.
       DATABASE_MAX_CONNS: "10"
       DATABASE_MIN_CONNS: "1"
       SERVER_MSGQUEUE_KIND: postgres
@@ -590,7 +632,7 @@ services:
     restart: unless-stopped
     command: ["python", "-c", "from api.jobs_app import main; main()"]
     depends_on:
-      db:
+      pgbouncer:
         condition: service_healthy
       hatchet-lite:
         condition: service_started

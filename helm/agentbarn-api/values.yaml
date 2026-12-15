@@ -26,6 +26,9 @@ replicaCount: 1
 secretName: agentbarn-api
 
 dbConnectionUrl: ""
+# PostgreSQL itself, for the migration hook when dbConnectionUrl points at a pooler:
+# Alembic runs on a direct connection. Empty means the hook uses dbConnectionUrl.
+migrationDbConnectionUrl: ""
 secretSigningKey: ""
 platformAdminCredentials: ""
 platformAdminFullName: "Super User"

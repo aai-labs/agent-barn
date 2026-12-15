@@ -91,6 +91,33 @@ releases:
       - name: db.name
         value: {{ env "POSTGRES_APP_DB" | required "POSTGRES_APP_DB is required" | quote }}
 
+  # The application's connections to postgres-app go through this pooler; only the
+  # migration hook connects to the server directly
+  # (docs/architecture/connection-pooling.md).
+  - name: pgbouncer-app
+    namespace: {{ env "NAMESPACE" | default "agent-farm" }}
+    chart: ./helm/pgbouncer
+    atomic: true
+    labels:
+      name: pgbouncer-app
+    needs:
+      - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
+    values:
+      - server:
+          host: postgres-app
+        # 60 of postgres-app's 100 connections (max_connections is PostgreSQL's
+        # default). The rest is for the migration hook, operators and, once it is
+        # deployed, the job engine.
+        databases:
+          - name: {{ env "POSTGRES_APP_DB" | required "POSTGRES_APP_DB is required" | quote }}
+            poolSize: 50
+            reservePoolSize: 10
+    set:
+      - name: db.user
+        value: {{ env "POSTGRES_APP_USER" | required "POSTGRES_APP_USER is required" | quote }}
+      - name: db.password
+        value: {{ env "POSTGRES_APP_PASSWORD" | required "POSTGRES_APP_PASSWORD is required" | quote }}
+
   - name: postgres-litellm
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/postgres
@@ -243,7 +270,10 @@ releases:
         value: {{ env "HERMES_IMAGE_REPOSITORY" | default "agentbarn-hermes-base" | quote }}
       - name: hermesImage.tag
         value: {{ env "HERMES_IMAGE_TAG" | default "latest" | quote }}
+      # The application connects through the pooler; the migration hook does not.
       - name: dbConnectionUrl
+        value: {{ printf "postgresql://%s:%s@pgbouncer-app:5432/%s" (env "POSTGRES_APP_USER") (env "POSTGRES_APP_PASSWORD") (env "POSTGRES_APP_DB") | quote }}
+      - name: migrationDbConnectionUrl
         value: {{ printf "postgresql://%s:%s@postgres-app:5432/%s" (env "POSTGRES_APP_USER") (env "POSTGRES_APP_PASSWORD") (env "POSTGRES_APP_DB") | quote }}
       - name: memory.defaultModel
         value: {{ env "MEMORY_DEFAULT_MODEL" | default "openrouter/openai/gpt-4.1-mini" | quote }}
@@ -358,6 +388,7 @@ releases:
         value: {{ if eq (env "CGROUP_SAMPLER_ENABLED") "true" }}true{{ else }}false{{ end }}
     needs:
       - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
+      - {{ env "NAMESPACE" | default "agent-farm" }}/pgbouncer-app
       - {{ env "NAMESPACE" | default "agent-farm" }}/litellm
       - {{ env "NAMESPACE" | default "agent-farm" }}/firecrawl
       - {{ env "NAMESPACE" | default "agent-farm" }}/redis

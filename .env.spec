@@ -9,6 +9,12 @@ POSTGRES_PORT=5432
 # need this set correctly: compose overrides it to the in-network `db` hostname.
 DB_CONNECTION_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@localhost:${POSTGRES_PORT}/${POSTGRES_DB}
 
+# Optional: the host port of the local PgBouncer the containers connect through
+# (docs/architecture/connection-pooling.md). Default 6432. Host-run tools use the direct
+# DB_CONNECTION_URL above; point it at this port to pool them the same way, and then run
+# migrations with ALEMBIC_DB_URL set to the direct URL.
+# PGBOUNCER_PORT=6432
+
 API_PORT=8000
 ENVIRONMENT=local
 WEB_APP_URL=http://localhost:3000

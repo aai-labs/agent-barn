@@ -71,7 +71,11 @@ make merge-heads      # create a merge revision only when multiple heads exist
 ```
 
 `make migrate`, `make rollback`, and `make makemigrations` require the database
-at `DB_CONNECTION_URL` to be running and reachable. Migrate to the current head
+at `DB_CONNECTION_URL` to be running and reachable. Alembic connects to PostgreSQL
+itself, never through [the pooler](#connection-pooling-pgbouncer): when
+`DB_CONNECTION_URL` names PgBouncer, set `ALEMBIC_DB_URL` to the direct URL for the
+command. Do not put `ALEMBIC_DB_URL` in `.env`: the test suite loads that file and would
+migrate the database it names. Migrate to the current head
 before autogenerating a revision. `make merge-heads` operates on revision files
 and does not require a database.
 
@@ -712,6 +716,40 @@ logged and retried next pass; after an hour of failures the review moves past th
 Agent's backlog with a warning. Locally, `./run.sh` runs it as Compose's
 `activity-review` service; `make run-activity-review` runs one pass from the host.
 
+## Connection pooling (PgBouncer)
+
+The application reaches its PostgreSQL server through PgBouncer in transaction mode.
+[Connection pooling](../architecture/connection-pooling.md) owns what connects where, the
+sizes and what code may not do behind it;
+[the ADR](../adr/2026-12-15-pgbouncer-pools-application-connections.md) owns why.
+
+- **Clusters:** the `pgbouncer-app` release (`helm/pgbouncer`) syncs after `postgres-app`
+  and before `agentbarn-api`, with the database user and password `postgres-app` already
+  takes. It needs no new GitHub secret or variable. The first deploy that includes it
+  moves every API workload onto the pooler in that rollout; the migration hook keeps a
+  direct connection.
+- **Local:** `./run.sh` starts the `pgbouncer` Compose service with the stack. It listens
+  on `127.0.0.1:${PGBOUNCER_PORT:-6432}` for host-run tools; `.env`'s `DB_CONNECTION_URL`
+  stays direct unless you point it there.
+- **Looking inside:** connect to the `pgbouncer` database as the application's role and
+  run `SHOW POOLS;`, `SHOW CLIENTS;`, `SHOW SERVERS;` or `SHOW STATS;`, for example
+  `kubectl exec deploy/pgbouncer-app -- psql -h 127.0.0.1 -U <user> pgbouncer -c 'SHOW POOLS'`
+  (it asks for the password). `cl_waiting` above zero means clients are queuing for a
+  server connection.
+- **Changing a size:** edit the release's `databases` in `helmfile.yaml.gotmpl` (and
+  `compose.yml`), keeping the total within PostgreSQL's `max_connections` as the
+  architecture page describes. The pod restarts to apply it.
+- **Restarts:** a rollout starts the new pod first, and the old one finishes the
+  transactions it is serving before it exits. Clients reconnect on their own. If PgBouncer
+  is down, every API workload fails its database calls until it is back; PostgreSQL itself
+  is unaffected and still reachable directly at `postgres-app:5432`.
+- **Bypassing it in an emergency:** set the `agentbarn-api` release's `dbConnectionUrl`
+  back to `postgres-app:5432` and deploy. Each process then holds up to
+  `DB_POOL_SIZE + DB_MAX_OVERFLOW` (40) PostgreSQL connections of its own, so lower
+  `DB_MAX_OVERFLOW` in the same change.
+- **Image updates:** bump the tag and digest in `helm/pgbouncer/values.yaml`,
+  `compose.yml` and `api/tests/integration/test_connection_pooling.py` together.
+
 ## Job engine
 
 Periodic jobs are moving onto a self-hosted Hatchet engine
@@ -725,7 +763,9 @@ make jobs-up        # engine + jobs worker; stops the loop services that run the
 ```
 
 `make jobs-up` (`docker/hatchet/jobs-up.sh`) is safe to repeat. It creates a `hatchet`
-database on the app Postgres server, starts `hatchet-lite`, mints a one-year worker token
+database on the app Postgres server, starts `hatchet-lite` (whose queries go through
+[the pooler](#connection-pooling-pgbouncer), with its schema changes and pub/sub
+listeners direct), mints a one-year worker token
 into `.env` as `HATCHET_CLIENT_TOKEN` when none is set, stops the Compose loop services
 (`cost-sync`, `tier-sweep`, `anomaly-checks`, `workflow-maintenance`, `agent-autostop`,
 `restore-point-scheduler`, `restore-point-reconciler`, `budget-snapshots`,

@@ -1,0 +1,83 @@
+{{- if not .Values.databases }}
+{{- fail "databases needs at least one entry" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "pgbouncer.labels" . | nindent 4 }}
+spec:
+  # One replica: each replica would hold its own pools, so a second one doubles the
+  # server connections this release can open.
+  replicas: 1
+  # The replacement starts before the old pod stops, so a rollout never leaves the
+  # database unreachable. Both can hold server connections while the old pod finishes
+  # its transactions; see docs/architecture/connection-pooling.md.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "pgbouncer.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pgbouncer.selectorLabels" . | nindent 8 }}
+      annotations:
+        # PgBouncer reads its configuration once, at start.
+        checksum/config: {{ printf "%s%s%s" (include (print $.Template.BasePath "/configmap.yaml") .) (include (print $.Template.BasePath "/secret.yaml") .) (include "pgbouncer.databases" .) | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      containers:
+        - name: pgbouncer
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}@{{ .Values.image.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "/opt/pgbouncer/start.sh"]
+          env:
+            - name: PGBOUNCER_SERVER_HOST
+              value: {{ .Values.server.host | required "server.host is required" | quote }}
+            - name: PGBOUNCER_SERVER_PORT
+              value: {{ .Values.server.port | quote }}
+            - name: PGBOUNCER_MAX_CLIENT_CONN
+              value: {{ .Values.maxClientConn | quote }}
+            - name: PGBOUNCER_DATABASES
+              value: {{ include "pgbouncer.databases" . | trim | quote }}
+          envFrom:
+            - secretRef:
+                name: {{ .Release.Name }}
+          ports:
+            - name: postgres
+              containerPort: 5432
+          lifecycle:
+            preStop:
+              exec:
+                # SIGINT: stop accepting clients, let each transaction in progress
+                # finish, then exit. Idle clients are dropped and reconnect to the new
+                # pod. The hook waits, because the SIGTERM Kubernetes sends once it
+                # returns would end those transactions at once.
+                command: ["sh", "-c", "kill -INT 1; while kill -0 1 2>/dev/null; do sleep 1; done"]
+          readinessProbe:
+            tcpSocket:
+              port: 5432
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 5432
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: start
+              mountPath: /opt/pgbouncer
+              readOnly: true
+      volumes:
+        - name: start
+          configMap:
+            name: {{ .Release.Name }}
