@@ -11,9 +11,15 @@ An Organization turns Browser on for an Agent; at its next start the Agent gets 
 - Delivered (on branch `agent-browser-setting`, not merged): the Chrome libraries in `openclaw-base` 0.7.10; the per-Agent setting with `agent.browser.manage`, the 2Gi memory and storage rules, `pending_browser` and its audit Event; the background install, kept current at each start, and the `AGENTS.md` section; the Browser tile.
 - In transition: nothing. Agents without Browser on start exactly as before, apart from the new image's libraries.
 - Next: merge; then turn it on for a test Agent on a deployed stack and check `agent-browser open` and a screenshot from the Agent itself before turning it on for the developer Agent.
-- Blockers: the ADR is Proposed until maintainers confirm the points it lists, egress containment among them. Open, none blocking: whether Hermes follows.
+- Blockers: the ADR is Proposed until maintainers confirm the points it lists. Egress containment is decided and follows separately. Open, none blocking: whether Hermes follows.
 
 ## Changes
+
+### 2026-12-15 — Egress decision for PR #481 — branch `agent-browser-setting`
+
+- Measured on staging from a pod with the Agent image: it reaches the internet, every Service in the namespace, other Agents, the Kubernetes API and every node's kubelet and SSH, not `169.254.169.254`; unprivileged user namespaces work on the node checked.
+- Decided (ADR): Browser ships with that reach documented. Containment is an Agent egress NetworkPolicy in `helm/agentbarn-api`, then the tenant release no longer giving Agent pods `allow-all-egress`; its own ticket and pull request. Ticketed separately: removing `allow-all-egress`, Redis without a password, kube-state-metrics open to any pod, seccomp off on Agent pods.
+- Merged staging: the Browser migration now follows `e7b2d4f8a916`.
 
 ### 2026-12-14 — Re-review of PR #481 — branch `agent-browser-setting`
 

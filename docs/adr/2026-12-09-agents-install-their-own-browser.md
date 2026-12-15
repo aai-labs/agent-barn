@@ -24,19 +24,39 @@ Origin: the Agent Browser epic ([change log](../features/agent-browser/CHANGELOG
 - Turning it on below a 2Gi storage size is refused the same way, naming the storage size needed. Measured: the install takes about 440MB of the volume, and Chrome's profile and cache stay in `/tmp`, off it.
 - Where the browser can go is documented, not contained, in this change; containment is left to maintainers below. The facts it rests on: Agent pods already have unrestricted egress by an earlier decision ([credential gateway](2026-09-02-credential-gateway-egress-modes.md)), and staging's tenant release installs `allow-all-egress`, so a NetworkPolicy from this repository would not narrow it there ([LiteLLM routes](2026-11-23-one-litellm-route-per-model-with-explicit-prices.md)).
 
+## Decisions confirmed on 2026-12-15, after measuring staging
+
+Measured from a pod in `agent-farm-staging` with the Agent image; staging's NetworkPolicies select every pod, so an Agent gets the same. The namespace has `default-deny-all`, but `allow-all-egress` allows any egress and `allow-intra-namespace` lets every pod accept any pod in the namespace. From that pod:
+
+- The internet, every Service in the namespace (the API, gateway, memory, communications, LiteLLM, Hindsight, every Postgres, Redis, Garage, Firecrawl and its RabbitMQ, Grafana, Prometheus, Alertmanager, kube-state-metrics), another Agent's health and trigger ports, the Kubernetes API, and every node's kubelet and SSH all accept connections. Grafana's health and kube-state-metrics' `/metrics` answer without credentials; Redis runs `redis:alpine` with no password configured (not connected to).
+- `169.254.169.254` times out.
+- On one node (kernel 6.8), the pod runs as uid 1000 with no capabilities and unprivileged user namespaces work, which Chrome's sandbox needs; Agent pods set no security context, so the container itself runs without seccomp.
+
+Production was not measured.
+
+Decided:
+
+- Browser ships in this change with the current reach, documented; it does not wait for containment, and `--allowed-domains` is not part of it.
+- Containment is an egress NetworkPolicy for Agent pods, in two steps that land separately:
+  1. In this repository, `helm/agentbarn-api` gets a policy selecting `agentbarn.io/component: agent` that allows only DNS, the platform services Agents call, and the internet outside private, shared, link-local and the nodes' own addresses. It lives with the application because it names the application's services and ports, which change with it, and it then reaches every environment the chart deploys to. Merged alone it changes nothing, because `allow-all-egress` still selects Agent pods.
+  2. In the tenant release, `allow-all-egress` stops selecting Agent pods. That turns the first step on, and reverting it is the rollback. It must not go out before the first step is deployed in that environment, or Agents keep only DNS.
+- It is not Browser-specific: it contains the Agent's own shell as well, so it gets its own ticket and pull request.
+- Separately ticketed: removing `allow-all-egress` so each workload declares its own egress; a password on Redis; kube-state-metrics answering any pod; seccomp off on Agent pods.
+
 ## Consequences
 
 - The setting is not a permission: with the libraries in every image, any OpenClaw Agent can download a browser by itself. Browser decides the memory check, the install at start and the instructions.
 - Each Agent with Browser on spends about 440MB of its volume, hence the 2Gi storage rule.
 - Restore points leave the browser out, and it is reinstalled at the next start.
 - Chrome follows Chrome for Testing's Stable at each start rather than a pinned build, so an Agent's Chrome is as old as its last start; Chrome for Testing publishes no checksums to pin against.
-- A page the Agent opens can reach whatever the pod can, in-cluster and link-local addresses included. Chrome's sandbox was confirmed on in a pod shaped like an Agent's in k3d, not on a deployed cluster ([Security](../features/agent-browser.md#security)).
+- Until the Agent egress policy is on, a page the Agent opens can reach whatever the pod can, which on staging is every Service in the namespace, other Agents, the Kubernetes API and the nodes. A NetworkPolicy cannot reach the pod's own loopback in any case. Chrome's sandbox was confirmed on in a pod shaped like an Agent's in k3d; on staging its prerequisites were confirmed on one node ([Security](../features/agent-browser.md#security)).
 
 ## For maintainers to confirm
 
 - Whether 52MB more on every OpenClaw image is acceptable for Agents that never use a browser. _Not established; to confirm._
 - Whether the 2Gi minimum is enough with the gateway's own heap under real use. The 573MiB figure is for two pages; heavier apps are not measured.
 - Whether an Agent with Browser off downloading a browser by itself is acceptable, or should later be prevented.
-- How to contain where a browser can go: an egress policy for Agent pods denying private, link-local and metadata ranges (which needs staging's `allow-all-egress` changed), a filtering proxy, or `--allowed-domains` for Agents whose sites are known. Until then, whether Browser may be turned on beyond the trusted dashboard case. _Raised in review on 2026-12-14; not decided._
-- Whether deployed clusters allow unprivileged user namespaces, which Chrome's sandbox needs there. _Not checked._
+- Until the Agent egress policy is on, whether Browser may be turned on beyond the trusted dashboard case. _Not decided._
+- Whether the public cluster's network plugin enforces NetworkPolicies; Talos's default does not. _Not checked._
+- Whether production allows unprivileged user namespaces, which Chrome's sandbox needs. _Checked on one staging node only._
 - Whether the npm package and Chrome should be pinned by hash rather than by version and by Chrome for Testing's Stable. _Raised in review; not decided._
