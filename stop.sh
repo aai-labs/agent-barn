@@ -33,7 +33,7 @@ fi
 COMPOSE="docker compose -f compose.yml"
 # down only touches services whose profile is active; list every profile in compose.yml
 # so the k3d background jobs, LiteLLM and local Hindsight stop too.
-COMPOSE_ALL="${COMPOSE} --profile k3d --profile local-hindsight"
+COMPOSE_ALL="${COMPOSE} --profile k3d --profile local-hindsight --profile hatchet"
 CLUSTER="${K3D_CLUSTER:-agentfarm-dev}"
 
 # Also handles a pre-adoption standalone store and refreshes older private config.

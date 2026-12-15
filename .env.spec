@@ -305,3 +305,13 @@ GARAGE_S3_PORT=
 # Legacy name: internal native/operator S3 endpoint, not a public browser URL.
 # Defaults to http://127.0.0.1:<saved port>; Compose uses garage:3900.
 GARAGE_PUBLIC_ENDPOINT=
+
+# Optional job engine (docs/guidelines/operations.md#job-engine). `make jobs-up` starts it
+# and writes HATCHET_CLIENT_TOKEN here; leave it empty until then.
+HATCHET_CLIENT_TOKEN=
+# Dashboard port on loopback (default 8888) and its administrator password, read only
+# when the engine first starts (default Admin123!!).
+# HATCHET_PORT=8888
+# HATCHET_ADMIN_PASSWORD=
+# Comma-separated job names the jobs worker runs; empty runs all of them.
+JOBS_ENABLED=
