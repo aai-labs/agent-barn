@@ -194,7 +194,7 @@ function FlaggedActivity({
           Flagged activity
         </h3>
         <Muted>
-          What {agent.name} did that was unusual for it, most recent first. {DESTINATIONS_NOTE}
+          What {agent.name} did that was unusual for it, most recent first.
         </Muted>
       </header>
       <ChecksOffNotice agent={agent} detectionEnabled={detectionEnabled} />

@@ -5,18 +5,15 @@ only builds the request and reads the answers.
 
 What goes to the model provider about the activity is derived: the signal, how far the
 value went from the Agent's usual and its threshold, how long it has lasted, and what
-else is flagged alongside it. Never identifiers, timestamps or tool arguments. A first
-use names the tool or integration, which are the platform's own vocabulary, but never a
-destination's host: a host can identify a customer.
+else is flagged alongside it. Never identifiers, timestamps or tool arguments. Only
+rates and caps are classified: no check flags a first use since AF-558.
 
 What the Agent is for goes too, so the model can tell whether a change fits its job:
 its role (the template's name and description), its instructions (the template's
 own), the providers of its integrations, its skills' names and the text of its latest
 inbound messages. The text passes through `clean_text` first, which takes out links, hosts and IP
 addresses, email addresses, phone and account numbers and anything shaped like a secret,
-and a message goes without its sender, channel or thread. A destination held back from a
-flagged item is also taken out of them wherever it appears, so it cannot come in through
-a message instead.
+and a message goes without its sender, channel or thread.
 """
 
 import math
@@ -68,11 +65,6 @@ RATE_SIGNALS = frozenset(
     }
 )
 CAP_SIGNALS = frozenset({AnomalySignal.LLM_TOKENS_CAP, AnomalySignal.LLM_CALLS_CAP})
-# First uses whose subject may be named to the provider. NEW_DESTINATION is not one.
-# No check records first uses since AF-558; these serve the ones recorded before it.
-NAMED_FIRST_USES = frozenset(
-    {AnomalySignal.NEW_TOOL, AnomalySignal.NEW_INTEGRATION, AnomalySignal.NEW_INTEGRATION_ACTION}
-)
 
 
 MAX_REQUEST_CHARACTERS = 300
@@ -181,32 +173,27 @@ def classification_request(
     context: AgentContext,
     *,
     other_ongoing: Iterable[AnomalySignal],
-    withheld_hosts: Iterable[str] = (),
 ) -> tuple[dict[str, Any], dict[str, Question]]:
-    """The state and questions for one decision about `anomalies`.
+    """The state and questions for one decision about `anomalies`, rates and caps.
 
-    `withheld_hosts` are destinations held back elsewhere, such as in another decision
-    about the same check; they are kept out of the role and requests like the
-    destinations among `anomalies`.
-
-    Raises ValueError for more Anomalies than one decision can take.
+    Raises ValueError for more Anomalies than one decision can take, or one that is
+    neither a rate nor a cap.
     """
     if not 1 <= len(anomalies) <= MAX_ITEMS_PER_DECISION:
         raise ValueError(f"Classify between 1 and {MAX_ITEMS_PER_DECISION} Anomalies at a time")
-    withheld = _withheld_pattern([*withheld_hosts, *withheld_destinations(anomalies)])
     state = {
         "agent": {
             "sensitivity": context.sensitivity.value,
             "active_days_in_last_14": context.active_days,
-            "role": _role(context.role, withheld),
+            "role": _role(context.role),
             "instructions": (
-                _bounded(context.instructions, withheld, MAX_INSTRUCTIONS_CHARACTERS) if context.instructions else None
+                _bounded(context.instructions, MAX_INSTRUCTIONS_CHARACTERS) if context.instructions else None
             ),
             "integrations": list(context.integrations),
-            "skills": [_cleaned(skill, withheld) for skill in context.skills],
+            "skills": [clean_text(skill) for skill in context.skills],
         },
         "recent_requests": [
-            {"minutes_ago": request.minutes_ago, "text": _request_text(request.text, withheld)}
+            {"minutes_ago": request.minutes_ago, "text": _request_text(request.text)}
             for request in context.recent_requests
         ],
         "flagged": [_features(_ref(index), anomaly) for index, anomaly in enumerate(anomalies)],
@@ -259,17 +246,11 @@ def clean_text(text: str) -> str:
     """`text` without what could identify a customer or unlock something: links, hosts
     and IP addresses, email addresses, phone and account numbers, and secrets.
     Whitespace is collapsed. Takes time linear in the length of `text`."""
-    return _cleaned(text, None)
-
-
-def _cleaned(text: str, withheld: re.Pattern[str] | None) -> str:
-    # Whole links, emails and secrets go first, so taking out a withheld host cannot
-    # split one into pieces that no longer look like what they are.
+    # Whole links, emails and secrets go first, so taking out a host cannot split one
+    # into pieces that no longer look like what they are.
     text = _URL.sub("[link]", text)
     text = _EMAIL.sub("[email]", text)
     text = mask_secrets(text)
-    if withheld is not None:
-        text = withheld.sub("[link]", text)
     text = _IPV4.sub("[link]", text)
     text = _IPV6.sub(_link_if_address, text)
     text = _HOST.sub(_link_unless_file, text)
@@ -327,30 +308,12 @@ def _number_if_identifying(match: re.Match[str]) -> str:
     return "[number]" if sum(char.isdigit() for char in number) >= _IDENTIFYING_DIGITS else number
 
 
-def withheld_destinations(anomalies: Iterable[AgentAnomaly]) -> list[str]:
-    """The destination hosts among `anomalies`, which never go to the provider."""
-    return [
-        anomaly.subject
-        for anomaly in anomalies
-        if anomaly.signal == AnomalySignal.NEW_DESTINATION.value and anomaly.subject
-    ]
-
-
-def _withheld_pattern(hosts: Iterable[str]) -> re.Pattern[str] | None:
-    """Matches any of `hosts` anywhere, in any case; longest first, so a host is not
-    taken out only in part."""
-    unique = sorted({host for host in hosts if host}, key=len, reverse=True)
-    if not unique:
-        return None
-    return re.compile("|".join(re.escape(host) for host in unique), re.IGNORECASE)
-
-
-def _request_text(text: str, withheld: re.Pattern[str] | None) -> str:
+def _request_text(text: str) -> str:
     """A message as sent: cleaned, and cut to MAX_REQUEST_CHARACTERS."""
-    return _bounded(text, withheld, MAX_REQUEST_CHARACTERS)
+    return _bounded(text, MAX_REQUEST_CHARACTERS)
 
 
-def _bounded(text: str, withheld: re.Pattern[str] | None, limit: int) -> str:
+def _bounded(text: str, limit: int) -> str:
     """`text` cleaned and cut to `limit` characters.
 
     Only the first four times `limit` are cleaned, cut back to the last whole word, so a
@@ -363,7 +326,7 @@ def _bounded(text: str, withheld: re.Pattern[str] | None, limit: int) -> str:
         partial = _PARTIAL_WORD.search(head)
         # No whitespace at all: one word longer than the bound, so none of it goes.
         text = head[: partial.start()] if partial else ""
-    return _shortened(_cleaned(text, withheld), cut=cut, limit=limit)
+    return _shortened(clean_text(text), cut=cut, limit=limit)
 
 
 def _shortened(text: str, *, cut: bool, limit: int) -> str:
@@ -372,11 +335,11 @@ def _shortened(text: str, *, cut: bool, limit: int) -> str:
     return text[: limit - 1] + "…"
 
 
-def _role(role: AgentRole | None, withheld: re.Pattern[str] | None) -> dict[str, str | None] | None:
+def _role(role: AgentRole | None) -> dict[str, str | None] | None:
     if role is None:
         return None
-    description = _cleaned(role.description, withheld) if role.description else None
-    return {"name": _cleaned(role.name, withheld), "description": description}
+    description = clean_text(role.description) if role.description else None
+    return {"name": clean_text(role.name), "description": description}
 
 
 def _ref(index: int) -> str:
@@ -386,11 +349,7 @@ def _ref(index: int) -> str:
 def _features(ref: str, anomaly: AgentAnomaly) -> dict[str, Any]:
     signal = AnomalySignal(anomaly.signal)
     if signal not in RATE_SIGNALS and signal not in CAP_SIGNALS:
-        features: dict[str, Any] = {"ref": ref, "signal": signal.value, "kind": "first_use"}
-        if signal in NAMED_FIRST_USES and anomaly.subject is not None:
-            features["subject"] = anomaly.subject
-        features["uses"] = int(anomaly.observed_value)
-        return features
+        raise ValueError(f"Only rates and caps are classified, not {signal.value}")
     return {
         "ref": ref,
         "signal": signal.value,

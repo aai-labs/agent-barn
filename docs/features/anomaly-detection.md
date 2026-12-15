@@ -250,13 +250,11 @@ settings row locked, and each answer is stored in its own small write. Per Anoma
 The full answer (confidences and probabilities) is kept in `classification`, and the
 state moves to `CLASSIFIED`.
 
-- **What the activity looks like: derived features only.** Per Anomaly: the signal; for
-  rates and caps the observed, usual and threshold values, their ratios, whether it is
-  ongoing and for how many minutes; for a first use recorded before AF-558 the number of uses. Per Agent:
-  sensitivity and active days. Also the signals of the Agent's other ongoing Anomalies, as
-  context. Never identifiers, timestamps, tool arguments or URLs. A first use names the
-  tool, integration or action (platform vocabulary) but **never a destination's host**,
-  which can identify a customer. This is classification of what the check flagged; the
+- **What the activity looks like: derived features only.** Only rates and caps are
+  classified. Per Anomaly: the signal, the observed, usual and threshold values, their
+  ratios, whether it is ongoing and for how many minutes. Per Agent: sensitivity and
+  active days. Also the signals of the Agent's other ongoing Anomalies, as context. Never
+  identifiers, timestamps, tool arguments or URLs. This is classification of what the check flagged; the
   [Activity review](#activity-review) is separate and does send what the Agent did and said.
 - **What the Agent is for: its role, what it is set up with, and recent requests, cleaned.**
   Without them the model cannot tell whether a change fits the Agent's job. The role is the
@@ -271,12 +269,10 @@ state moves to `CLASSIFIED`.
   channel or thread. Both are cleaned in this order: links (`[link]`), email addresses
   (`[email]`) and anything shaped like a secret (`[secret]`: `sk-`, `ghp_`, `xox…-`, JWTs,
   AWS key ids, `Bearer` values, and long runs mixing letters and digits) go first, as
-  whole tokens; then every destination host held back from the check's flagged items,
-  wherever it appears and in any case, so a host held back above cannot arrive in a
-  message or the role; then IPv4 and IPv6 addresses and bare hosts (`[link]`; a name
+  whole tokens; then IPv4 and IPv6 addresses and bare hosts (`[link]`; a name
   ending in a file extension such as `report.pdf` is kept, except extensions that are
   also common top-level domains, such as `.zip`); then phone and account numbers of nine
-  digits or more (`[number]`). Whole tokens go before held-back hosts so that taking out a
+  digits or more (`[number]`). Whole tokens go before bare hosts so that taking out a
   host cannot split a secret into pieces that no longer look like one. Only the first
   1,200 characters of a message are cleaned, cut back to the last whole word so nothing
   is sent in part, and cleaning takes time linear in the text, so a very long message
