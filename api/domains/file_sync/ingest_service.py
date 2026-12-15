@@ -50,7 +50,9 @@ FAILED_RETRY_BASE_SECONDS = 60
 FAILED_RETRY_MAX_SECONDS = 1800
 # How long a pod is asked to wait before reporting again while its Agent can't sync. The pod's helper
 # honours Retry-After (file-sync.py run_loop), so these, not its 15 s interval, set how often it asks.
-NOT_CONNECTED_RETRY_SECONDS = 300
+# Idle: nothing syncs until a person connects a provider or turns the switch on. Not ready: the Sync
+# Engine is still setting the folder up.
+IDLE_RETRY_SECONDS = 300
 NOT_READY_RETRY_SECONDS = 60
 
 
@@ -318,17 +320,17 @@ class FileSyncIngestService:
             raise FileSyncNotFound("Agent not found")
         connection, folder = self.repository.agent_sync_target(agent.organization_id, agent.id)
         if connection is None:
-            raise FileSyncNotReady("The Organization has no active sync connection", NOT_CONNECTED_RETRY_SECONDS)
+            raise FileSyncNotReady("The Organization has no active sync connection", IDLE_RETRY_SECONDS)
         plugin = self.plugins.require(connection.provider_key)
         root = sync_root(connection)
         if SyncProviderCapability.FILE_SYNC not in plugin.capabilities or root is None:
-            raise FileSyncNotReady("The connected provider does not sync Agent files", NOT_CONNECTED_RETRY_SECONDS)
+            raise FileSyncNotReady("The connected provider does not sync Agent files", IDLE_RETRY_SECONDS)
         if not agent.file_sync_enabled:
-            raise FileSyncNotReady("File sync is turned off for this Agent", NOT_READY_RETRY_SECONDS)
+            raise FileSyncNotReady("File sync is turned off for this Agent", IDLE_RETRY_SECONDS)
         if folder is None:
             raise FileSyncNotReady("File sync is not ready for this Agent yet", NOT_READY_RETRY_SECONDS)
         if folder.status != SyncFolderStatus.ACTIVE:
-            raise FileSyncNotReady("File sync is turned off for this Agent", NOT_READY_RETRY_SECONDS)
+            raise FileSyncNotReady("File sync is turned off for this Agent", IDLE_RETRY_SECONDS)
         if folder.folder_item_id is None:
             raise FileSyncNotReady("The Agent's folder is still being created", NOT_READY_RETRY_SECONDS)
         self.repository.touch_folder(folder.id, datetime.now(UTC))
