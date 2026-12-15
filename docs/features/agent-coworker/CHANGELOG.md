@@ -41,10 +41,10 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 
 ### 2026-12-14 — AF-510 — S2 "Agents remember what they're told"
 
-- Delivered: a "Remember what you're told" rule in the "Working with people" block. A
-  standing instruction is saved before the Agent confirms it, in its memory tool or its
-  own `USER.md`/`MEMORY.md`, never in the files replaced on each start, and is never
-  reported as saved unless it was ([agents](../agents.md)). New Agents start with Agent
+- Delivered: a one-line rule under "Ask or act" in the "Working with people" block: save
+  standing instructions to memory before confirming, and never claim a save that didn't
+  happen. It is one line because the platform sections are at their size budget
+  ([runtime and deployment](../../architecture/runtime-and-deployment.md)). New Agents start with Agent
   Memory on where it is deployed and their Tier includes it ([Agent Memory](../agent-memory.md)).
   Owners see and revoke a Hermes Agent's "Always" command approvals in its settings
   ([agents](../agents.md)). Hermes approval prompts and answers reach the Journal so

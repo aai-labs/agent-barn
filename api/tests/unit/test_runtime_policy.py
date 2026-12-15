@@ -282,17 +282,9 @@ def test_platform_policy_md_takes_attachments_from_the_workspace():
 
 
 def test_coworker_policy_md_saves_standing_instructions_before_confirming():
+    """One line: the platform sections have no room for more (see test_agents_md_budget)."""
     md = build_coworker_policy_md(attachments=False, download_links=False, settings_url=_SETTINGS_URL)
-    assert "**Remember what you're told.**" in md
-    assert "save it before you confirm" in md
-    assert "Never say you've saved something unless the save succeeded." in md
-
-
-def test_coworker_policy_md_keeps_memory_out_of_files_rewritten_on_start():
-    md = build_coworker_policy_md(attachments=False, download_links=False, settings_url=_SETTINGS_URL)
-    assert "USER.md or MEMORY.md" in md
-    assert "AGENTS.md, SOUL.md, TOOLS.md, IDENTITY.md, BOOT.md or HEARTBEAT.md" in md
-    assert "replaced every time you start" in md
+    assert "- Save standing instructions to memory before confirming; never fake a save.\n" in md
 
 
 def test_coworker_policy_md_is_runtime_neutral():
