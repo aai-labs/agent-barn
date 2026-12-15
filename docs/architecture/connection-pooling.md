@@ -12,7 +12,7 @@ Every application process reaches the application database through PgBouncer in 
 | --- | --- | --- |
 | API, Ingest, Memory runtime, Communications, credential gateway, Memory gateway, event worker, Sync Engine, activity review, every periodic job | PgBouncer (`DB_CONNECTION_URL`) | Ordinary short transactions |
 | Alembic: the API chart's migration hook, `./run.sh`, `make migrate` | PostgreSQL directly | Migrations are not written for a pooler and run rarely; `api/migrations/env.py` uses `ALEMBIC_DB_URL` when it is set |
-| Job engine (Hatchet), where it is installed | PgBouncer for its queries (`DATABASE_PGBOUNCER_URL`); PostgreSQL directly for its schema changes and pub/sub listeners (`DATABASE_URL`) | The engine's own split; see its [PgBouncer page](https://docs.hatchet.run/self-hosting/using-pgbouncer) |
+| Job engine (Hatchet) | PgBouncer for its queries (`DATABASE_PGBOUNCER_URL`); PostgreSQL directly for its schema changes and pub/sub listeners (`DATABASE_URL`) | The engine's own split; see its [PgBouncer page](https://docs.hatchet.run/self-hosting/using-pgbouncer) |
 | API test suite | PostgreSQL directly (Testcontainers) | It creates and drops databases |
 
 Only the application server (`postgres-app`, the Compose `db` service) has a pooler. LiteLLM, Hindsight and Firecrawl each have a server of their own with one client and connect to it directly.
@@ -37,7 +37,7 @@ PostgreSQL's `max_connections` is 150 on every application server (`helmfile.yam
 | Setting | Value | Where |
 | --- | --- | --- |
 | Application database: pool + reserve | 50 + 10 | `helmfile.yaml.gotmpl` (`pgbouncer-app`), `compose.yml` (`pgbouncer`) |
-| Job engine database: pool | 15 | `helmfile.yaml.gotmpl` (`pgbouncer-app`, where the engine is installed), `compose.yml` |
+| Job engine database: pool | 15 | `helmfile.yaml.gotmpl` (`pgbouncer-app`), `compose.yml` |
 | Client connections PgBouncer accepts | 1000 | chart value `maxClientConn` |
 | Each process's own pool to PgBouncer | 5 kept open, 35 more under load | `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` (`api/core/config.py`) |
 

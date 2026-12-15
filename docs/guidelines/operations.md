@@ -795,17 +795,13 @@ again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the work
 
 ### In a cluster
 
-The engine is installed only where the deploy sets `JOB_ENGINE_ENABLED=true`; without it
-the Helmfile renders no engine and every job stays a CronJob. Where it is installed, every
-job runs on it and no CronJob is deployed. It needs no secret from the deploy.
+Every deploy installs the engine (the `hatchet` release) and the `agentbarn-api-jobs`
+worker. Every job runs on the engine and no CronJob is deployed. It needs no secret and no
+setting.
 
-| Setting | CI on staging | Operator deploy (`.env.deploy`) | Meaning |
+| Setting | CI | Operator deploy (`.env.deploy`) | Meaning |
 |---|---|---|---|
-| Engine on | set by `deploy.yml` | `JOB_ENGINE_ENABLED=true` | Installs `hatchet` and the `agentbarn-api-jobs` worker, and stops deploying the CronJobs. |
-| Jobs on the engine (optional) | variable `STAGING_JOBS_ON_ENGINE` | `JOBS_ON_ENGINE` | Comma-separated job names. Only these run on the engine; the others go back to their CronJobs. Unset means every job. |
-
-`deploy.yml` turns the engine on for staging only; production and public releases do not
-install it.
+| Jobs on the engine (optional) | variable `JOBS_ON_ENGINE` (`STAGING_JOBS_ON_ENGINE` on staging) | `JOBS_ON_ENGINE` | Comma-separated job names. Only these run on the engine; the others go back to their CronJobs. Unset means every job. |
 
 - **Passwords:** the chart makes the `hatchet` role's password and the dashboard
   administrator's on the first install and keeps them in the `hatchet` Secret, which
@@ -817,7 +813,7 @@ install it.
   to 30 connections. The engine's queries go through `pgbouncer-app`, which gets a
   `hatchet` pool of 15 and checks the role's password against PostgreSQL itself; its
   schema changes and `LISTEN` sessions connect to `postgres-app` directly.
-- **Sending a job back to its CronJob:** set `STAGING_JOBS_ON_ENGINE` to the names that
+- **Sending a job back to its CronJob:** set `JOBS_ON_ENGINE` to the names that
   should stay on the engine and deploy. The same render gives every other job its CronJob
   again, so a job never runs in both places. A name that is not a job fails the deploy
   before anything changes; a job whose own chart switch is off stays off. The CronJob
