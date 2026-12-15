@@ -125,3 +125,56 @@ resume CronJob, which starts Agents again, both take it.
   value: "{{ .Values.managedUpdate.readyTimeoutSeconds }}"
 {{- end }}
 {{- end }}
+
+{{/*
+The periodic jobs and the chart switch that turns each one on. A job runs in exactly one
+place: as its CronJob, or on the job engine once `jobsWorker.jobs` names it. A job whose
+switch is off runs nowhere. The names are the registry's in api/jobs_app.py;
+api/tests/unit/test_jobs_app.py fails when the two lists differ.
+*/}}
+{{- define "agentbarn-api.jobSwitches" -}}
+agent-autostop: {{ if .Values.agentIdleAutostop.enabled }}true{{ else }}false{{ end }}
+analytics-message-counts: {{ if eq (toString .Values.analyticsEnabled) "true" }}true{{ else }}false{{ end }}
+anomaly-checks: {{ if .Values.anomalyChecks.enabled }}true{{ else }}false{{ end }}
+artifact-purge: {{ if .Values.artifacts.purgeEnabled }}true{{ else }}false{{ end }}
+cost-sync: {{ if .Values.costs.sync.enabled }}true{{ else }}false{{ end }}
+event-delivery-reconciliation: {{ if .Values.eventDelivery.reconciliation.enabled }}true{{ else }}false{{ end }}
+llm-budget-alerts: {{ if .Values.organizationLlmBudgets.alerts.enabled }}true{{ else }}false{{ end }}
+llm-budget-reconciliation: {{ if .Values.organizationLlmBudgets.reconciliation.enabled }}true{{ else }}false{{ end }}
+memory-purge: {{ if .Values.memory.enabled }}true{{ else }}false{{ end }}
+oauth-purge: true
+restore-point-reconciliation: {{ if .Values.restorePoints.reconciliation.enabled }}true{{ else }}false{{ end }}
+restore-point-schedule: {{ if .Values.restorePoints.schedule.enabled }}true{{ else }}false{{ end }}
+storage-move-resume: {{ if .Values.storageMoveResume.enabled }}true{{ else }}false{{ end }}
+tier-sweep: {{ if .Values.tierSweep.enabled }}true{{ else }}false{{ end }}
+volume-alerts: {{ if .Values.volumeAlerts.enabled }}true{{ else }}false{{ end }}
+workflow-maintenance: true
+{{- end }}
+
+{{/*
+The jobs the engine's worker owns, comma-separated: those `jobsWorker.jobs` names whose
+switch is on. A name that is not a job fails the render, as it stops the worker.
+*/}}
+{{- define "agentbarn-api.jobsOnEngine" -}}
+{{- $switches := include "agentbarn-api.jobSwitches" . | fromYaml -}}
+{{- $moved := list -}}
+{{- range splitList "," (toString .Values.jobsWorker.jobs) -}}
+{{- $name := trim . -}}
+{{- if $name -}}
+{{- if not (hasKey $switches $name) -}}
+{{- fail (printf "jobsWorker.jobs names an unknown job: %s" $name) -}}
+{{- end -}}
+{{- if get $switches $name -}}
+{{- $moved = append $moved $name -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- join "," $moved -}}
+{{- end }}
+
+{{/* Non-empty when the job's CronJob should exist: switched on and not moved to the engine. */}}
+{{- define "agentbarn-api.runsAsCronJob" -}}
+{{- $switches := include "agentbarn-api.jobSwitches" .ctx | fromYaml -}}
+{{- $moved := splitList "," (include "agentbarn-api.jobsOnEngine" .ctx) -}}
+{{- if and (get $switches .job) (not (has .job $moved)) -}}true{{- end -}}
+{{- end }}

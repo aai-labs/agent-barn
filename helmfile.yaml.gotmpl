@@ -106,12 +106,19 @@ releases:
       - server:
           host: postgres-app
         # 60 of postgres-app's 100 connections (max_connections is PostgreSQL's
-        # default). The rest is for the migration hook, operators and, once it is
-        # deployed, the job engine.
+        # default), and 15 more for the job engine where it is installed. The rest is
+        # for the migration hook, operators and the engine's direct connections.
         databases:
           - name: {{ env "POSTGRES_APP_DB" | required "POSTGRES_APP_DB is required" | quote }}
             poolSize: 50
             reservePoolSize: 10
+          {{- if ne (env "HATCHET_DB_PASSWORD") "" }}
+          - name: hatchet
+            poolSize: 15
+        extraUsers:
+          - name: hatchet
+            password: {{ env "HATCHET_DB_PASSWORD" | quote }}
+          {{- end }}
     set:
       - name: db.user
         value: {{ env "POSTGRES_APP_USER" | required "POSTGRES_APP_USER is required" | quote }}
@@ -174,6 +181,32 @@ releases:
         value: {{ env "POSTGRES_FIRECRAWL_PASSWORD" | required "POSTGRES_FIRECRAWL_PASSWORD is required" | quote }}
       - name: db.name
         value: {{ env "POSTGRES_FIRECRAWL_DB" | required "POSTGRES_FIRECRAWL_DB is required" | quote }}
+
+  # The job engine for the platform's periodic jobs
+  # (docs/adr/2026-12-15-hatchet-runs-platform-jobs.md). Installed only where the deploy
+  # supplies HATCHET_DB_PASSWORD; without it nothing here changes and every job stays a
+  # CronJob. Its database is a `hatchet` database on postgres-app, owned by a `hatchet`
+  # role with that password; the chart's pre-install hook creates both.
+  - name: hatchet
+    namespace: {{ env "NAMESPACE" | default "agent-farm" }}
+    chart: ./helm/hatchet
+    installed: {{ ne (env "HATCHET_DB_PASSWORD") "" }}
+    labels:
+      name: hatchet
+    values:
+      - database:
+          password: {{ env "HATCHET_DB_PASSWORD" | quote }}
+          pooler:
+            host: pgbouncer-app
+        admin:
+          password: {{ env "HATCHET_ADMIN_PASSWORD" | quote }}
+        config:
+          storageClass: {{ env "STORAGE_CLASS" | default "" | quote }}
+        workerToken:
+          serviceAccountName: {{ env "LITELLM_KEY_SERVICE_ACCOUNT" | default "agent-farm-user" | quote }}
+    needs:
+      - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
+      - {{ env "NAMESPACE" | default "agent-farm" }}/pgbouncer-app
 
   - name: redis
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
@@ -386,7 +419,17 @@ releases:
       # Temporary sizing aid; deploy.yml sets it on staging only.
       - name: cgroupSampler.enabled
         value: {{ if eq (env "CGROUP_SAMPLER_ENABLED") "true" }}true{{ else }}false{{ end }}
+      # The periodic jobs that run on the job engine instead of as CronJobs
+      # (comma-separated names from api/jobs_app.py). Needs the hatchet release.
+      - name: jobsWorker.jobs
+        value: {{ env "JOBS_ON_ENGINE" | default "" | quote }}
     needs:
+{{- if and (env "JOBS_ON_ENGINE") (eq (env "HATCHET_DB_PASSWORD") "") }}
+{{ fail "JOBS_ON_ENGINE moves jobs to the job engine, which is installed only when HATCHET_DB_PASSWORD is set" }}
+{{- end }}
+{{- if env "HATCHET_DB_PASSWORD" }}
+      - {{ env "NAMESPACE" | default "agent-farm" }}/hatchet
+{{- end }}
       - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
       - {{ env "NAMESPACE" | default "agent-farm" }}/pgbouncer-app
       - {{ env "NAMESPACE" | default "agent-farm" }}/litellm

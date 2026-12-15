@@ -1,4 +1,4 @@
-{{- if .Values.organizationLlmBudgets.reconciliation.enabled }}
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "llm-budget-reconciliation") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:

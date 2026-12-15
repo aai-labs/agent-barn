@@ -18,6 +18,13 @@ db:
   user: ""
   password: ""
 
+# Further roles that may sign in, each with its own password: a workload with a database
+# and a role of its own on the same server (the job engine). PgBouncer signs in to
+# PostgreSQL as whichever role the client used.
+extraUsers: []
+#  - name: hatchet
+#    password: ""
+
 # One pool per database. A database's server connections never exceed
 # poolSize + reservePoolSize, so their sum over this list, plus whatever connects to the
 # server directly (migrations, operators), has to fit the server's max_connections.

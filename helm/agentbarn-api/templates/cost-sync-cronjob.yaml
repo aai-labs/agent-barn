@@ -1,4 +1,4 @@
-{{- if .Values.costs.sync.enabled }}
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "cost-sync") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:

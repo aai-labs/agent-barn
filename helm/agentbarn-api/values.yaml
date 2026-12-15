@@ -359,6 +359,26 @@ jobs:
       memory: 512Mi
       cpu: 500m
 
+# The worker that runs periodic jobs on the job engine (the `hatchet` release;
+# docs/adr/2026-12-15-hatchet-runs-platform-jobs.md). `jobs` is a comma-separated list of
+# job names from api/jobs_app.py: each one named loses its CronJob and runs on the engine
+# instead, and the worker Deployment exists only while at least one is named. Empty keeps
+# every job a CronJob. A job whose own switch is off stays off.
+jobsWorker:
+  jobs: ""
+  engineUrl: "http://hatchet:8888"
+  # Written by the hatchet release's worker-token hook.
+  tokenSecretName: hatchet-jobs-token
+  # The worker measured 377Mi at peak running two jobs on staging (2026-12-15), before
+  # each pass became a child process; every concurrent pass adds a Python process.
+  resources:
+    requests:
+      memory: 384Mi
+      cpu: 100m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+
 # Temporary sizing aid (templates/cgroup-sampler-deployment.yaml): samples every platform
 # container's cgroup CPU and memory for Prometheus. Off unless helmfile switches it on.
 cgroupSampler:

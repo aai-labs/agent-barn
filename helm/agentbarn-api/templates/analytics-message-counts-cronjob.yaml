@@ -1,4 +1,4 @@
-{{- if eq (toString .Values.analyticsEnabled) "true" }}
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "analytics-message-counts") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:

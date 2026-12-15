@@ -12,7 +12,7 @@ Every application process reaches the application database through PgBouncer in 
 | --- | --- | --- |
 | API, Ingest, Memory runtime, Communications, credential gateway, Memory gateway, event worker, Sync Engine, activity review, every periodic job | PgBouncer (`DB_CONNECTION_URL`) | Ordinary short transactions |
 | Alembic: the API chart's migration hook, `./run.sh`, `make migrate` | PostgreSQL directly | Migrations are not written for a pooler and run rarely; `api/migrations/env.py` uses `ALEMBIC_DB_URL` when it is set |
-| Job engine (Hatchet), local only today | PgBouncer for its queries (`DATABASE_PGBOUNCER_URL`); PostgreSQL directly for its schema changes and pub/sub listeners (`DATABASE_URL`) | The engine's own split; see its [PgBouncer page](https://docs.hatchet.run/self-hosting/using-pgbouncer) |
+| Job engine (Hatchet), where it is installed | PgBouncer for its queries (`DATABASE_PGBOUNCER_URL`); PostgreSQL directly for its schema changes and pub/sub listeners (`DATABASE_URL`) | The engine's own split; see its [PgBouncer page](https://docs.hatchet.run/self-hosting/using-pgbouncer) |
 | API test suite | PostgreSQL directly (Testcontainers) | It creates and drops databases |
 
 Only the application server (`postgres-app`, the Compose `db` service) has a pooler. LiteLLM, Hindsight and Firecrawl each have a server of their own with one client and connect to it directly.
@@ -37,7 +37,7 @@ PostgreSQL's `max_connections` is its default of 100 on every application server
 | Setting | Value | Where |
 | --- | --- | --- |
 | Application database: pool + reserve | 50 + 10 | `helmfile.yaml.gotmpl` (`pgbouncer-app`), `compose.yml` (`pgbouncer`) |
-| Job engine database (local): pool | 15 | `compose.yml` |
+| Job engine database: pool | 15 | `helmfile.yaml.gotmpl` (`pgbouncer-app`, where the engine is installed), `compose.yml` |
 | Client connections PgBouncer accepts | 1000 | chart value `maxClientConn` |
 | Each process's own pool to PgBouncer | 5 kept open, 35 more under load | `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` (`api/core/config.py`) |
 
@@ -52,7 +52,7 @@ A process's own pool only bounds how many of its threads talk to the database at
 - **Clusters:** the `helm/pgbouncer` chart, released as `pgbouncer-app` between `postgres-app` and `agentbarn-api`. The API chart's `dbConnectionUrl` names the pooler and `migrationDbConnectionUrl` names PostgreSQL, which only the migration hook receives (as `ALEMBIC_DB_URL`).
 - **Local:** the `pgbouncer` Compose service. The containers' `DB_CONNECTION_URL` names it; `./run.sh` migrates directly. Host-run tools use the `DB_CONNECTION_URL` in `.env`, which is direct unless the developer points it at `PGBOUNCER_PORT`.
 - **Image:** PgBouncer publishes no container image. Both run `edoburu/pgbouncer`, pinned by digest, with their own start script in place of the image's entrypoint.
-- **Credentials:** PgBouncer checks clients with SCRAM against one role and password, and signs in to PostgreSQL with the same pair. They come from the values the PostgreSQL release already takes (`POSTGRES_APP_USER`, `POSTGRES_APP_PASSWORD`; `POSTGRES_USER`, `POSTGRES_PASSWORD` locally), held in the release's Secret, and written to a file readable only by the PgBouncer process at start.
+- **Credentials:** PgBouncer checks clients with SCRAM against one role and password, and signs in to PostgreSQL with the same pair. They come from the values the PostgreSQL release already takes (`POSTGRES_APP_USER`, `POSTGRES_APP_PASSWORD`; `POSTGRES_USER`, `POSTGRES_PASSWORD` locally), held in the release's Secret, and written to a file readable only by the PgBouncer process at start. In clusters the job engine has a role of its own (`hatchet`), so the release takes it as a second user (`extraUsers`) with the engine's password; PgBouncer signs in to PostgreSQL as whichever role the client used, and that role's own connection limit (30) covers its pooled and direct connections together.
 - **One replica.** Each replica holds its own pools, so a second would double the server connections the release can open.
 
 ## Restarts

@@ -245,3 +245,13 @@ AGENT_DEFAULT_MODEL=
 # For deploy.sh, prepare the fixed Kubernetes Secrets and Garage layout first.
 # Maintenance defaults to enabled.
 ARTIFACT_PURGE_ENABLED=
+
+# Job engine (optional). Setting HATCHET_DB_PASSWORD installs the hatchet release and
+# creates its role and database on postgres-app; leave it empty to keep every periodic
+# job a CronJob.
+# HATCHET_ADMIN_PASSWORD is the engine dashboard's administrator and is read only when
+# the engine first starts. JOBS_ON_ENGINE names the jobs that run on the engine instead
+# of as CronJobs (comma-separated names from api/jobs_app.py).
+HATCHET_DB_PASSWORD=
+HATCHET_ADMIN_PASSWORD=
+JOBS_ON_ENGINE=

@@ -1,4 +1,4 @@
-{{- if .Values.memory.enabled }}
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "memory-purge") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:

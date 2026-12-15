@@ -432,6 +432,13 @@ jobs:
           ARTIFACT_PURGE_ENABLED: ${{ vars[format('{0}ARTIFACT_PURGE_ENABLED', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           # Samples the platform pods' cgroup usage for sizing (temporary); staging only.
           CGROUP_SAMPLER_ENABLED: ${{ github.ref_name == 'staging' && 'true' || '' }}
+          # The job engine (the hatchet release), staging only for now.
+          # Helmfile installs it only when the database password is set, and
+          # STAGING_JOBS_ON_ENGINE names the periodic jobs that run on it instead of as
+          # CronJobs (comma-separated; unset keeps every job a CronJob).
+          HATCHET_DB_PASSWORD: ${{ github.ref_name == 'staging' && secrets.STAGING_HATCHET_DB_PASSWORD || '' }}
+          HATCHET_ADMIN_PASSWORD: ${{ github.ref_name == 'staging' && secrets.STAGING_HATCHET_ADMIN_PASSWORD || '' }}
+          JOBS_ON_ENGINE: ${{ github.ref_name == 'staging' && vars.STAGING_JOBS_ON_ENGINE || '' }}
           # Restore point sizing and retention, optional per environment; unset means the
           # Helmfile default.
           RESTORE_POINT_SIZE: ${{ vars[format('{0}RESTORE_POINT_SIZE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
