@@ -71,20 +71,20 @@ class FileSyncRepository:
     def connection_lock(self, connection_id: UUID, wait_seconds: float = 0) -> Iterator[bool]:
         lock_key = f"file-sync-connection:{connection_id}"
         deadline = time.monotonic() + wait_seconds
+        # A transaction-level lock in a transaction this session holds open until the
+        # block ends, so a transaction-pooling proxy keeps it on one server connection.
         with Session(self.delegate.engine) as session:
             acquired = False
             while True:
                 acquired = bool(
-                    session.scalar(text("SELECT pg_try_advisory_lock(hashtext(:lock_key))"), {"lock_key": lock_key})
+                    session.scalar(
+                        text("SELECT pg_try_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": lock_key}
+                    )
                 )
                 if acquired or time.monotonic() >= deadline:
                     break
                 time.sleep(LOCK_POLL_SECONDS)
-            try:
-                yield acquired
-            finally:
-                if acquired:
-                    session.scalar(text("SELECT pg_advisory_unlock(hashtext(:lock_key))"), {"lock_key": lock_key})
+            yield acquired
 
     def agent_including_deleted(self, agent_id: UUID) -> Agent | None:
         with Session(self.delegate.engine) as session:

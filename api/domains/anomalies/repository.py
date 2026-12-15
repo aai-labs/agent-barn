@@ -541,17 +541,13 @@ class AnomalyRepository:
     @contextmanager
     def checking(self, agent_id: UUID) -> Iterator[bool]:
         """Whether this is the only check of the Agent under way, held until the block
-        ends. A session lock on its own connection, so it lasts through classifying,
-        which runs outside any transaction, and goes with the connection if the process
-        dies, so a check that died never holds up the next."""
+        ends. A transaction-level lock in a transaction held open on its own connection,
+        so it lasts through classifying, which runs outside any other transaction, stays
+        on one server connection behind a transaction-pooling proxy, and goes with the
+        connection if the process dies, so a check that died never holds up the next."""
         key = {"key": f"anomaly-check:{agent_id}"}
         with self.delegate.engine.connect() as connection:
-            held = bool(connection.execute(_TRY_LOCK, key).scalar_one())
-            try:
-                yield held
-            finally:
-                if held:
-                    connection.execute(_UNLOCK, key)
+            yield bool(connection.execute(_TRY_LOCK, key).scalar_one())
 
     @contextmanager
     def check_writes(self, organization_id: UUID, agent_id: UUID, version: datetime) -> Iterator[CheckWrites | None]:
@@ -755,8 +751,7 @@ class AnomalyRepository:
             session.commit()
 
 
-_TRY_LOCK = sa.text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))")
-_UNLOCK = sa.text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))")
+_TRY_LOCK = sa.text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))")
 
 
 @dataclass

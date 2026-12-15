@@ -1,0 +1,4 @@
+apiVersion: v2
+name: pgbouncer
+description: PgBouncer connection pooler in front of a PostgreSQL release
+version: 0.1.0
