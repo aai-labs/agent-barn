@@ -65,7 +65,7 @@ export function SkillDetailPage({
   const skillsHref = skillsListHref(scope, orgId);
   const skillsLabel = scope.kind === "agent" ? "Agent skills" : "Skills";
 
-  const { detail, isLoading, error, refetch } = useSkillFiles(skillId, scope);
+  const { detail, isLoading, isFetching: fetchingDetail, error, refetch } = useSkillFiles(skillId, scope);
   const { versions, isLoading: versionsLoading } = useSkillVersions(skillId, scope);
 
   // After forking a built-in, the router lands here with ?edit=1. The editor
@@ -100,17 +100,19 @@ export function SkillDetailPage({
 
   // Fetch the persisted draft whenever one is known to exist, so the
   // read-only view can preview it and ?edit=1 can hydrate from it.
-  const { draft: existingDraft, error: draftError, refetch: refetchDraft } = useSkillDraft(
-    skillId, !!detail?.hasDraft, scope,
-  );
+  const {
+    draft: existingDraft, isFetching: fetchingDraft, error: draftError, refetch: refetchDraft,
+  } = useSkillDraft(skillId, !!detail?.hasDraft, scope);
 
-  // Load a known draft as one snapshot. Showing published fields while its GET
-  // is pending would let a quick Save overwrite staged values.
-  if (editing && localFiles === null && detail && (!detail.hasDraft || existingDraft)) {
-    setLocalFiles(existingDraft?.files ?? detail.files);
+  // Cached detail can say that there is no draft while the refresh is in
+  // flight. Wait before seeding once, so Save cannot overwrite staged values.
+  const editorDraft = detail?.hasDraft ? existingDraft : undefined;
+  if (editing && localFiles === null && detail && !fetchingDetail &&
+      (!detail.hasDraft || (editorDraft && !fetchingDraft))) {
+    setLocalFiles(editorDraft?.files ?? detail.files);
     setName(detail.name);
-    setDescription(existingDraft ? existingDraft.description ?? "" : detail.description ?? "");
-    setSelectedProviders(existingDraft?.requiredProviders ?? detail.requiredProviders);
+    setDescription(editorDraft ? editorDraft.description ?? "" : detail.description ?? "");
+    setSelectedProviders(editorDraft?.requiredProviders ?? detail.requiredProviders);
   }
 
   const latestVersion = versions.length > 0 ? Math.max(...versions.map((v) => v.version)) : (detail?.version ?? 0);
