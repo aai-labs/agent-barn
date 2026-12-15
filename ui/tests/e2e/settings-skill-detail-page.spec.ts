@@ -133,6 +133,49 @@ test.describe("Settings — Skill detail page", () => {
     await expect(page.getByRole("textbox", { name: /Description/ })).toHaveValue("Staged description");
   });
 
+  test("retrying a failed skill refresh hydrates the latest draft", async ({ page }) => {
+    const route = `/dashboard/${TEST_ORG_ID}/settings/skills/${MOCK_CUSTOM_SKILL_ID}?edit=1`;
+    const detailPath = `**/api/v1/organizations/*/skills/${MOCK_CUSTOM_SKILL_ID}/files`;
+    const publishedFiles = [{ path: "SKILL.md", content: "# Published content" }];
+    const stagedFiles = [{ path: "SKILL.md", content: "# Staged content" }];
+    let phase: "published" | "offline" | "draft" = "published";
+
+    await page.route(detailPath, async (request) => {
+      if (phase === "offline") {
+        await request.fulfill({ status: 503, json: { detail: "Temporarily unavailable" } });
+        return;
+      }
+      await request.fulfill({ json: {
+        ...mockCustomSkill, hasDraft: phase === "draft",
+        description: "Published description", requiredProviders: ["github"], files: publishedFiles,
+      } });
+    });
+    await dataSupportPage.skills.interceptGetSkillsRequest();
+    await dataSupportPage.skills.interceptGetSkillVersionsRequest();
+    await dataSupportPage.skills.interceptGetSkillDraftRequest({
+      description: "Staged description", requiredProviders: ["sharepoint"], files: stagedFiles,
+    });
+
+    await page.goto(route);
+    const editor = page.getByRole("textbox", { name: "Content of SKILL.md" });
+    const saveDraft = page.getByRole("button", { name: "Save draft" });
+    await expect(editor).toHaveValue(publishedFiles[0].content);
+    await page.getByRole("main").getByRole("link", { name: "Skills", exact: true }).click();
+    await expect(page).toHaveURL(/tab=skills/);
+    phase = "offline";
+
+    await Promise.all([page.waitForRequest(detailPath), page.goBack({ waitUntil: "commit" })]);
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible();
+    await expect(saveDraft).not.toBeVisible();
+    phase = "draft";
+    await retry.click();
+
+    await expect(editor).toHaveValue(stagedFiles[0].content);
+    await expect(page.getByRole("textbox", { name: /Description/ })).toHaveValue("Staged description");
+    await expect(saveDraft).toBeEnabled();
+  });
+
   for (const entry of ["direct link", "Draft tab"] as const) {
     test(`recovers staged metadata from the ${entry} and keeps publishing explicit`, async ({ page }) => {
       const route = `/dashboard/${TEST_ORG_ID}/settings/skills/${MOCK_CUSTOM_SKILL_ID}`;

@@ -104,11 +104,11 @@ export function SkillDetailPage({
     draft: existingDraft, isFetching: fetchingDraft, error: draftError, refetch: refetchDraft,
   } = useSkillDraft(skillId, !!detail?.hasDraft, scope);
 
-  // Cached detail can say that there is no draft while the refresh is in
-  // flight. Wait before seeding once, so Save cannot overwrite staged values.
+  // Query data can remain cached during or after a failed refresh. Seed the
+  // editor only once the detail and any required draft are ready.
   const editorDraft = detail?.hasDraft ? existingDraft : undefined;
-  if (editing && localFiles === null && detail && !fetchingDetail &&
-      (!detail.hasDraft || (editorDraft && !fetchingDraft))) {
+  if (editing && localFiles === null && detail && !fetchingDetail && !error &&
+      (!detail.hasDraft || (editorDraft && !fetchingDraft && !draftError))) {
     setLocalFiles(editorDraft?.files ?? detail.files);
     setName(detail.name);
     setDescription(editorDraft ? editorDraft.description ?? "" : detail.description ?? "");
