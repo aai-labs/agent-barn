@@ -8,7 +8,7 @@ import { conflictCount, conflictPlace, type TemplateCheckAddress } from "../util
 export function TemplatePublishCheck({ address }: { address: TemplateCheckAddress }) {
   const { check, checkError } = useTemplateCheck(address);
   if (checkError) return <Notice title="Couldn&apos;t load the conflict check." />;
-  if (!check) return null;
+  if (!check) return <Notice title="Loading the conflict check…" />;
   if (check.status === "QUEUED" || check.status === "RUNNING") {
     return <Notice title="The check hasn&apos;t finished." />;
   }

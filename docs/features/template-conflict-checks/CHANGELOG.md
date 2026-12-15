@@ -28,13 +28,26 @@ A Template Check finds those lines and quotes them, so the owner can edit them.
 ## Current state
 
 - Delivered: checks of built-in Templates in the Platform View, of an Organization's own
-  Templates in its settings, and of an Agent's Override Draft on its page. A conflict opens at its line, can be dismissed, and shows a
-  suggested wording when there is a usable one. The publish confirmation names the open ones.
+  Templates in its settings, and of an Agent's Override Draft on its page. A conflict opens
+  at its line, can be dismissed, and shows a suggested wording when there is a usable one. The
+  publish confirmation names the open ones.
 - In transition: none.
 - Next: none.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-15 — AF-560 — fixes from the review
+
+- Fixed: "Use this" could put the suggestion for one line in the place of an identical one. With
+  unsaved changes it is now offered only when it is certain which line the suggestion is for.
+- Fixed: a check still waiting when an Agent's Override Draft is published is finished instead
+  of failing.
+- Fixed: a dismissal can be undone while there are unsaved changes, also after the last open
+  conflict was dismissed.
+- Added: a notice that the files go to the model provider, before the first save of a new
+  Template and before an Override Draft is created.
+- Changed: the publish confirmation says when the check is still loading.
 
 ### 2026-12-15 — AF-560 — an Agent's own Template
 

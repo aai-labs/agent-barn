@@ -519,6 +519,7 @@ test.describe("Platform Template Admin", () => {
       answers: [
         { ...mockTemplateCheck, conflicts: [mockTemplateConflict] },
         { ...mockTemplateCheck, conflicts: [{ ...mockTemplateConflict, dismissed: true }] },
+        { ...mockTemplateCheck, conflicts: [mockTemplateConflict] },
       ],
     });
 
@@ -529,6 +530,106 @@ test.describe("Platform Template Admin", () => {
     await page.getByLabel("SOUL.md content").fill("You review code and post a summary.");
     await check.getByRole("button", { name: "Dismiss" }).click();
     await expect(check.getByText("Save the draft to check it")).toBeVisible();
+
+    await expect(check.getByText("1 dismissed")).toBeVisible();
+    await check.getByRole("button", { name: "Show dismissed" }).click();
+    await expect(check.getByRole("list", { name: "Dismissed conflicts" }).getByText(mockTemplateConflict.quote)).toBeVisible();
+    await check.getByRole("button", { name: "Undo" }).click();
+    await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
+    await expect(check.getByText("1 dismissed")).toHaveCount(0);
+  });
+
+  test("offers a suggestion only when it is certain which of two identical lines it is for", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetVersions();
+    await data.platformTemplates.interceptGetGlobalSkills();
+    const quote = mockTemplateConflict.quote;
+    const daily = (line: string) => `# Daily\n${line}\nKeep it short.`;
+    const weekly = (line: string) => `# Weekly\n${line}\nAdd the numbers.`;
+    const saved = `${daily(quote)}\n\n${weekly(quote)}`;
+    await data.platformTemplates.interceptGetDraft({ body: { ...mockPlatformTemplateDraft, agents_md: saved } });
+    const line = { ...mockTemplateConflict, file: "AGENTS.md" };
+    const found = {
+      ...mockTemplateCheck,
+      conflicts: [
+        { ...line, first_line: 2, last_line: 2, suggestion: "Daily wording." },
+        { ...line, first_line: 6, last_line: 6, suggestion: "Weekly wording." },
+      ],
+    };
+    await data.platformTemplates.interceptCheck({ source: "published" });
+    await data.platformTemplates.interceptCheck({ source: "draft", answers: [found] });
+
+    await page.goto("/dashboard/platform/templates/code-reviewer");
+    await page.getByRole("button", { name: /continue editing draft/i }).click();
+    const check = page.getByRole("region", { name: "Conflict check" });
+    const at = (number: number) => check.getByRole("listitem").filter({ hasText: `AGENTS.md, line ${number}` });
+    const useThis = check.getByRole("button", { name: "Use this" });
+    await at(2).getByRole("button", { name: "Use this" }).click();
+    const agents = page.getByRole("textbox", { name: "AGENTS.md content" });
+    await expect(agents).toHaveValue(`${daily("Daily wording.")}\n\n${weekly(quote)}`);
+    await at(6).getByRole("button", { name: "Use this" }).click();
+    await expect(agents).toHaveValue(`${daily("Daily wording.")}\n\n${weekly("Weekly wording.")}`);
+
+    await agents.fill(weekly(quote));
+    await expect(at(2)).toHaveCount(1);
+    await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
+    await expect(check.getByText("Suggested wording")).toHaveCount(0);
+    await expect(useThis).toHaveCount(0);
+
+    await agents.fill(`${weekly(quote)}\n\n${daily(quote)}`);
+    await expect(check.getByText("2 lines conflict with platform rules")).toBeVisible();
+    await expect(useThis).toHaveCount(0);
+
+    await agents.fill(`Be kind.\n${saved}`);
+    await expect(useThis).toHaveCount(2);
+    await at(7).getByRole("button", { name: "Use this" }).click();
+    await expect(agents).toHaveValue(`Be kind.\n${daily(quote)}\n\n${weekly("Weekly wording.")}`);
+  });
+
+  test("says that the first save of a new template sends its files to the model provider", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetGlobalSkills();
+
+    await page.goto("/dashboard/platform/templates/new");
+    await expect(page.getByRole("button", { name: "Save draft" })).toBeVisible();
+    await expect(page.getByText("It sends the Template's files to the model provider.")).toBeVisible();
+  });
+
+  test("the publish dialog says that the check is loading and still lets you publish", async ({ page }) => {
+    const data = new DataSupport(page);
+    await data.auth.interceptRefreshRequest();
+    await data.users.interceptGetUserContextRequest();
+    await data.users.interceptGetOrganizationsRequest();
+    await data.platformTemplates.interceptGetLineages();
+    await data.platformTemplates.interceptGetVersions();
+    await data.platformTemplates.interceptGetDraft();
+    await data.platformTemplates.interceptGetGlobalSkills();
+    await data.platformTemplates.interceptCheck({ source: "published" });
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/v1/platform/templates/code-reviewer/check?source=draft", async (route) => {
+      await answered;
+      await route.fulfill({ json: { ...mockTemplateCheck, conflicts: [mockTemplateConflict] } });
+    });
+
+    await page.goto("/dashboard/platform/templates/code-reviewer");
+    await page.getByRole("button", { name: /continue editing draft/i }).click();
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Publish platform template?" });
+    await expect(dialog.getByText("Loading the conflict check…")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Publish template" })).toBeEnabled();
+
+    answer();
+    await expect(dialog.getByText("1 line conflicts with a platform rule")).toBeVisible();
+    await expect(dialog.getByText("Loading the conflict check…")).toHaveCount(0);
   });
 
   const soulConflict = { ...mockTemplateConflict, id: "conflict-soul", file: "SOUL.md", first_line: 1, last_line: 2 };

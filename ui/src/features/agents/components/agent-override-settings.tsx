@@ -10,6 +10,7 @@ import { TemplateCheckPanel } from "@/features/templates/components/template-che
 import { TemplatePublishCheck } from "@/features/templates/components/template-publish-check";
 import type { TemplateConflict } from "@/features/templates/schemas";
 import {
+  CHECK_NOTICE,
   showQuote,
   TEMPLATE_FILES,
   withSuggestion,
@@ -170,6 +171,11 @@ export function AgentOverrideSettings({
                   ? "Create a new private draft from the active override when you need another Agent-specific revision."
                   : "This Agent currently uses its shared template. Create a private draft when you need Agent-specific instructions."}
               </p>
+              {canEdit && (
+                <p className="mb-0 mt-1 max-w-xl text-[0.82rem]" style={{ color: "var(--ink-3)" }}>
+                  Creating the draft checks it. {CHECK_NOTICE}
+                </p>
+              )}
             </div>
             {canEdit && (
               <button type="button" className="af-btn af-btn-primary" disabled={startDraftMutation.isPending} onClick={createDraft}>
@@ -187,6 +193,7 @@ export function AgentOverrideSettings({
             key={activeDraft.updatedAt}
             address={checkAddress}
             unsavedFiles={hasUnsavedFiles ? form : undefined}
+            savedFiles={activeDraft}
             onOpenConflict={openConflict}
             onUseSuggestion={isEditingDraft ? applySuggestion : undefined}
           />

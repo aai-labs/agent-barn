@@ -6,6 +6,7 @@ import { CircleCheck, CircleDashed, Loader2, TriangleAlert } from "lucide-react"
 import { useTemplateCheck } from "../hooks/use-template-check";
 import type { TemplateCheck, TemplateConflict } from "../schemas";
 import {
+  CHECK_NOTICE,
   conflictCount,
   conflictPlace,
   remainingConflicts,
@@ -27,11 +28,13 @@ const FAILURES: Record<NonNullable<TemplateCheck["errorCode"]>, string> = {
 export function TemplateCheckPanel({
   address,
   unsavedFiles,
+  savedFiles,
   onOpenConflict,
   onUseSuggestion,
 }: {
   address: TemplateCheckAddress;
   unsavedFiles?: TemplateFileValues;
+  savedFiles?: TemplateFileValues;
   onOpenConflict: (file: TemplateFileKey, conflict: TemplateConflict) => void;
   onUseSuggestion?: (file: TemplateFileKey, conflict: TemplateConflict) => void;
 }) {
@@ -48,15 +51,43 @@ export function TemplateCheckPanel({
   const [showDismissed, setShowDismissed] = useState(false);
 
   const found = check?.status === "SUCCEEDED" ? check.conflicts : [];
-  const conflicts = unsavedFiles ? remainingConflicts(found, unsavedFiles) : found;
+  const conflicts =
+    unsavedFiles && savedFiles ? remainingConflicts(found, unsavedFiles, savedFiles) : found;
   const open = conflicts.filter((conflict) => !conflict.dismissed);
   const dismissed = conflicts.filter((conflict) => conflict.dismissed);
+
+  const dismissedList = dismissed.length > 0 && (
+    <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--line)" }}>
+      <span>{dismissed.length} dismissed</span>{" "}
+      <button
+        type="button"
+        className="font-semibold underline underline-offset-2"
+        style={{ color: "var(--ink-2)" }}
+        aria-label={`${showDismissed ? "Hide" : "Show"} dismissed`}
+        aria-expanded={showDismissed}
+        onClick={() => setShowDismissed(!showDismissed)}
+      >
+        {showDismissed ? "Hide" : "Show"}
+      </button>
+      {showDismissed && (
+        <ConflictList
+          label="Dismissed conflicts"
+          conflicts={dismissed}
+          actionLabel="Undo"
+          disabled={isSavingDismissal}
+          onAction={(conflictId) => setDismissed({ conflictId, dismissed: false })}
+          onOpenConflict={onOpenConflict}
+        />
+      )}
+    </div>
+  );
 
   if (unsavedFiles && open.length === 0) {
     return (
       <Panel icon={<CircleDashed size={16} />} title="Save the draft to check it">
         Saving checks the text for lines that conflict with the platform rules. It sends the
         Template&apos;s files to the model provider.
+        {dismissedList}
       </Panel>
     );
   }
@@ -106,8 +137,7 @@ export function TemplateCheckPanel({
         title="Not checked for conflicts yet"
         action={{ label: "Check now", onClick: () => startCheck(), pending: isStartingCheck }}
       >
-        The check looks for lines that conflict with the platform rules. It sends the
-        Template&apos;s files to the model provider.
+        {CHECK_NOTICE}
       </Panel>
     );
   }
@@ -150,31 +180,7 @@ export function TemplateCheckPanel({
           onUseSuggestion={onUseSuggestion}
         />
       )}
-      {dismissed.length > 0 && (
-        <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--line)" }}>
-          <span>{dismissed.length} dismissed</span>{" "}
-          <button
-            type="button"
-            className="font-semibold underline underline-offset-2"
-            style={{ color: "var(--ink-2)" }}
-            aria-label={`${showDismissed ? "Hide" : "Show"} dismissed`}
-            aria-expanded={showDismissed}
-            onClick={() => setShowDismissed(!showDismissed)}
-          >
-            {showDismissed ? "Hide" : "Show"}
-          </button>
-          {showDismissed && (
-            <ConflictList
-              label="Dismissed conflicts"
-              conflicts={dismissed}
-              actionLabel="Undo"
-              disabled={isSavingDismissal}
-              onAction={(conflictId) => setDismissed({ conflictId, dismissed: false })}
-              onOpenConflict={onOpenConflict}
-            />
-          )}
-        </div>
-      )}
+      {dismissedList}
     </Panel>
   );
 }

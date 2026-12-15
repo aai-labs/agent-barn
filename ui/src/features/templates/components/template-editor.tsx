@@ -31,6 +31,7 @@ import type { TemplateConflict, TemplateLineageSummary } from "../schemas";
 import { type TemplateScopeRef, templateSkillScope } from "../scope";
 import {
   blankTemplateFiles,
+  CHECK_NOTICE,
   formFromDraft,
   requiredSkillPayload,
   showQuote,
@@ -597,7 +598,7 @@ export function TemplateEditor({
             style={{ color: "var(--ink-3)" }}
           >
             {isNew
-              ? "Define the prompt artifacts and required skills for this template. Save it as a draft before publishing."
+              ? `Define the prompt artifacts and required skills for this template. Save it as a draft before publishing. Saving the draft checks it. ${CHECK_NOTICE}`
               : "Edit the draft Markdown artifacts and required skills. Published versions remain immutable."}
           </p>
         </div>
@@ -748,6 +749,7 @@ export function TemplateEditor({
                     key={currentDraft?.updatedAt}
                     address={checkAddress}
                     unsavedFiles={dirty ? form.files : undefined}
+                    savedFiles={currentDraft}
                     onOpenConflict={openConflict}
                     onUseSuggestion={applySuggestion}
                   />

@@ -183,15 +183,16 @@ configuration page.
   Template Update. The key is a hash of the eight Markdown files, the platform rules and the
   prompts, so text already checked is not checked again, and text saved after a platform
   rule changed is. A failed check is queued again by the next save or by "Try again".
+  "Check now" checks published text that no save has checked. Queueing and removing old
+  results take one lock per owner and Template and read the current text under it, so of two
+  saves close together the newer text keeps its check. Saving itself takes no lock.
 - **An Agent's Override Draft.** Starting or saving the draft queues a check, through the UI
-  or the connector. A published override has no check of its own. Results and dismissals
+  or the connector. A published override has no check of its own, but a check still waiting
+  when the draft is published is finished on the published text. Results and dismissals
   belong to the Agent, never to the shared Template it was copied from, and stay when the
   draft is published, so a new draft of the same text shows them again. Only people who may
   edit the Agent can see or use the check
   ([permissions](rbac/IMPLEMENTATION-BRIEF.md#agent-access-roles)).
-  "Check now" checks published text that no save has checked. Queueing and removing old
-  results take one lock per owner and Template and read the current text under it, so of two
-  saves close together the newer text keeps its check. Saving itself takes no lock.
 - **How.** The worker sends the files and the rules to `openrouter/z-ai/glm-5.2` twice, merges
   the answers and drops a finding whose rule, file or quote does not exist. The Platform
   decision model then confirms or rejects each one. One usable reading is enough; with none,
@@ -214,7 +215,9 @@ configuration page.
   longer than 600 characters, when the decision model says it still breaks the rule, or when
   it contains a link placeholder from `rules.py` or a web address that is not in the quote.
   "Use this" replaces the quote in the open draft only; nothing is saved until the owner
-  saves.
+  saves. With unsaved changes the suggestion is hidden when the quote no longer stands in as
+  many places as in the saved text, or when it stands in several and the text just before it
+  changed, because identical lines can have different suggestions. The conflict stays listed.
 - **Dismissing.** `POST …/{template_key}/check/dismissals/{conflict_id}?source=` dismisses a
   conflict and `DELETE` undoes it, with the same permissions as the check. An `id` that is not
   in the current result is `404`. A dismissal is for everyone who manages the Template and
@@ -222,13 +225,16 @@ configuration page.
   are the same and one quote contains the other, ignoring spacing, so identical lines in a
   file are dismissed together. It is deleted when its quote is in neither the draft nor the
   latest published version after a save, publish, discard or deletion. Words added around the
-  quote do not end it. `template_check_dismissal` keeps the quote and who dismissed it.
+  quote do not end it. So a different line in the same file that contains the dismissed quote
+  is dismissed too when it breaks the same rule, and is not named before publishing.
+  `template_check_dismissal` keeps the quote and who dismissed it.
 - **What is stored.** `template_check` keeps the owner, the hash, the conflicting quotes, the
   suggested wording, the model and the cost, never the rest of the text. Only results for the
   current draft and the latest published version are kept, and an Organization's go when it
   is deleted.
-- **What leaves the platform.** The Template's eight files go to the model provider, and the
-  editor says so. This includes Organizations that may not choose OpenRouter models for their
+- **What leaves the platform.** The Template's eight files go to the model provider. The
+  editor says so, also before the first save of a new Template and before an Agent's Override
+  Draft is created. This includes Organizations that may not choose OpenRouter models for their
   Agents.
 - **Cost.** The owner pays, from a LiteLLM key used only for its checks, limited to $20 per
   30 days and to the two models a check uses. An Organization's key is on its LiteLLM team, so
@@ -242,9 +248,10 @@ configuration page.
   `template_checks/constants.py`.
 
 While there are unsaved changes the editor lists only the conflicts from the last save whose
-quoted text is still there, so a warning never describes text that is gone. The publish
-confirmation names the open conflicts, or says that the check hasn't finished or that the text
-hasn't been checked, and never blocks publishing. Delivery state is in
+quoted text is still there, so a warning never describes text that is gone. Dismissed ones can
+still be shown and undone. The publish confirmation names the open conflicts, or says that the
+check is loading or hasn't finished or that the text hasn't been checked, and never blocks
+publishing. Delivery state is in
 [`template-conflict-checks/CHANGELOG.md`](template-conflict-checks/CHANGELOG.md).
 
 ### Author Organization Templates

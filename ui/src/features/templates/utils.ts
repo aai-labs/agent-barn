@@ -23,6 +23,8 @@ export const templateLineagesKey = (scope: TemplateScopeRef) =>
 export const templateSkillsKey = (scope: TemplateScopeRef) =>
   [...templatesKey.all, "skills", templateScopeCacheKey(scope)] as const;
 
+type Place = { start: number; line: number; wording: string; hasQuote: boolean; before: string };
+
 export type TemplateCheckSource = "draft" | "published";
 
 export type TemplateCheckAddress = {
@@ -32,6 +34,9 @@ export type TemplateCheckAddress = {
   queryKey: readonly unknown[];
   relatedKey: readonly unknown[];
 };
+
+export const CHECK_NOTICE =
+  "The check looks for lines that conflict with the platform rules. It sends the Template's files to the model provider.";
 
 const TEXT_LAYOUT = [
   "fontFamily",
@@ -164,6 +169,7 @@ export function conflictPlace({ file, firstLine, lastLine }: TemplateConflict): 
 export function remainingConflicts(
   conflicts: TemplateConflict[],
   files: TemplateFileValues,
+  savedFiles: TemplateFileValues,
 ): TemplateConflict[] {
   const taken = new Set<string>();
   return conflicts.flatMap((conflict) => {
@@ -171,15 +177,34 @@ export function remainingConflicts(
     if (!file) return [];
     const text = unixLines(files[file.key]);
     const quote = unixLines(conflict.quote);
-    const distance = (start: number) => Math.abs(lineAt(text, start) - conflict.firstLine);
-    const [nearest] = placesOf(text, quote)
-      .filter((start) => !taken.has(`${conflict.id}:${start}`))
-      .filter((start) => !isSuggestionApplied(text, start, quote, conflict.suggestion))
+    const wordings = [
+      quote,
+      ...conflicts
+        .filter((other) => other.file === conflict.file && unixLines(other.quote) === quote)
+        .map((other) => unixLines(other.suggestion ?? "")),
+    ];
+    const saved = placesOf(unixLines(savedFiles[file.key]), wordings, quote);
+    const current = placesOf(text, wordings, quote);
+    const listed = (place: Place, suggestion: string | null) => {
+      const lastLine = place.line + quote.split("\n").length - 1;
+      return [{ ...conflict, suggestion, firstLine: place.line, lastLine }];
+    };
+
+    const index = saved.findIndex((place) => place.hasQuote && place.line === conflict.firstLine);
+    if (index >= 0 && saved.length === current.length) {
+      const [was, now] = [saved[index], current[index]];
+      const isApplied = now.wording !== was.wording && now.wording === unixLines(conflict.suggestion ?? "");
+      if (!now.hasQuote || isApplied) return [];
+      const isCertain = saved.length === 1 || now.before === was.before;
+      return listed(now, isCertain ? conflict.suggestion : null);
+    }
+    const distance = (place: Place) => Math.abs(place.line - conflict.firstLine);
+    const [nearest] = current
+      .filter((place) => place.hasQuote && !taken.has(`${conflict.id}:${place.start}`))
       .sort((one, other) => distance(one) - distance(other));
-    if (nearest === undefined) return [];
-    taken.add(`${conflict.id}:${nearest}`);
-    const firstLine = lineAt(text, nearest);
-    return [{ ...conflict, firstLine, lastLine: firstLine + quote.split("\n").length - 1 }];
+    if (!nearest) return [];
+    taken.add(`${conflict.id}:${nearest.start}`);
+    return listed(nearest, null);
   });
 }
 
@@ -200,20 +225,25 @@ function lineAt(text: string, position: number): number {
   return text.slice(0, position).split("\n").length;
 }
 
-function placesOf(text: string, quote: string): number[] {
-  const places: number[] = [];
-  let start = text.indexOf(quote);
-  while (start >= 0) {
-    places.push(start);
-    start = text.indexOf(quote, start + quote.length);
-  }
-  return places;
-}
-
-function isSuggestionApplied(text: string, start: number, quote: string, suggestion: string | null) {
-  const applied = unixLines(suggestion ?? "");
-  const offset = applied.indexOf(quote);
-  return offset >= 0 && start >= offset && text.startsWith(applied, start - offset);
+function placesOf(text: string, wordings: string[], quote: string): Place[] {
+  const longestFirst = wordings
+    .filter(Boolean)
+    .sort((one, other) => other.length - one.length)
+    .map((wording) => wording.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  let previousEnd = 0;
+  return [...text.matchAll(new RegExp(longestFirst.join("|"), "g"))].map(({ index, 0: wording }) => {
+    const linesBefore = text.slice(previousEnd, index).split("\n");
+    const sameLine = linesBefore.pop() ?? "";
+    const lineAbove = linesBefore.filter((line) => line.trim()).at(-1) ?? "";
+    previousEnd = index + wording.length;
+    return {
+      start: index,
+      line: lineAt(text, index + Math.max(0, wording.indexOf(quote))),
+      wording,
+      hasQuote: wording.includes(quote),
+      before: `${lineAbove}\n${sameLine}`,
+    };
+  });
 }
 
 function quoteStart(text: string, quote: string, firstLine: number): number {

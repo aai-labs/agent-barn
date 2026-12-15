@@ -11,7 +11,7 @@ from injector import inject, singleton
 
 from api.core.config import Config
 from api.domains.agents.authorization import AgentAuthorization
-from api.domains.agents.models import AgentTemplateOverrideDraft
+from api.domains.agents.models import AgentTemplateOverrideDraft, AgentTemplateOverrideVersion
 from api.domains.agents.override_repository import AgentOverrideRepository
 from api.domains.auth.models import CurrentUserContext
 from api.domains.llm_providers.access import connection_slug
@@ -42,7 +42,12 @@ logger = logging.getLogger(__name__)
 TEMPLATE_FILES = ("soul", "identity", "user", "tools", "agents", "boot", "bootstrap", "heartbeat")
 
 type CheckedTemplate = (
-    PlatformTemplate | PlatformTemplateDraft | AgentTemplate | AgentTemplateDraft | AgentTemplateOverrideDraft
+    PlatformTemplate
+    | PlatformTemplateDraft
+    | AgentTemplate
+    | AgentTemplateDraft
+    | AgentTemplateOverrideDraft
+    | AgentTemplateOverrideVersion
 )
 
 
@@ -149,8 +154,10 @@ class TemplateCheckService:
 
     def files_for(self, check: TemplateCheck) -> Mapping[str, str] | None:
         owner = TemplateOwner(check.organization_id, check.template_key, check.agent_id)
-        for source in TemplateCheckSource:
-            template = self._find(owner, source)
+        templates: list[CheckedTemplate | None] = [self._find(owner, source) for source in TemplateCheckSource]
+        if check.organization_id is not None and check.agent_id is not None:
+            templates += self.agent_overrides.get_versions(check.agent_id, check.organization_id)[:1]
+        for template in templates:
             if template is not None:
                 files = template_files(template)
                 if input_hash(files) == check.input_hash:

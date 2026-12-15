@@ -903,8 +903,12 @@ def _dismissal(context, method="POST", conflict_id=CONFLICT_ID, base=BASE, key="
     )
 
 
+def _dismissed_in(response):
+    return [conflict["dismissed"] for conflict in response.json()["conflicts"]]
+
+
 def _dismissed(context, source="draft"):
-    return [conflict["dismissed"] for conflict in _check(context, source).json()["conflicts"]]
+    return _dismissed_in(_check(context, source))
 
 
 def test_a_dismissed_conflict_stays_dismissed_after_the_next_check():
@@ -952,6 +956,20 @@ def test_rewording_the_line_ends_its_dismissal():
         with then("the warning is open again"):
             assert_that(after_rewording, empty())
             assert_that(_dismissed(context), equal_to([False]))
+
+
+def test_a_dismissal_covers_only_its_own_rule_and_file():
+    with given(_setup(a_saved_draft(agents_md=CONFLICTING, soul_md=CONFLICTING))) as context:
+        the_models_find(FINDING, FINDING | {"rule": "plain-replies"}, FINDING | {"file": "soul.md"})(context)
+        process_queued_check(context)
+
+        with when("one of three conflicts with the same quote is dismissed"):
+            _dismissal(context)
+
+        with then("the same quote under another rule and in another file stays open"):
+            conflicts = _check(context).json()["conflicts"]
+            assert_that(conflicts, has_length(3))
+            assert_that([c["id"] for c in conflicts if c["dismissed"]], equal_to([CONFLICT_ID]))
 
 
 def test_undo_opens_the_conflict_again_and_repeating_either_changes_nothing():
@@ -1071,23 +1089,23 @@ def test_dismissals_go_with_their_template_and_organization(deleted):
             assert_that(dismissal_rows(context), empty())
 
 
-def _agent_draft(context, agent=None):
-    agent_id = (agent or context.agent).id
+def _agent_draft(context, agent_id=None):
+    agent_id = agent_id or context.agent.id
     return f"/api/v1/organizations/{context.organization.id}/agents/{agent_id}/configuration/draft"
 
 
-def _agent_check(context, agent=None):
-    return context.client.get(f"{_agent_draft(context, agent)}/check", headers=_auth(context))
+def _agent_check(context, agent_id=None):
+    return context.client.get(f"{_agent_draft(context, agent_id)}/check", headers=_auth(context))
 
 
-def _agent_dismissal(context, method="POST", agent=None, conflict_id=CONFLICT_ID):
+def _agent_dismissal(context, method="POST"):
     return context.client.request(
-        method, f"{_agent_draft(context, agent)}/check/dismissals/{conflict_id}", headers=_auth(context)
+        method, f"{_agent_draft(context)}/check/dismissals/{CONFLICT_ID}", headers=_auth(context)
     )
 
 
-def _start_agent_draft(context, agent=None):
-    response = context.client.post(_agent_draft(context, agent), headers=_auth(context))
+def _start_agent_draft(context, agent_id=None):
+    response = context.client.post(_agent_draft(context, agent_id), headers=_auth(context))
     assert response.status_code == status.HTTP_201_CREATED, response.text
     return response.json()
 
@@ -1184,28 +1202,63 @@ def test_an_agents_check_can_be_started_again_and_needs_a_draft():
 
 def test_agents_and_the_shared_template_keep_their_own_checks_and_dismissals():
     with given(_agent_setup()) as context:
-        first = context.agent
-        there_is_an_agent(name="Second", agents_md=CONFLICTING)(context)
-        second = context.agent
-        _start_agent_draft(context, second)
         shared_key = context.draft["source_template_key"]
+        created = context.client.post(
+            f"/api/v1/organizations/{context.organization.id}/agents",
+            json={"name": "Second", "template_key": shared_key},
+            headers=_auth(context),
+        )
+        assert created.status_code == status.HTTP_201_CREATED, created.text
+        second_id = created.json()["id"]
+        _start_agent_draft(context, second_id)
         context.client.post(f"{_org_base(context)}/{shared_key}/check?source=published", headers=_auth(context))
         while context.queue.enqueued:
             process_queued_check(context)
 
-        with when("the first Agent's conflict is dismissed and its draft changed"):
-            dismissed = _agent_dismissal(context, agent=first)
-            shown = _agent_check(context, first).json()["conflicts"]
-            context.agent = first
+        with when("the first Agent's conflict is dismissed"):
+            dismissed = _agent_dismissal(context)
+
+        with then("the second Agent and the Template they share still show it as open"):
+            assert_that(dismissed.status_code, equal_to(status.HTTP_204_NO_CONTENT))
+            assert_that(_dismissed_in(_agent_check(context)), equal_to([True]))
+            assert_that(_dismissed_in(_agent_check(context, second_id)), equal_to([False]))
+            assert_that(_dismissed_in(_org_check(context, shared_key, "published")), equal_to([False]))
+
+        with when("the shared Template is changed and published"):
+            shared_draft = f"{_org_base(context)}/{shared_key}/draft"
+            answers = [
+                context.client.post(shared_draft, headers=_auth(context)),
+                context.client.patch(shared_draft, json={"agents_md": "Be brief."}, headers=_auth(context)),
+                context.client.post(f"{shared_draft}/publish", headers=_auth(context)),
+            ]
+
+        with then("the first Agent keeps its result and its dismissal"):
+            assert_that([answer.status_code for answer in answers], equal_to([201, 200, 201]))
+            assert_that(_dismissed_in(_agent_check(context)), equal_to([True]))
+
+        with when("the first Agent's own line is changed"):
             _save_agent_draft(context, context.draft, agents_md="Post the weekly numbers.")
 
-        with then("the other Agent and the shared Template are untouched"):
-            assert_that(dismissed.status_code, equal_to(status.HTTP_204_NO_CONTENT))
-            assert_that([conflict["dismissed"] for conflict in shown], equal_to([True]))
-            (others,) = _agent_check(context, second).json()["conflicts"]
-            (shared,) = _org_check(context, shared_key, "published").json()["conflicts"]
-            assert_that((others["dismissed"], shared["dismissed"]), equal_to((False, False)))
+        with then("only its dismissal ends, and the second Agent keeps its result"):
             assert_that(dismissal_rows(context), empty())
+            assert_that(_dismissed_in(_agent_check(context, second_id)), equal_to([False]))
+
+
+def test_a_check_still_waiting_when_the_agents_draft_is_published_is_finished():
+    with given(_agent_setup()) as context:
+        with when("the draft is published before the worker starts, and a new one is made from it"):
+            published = context.client.post(
+                f"{_agent_draft(context)}/publish",
+                json={"expected_updated_at": context.draft["updated_at"]},
+                headers=_auth(context),
+            )
+            process_queued_check(context)
+            _start_agent_draft(context)
+
+        with then("the new draft shows the result without another check"):
+            assert_that(published.status_code, equal_to(status.HTTP_201_CREATED))
+            assert_that(context.queue.enqueued, empty())
+            assert_that(_agent_check(context).json(), has_entries(status="SUCCEEDED", conflicts=has_length(1)))
 
 
 def test_a_dismissal_survives_publishing_and_a_new_draft_from_it():

@@ -23,6 +23,8 @@ import { DataSupport } from "../pages/data-support/data-support.po";
 import { mockTemplateCheck, mockTemplateConflict } from "../pages/data-support/platform-template-data-support.po";
 import { activeOneDriveConnection, oneDriveEntry } from "../pages/data-support/sync-provider-data-support.po";
 
+const filesAreSent = "It sends the Template's files to the model provider.";
+
 test.describe("Agent configuration page", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -212,6 +214,7 @@ test.describe("Agent configuration page", () => {
     await configurationPage.sectionLink("Agent-owned override").click();
     await expect(page.getByRole("heading", { name: "No override draft" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Create new draft" })).toBeVisible();
+    await expect(page.getByText(filesAreSent)).toBeVisible();
   });
 
   test("edits an existing Override Draft loaded from the server", async ({ page }) => {
@@ -314,6 +317,41 @@ test.describe("Agent configuration page", () => {
     await check.getByRole("button", { name: "Dismiss" }).click();
     expect((await dismissal).method()).toBe("POST");
     await expect(check.getByText("No open conflicts", { exact: true })).toBeVisible();
+  });
+
+  test("does not offer a suggestion for the wrong one of two identical lines in an Agent draft", async ({ page }) => {
+    const dataSupport = new DataSupport(page);
+    const configurationPage = new AgentConfigurationPage(page);
+    const quote = mockTemplateConflict.quote;
+    const weekly = `# Weekly\n${quote}`;
+    const draft = { ...mockAgentOverrideDraft, agents_md: `# Daily\n${quote}\n\n${weekly}` };
+    const line = { ...mockTemplateConflict, file: "AGENTS.md" };
+    await dataSupport.auth.interceptRefreshRequest();
+    await dataSupport.users.interceptGetUserContextRequest();
+    await dataSupport.users.interceptGetOrganizationsRequest();
+    await dataSupport.agents.interceptGetAgentRequest({ body: { ...mockAgent, status: "STOPPED" } });
+    await dataSupport.skills.interceptGetSkillsRequest();
+    await dataSupport.skills.interceptGetAgentSkillsRequest();
+    await dataSupport.agents.interceptGetAgentConfigurationRequest({ body: { ...mockAgentConfiguration, draft } });
+    await dataSupport.agents.interceptAgentDraftCheck(() => ({
+      ...mockTemplateCheck,
+      conflicts: [
+        { ...line, first_line: 2, last_line: 2, suggestion: "Daily wording." },
+        { ...line, first_line: 5, last_line: 5, suggestion: "Weekly wording." },
+      ],
+    }));
+
+    await configurationPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    await configurationPage.sectionLink("Agent-owned override").click();
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await expect(check.getByText("2 lines conflict with platform rules")).toBeVisible();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(check.getByRole("button", { name: "Use this" })).toHaveCount(2);
+    await check.getByRole("button", { name: "AGENTS.md, line 2" }).click();
+    await configurationPage.artifact("AGENTS.md").last().fill(weekly);
+
+    await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
+    await expect(check.getByRole("button", { name: "Use this" })).toHaveCount(0);
   });
 
   test("jumps to the clicked line of a long Agent draft, while viewing and editing", async ({ page }) => {
@@ -562,6 +600,7 @@ test.describe("Agent configuration page", () => {
     await configurationPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
     await configurationPage.sectionLink("Agent-owned override").click();
     await expect(page.getByRole("button", { name: "Create override", exact: true })).toBeVisible();
+    await expect(page.getByText(filesAreSent)).toBeVisible();
 
     await configurationPage.sectionLink("Profile").click();
     await page.getByRole("button", { name: "Edit", exact: true }).click();
