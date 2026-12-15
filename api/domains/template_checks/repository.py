@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from injector import inject, singleton
-from sqlalchemy import and_, delete, or_, text, update
+from sqlalchemy import ColumnElement, and_, delete, or_, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, col, select
 
@@ -16,7 +16,13 @@ from api.domains.template_checks.constants import (
     TEMPLATE_CHECK_QUEUED_STALE_AFTER_SECONDS,
     TEMPLATE_CHECK_STALE_AFTER_SECONDS,
 )
-from api.domains.template_checks.models import TemplateCheck, TemplateCheckError, TemplateCheckStatus
+from api.domains.template_checks.models import (
+    TemplateCheck,
+    TemplateCheckDismissal,
+    TemplateCheckError,
+    TemplateCheckStatus,
+    TemplateOwner,
+)
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 
 
@@ -27,31 +33,30 @@ class TemplateCheckRepository:
     delegate: PostgresRepositoryDelegate
 
     @contextmanager
-    def locked(self, organization_id: UUID | None, template_key: str) -> Iterator[None]:
+    def locked(self, owner: TemplateOwner) -> Iterator[None]:
         with Session(self.delegate.engine) as session:
             session.connection().execute(
                 text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-                {"key": f"template-check:{organization_id or 'platform'}:{template_key}"},
+                {"key": _lock_key(owner)},
             )
             yield
 
-    def find(self, organization_id: UUID | None, template_key: str, input_hash: str) -> TemplateCheck | None:
-        self._expire_abandoned(organization_id, template_key)
+    def find(self, owner: TemplateOwner, input_hash: str) -> TemplateCheck | None:
+        self._expire_abandoned(owner)
         with Session(self.delegate.engine) as session:
             return session.exec(
-                select(TemplateCheck).where(
-                    col(TemplateCheck.organization_id) == organization_id,
-                    col(TemplateCheck.template_key) == template_key,
-                    col(TemplateCheck.input_hash) == input_hash,
-                )
+                select(TemplateCheck)
+                .where(*_owned_by(TemplateCheck, owner), col(TemplateCheck.input_hash) == input_hash)
+                .order_by(col(TemplateCheck.queued_at).desc())
             ).first()
 
-    def queue(self, organization_id: UUID | None, template_key: str, input_hash: str) -> UUID | None:
-        self._expire_abandoned(organization_id, template_key)
+    def queue(self, owner: TemplateOwner, input_hash: str) -> UUID | None:
+        self._expire_abandoned(owner)
         now = datetime.now(UTC)
         fresh = TemplateCheck(
-            organization_id=organization_id,
-            template_key=template_key,
+            organization_id=owner.organization_id,
+            agent_id=owner.agent_id,
+            template_key=owner.template_key,
             input_hash=input_hash,
             created_at=now,
             updated_at=now,
@@ -78,15 +83,36 @@ class TemplateCheckRepository:
             session.commit()
             return queued
 
-    def keep_only(self, organization_id: UUID | None, template_key: str, input_hashes: Collection[str]) -> None:
+    def keep_only(self, owner: TemplateOwner, input_hashes: Collection[str]) -> None:
         with Session(self.delegate.engine) as session:
             session.exec(
                 delete(TemplateCheck).where(
-                    col(TemplateCheck.organization_id) == organization_id,
-                    col(TemplateCheck.template_key) == template_key,
+                    *_owned_by(TemplateCheck, owner),
                     col(TemplateCheck.input_hash).not_in(list(input_hashes)),
                 )
             )
+            session.commit()
+
+    def dismissals(self, owner: TemplateOwner) -> list[TemplateCheckDismissal]:
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(TemplateCheckDismissal).where(
+                        *_owned_by(TemplateCheckDismissal, owner),
+                    )
+                ).all()
+            )
+
+    def save_dismissal(self, dismissal: TemplateCheckDismissal) -> None:
+        with Session(self.delegate.engine) as session:
+            session.add(dismissal)
+            session.commit()
+
+    def delete_dismissals(self, dismissal_ids: Collection[UUID]) -> None:
+        if not dismissal_ids:
+            return
+        with Session(self.delegate.engine) as session:
+            session.exec(delete(TemplateCheckDismissal).where(col(TemplateCheckDismissal.id).in_(list(dismissal_ids))))
             session.commit()
 
     def claim(self, check_id: UUID) -> TemplateCheck | None:
@@ -138,7 +164,7 @@ class TemplateCheckRepository:
             session.commit()
             return check
 
-    def _expire_abandoned(self, organization_id: UUID | None, template_key: str) -> None:
+    def _expire_abandoned(self, owner: TemplateOwner) -> None:
         now = datetime.now(UTC)
         running_since = now - timedelta(seconds=TEMPLATE_CHECK_STALE_AFTER_SECONDS)
         queued_since = now - timedelta(seconds=TEMPLATE_CHECK_QUEUED_STALE_AFTER_SECONDS)
@@ -156,8 +182,7 @@ class TemplateCheckRepository:
             session.exec(
                 update(TemplateCheck)
                 .where(
-                    col(TemplateCheck.organization_id) == organization_id,
-                    col(TemplateCheck.template_key) == template_key,
+                    *_owned_by(TemplateCheck, owner),
                     abandoned,
                 )
                 .values(
@@ -168,3 +193,21 @@ class TemplateCheckRepository:
                 )
             )
             session.commit()
+
+
+def _lock_key(owner: TemplateOwner) -> str:
+    if owner.agent_id is not None:
+        return f"template-check:agent:{owner.agent_id}"
+    return f"template-check:{owner.organization_id or 'platform'}:{owner.template_key}"
+
+
+def _owned_by(
+    model: type[TemplateCheck | TemplateCheckDismissal], owner: TemplateOwner
+) -> tuple[ColumnElement[bool], ...]:
+    if owner.agent_id is not None:
+        return (col(model.organization_id) == owner.organization_id, col(model.agent_id) == owner.agent_id)
+    return (
+        col(model.organization_id) == owner.organization_id,
+        col(model.template_key) == owner.template_key,
+        col(model.agent_id).is_(None),
+    )

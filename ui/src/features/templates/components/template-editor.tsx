@@ -11,6 +11,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
@@ -22,15 +23,19 @@ import {
   useStartTemplateDraft,
   useUpdateTemplateDraft,
 } from "../hooks/use-template-actions";
+import { useTemplateCheckAddress } from "../hooks/use-template-check-address";
 import { useTemplateSkills } from "../hooks/use-template-skills";
 import { useTemplateDraft } from "../hooks/use-template-draft";
 import { useTemplateVersions } from "../hooks/use-template-versions";
-import type { TemplateLineageSummary } from "../schemas";
+import type { TemplateConflict, TemplateLineageSummary } from "../schemas";
 import { type TemplateScopeRef, templateSkillScope } from "../scope";
 import {
   blankTemplateFiles,
+  CHECK_NOTICE,
   formFromDraft,
   requiredSkillPayload,
+  showQuote,
+  withSuggestion,
   type TemplateFileKey,
   type TemplateForm,
 } from "../utils";
@@ -39,6 +44,7 @@ import { TemplatePublishedView } from "./template-published-view";
 import { PlatformTemplateSkillCheckbox } from "./platform-template-skill-checkbox";
 import { PlatformTemplateSkillGroup } from "./platform-template-skill-group";
 import { TemplateCheckPanel } from "./template-check-panel";
+import { TemplatePublishCheck } from "./template-publish-check";
 
 type ConfirmationKind = "publish" | "discard" | "close" | "view-published";
 
@@ -126,6 +132,8 @@ export function TemplateEditor({
     null,
   );
   const initializedDraftId = useRef<string | null>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const checkAddress = useTemplateCheckAddress(scope, templateKey ?? "", "draft");
 
   const currentDraft = draft ?? startDraft.data;
   const canEdit = isNew || Boolean(currentDraft);
@@ -179,10 +187,25 @@ export function TemplateEditor({
     setDirty(true);
   }
 
-  function setFileValue(value: string) {
+  function openConflict(file: TemplateFileKey, conflict: TemplateConflict) {
+    flushSync(() => setSelectedFile(file));
+    showQuote(tabsRef.current, conflict.quote, conflict.firstLine);
+  }
+
+  function applySuggestion(file: TemplateFileKey, conflict: TemplateConflict) {
+    const text = withSuggestion(form.files[file], conflict);
+    if (text === null || conflict.suggestion === null) return;
+    flushSync(() => {
+      setSelectedFile(file);
+      setFileValue(file, text);
+    });
+    showQuote(tabsRef.current, conflict.suggestion, conflict.firstLine);
+  }
+
+  function setFileValue(file: TemplateFileKey, value: string) {
     patchForm((previous) => ({
       ...previous,
-      files: { ...previous.files, [selectedFile]: value },
+      files: { ...previous.files, [file]: value },
     }));
   }
 
@@ -389,27 +412,30 @@ export function TemplateEditor({
           isPending: publishDraft.isPending,
           icon: <Upload size={18} />,
           children: (
-            <div
-              className="mt-5 rounded-xl px-4 py-3"
-              style={{
-                background: "var(--bg-soft)",
-                border: "1px solid var(--line)",
-              }}
-            >
+            <>
+              {templateKey && <TemplatePublishCheck address={checkAddress} />}
               <div
-                className="text-[12.5px] font-semibold"
-                style={{ color: "var(--ink-2)" }}
+                className="mt-5 rounded-xl px-4 py-3"
+                style={{
+                  background: "var(--bg-soft)",
+                  border: "1px solid var(--line)",
+                }}
               >
-                What happens next
+                <div
+                  className="text-[12.5px] font-semibold"
+                  style={{ color: "var(--ink-2)" }}
+                >
+                  What happens next
+                </div>
+                <div
+                  className="mt-1 text-[12.5px] leading-[1.5]"
+                  style={{ color: "var(--ink-3)" }}
+                >
+                  A new immutable version will be created and this draft will be
+                  cleared. Existing agents stay on their current versions.
+                </div>
               </div>
-              <div
-                className="mt-1 text-[12.5px] leading-[1.5]"
-                style={{ color: "var(--ink-3)" }}
-              >
-                A new immutable version will be created and this draft will be
-                cleared. Existing agents stay on their current versions.
-              </div>
-            </div>
+            </>
           ),
         }
       : confirmation === "discard"
@@ -572,7 +598,7 @@ export function TemplateEditor({
             style={{ color: "var(--ink-3)" }}
           >
             {isNew
-              ? "Define the prompt artifacts and required skills for this template. Save it as a draft before publishing."
+              ? `Define the prompt artifacts and required skills for this template. Save it as a draft before publishing. Saving the draft checks it. ${CHECK_NOTICE}`
               : "Edit the draft Markdown artifacts and required skills. Published versions remain immutable."}
           </p>
         </div>
@@ -721,26 +747,28 @@ export function TemplateEditor({
                 {!isNew && templateKey && (
                   <TemplateCheckPanel
                     key={currentDraft?.updatedAt}
-                    scope={scope}
-                    templateKey={templateKey}
-                    source="draft"
-                    dirty={dirty}
-                    onOpenFile={setSelectedFile}
+                    address={checkAddress}
+                    unsavedFiles={dirty ? form.files : undefined}
+                    savedFiles={currentDraft}
+                    onOpenConflict={openConflict}
+                    onUseSuggestion={applySuggestion}
                   />
                 )}
-                <PlatformTemplateArtifactTabs
-                  value={selectedFile}
-                  onValueChange={setSelectedFile}
-                  renderContent={({ key, label }) => (
-                    <textarea
-                      className="af-input font-mono text-[12.5px] leading-[1.65] resize-y min-h-[360px]"
-                      aria-label={`${label} content`}
-                      value={form.files[key]}
-                      onChange={(event) => setFileValue(event.target.value)}
-                      spellCheck={false}
-                    />
-                  )}
-                />
+                <div ref={tabsRef}>
+                  <PlatformTemplateArtifactTabs
+                    value={selectedFile}
+                    onValueChange={setSelectedFile}
+                    renderContent={({ key, label }) => (
+                      <textarea
+                        className="af-input font-mono text-[12.5px] leading-[1.65] resize-y min-h-[360px]"
+                        aria-label={`${label} content`}
+                        value={form.files[key]}
+                        onChange={(event) => setFileValue(key, event.target.value)}
+                        spellCheck={false}
+                      />
+                    )}
+                  />
+                </div>
               </section>
 
               <section className="flex flex-col gap-3">

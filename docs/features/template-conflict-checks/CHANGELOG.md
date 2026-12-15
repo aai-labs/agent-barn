@@ -1,7 +1,7 @@
 # Template conflict checks — change log
 
 Status: Active
-Epic: AF-556
+Epic: AF-556, AF-560
 Related context: [`../templates-and-skills.md`](../templates-and-skills.md#template-checks), [`../decisions.md`](../decisions.md), [`../agent-coworker/CHANGELOG.md`](../agent-coworker/CHANGELOG.md)
 
 An Agent's instructions are its Template plus the rules Agent Barn adds when it starts.
@@ -27,16 +27,67 @@ A Template Check finds those lines and quotes them, so the owner can edit them.
 
 ## Current state
 
-- Delivered: checks of built-in Templates in the Platform View, and of an Organization's own
-  Templates in its settings.
+- Delivered: checks of built-in Templates in the Platform View, of an Organization's own
+  Templates in its settings, and of an Agent's Override Draft on its page. A conflict opens
+  at its line, can be dismissed, and shows a suggested wording when there is a usable one. The
+  publish confirmation names the open ones.
 - In transition: none.
-- Next: warnings in the file with Dismiss and the affected Agents.
-- Later: suggested wording,
-  conflicts in the publish confirmation, the Agent Template Override editor, and a check
-  for developers who change a platform rule.
+- Next: none.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-15 — AF-560 — fixes from the review
+
+- Fixed: "Use this" could put the suggestion for one line in the place of an identical one. With
+  unsaved changes it is now offered only when it is certain which line the suggestion is for.
+- Fixed: a check still waiting when an Agent's Override Draft is published is finished instead
+  of failing.
+- Fixed: a dismissal can be undone while there are unsaved changes, also after the last open
+  conflict was dismissed.
+- Added: a notice that the files go to the model provider, before the first save of a new
+  Template and before an Override Draft is created.
+- Changed: the publish confirmation says when the check is still loading.
+
+### 2026-12-15 — AF-560 — an Agent's own Template
+
+- Delivered: starting or saving an Agent's Override Draft checks it, and the Agent's page has
+  the same panel, "Use this", dismissals and publish confirmation as a shared Template.
+- Changed: `template_check` and `template_check_dismissal` have an optional `agent_id`, so an
+  Agent's results are kept apart from those of the Template it was copied from. New routes
+  under `/organizations/{organization_id}/agents/{agent_id}/configuration/draft/check`.
+- Permissions: every route needs `agent.update` on the Agent.
+
+### 2026-12-15 — AF-560 — open conflicts in the publish confirmation
+
+- Delivered: before a draft is published, the confirmation names the file and line of each
+  open conflict, or says that the check hasn't finished or that the text hasn't been checked.
+  Publishing is never blocked, and dismissed conflicts are not counted.
+
+### 2026-12-15 — AF-560 — suggested wording
+
+- Delivered: a conflict shows a suggested wording, and "Use this" in the editor puts it in
+  place of the quoted text. The draft stays unsaved until the owner saves it. While there are
+  unsaved changes the panel keeps the conflicts whose quoted text is still there.
+- Changed: each conflict in the check response has a `suggestion`, or `null`. The decision
+  model no longer rejects a suggestion for changing more than the rule requires. One that
+  still breaks the rule, or contains a link placeholder or a web address the quoted text does
+  not have, is withheld.
+- Checked first: at least 12 of 15 suggestions from the test Templates were judged usable.
+  Two repeated the sentence before the quoted text.
+- Follow-up: the decision model's questions are part of the hash, so every Template shows
+  "Not checked for conflicts yet" until someone saves it or clicks "Check now".
+
+### 2026-12-15 — AF-560 — show a conflict in its file, and dismiss it
+
+- Delivered: clicking a conflict opens its file, selects the text and scrolls to it, in the
+  editor and the published view. Dismiss hides a conflict for everyone who manages the
+  Template, until its quoted text is gone, and Undo brings it back.
+- Changed: new table `template_check_dismissal` (migration `c4e9a1d7b635`). Each conflict in
+  the check response has an `id` and `dismissed`. `POST` and `DELETE
+  …/{template_key}/check/dismissals/{conflict_id}` exist for built-in and Organization
+  Templates.
+- Changed: a check for developers who change a platform rule is no longer planned.
 
 ### 2026-12-14 — AF-556 — review fixes
 

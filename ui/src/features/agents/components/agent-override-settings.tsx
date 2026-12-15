@@ -1,9 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FileText, Loader2, Pencil, Send } from "lucide-react";
+import { flushSync } from "react-dom";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
+import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
+import { TemplateCheckPanel } from "@/features/templates/components/template-check-panel";
+import { TemplatePublishCheck } from "@/features/templates/components/template-publish-check";
+import type { TemplateConflict } from "@/features/templates/schemas";
+import {
+  CHECK_NOTICE,
+  showQuote,
+  TEMPLATE_FILES,
+  withSuggestion,
+  type TemplateCheckAddress,
+  type TemplateFileKey,
+} from "@/features/templates/utils";
 import { toastError } from "@/shared/toast";
 import {
   usePublishAgentOverride,
@@ -11,6 +24,7 @@ import {
   useUpdateAgentOverrideDraft,
 } from "../hooks/use-agent-override-actions";
 import type { AgentConfiguration, AgentOverrideDraft } from "../schemas";
+import { agentsKey } from "../utils";
 import { AgentConfigurationOverrideHistory } from "./configuration-override-history";
 import { ConfigurationReadOnlySnapshot } from "./configuration-read-only-snapshot";
 import { AgentOverrideDraftEditor } from "./configuration-draft-editor";
@@ -42,10 +56,21 @@ export function AgentOverrideSettings({
   const [draftOverride, setDraftOverride] = useState<AgentOverrideDraft | null>(null);
   const [formOverride, setFormOverride] = useState<DraftForm | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [openFile, setOpenFile] = useState<TemplateFileKey>("soulMd");
+  const draftRef = useRef<HTMLDivElement>(null);
+  const checkAddress: TemplateCheckAddress = {
+    path: `${useOrganizationApiBase()}/agents/${agentId}/configuration/draft/check`,
+    query: "",
+    source: "draft",
+    queryKey: agentsKey.draftCheck(agentId),
+    relatedKey: agentsKey.draftCheck(agentId),
+  };
   const activeDraft = draftOverride ?? configuration.draft;
   const form = formOverride ?? (activeDraft ? draftToForm(activeDraft) : null);
   const activeOverride = configuration.active.pinType === "override";
   const isEditingDraft = editing && canEdit;
+  const hasUnsavedFiles =
+    isEditingDraft && TEMPLATE_FILES.some(({ key }) => form?.[key] !== activeDraft?.[key]);
 
   function createDraft() {
     startDraftMutation.mutate(agentId, {
@@ -65,6 +90,21 @@ export function AgentOverrideSettings({
 
   function handleChange(field: DraftTextField, value: string) {
     setFormOverride((current) => (current ? { ...current, [field]: value } : current));
+  }
+
+  function openConflict(file: TemplateFileKey, conflict: TemplateConflict) {
+    flushSync(() => setOpenFile(file));
+    showQuote(draftRef.current, conflict.quote, conflict.firstLine);
+  }
+
+  function applySuggestion(file: TemplateFileKey, conflict: TemplateConflict) {
+    const text = form && withSuggestion(form[file], conflict);
+    if (text === null || conflict.suggestion === null) return;
+    flushSync(() => {
+      setOpenFile(file);
+      handleChange(file, text);
+    });
+    showQuote(draftRef.current, conflict.suggestion, conflict.firstLine);
   }
 
   function handleRequirementsChange(requiredSkillIds: string[], requiredSkillGroups: RequiredSkillGroupDraft[]) {
@@ -131,6 +171,11 @@ export function AgentOverrideSettings({
                   ? "Create a new private draft from the active override when you need another Agent-specific revision."
                   : "This Agent currently uses its shared template. Create a private draft when you need Agent-specific instructions."}
               </p>
+              {canEdit && (
+                <p className="mb-0 mt-1 max-w-xl text-[0.82rem]" style={{ color: "var(--ink-3)" }}>
+                  Creating the draft checks it. {CHECK_NOTICE}
+                </p>
+              )}
             </div>
             {canEdit && (
               <button type="button" className="af-btn af-btn-primary" disabled={startDraftMutation.isPending} onClick={createDraft}>
@@ -143,40 +188,57 @@ export function AgentOverrideSettings({
 
         {activeOverride && <ConfigurationReadOnlySnapshot snapshot={configuration.active} title="Active override" />}
 
+        {activeDraft && form && canEdit && (
+          <TemplateCheckPanel
+            key={activeDraft.updatedAt}
+            address={checkAddress}
+            unsavedFiles={hasUnsavedFiles ? form : undefined}
+            savedFiles={activeDraft}
+            onOpenConflict={openConflict}
+            onUseSuggestion={isEditingDraft ? applySuggestion : undefined}
+          />
+        )}
+
         {activeDraft && form && (
-          isEditingDraft ? (
-            <AgentOverrideDraftEditor
-              draft={activeDraft}
-              form={form}
-              onChange={handleChange}
-              onRequirementsChange={handleRequirementsChange}
-              onSave={saveDraft}
-              onCancel={cancelEditing}
-              isSaving={updateDraft.isPending}
-            />
-          ) : (
-            <ConfigurationReadOnlySnapshot
-              snapshot={activeDraft}
-              title="Override draft"
-              actions={
-                canEdit && (
-                  <>
-                    <button type="button" className="af-btn" onClick={startEditing}>
-                      <Pencil size={14} /> Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="af-btn af-btn-primary"
-                      disabled={publishDraft.isPending}
-                      onClick={() => setPublishOpen(true)}
-                    >
-                      <Send size={14} /> Publish
-                    </button>
-                  </>
-                )
-              }
-            />
-          )
+          <div ref={draftRef}>
+            {isEditingDraft ? (
+              <AgentOverrideDraftEditor
+                draft={activeDraft}
+                form={form}
+                onChange={handleChange}
+                onRequirementsChange={handleRequirementsChange}
+                onSave={saveDraft}
+                onCancel={cancelEditing}
+                isSaving={updateDraft.isPending}
+                openFile={openFile}
+                onOpenFile={setOpenFile}
+              />
+            ) : (
+              <ConfigurationReadOnlySnapshot
+                snapshot={activeDraft}
+                title="Override draft"
+                openFile={openFile}
+                onOpenFile={setOpenFile}
+                actions={
+                  canEdit && (
+                    <>
+                      <button type="button" className="af-btn" onClick={startEditing}>
+                        <Pencil size={14} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="af-btn af-btn-primary"
+                        disabled={publishDraft.isPending}
+                        onClick={() => setPublishOpen(true)}
+                      >
+                        <Send size={14} /> Publish
+                      </button>
+                    </>
+                  )
+                }
+              />
+            )}
+          </div>
         )}
 
         {configuration.overrideVersions.length > 0 && (
@@ -192,7 +254,9 @@ export function AgentOverrideSettings({
         pendingLabel="Publishing…"
         onConfirm={() => void publish()}
         isPending={publishDraft.isPending}
-      />
+      >
+        {activeDraft && <TemplatePublishCheck address={checkAddress} />}
+      </ConfirmationDialog>
     </>
   );
 }

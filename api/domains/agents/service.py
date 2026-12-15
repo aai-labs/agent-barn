@@ -254,6 +254,8 @@ from api.domains.shared_credentials.models import SharedCredential
 from api.domains.shared_credentials.repository import SharedCredentialRepository
 from api.domains.skills.models import PinnedSkill, Skill, SkillVersion, derive_tools_pointer
 from api.domains.skills.repository import SkillRepository
+from api.domains.template_checks.models import TemplateCheckSource
+from api.domains.template_checks.service import TemplateCheckService
 from api.domains.templates.models import AgentTemplate, PlatformTemplate, TemplateRead
 from api.domains.templates.renderer import render_template
 from api.domains.templates.repository import TemplateRepository
@@ -600,6 +602,7 @@ class AgentService:
     usage: UsageGuard
     llm_provider_access: LlmProviderAccessLookup
     key_models: AgentKeyModelService
+    checks: TemplateCheckService
 
     def _org_id(self, context: CurrentUserContext) -> UUID:
         return context.require_current_user_organization().organization_id
@@ -1900,7 +1903,9 @@ class AgentService:
                 skills=self.override_repository.get_skills_for_draft(existing.id),
                 author=self.override_repository.get_author(existing.created_by_user_id),
             )
-        return self._create_override_draft(agent, org_id, context)[0]
+        started = self._create_override_draft(agent, org_id, context)[0]
+        self.checks.check_changed_text(started.source_template_key, TemplateCheckSource.DRAFT, org_id, agent.id)
+        return started
 
     def _create_override_draft(
         self, agent: Agent, org_id: UUID, context: CurrentUserContext
@@ -1981,6 +1986,7 @@ class AgentService:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        self.checks.check_changed_text(saved.source_template_key, TemplateCheckSource.DRAFT, org_id, agent.id)
         return self._override_draft_read(
             saved,
             skills=self.override_repository.get_skills_for_draft(saved.id),

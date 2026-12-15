@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, replace
 
 from api.domains.template_checks.models import TemplateCheckError
 from api.domains.template_checks.prompts import FINDER_PROMPT, JUDGE_QUESTIONS
-from api.domains.template_checks.rules import PlatformRule, platform_rules
+from api.domains.template_checks.rules import CONNECT_LINK, SETTINGS_LINK, PlatformRule, platform_rules
 
 PASSES = 2
 ATTEMPTS = 2
@@ -16,6 +16,7 @@ MAX_FINDINGS = 60
 MAX_SUGGESTION_CHARS = 600
 JUDGE_CUTOFF = 0.5
 CONTEXT_LINES = 6
+WEB_ADDRESS = re.compile(r"(?:https?://|www\.)\S*[\w/]", re.IGNORECASE)
 
 Message = dict[str, str]
 
@@ -30,7 +31,6 @@ class TemplateCheckFailed(Exception):
 class Verdict:
     breaks: float
     remains: float
-    changes_more: float
 
 
 @dataclass(frozen=True)
@@ -74,7 +74,7 @@ def find_conflicts(
         verdict = _with_retry(lambda found=found, rule=rule: judge(found, rule, files))
         if verdict.breaks < JUDGE_CUTOFF:
             continue
-        if max(verdict.remains, verdict.changes_more) >= JUDGE_CUTOFF:
+        if verdict.remains >= JUDGE_CUTOFF or _has_unusable_link(found):
             found = replace(found, suggestion=None)
         conflicts.append(found)
     order = list(files)
@@ -178,6 +178,12 @@ def _locate(
         rule_id=rule,
         suggestion=suggestion.strip() if usable else None,
     )
+
+
+def _has_unusable_link(conflict: Conflict) -> bool:
+    suggestion = conflict.suggestion or ""
+    new_addresses = set(WEB_ADDRESS.findall(suggestion)) - set(WEB_ADDRESS.findall(conflict.quote))
+    return bool(new_addresses) or SETTINGS_LINK in suggestion or CONNECT_LINK in suggestion
 
 
 def _same_place(one: Conflict, other: Conflict) -> bool:

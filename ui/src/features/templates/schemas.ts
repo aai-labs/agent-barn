@@ -131,13 +131,17 @@ export const TemplateCheckSchema = z.object({
     .nullable(),
   conflicts: z.array(
     z.object({
+      id: z.string(),
       file: z.string(),
       quote: z.string(),
       firstLine: z.number().int(),
       lastLine: z.number().int(),
       rule: z.string(),
+      suggestion: z.string().nullable(),
+      dismissed: z.boolean(),
     }),
   ),
   finishedAt: z.string().nullable(),
 });
 export type TemplateCheck = z.infer<typeof TemplateCheckSchema>;
+export type TemplateConflict = TemplateCheck["conflicts"][number];
