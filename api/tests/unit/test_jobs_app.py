@@ -69,6 +69,23 @@ def test_a_job_is_attempted_as_often_as_its_cronjob(job: Job) -> None:
     assert job.retries == (int(limit.group(1)) if limit else 6)
 
 
+def test_the_chart_can_move_exactly_the_registrys_jobs_to_the_engine() -> None:
+    # `agentbarn-api.jobSwitches` decides, per job, CronJob or engine; a job missing there
+    # could not be moved, and one only there would be a name the worker refuses.
+    helpers = (TEMPLATES / "_helpers.tpl").read_text()
+    switches = re.search(r'define "agentbarn-api\.jobSwitches" -\}\}\n(.*?)\{\{- end \}\}', helpers, re.DOTALL)
+    assert switches is not None
+    names = [line.split(":", 1)[0] for line in switches.group(1).splitlines() if line.strip()]
+    assert sorted(names) == sorted(job.name for job in JOBS)
+
+
+@pytest.mark.parametrize("job", JOBS, ids=lambda job: job.name)
+def test_a_cronjob_gives_way_when_its_job_moves_to_the_engine(job: Job) -> None:
+    template = _cronjob_templates()[job.name]
+    gate = '{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "' + job.name + '") }}\n'
+    assert template.startswith(gate)
+
+
 def test_no_setting_means_the_worker_owns_every_job() -> None:
     assert enabled_jobs(None) == JOBS
     assert enabled_jobs(" ") == JOBS

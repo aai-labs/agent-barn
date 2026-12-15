@@ -432,6 +432,10 @@ jobs:
           ARTIFACT_PURGE_ENABLED: ${{ vars[format('{0}ARTIFACT_PURGE_ENABLED', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           # Samples the platform pods' cgroup usage for sizing (temporary); staging only.
           CGROUP_SAMPLER_ENABLED: ${{ github.ref_name == 'staging' && 'true' || '' }}
+          # Every periodic job runs on the job engine (the hatchet release). The optional
+          # JOBS_ON_ENGINE variable (STAGING_ prefix on staging) narrows the engine to the
+          # jobs it names and sends the rest back to their CronJobs.
+          JOBS_ON_ENGINE: ${{ vars[format('{0}JOBS_ON_ENGINE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           # Restore point sizing and retention, optional per environment; unset means the
           # Helmfile default.
           RESTORE_POINT_SIZE: ${{ vars[format('{0}RESTORE_POINT_SIZE', github.ref_name == 'staging' && 'STAGING_' || '')] }}

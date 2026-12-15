@@ -754,8 +754,7 @@ sizes and what code may not do behind it;
 
 Periodic jobs are moving onto a self-hosted Hatchet engine
 ([ADR](../adr/2026-12-15-hatchet-runs-platform-jobs.md),
-[delivery state](../features/platform-jobs/CHANGELOG.md)). Clusters are unchanged: every
-job there is still a CronJob. Locally the engine is opt-in:
+[delivery state](../features/platform-jobs/CHANGELOG.md)). Locally the engine is opt-in:
 
 ```bash
 ./run.sh --detach   # the usual stack first
@@ -793,6 +792,42 @@ again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the work
   `hatchet` database, remove the `hatchet_lite_config` volume and clear
   `HATCHET_CLIENT_TOKEN`. The volume holds the keys that sign tokens, so a token minted
   before it was removed no longer works.
+
+### In a cluster
+
+Every deploy installs the engine (the `hatchet` release) and the `agentbarn-api-jobs`
+worker. Every job runs on the engine and no CronJob is deployed. It needs no secret and no
+setting.
+
+| Setting | CI | Operator deploy (`.env.deploy`) | Meaning |
+|---|---|---|---|
+| Jobs on the engine (optional) | variable `JOBS_ON_ENGINE` (`STAGING_JOBS_ON_ENGINE` on staging) | `JOBS_ON_ENGINE` | Comma-separated job names. Only these run on the engine; the others go back to their CronJobs. Unset means every job. |
+
+- **Passwords:** the chart makes the `hatchet` role's password and the dashboard
+  administrator's on the first install and keeps them in the `hatchet` Secret, which
+  survives removing the release. Read the administrator's with `kubectl -n <namespace> get
+  secret hatchet -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d`. The engine reads it only
+  when it first starts on an empty database, so editing the Secret does not change the
+  account.
+- **Database:** a `hatchet` database on `postgres-app`, owned by a `hatchet` role limited
+  to 30 connections. The engine's queries go through `pgbouncer-app`, which gets a
+  `hatchet` pool of 15 and checks the role's password against PostgreSQL itself; its
+  schema changes and `LISTEN` sessions connect to `postgres-app` directly.
+- **Sending a job back to its CronJob:** set `JOBS_ON_ENGINE` to the names that
+  should stay on the engine and deploy. The same render gives every other job its CronJob
+  again, so a job never runs in both places. A name that is not a job fails the deploy
+  before anything changes; a job whose own chart switch is off stays off. The CronJob
+  templates stay in the chart for this until the engine has proved itself.
+- **Dashboard:** there is no ingress. `kubectl -n <namespace> port-forward svc/hatchet
+  8888:8888`, then `http://localhost:8888` as `admin@agent-barn.com` with the password above.
+- **Worker token:** the `hatchet-worker-token` hook Job keeps it in the
+  `hatchet-jobs-token` Secret and mints a new one only when the engine no longer accepts
+  it or it expires within 60 days. To force a new one, delete the Secret and deploy.
+  Replaced tokens are not revoked; revoke one from the dashboard.
+- **Do not change the administrator password secret** after the first install: the engine
+  keeps the first one, and the token hook would fail to sign in.
+- **The `hatchet-config` volume** holds the keys that sign tokens and survives
+  `helm uninstall`. Deleting it invalidates every token; the next deploy mints another.
 
 ## Tier subscriptions and the Tier sweep
 

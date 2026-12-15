@@ -39,6 +39,11 @@ listen_port = 5432
 unix_socket_dir =
 auth_type = scram-sha-256
 auth_file = $directory/userlist.txt
+; A role that is not in that file (a workload with a role and database of its own on this
+; server, such as the job engine) is checked against the password PostgreSQL holds for
+; it, which PgBouncer reads as the role above. Such a role needs no entry here and its
+; password can change without a restart.
+auth_user = $PGBOUNCER_USER
 ; A server connection goes back to its pool at the end of every transaction. Nothing
 ; that connects here may depend on a session: no session-level advisory locks, LISTEN,
 ; session SET, WITH HOLD cursors or temporary tables that outlive a transaction.

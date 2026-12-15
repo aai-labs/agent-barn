@@ -1,4 +1,4 @@
-{{- if .Values.storageMoveResume.enabled }}
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "storage-move-resume") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:

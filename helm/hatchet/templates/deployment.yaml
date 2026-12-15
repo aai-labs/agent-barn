@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "hatchet.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # One engine, and its config volume is ReadWriteOnce: the old pod must be gone before
+  # the new one starts. Workers reconnect; ticks that fall in the gap are not replayed.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "hatchet.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+      labels:
+        {{- include "hatchet.selectorLabels" . | nindent 8 }}
+    spec:
+      # The engine never talks to the Kubernetes API.
+      automountServiceAccountToken: false
+      containers:
+        - name: hatchet
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secretName }}
+          env:
+            - name: DATABASE_MAX_CONNS
+              value: {{ .Values.database.maxConns | quote }}
+            - name: DATABASE_MIN_CONNS
+              value: {{ .Values.database.minConns | quote }}
+            - name: SERVER_MSGQUEUE_KIND
+              value: postgres
+            # No ingress: the dashboard is reached through `kubectl port-forward`.
+            - name: SERVER_AUTH_COOKIE_DOMAIN
+              value: localhost
+            - name: SERVER_AUTH_COOKIE_INSECURE
+              value: "t"
+            - name: SERVER_URL
+              value: "http://localhost:{{ .Values.service.http }}"
+            # Plain gRPC inside the namespace, as the other in-cluster services.
+            - name: SERVER_GRPC_BIND_ADDRESS
+              value: "0.0.0.0"
+            - name: SERVER_GRPC_INSECURE
+              value: "t"
+            - name: SERVER_GRPC_PORT
+              value: {{ .Values.service.grpc | quote }}
+            # Worker tokens embed this address.
+            - name: SERVER_GRPC_BROADCAST_ADDRESS
+              value: "{{ .Release.Name }}:{{ .Values.service.grpc }}"
+            - name: SERVER_INTERNAL_CLIENT_INTERNAL_GRPC_BROADCAST_ADDRESS
+              value: "localhost:{{ .Values.service.grpc }}"
+            # Agents share the namespace network, so the engine is protected by
+            # authentication only: one seeded administrator, one tenant, nobody else.
+            - name: SERVER_ALLOW_SIGNUP
+              value: "false"
+            - name: SERVER_ALLOW_CREATE_TENANT
+              value: "false"
+            - name: SERVER_ALLOW_INVITES
+              value: "false"
+          ports:
+            - name: http
+              containerPort: 8888
+            - name: grpc
+              containerPort: {{ .Values.service.grpc }}
+          # The engine migrates its database before it listens.
+          startupProbe:
+            httpGet:
+              path: /api/ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/ready
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/live
+              port: http
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-config

@@ -1,4 +1,4 @@
-{{- if .Values.anomalyChecks.enabled }}
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "anomaly-checks") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
