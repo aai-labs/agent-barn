@@ -32,7 +32,7 @@ Each lock holder occupies one server connection for as long as it holds the lock
 
 ## Sizes
 
-PostgreSQL's `max_connections` is its default of 100 on every application server.
+PostgreSQL's `max_connections` is 150 on every application server (`helmfile.yaml.gotmpl`, `postgres-app`; `compose.yml`, `db`), raised from its default of 100 as headroom: the pools below still decide how many backends run, and the spare slots cover a pooler rollout and the job engine.
 
 | Setting | Value | Where |
 | --- | --- | --- |

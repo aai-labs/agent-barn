@@ -81,6 +81,12 @@ releases:
             memory: 512Mi
           limits:
             memory: 1Gi
+        # Headroom, not capacity: the pools in pgbouncer-app stay the limit on how many
+        # backends run. The spare slots cover a pooler rollout, when two pods hold server
+        # connections at once (docs/architecture/connection-pooling.md).
+        args:
+          - "-c"
+          - "max_connections=150"
     set:
       - name: storage.storageClass
         value: {{ env "STORAGE_CLASS" | default "" | quote }}
@@ -105,8 +111,7 @@ releases:
     values:
       - server:
           host: postgres-app
-        # 60 of postgres-app's 100 connections (max_connections is PostgreSQL's
-        # default), and 15 more for the job engine where it is installed. The rest is
+        # 60 of postgres-app's 150 connections (its max_connections), and 15 more for the job engine where it is installed. The rest is
         # for the migration hook, operators and the engine's direct connections.
         databases:
           - name: {{ env "POSTGRES_APP_DB" | required "POSTGRES_APP_DB is required" | quote }}
