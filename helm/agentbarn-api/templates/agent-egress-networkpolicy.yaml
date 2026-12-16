@@ -1,0 +1,100 @@
+{{- /*
+Where Agent pods may connect to: DNS, the platform services Agents call, and the
+internet. Everything else in the cluster, and the nodes, is refused.
+
+Kubernetes allows a connection if any policy selecting the pod allows it, so this
+narrows nothing while another policy (a tenant's allow-all-egress) still gives Agent
+pods every destination. Decision and rollout:
+docs/adr/2026-12-16-agent-egress-is-declared-in-the-app-chart.md
+*/ -}}
+{{- if .Values.agentEgress.enabled }}
+{{- $nodes := .Values.agentEgress.nodeAddresses | default list }}
+{{- if kindIs "string" $nodes }}
+{{- $nodes = splitList "," $nodes }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-agent-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentbarn-api.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      agentbarn.io/component: agent
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.agentEgress.dns.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.agentEgress.dns.podLabels | nindent 14 }}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    # The product API: artifacts and workflow callbacks on 8000, ingest (telemetry,
+    # tasks, file sync, the SharePoint token) on the ingest port. Not 8004, which
+    # only Hindsight calls.
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "agentbarn-api.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: api
+      ports: [{protocol: TCP, port: 8000}, {protocol: TCP, port: {{ .Values.service.ingestPort }}}]
+    {{- if .Values.gateway.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "agentbarn-api.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: gateway
+      ports: [{protocol: TCP, port: 8003}]
+    {{- end }}
+    {{- if .Values.memory.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "agentbarn-api.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: memory
+      ports: [{protocol: TCP, port: 8003}]
+    {{- end }}
+    {{- if .Values.communications.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "agentbarn-api.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: communications
+      ports: [{protocol: TCP, port: 8002}]
+    {{- end }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- toYaml .Values.agentEgress.litellm.podLabels | nindent 14 }}
+      ports: [{protocol: TCP, port: {{ .Values.agentEgress.litellm.port }}}]
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- toYaml .Values.agentEgress.firecrawl.podLabels | nindent 14 }}
+      ports: [{protocol: TCP, port: {{ .Values.agentEgress.firecrawl.port }}}]
+    # The internet: any address outside the private, shared and link-local ranges
+    # (pods, Services, the nodes' internal network, cloud metadata) and outside the
+    # nodes' own public addresses.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              {{- range $nodes }}
+              {{- $address := trim . }}
+              {{- if $address }}
+              {{- if not (regexMatch "^[0-9]{1,3}([.][0-9]{1,3}){3}(/[0-9]{1,2})?$" $address) }}
+              {{- fail (printf "agentEgress.nodeAddresses: %q is not an IPv4 address or CIDR" $address) }}
+              {{- end }}
+              - {{ ternary $address (printf "%s/32" $address) (contains "/" $address) }}
+              {{- end }}
+              {{- end }}
+{{- end }}

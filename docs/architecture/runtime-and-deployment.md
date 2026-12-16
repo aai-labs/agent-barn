@@ -337,6 +337,18 @@ Hosted public production is a separate workflow (`.github/workflows/deploy-publi
 
 Every release's namespace and `needs:` entries are templated on a `NAMESPACE` env var (default `agent-farm`), which is how the `staging` branch deploys a fully separate stack into `agent-farm-staging` instead of prod's `agent-farm`. See [`../guidelines/operations.md`](../guidelines/operations.md#staging-environment) for the operator runbook and [`../adr/2026-07-13-staging-environment-namespace-isolation.md`](../adr/2026-07-13-staging-environment-namespace-isolation.md) for why namespace isolation was chosen over GitHub Environments or a second cluster. The public cluster also uses `NAMESPACE=agent-farm`; isolation from k3s is the cluster boundary, not a third namespace name.
 
+## Agent network egress
+
+The API chart's `<release>-agent-egress` NetworkPolicy (`../../helm/agentbarn-api/templates/agent-egress-networkpolicy.yaml`) selects Agent pods by `agentbarn.io/component: agent` and allows them only:
+
+- DNS to `kube-dns` in `kube-system`;
+- the services the API's addresses for Agents point at: the API on 8000 (artifacts, workflow callbacks) and the ingest port (telemetry, Tasks, file sync, the SharePoint token), the credential gateway (8003, including MCP servers), the Memory gateway (8003, when enabled) and Communications (8002), each by this release's pod labels, and LiteLLM (4000) and Firecrawl's API (3002) by the pod labels in `agentEgress.litellm` and `agentEgress.firecrawl`;
+- the internet: `0.0.0.0/0` except `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16` and the environment's `agentEgress.nodeAddresses`.
+
+Everything else in the cluster is refused: other Agents, PostgreSQL, Redis, Garage, Hindsight, the UI, monitoring, the API's port 8004, the Kubernetes API, and the nodes. Restore point Jobs carry a different component label and are not selected. Ingress to Agents (health 8081, trigger 8082, Teams 3978) is not part of this policy.
+
+Kubernetes allows a connection when any policy selecting the pod allows it, so the policy restricts Agents only where nothing else gives them wider egress. On k3s the tenant release's `allow-all-egress` selects every pod until infra narrows it; the [operations guide](../guidelines/operations.md#agent-egress) owns that rollout order and the per-environment values. Agents can still have Firecrawl fetch in-cluster URLs until Firecrawl's own egress is narrowed, and no NetworkPolicy reaches the pod's own loopback. Rationale and known gaps: [`../adr/2026-12-16-agent-egress-is-declared-in-the-app-chart.md`](../adr/2026-12-16-agent-egress-is-declared-in-the-app-chart.md).
+
 ## Observability
 
 `../../helm/monitoring/` deploys namespace-scoped Prometheus, Grafana, and Alertmanager charts. The product API exposes platform probes on `:8000`, Ingest exposes telemetry metrics on `:8001`, Communications exposes HTTP metrics on `:8002`, and the credential gateway exposes HTTP and token metrics on `:8003`; LiteLLM and Agent health services retain their existing scrape targets. Alert rules route through Alertmanager, and Grafana dashboards are provisioned from chart ConfigMaps.
@@ -434,6 +446,7 @@ Kubernetes `stream()` and `portforward()` temporarily monkey-patch `ApiClient.re
 | Kubernetes client               | `../../api/infrastructure/kubernetes/`                                                |
 | Connection pooling              | [`connection-pooling.md`](connection-pooling.md), `../../helm/pgbouncer/`                 |
 | Charts and release ordering     | `../../helm/`, `../../helmfile.yaml.gotmpl`                                                 |
+| Agent network egress            | `../../helm/agentbarn-api/templates/agent-egress-networkpolicy.yaml`, `../../api/scripts/check_agent_egress_charts.py` |
 | Deployment workflow             | `../../.github/workflows/deploy.yml` (k3s), `../../.github/workflows/deploy-public.yml` (Talos public) |
 | Monitoring stack                | `../../helm/monitoring/`                                                               |
 | API metrics                     | `../../api/core/metrics.py`, `../../api/domains/communications/metrics.py`             |
@@ -442,4 +455,4 @@ Kubernetes `stream()` and `portforward()` temporarily monkey-patch `ApiClient.re
 
 ## Change impact
 
-A change to Gateway Token issuance, revocation, or resolution affects agent start and stop, the gateway process, and the Helm gateway Deployment. Runtime changes must be checked against both runtime builders, images/base configuration, Agent lifecycle tests, telemetry, and the versioned Communications protocol. Platform changes belong at the Platform Plugin seam and require plugin, gateway, Connection CRUD/schema, and delivery tests rather than runtime branches. Chart template/value changes require the chart `version` bump according to `../../AGENTS.md`.
+A change to Gateway Token issuance, revocation, or resolution affects agent start and stop, the gateway process, and the Helm gateway Deployment. Runtime changes must be checked against both runtime builders, images/base configuration, Agent lifecycle tests, telemetry, and the versioned Communications protocol. A new address the API gives Agents (a URL in their Secret or configuration that points at a platform service in the cluster), or a changed port or pod label on a service they already call, needs the matching rule in the [Agent egress policy](#agent-network-egress), checked by `make check-agent-egress`; without it Agents cannot reach that service wherever the policy is enforced. Platform changes belong at the Platform Plugin seam and require plugin, gateway, Connection CRUD/schema, and delivery tests rather than runtime branches. Chart template/value changes require the chart `version` bump according to `../../AGENTS.md`.
