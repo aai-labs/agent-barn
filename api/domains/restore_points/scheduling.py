@@ -1,14 +1,11 @@
 """Scheduled snapshots: a restore point of every running Agent, every few hours.
 
-Run on a schedule (the `restore-point-schedule` CronJob), or with `--watch` for local
-development. Each run settles the snapshots already in progress, then starts snapshots
+`main()` is one pass: the `restore-point-schedule` job (`api/jobs_app.py`) runs it. Each run settles the snapshots already in progress, then starts snapshots
 for the Agents that are due, a few at a time. Retention is the reconciler's job, so it
 also runs with the schedule off.
 """
 
-import argparse
 import logging
-import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -20,8 +17,6 @@ from api.domains.restore_points.repository import RestorePointRepository
 from api.domains.restore_points.service import RestorePointService
 
 logger = logging.getLogger(__name__)
-
-WATCH_INTERVAL_SECONDS = 300
 
 
 @dataclass
@@ -93,23 +88,8 @@ def build_runner() -> ScheduledSnapshotRunner:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Take scheduled snapshots of running Agents.")
-    parser.add_argument(
-        "--watch", action="store_true", help="Run immediately and every 5 minutes for local development."
-    )
-    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
-    while True:
-        started = time.monotonic()
-        try:
-            build_runner().run_once()
-        except Exception:
-            if not args.watch:
-                raise
-            logger.exception("Scheduled snapshots failed; retrying on the next interval.")
-        if not args.watch:
-            return
-        time.sleep(max(0, WATCH_INTERVAL_SECONDS - (time.monotonic() - started)))
+    build_runner().run_once()
 
 
 if __name__ == "__main__":

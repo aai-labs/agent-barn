@@ -18,10 +18,12 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   platform rules win over its own text, and may send a Template's short setup list once,
   and the contradictions found in the platform Templates are fixed. From S2, the rule to
   save standing instructions before confirming them, and Agent Memory on by default for
-  new Agents.
+  new Agents. From S3a, emails to the people responsible when an Agent fails or crashes,
+  Web Chat saying when the Agent stopped before answering, and a Task whose run died
+  failed with the reason.
 - In transition: none.
-- Next: S3 failures and progress visible; S2 follow-ups (OpenClaw approvals, approval tuning).
-- Later: S4 see schedules; S5 control schedules.
+- Next: S2 follow-ups (OpenClaw approvals, approval tuning).
+- Later: S3b progress and failure replies in chat apps; S4 see schedules; S5 control schedules.
 - Blockers: none.
 
 ## Results
@@ -38,6 +40,77 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-16 — AF-511 — S3a, crash scenario
+
+Scenario 8 (recorded only) ran on the finished S3a code on local k3d, with model
+z-ai/glm-5.2 and each run in a new chat. The pod was deleted 20 seconds after the Agent
+picked the message up. Outcomes were read from the stored messages, not from the Web Chat
+page.
+
+| Runtime | Runs completed (of 3) | What happened |
+|---|---|---|
+| Hermes | 2 | Both messages ended after 1 attempt, 3 seconds after the pod was deleted |
+| OpenClaw | 2 | Both messages ended after 1 attempt, 6 and 7 seconds after the pod was deleted |
+
+- All four ended with "The agent stopped while working on this. Check what it finished, then
+  send your message again." None was answered again after the pod came back.
+- Each time, the Agent's Task was failed with the Note "The agent stopped while working on
+  this."
+- The third run was not completed on either runtime: five more attempts were refused with
+  HTTP 402 (provider credits) and are not counted.
+- A stop and start, as the Restart button does, with a message waiting: the message stayed
+  waiting and the Agent picked it up once it was back. That turn was then refused with
+  HTTP 402 too, so no answer was seen.
+- Follow-up: the third run per runtime.
+
+### 2026-12-16 — AF-511 — S3a, Tasks
+
+- Delivered: a Task whose run died with the Agent is failed at the next start, with a Note
+  saying why, instead of staying in progress or being marked done
+  ([Agent Tasks](../agent-tasks.md#when-the-agent-stops-mid-task)).
+- Changed: new runtime route `tasks/{task_id}/interrupted` and startup script
+  `unfinished-tasks.py`. An interrupted Hermes turn no longer marks its Task done. Each turn's
+  Task list also shows recent failed Tasks.
+- OpenClaw continues an interrupted Slack, Discord or Telegram conversation itself and picks
+  its Task up again; Hermes only asks what to do next, so its Task stays failed.
+- A Task an Agent sets `in_progress` again after the restart, or that another schedule still
+  follows, is not failed. Every change to a Task's status or Files locks the Task first.
+- Running Agents get this at their next restart. Tasks already stuck are not repaired.
+- Known gap: an Agent that dies within about a second of creating a Task leaves it in
+  progress.
+
+### 2026-12-16 — AF-511 — S3a, Web Chat
+
+- Delivered: a Web Chat message whose Agent stopped ends with a plain sentence instead of
+  being answered again by itself or left waiting ([Web Chat](../web-chat.md#when-the-agent-stops)).
+- Changed: new runtime route `deliveries/interrupted` and new plugin `agentbarn-notices` on
+  both runtimes. OpenClaw no longer resumes interrupted Web Chat and Email turns itself. An
+  empty reply has its own sentence instead of "No response from OpenClaw." or an HTTP 422.
+- A Hermes answer Agent Barn can't be reached with is sent again instead of reading as an
+  interruption. A restart from the Agent page doesn't end waiting messages.
+- Running Agents get the plugin and the new adapter at their next restart.
+- Follow-up: Tasks after a crash.
+
+### 2026-12-16 — AF-511 — S3a, crash check
+
+- Delivered: a job looks at every running Agent each minute and emails the same people when
+  one crashes, can't start or isn't becoming ready, once per episode
+  ([agents](../agents.md#crash-emails)).
+- Changed: new Event `agent.crashed` and job `agent-health-check`; health reasons say when a
+  crash loop is caused by memory and no longer show unknown cluster reasons.
+
+### 2026-12-16 — AF-511 — S3a, failure emails
+
+- Delivered: an Agent that ends in `ERROR` emails its creator and Owners why, at most once
+  an hour until it is started again. A failure of a shared pod is one email that also
+  reaches the Bots' owners ([agents](../agents.md#failure-emails)). Only people who can read
+  the Agent when the email is sent get it.
+- Changed: new Event `agent.failed`; a failed update and a crash have their own plain
+  reasons; a failure we don't recognize no longer blames Kubernetes; a stop caused by a
+  failure no longer sends the "stopped" email as well. One
+  migration adds the columns the failure emails and the crash check use.
+- Follow-up: the crash check.
 
 ### 2026-12-14 — AF-510 — S2 "Agents remember what they're told"
 

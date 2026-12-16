@@ -5,6 +5,7 @@ Calls are appended to $FAKE_TASK_LOG as JSON lines. `list` answers with $FAKE_TA
 waits $FAKE_TASK_LIST_SLEEP seconds first; a value of "fail" makes any call fail.
 `schedule-intent` answers with $FAKE_SCHEDULE_INTENT ("setup" or "runs"), or no intent when unset.
 `turn-end` holds every closing Task in $FAKE_TURN_END ("in_progress" or "open"), or none when unset.
+$FAKE_TASK_STATUS is the status every other answer carries, "open" when unset.
 """
 
 import json
@@ -40,4 +41,6 @@ elif argv[0] == "turn-end":
     held = os.environ.get("FAKE_TURN_END")
     print(json.dumps({"holds": {task_id: held for task_id in json.loads(stdin)["closing"]} if held else {}}))
 else:
-    print(json.dumps({"id": "0199f1d2-0000-7000-8000-0000000000aa", "status": "open"}))
+    print(
+        json.dumps({"id": "0199f1d2-0000-7000-8000-0000000000aa", "status": os.environ.get("FAKE_TASK_STATUS", "open")})
+    )

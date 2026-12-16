@@ -811,6 +811,30 @@ def test_agents_no_one_wrote_to_for_two_weeks_are_listed_with_what_they_hold():
         assert_that(body["level"], equal_to("ok"))
 
 
+def test_the_job_engine_dashboard_is_linked_where_the_environment_gives_it_an_address():
+    with given(
+        [
+            set_env_variable({"JOB_ENGINE_DASHBOARD_URL": "https://jobs.example.com"}),
+            *_BASE_GIVEN,
+            *_platform_admin("env-admin-engine@example.com"),
+        ]
+    ) as context:
+        _quiet_cluster(context)
+
+        body = _get(context).json()
+
+        assert_that(body["job_engine_dashboard_url"], equal_to("https://jobs.example.com"))
+
+
+def test_without_an_address_no_job_engine_dashboard_is_linked():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-no-engine@example.com")]) as context:
+        _quiet_cluster(context)
+
+        body = _get(context).json()
+
+        assert_that(body["job_engine_dashboard_url"], none())
+
+
 def test_a_long_list_carries_the_worst_rows_and_says_how_many_there_are(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(cluster, "LIST_LIMIT", 1)
     with given(

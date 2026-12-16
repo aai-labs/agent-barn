@@ -83,8 +83,8 @@ records to that Agent and its Organization.
 
 1. Send a small request to an Agent and note the time and selected model.
 2. Open that Agent's **Costs** tab and choose a date range covering the request.
-3. Check model-call records and spend after synchronization. The local cost-sync
-   service and deployed CronJob normally run every 15 minutes; provider and sync
+3. Check model-call records and spend after synchronization. The cost-sync
+   job normally runs every 15 minutes, locally and deployed; provider and sync
    failures can delay records or lead to later corrections.
 4. Compare the Agent's activity with those records. A missing record is not proof
    that the request was free. Reconcile billing with the model provider.

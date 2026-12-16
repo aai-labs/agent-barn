@@ -219,6 +219,111 @@ def test_an_agent_adds_notes_to_its_task():
         assert_that(response.json(), has_entries(body="Matched 40 of 42 invoices"))
 
 
+# --- runs that died ---
+
+_STOPPED_NOTE = "The agent stopped while working on this."
+
+
+def _interrupt(context, task_id: str, restarted_at: datetime | None = None, agent=None, key=None, **fields):
+    return context.ingest_client.post(
+        f"{_tasks_url(agent or context.agent)}/{task_id}/interrupted",
+        json={"restarted_at": (restarted_at or datetime.now(UTC)).isoformat(), **fields},
+        headers=_headers(key or context.ingest_key),
+    )
+
+
+def _status_and_notes(context, task_id: str) -> tuple[str, list[str]]:
+    shown = context.ingest_client.get(
+        f"{_tasks_url(context.agent)}/{task_id}", headers=_headers(context.ingest_key)
+    ).json()
+    return shown["status"], [note["body"] for note in shown["notes"]]
+
+
+def test_a_task_whose_run_died_is_failed_once_with_the_reason():
+    with given([*_given(), _an_agent_with_an_ingest_key()]) as context:
+        task_id = _create(context, status="in_progress").json()["id"]
+        restarted_at = datetime.now(UTC)
+
+        with when("the restarted Agent reports the Task twice"):
+            responses = [_interrupt(context, task_id, restarted_at) for _ in range(2)]
+
+            with then("it is failed and says why once"):
+                assert_that([response.status_code for response in responses], equal_to([204, 204]))
+                assert_that(_status_and_notes(context, task_id), equal_to(("failed", [_STOPPED_NOTE])))
+
+
+def test_a_task_with_scheduled_runs_left_only_gets_the_note():
+    with given([*_given(), _an_agent_with_an_ingest_key()]) as context:
+        task_id = _create(context, status="in_progress").json()["id"]
+        restarted_at = datetime.now(UTC)
+
+        with when("one of its scheduled runs died, reported twice"):
+            for _ in range(2):
+                _interrupt(context, task_id, restarted_at, runs_left=True)
+
+            with then("it stays in progress with one Note"):
+                assert_that(_status_and_notes(context, task_id), equal_to(("in_progress", [_STOPPED_NOTE])))
+
+
+@pytest.mark.parametrize("task_status", ["done", "failed"])
+def test_a_finished_task_is_left_alone_when_its_run_died(task_status: str):
+    with given([*_given(), _an_agent_with_an_ingest_key()]) as context:
+        task_id = _create(context, status=task_status).json()["id"]
+
+        with when("the restarted Agent reports it"):
+            _interrupt(context, task_id)
+
+            with then("nothing changes"):
+                assert_that(_status_and_notes(context, task_id), equal_to((task_status, [])))
+
+
+def test_a_task_the_agent_resumed_after_the_restart_is_not_failed():
+    with given([*_given(), _an_agent_with_an_ingest_key()]) as context:
+        restarted_at = datetime.now(UTC) - timedelta(seconds=5)
+        task_id = _create(context, status="in_progress").json()["id"]
+
+        with when("a late report of the old run arrives"):
+            _interrupt(context, task_id, restarted_at)
+
+            with then("the resumed work goes on"):
+                assert_that(_status_and_notes(context, task_id), equal_to(("in_progress", [])))
+
+
+def test_a_task_picked_up_again_with_the_same_status_is_not_failed():
+    with given([*_given(), _an_agent_with_an_ingest_key()]) as context:
+        task_id = _create(context, status="in_progress").json()["id"]
+        restarted_at = datetime.now(UTC)
+        context.ingest_client.patch(
+            f"{_tasks_url(context.agent)}/{task_id}",
+            json={"status": "in_progress"},
+            headers=_headers(context.ingest_key),
+        )
+
+        with when("a late report of the old run arrives"):
+            _interrupt(context, task_id, restarted_at)
+
+            with then("the resumed work goes on"):
+                assert_that(_status_and_notes(context, task_id), equal_to(("in_progress", [])))
+
+
+def test_an_agent_cannot_report_another_agents_task_as_interrupted():
+    with given(
+        [
+            *_given(),
+            _an_agent_with_an_ingest_key(),
+            _the_agent_is_remembered_as("first"),
+            _an_agent_with_an_ingest_key(name="Second", key="second-key"),
+        ]
+    ) as context:
+        first_agent, first_key = context.first
+        task_id = _create(context, agent=first_agent, key=first_key).json()["id"]
+
+        own = _interrupt(context, task_id, key="second-key")
+        other = _interrupt(context, task_id, agent=first_agent, key="second-key")
+
+        assert_that((own.status_code, other.status_code), equal_to((404, 401)))
+
+
 def test_an_agent_cannot_touch_another_agents_task():
     with given(
         [

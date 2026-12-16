@@ -11,6 +11,7 @@ from kubernetes.client import V1PersistentVolumeClaim, V1Pod, V1ResourceQuota, V
 from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
 
+from api.core.config import Config
 from api.domains.activity.service import ActivityService
 from api.domains.agents.models import PlatformAgentIdentity
 from api.domains.agents.repository import AgentRepository
@@ -202,6 +203,7 @@ class EnvironmentHealthService:
     restore_point_service: RestorePointService
     conversation_service: ConversationService
     activity_service: ActivityService
+    config: Config
 
     def get_health(self) -> EnvironmentHealthRead:
         now = datetime.now(UTC)
@@ -381,6 +383,7 @@ class EnvironmentHealthService:
             failed_agents=failed[:limit],
             idle_agents=idle[:limit],
             idle_after_days=IDLE_AFTER_DAYS,
+            job_engine_dashboard_url=self.config.job_engine_dashboard_url.strip() or None,
             events=warnings[:limit],
             totals=ListTotalsRead(
                 failed_agents=len(failed),

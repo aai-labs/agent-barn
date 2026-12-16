@@ -30,6 +30,7 @@ _AGENT_ACTION_PERMISSIONS: tuple[PermissionKey, ...] = (
     PermissionKey.ACTIVITY_READ,
     PermissionKey.COST_READ,
     PermissionKey.AGENT_SIZE_MANAGE,
+    PermissionKey.AGENT_BROWSER_MANAGE,
     PermissionKey.TASK_READ,
 )
 # A read-only Personal API Key keeps only the read Permissions, so a new one needs no edit here.
@@ -157,8 +158,9 @@ class AgentAuthorization:
         if membership.role in IMPLICIT_AGENT_OWNER_ROLES:
             implicit = set(SYSTEM_AGENT_ACCESS_ROLE_GRANTS[AGENT_OWNER_ROLE_ID])
             # Organization-scoped and held by role alone, so no Agent Access Role grants it.
-            if organization_role_allows(membership.role, PermissionKey.AGENT_SIZE_MANAGE):
-                implicit.add(PermissionKey.AGENT_SIZE_MANAGE)
+            for organization_scoped in (PermissionKey.AGENT_SIZE_MANAGE, PermissionKey.AGENT_BROWSER_MANAGE):
+                if organization_role_allows(membership.role, organization_scoped):
+                    implicit.add(organization_scoped)
             permissions_by_agent = {agent.id: set(implicit) for agent in agents}
         else:
             permissions_by_agent = self.repository.find_agent_permissions(

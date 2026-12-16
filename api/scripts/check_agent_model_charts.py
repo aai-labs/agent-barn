@@ -16,7 +16,8 @@ CHART = ROOT / "helm/agentbarn-api"
 RELEASE = "agent-model-test"
 VARIABLE = "AGENT_DEFAULT_MODEL"
 DEFAULT_MODEL = "litellm/openrouter/test/default-model"
-KEY_SYNC_WORKLOADS = (RELEASE, f"{RELEASE}-worker", f"{RELEASE}-llm-budget-reconciler")
+# The jobs worker runs the LLM budget reconciliation.
+KEY_SYNC_WORKLOADS = (RELEASE, f"{RELEASE}-worker", f"{RELEASE}-jobs")
 SECRET_NAME = yaml.safe_load((CHART / "values.yaml").read_text())["secretName"]
 
 
@@ -51,10 +52,7 @@ def render(*values: str) -> list[dict[str, Any]]:
 
 
 def containers(document: dict[str, Any]) -> list[dict[str, Any]]:
-    spec = document["spec"]
-    if document["kind"] == "CronJob":
-        spec = spec["jobTemplate"]["spec"]
-    return spec["template"]["spec"]["containers"]
+    return document["spec"]["template"]["spec"]["containers"]
 
 
 def check(documents: list[dict[str, Any]], expected: str | None) -> None:
@@ -62,7 +60,7 @@ def check(documents: list[dict[str, Any]], expected: str | None) -> None:
     assert secret["stringData"].get(VARIABLE) == expected, (
         f"the shared Secret has {VARIABLE}={secret['stringData'].get(VARIABLE)!r}"
     )
-    workloads = {d["metadata"]["name"]: d for d in documents if d["kind"] in {"Deployment", "CronJob", "Job"}}
+    workloads = {d["metadata"]["name"]: d for d in documents if d["kind"] in {"Deployment", "Job"}}
     for name, workload in workloads.items():
         for container in containers(workload):
             names = {entry["name"] for entry in container.get("env", [])}

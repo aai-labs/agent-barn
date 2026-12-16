@@ -1,14 +1,11 @@
 """Idle autostop: stop running Agents nobody has used for their Organization's idle window.
 
-Run by the `agent-autostop` CronJob, and locally by the compose service of the same name
-with `--watch`. Called as
+`main()` is one pass: the `agent-autostop` job (`api/jobs_app.py`) runs it daily. Called as
 `python -c "from api.domains.agents.idle_autostop import main; main()"`, not `python -m`,
 for the reason the cost sync gives. See docs/features/agents.md#idle-autostop.
 """
 
-import argparse
 import logging
-import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -33,8 +30,6 @@ from api.domains.rbac.policy import AuthorizationScope
 logger = logging.getLogger(__name__)
 
 IDLE_AUTOSTOP_ACTOR = ActorIdentity(type=ActorIdentityType.SYSTEM, id="idle-autostop")
-
-WATCH_INTERVAL_SECONDS = 86_400
 
 
 def last_used_at(
@@ -182,34 +177,19 @@ class IdleAutostopService:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Stop running Agents nobody has used for their idle window.")
-    parser.add_argument("--watch", action="store_true", help="Run now and once a day, for local development.")
-    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     from api.core.utils import create_injector
 
-    service = create_injector().get(IdleAutostopService)
-    while True:
-        started = time.monotonic()
-        try:
-            summary = service.run()
-            logger.info(
-                "Checked %d agents: %d stopped, %d busy, %d failed",
-                summary.checked,
-                summary.stopped,
-                summary.busy,
-                summary.failures,
-            )
-            # A failed or busy Agent is retried by the next run; failing the Job for one would
-            # only make Kubernetes restart it and check every other Agent again. A run where
-            # nothing could be stopped fails, so a broken sweep shows as a failing CronJob
-            # instead of autostop going quietly off.
-            if summary.failed and not args.watch:
-                raise SystemExit(1)
-        except Exception:
-            if not args.watch:
-                raise
-            logger.exception("Idle autostop failed; retrying on the next interval.")
-        if not args.watch:
-            return
-        time.sleep(max(0, WATCH_INTERVAL_SECONDS - (time.monotonic() - started)))
+    summary = create_injector().get(IdleAutostopService).run()
+    logger.info(
+        "Checked %d agents: %d stopped, %d busy, %d failed",
+        summary.checked,
+        summary.stopped,
+        summary.busy,
+        summary.failures,
+    )
+    # A failed or busy Agent is retried by the next run; failing the run for one would only
+    # retry it and check every other Agent again. A run where nothing could be stopped
+    # fails, so a broken sweep shows as a failing job instead of autostop going quietly off.
+    if summary.failed:
+        raise SystemExit(1)

@@ -96,6 +96,7 @@ deployment limits cannot change their expected budget contracts.
 | `make test-api-runtime` | Runtime contract tests against an explicitly selected built image | Docker and the image variable required by the selected test, such as `HERMES_TEST_IMAGE` |
 | `make check-api-probes` | Render the API Deployment and check its startup, liveness and readiness probes: a slow start gets time, a hung API is still restarted | Helm 3.19.0 |
 | `make check-workflows` | Render API, event worker and workflow maintenance cluster-access wiring with default and custom kubeconfig Secrets | Helm 3.19.0 |
+| `make check-hatchet` | Render the job engine chart with and without `ingress.host`: without one, no Ingress and the engine on localhost; with one, the engine's URL, secure cookie, Ingress, extra annotations and no password changes from the dashboard; and Helmfile builds the API's dashboard link as the engine's own URL | Helm 3.19.0 |
 | `make check-agent-models` | Render the chart with and without `agentDefaultModel` and check that `AGENT_DEFAULT_MODEL` is set only in the shared Secret, which the API, the event worker and the LLM budget reconciler load, so they list the same default on Agent keys | Helm 3.19.0 |
 | `make coverage` | All API tests with terminal and XML coverage, including the Kubernetes client test | Docker, Node.js, and the Kubernetes prerequisites above |
 | `make lint-ui` | ESLint | None |
@@ -568,8 +569,8 @@ status excludes it for missing and stopped Garage containers. A real pre-bootstr
 Garage start must fail on absent bind sources without creating real store volumes;
 the same test then bootstraps successfully and removes its sentinel volumes.
 It deletes only its own generated Compose project/volumes; developer storage is
-untouched. The local cleanup process supports one bounded pass or `--interval 600`
-with graceful shutdown. `make check-artifacts` also checks the single-node default and the explicit three-node Garage
+untouched. The cleanup entry point runs one bounded pass; the `artifact-purge` job repeats it.
+`make check-artifacts` also checks the single-node default and the explicit three-node Garage
 chart's persistent storage, non-root pods, private Secret reference, distinct-node
 scheduling, network policy and TLS ingress render.
 

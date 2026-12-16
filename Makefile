@@ -106,6 +106,9 @@ check-restore-points:
 check-agent-models:
 	cd api && uv run --frozen python scripts/check_agent_model_charts.py
 
+check-hatchet:
+	cd api && uv run --frozen python scripts/check_hatchet_chart.py
+
 # Local runtime-owned Teams: the API (Docker or host) cannot reach Agent Services
 # in k3d, so expose one Agent's webhook port on the host. Re-run after the pod
 # restarts. Usage: make forward-teams AGENT=<agent-uuid>
@@ -150,8 +153,8 @@ dev-worker:
 dev-sync-engine:
 	cd api && uv run python -c "from api.sync_engine_main import main; main()"
 
-# Opt-in: start the job engine (Hatchet) and the jobs worker beside a running stack, and
-# stop the Compose loop services that run the same jobs. See docs/guidelines/operations.md#job-engine.
+# Start the job engine (Hatchet) and the jobs worker, which run every periodic job. ./run.sh
+# runs this too. See docs/guidelines/operations.md#job-engine.
 jobs-up:
 	@bash docker/hatchet/jobs-up.sh
 
@@ -196,22 +199,22 @@ run-llm-budget-alerts:
 
 # One pass of the Tier sweep: ends demo subscription periods that have run out, ends
 # subscriptions past their payment grace period, and applies Tier Holds whose choosing time is
-# up. ./run.sh runs it every five minutes as tier-sweep.
+# up. The jobs worker runs it every five minutes as tier-sweep.
 run-tier-sweep:
 	cd api && uv run python -c "from api.domains.subscriptions.sweep import main; main()"
 
 # One idle autostop pass: stops running Agents nobody has used for their Organization's
-# idle window. Not run by ./run.sh; the compose service agent-autostop repeats it.
+# idle window. The jobs worker runs it daily as agent-autostop.
 run-agent-autostop:
 	cd api && uv run python -c "from api.domains.agents.idle_autostop import main; main()"
 
-# One anomaly check of every Agent in Organizations that turned detection on. ./run.sh
-# runs it every 15 minutes as anomaly-checks.
+# One anomaly check of every Agent in Organizations that turned detection on. The jobs
+# worker runs it every 15 minutes as anomaly-checks.
 run-anomaly-checks:
 	api/.venv/bin/python -c "from api.domains.anomalies.checks import main; main()"
 
-# One activity review of every Agent in Organizations that turned detection on. ./run.sh
-# runs it every minute as activity-review.
+# One activity review of every Agent in Organizations that turned detection on. The jobs
+# worker (make jobs-up) runs it every 15 minutes as activity-review.
 run-activity-review:
 	api/.venv/bin/python -c "from api.domains.anomalies.reviews import main; main()"
 

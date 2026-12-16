@@ -1682,3 +1682,126 @@ def test_a_bots_scheduled_run_is_counted_from_its_own_job(tmp_path: Path):
     assert_that(plugin.calls()[-2]["stdin"], equal_to("Run 7 of 7: Good morning, team!"))
     assert_that(_statuses(plugin), equal_to([["status", _TASK_ID, "done"]]))
     assert_that(_links(plugin), equal_to({}))
+
+
+# --- Tasks in flight: what a restart finds when the run died ---
+
+
+def _in_flight(plugin: _Plugin) -> dict:
+    path = plugin.home / "agentbarn-tasks-in-flight.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def _working(tmp_path: Path, **kwargs) -> _Plugin:
+    plugin = _scheduling(tmp_path)
+    _task_recorded(plugin, status="in_progress", **kwargs)
+    return plugin
+
+
+def _interrupted(plugin: _Plugin, session_id: str = "s1", turn_id: str = "turn-1") -> None:
+    with patch.dict(os.environ, plugin.env, clear=True):
+        plugin.hooks["on_session_end"](
+            session_id=session_id, turn_id=turn_id, completed=True, failed=False, interrupted=True
+        )
+
+
+@pytest.mark.parametrize("keep", [False, True])
+@pytest.mark.parametrize("completed", [False, True])
+def test_a_task_is_in_flight_only_while_its_turn_runs(tmp_path: Path, keep: bool, completed: bool):
+    plugin = _working(tmp_path, keep=keep)
+    during = _in_flight(plugin)
+
+    plugin.end_turn(completed=completed)
+
+    assert_that(during, equal_to({_TASK_ID: {"conversation": "s1"}}))
+    assert_that(_in_flight(plugin), equal_to({}))
+
+
+def test_a_task_the_agent_finished_itself_is_not_in_flight(tmp_path: Path):
+    plugin = _working(tmp_path)
+
+    plugin.tool_call(
+        "call-d", tool_name="agentbarn_task", args={"action": "status", "task_id": _TASK_ID, "status": "done"}
+    )
+
+    assert_that(_in_flight(plugin), equal_to({}))
+
+
+def test_an_interrupted_turn_reopens_its_task_and_leaves_it_in_flight(tmp_path: Path):
+    plugin = _working(tmp_path)
+
+    _interrupted(plugin)
+
+    assert_that(_statuses(plugin), equal_to([["status", _TASK_ID, "open"]]))
+    assert_that(_in_flight(plugin), has_entries({_TASK_ID: has_entries(interrupted_at=not_none())}))
+
+
+def test_a_turn_a_person_stopped_is_forgotten_once_the_runtime_lived_on(tmp_path: Path):
+    plugin = _working(tmp_path)
+    kept = patch.object(plugin.module, "_INTERRUPTED_KEPT_SECONDS", 0.2)
+    with kept, patch.dict(os.environ, plugin.env, clear=True):
+        plugin.hooks["on_session_end"](
+            session_id="s1", turn_id="turn-1", completed=True, failed=False, interrupted=True
+        )
+        time.sleep(1)
+
+    assert_that(_in_flight(plugin), equal_to({}))
+
+
+def test_a_task_taken_up_again_after_a_stop_stays_in_flight(tmp_path: Path):
+    plugin = _working(tmp_path)
+    kept = patch.object(plugin.module, "_INTERRUPTED_KEPT_SECONDS", 0.5)
+    with kept, patch.dict(os.environ, plugin.env, clear=True):
+        plugin.hooks["on_session_end"](
+            session_id="s1", turn_id="turn-1", completed=True, failed=False, interrupted=True
+        )
+        plugin.tool_call(
+            "call-2",
+            turn_id="turn-2",
+            tool_name="agentbarn_task",
+            args={"action": "status", "task_id": _TASK_ID, "status": "in_progress"},
+        )
+        time.sleep(1)
+
+        assert_that(_in_flight(plugin), equal_to({_TASK_ID: {"conversation": "s1"}}))
+
+
+@pytest.mark.parametrize(("kind", "once"), [("interval", False), ("once", True)])
+def test_a_scheduled_runs_task_is_in_flight_from_the_start(tmp_path: Path, kind: str, once: bool):
+    plugin = _scheduling(tmp_path)
+    _linked(plugin)
+    _jobs(plugin, _job(kind=kind))
+
+    plugin.start_turn(session_id=_CRON_SESSION, user_message="Post a greeting", turn_id="run-1")
+    during = _in_flight(plugin)
+    plugin.end_turn(session_id=_CRON_SESSION, turn_id="run-1")
+
+    assert_that(during, equal_to({_TASK_ID: {"conversation": _CRON_SESSION, "job_id": _JOB_ID, "once": once}}))
+    assert_that(_in_flight(plugin), equal_to({}))
+
+
+def test_an_interrupted_one_off_run_does_not_finish_its_task(tmp_path: Path):
+    plugin = _scheduling(tmp_path)
+    _linked(plugin)
+    _jobs(plugin, _job(completed=1, times=1, kind="once"))
+    plugin.start_turn(session_id=_CRON_SESSION, user_message="Post a greeting", turn_id="run-1")
+
+    _interrupted(plugin, session_id=_CRON_SESSION, turn_id="run-1")
+
+    assert_that(_statuses(plugin), equal_to([["status", _TASK_ID, "open"]]))
+    assert_that(_links(plugin), equal_to({}))
+    assert_that(_in_flight(plugin), has_entries({_TASK_ID: has_entries(once=True)}))
+
+
+def test_failed_tasks_are_shown_with_their_reason(tmp_path: Path):
+    failed = [
+        {"id": f"task-{n}", "title": "Report", "status": "failed", "latest_note": "The agent stopped."}
+        for n in range(4)
+    ]
+    plugin = _Plugin(tmp_path, open_tasks=failed)
+
+    context = _context(plugin.start_turn())
+
+    assert_that(context, contains_string('task-0 [failed] Report (latest note: "The agent stopped.")'))
+    assert_that(context, contains_string("task-2 [failed]"))
+    assert_that(context, not_(contains_string("task-3 [failed]")))

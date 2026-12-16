@@ -219,6 +219,7 @@ jobs:
       api_host: ${{ steps.resolve.outputs.api_host }}
       ui_host: ${{ steps.resolve.outputs.ui_host }}
       web_app_url: ${{ steps.resolve.outputs.web_app_url }}
+      hatchet_host: ${{ steps.resolve.outputs.hatchet_host }}
       api_image_tag: ${{ steps.image-versions.outputs.api_image_tag }}
       api_moving_tag: ${{ steps.resolve.outputs.service_image_tag }}
       ui_image_tag: ${{ steps.image-versions.outputs.ui_image_tag }}
@@ -240,6 +241,8 @@ jobs:
                 echo "api_host=${{ vars.STAGING_API_HOST }}"
                 echo "ui_host=${{ vars.STAGING_UI_HOST }}"
                 echo "web_app_url=${{ vars.STAGING_WEB_APP_URL }}"
+                # The job engine dashboard's own host (docs/guidelines/operations.md#in-a-cluster).
+                echo "hatchet_host=hatchet.agent-farm-staging.k8s.aai-labs.com"
               } >> "$GITHUB_OUTPUT"
               ;;
             main)
@@ -252,6 +255,8 @@ jobs:
                 echo "api_host=${{ vars.API_HOST }}"
                 echo "ui_host=${{ vars.UI_HOST }}"
                 echo "web_app_url=${{ vars.WEB_APP_URL }}"
+                # The job engine dashboard's own host (docs/guidelines/operations.md#in-a-cluster).
+                echo "hatchet_host=hatchet.agentbarn.k8s.aai-labs.com"
               } >> "$GITHUB_OUTPUT"
               ;;
             *)
@@ -430,12 +435,6 @@ jobs:
           # (STAGING_ prefix on staging); unset means false (local-path).
           STORAGE_ENFORCES_SIZE: ${{ vars[format('{0}STORAGE_ENFORCES_SIZE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           ARTIFACT_PURGE_ENABLED: ${{ vars[format('{0}ARTIFACT_PURGE_ENABLED', github.ref_name == 'staging' && 'STAGING_' || '')] }}
-          # Samples the platform pods' cgroup usage for sizing (temporary); staging only.
-          CGROUP_SAMPLER_ENABLED: ${{ github.ref_name == 'staging' && 'true' || '' }}
-          # Every periodic job runs on the job engine (the hatchet release). The optional
-          # JOBS_ON_ENGINE variable (STAGING_ prefix on staging) narrows the engine to the
-          # jobs it names and sends the rest back to their CronJobs.
-          JOBS_ON_ENGINE: ${{ vars[format('{0}JOBS_ON_ENGINE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           # Restore point sizing and retention, optional per environment; unset means the
           # Helmfile default.
           RESTORE_POINT_SIZE: ${{ vars[format('{0}RESTORE_POINT_SIZE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
@@ -474,6 +473,8 @@ jobs:
           GRAFANA_ADMIN_PASSWORD: ${{ github.ref_name == 'staging' && secrets.STAGING_GRAFANA_ADMIN_PASSWORD || secrets.GRAFANA_ADMIN_PASSWORD }}
           MONITORING_WEB_PASSWORD: ${{ github.ref_name == 'staging' && secrets.STAGING_MONITORING_WEB_PASSWORD || secrets.MONITORING_WEB_PASSWORD }}
           GRAFANA_HOST: ${{ github.ref_name == 'staging' && vars.STAGING_GRAFANA_HOST || vars.GRAFANA_HOST }}
+          # The job engine dashboard's own host, set per environment in resolve-env.
+          HATCHET_HOST: ${{ needs.resolve-env.outputs.hatchet_host }}
         run: |
           set -euo pipefail
           credentials_file="$(mktemp)"

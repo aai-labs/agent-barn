@@ -11,7 +11,12 @@ from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, select
 
 from api.domains.agents.models import Agent, AgentStatus
-from api.domains.communications.error_details import error_code_from_details
+from api.domains.communications.error_details import (
+    AGENT_DOWN,
+    AGENT_INTERRUPTED,
+    error_code_from_details,
+    normalize_communication_error,
+)
 from api.domains.communications.models import (
     AcceptedCommunicationRead,
     CommunicationConnection,
@@ -20,6 +25,7 @@ from api.domains.communications.models import (
     CommunicationDirection,
     CommunicationErrorDetails,
     CommunicationJournalStage,
+    CommunicationPlatform,
     ConversationLocation,
     NormalizedCommunicationEnvelope,
     OutboundCommunicationEnvelope,
@@ -54,6 +60,7 @@ class CommunicationDeliveryCancelledError(RuntimeError):
 # Where an inbound envelope's provider metadata records the bytes of files it holds
 # against its Connection's storage budget.
 HELD_FILE_BYTES_KEY = "held_file_bytes"
+_UNFINISHED = (CommunicationDeliveryStatus.PENDING, CommunicationDeliveryStatus.PROCESSING)
 
 
 @dataclass(frozen=True)
@@ -495,17 +502,20 @@ class CommunicationDeliveryRepository:
             )
             expired = session.exec(query.with_for_update(skip_locked=True)).all()
             for stale in expired:
-                self._apply_completion(
-                    stale,
-                    succeeded=False,
-                    now=now,
-                    max_attempts=max_attempts,
-                    error_code="LEASE_EXPIRED",
-                    error_message="Runtime did not complete this delivery before its claim lease expired",
-                    error_details=None,
-                )
-                session.add(stale)
-                self._stage_completion_journal(session, stale, now=now)
+                if self._is_web_chat(session, stale):
+                    self._end_web_chat_delivery(session, stale, AGENT_INTERRUPTED, now=now)
+                else:
+                    self._apply_completion(
+                        stale,
+                        succeeded=False,
+                        now=now,
+                        max_attempts=max_attempts,
+                        error_code="LEASE_EXPIRED",
+                        error_message="Runtime did not complete this delivery before its claim lease expired",
+                        error_details=None,
+                    )
+                    session.add(stale)
+                    self._stage_completion_journal(session, stale, now=now)
                 reclaimed.append(stale)
                 if stale.status == CommunicationDeliveryStatus.DEAD_LETTERED:
                     dead_lettered.append(
@@ -521,6 +531,75 @@ class CommunicationDeliveryRepository:
         for stale in reclaimed:
             self._record_completion_metric(stale)
         return dead_lettered
+
+    def agents_with_waiting_web_chat(self, *, accepted_before: datetime) -> list[UUID]:
+        with Session(self.delegate.engine) as session:
+            query = self._unfinished_web_chat(
+                select(CommunicationDelivery.agent_id).distinct(), _UNFINISHED, accepted_before
+            )
+            return list(session.exec(query).all())
+
+    def interrupt_web_chat(self, agent_id: UUID) -> list[UUID]:
+        return self._end_web_chat(agent_id, (CommunicationDeliveryStatus.PROCESSING,))
+
+    def end_waiting_web_chat(self, agent_id: UUID, *, accepted_before: datetime) -> list[UUID]:
+        return self._end_web_chat(agent_id, _UNFINISHED, accepted_before)
+
+    def _end_web_chat(
+        self,
+        agent_id: UUID,
+        statuses: tuple[CommunicationDeliveryStatus, ...],
+        accepted_before: datetime | None = None,
+    ) -> list[UUID]:
+        now = datetime.now(UTC)
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            query = self._unfinished_web_chat(select(CommunicationDelivery), statuses, accepted_before).where(
+                col(CommunicationDelivery.agent_id) == agent_id
+            )
+            deliveries = session.exec(query.with_for_update(of=CommunicationDelivery)).all()
+            for delivery in deliveries:
+                answering = delivery.status == CommunicationDeliveryStatus.PROCESSING
+                self._end_web_chat_delivery(session, delivery, AGENT_INTERRUPTED if answering else AGENT_DOWN, now=now)
+            session.commit()
+        for delivery in deliveries:
+            self._record_completion_metric(delivery)
+        return [delivery.id for delivery in deliveries]
+
+    @staticmethod
+    def _unfinished_web_chat(
+        query: Any, statuses: tuple[CommunicationDeliveryStatus, ...], accepted_before: datetime | None
+    ) -> Any:
+        query = query.join(
+            CommunicationConnection, col(CommunicationConnection.id) == col(CommunicationDelivery.connection_id)
+        ).where(
+            col(CommunicationConnection.platform_key) == CommunicationPlatform.WEB.value,
+            col(CommunicationDelivery.direction) == CommunicationDirection.INBOUND,
+            col(CommunicationDelivery.status).in_(statuses),
+        )
+        return (
+            query if accepted_before is None else query.where(col(CommunicationDelivery.created_at) < accepted_before)
+        )
+
+    @staticmethod
+    def _is_web_chat(session: Session, delivery: CommunicationDelivery) -> bool:
+        connection = session.get(CommunicationConnection, delivery.connection_id)
+        return connection is not None and connection.platform_key == CommunicationPlatform.WEB.value
+
+    def _end_web_chat_delivery(
+        self, session: Session, delivery: CommunicationDelivery, code: str, *, now: datetime
+    ) -> None:
+        error = normalize_communication_error(error_code=code, operation="runtime_processing")
+        self._apply_completion(
+            delivery,
+            succeeded=False,
+            now=now,
+            max_attempts=0,
+            error_code=error.code,
+            error_message=error.summary,
+            error_details=error.details,
+        )
+        session.add(delivery)
+        self._stage_completion_journal(session, delivery, now=now, error_details=error.details)
 
     def renew_runtime_delivery_lease(
         self,
@@ -845,6 +924,8 @@ class CommunicationDeliveryRepository:
             ).one_or_none()
             if delivery is None:
                 return False
+            if error_code == AGENT_INTERRUPTED and self._is_web_chat(session, delivery):
+                max_attempts = 0
             self._apply_completion(
                 delivery,
                 succeeded=succeeded,

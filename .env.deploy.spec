@@ -248,7 +248,12 @@ ARTIFACT_PURGE_ENABLED=
 
 # Job engine. The hatchet release is always installed: it creates its role and database
 # on postgres-app, makes its own passwords (kept in the `hatchet` Secret), and runs every
-# periodic job in place of the CronJobs.
-# JOBS_ON_ENGINE (optional) narrows the engine to the jobs it names (comma-separated
-# names from api/jobs_app.py); the others go back to their CronJobs.
-JOBS_ON_ENGINE=
+# periodic job. It needs no setting.
+#
+# Optional: a hostname for its dashboard, e.g. hatchet.k8s.example.com. Set, the release
+# adds an Ingress on that host with a cert-manager (letsencrypt-http01) certificate, so
+# DNS must already point it at the cluster. The dashboard can trigger and cancel jobs
+# and is protected only by the administrator password, so leave it empty unless that is
+# acceptable; empty, reach it with `kubectl port-forward svc/hatchet 8888:8888`. Set,
+# Platform environment health also links to it.
+# HATCHET_HOST=

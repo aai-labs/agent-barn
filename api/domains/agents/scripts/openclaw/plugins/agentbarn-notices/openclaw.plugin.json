@@ -1,0 +1,11 @@
+{
+  "id": "agentbarn-notices",
+  "name": "Agent Barn notices",
+  "description": "End OpenClaw's own resume of an interrupted Connection turn",
+  "activation": { "onStartup": true },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

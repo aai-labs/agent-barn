@@ -24,6 +24,7 @@ from .artifacts import (
     artifact_command_volume,
     artifact_instructions,
 )
+from .browser import AGENT_BROWSER_VERSION, BROWSER_INSTRUCTIONS
 from .common import INIT_CONTAINER_RESOURCES, _labels, _resource_name, _setting_ids, bot_mounts, bot_volumes
 from .memory import (
     MEMORY_COMMAND,
@@ -51,6 +52,7 @@ _BOT_ENV = _SCRIPTS / "plugins" / "agentbarn-bot-env"
 _TASKS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-tasks"
 _LIVE_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-live"
 _WORKFLOWS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-workflows"
+_NOTICES_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-notices"
 _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
 
 # OpenClaw's gateway binds this port and its own `openclaw health` CLI resolves
@@ -97,8 +99,12 @@ _LISTEN_IN_ROOM = {"requireMention": False, "systemPrompt": LISTEN_IN_SYSTEM_PRO
 INIT_OPENCLAW_JS: str = (_SCRIPTS / "init-openclaw.js").read_text()
 HEALTHZ_SERVER_JS: str = (_SCRIPTS / "healthz-server.js").read_text()
 START_SH: str = (_SCRIPTS / "start.sh").read_text()
+BROWSER_SETUP_SH: str = (
+    (_SCRIPTS / "browser-setup.sh").read_text().replace("@AGENT_BROWSER_VERSION@", AGENT_BROWSER_VERSION)
+)
 OPENCLAW_PLUGINS_SH: str = (_SCRIPTS / "plugins.sh").read_text()
 MEMORY_GATEWAY_READY_PY: str = (_COMMON_SCRIPTS / "memory-gateway-ready.py").read_text()
+UNFINISHED_TASKS_PY: str = (_COMMON_SCRIPTS / "unfinished-tasks.py").read_text()
 LEGACY_WORKSPACE_MIGRATION_SH: str = (
     (_SCRIPTS / "legacy-workspace-migration.sh").read_text().replace("@OPENCLAW_WORKSPACE_DIR@", OPENCLAW_WORKSPACE_DIR)
 )
@@ -117,6 +123,9 @@ LIVE_PLUGIN_JSON: str = (_LIVE_PLUGIN / "openclaw.plugin.json").read_text()
 WORKFLOWS_PLUGIN_INDEX_JS: str = (_WORKFLOWS_PLUGIN / "index.js").read_text()
 WORKFLOWS_PLUGIN_PACKAGE_JSON: str = (_WORKFLOWS_PLUGIN / "package.json").read_text()
 WORKFLOWS_PLUGIN_JSON: str = (_WORKFLOWS_PLUGIN / "openclaw.plugin.json").read_text()
+NOTICES_PLUGIN_INDEX_JS: str = (_NOTICES_PLUGIN / "index.js").read_text()
+NOTICES_PLUGIN_PACKAGE_JSON: str = (_NOTICES_PLUGIN / "package.json").read_text()
+NOTICES_PLUGIN_JSON: str = (_NOTICES_PLUGIN / "openclaw.plugin.json").read_text()
 LISTEN_IN_INDEX_JS: str = (_LISTEN_IN / "index.js").read_text()
 LISTEN_IN_PACKAGE_JSON: str = (_LISTEN_IN / "package.json").read_text()
 LISTEN_IN_PLUGIN_JSON: str = (_LISTEN_IN / "openclaw.plugin.json").read_text()
@@ -179,6 +188,7 @@ def _openclaw_config_core(
                 "agentbarn-tasks",
                 "agentbarn-workflows",
                 "agentbarn-live",
+                "agentbarn-notices",
             ],
             "load": {
                 "paths": [
@@ -186,6 +196,7 @@ def _openclaw_config_core(
                     "/home/node/.openclaw/local-plugins/agentbarn-tasks",
                     "/home/node/.openclaw/local-plugins/agentbarn-workflows",
                     "/home/node/.openclaw/local-plugins/agentbarn-live",
+                    "/home/node/.openclaw/local-plugins/agentbarn-notices",
                 ]
             },
             "slots": {"memory": "memory-core"},
@@ -217,6 +228,10 @@ def _openclaw_config_core(
                 # Only a tool, built per run with the session key; no hooks.
                 "agentbarn-workflows": {"enabled": True},
                 "agentbarn-live": {"enabled": True},
+                "agentbarn-notices": {
+                    "enabled": True,
+                    "hooks": {"allowConversationAccess": True},
+                },
             },
         },
         "gateway": {
@@ -741,6 +756,7 @@ def build_config_map(
     artifacts_enabled: bool = False,
     chat_attachments: bool = False,
     bots_manifest: str | None = None,
+    browser_enabled: bool = False,
 ) -> client.V1ConfigMap:
     data = {
         "SOUL.md": soul_md,
@@ -759,7 +775,8 @@ def build_config_map(
         + TASK_TOOL_INSTRUCTIONS
         + WORKFLOW_TOOL_INSTRUCTIONS
         + (artifact_instructions(chat_attachments) if artifacts_enabled else "")
-        + (MEMORY_TOOL_INSTRUCTIONS if memory_enabled else ""),
+        + (MEMORY_TOOL_INSTRUCTIONS if memory_enabled else "")
+        + (BROWSER_INSTRUCTIONS if browser_enabled else ""),
         "BOOT.md": boot_md,
         "BOOTSTRAP.md": bootstrap_md,
         "HEARTBEAT.md": heartbeat_md,
@@ -770,6 +787,7 @@ def build_config_map(
         data["healthz-server.js"] = HEALTHZ_SERVER_JS
         data["start.sh"] = START_SH
         data["memory-gateway-ready.py"] = MEMORY_GATEWAY_READY_PY
+        data["unfinished-tasks.py"] = UNFINISHED_TASKS_PY
         data["legacy-workspace-migration.sh"] = LEGACY_WORKSPACE_MIGRATION_SH
         data["openclaw-plugins.sh"] = OPENCLAW_PLUGINS_SH
         data["telemetry-push-index.js"] = TELEMETRY_PUSH_INDEX_JS
@@ -787,6 +805,9 @@ def build_config_map(
         data["agentbarn-workflows-index.js"] = WORKFLOWS_PLUGIN_INDEX_JS
         data["agentbarn-workflows-package.json"] = WORKFLOWS_PLUGIN_PACKAGE_JSON
         data["agentbarn-workflows-plugin.json"] = WORKFLOWS_PLUGIN_JSON
+        data["agentbarn-notices-index.js"] = NOTICES_PLUGIN_INDEX_JS
+        data["agentbarn-notices-package.json"] = NOTICES_PLUGIN_PACKAGE_JSON
+        data["agentbarn-notices-plugin.json"] = NOTICES_PLUGIN_JSON
         data["agentbarn-listen-in-index.js"] = LISTEN_IN_INDEX_JS
         data["agentbarn-listen-in-package.json"] = LISTEN_IN_PACKAGE_JSON
         data["agentbarn-listen-in-plugin.json"] = LISTEN_IN_PLUGIN_JSON
@@ -808,6 +829,9 @@ def build_config_map(
         data["gog-shim.sh"] = gog_shim_sh
     if skills_json is not None:
         data["skills.json"] = skills_json
+    if browser_enabled:
+        # start.sh runs it in the background when present.
+        data["browser-setup.sh"] = BROWSER_SETUP_SH
     if bots_manifest is not None:
         data["bots.json"] = bots_manifest
         data["bot-setup.py"] = BOT_SETUP_PY

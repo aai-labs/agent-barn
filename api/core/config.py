@@ -52,6 +52,9 @@ class Config(BaseSettings):
     environment: str = "local"
     web_app_url: str = "http://localhost:3000"
     mcp_public_base_url: str = ""
+    # Where Platform Administrators open the job engine's own dashboard, linked from
+    # environment health. Empty: the environment gives it no address (port-forward only).
+    job_engine_dashboard_url: str = ""
     access_token_expire_minutes: int | None = None
     refresh_token_expire_days: int | None = None
 
