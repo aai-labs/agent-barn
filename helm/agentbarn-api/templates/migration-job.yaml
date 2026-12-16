@@ -28,3 +28,13 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ .Values.secretName }}
+          {{- if .Values.migrationDbConnectionUrl }}
+          env:
+            # Alembic connects to PostgreSQL itself, not through the pooler
+            # (api/migrations/env.py reads ALEMBIC_DB_URL).
+            - name: ALEMBIC_DB_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: MIGRATION_DB_CONNECTION_URL
+          {{- end }}

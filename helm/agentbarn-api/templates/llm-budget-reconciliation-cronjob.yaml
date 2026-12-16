@@ -1,4 +1,4 @@
-{{- if .Values.organizationLlmBudgets.reconciliation.enabled }}
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "llm-budget-reconciliation") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -56,8 +56,6 @@ spec:
                 # Team writes need the master key, which the virtual key in
                 # litellmApiKeySecretName cannot authenticate — that secret is
                 # deliberately not mounted here.
-                - name: LITELLM_BASE_URL
-                  value: "{{ .Values.litellmBaseUrl }}"
                 - name: LITELLM_SECRET_NAME
                   value: "{{ .Values.litellmSecretName }}"
               volumeMounts:

@@ -130,6 +130,9 @@ class CommunicationJournalStage(str, enum.Enum):
     POLICY_REJECTED = "policy_rejected"
     QUEUED = "queued"
     AGENT_CLAIMED = "agent_claimed"
+    # A native runtime asked someone to approve a command, and the answer it got.
+    APPROVAL_REQUESTED = "approval_requested"
+    APPROVAL_ANSWERED = "approval_answered"
     MODEL_COMPLETED = "model_completed"
     REPLY_QUEUED = "reply_queued"
     INITIATED_QUEUED = "initiated_queued"

@@ -1,4 +1,4 @@
-{{- if .Values.restorePoints.schedule.enabled }}
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "restore-point-schedule") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:

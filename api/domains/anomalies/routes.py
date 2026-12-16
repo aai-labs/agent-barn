@@ -10,6 +10,7 @@ from api.domains.anomalies.models import (
     AgentAnomalyRead,
     AgentNormalBehaviourRead,
     AnomalyAcknowledge,
+    AnomalyActivityDetailRead,
     AnomalyDetectionSettingsRead,
     AnomalyDetectionSettingsUpdate,
     AnomalyResolve,
@@ -111,6 +112,17 @@ def list_organization_anomalies(
         statuses=status or (),
         severity=severity,
     )
+
+
+@anomalies_router.get("/agents/{agent_id}/anomalies/{anomaly_id}/activity", response_model=AnomalyActivityDetailRead)
+def get_anomaly_activity(
+    agent_id: UUID,
+    anomaly_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AnomalyService, Injected(AnomalyService)],
+):
+    """The tool call or message the flagged activity was, in full, and what came before it."""
+    return service.activity_detail(agent_id, anomaly_id, context)
 
 
 @anomalies_router.post("/agents/{agent_id}/anomalies/{anomaly_id}/acknowledge", response_model=AgentAnomalyRead)

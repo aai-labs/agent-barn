@@ -71,7 +71,11 @@ make merge-heads      # create a merge revision only when multiple heads exist
 ```
 
 `make migrate`, `make rollback`, and `make makemigrations` require the database
-at `DB_CONNECTION_URL` to be running and reachable. Migrate to the current head
+at `DB_CONNECTION_URL` to be running and reachable. Alembic connects to PostgreSQL
+itself, never through [the pooler](#connection-pooling-pgbouncer): when
+`DB_CONNECTION_URL` names PgBouncer, set `ALEMBIC_DB_URL` to the direct URL for the
+command. Do not put `ALEMBIC_DB_URL` in `.env`: the test suite loads that file and would
+migrate the database it names. Migrate to the current head
 before autogenerating a revision. `make merge-heads` operates on revision files
 and does not require a database.
 
@@ -711,6 +715,119 @@ Secret (the database and LiteLLM), no cluster access. An Agent whose review fail
 logged and retried next pass; after an hour of failures the review moves past that
 Agent's backlog with a warning. Locally, `./run.sh` runs it as Compose's
 `activity-review` service; `make run-activity-review` runs one pass from the host.
+
+## Connection pooling (PgBouncer)
+
+The application reaches its PostgreSQL server through PgBouncer in transaction mode.
+[Connection pooling](../architecture/connection-pooling.md) owns what connects where, the
+sizes and what code may not do behind it;
+[the ADR](../adr/2026-12-15-pgbouncer-pools-application-connections.md) owns why.
+
+- **Clusters:** the `pgbouncer-app` release (`helm/pgbouncer`) syncs after `postgres-app`
+  and before `agentbarn-api`, with the database user and password `postgres-app` already
+  takes. It needs no new GitHub secret or variable. The first deploy that includes it
+  moves every API workload onto the pooler in that rollout; the migration hook keeps a
+  direct connection.
+- **Local:** `./run.sh` starts the `pgbouncer` Compose service with the stack. It listens
+  on `127.0.0.1:${PGBOUNCER_PORT:-6432}` for host-run tools; `.env`'s `DB_CONNECTION_URL`
+  stays direct unless you point it there.
+- **Looking inside:** connect to the `pgbouncer` database as the application's role and
+  run `SHOW POOLS;`, `SHOW CLIENTS;`, `SHOW SERVERS;` or `SHOW STATS;`, for example
+  `kubectl exec deploy/pgbouncer-app -- psql -h 127.0.0.1 -U <user> pgbouncer -c 'SHOW POOLS'`
+  (it asks for the password). `cl_waiting` above zero means clients are queuing for a
+  server connection.
+- **Changing a size:** edit the release's `databases` in `helmfile.yaml.gotmpl` (and
+  `compose.yml`), keeping the total within PostgreSQL's `max_connections` as the
+  architecture page describes. The pod restarts to apply it.
+- **Restarts:** a rollout starts the new pod first, and the old one finishes the
+  transactions it is serving before it exits. Clients reconnect on their own. If PgBouncer
+  is down, every API workload fails its database calls until it is back; PostgreSQL itself
+  is unaffected and still reachable directly at `postgres-app:5432`.
+- **Bypassing it in an emergency:** set the `agentbarn-api` release's `dbConnectionUrl`
+  back to `postgres-app:5432` and deploy. Each process then holds up to
+  `DB_POOL_SIZE + DB_MAX_OVERFLOW` (40) PostgreSQL connections of its own, so lower
+  `DB_MAX_OVERFLOW` in the same change.
+- **Image updates:** bump the tag and digest in `helm/pgbouncer/values.yaml`,
+  `compose.yml` and `api/tests/integration/test_connection_pooling.py` together.
+
+## Job engine
+
+Periodic jobs are moving onto a self-hosted Hatchet engine
+([ADR](../adr/2026-12-15-hatchet-runs-platform-jobs.md),
+[delivery state](../features/platform-jobs/CHANGELOG.md)). Locally the engine is opt-in:
+
+```bash
+./run.sh --detach   # the usual stack first
+make jobs-up        # engine + jobs worker; stops the loop services that run the same jobs
+```
+
+`make jobs-up` (`docker/hatchet/jobs-up.sh`) is safe to repeat. It creates a `hatchet`
+database on the app Postgres server, starts `hatchet-lite` (whose queries go through
+[the pooler](#connection-pooling-pgbouncer), with its schema changes and pub/sub
+listeners direct), mints a one-year worker token
+into `.env` as `HATCHET_CLIENT_TOKEN` when none is set, stops the Compose loop services
+(`cost-sync`, `tier-sweep`, `anomaly-checks`, `workflow-maintenance`, `agent-autostop`,
+`restore-point-scheduler`, `restore-point-reconciler`, `budget-snapshots`,
+`artifact-purge`) and starts the `jobs` worker. `./run.sh` starts those loop services
+again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the worker.
+
+- **Dashboard:** `http://localhost:8888` (`HATCHET_PORT`), bound to loopback. Sign in as
+  `admin@example.com` with `HATCHET_ADMIN_PASSWORD` (default `Admin123!!`, read only when
+  the engine first starts). Sign-up is off, so there is one tenant and the worker's token
+  belongs to it.
+- **Which jobs run:** all sixteen, including the seven that have no loop service. That
+  includes `agent-autostop`, which stops local Agents nobody has used for the idle
+  window. Set `JOBS_ENABLED` in `.env` to a comma-separated list to run fewer.
+- **What a job needs:** the same as its CronJob. `volume-alerts` fails without the k3d
+  cluster and `artifact-purge` without Garage, both of which `./run.sh` starts.
+- **Adding a job:** one `Job(...)` line in `api/jobs_app.py` naming the module whose
+  `main()` is one pass. Job code never imports the engine's SDK. Until the CronJobs are
+  removed it also needs its CronJob template, and `api/tests/unit/test_jobs_app.py` fails
+  when the two disagree on name, schedule, time limit, entry point or retries.
+- **How a run behaves:** each pass is a child process of the worker, so its output is in
+  `docker compose --profile hatchet logs jobs` and the end of its stderr is on the failed
+  run in the dashboard. A pass is killed at its time limit or when the run is cancelled,
+  and a failed pass is retried as often as its CronJob would be.
+- **Starting over:** `docker compose --profile hatchet rm -sf hatchet-lite jobs`, drop the
+  `hatchet` database, remove the `hatchet_lite_config` volume and clear
+  `HATCHET_CLIENT_TOKEN`. The volume holds the keys that sign tokens, so a token minted
+  before it was removed no longer works.
+
+### In a cluster
+
+Every deploy installs the engine (the `hatchet` release) and the `agentbarn-api-jobs`
+worker. Every job runs on the engine and no CronJob is deployed. It needs no secret and no
+setting.
+
+| Setting | CI | Operator deploy (`.env.deploy`) | Meaning |
+|---|---|---|---|
+| Jobs on the engine (optional) | variable `JOBS_ON_ENGINE` (`STAGING_JOBS_ON_ENGINE` on staging) | `JOBS_ON_ENGINE` | Comma-separated job names. Only these run on the engine; the others go back to their CronJobs. Unset means every job. |
+
+- **Passwords:** the chart makes the `hatchet` role's password and the dashboard
+  administrator's on the first install and keeps them in the `hatchet` Secret, which
+  survives removing the release. Read the administrator's with `kubectl -n <namespace> get
+  secret hatchet -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d`. The engine reads it only
+  when it first starts on an empty database, so editing the Secret does not change the
+  account.
+- **Database:** a `hatchet` database on `postgres-app`, owned by a `hatchet` role limited
+  to 30 connections. The engine's queries go through `pgbouncer-app`, which gets a
+  `hatchet` pool of 15 and checks the role's password against PostgreSQL itself; its
+  schema changes and `LISTEN` sessions connect to `postgres-app` directly.
+- **Sending a job back to its CronJob:** set `JOBS_ON_ENGINE` to the names that
+  should stay on the engine and deploy. The same render gives every other job its CronJob
+  again, so a job never runs in both places. A name that is not a job fails the deploy
+  before anything changes; a job whose own chart switch is off stays off. The CronJob
+  templates stay in the chart for this until the engine has proved itself.
+- **Dashboard:** there is no ingress. `kubectl -n <namespace> port-forward svc/hatchet
+  8888:8888`, then `http://localhost:8888` as `admin@agent-barn.com` with the password above.
+- **Worker token:** the `hatchet-worker-token` hook Job keeps it in the
+  `hatchet-jobs-token` Secret and mints a new one only when the engine no longer accepts
+  it or it expires within 60 days. To force a new one, delete the Secret and deploy.
+  Replaced tokens are not revoked; revoke one from the dashboard.
+- **Do not change the administrator password secret** after the first install: the engine
+  keeps the first one, and the token hook would fail to sign in.
+- **The `hatchet-config` volume** holds the keys that sign tokens and survives
+  `helm uninstall`. Deleting it invalidates every token; the next deploy mints another.
 
 ## Tier subscriptions and the Tier sweep
 

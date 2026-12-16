@@ -436,6 +436,15 @@ def test_gateway_config_enables_persistent_memory_for_scheduled_runs() -> None:
     assert config["memory"]["user_profile_enabled"] is True
 
 
+def test_gateway_config_raises_the_memory_file_limits() -> None:
+    """Hermes defaults (2,200 and 1,375 characters) fill up fast; once full, older
+    entries are dropped to make room. Roughly double them."""
+    config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000")
+
+    assert config["memory"]["memory_char_limit"] == 5000
+    assert config["memory"]["user_char_limit"] == 3000
+
+
 def test_hermes_startup_context_exposes_runtime_memory_paths() -> None:
     assert "/opt/data/memories/USER.md" in HERMES_BOOTLOADER_FOOTER
     assert "/opt/data/memories/MEMORY.md" in HERMES_BOOTLOADER_FOOTER

@@ -26,6 +26,11 @@
   ],
   [
     "DELETE",
+    "/organizations/{organization_id}/agents/{agent_id}/configuration/draft/check/dismissals/{conflict_id}",
+    "undo_agent_template_conflict_dismissal_organizations__organization_id__agents__agent_id__configuration_draft_check_dismissals__conflict_id__delete"
+  ],
+  [
+    "DELETE",
     "/organizations/{organization_id}/agents/{agent_id}/connections/{connection_id}",
     "retire_communication_connection_organizations__organization_id__agents__agent_id__connections__connection_id__delete"
   ],
@@ -141,6 +146,11 @@
   ],
   [
     "DELETE",
+    "/organizations/{organization_id}/templates/{template_key}/check/dismissals/{conflict_id}",
+    "undo_organization_template_conflict_dismissal_organizations__organization_id__templates__template_key__check_dismissals__conflict_id__delete"
+  ],
+  [
+    "DELETE",
     "/organizations/{organization_id}/templates/{template_key}/draft",
     "discard_org_draft_organizations__organization_id__templates__template_key__draft_delete"
   ],
@@ -173,6 +183,11 @@
     "DELETE",
     "/platform/skills/{skill_id}/versions/{version}",
     "delete_platform_skill_version_platform_skills__skill_id__versions__version__delete"
+  ],
+  [
+    "DELETE",
+    "/platform/templates/{template_key}/check/dismissals/{conflict_id}",
+    "undo_template_conflict_dismissal_platform_templates__template_key__check_dismissals__conflict_id__delete"
   ],
   [
     "DELETE",
@@ -376,6 +391,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/anomalies/{anomaly_id}/activity",
+    "get_anomaly_activity_organizations__organization_id__agents__agent_id__anomalies__anomaly_id__activity_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/artifacts",
     "list_artifacts_organizations__organization_id__agents__agent_id__artifacts_get"
   ],
@@ -401,8 +421,18 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/command-approvals",
+    "list_agent_command_approvals_organizations__organization_id__agents__agent_id__command_approvals_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/configuration",
     "get_agent_configuration_organizations__organization_id__agents__agent_id__configuration_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/configuration/draft/check",
+    "read_agent_template_check_organizations__organization_id__agents__agent_id__configuration_draft_check_get"
   ],
   [
     "GET",
@@ -1491,8 +1521,23 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/command-approvals/revoke",
+    "revoke_agent_command_approval_organizations__organization_id__agents__agent_id__command_approvals_revoke_post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/agents/{agent_id}/configuration/draft",
     "start_agent_override_draft_organizations__organization_id__agents__agent_id__configuration_draft_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/configuration/draft/check",
+    "start_agent_template_check_organizations__organization_id__agents__agent_id__configuration_draft_check_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/configuration/draft/check/dismissals/{conflict_id}",
+    "dismiss_agent_template_conflict_organizations__organization_id__agents__agent_id__configuration_draft_check_dismissals__conflict_id__post"
   ],
   [
     "POST",
@@ -1836,6 +1881,11 @@
   ],
   [
     "POST",
+    "/organizations/{organization_id}/templates/{template_key}/check/dismissals/{conflict_id}",
+    "dismiss_organization_template_conflict_organizations__organization_id__templates__template_key__check_dismissals__conflict_id__post"
+  ],
+  [
+    "POST",
     "/organizations/{organization_id}/templates/{template_key}/draft",
     "start_org_draft_organizations__organization_id__templates__template_key__draft_post"
   ],
@@ -1988,6 +2038,11 @@
     "POST",
     "/platform/templates/{template_key}/check",
     "start_template_check_platform_templates__template_key__check_post"
+  ],
+  [
+    "POST",
+    "/platform/templates/{template_key}/check/dismissals/{conflict_id}",
+    "dismiss_template_conflict_platform_templates__template_key__check_dismissals__conflict_id__post"
   ],
   [
     "POST",

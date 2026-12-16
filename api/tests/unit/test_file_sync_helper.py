@@ -439,6 +439,22 @@ def test_the_loop_waits_as_long_as_ingest_asks_when_it_is_busy(tmp_path):
     assert_that(ingest.request_times[1] - ingest.request_times[0], greater_than_or_equal_to(2.9))
 
 
+def test_the_loop_waits_as_long_as_ingest_asks_when_sync_is_not_ready(tmp_path):
+    _write(tmp_path / "volume", "workspace/notes.md", b"x")
+    with _Ingest() as ingest:
+        ingest.report_status.append((409, {"Retry-After": "3"}))
+        process = subprocess.Popen([sys.executable, str(_SCRIPT), "--interval", "1"], env=_env(tmp_path, ingest.url))
+        try:
+            deadline = time.monotonic() + 20
+            while len(ingest.request_times) < 2 and time.monotonic() < deadline:
+                time.sleep(0.1)
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
+
+    assert_that(ingest.request_times[1] - ingest.request_times[0], greater_than_or_equal_to(2.9))
+
+
 def test_a_full_round_never_removes_or_changes_a_file_on_the_volume(tmp_path):
     volume = tmp_path / "volume"
     for rel in ("workspace/a.md", "workspace/b/c.md", "workspace/USER.md", "openclaw.json"):

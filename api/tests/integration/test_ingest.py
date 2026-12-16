@@ -390,6 +390,8 @@ def test_communication_events_append_one_delivery_timeline_per_inbound_message()
                 ("provider_observed", "slack:1.1"),
                 ("agent_claimed", "slack:1.1"),
                 ("approval_requested", "slack:1.1"),
+                ("approval_answered", "slack:1.1"),
+                ("typing_started", "slack:1.1"),
                 ("provider_delivered", "slack:1.1"),
                 ("provider_observed", "slack:2.2"),
                 ("connection_degraded", None),
@@ -420,6 +422,8 @@ def test_communication_events_append_one_delivery_timeline_per_inbound_message()
                     [
                         "provider_observed",
                         "agent_claimed",
+                        "approval_requested",
+                        "approval_answered",
                         "provider_delivered",
                         "provider_observed",
                         "connection_degraded",
@@ -427,11 +431,11 @@ def test_communication_events_append_one_delivery_timeline_per_inbound_message()
                 ),
             )
             assert_that({entry.connection_id for entry in entries}, equal_to({context.connection.id}))
-            first, second = entries[0].delivery_id, entries[3].delivery_id
-            assert_that([entry.delivery_id for entry in entries[:3]], equal_to([first, first, first]))
+            first, second = entries[0].delivery_id, entries[5].delivery_id
+            assert_that([entry.delivery_id for entry in entries[:5]], equal_to([first] * 5))
             assert_that(second is not None and second != first, equal_to(True))
-            assert_that(entries[4].delivery_id, equal_to(None))
-            assert_that(entries[4].error_code, equal_to("ratelimited"))
+            assert_that(entries[6].delivery_id, equal_to(None))
+            assert_that(entries[6].error_code, equal_to("ratelimited"))
             delegate: PostgresRepositoryDelegate = context.injector.get(PostgresRepositoryDelegate)
             with Session(delegate.engine) as session:
                 connection = session.get(CommunicationConnection, context.connection.id)

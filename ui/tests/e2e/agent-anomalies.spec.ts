@@ -28,8 +28,10 @@ async function openTab(
     agent = {},
     refuseRelease,
     detection = {},
+    activityDetails,
   }: {
     role?: string;
+    activityDetails?: Record<string, Json>;
     anomalies?: Json[];
     normal?: Json;
     agent?: Json;
@@ -51,6 +53,7 @@ async function openTab(
     anomalies,
     normal: normal ?? mockNormalBehaviour(),
     refuseRelease,
+    activityDetails,
   });
   const anomaliesPage = new AgentAnomaliesPage(page);
   await anomaliesPage.goto();
@@ -132,7 +135,7 @@ test.describe("Agent · Unusual activity", () => {
     await expect(anomaly).toContainText("usually 5%");
   });
 
-  test("a first use names the destination and says where it was seen", async ({ page }) => {
+  test("a first use recorded earlier still names the destination", async ({ page }) => {
     const { anomaliesPage } = await openTab(page, {
       anomalies: [
         mockAnomaly({
@@ -149,7 +152,7 @@ test.describe("Agent · Unusual activity", () => {
     const anomaly = anomaliesPage.anomalies().first();
     await expect(anomaly).toContainText("New destination");
     await expect(anomaly).toContainText("new.example.org");
-    await expect(anomaliesPage.anomalyList()).toContainText("seen in tool calls");
+    await expect(anomaliesPage.anomalyList()).not.toContainText("seen in tool calls");
   });
 
   test("a risky tool call shows what the Agent ran and how it was classified", async ({ page }) => {
@@ -176,6 +179,107 @@ test.describe("Agent · Unusual activity", () => {
     await expect(anomaly).toContainText("Critical severity");
     await expect(anomaly).not.toContainText("Ongoing");
     await expect(anomaly).not.toContainText("at its highest");
+  });
+
+  test("a rate or an earlier first use has no details to open", async ({ page }) => {
+    const { anomaliesPage } = await openTab(page, {
+      anomalies: [
+        mockAnomaly(),
+        mockAnomaly({
+          id: "aaaaaaaa-0000-4000-8000-000000000009",
+          signal: "NEW_TOOL",
+          subject: "execute_code",
+          usual_value: null,
+          threshold: null,
+          ended_at: "2026-11-16T09:00:00Z",
+        }),
+      ],
+    });
+
+    await expect(anomaliesPage.anomalies()).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Show details" })).toHaveCount(0);
+  });
+
+  test("a risky tool call opens to its full arguments, result and the messages before it", async ({ page }) => {
+    const flagged = mockAnomaly({
+      id: "aaaaaaaa-0000-4000-8000-0000000000d1",
+      signal: "RISKY_ACTIVITY",
+      subject: "exec",
+      observed_value: 1,
+      usual_value: null,
+      threshold: null,
+      ended_at: "2026-11-16T09:15:00Z",
+      classification_state: "CLASSIFIED",
+      classification: { category: "RISKY_ACTION", severity: "HIGH", unusual_probability: 0.9 },
+      activity: { kind: "TOOL_CALL", id: "bbbbbbbb-0000-4000-8000-0000000000d1", excerpt: 'exec {"command": "rm -rf /da' },
+    });
+    const { anomaliesPage } = await openTab(page, {
+      anomalies: [flagged],
+      activityDetails: {
+        "aaaaaaaa-0000-4000-8000-0000000000d1": {
+          kind: "TOOL_CALL",
+          excerpt: 'exec {"command": "rm -rf /da',
+          available: true,
+          occurred_at: "2026-11-16T09:15:00Z",
+          tool_name: "exec",
+          status: "SUCCESS",
+          arguments: '{\n  "command": "rm -rf /data/build"\n}',
+          result: '{\n  "output": "removed 12 files"\n}',
+          text: null,
+          earlier_messages: [
+            { direction: "INBOUND", occurred_at: "2026-11-16T09:10:00Z", text: "please clear the build folder" },
+            { direction: "OUTBOUND", occurred_at: "2026-11-16T09:11:00Z", text: "On it" },
+          ],
+        },
+      },
+    });
+
+    const anomaly = anomaliesPage.anomalies().first();
+    await anomaly.getByRole("button", { name: "Show details" }).click();
+
+    const details = anomaly.getByRole("region", { name: "Details" });
+    await expect(details.getByTestId("activity-arguments")).toContainText('"command": "rm -rf /data/build"');
+    await expect(details.getByTestId("activity-result")).toContainText("removed 12 files");
+    await expect(details).toContainText("Succeeded");
+    const earlier = details.getByTestId("earlier-message");
+    await expect(earlier).toHaveCount(2);
+    await expect(earlier.first()).toContainText("Received");
+    await expect(earlier.first()).toContainText("please clear the build folder");
+    await expect(earlier.last()).toContainText("Sent");
+
+    await anomaly.getByRole("button", { name: "Hide details" }).click();
+    await expect(details).toBeHidden();
+  });
+
+  test("a flagged tool call no longer stored says only the excerpt is left", async ({ page }) => {
+    const flagged = mockAnomaly({
+      id: "aaaaaaaa-0000-4000-8000-0000000000d2",
+      signal: "RISKY_ACTIVITY",
+      subject: "exec",
+      observed_value: 1,
+      usual_value: null,
+      threshold: null,
+      ended_at: "2026-11-16T09:15:00Z",
+      activity: { kind: "TOOL_CALL", id: "bbbbbbbb-0000-4000-8000-0000000000d2", excerpt: "exec {}" },
+    });
+    const { anomaliesPage } = await openTab(page, {
+      anomalies: [flagged],
+      activityDetails: {
+        "aaaaaaaa-0000-4000-8000-0000000000d2": {
+          kind: "TOOL_CALL",
+          excerpt: "exec {}",
+          available: false,
+          earlier_messages: [],
+        },
+      },
+    });
+
+    const anomaly = anomaliesPage.anomalies().first();
+    await anomaly.getByRole("button", { name: "Show details" }).click();
+
+    await expect(anomaly.getByRole("region", { name: "Details" })).toContainText(
+      "The full tool call is no longer available",
+    );
   });
 
   test("a concerning message says which way it went and what it said", async ({ page }) => {

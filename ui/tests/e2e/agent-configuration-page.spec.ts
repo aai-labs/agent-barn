@@ -20,7 +20,10 @@ import {
   mockAgentTemplate,
 } from "../pages/data-support/agent-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
+import { mockTemplateCheck, mockTemplateConflict } from "../pages/data-support/platform-template-data-support.po";
 import { activeOneDriveConnection, oneDriveEntry } from "../pages/data-support/sync-provider-data-support.po";
+
+const filesAreSent = "It sends the Template's files to the model provider.";
 
 test.describe("Agent configuration page", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
@@ -211,6 +214,7 @@ test.describe("Agent configuration page", () => {
     await configurationPage.sectionLink("Agent-owned override").click();
     await expect(page.getByRole("heading", { name: "No override draft" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Create new draft" })).toBeVisible();
+    await expect(page.getByText(filesAreSent)).toBeVisible();
   });
 
   test("edits an existing Override Draft loaded from the server", async ({ page }) => {
@@ -261,6 +265,173 @@ test.describe("Agent configuration page", () => {
     await configurationPage.saveDraftButton().click();
     await expect(page.getByRole("heading", { name: "Override draft" })).toBeVisible();
     await expect(configurationPage.saveDraftButton()).toHaveCount(0);
+  });
+
+  const suggestion = "If nothing changed, reply NO_REPLY.";
+  const draftConflicts = [
+    { ...mockTemplateConflict, first_line: 1, last_line: 1, suggestion },
+    { ...mockTemplateConflict, id: "conflict-soul", file: "SOUL.md", quote: "Be loud.", first_line: 1, last_line: 1 },
+  ];
+
+  test("shows an Agent draft's conflicts, fixes one, dismisses one and names the rest before publishing", async ({ page }) => {
+    const dataSupport = new DataSupport(page);
+    const configurationPage = new AgentConfigurationPage(page);
+    const draft = { ...mockAgentOverrideDraft, soul_md: "Be loud.", heartbeat_md: mockTemplateConflict.quote };
+    const saved = { ...draft, heartbeat_md: suggestion, updated_at: "2026-05-14T09:16:00Z" };
+    await dataSupport.auth.interceptRefreshRequest();
+    await dataSupport.users.interceptGetUserContextRequest();
+    await dataSupport.users.interceptGetOrganizationsRequest();
+    await dataSupport.agents.interceptGetAgentRequest({ body: { ...mockAgent, status: "STOPPED" } });
+    await dataSupport.skills.interceptGetSkillsRequest();
+    await dataSupport.skills.interceptGetAgentSkillsRequest();
+    await dataSupport.agents.interceptGetAgentConfigurationRequest({ body: { ...mockAgentConfiguration, draft } });
+    await dataSupport.agents.interceptUpdateAgentOverrideDraftRequest({ body: saved });
+    const [heartbeat, soul] = draftConflicts;
+    let conflicts = [heartbeat, soul];
+    await dataSupport.agents.interceptAgentDraftCheck(() => ({ ...mockTemplateCheck, conflicts }));
+
+    await configurationPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    await configurationPage.sectionLink("Agent-owned override").click();
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await expect(check.getByText("2 lines conflict with platform rules")).toBeVisible();
+    await expect(check.getByRole("button", { name: "Use this" })).toHaveCount(0);
+    await check.getByRole("button", { name: "HEARTBEAT.md, line 1" }).click();
+    await expect(configurationPage.artifact("HEARTBEAT.md").last()).toBeFocused();
+
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await check.getByRole("button", { name: "Use this" }).click();
+    await expect(configurationPage.artifact("HEARTBEAT.md").last()).toHaveValue(suggestion);
+    await expect(check.getByText("From your last save. Save to check again.")).toBeVisible();
+    conflicts = [soul];
+    await configurationPage.saveDraftButton().click();
+
+    await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Publish this override?" });
+    await expect(dialog.getByText("SOUL.md, line 1", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Publish override" })).toBeEnabled();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    const dismissal = page.waitForRequest((request) => request.url().endsWith("/draft/check/dismissals/conflict-soul"));
+    conflicts = [{ ...soul, dismissed: true }];
+    await check.getByRole("button", { name: "Dismiss" }).click();
+    expect((await dismissal).method()).toBe("POST");
+    await expect(check.getByText("No open conflicts", { exact: true })).toBeVisible();
+  });
+
+  test("does not offer a suggestion for the wrong one of two identical lines in an Agent draft", async ({ page }) => {
+    const dataSupport = new DataSupport(page);
+    const configurationPage = new AgentConfigurationPage(page);
+    const quote = mockTemplateConflict.quote;
+    const weekly = `# Weekly\n${quote}`;
+    const draft = { ...mockAgentOverrideDraft, agents_md: `# Daily\n${quote}\n\n${weekly}` };
+    const line = { ...mockTemplateConflict, file: "AGENTS.md" };
+    await dataSupport.auth.interceptRefreshRequest();
+    await dataSupport.users.interceptGetUserContextRequest();
+    await dataSupport.users.interceptGetOrganizationsRequest();
+    await dataSupport.agents.interceptGetAgentRequest({ body: { ...mockAgent, status: "STOPPED" } });
+    await dataSupport.skills.interceptGetSkillsRequest();
+    await dataSupport.skills.interceptGetAgentSkillsRequest();
+    await dataSupport.agents.interceptGetAgentConfigurationRequest({ body: { ...mockAgentConfiguration, draft } });
+    await dataSupport.agents.interceptAgentDraftCheck(() => ({
+      ...mockTemplateCheck,
+      conflicts: [
+        { ...line, first_line: 2, last_line: 2, suggestion: "Daily wording." },
+        { ...line, first_line: 5, last_line: 5, suggestion: "Weekly wording." },
+      ],
+    }));
+
+    await configurationPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    await configurationPage.sectionLink("Agent-owned override").click();
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await expect(check.getByText("2 lines conflict with platform rules")).toBeVisible();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(check.getByRole("button", { name: "Use this" })).toHaveCount(2);
+    await check.getByRole("button", { name: "AGENTS.md, line 2" }).click();
+    await configurationPage.artifact("AGENTS.md").last().fill(weekly);
+
+    await expect(check.getByText("1 line conflicts with a platform rule")).toBeVisible();
+    await expect(check.getByRole("button", { name: "Use this" })).toHaveCount(0);
+  });
+
+  test("jumps to the clicked line of a long Agent draft, while viewing and editing", async ({ page }) => {
+    const dataSupport = new DataSupport(page);
+    const configurationPage = new AgentConfigurationPage(page);
+    const lines = Array.from(
+      { length: 300 },
+      (_, index) =>
+        `Team ${String(index + 1).padStart(3, "0")} sends its weekly numbers to the shared sheet, and the totals are added up in euros before the report is written and posted for everyone to read.`,
+    );
+    const places = [20, 290, 150];
+    await dataSupport.auth.interceptRefreshRequest();
+    await dataSupport.users.interceptGetUserContextRequest();
+    await dataSupport.users.interceptGetOrganizationsRequest();
+    await dataSupport.agents.interceptGetAgentRequest({ body: { ...mockAgent, status: "STOPPED" } });
+    await dataSupport.skills.interceptGetSkillsRequest();
+    await dataSupport.skills.interceptGetAgentSkillsRequest();
+    await dataSupport.agents.interceptGetAgentConfigurationRequest({
+      body: { ...mockAgentConfiguration, draft: { ...mockAgentOverrideDraft, heartbeat_md: lines.join("\n") } },
+    });
+    await dataSupport.agents.interceptAgentDraftCheck(() => ({
+      ...mockTemplateCheck,
+      conflicts: places.map((line) => ({
+        ...mockTemplateConflict,
+        id: `conflict-${line}`,
+        quote: lines[line - 1],
+        first_line: line,
+        last_line: line,
+      })),
+    }));
+
+    await configurationPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    await configurationPage.sectionLink("Agent-owned override").click();
+    const check = page.getByRole("region", { name: "Conflict check" });
+    const box = configurationPage.artifact("HEARTBEAT.md").last();
+    for (const [mode, width] of [["viewing", 1920], ["viewing", 800], ["editing", 800], ["editing", 1920]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      const edit = page.getByRole("button", { name: "Edit", exact: true });
+      if (mode === "editing" && (await edit.isVisible())) await edit.click();
+      for (const line of places) {
+        await check.getByRole("button", { name: `HEARTBEAT.md, line ${line}`, exact: true }).click();
+        const shown = await box.evaluate((element: HTMLTextAreaElement, index) => {
+          const { paddingTop, paddingBottom } = getComputedStyle(element);
+          const padding = parseFloat(paddingTop) + parseFloat(paddingBottom);
+          const height = (element.scrollHeight - padding) / element.value.split("\n").length;
+          const top = element.getBoundingClientRect().top - element.scrollTop + parseFloat(paddingTop);
+          return {
+            selected: element.value.slice(element.selectionStart, element.selectionEnd),
+            fromMiddle: Math.abs(top + (index + 0.5) * height - window.innerHeight / 2),
+          };
+        }, line - 1);
+        expect(shown.selected, mode).toBe(lines[line - 1]);
+        expect(shown.fromMiddle, `line ${line} while ${mode} at ${width}`).toBeLessThan(100);
+      }
+    }
+  });
+
+  test("does not ask for an Agent draft's check for someone who may not edit the Agent", async ({ page }) => {
+    const dataSupport = new DataSupport(page);
+    const configurationPage = new AgentConfigurationPage(page);
+    await dataSupport.auth.interceptRefreshRequest();
+    await dataSupport.users.interceptGetUserContextRequest();
+    await dataSupport.users.interceptGetOrganizationsRequest();
+    await dataSupport.agents.interceptGetAgentRequest({ body: { ...mockAgent, allowed_actions: ["agent.read"] } });
+    await dataSupport.skills.interceptGetSkillsRequest();
+    await dataSupport.skills.interceptGetAgentSkillsRequest();
+    await dataSupport.agents.interceptGetAgentConfigurationRequest({
+      body: { ...mockAgentConfiguration, draft: mockAgentOverrideDraft },
+    });
+    let asked = false;
+    await dataSupport.agents.interceptAgentDraftCheck(() => {
+      asked = true;
+      return mockTemplateCheck;
+    });
+
+    await configurationPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
+    await configurationPage.sectionLink("Agent-owned override").click();
+    await expect(page.getByRole("heading", { name: "Override draft" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Conflict check" })).toHaveCount(0);
+    expect(asked).toBe(false);
   });
 
   test("repins to a labeled Platform source update without changing the local Override Draft", async ({ page }) => {
@@ -429,6 +600,7 @@ test.describe("Agent configuration page", () => {
     await configurationPage.goto(MOCK_AGENT_ID, TEST_ORG_ID);
     await configurationPage.sectionLink("Agent-owned override").click();
     await expect(page.getByRole("button", { name: "Create override", exact: true })).toBeVisible();
+    await expect(page.getByText(filesAreSent)).toBeVisible();
 
     await configurationPage.sectionLink("Profile").click();
     await page.getByRole("button", { name: "Edit", exact: true }).click();

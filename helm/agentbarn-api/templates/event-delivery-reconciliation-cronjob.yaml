@@ -1,4 +1,4 @@
-{{- if .Values.eventDelivery.reconciliation.enabled }}
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "event-delivery-reconciliation") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:

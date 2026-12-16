@@ -1,0 +1,57 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-worker-token
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "hatchet.labels" . | nindent 4 }}
+  annotations:
+    # After the engine is up (helmfile syncs with --wait), and before the API release
+    # that needs the token.
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hatchet-worker-token
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      serviceAccountName: {{ .Values.workerToken.serviceAccountName }}
+      automountServiceAccountToken: true
+      restartPolicy: Never
+      containers:
+        - name: worker-token
+          image: {{ .Values.workerToken.image | quote }}
+          command: ["python3", "/scripts/worker_token.py"]
+          env:
+            - name: HATCHET_URL
+              value: "http://{{ .Release.Name }}:{{ .Values.service.http }}"
+            - name: HATCHET_TENANT_ID
+              value: {{ .Values.tenantId | quote }}
+            - name: TOKEN_SECRET_NAME
+              value: {{ .Values.workerToken.secretName | quote }}
+            - name: TOKEN_NAME
+              value: {{ .Values.workerToken.name | quote }}
+            - name: TOKEN_EXPIRES_IN
+              value: {{ .Values.workerToken.expiresIn | quote }}
+            - name: TOKEN_RENEW_BEFORE_DAYS
+              value: {{ .Values.workerToken.renewBeforeDays | quote }}
+            - name: ADMIN_EMAIL
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secretName }}, key: ADMIN_EMAIL}
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secretName }}, key: ADMIN_PASSWORD}
+          resources:
+            {{- toYaml .Values.workerToken.resources | nindent 12 }}
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+      volumes:
+        - name: script
+          configMap:
+            name: {{ .Release.Name }}-worker-token-script

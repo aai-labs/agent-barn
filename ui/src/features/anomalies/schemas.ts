@@ -94,6 +94,30 @@ export const AnomalyActivitySchema = z.object({
 });
 export type AnomalyActivity = z.infer<typeof AnomalyActivitySchema>;
 
+/** A message that came before flagged activity, with secrets masked. */
+export const EarlierMessageSchema = z.object({
+  direction: z.enum(["INBOUND", "OUTBOUND"]),
+  occurredAt: z.string(),
+  text: z.string(),
+});
+export type EarlierMessage = z.infer<typeof EarlierMessageSchema>;
+
+/** The tool call or message risky activity was, in full while it is still stored. */
+export const AnomalyActivityDetailSchema = z.object({
+  kind: ActivityKindSchema,
+  excerpt: z.string(),
+  // False once the tool call or message is gone: only the excerpt is left.
+  available: z.boolean(),
+  occurredAt: z.string().nullish(),
+  toolName: z.string().nullish(),
+  status: z.enum(["PENDING", "SUCCESS", "ERROR"]).nullish(),
+  arguments: z.string().nullish(),
+  result: z.string().nullish(),
+  text: z.string().nullish(),
+  earlierMessages: z.array(EarlierMessageSchema),
+});
+export type AnomalyActivityDetail = z.infer<typeof AnomalyActivityDetailSchema>;
+
 export const AnomalySchema = z.object({
   id: z.string(),
   signal: AnomalySignalSchema,

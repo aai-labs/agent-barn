@@ -21,8 +21,8 @@ class PostgresRepositoryDelegate:
             url=str(config.db_connection_url),
             echo=False,
             pool_pre_ping=True,
-            pool_size=50,
-            max_overflow=10,
+            pool_size=config.db_pool_size,
+            max_overflow=config.db_max_overflow,
         )
 
     def _apply_filters_and_search(

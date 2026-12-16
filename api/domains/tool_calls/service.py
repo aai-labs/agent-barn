@@ -72,7 +72,8 @@ class ToolCallService:
 
     def tool_calls_by_ids_for_review(self, agent_id: UUID, ids: Collection[UUID]) -> list[ReviewedToolCall]:
         """Those of an Agent's tool calls among `ids` that still exist, in full, for the
-        activity review to look at again once they have finished. Background work."""
+        activity review to look at again once they have finished, and for the anomaly read,
+        which authorizes first. No authorization scope."""
         return self.repository.by_ids_for_review(agent_id, ids)
 
     def platform_daily_active_agent_ids(

@@ -5,6 +5,7 @@ import { AgentMemoryDataSupport } from "./agent-memory-data-support.po";
 import { AgentWebhookDataSupport } from "./agent-webhook-data-support.po";
 import { AnomalyDataSupport } from "./anomaly-data-support.po";
 import { AuthSupport } from "./auth-support.po";
+import { CommandApprovalDataSupport } from "./command-approval-data-support.po";
 import { CommunicationConnectionDataSupport } from "./communication-connection-data-support.po";
 import { CostDataSupport } from "./cost-data-support.po";
 import { DecisionDataSupport } from "./decision-data-support.po";
@@ -32,6 +33,7 @@ export class DataSupport {
   public agents: AgentDataSupport;
   public agentMemory: AgentMemoryDataSupport;
   public agentWebhooks: AgentWebhookDataSupport;
+  public commandApprovals: CommandApprovalDataSupport;
   public communicationConnections: CommunicationConnectionDataSupport;
   public skills: SkillDataSupport;
   public slackLinks: SlackLinkDataSupport;
@@ -59,6 +61,7 @@ export class DataSupport {
     this.agents = new AgentDataSupport(page);
     this.agentMemory = new AgentMemoryDataSupport(page);
     this.agentWebhooks = new AgentWebhookDataSupport(page);
+    this.commandApprovals = new CommandApprovalDataSupport(page);
     this.communicationConnections = new CommunicationConnectionDataSupport(page);
     this.skills = new SkillDataSupport(page);
     this.slackLinks = new SlackLinkDataSupport(page);

@@ -18,6 +18,8 @@ export const anomaliesKey = {
     ["anomalies", "agent", organizationId, agentId, "list"] as const,
   normal: (organizationId: string, agentId: string) =>
     ["anomalies", "agent", organizationId, agentId, "normal"] as const,
+  activity: (organizationId: string, agentId: string, anomalyId: string) =>
+    ["anomalies", "agent", organizationId, agentId, "activity", anomalyId] as const,
   organization: (organizationId: string, filters: object) => ["anomalies", "organization", organizationId, filters] as const,
 };
 
