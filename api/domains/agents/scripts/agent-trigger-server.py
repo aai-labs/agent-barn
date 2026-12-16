@@ -757,12 +757,294 @@ def revoke_command_approval(pattern: str) -> bool:
     return found
 
 
+# Schedules ---------------------------------------------------------------------
+# The Agent's own native scheduled jobs: listed, paused, resumed and removed here so Agent
+# Barn never edits a runtime's job store itself. Each trigger server answers for its own
+# Agent only; a Bot's runs on the Bot's port.
+
+SCHEDULES_PATH = "/agent-triggers/v1/schedules"
+_SCHEDULE_PATH = re.compile(r"^/agent-triggers/v1/schedules/([A-Za-z0-9_-]{1,128})(?:/(pause|resume))?$")
+_SCHEDULE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+SCHEDULE_OUTPUT_PREVIEW = 500
+SCHEDULE_RUN_HISTORY = 50
+REMOVED_SCHEDULES_FILE = "REMOVED-SCHEDULES.md"
+# Platform webhook one-shots are Agent Barn's own and never listed.
+_PLATFORM_JOB_PREFIX = "agentbarn-hook-"
+_SILENT_REPLIES = {"", "NO_REPLY", "[SILENT]", "(NO RESPONSE GENERATED)"}
+_HERMES_BOT_URL = re.compile(r"/p/([0-9a-f-]{36})$")
+_REMOVED_LOCK = threading.Lock()
+
+
+class ScheduleNotFoundError(LookupError):
+    pass
+
+
+class ScheduleConflictError(ValueError):
+    pass
+
+
+def _useful(text: str | None) -> bool:
+    """A reply that says nothing (a runtime's silent token, or no reply) is not useful output."""
+    first_line = (text or "").strip().split("\n", 1)[0].strip()
+    return first_line.upper() not in _SILENT_REPLIES
+
+
+def _iso_from_ms(value: object) -> str | None:
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return None
+    return datetime.fromtimestamp(value / 1000, UTC).isoformat()
+
+
+def _hermes_bot_id() -> str | None:
+    match = _HERMES_BOT_URL.search(RUNTIME_API_URL)
+    return match.group(1) if match else None
+
+
+def _schedule_workspace() -> Path:
+    """Where the Agent's BOOT.md sits, which is where its seeds look for the removed list."""
+    bot = _hermes_bot_id() if RUNTIME_KIND == "hermes" else None
+    if bot:
+        return HERMES_HOME / "profiles" / bot
+    root = os.environ.get("ARTIFACT_UPLOAD_ROOTS", "").split(":")[0]
+    return Path(root) if root else Path.cwd()
+
+
+def removed_schedule_names() -> list[str]:
+    try:
+        text = (_schedule_workspace() / REMOVED_SCHEDULES_FILE).read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return [line[2:].strip() for line in text.splitlines() if line.startswith("- ") and line[2:].strip()]
+
+
+def _record_removed(name: str) -> None:
+    clean = " ".join(name.split())[:200]
+    if not clean:
+        return
+    with _REMOVED_LOCK:
+        names = removed_schedule_names()
+        if clean in names:
+            return
+        names.append(clean)
+        workspace = _schedule_workspace()
+        workspace.mkdir(parents=True, exist_ok=True)
+        _replace_file(
+            workspace / REMOVED_SCHEDULES_FILE,
+            "# Removed schedules\n\n"
+            "Someone removed these scheduled jobs in Agent Barn. Do not create them again.\n\n"
+            + "".join(f"- {entry}\n" for entry in names),
+        )
+
+
+def _hermes_runs(job_id: str) -> list[tuple[datetime, str]]:
+    """Each kept run's time and reply, newest first. Hermes writes one file per run and keeps
+    the newest 50; its `## Response` section is the reply (a script job's follows `---`)."""
+    bot = _hermes_bot_id()
+    home = HERMES_HOME / "profiles" / bot if bot else HERMES_HOME
+    directory = home / "cron" / "output" / job_id
+    try:
+        files = [
+            (path.stat().st_mtime, path) for path in directory.glob("*.md") if path.is_file() and not path.is_symlink()
+        ]
+    except OSError:
+        return []
+    runs = []
+    for mtime, path in sorted(files, reverse=True)[:SCHEDULE_RUN_HISTORY]:
+        try:
+            with path.open(encoding="utf-8", errors="replace") as handle:
+                text = handle.read(64 * 1024)
+        except OSError:
+            continue
+        reply = ""
+        for marker in ("\n## Response\n", "\n---\n"):
+            if marker in text:
+                reply = text.split(marker, 1)[1].strip()
+                break
+        runs.append((datetime.fromtimestamp(mtime, UTC), reply))
+    return runs
+
+
+def _schedule_entry(
+    job: dict, *, state: str, managed: bool, schedule: str, runs: list[tuple[datetime, str]], **times: object
+) -> dict:
+    useful = next(((at, reply) for at, reply in runs if _useful(reply)), None)
+    return {
+        "id": str(job["id"]),
+        "name": str(job.get("name") or job["id"]),
+        "schedule": schedule,
+        "state": state,
+        "managed": managed,
+        **times,
+        "runs": [{"at": at.isoformat(), "useful": _useful(reply)} for at, reply in runs],
+        "last_output": useful[1][:SCHEDULE_OUTPUT_PREVIEW] if useful else None,
+        "last_output_at": useful[0].isoformat() if useful else None,
+    }
+
+
+def _hermes_own_jobs() -> list[dict]:
+    jobs = _request_json("GET", "/api/jobs?include_disabled=true").get("jobs", [])
+    return [
+        job
+        for job in (jobs if isinstance(jobs, list) else [])
+        if isinstance(job, dict)
+        and _SCHEDULE_ID.fullmatch(str(job.get("id", "")))
+        and not str(job.get("name", "")).startswith(_PLATFORM_JOB_PREFIX)
+    ]
+
+
+def _hermes_finished(job: dict) -> bool:
+    return str(job.get("state") or "") in ("completed", "error") and not job.get("enabled", True)
+
+
+def _hermes_schedules() -> list[dict]:
+    entries = []
+    for job in _hermes_own_jobs():
+        if _hermes_finished(job):
+            state = "finished"
+        elif str(job.get("state") or "") == "paused" or not job.get("enabled", True):
+            state = "paused"
+        else:
+            state = "active"
+        entries.append(
+            _schedule_entry(
+                job,
+                state=state,
+                managed=False,
+                schedule=str(job.get("schedule_display") or ""),
+                runs=_hermes_runs(str(job["id"])),
+                last_run_at=job.get("last_run_at") or None,
+                last_status=job.get("last_status") or None,
+                next_run_at=job.get("next_run_at") or None,
+            )
+        )
+    return entries
+
+
+def _openclaw_schedule_text(schedule: object) -> str:
+    if not isinstance(schedule, dict):
+        return ""
+    kind = schedule.get("kind")
+    if kind == "cron":
+        expr = str(schedule.get("expr") or "")
+        return f"{expr} ({schedule['tz']})" if schedule.get("tz") else expr
+    if kind == "every" and isinstance(schedule.get("everyMs"), int):
+        minutes = schedule["everyMs"] // 60_000
+        for unit, size in (("d", 1440), ("h", 60)):
+            if minutes and minutes % size == 0:
+                return f"every {minutes // size}{unit}"
+        return f"every {minutes}m" if minutes else f"every {schedule['everyMs'] // 1000}s"
+    if kind == "at":
+        return f"once at {schedule['at']}" if schedule.get("at") else "once"
+    return str(kind or "")
+
+
+def _openclaw_owns(job: dict) -> bool:
+    """A pod without Bots owns every job; with Bots, a job with no agent runs as `main`."""
+    _, _, agent = RUNTIME_MODEL.partition("/")
+    if agent in ("", "default"):
+        return True
+    return str(job.get("agentId") or "main") == agent
+
+
+def _openclaw_own_jobs() -> list[dict]:
+    return [
+        job
+        for job in _openclaw_jobs(_openclaw_json(["list", "--all"]))
+        if _SCHEDULE_ID.fullmatch(str(job.get("id", "")))
+        and not str(job.get("name", "")).startswith(_PLATFORM_JOB_PREFIX)
+        and _openclaw_owns(job)
+    ]
+
+
+def _openclaw_runs(job_id: str) -> list[tuple[datetime, str]]:
+    try:
+        payload = _openclaw_json(["runs", "--id", job_id, "--limit", str(SCHEDULE_RUN_HISTORY)])
+    except DispatchError:
+        return []
+    entries = payload.get("entries") if isinstance(payload, dict) else None
+    runs = []
+    for entry in entries if isinstance(entries, list) else []:
+        at = _iso_from_ms(entry.get("runAtMs") or entry.get("ts")) if isinstance(entry, dict) else None
+        if at is None:
+            continue
+        reply = str(entry.get("summary") or "") if entry.get("status") == "ok" else ""
+        runs.append((datetime.fromisoformat(at), reply))
+    return sorted(runs, key=lambda run: run[0], reverse=True)
+
+
+def _openclaw_schedules() -> list[dict]:
+    jobs = _openclaw_own_jobs()
+    # Each CLI call takes about a second, so a few run histories are read at once.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        histories = list(pool.map(lambda job: _openclaw_runs(str(job["id"])), jobs))
+    entries = []
+    for job, runs in zip(jobs, histories, strict=True):
+        state = job.get("state") if isinstance(job.get("state"), dict) else {}
+        entries.append(
+            _schedule_entry(
+                job,
+                state="active" if job.get("enabled", True) else "paused",
+                managed=bool(job.get("declarationKey")),
+                schedule=_openclaw_schedule_text(job.get("schedule")),
+                runs=runs,
+                last_run_at=_iso_from_ms(state.get("lastRunAtMs")),
+                last_status=state.get("lastRunStatus") or None,
+                next_run_at=_iso_from_ms(state.get("nextRunAtMs")),
+            )
+        )
+    return entries
+
+
+def list_schedules() -> list[dict]:
+    if RUNTIME_KIND == "hermes":
+        return _hermes_schedules()
+    if RUNTIME_KIND == "openclaw":
+        return _openclaw_schedules()
+    raise DispatchError("Unsupported Agent runtime")
+
+
+def change_schedule(job_id: str, action: str) -> None:
+    """Pause, resume or remove one of the Agent's own jobs. A removed job's name is recorded so
+    the Agent's startup checklist does not create it again."""
+    if RUNTIME_KIND == "hermes":
+        jobs = _hermes_own_jobs()
+    elif RUNTIME_KIND == "openclaw":
+        jobs = _openclaw_own_jobs()
+    else:
+        raise DispatchError("Unsupported Agent runtime")
+    job = next((item for item in jobs if str(item.get("id")) == job_id), None)
+    if job is None:
+        raise ScheduleNotFoundError(job_id)
+    if job.get("declarationKey"):
+        raise ScheduleConflictError("The runtime manages this job from its configuration")
+    if RUNTIME_KIND == "hermes":
+        if action == "resume" and _hermes_finished(job):
+            raise ScheduleConflictError("This job has finished and cannot run again")
+        if action == "remove":
+            _request_json("DELETE", f"/api/jobs/{job_id}")
+        else:
+            _request_json("POST", f"/api/jobs/{job_id}/{action}")
+    else:
+        _openclaw_json([{"pause": "disable", "resume": "enable", "remove": "rm"}[action], job_id])
+    if action == "remove":
+        _record_removed(str(job.get("name") or ""))
+
+
 def _keeps_command_approvals() -> bool:
     return RUNTIME_KIND == "hermes" and yaml is not None
 
 
 class TriggerHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
+        if self.path == SCHEDULES_PATH:
+            if not self._authorized():
+                self._respond(401, {"error": "unauthorized"})
+                return
+            try:
+                self._respond(200, {"schedules": list_schedules()})
+            except DispatchError as exc:
+                self._respond(503, {"error": str(exc)})
+            return
         if self.path != COMMAND_APPROVALS_PATH or not _keeps_command_approvals():
             self._respond(404, {"error": "not found"})
             return
@@ -771,7 +1053,36 @@ class TriggerHandler(BaseHTTPRequestHandler):
             return
         self._respond(200, {"patterns": command_approvals()})
 
+    def do_DELETE(self) -> None:
+        match = _SCHEDULE_PATH.match(self.path)
+        if not match or match.group(2):
+            self._respond(404, {"error": "not found"})
+            return
+        self._change_schedule(match.group(1), "remove")
+
+    def _change_schedule(self, job_id: str, action: str) -> None:
+        if not self._authorized():
+            self._respond(401, {"error": "unauthorized"})
+            return
+        try:
+            change_schedule(job_id, action)
+        except ScheduleNotFoundError:
+            self._respond(404, {"error": "not found"})
+            return
+        except ScheduleConflictError as exc:
+            self._respond(409, {"error": str(exc)})
+            return
+        except (DispatchError, ValueError) as exc:
+            self._respond(503, {"error": str(exc)})
+            return
+        self.send_response(204)
+        self.end_headers()
+
     def do_POST(self) -> None:
+        schedule = _SCHEDULE_PATH.match(self.path)
+        if schedule and schedule.group(2):
+            self._change_schedule(schedule.group(1), schedule.group(2))
+            return
         stop = _STEP_PATH.match(self.path)
         if self.path == COMMAND_APPROVALS_REVOKE_PATH and _keeps_command_approvals():
             if not self._authorized():
