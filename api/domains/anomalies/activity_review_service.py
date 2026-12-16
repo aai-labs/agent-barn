@@ -7,7 +7,6 @@ what it finds concerning as RISKY_ACTIVITY, flagged like the check's findings.
 """
 
 import logging
-from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from itertools import batched
@@ -81,9 +80,8 @@ class ActivityReviewService:
     event_delivery_dispatcher: EventDeliveryDispatcher
     availability: AnomalyAvailability
 
-    def run_reviews(self, now: datetime | None = None, *, heartbeat: Callable[[], None] = lambda: None) -> CheckSummary:
-        """One pass over every Agent detection runs for. `heartbeat` is called after each
-        Agent, so a long pass still shows it is alive."""
+    def run_reviews(self, now: datetime | None = None) -> CheckSummary:
+        """One pass over every Agent detection runs for."""
         until = (now or datetime.now(UTC)) - REVIEW_STORAGE_LAG
         # The scheduled check stops detection where it no longer runs; the review only
         # leaves those Organizations alone.
@@ -97,7 +95,6 @@ class ActivityReviewService:
                 except Exception:
                     failures += 1
                     logger.exception("Activity review failed for agent %s", agent_id)
-                heartbeat()
         return CheckSummary(organizations=len(organizations), agents=agents, failures=failures)
 
     def _review_agent(self, organization_id: UUID, agent_id: UUID, until: datetime) -> None:

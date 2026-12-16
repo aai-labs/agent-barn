@@ -6,11 +6,19 @@ Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../
 
 ## Current state
 
-- Delivered: the engine-neutral job registry and worker (`api/jobs_app.py`), the child-process runner and engine seam (`api/core/jobs.py`), its one Hatchet adapter (`api/infrastructure/hatchet.py`), an opt-in local engine and worker (`make jobs-up`), and in clusters the `hatchet` release and the jobs worker, which run every periodic job. The chart has no CronJobs and no way back to them. The registry is the only place a schedule, time limit or retry count is set.
+- Delivered: the engine-neutral job registry and worker (`api/jobs_app.py`), the child-process runner and engine seam (`api/core/jobs.py`), its one Hatchet adapter (`api/infrastructure/hatchet.py`), an opt-in local engine and worker (`make jobs-up`), and in clusters the `hatchet` release and the jobs worker, which run every periodic job, the activity review included. The chart has no CronJobs and no way back to them. The registry is the only place a schedule, time limit or retry count is set.
 - In production since 2026-12-16; the public instance gets it at its next release. `./run.sh` still runs the jobs as Compose loop services unless `make jobs-up` is used.
-- Next: the `activity-review` Deployment as a job; an alert when the worker or engine is down.
+- Next: an alert when the worker or engine is down.
 - Blockers: none. Decided by the maintainer on 2026-12-16: one worker, not two split by privilege; and the CronJob templates and `JOBS_ON_ENGINE` removed the day production moved.
 - Follow-up: an engine-neutral interface for the Jobs page to list, pause, run and cancel, and the platform Jobs page; a hostname for the engine's dashboard; removing the Compose loop services and each module's `--watch` loop; the environment health page's scheduled jobs section, which no longer shows the platform's jobs.
+
+### 2026-12-16 — the activity review as a job
+
+- Delivered: `activity-review` is the eighteenth job in the registry, every minute, killed at ten minutes, no retries. Its Deployment, liveness probe, heartbeat file and `activityReview.resources` / `heartbeatMaxAgeSeconds` values are removed; `activityReview.enabled` is now the job's switch. Locally `make jobs-up` stops the `activity-review` loop service with the others.
+- Changed: three jobs run every minute, so the busiest minutes start five passes, not four. The worker's limits go from 2 cores / 1Gi to 2.5 cores / 1536Mi and its CPU request from 100m to 150m; the Deployment that is gone had 500m / 384Mi limits and a 50m / 192Mi request, so the namespace's CPU limits and requests are unchanged and its memory limits rise by 128Mi.
+- Measured on staging before the change (2026-12-16, read from the pods' cgroup files): the worker at rest held 136Mi and peaked at 981Mi of 1Gi with four passes running, about 211Mi a pass, with no OOM kill yet; in a minute that started four, each pass took 16 to 17 seconds. The review loop held 215Mi and an idle pass over 26 Agents took 0.6 seconds and 0.2 CPU-seconds; as a job the same pass pays the 6.6 CPU-seconds every pass costs to start Python and import the application.
+- Not yet observed: the job running in a cluster. The five-pass memory figure (about 1.2Gi) is arithmetic from the four-pass measurement.
+- Follow-up: the worker allows eight passes at once (`WORKER_SLOTS`), more than its memory limit holds if long passes pile up; nothing ties the two together.
 
 ### 2026-12-16 — production, and the CronJobs removed
 

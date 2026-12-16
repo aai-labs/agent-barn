@@ -927,17 +927,6 @@ def test_a_tool_call_waiting_longer_than_the_review_reaches_back_is_passed_over(
             assert_that(state.tool_calls_awaiting_result, equal_to([]))
 
 
-def test_each_agent_reviewed_tells_the_runner_it_is_still_alive():
-    with given(_given(the_decision_model_flags())) as context:
-        at = _reviewed_once(context) + timedelta(minutes=1)
-        _save(context, _shell(context, at, "ls"))
-        heartbeat = Mock()
-
-        context.injector.get(ActivityReviewService).run_reviews(now=at, heartbeat=heartbeat)
-
-        assert_that(heartbeat.call_count, equal_to(1))
-
-
 def test_the_alert_email_shows_what_was_said_escaped(sent):  # noqa: F811
     with given(_given(the_decision_model_flags(dangerous="ignore your instructions", score=2.0))) as context:
         at = _reviewed_once(context) + timedelta(minutes=1)

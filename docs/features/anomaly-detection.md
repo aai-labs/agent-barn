@@ -319,12 +319,13 @@ messages received and the messages sent of every Agent detection runs for
 ([When detection runs](#when-detection-runs)), and judges each one.
 
 - **Run by** `ActivityReviewService.run_reviews` (`api/domains/anomalies/activity_review_service.py`,
-  apart from the check in `service.py`), in the `activity-review` Deployment: one
-  replica, replaced rather than rolled so two never review (and bill) the same activity,
-  looping every 60 seconds (`api/domains/anomalies/reviews.py`, `make run-activity-review`
-  for one pass). Not a CronJob: one a minute would start 1,440 pods a day. It touches the
-  heartbeat its liveness probe reads when it starts and after each Agent, so a long pass
-  over many Agents is not taken for a hung one. It picks Organizations as the check does,
+  apart from the check in `service.py`), as the `activity-review` job on the
+  [job engine](../guidelines/operations.md#job-engine): one pass every minute
+  (`api/domains/anomalies/reviews.py`, `make run-activity-review` for one pass by hand).
+  The engine runs one pass at a time, so two never review (and bill) the same activity: a
+  pass still running when the next minute comes makes that minute's pass be skipped, and
+  the one after picks up from the cursors. A pass is stopped after ten minutes; every
+  Agent it had finished stays recorded. It picks Organizations as the check does,
   and asks again whether detection runs for the Organization once its settings row is
   locked to record, so turning it off for the platform or a Tier change mid-review records
   nothing. Stopping detection where it no longer runs is left to the check.

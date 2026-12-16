@@ -705,16 +705,18 @@ host.
 
 ## Activity review
 
-The `activity-review` Deployment (`activityReview` chart values) has the decision model
-review each opted-in Agent's new tool calls and messages every minute
-([Activity review](../features/anomaly-detection.md#activity-review)). One replica,
-`Recreate` on rollout, so two never review the same activity. It loops every 60 seconds
-and touches `/tmp/activity-review-heartbeat` after each pass; the liveness probe restarts
-it when that is more than `heartbeatMaxAgeSeconds` (600) old. It needs only the API's
-Secret (the database and LiteLLM), no cluster access. An Agent whose review fails is
+The `activity-review` job (`activityReview.enabled` chart value, `* * * * *`) has the
+decision model review each opted-in Agent's new tool calls and messages every minute
+([Activity review](../features/anomaly-detection.md#activity-review)). It runs in the
+[jobs worker](#job-engine) like every periodic job, one pass at a time: a minute that
+finds the last pass still running is skipped. A pass is killed after ten minutes and is
+not retried; the next minute's pass carries on from what was recorded. It uses the
+database and LiteLLM only. Its log lines (`Reviewed N agents in M organizations`) are in
+the worker's log, and its runs in the engine's dashboard. An Agent whose review fails is
 logged and retried next pass; after an hour of failures the review moves past that
 Agent's backlog with a warning. Locally, `./run.sh` runs it as Compose's
-`activity-review` service; `make run-activity-review` runs one pass from the host.
+`activity-review` loop service until `make jobs-up` hands it to the worker;
+`make run-activity-review` runs one pass from the host.
 
 ## Connection pooling (PgBouncer)
 
@@ -766,7 +768,8 @@ database on the app Postgres server, starts `hatchet-lite` (whose queries go thr
 [the pooler](#connection-pooling-pgbouncer), with its schema changes and pub/sub
 listeners direct), mints a one-year worker token
 into `.env` as `HATCHET_CLIENT_TOKEN` when none is set, stops the Compose loop services
-(`cost-sync`, `tier-sweep`, `anomaly-checks`, `workflow-maintenance`, `agent-autostop`,
+(`cost-sync`, `tier-sweep`, `anomaly-checks`, `activity-review`, `workflow-maintenance`,
+`agent-autostop`,
 `restore-point-scheduler`, `restore-point-reconciler`, `budget-snapshots`,
 `artifact-purge`) and starts the `jobs` worker. `./run.sh` starts those loop services
 again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the worker.
@@ -775,7 +778,7 @@ again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the work
   `admin@example.com` with `HATCHET_ADMIN_PASSWORD` (default `Admin123!!`, read only when
   the engine first starts). Sign-up is off, so there is one tenant and the worker's token
   belongs to it.
-- **Which jobs run:** all seventeen, including the eight that have no loop service. That
+- **Which jobs run:** all eighteen, including the eight that have no loop service. That
   includes `agent-autostop`, which stops local Agents nobody has used for the idle
   window. Set `JOBS_ENABLED` in `.env` to a comma-separated list to run fewer.
 - **What a job needs:** whatever its pass reads. `volume-alerts` fails without the k3d
@@ -784,7 +787,8 @@ again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the work
   `main()` is one pass, with its schedule, time limit and retries, and one line for its
   switch in the API chart's `agentbarn-api.jobSwitches` helper. Job code never imports the
   engine's SDK. `api/tests/unit/test_jobs_app.py` fails when the registry and the chart's
-  switches name different jobs, or when one minute would start more than four jobs.
+  switches name different jobs, or when one minute would start more than five jobs, the number the worker's
+  memory and CPU limits (`jobsWorker.resources`) are sized for.
 - **How a run behaves:** each pass is a child process of the worker, so its output is in
   `docker compose --profile hatchet logs jobs` and the end of its stderr is on the failed
   run in the dashboard. A pass is killed at its time limit or when the run is cancelled,

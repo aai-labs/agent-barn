@@ -22,6 +22,10 @@ from api.core.jobs import Job, JobEngine
 RETRIES = 6
 
 JOBS = (
+    # Ten minutes, the longest the loop it replaces could go without finishing an Agent
+    # before it was restarted. A pass that is killed keeps every Agent it finished, and no
+    # retries: the next tick, at most a minute later, is the retry.
+    Job("activity-review", "* * * * *", 600, "api.domains.anomalies.reviews", 0),
     Job("agent-autostop", "2 3 * * *", 3600, "api.domains.agents.idle_autostop", RETRIES),
     Job("agent-health-check", "* * * * *", 55, "api.domains.agents.health_check", RETRIES),
     Job("analytics-message-counts", "15 * * * *", 3300, "api.domains.analytics.message_counts", RETRIES),

@@ -1,13 +1,12 @@
 """The activity-review entrypoint (AF-499).
 
-One pass without `--watch`, which fails only when it cannot review at all. With
-`--watch` it reviews every minute, keeps going after a failed pass, and touches the
-heartbeat the Deployment's liveness probe reads.
+One pass without `--watch`, as the `activity-review` job runs it, which fails only when
+it cannot review at all. With `--watch`, for local development, it reviews every minute
+and keeps going after a failed pass.
 """
 
 import sys
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass
 
 import pytest
 from hamcrest import assert_that, equal_to, is_
@@ -25,14 +24,8 @@ class _Service:
     fails: bool = False
     runs: int = 0
 
-    heartbeats_seen: list[bool] = field(default_factory=list)
-    heartbeat_file: Path | None = None
-
-    def run_reviews(self, *, heartbeat=lambda: None) -> CheckSummary:
+    def run_reviews(self) -> CheckSummary:
         self.runs += 1
-        if self.heartbeat_file is not None:
-            self.heartbeats_seen.append(self.heartbeat_file.exists())
-        heartbeat()
         if self.fails:
             raise RuntimeError("database unavailable")
         return CheckSummary(organizations=1, agents=3, failures=1)
@@ -65,9 +58,7 @@ def test_one_pass_that_cannot_review_at_all_fails(monkeypatch: pytest.MonkeyPatc
         _main(monkeypatch, _Service(fails=True))
 
 
-def test_watching_keeps_going_after_a_failed_pass_and_touches_the_heartbeat(monkeypatch: pytest.MonkeyPatch, tmp_path):
-    heartbeat = tmp_path / "heartbeat"
-    monkeypatch.setattr(reviews, "HEARTBEAT", heartbeat)
+def test_watching_keeps_going_after_a_failed_pass(monkeypatch: pytest.MonkeyPatch):
     sleeps: list[float] = []
 
     def sleep(seconds: float) -> None:
@@ -82,24 +73,4 @@ def test_watching_keeps_going_after_a_failed_pass_and_touches_the_heartbeat(monk
         _main(monkeypatch, service, "--watch")
 
     assert_that(service.runs, equal_to(2))
-    assert_that(heartbeat.exists(), is_(True))
     assert_that(all(0 < seconds <= reviews.WATCH_INTERVAL_SECONDS for seconds in sleeps), is_(True))
-
-
-def test_watching_touches_the_heartbeat_before_the_first_pass_and_as_each_pass_goes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
-):
-    """A first pass over many Agents can outlast the liveness probe's first check."""
-    heartbeat = tmp_path / "heartbeat"
-    monkeypatch.setattr(reviews, "HEARTBEAT", heartbeat)
-
-    def sleep(seconds: float) -> None:
-        raise _Stop
-
-    monkeypatch.setattr(reviews.time, "sleep", sleep)
-    service = _Service(heartbeat_file=heartbeat)
-
-    with pytest.raises(_Stop):
-        _main(monkeypatch, service, "--watch")
-
-    assert_that(service.heartbeats_seen, equal_to([True]))
