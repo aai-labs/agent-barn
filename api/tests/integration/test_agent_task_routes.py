@@ -289,6 +289,23 @@ def test_a_task_the_agent_resumed_after_the_restart_is_not_failed():
                 assert_that(_status_and_notes(context, task_id), equal_to(("in_progress", [])))
 
 
+def test_a_task_picked_up_again_with_the_same_status_is_not_failed():
+    with given([*_given(), _an_agent_with_an_ingest_key()]) as context:
+        task_id = _create(context, status="in_progress").json()["id"]
+        restarted_at = datetime.now(UTC)
+        context.ingest_client.patch(
+            f"{_tasks_url(context.agent)}/{task_id}",
+            json={"status": "in_progress"},
+            headers=_headers(context.ingest_key),
+        )
+
+        with when("a late report of the old run arrives"):
+            _interrupt(context, task_id, restarted_at)
+
+            with then("the resumed work goes on"):
+                assert_that(_status_and_notes(context, task_id), equal_to(("in_progress", [])))
+
+
 def test_an_agent_cannot_report_another_agents_task_as_interrupted():
     with given(
         [

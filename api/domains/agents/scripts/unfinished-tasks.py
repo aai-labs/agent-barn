@@ -45,9 +45,10 @@ def collect(home: Path) -> None:
     links = read_state(home / SCHEDULES)
     linked = len(links)
     for task_id, entry in read_state(home / IN_FLIGHT).items():
-        runs_left = bool(entry.get("job_id")) and not entry.get("once")
         if entry.get("once"):
             links.pop(entry.get("job_id"), None)
+        followed = any(link.get("task_id") == task_id for link in links.values())
+        runs_left = followed or (bool(entry.get("job_id")) and not entry.get("once"))
         unfinished[task_id] = {**entry, "restarted_at": now.isoformat(), "runs_left": runs_left}
     if len(links) != linked:
         save_state(home / SCHEDULES, links)
@@ -91,7 +92,7 @@ def report(task_id: str, entry: dict, agent: dict) -> bool:
         with opener.open(request, timeout=10):
             return True
     except urllib.error.HTTPError as error:
-        return error.code in {401, 404, 422}
+        return error.code in {404, 422}
     except OSError:
         return False
 

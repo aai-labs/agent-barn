@@ -109,8 +109,19 @@ def test_a_scheduled_run_keeps_its_schedule_only_when_runs_are_left(script, monk
     assert_that(_read(tmp_path, "agentbarn-task-schedules.json"), equal_to({"weekly": {"task_id": _TASK}}))
 
 
+@pytest.mark.parametrize("entry", [{"conversation": "c1", "job_id": "now", "once": True}, {"conversation": "s1"}])
+def test_a_task_another_schedule_still_follows_has_runs_left(script, monkeypatch, tmp_path: Path, entry: dict):
+    api = _Api()
+    _write(tmp_path, "agentbarn-tasks-in-flight.json", {_TASK: entry})
+    _write(tmp_path, "agentbarn-task-schedules.json", {"now": {"task_id": _OTHER_TASK}, "weekly": {"task_id": _TASK}})
+
+    _run(script, monkeypatch, tmp_path, api)
+
+    assert_that([body["runs_left"] for _, _, body in api.calls], equal_to([True]))
+
+
 def test_an_unreachable_api_is_tried_again_with_the_same_restart_time(script, monkeypatch, tmp_path: Path):
-    api = _Api(503, 503, 204)
+    api = _Api(503, 401, 204)
     _write(tmp_path, "agentbarn-tasks-in-flight.json", {_TASK: {"conversation": "s1"}})
 
     _run(script, monkeypatch, tmp_path, api)

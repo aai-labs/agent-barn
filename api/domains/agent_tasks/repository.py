@@ -105,11 +105,11 @@ class AgentTaskRepository:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             if not _lock_live_agent(session, organization_id, agent_id):
                 return None
-            task = _find_agent_task(session, organization_id, agent_id, task_id)
+            task = _find_agent_task(session, organization_id, agent_id, task_id, for_update=True)
             if task is None:
                 return None
             task.status = status
-            session.add(task)
+            _touch(session, task)
             if status in _FINISHED:
                 _release_files(session, task_id, release)
             session.commit()
@@ -172,7 +172,7 @@ class AgentTaskRepository:
         with Session(self.delegate.engine, expire_on_commit=False) as session:
             if not _lock_live_agent(session, organization_id, agent_id):
                 return None
-            task = _find_agent_task(session, organization_id, agent_id, task_id)
+            task = _find_agent_task(session, organization_id, agent_id, task_id, for_update=True)
             if task is None:
                 return None
             file_id = uuid7()
@@ -214,7 +214,7 @@ class AgentTaskRepository:
         with Session(self.delegate.engine) as session:
             if not _lock_live_agent(session, organization_id, agent_id):
                 return False
-            task = _find_agent_task(session, organization_id, agent_id, task_id)
+            task = _find_agent_task(session, organization_id, agent_id, task_id, for_update=True)
             if task is None:
                 return False
             stored = session.exec(
