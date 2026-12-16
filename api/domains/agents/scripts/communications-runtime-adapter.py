@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import http.client
@@ -76,7 +77,7 @@ _EMPTY_REPLY_CODE = "EMPTY_REPLY"
 _OPENCLAW_EMPTY_REPLY = "No response from OpenClaw."
 _INTERRUPTED_TURNS_DIR = os.environ.get("AGENTBARN_INTERRUPTED_TURNS_DIR", "/tmp/agentbarn-interrupted-turns")
 _RUNTIME_GONE = (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, http.client.IncompleteRead)
-_STARTUP_RETRY_SECONDS = 2
+_RETRY_SECONDS = 2
 _CANCELLED_COMPLETION = {
     "succeeded": False,
     "error_code": "CANCELLED",
@@ -105,6 +106,10 @@ class _AgentInterruptedError(RuntimeError):
 
 
 class _EmptyReplyError(RuntimeError):
+    pass
+
+
+class _NotSentError(RuntimeError):
     pass
 
 
@@ -424,6 +429,21 @@ def _spend_limit_reached(delivery_id: str) -> bool:
 _SPEND_LIMIT_ERROR = RuntimeError("Model spend limit reached")
 
 
+def _send_while_claimed(delivery_id: str, send: Callable[[], object]) -> None:
+    deadline = time.monotonic() + (IN_FLIGHT.lease_remaining(delivery_id) or 0)
+    while True:
+        try:
+            send()
+            return
+        except (OSError, http.client.HTTPException, RuntimeError) as exc:
+            if isinstance(exc, RuntimeError) and not str(exc).startswith("HTTP 5"):
+                raise
+            if time.monotonic() >= deadline:
+                raise _NotSentError(str(exc)) from exc
+            print(f"[communications-adapter] sending the result of {delivery_id}: {exc}", flush=True)
+            time.sleep(_RETRY_SECONDS)
+
+
 def _failure_code(delivery_id: str, error: Exception) -> str:
     if isinstance(error, _AgentInterruptedError):
         return _INTERRUPTED_CODE
@@ -458,11 +478,15 @@ def complete_delivery(delivery_id: str, *, succeeded: bool, error: Exception | N
     elif error is not None:
         completion = {**_failure(delivery_id, error), "succeeded": succeeded}
     _mark_turn_ended(delivery_id)
-    http_request(
-        "POST",
-        f"{COMMUNICATIONS_URL}/agents/{AGENT_ID}/deliveries/{delivery_id}/complete",
-        headers=communications_headers(),
-        payload=completion,
+    _send_while_claimed(
+        delivery_id,
+        functools.partial(
+            http_request,
+            "POST",
+            f"{COMMUNICATIONS_URL}/agents/{AGENT_ID}/deliveries/{delivery_id}/complete",
+            headers=communications_headers(),
+            payload=completion,
+        ),
     )
 
 
@@ -832,16 +856,15 @@ def _run_and_drain(delivery: dict, session_key: str) -> None:
         stop_run = functools.partial(_stop_hermes_run, run_id, session_key, delivery_id)
         if IN_FLIGHT.set_abort(delivery_id, stop_run):
             _run_abort(delivery_id, stop_run)
-        try:
-            _drain_run(
-                started["run_id"],
-                delivery_id,
-                session_key,
-                progress_updates=delivery.get("progress_updates", True),
-                live_updates=delivery.get("live_updates", False),
-            )
-        except _RUNTIME_GONE as exc:
-            raise _AgentInterruptedError("The runtime went away during the turn") from exc
+        _drain_run(
+            started["run_id"],
+            delivery_id,
+            session_key,
+            progress_updates=delivery.get("progress_updates", True),
+            live_updates=delivery.get("live_updates", False),
+        )
+    except _NotSentError as exc:
+        print(f"[communications-adapter] the result of {delivery_id} was not sent: {exc}", flush=True)
     except Exception as exc:
         with _PENDING_APPROVALS_LOCK:
             _PENDING_APPROVALS.pop(session_key, None)
@@ -913,6 +936,14 @@ def _approval_id(run_id: str, payload: dict, sequence: int) -> str:
     return f"{run_id}:{payload.get('timestamp') or sequence}"
 
 
+def _runtime_events(request: urllib.request.Request):
+    try:
+        with urllib.request.urlopen(request, timeout=900) as response:
+            yield from iter_sse_events(response)
+    except _RUNTIME_GONE as exc:
+        raise _AgentInterruptedError("The runtime went away during the turn") from exc
+
+
 def _drain_run(
     run_id: str,
     delivery_id: str,
@@ -933,8 +964,8 @@ def _drain_run(
     sequence = 0
     last_progress_at = float("-inf")
     live = LiveTurn(delivery_id) if live_updates else None
-    with urllib.request.urlopen(req, timeout=900) as response:
-        for sse_event, data in iter_sse_events(response):
+    with contextlib.closing(_runtime_events(req)) as events:
+        for sse_event, data in events:
             if not data:
                 continue
             sequence += 1
@@ -1003,7 +1034,9 @@ def _drain_run(
                 reply = payload.get("text") or payload.get("output") or ""
                 if not reply.strip():
                     raise _EmptyReplyError("The turn ended without a reply")
-                post_reply(delivery_id, reply, suffix=str(sequence))
+                _send_while_claimed(
+                    delivery_id, functools.partial(post_reply, delivery_id, reply, suffix=str(sequence))
+                )
                 complete_delivery(delivery_id, succeeded=True)
                 return
 
@@ -1042,7 +1075,7 @@ def wait_for_runtime() -> None:
             socket.create_connection(address, timeout=_REQUEST_TIMEOUT_SECONDS).close()
             return
         except OSError:
-            time.sleep(_STARTUP_RETRY_SECONDS)
+            time.sleep(_RETRY_SECONDS)
 
 
 def report_interrupted_deliveries() -> None:
@@ -1055,8 +1088,11 @@ def report_interrupted_deliveries() -> None:
             )
             return
         except Exception as exc:
+            if str(exc).startswith("HTTP 404"):
+                print("[communications-adapter] this API does not take interrupted messages", flush=True)
+                return
             print(f"[communications-adapter] reporting interrupted messages: {exc}", flush=True)
-            time.sleep(_STARTUP_RETRY_SECONDS)
+            time.sleep(_RETRY_SECONDS)
 
 
 class DeliveryWorker:

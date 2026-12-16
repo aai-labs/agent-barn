@@ -1866,3 +1866,91 @@ def test_a_restarted_adapter_claims_only_after_its_report_is_accepted_and_the_ru
         worker._run()
 
     assert steps == ["interrupted", "interrupted", "connect runtime.test:80", "connect runtime.test:80", "claim"]
+
+
+def test_an_api_without_the_interrupted_route_does_not_stop_claiming(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch)
+    report = Mock(side_effect=[RuntimeError("HTTP 503: busy"), RuntimeError('HTTP 404: {"detail":"Not Found"}')])
+    monkeypatch.setattr(adapter, "http_request", report)
+    monkeypatch.setattr(adapter.time, "sleep", Mock())
+
+    adapter.report_interrupted_deliveries()
+
+    assert report.call_count == 2
+
+
+class _ResetStream(_FakeSSEResponse):
+    def __enter__(self):
+        def _iter():
+            yield from self._lines
+            raise ConnectionResetError
+
+        return _iter()
+
+
+def _hermes_sends(
+    adapter, monkeypatch: pytest.MonkeyPatch, route: str, failures: list[Exception], stream: _FakeSSEResponse
+) -> list[tuple[str, str]]:
+    sent: list[tuple[str, str]] = []
+
+    def fake_http_request(_method, url, *, headers, payload=None, **_):
+        del headers
+        body = payload or {}
+        if url.endswith("/v1/runs"):
+            sent.append(("run", body["input"]))
+            return {"run_id": "run-1"}
+        name = url.rsplit("/", 1)[-1]
+        if name in ("replies", "complete"):
+            sent.append((name, body.get("idempotency_key") or body.get("error_code", "succeeded")))
+        if name == route and failures:
+            raise failures.pop(0)
+        return None
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter.urllib.request, "urlopen", lambda *_args, **_kwargs: stream)
+    monkeypatch.setattr(adapter, "_RETRY_SECONDS", 0.01)
+    adapter._run_and_drain(_DELIVERY, adapter.session_key_for(_DELIVERY))
+    return sent
+
+
+_RUN = ("run", "hello")
+_REPLY = ("replies", "delivery-1:1")
+_DONE = ("complete", "succeeded")
+_INTERRUPTED = ("complete", "AGENT_INTERRUPTED")
+
+
+@pytest.mark.parametrize(
+    ("route", "failure", "sent"),
+    [
+        ("replies", ConnectionResetError(), [_RUN, _REPLY, _REPLY, _DONE]),
+        ("replies", RuntimeError("HTTP 502: bad gateway"), [_RUN, _REPLY, _REPLY, _DONE]),
+        ("complete", http.client.IncompleteRead(b""), [_RUN, _REPLY, _DONE, _DONE]),
+    ],
+)
+def test_a_lost_connection_to_agent_barn_resends_the_answer_without_a_second_run(
+    monkeypatch: pytest.MonkeyPatch, route: str, failure: Exception, sent: list
+) -> None:
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    stream = _FakeSSEResponse(_sse_bytes([("run.completed", {"output": "done"})]))
+
+    assert _hermes_sends(adapter, monkeypatch, route, [failure], stream) == sent
+
+
+def test_a_lost_connection_to_the_runtime_is_an_interruption(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    stream = _ResetStream(_sse_bytes([("message.delta", {"delta": "half"})]))
+
+    sent = _hermes_sends(adapter, monkeypatch, "complete", [ConnectionResetError()], stream)
+
+    assert sent == [_RUN, _INTERRUPTED, _INTERRUPTED]
+
+
+def test_an_answer_that_cannot_be_sent_is_left_to_its_claim(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    monkeypatch.setattr(adapter, "_LEASE_SECONDS", 0.1)
+    stream = _FakeSSEResponse(_sse_bytes([("run.completed", {"output": "done"})]))
+
+    sent = _hermes_sends(adapter, monkeypatch, "replies", [ConnectionResetError() for _ in range(1_000)], stream)
+
+    assert len(sent) > 2
+    assert set(sent) == {_RUN, _REPLY}

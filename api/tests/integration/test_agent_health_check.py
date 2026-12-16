@@ -20,6 +20,7 @@ from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given
 from api.tests.integration.test_agent_bots import _GIVEN, _k8s, _parent_with_bots, _stored
 from api.tests.integration.test_agent_failure_events import _change, _events, _session
+from api.tests.integration.test_agent_model_cutoff import _restoring
 
 
 def _now() -> datetime:
@@ -74,6 +75,8 @@ def test_agents_stopped_updated_or_locked_are_left_alone():
     with given([*_GIVEN, _parent_with_bots()]) as context:
         agent_id = _running(context)
         with context.injector.get(AgentRepository).lifecycle_lock(context.parent.id):
+            assert_that(_check(context, _exit()), empty())
+        with _restoring(context, context.parent.id):
             assert_that(_check(context, _exit()), empty())
         _change(context, context.parent.id, managed_update_heartbeat_at=_now())
         assert_that(_check(context, _exit()), empty())
@@ -163,18 +166,49 @@ def test_web_chat_messages_end_once_the_agent_has_been_down_long_enough():
         assert_that(_codes(context, *messages), equal_to(_DOWN_CODES))
 
 
-def test_web_chat_messages_of_an_agent_that_is_not_running_end_unless_it_is_being_updated():
+def test_web_chat_messages_of_an_agent_that_is_not_running_end_unless_it_is_being_changed():
     with given([*_GIVEN, _parent_with_bots()]) as context:
         _running(context)
         messages = _web_messages(context, context.parent.id)
         _age(context, *messages)
+        down = PodHealth(ready=False)
+        stopped_at = _now() - timedelta(minutes=4)
         _change(context, context.parent.id, status=AgentStatus.ERROR, managed_update_heartbeat_at=_now())
-        _check(context, PodHealth(ready=False))
+        _change(context, context.parent.id, updated_at=stopped_at)
+        _check(context, down)
         assert_that(_codes(context, *messages), equal_to([None, None]))
 
         _change(context, context.parent.id, managed_update_heartbeat_at=None)
-        _check(context, PodHealth(ready=False))
+        _check(context, down)
+        assert_that(_codes(context, *messages), equal_to([None, None]))
+
+        _change(context, context.parent.id, updated_at=stopped_at)
+        with context.injector.get(AgentRepository).lifecycle_lock(context.parent.id):
+            _check(context, down)
+        with _restoring(context, context.parent.id):
+            _check(context, down)
+        assert_that(_codes(context, *messages), equal_to([None, None]))
+
+        _check(context, down)
         assert_that(_codes(context, *messages), equal_to(_DOWN_CODES))
+
+
+def test_web_chat_messages_stay_when_the_agent_came_back_during_the_pass():
+    with given([*_GIVEN, _parent_with_bots()]) as context:
+        _running(context)
+        messages = _web_messages(context, context.parent.id)
+        _age(context, *messages)
+        long_ago = _now() - timedelta(minutes=11)
+        _change(context, context.parent.id, unready_since=long_ago, crashed_since=long_ago)
+        looks = [PodHealth(ready=False)]
+        k8s = _k8s(context)
+        k8s.get_pods_health.side_effect = lambda names, namespace: dict.fromkeys(
+            names, looks.pop() if looks else PodHealth(ready=True)
+        )
+
+        context.injector.get(AgentHealthCheckService).check()
+
+        assert_that((looks, _codes(context, *messages)), equal_to(([], [None, None])))
 
 
 def test_web_chat_messages_of_a_bot_its_pod_does_not_serve_end():

@@ -100,13 +100,15 @@ def test_a_second_failure_within_the_hour_is_not_emailed_and_one_after_it_is():
 def test_a_failure_after_a_successful_start_is_emailed_within_the_hour():
     with given([*_GIVEN, _parent_with_bots(1)]) as context:
         agent_ids = (context.parent.id, context.bots[0].id)
+        state = ("failure_emailed_at", "unready_since", "crashed_since")
         for agent_id in agent_ids:
-            _change(context, agent_id, failure_emailed_at=datetime.now(UTC))
+            _change(context, agent_id, **dict.fromkeys(state, datetime.now(UTC)))
 
         response = _start(context)
 
         assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
-        assert_that([_stored(context, agent_id).failure_emailed_at for agent_id in agent_ids], equal_to([None, None]))
+        for stored in (_stored(context, agent_id) for agent_id in agent_ids):
+            assert_that([getattr(stored, name) for name in state], equal_to([None, None, None]))
 
         context.injector.get(AgentService)._record_provisioning_failure(
             _stored(context, context.parent.id), runtime_crashed_failure()

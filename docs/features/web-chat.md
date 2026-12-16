@@ -121,14 +121,20 @@ failed, and the chat says why under it:
   ([protocol](../architecture/runtime-and-deployment.md#runtime-neutral-communications)). A
   message whose claim expired ends the same way.
 - **When the Agent doesn't come back**, the [`agent-health-check`](agents.md#crash-emails)
-  job ends messages that have waited 3 minutes or longer. It does so when the Agent is not
-  `RUNNING`, has crashed and not been ready for 3 minutes, or has not been ready for 10. An
-  Agent being updated, moved or restored is left alone.
+  job ends messages that have waited 3 minutes or longer. It does so when the Agent has not
+  been `RUNNING` for 3 minutes, has crashed and not been ready for 3 minutes, or has not been
+  ready for 10. A restart stops and starts the Agent in two requests, so a stop only counts
+  after those 3 minutes. An Agent being started, stopped, updated, moved or restored is left
+  alone, and the job looks at the Agent again before it ends anything.
 - **OpenClaw** resumes an interrupted turn itself after a restart. The `agentbarn-notices`
   plugin ends that resumed run in `connection:` sessions only, so Slack, Discord and
   Telegram keep resuming.
 - **Hermes** reports an interrupted run as completed, with the text written so far. Its
   `agentbarn-notices` plugin records the interruption, so that text is not sent as the answer.
+  Only losing the runtime's event stream counts as an interruption. When the adapter can't
+  reach Agent Barn with a finished answer, it sends that answer again, with the same key,
+  until the claim it held would have run out, rather than running the turn again. After that
+  the claim expires.
 - **Email** is retried as before. Stopping a turn still shows it as stopped.
 
 ## Attached files

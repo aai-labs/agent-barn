@@ -95,8 +95,9 @@ def _crash_reason(
 
 
 def cannot_reply(agent: Agent, parent: Agent, pod: PodHealth | None, served: set[str] | None, now: datetime) -> bool:
-    if agent.status != AgentStatus.RUNNING or parent.status != AgentStatus.RUNNING:
-        return True
+    stopped = [row for row in (agent, parent) if row.status != AgentStatus.RUNNING]
+    if stopped:
+        return any(now - row.updated_at >= WEB_CHAT_GRACE for row in stopped)
     if pod is None:
         return False
     if pod.ready:
@@ -156,15 +157,25 @@ class AgentHealthCheckService:
     def _end_web_chat_if_down(
         self, agent_id: UUID, pods: dict[str, PodHealth], served: dict[str, set[str]], accepted_before: datetime
     ) -> None:
+        if not self._is_down(agent_id, lambda name: (pods.get(name), served.get(name))):
+            return
+        with self.repository.lifecycle_lock(agent_id) as acquired:
+            if acquired and self._is_down(agent_id, self._look):
+                self.communications.end_waiting_web_chat(agent_id, accepted_before=accepted_before)
+
+    def _is_down(self, agent_id: UUID, look: Callable[[str], tuple[PodHealth | None, set[str] | None]]) -> bool:
         agent = self.repository.get_by_id(agent_id)
         parent = self.repository.get_by_id(pod_agent_id(agent)) if agent is not None else None
         if agent is None or parent is None or _being_changed(agent) or _being_changed(parent):
-            return
-        name = _pod_name(agent)
-        if not cannot_reply(agent, parent, pods.get(name), served.get(name), datetime.now(UTC)):
-            return
-        if not self.restore_points.has_blocking_operation(parent.id):
-            self.communications.end_waiting_web_chat(agent.id, accepted_before=accepted_before)
+            return False
+        pod, served = look(_pod_name(agent))
+        if not cannot_reply(agent, parent, pod, served, datetime.now(UTC)):
+            return False
+        return not self.restore_points.has_blocking_operation(parent.id)
+
+    def _look(self, name: str) -> tuple[PodHealth, set[str] | None]:
+        pod = self._pods([name])[name]
+        return pod, self._served_bots({name}).get(name) if pod.ready else None
 
     def _check(self, agent: Agent, pod: PodHealth, served: set[str] | None) -> None:
         finding = self._judge(agent, pod, lambda: served)
