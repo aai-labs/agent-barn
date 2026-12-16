@@ -129,6 +129,7 @@ for native UI development, tests and lint (see [Development](#development)).
 | `3000`  | UI                         |
 | `3900`  | Garage S3 (loopback only; configurable) |
 | `5432`  | PostgreSQL                 |
+| `6432`  | PgBouncer (loopback only; `PGBOUNCER_PORT`) |
 | `7070`  | LiteLLM proxy              |
 | `8000`  | API                        |
 | `8001`  | Ingest (runtime telemetry) |

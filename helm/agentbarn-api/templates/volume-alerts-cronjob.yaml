@@ -1,4 +1,4 @@
-{{- if .Values.volumeAlerts.enabled }}
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "volume-alerts") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:

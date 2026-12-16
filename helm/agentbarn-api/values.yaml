@@ -26,6 +26,9 @@ replicaCount: 1
 secretName: agentbarn-api
 
 dbConnectionUrl: ""
+# PostgreSQL itself, for the migration hook when dbConnectionUrl points at a pooler:
+# Alembic runs on a direct connection. Empty means the hook uses dbConnectionUrl.
+migrationDbConnectionUrl: ""
 secretSigningKey: ""
 platformAdminCredentials: ""
 platformAdminFullName: "Super User"
@@ -355,6 +358,29 @@ jobs:
     limits:
       memory: 512Mi
       cpu: 500m
+
+# The worker that runs periodic jobs on the job engine (the `hatchet` release;
+# docs/adr/2026-12-15-hatchet-runs-platform-jobs.md). `jobs` is a comma-separated list of
+# job names from api/jobs_app.py: each one named loses its CronJob and runs on the engine
+# instead, and the worker Deployment exists only while at least one is named. Empty keeps
+# every job a CronJob. A job whose own switch is off stays off.
+jobsWorker:
+  jobs: ""
+  engineUrl: "http://hatchet:8888"
+  # Written by the hatchet release's worker-token hook.
+  tokenSecretName: hatchet-jobs-token
+  # The worker measured 377Mi at peak running two jobs on staging (2026-12-15), before
+  # each pass became a child process; every concurrent pass adds a Python process.
+  # Two cores: with sixteen jobs a pass cost 6.6 CPU-seconds yet took about 20 seconds on
+  # one core, because two or three passes overlap (staging, 2026-12-16), and the
+  # every-minute job is killed at 55 seconds.
+  resources:
+    requests:
+      memory: 384Mi
+      cpu: 100m
+    limits:
+      memory: 1Gi
+      cpu: 2000m
 
 # Temporary sizing aid (templates/cgroup-sampler-deployment.yaml): samples every platform
 # container's cgroup CPU and memory for Prometheus. Off unless helmfile switches it on.

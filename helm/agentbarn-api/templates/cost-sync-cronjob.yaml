@@ -1,4 +1,4 @@
-{{- if .Values.costs.sync.enabled }}
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "cost-sync") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -53,6 +53,9 @@ spec:
                 # Carries DB_CONNECTION_URL, AGENT_TOKEN_ENCRYPTION_KEY (to resolve
                 # agent keys to owners and decrypt the saved OpenRouter key) and
                 # OPENROUTER_API_KEY (used to recover lost costs while no key is saved).
+                # /spend/logs/v2 needs the master key, which the virtual key in
+                # litellmApiKeySecretName cannot authenticate, so that secret is
+                # deliberately not mounted here.
                 - secretRef:
                     name: {{ .Values.secretName }}
               env:
@@ -60,12 +63,6 @@ spec:
                   value: {{ .Release.Namespace }}
                 - name: K8S_KUBECONFIG_PATH
                   value: /etc/kubeconfig/kubeconfig
-                # Not in the Secret — the Deployment sets it from values too.
-                # /spend/logs/v2 needs the master key, which the virtual key in
-                # litellmApiKeySecretName cannot authenticate, so that secret is
-                # deliberately not mounted here.
-                - name: LITELLM_BASE_URL
-                  value: "{{ .Values.litellmBaseUrl }}"
               volumeMounts:
                 - name: kubeconfig
                   mountPath: /etc/kubeconfig

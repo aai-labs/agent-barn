@@ -1,0 +1,44 @@
+# PgBouncer publishes no container image of its own; this community build is pinned by
+# digest. The chart runs files/start.sh instead of the image's entrypoint, so the image
+# only has to provide the `pgbouncer` binary and a shell.
+image:
+  repository: edoburu/pgbouncer
+  tag: v1.26.1-p0
+  digest: sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
+  pullPolicy: IfNotPresent
+
+# The PostgreSQL server the pools connect to.
+server:
+  host: ""
+  port: 5432
+
+# The one role clients sign in as; PgBouncer signs in to PostgreSQL with the same
+# credentials. Stored in this release's Secret.
+db:
+  user: ""
+  password: ""
+
+# One pool per database. A database's server connections never exceed
+# poolSize + reservePoolSize, so their sum over this list, plus whatever connects to the
+# server directly (migrations, operators), has to fit the server's max_connections.
+databases: []
+#  - name: agentbarn
+#    poolSize: 50
+#    reservePoolSize: 10
+
+# Client connections are cheap; the pools above are the limit that matters.
+maxClientConn: 1000
+
+service:
+  port: 5432
+
+# How long a stopping pod may finish the transactions it is serving before it is killed.
+terminationGracePeriodSeconds: 60
+
+resources:
+  requests:
+    memory: 64Mi
+    cpu: 20m
+  limits:
+    memory: 128Mi
+    cpu: 250m

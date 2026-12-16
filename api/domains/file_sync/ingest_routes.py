@@ -9,6 +9,7 @@ from api.domains.file_sync.ingest_service import (
     FileSyncConflict,
     FileSyncIngestService,
     FileSyncNotFound,
+    FileSyncNotReady,
     FileSyncPathRefused,
     FileSyncProviderBusy,
     FileSyncProviderFailed,
@@ -36,6 +37,12 @@ def _answer[T](call: Callable[[], T]) -> T:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED) from None
     except FileSyncNotFound as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from None
+    except FileSyncNotReady as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from None
     except FileSyncConflict as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
     except FileSyncPathRefused as exc:

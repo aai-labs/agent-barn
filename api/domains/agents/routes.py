@@ -9,6 +9,11 @@ from api.domains.agent_sizes.models import AgentSizeChoice
 from api.domains.agent_storage_sizes.models import AgentStorageSizeChoice
 from api.domains.agents.access_service import AgentAccessService
 from api.domains.agents.browser import AgentBrowserChoice
+from api.domains.agents.command_approvals import (
+    AgentCommandApprovalRevoke,
+    AgentCommandApprovalService,
+    AgentCommandApprovalsRead,
+)
 from api.domains.agents.idle_autostop import AgentIdleAutostopRead, IdleAutostopService
 from api.domains.agents.llm_budget import AgentLlmBudgetService
 from api.domains.agents.log_stream import log_stream_events
@@ -509,6 +514,28 @@ def get_agent_idle_autostop(
 ):
     """When the Agent would be stopped for being idle if nobody uses it from now on."""
     return service.forecast(agent_id, context)
+
+
+@agents_router.get("/{agent_id}/command-approvals", response_model=AgentCommandApprovalsRead)
+def list_agent_command_approvals(
+    agent_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentCommandApprovalService, Injected(AgentCommandApprovalService)],
+):
+    """The commands a running Hermes Agent runs without asking, because someone answered "Always"."""
+    return service.list(agent_id, context)
+
+
+@agents_router.post("/{agent_id}/command-approvals/revoke", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_agent_command_approval(
+    agent_id: UUID,
+    data: AgentCommandApprovalRevoke,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentCommandApprovalService, Injected(AgentCommandApprovalService)],
+):
+    """Stop always allowing one command. The Agent restarts, since it keeps the list in memory."""
+    service.revoke(agent_id, data.pattern, context)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @agents_router.post("/{agent_id}/integrations/{provider}/validate")

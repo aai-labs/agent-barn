@@ -281,6 +281,12 @@ def test_platform_policy_md_takes_attachments_from_the_workspace():
     assert "Sending Files" not in without_chat
 
 
+def test_coworker_policy_md_saves_standing_instructions_before_confirming():
+    """One line: the platform sections have no room for more (see test_agents_md_budget)."""
+    md = build_coworker_policy_md(attachments=False, download_links=False, settings_url=_SETTINGS_URL)
+    assert "- Save standing instructions to memory before confirming; never fake a save.\n" in md
+
+
 def test_coworker_policy_md_is_runtime_neutral():
     md = build_coworker_policy_md(attachments=True, download_links=True, settings_url=_SETTINGS_URL)
     assert "Hermes" not in md

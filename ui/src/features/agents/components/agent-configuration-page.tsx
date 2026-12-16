@@ -21,6 +21,7 @@ import { usePodAgent } from "../hooks/use-pod-agent";
 import { canAgent, podIdOf } from "../utils";
 import { AgentAvatar } from "./agent-avatar";
 import { AgentChannelSettings } from "./agent-channel-settings";
+import { AgentCommandApprovals } from "./agent-command-approvals";
 import {
   AGENT_CONFIGURATION_SECTIONS,
   configurationSectionLabel,
@@ -286,6 +287,7 @@ export function AgentConfigurationPage({ agentId }: { agentId: string }) {
                 onEdit={() => toggleEditing("spend")}
               />
             )}
+            {activeSection === "approvals" && <AgentCommandApprovals agent={agent} />}
             {activeSection === "restore" && canReadActivity && (
               <AgentRestorePointsSettings
                 agent={agent}

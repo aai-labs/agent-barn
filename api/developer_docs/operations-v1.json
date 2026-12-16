@@ -391,6 +391,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/anomalies/{anomaly_id}/activity",
+    "get_anomaly_activity_organizations__organization_id__agents__agent_id__anomalies__anomaly_id__activity_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/artifacts",
     "list_artifacts_organizations__organization_id__agents__agent_id__artifacts_get"
   ],
@@ -413,6 +418,11 @@
     "GET",
     "/organizations/{organization_id}/agents/{agent_id}/bots",
     "list_agent_bots_organizations__organization_id__agents__agent_id__bots_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/command-approvals",
+    "list_agent_command_approvals_organizations__organization_id__agents__agent_id__command_approvals_get"
   ],
   [
     "GET",
@@ -1508,6 +1518,11 @@
     "POST",
     "/organizations/{organization_id}/agents/{agent_id}/bots",
     "create_agent_bot_organizations__organization_id__agents__agent_id__bots_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/command-approvals/revoke",
+    "revoke_agent_command_approval_organizations__organization_id__agents__agent_id__command_approvals_revoke_post"
   ],
   [
     "POST",

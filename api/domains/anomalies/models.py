@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -51,14 +51,6 @@ class SeenKind(StrEnum):
     INTEGRATION_ACTION = "INTEGRATION_ACTION"
     # A host, never a full URL: arguments can carry customer data.
     DESTINATION = "DESTINATION"
-
-
-NEW_SIGNAL_BY_KIND: dict[SeenKind, AnomalySignal] = {
-    SeenKind.TOOL: AnomalySignal.NEW_TOOL,
-    SeenKind.INTEGRATION: AnomalySignal.NEW_INTEGRATION,
-    SeenKind.INTEGRATION_ACTION: AnomalySignal.NEW_INTEGRATION_ACTION,
-    SeenKind.DESTINATION: AnomalySignal.NEW_DESTINATION,
-}
 
 
 class ClassificationState(StrEnum):
@@ -148,8 +140,8 @@ class AgentAnomalyOverride(BaseModel, table=True):
 class AgentActivitySeen(BaseModel, table=True):
     """When an Agent first and last used a tool, integration, action or destination.
 
-    Kept up to date a little at a time by the check, so first use is a lookup rather
-    than a re-read of fourteen days of tool calls.
+    Kept up to date a little at a time by the check, for the Agent's Normal behaviour.
+    Nothing is flagged from it since AF-558.
     """
 
     __tablename__: str = "agent_activity_seen"
@@ -247,8 +239,8 @@ class AgentAnomaly(BaseModel, table=True):
     """Something an Agent did that was unusual for it.
 
     A rate or cap Anomaly stays one row while the deviation lasts (`ended_at` NULL)
-    and ends once a check no longer sees it. A first-use Anomaly is a single moment, so
-    it starts and ends together.
+    and ends once a check no longer sees it. Risky activity, and a first use recorded
+    before AF-558, is a single moment, so it starts and ends together.
     """
 
     __tablename__: str = "agent_anomaly"
@@ -423,6 +415,34 @@ class AnomalyActivityRead(PydanticBaseModel):
     kind: ActivityKind
     id: UUID
     excerpt: str
+
+
+class AnomalyEarlierMessageRead(PydanticBaseModel):
+    """A message that came before flagged activity, with secrets masked."""
+
+    direction: Literal["INBOUND", "OUTBOUND"]
+    occurred_at: datetime
+    text: str
+
+
+class AnomalyActivityDetailRead(PydanticBaseModel):
+    """The tool call or message risky activity was, in full while it is still stored,
+    with secrets masked, and the messages from the hour before it."""
+
+    kind: ActivityKind
+    excerpt: str
+    # False once the tool call or message is gone: only the excerpt is left.
+    available: bool
+    occurred_at: datetime | None = None
+    # A tool call's; None for a message.
+    tool_name: str | None = None
+    status: str | None = None
+    arguments: str | None = None
+    result: str | None = None
+    # A message's; None for a tool call.
+    text: str | None = None
+    # Oldest first.
+    earlier_messages: list[AnomalyEarlierMessageRead] = Field(default_factory=list)
 
 
 class AgentAnomalyRead(PydanticBaseModel):

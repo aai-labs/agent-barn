@@ -1,3 +1,4 @@
+{{- if include "agentbarn-api.runsAsCronJob" (dict "ctx" . "job" "workflow-maintenance") }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -54,3 +55,4 @@ spec:
             - name: kubeconfig
               secret:
                 secretName: {{ .Values.kubeconfigSecretName | default (printf "%s-kubeconfig" .Release.Name) }}
+{{- end }}

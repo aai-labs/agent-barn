@@ -9,6 +9,12 @@ POSTGRES_PORT=5432
 # need this set correctly: compose overrides it to the in-network `db` hostname.
 DB_CONNECTION_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@localhost:${POSTGRES_PORT}/${POSTGRES_DB}
 
+# Optional: the host port of the local PgBouncer the containers connect through
+# (docs/architecture/connection-pooling.md). Default 6432. Host-run tools use the direct
+# DB_CONNECTION_URL above; point it at this port to pool them the same way, and then run
+# migrations with ALEMBIC_DB_URL set to the direct URL.
+# PGBOUNCER_PORT=6432
+
 API_PORT=8000
 ENVIRONMENT=local
 WEB_APP_URL=http://localhost:3000
@@ -305,3 +311,13 @@ GARAGE_S3_PORT=
 # Legacy name: internal native/operator S3 endpoint, not a public browser URL.
 # Defaults to http://127.0.0.1:<saved port>; Compose uses garage:3900.
 GARAGE_PUBLIC_ENDPOINT=
+
+# Optional job engine (docs/guidelines/operations.md#job-engine). `make jobs-up` starts it
+# and writes HATCHET_CLIENT_TOKEN here; leave it empty until then.
+HATCHET_CLIENT_TOKEN=
+# Dashboard port on loopback (default 8888) and its administrator password, read only
+# when the engine first starts (default Admin123!!).
+# HATCHET_PORT=8888
+# HATCHET_ADMIN_PASSWORD=
+# Comma-separated job names the jobs worker runs; empty runs all of them.
+JOBS_ENABLED=

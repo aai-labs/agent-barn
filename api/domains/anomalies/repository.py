@@ -274,8 +274,8 @@ class AnomalySettingsRepository:
                 .values(ended_at=now, updated_at=now)
             )
             # The check stops reading while detection is off. Forgetting how far it
-            # got makes it learn the gap when turned back on, rather than flag
-            # everything the Agents did meanwhile as a first use.
+            # got makes it start afresh when turned back on, rather than read
+            # everything the Agents did meanwhile in one go.
             session.exec(
                 sa.delete(AgentAnomalyState).where(  # type: ignore[call-overload]
                     col(AgentAnomalyState.organization_id) == settings.organization_id
@@ -541,17 +541,13 @@ class AnomalyRepository:
     @contextmanager
     def checking(self, agent_id: UUID) -> Iterator[bool]:
         """Whether this is the only check of the Agent under way, held until the block
-        ends. A session lock on its own connection, so it lasts through classifying,
-        which runs outside any transaction, and goes with the connection if the process
-        dies, so a check that died never holds up the next."""
+        ends. A transaction-level lock in a transaction held open on its own connection,
+        so it lasts through classifying, which runs outside any other transaction, stays
+        on one server connection behind a transaction-pooling proxy, and goes with the
+        connection if the process dies, so a check that died never holds up the next."""
         key = {"key": f"anomaly-check:{agent_id}"}
         with self.delegate.engine.connect() as connection:
-            held = bool(connection.execute(_TRY_LOCK, key).scalar_one())
-            try:
-                yield held
-            finally:
-                if held:
-                    connection.execute(_UNLOCK, key)
+            yield bool(connection.execute(_TRY_LOCK, key).scalar_one())
 
     @contextmanager
     def check_writes(self, organization_id: UUID, agent_id: UUID, version: datetime) -> Iterator[CheckWrites | None]:
@@ -573,17 +569,6 @@ class AnomalyRepository:
     def get_state(self, agent_id: UUID) -> AgentAnomalyState | None:
         with Session(self.delegate.engine) as session:
             return session.exec(select(AgentAnomalyState).where(col(AgentAnomalyState.agent_id) == agent_id)).first()
-
-    def last_seen(self, agent_id: UUID, kind: SeenKind, subjects: Collection[str]) -> dict[str, datetime]:
-        if not subjects:
-            return {}
-        with Session(self.delegate.engine) as session:
-            query = select(col(AgentActivitySeen.subject), col(AgentActivitySeen.last_seen_at)).where(
-                col(AgentActivitySeen.agent_id) == agent_id,
-                col(AgentActivitySeen.kind) == kind.value,
-                col(AgentActivitySeen.subject).in_(list(subjects)),
-            )
-            return dict(session.exec(query).all())  # type: ignore[arg-type]
 
     def list_anomalies(self, agent_id: UUID, pagination: Pagination) -> tuple[list[AgentAnomaly], int]:
         """One Agent's Anomalies, most recently started first. The caller has already
@@ -755,8 +740,7 @@ class AnomalyRepository:
             session.commit()
 
 
-_TRY_LOCK = sa.text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))")
-_UNLOCK = sa.text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))")
+_TRY_LOCK = sa.text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))")
 
 
 @dataclass
@@ -842,23 +826,6 @@ class CheckWrites:
             )
             .values(ended_at=at, updated_at=datetime.now(UTC))
         )
-
-    def record_first_use(self, signal: AnomalySignal, subject: str, at: datetime, uses: int) -> UUID:
-        """A first use is a moment, not a stretch of time: it starts and ends at once."""
-        anomaly = AgentAnomaly(
-            organization_id=self.organization_id,
-            agent_id=self.agent_id,
-            signal=signal.value,
-            subject=subject,
-            observed_value=uses,
-            check_id=self.check_id,
-            started_at=at,
-            last_observed_at=at,
-            ended_at=at,
-        )
-        self.session.add(anomaly)
-        self.session.flush()
-        return anomaly.id
 
     def mark_seen(self, uses: list[SeenUse]) -> None:
         """Record uses (one per kind and subject), keeping the earliest first use and

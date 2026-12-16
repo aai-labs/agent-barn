@@ -9,7 +9,7 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 - Delivered:
   - the platform decision model and `DecisionService.decide` (AF-449);
   - the platform switch, the `anomaly_detection` Tier feature and the Organization's setting, which together decide whether an Organization is checked; the setting tells Owners that checks may be billed to each Agent;
-  - the scheduled statistics-only check: rates against each Agent's own last 14 days, first use of tools, integrations, actions and hosts, and hard caps on model tokens and calls;
+  - the scheduled statistics-only check: rates against each Agent's own last 14 days and hard caps on model tokens and calls; it no longer flags first use of tools, integrations, actions and hosts (AF-558), but still learns them for Normal behaviour;
   - Anomaly records; each new one is classified once by the decision model (kind, severity, how likely it is really unusual), billed to its Agent, and stays `STATISTICS_ONLY` if that call fails (AF-459);
   - the per-Agent override, and the Agent's Unusual activity tab for Owners and Admins, which shows each item's classification;
   - email alerts to Owners and Admins about newly flagged activity of `MEDIUM` severity or above that is not probably fine, or that could not be classified, unless the Organization has turned the emails off (AF-464);
@@ -21,6 +21,16 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-16 — AF-562 (decisions from the activity review)
+
+- Fixed: the activity review was not given `LITELLM_BASE_URL`, so every decision failed as unavailable before a request was made, and on staging nothing was reviewed. The address now comes from the shared Secret (from `litellmBaseUrl`), which every platform workload reads, instead of each workload's own env, so the activity review, the anomaly check's CronJob and any new workload have it. Chart 0.28.1.
+
+### 2026-12-14 — AF-558 (the review's view of the Agent's job)
+
+- Changed: the activity review is told what the Agent is set up to do, its template's instructions, its integrations and its skills, and the messages from the hour before what it reviews, so ordinary use of its own integrations is no longer taken for risky activity. What is recorded is unchanged; each decision is larger, by up to about 16,000 characters, and billed to the Agent as before.
+- Changed: first use is no longer flagged. A tool, integration, action or host the Agent has not used before was no sign of harm by itself (on staging every one flagged was ordinary work); what a call does is the activity review's to judge. The check still learns what each Agent uses. First uses already recorded stay listed. Classification of the check's findings, now rates and caps only, is also told the Agent's instructions, integrations and skills, cleaned like its role; holding a new destination's host back from it went with first use.
+- Added: `GET …/anomalies/{anomaly_id}/activity` and **Show details** on risky activity: the full tool call (tool, status, arguments, result) or message and the messages before it, secrets masked, while it is still stored.
 
 ### 2026-12-04 — platform switch and Tier feature
 
