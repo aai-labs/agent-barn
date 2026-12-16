@@ -64,6 +64,12 @@ done
 # credential gateway. Ahead of /usr/local/bin so agent commands resolve it first.
 export PATH="/home/node/.local/bin:$PATH"
 
+# Browser turned on: install agent-browser and Chrome onto the volume in the background,
+# so a first start's download never holds the gateway back and a failure never stops it.
+if [ -f /app/config/browser-setup.sh ]; then
+  sh /app/config/browser-setup.sh &
+fi
+
 if [ -f /app/config/aai-cli-setup.sh ]; then
   sh /app/config/aai-cli-setup.sh || exit $?
 fi

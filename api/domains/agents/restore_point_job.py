@@ -88,6 +88,9 @@ OPENCLAW_EXCLUDED = (
     # aai-cli's encrypted secret store and its key live here (Hermes keeps them under
     # .config/aai-cli); the boot script rewrites both from the agent's credentials.
     "aai-cli",
+    # agent-browser and Chrome for Testing (~440MB), which an Agent with Browser on
+    # installs again at its next start.
+    "browser",
     "local-plugins",
     "openclaw.json",
     "agentbarn-messages.sqlite3",
