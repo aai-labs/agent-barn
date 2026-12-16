@@ -51,7 +51,7 @@ Agents own the pod, the trigger server and `KubernetesClient.proxy_to_agent`. Ac
 
 - The noisy flag matches by time, not identity. A background wake near a run may have been something else, such as a webhook or another job.
 - Whether a seed honours the paused state and the removed list is up to the model following `boot.md`; the runtime does not enforce it.
-- An Agent without its `boot.md` paragraph (a custom template not republished) may re-create a removed job on start.
+- An Agent without its `boot.md` paragraph (a custom template not republished, or an Agent still on a platform template version from before `6e64d8c7b7d7`) may re-create a removed job on start, or create an active copy of a paused one. The paused job itself stays paused.
 
 ## Source map
 

@@ -357,11 +357,12 @@ def test_the_trigger_server_serves_schedules_with_the_trigger_key(server_module,
         server.shutdown()
 
 
-def test_a_runtime_that_cannot_be_read_answers_unavailable(server_module, monkeypatch) -> None:
+@pytest.mark.parametrize("error", ["DispatchError", "RuntimeRejectedError"])
+def test_a_runtime_that_cannot_be_read_answers_unavailable(server_module, monkeypatch, error) -> None:
     monkeypatch.setattr(server_module, "RUNTIME_KIND", "hermes")
 
     def broken(method, path, body=None):
-        raise server_module.DispatchError("Hermes scheduler rejected the trigger")
+        raise getattr(server_module, error)("Hermes rejected the request")
 
     monkeypatch.setattr(server_module, "_request_json", broken)
     server = _serve(server_module, monkeypatch)

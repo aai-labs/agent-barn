@@ -1050,7 +1050,7 @@ class TriggerHandler(BaseHTTPRequestHandler):
                 return
             try:
                 self._respond(200, {"schedules": list_schedules()})
-            except DispatchError as exc:
+            except (DispatchError, ValueError) as exc:
                 self._respond(503, {"error": str(exc)})
             return
         if self.path != COMMAND_APPROVALS_PATH or not _keeps_command_approvals():

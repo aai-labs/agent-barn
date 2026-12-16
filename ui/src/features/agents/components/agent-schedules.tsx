@@ -69,7 +69,7 @@ export function AgentSchedulesPanel({ agent }: { agent: Agent }) {
         </div>
       ) : schedules.length === 0 ? (
         <p className="m-0 text-[0.84rem]" style={{ color: "var(--ink-3)" }}>
-          {sources.some((source) => source.capturedAt === null && source.stale)
+          {sources.some((source) => source.agentId === agent.id && source.capturedAt === null && source.stale)
             ? "Start the agent to see its schedules."
             : "This agent has no schedules."}
         </p>
