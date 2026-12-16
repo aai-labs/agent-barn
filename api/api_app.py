@@ -25,6 +25,7 @@ from api.core.utils import create_injector
 from api.domains.activity.routes import activity_router
 from api.domains.agent_memory.platform_routes import platform_memory_router
 from api.domains.agent_memory.routes import agent_memory_router, memory_grants_router, organization_memory_router
+from api.domains.agent_memory.runtime_settings_routes import MEMORY_RUNTIME_PREFIX, memory_runtime_settings_router
 from api.domains.agent_settings.platform_routes import platform_default_model_router, platform_idle_autostop_router
 from api.domains.agent_settings.routes import agent_settings_router
 from api.domains.agent_sizes.routes import (
@@ -288,6 +289,16 @@ def create_app(injector: Injector | None = None):
     # Connection webhook URL registered at /communications/v1/webhooks/{id}.
     app_v1.include_router(runtime_provider_webhook_router)
     app_v1.include_router(agent_webhook_ingress_router)
+
+    if injector.get(Config).memory_runtime_service_key:
+        # Hindsight's settings route (docs/features/agent-memory.md), served only while its
+        # service key is set. An application of its own, so the product API's schema, docs,
+        # authentication and metrics neither cover nor list it; like /metrics it is outside
+        # /api, which keeps it off every ingress.
+        memory_runtime = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+        memory_runtime.include_router(memory_runtime_settings_router)
+        attach_injector(memory_runtime, injector)
+        app_v1.mount(MEMORY_RUNTIME_PREFIX, memory_runtime)
 
     http_registry = setup_http_metrics(subapi)
 

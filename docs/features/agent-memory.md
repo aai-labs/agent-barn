@@ -376,7 +376,13 @@ of an already persisted choice emit no additional event.
 The pinned Hindsight bridge reads `GET /memory/runtime/v1/model` on a dedicated internal
 listener (port 8004) alongside the product API, with a distinct
 `MEMORY_RUNTIME_SERVICE_KEY`, never an Agent token or viewer
-capability. A five-second cache applies choices to new operations without Agent
+capability. While that key is set, the product API process serves the same route with
+the same credential on its own port (8000), mounted outside `/api` as an application of
+its own: the product API's schema, docs, authentication and metrics do not cover it, no
+ingress routes it, and its requests are left out of the access log because the query
+names the Organization's bank. Hindsight still calls port 8004; moving it to port 8000
+and removing the listener is a later release (see the
+[change log](agent-memory/CHANGELOG.md#settings-route-on-the-product-api-port)). A five-second cache applies choices to new operations without Agent
 restarts; canonical bank requests also receive an encrypted-at-rest Organization
 LiteLLM team key, provisioned by the internal settings service using the API workload's existing
 LiteLLM access. The bridge accepts a model of any connection, `<slug>/<model_id>`.

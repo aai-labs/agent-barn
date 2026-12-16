@@ -32,8 +32,9 @@ def _api_app_for(injector: Injector) -> FastAPI:
 
     FastAPI builds every route's dependency graph on an app's first request
     (~400 routes, 0.2-0.5s), so a fresh app per test paid that on every test.
-    ``create_app`` reads no config and tests do not mutate the app, so the only
-    per-test state is the injector each (sub)app resolves dependencies from.
+    Tests do not mutate the app, so the only per-test state is the injector each
+    (sub)app resolves dependencies from. ``create_app`` reads one setting, whether
+    the memory settings route is mounted; tests of that route build their own app.
     """
     global _shared_api_app
     if _shared_api_app is None:
