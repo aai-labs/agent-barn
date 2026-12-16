@@ -254,5 +254,6 @@ ARTIFACT_PURGE_ENABLED=
 # adds an Ingress on that host with a cert-manager (letsencrypt-http01) certificate, so
 # DNS must already point it at the cluster. The dashboard can trigger and cancel jobs
 # and is protected only by the administrator password, so leave it empty unless that is
-# acceptable; empty, reach it with `kubectl port-forward svc/hatchet 8888:8888`.
+# acceptable; empty, reach it with `kubectl port-forward svc/hatchet 8888:8888`. Set,
+# Platform environment health also links to it.
 # HATCHET_HOST=

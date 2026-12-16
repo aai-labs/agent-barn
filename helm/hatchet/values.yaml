@@ -69,8 +69,8 @@ service:
 #
 # The engine refuses tokens minted under another URL, so setting, changing or clearing
 # this invalidates the worker token; the token hook mints a new one on the same deploy,
-# and the jobs worker picks it up when the API release rolls it (a deploy of a new
-# commit; docs/guidelines/operations.md#in-a-cluster).
+# and the jobs worker picks it up when the API release rolls it, which a change of
+# this host does through the API Secret (docs/guidelines/operations.md#in-a-cluster).
 ingress:
   host: ""
   clusterIssuer: letsencrypt-http01

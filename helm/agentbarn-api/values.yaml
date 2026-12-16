@@ -37,6 +37,9 @@ environment: ""
 webAppUrl: ""
 # Optional: the base of the Agent Barn MCP Endpoint and its OAuth URLs. Empty uses webAppUrl.
 mcpPublicBaseUrl: ""
+# Optional: the job engine dashboard's address, linked from Platform environment health.
+# Helmfile derives it from the hatchet release's host; empty shows no link.
+jobEngineDashboardUrl: ""
 
 # Transactional email (invites, password reset, verification) via Cloudflare Email
 # Sending. Leave blank to disable email delivery — the app logs a warning and no-ops

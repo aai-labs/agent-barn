@@ -821,7 +821,9 @@ run.
     `STAGING_HATCHET_HOST`, set to `hatchet-staging.k8s.aai-labs.com`): open
     `https://<host>`. The release adds an Ingress for the whole host, Traefik on
     `websecure` with a `letsencrypt-http01` certificate in the `hatchet-tls` Secret, and
-    the engine's URL and session cookie follow the host. Under the cluster's wildcard
+    the engine's URL and session cookie follow the host, and Platform → Environment
+    health shows a **Job engine dashboard** button under Scheduled jobs (the API's
+    `JOB_ENGINE_DASHBOARD_URL`, which Helmfile builds from the host). Under the cluster's wildcard
     record a `<service>.k8s.aai-labs.com` name needs no DNS change. It cannot be a path
     on an AgentBarn host, because the dashboard calls the engine's API at `/api` on its
     own host. Only the HTTP port is exposed; the worker stays on gRPC inside the
@@ -833,10 +835,10 @@ run.
   - **Setting, changing or clearing the host** changes the engine's URL, and the engine
     refuses tokens minted under another URL. The token hook finds the worker token
     refused and mints a new one, and the API release, which syncs after the engine,
-    rolls the worker onto it. The worker rolls only when the deploy is of a new commit
-    (its `build-sha` annotation), so change the variable before a deploy of a new commit.
-    After a re-run of the same commit, no job runs until the next deploy of a new commit
-    or `kubectl -n <namespace> rollout restart deployment/agentbarn-api-jobs`.
+    rolls the worker onto it: the host is also in the API Secret
+    (`JOB_ENGINE_DASHBOARD_URL`), so the worker's `checksum/secret` changes with it, even
+    on a re-run of the same commit. Jobs pause from the engine's restart until the
+    worker's new pod is up.
 - **Worker token:** the `hatchet-worker-token` hook Job keeps it in the
   `hatchet-jobs-token` Secret and mints a new one only when the engine no longer accepts
   it or it expires within 60 days. To force a new one, delete the Secret and deploy.

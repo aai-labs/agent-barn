@@ -316,6 +316,29 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(healthPage.idleAgents()).toHaveCount(5);
   });
 
+  test("links to the job engine dashboard in a new tab only where the environment has one", async () => {
+    await data.environmentHealth.interceptEnvironmentHealth({
+      body: mockEnvironmentHealth({ job_engine_dashboard_url: "https://jobs.example.com" }),
+    });
+
+    await healthPage.goto();
+
+    const link = healthPage.jobEngineLink();
+    await expect(link).toHaveAttribute("href", "https://jobs.example.com");
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(healthPage.section("scheduled")).toContainText("Job engine dashboard");
+  });
+
+  test("shows no job engine link where the environment gives it no address", async () => {
+    await data.environmentHealth.interceptEnvironmentHealth({ body: mockEnvironmentHealth() });
+
+    await healthPage.goto();
+
+    await expect(healthPage.section("scheduled")).toBeVisible();
+    await expect(healthPage.jobEngineLink()).toHaveCount(0);
+  });
+
   test("says when scheduled backups are switched off", async () => {
     await data.environmentHealth.interceptEnvironmentHealth({
       body: mockEnvironmentHealth({ backups: { enabled: false, interval_minutes: 0, failed: [], overdue: [] } }),

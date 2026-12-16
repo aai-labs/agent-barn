@@ -1,3 +1,5 @@
+import { ExternalLink } from "lucide-react";
+
 import type { CronJob, ScheduledBackups, SourceState } from "../schemas";
 import { formatAge, type Tone } from "../utils";
 import { AgentLabel, EmptyRow, ExpandableList, Section, StatusDot } from "./section";
@@ -87,18 +89,35 @@ export function ScheduledPanel({
   backups,
   state,
   runsState,
+  jobEngineDashboardUrl,
 }: {
   cronJobs: CronJob[];
   backups: ScheduledBackups;
   state: SourceState | undefined;
   /** Whether each job's runs could be read; without them a failing job only shows once it stalls. */
   runsState: SourceState | undefined;
+  /** The platform's own jobs run on the job engine, not as CronJobs, so their runs are in its dashboard. */
+  jobEngineDashboardUrl: string | null;
 }) {
   return (
     <Section
       title="Scheduled jobs"
       testId="environment-scheduled"
       description="The platform's background jobs: backups, clean-up, cost and budget updates."
+      actions={
+        jobEngineDashboardUrl && (
+          <a
+            className="af-btn af-btn-sm inline-flex items-center gap-1.5"
+            href={jobEngineDashboardUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="environment-job-engine-link"
+          >
+            Job engine dashboard <ExternalLink size={13} aria-hidden />
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        )
+      }
     >
       {cronJobs.length === 0 ? (
         <EmptyRow state={state}>No scheduled jobs found.</EmptyRow>

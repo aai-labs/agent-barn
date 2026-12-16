@@ -271,6 +271,8 @@ export const EnvironmentHealthSchema = z.object({
   failedAgents: z.array(FailedAgentSchema).default([]),
   idleAgents: z.array(IdleAgentSchema).default([]),
   idleAfterDays: z.number().int().default(14),
+  /** The job engine's own dashboard, where the platform's jobs and runs are; null where the environment gives it no address. */
+  jobEngineDashboardUrl: z.string().nullable().default(null),
   /** How many rows each list has; a list carries at most a hundred of them, worst first. */
   totals: z
     .object({
