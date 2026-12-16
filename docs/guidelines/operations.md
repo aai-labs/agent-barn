@@ -817,19 +817,24 @@ run.
   until it is back; a single pass can still be run by hand with its `make` target or
   `python -c "from <module> import main; main()"` in an API pod.
 - **Dashboard:** sign in as `admin@agent-barn.com` with the password above.
-  - **With a host** (`HATCHET_HOST`; on staging the GitHub variable
-    `STAGING_HATCHET_HOST`, set to `hatchet-staging.k8s.aai-labs.com`): open
-    `https://<host>`. The release adds an Ingress for the whole host, Traefik on
-    `websecure` with a `letsencrypt-http01` certificate in the `hatchet-tls` Secret, and
-    the engine's URL and session cookie follow the host, and Platform → Environment
-    health shows a **Job engine dashboard** button under Scheduled jobs (the API's
-    `JOB_ENGINE_DASHBOARD_URL`, which Helmfile builds from the host). Under the cluster's wildcard
-    record a `<service>.k8s.aai-labs.com` name needs no DNS change. It cannot be a path
-    on an AgentBarn host, because the dashboard calls the engine's API at `/api` on its
-    own host. Only the HTTP port is exposed; the worker stays on gRPC inside the
-    namespace. Production and the public deploy pass no host: on a public name the
-    dashboard, which can trigger and cancel jobs, is protected only by that one
-    password.
+  - **With a host** (`HATCHET_HOST`, optional per environment): open `https://<host>`.
+    The GitHub variables are `STAGING_HATCHET_HOST`
+    (`hatchet.agent-farm-staging.k8s.aai-labs.com`) and `HATCHET_HOST`
+    (`hatchet.agentbarn.k8s.aai-labs.com`), named after each environment's API host. The
+    public deploy (`deploy-public.yml`) passes none. The release adds an Ingress for the
+    whole host, Traefik on `websecure` with a `letsencrypt-http01` certificate in the
+    `hatchet-tls` Secret, the engine's URL and session cookie follow the host, and
+    Platform → Environment health shows a **Job engine dashboard** button under
+    Scheduled jobs (the API's `JOB_ENGINE_DASHBOARD_URL`, which Helmfile builds from the
+    host). Under the cluster's wildcard record a `*.k8s.aai-labs.com` name needs no DNS
+    change. It cannot be a path on an AgentBarn host, because the dashboard calls the
+    engine's API at `/api` on its own host. Only the HTTP port is exposed; the worker
+    stays on gRPC inside the namespace.
+  - **Who can reach it:** anyone on the internet who has the host. The dashboard can
+    trigger and cancel that environment's jobs, and only the administrator password
+    guards it (sign-up, tenant creation and invites are off). The chart's
+    `ingress.annotations` value is the place to add a restriction, such as a Traefik
+    IP-allowlist or forward-auth middleware; nothing sets one yet.
   - **Without one** (the default): `kubectl -n <namespace> port-forward svc/hatchet
     8888:8888`, then `http://localhost:8888`.
   - **Setting, changing or clearing the host** changes the engine's URL, and the engine
