@@ -25,6 +25,7 @@ The trigger server (`api/domains/agents/scripts/agent-trigger-server.py`, Bearer
 | `DELETE …/schedules/{id}` | `DELETE /api/jobs/{id}` | `automations rm` |
 
 - A job is the Agent's own when it belongs to the runtime identity the trigger server serves: a Hermes Bot's profile (`RUNTIME_API_URL` ending `/p/<bot>`) or the OpenClaw agent named by `RUNTIME_MODEL` (`main` for a Parent Agent with Bots, which also owns jobs with no `agentId`; the Bot id for a Bot; every job in a pod without Bots). Another identity's job is `404`.
+- OpenClaw CLI calls run one at a time: each is a Node process of about 165 MiB beside a gateway that already holds most of the pod's 1 GiB, and four at once got the pod OOM-killed. A job's run history is read only when its `lastRunAtMs` moves on (never for a job that has not run), so a listing in steady state is one `list` call.
 - Platform jobs (name prefix `agentbarn-hook-`) are never listed. OpenClaw jobs declared in its config (`declarationKey`, such as the heartbeat and memory dreaming) are listed as built in and changing one is `409`. Resuming a finished Hermes one-shot is `409`.
 - A run is useful unless its reply is empty, `NO_REPLY`, `[SILENT]` or `(No response generated)` on its first line. The last useful output is cut to 500 characters.
 

@@ -3,7 +3,9 @@
 import importlib.util
 import json
 import os
+import subprocess
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -315,6 +317,90 @@ def test_a_bot_cannot_change_its_parents_job(server_module, monkeypatch) -> None
 
     with pytest.raises(server_module.ScheduleNotFoundError):
         server_module.change_schedule("job-main", "pause")
+
+
+def _runs_calls(calls: list[list[str]]) -> list[str]:
+    return [call[call.index("--id") + 1] for call in calls if call[0] == "runs"]
+
+
+def test_a_job_that_has_never_run_has_no_history_to_read(server_module, monkeypatch) -> None:
+    calls = _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    server_module.list_schedules()
+
+    assert _runs_calls(calls) == ["job-main"]
+
+
+def test_a_jobs_history_is_read_again_only_after_it_runs_again(server_module, monkeypatch) -> None:
+    jobs = [dict(OPENCLAW_JOBS[0])]
+    runs = {"job-main": [{"runAtMs": 1_797_411_600_000, "status": "ok", "summary": "Three stale pages."}]}
+    calls = _openclaw(server_module, monkeypatch, jobs, runs=runs)
+
+    server_module.list_schedules()
+    listed = server_module.list_schedules()
+
+    assert _runs_calls(calls) == ["job-main"]
+    assert listed[0]["last_output"] == "Three stale pages."
+
+    runs["job-main"].insert(0, {"runAtMs": 1_797_498_000_000, "status": "ok", "summary": "One new page."})
+    jobs[0]["state"] = {"lastRunAtMs": 1_797_498_000_000, "lastRunStatus": "ok"}
+
+    assert server_module.list_schedules()[0]["last_output"] == "One new page."
+    assert _runs_calls(calls) == ["job-main", "job-main"]
+
+
+def test_a_history_that_does_not_show_the_latest_run_yet_is_read_again(server_module, monkeypatch) -> None:
+    jobs = [{**OPENCLAW_JOBS[0], "state": {"lastRunAtMs": 1_797_498_000_000}}]
+    runs = {"job-main": [{"runAtMs": 1_797_411_600_000, "status": "ok", "summary": "Three stale pages."}]}
+    calls = _openclaw(server_module, monkeypatch, jobs, runs=runs)
+
+    server_module.list_schedules()
+    server_module.list_schedules()
+
+    assert _runs_calls(calls) == ["job-main", "job-main"]
+
+
+def test_a_history_that_could_not_be_read_is_read_again(server_module, monkeypatch) -> None:
+    calls = _openclaw(server_module, monkeypatch, [OPENCLAW_JOBS[0]])
+    listed = server_module._openclaw_json
+    failures = iter([True])
+
+    def flaky(arguments):
+        if arguments[0] == "runs" and next(failures, False):
+            calls.append(arguments)
+            raise server_module.DispatchError("gateway restarting")
+        return listed(arguments)
+
+    monkeypatch.setattr(server_module, "_openclaw_json", flaky)
+
+    server_module.list_schedules()
+    server_module.list_schedules()
+
+    assert _runs_calls(calls) == ["job-main", "job-main"]
+
+
+def test_openclaw_cli_calls_never_run_at_the_same_time(server_module, monkeypatch) -> None:
+    lock = threading.Lock()
+    running = [0]
+    most = [0]
+
+    def fake_run(command, **kwargs):
+        with lock:
+            running[0] += 1
+            most[0] = max(most[0], running[0])
+        time.sleep(0.02)
+        with lock:
+            running[0] -= 1
+        return subprocess.CompletedProcess(command, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(server_module.subprocess, "run", fake_run)
+    threads = [threading.Thread(target=server_module._openclaw_json, args=(["list"],)) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert most[0] == 1
 
 
 def _serve(module, monkeypatch):

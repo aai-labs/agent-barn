@@ -161,15 +161,23 @@ def _hermes_create(name: str, prompt: str, platform: str | None) -> str:
     return _job_id(created, "Hermes")
 
 
+# Each `openclaw` CLI call is a separate Node process of about 165 MiB, beside a gateway that
+# already holds most of the pod's memory limit; a few at once get the pod OOM-killed.
+_OPENCLAW_CLI_LOCK = threading.Lock()
+# Job id -> (the lastRunAtMs its run history was read at, that history).
+_OPENCLAW_RUNS_CACHE: dict[str, tuple[int, list[tuple[datetime, str]]]] = {}
+
+
 def _openclaw_json(arguments: list[str]) -> object:
     try:
-        completed = subprocess.run(
-            ["openclaw", "automations", *arguments, "--json"],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
+        with _OPENCLAW_CLI_LOCK:
+            completed = subprocess.run(
+                ["openclaw", "automations", *arguments, "--json"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
         return json.loads(completed.stdout)
     except FileNotFoundError as exc:
         raise NotSubmittedError("OpenClaw CLI is not available") from exc
@@ -956,7 +964,14 @@ def _openclaw_own_jobs() -> list[dict]:
     ]
 
 
-def _openclaw_runs(job_id: str) -> list[tuple[datetime, str]]:
+def _openclaw_runs(job_id: str, last_run_ms: object) -> list[tuple[datetime, str]]:
+    """A job's run history only changes when it runs, so it is read once per run: a job that has
+    never run has none, and a cached one holds until the job's last run time moves on."""
+    if not isinstance(last_run_ms, int) or isinstance(last_run_ms, bool):
+        return []
+    cached = _OPENCLAW_RUNS_CACHE.get(job_id)
+    if cached is not None and cached[0] == last_run_ms:
+        return cached[1]
     try:
         payload = _openclaw_json(["runs", "--id", job_id, "--limit", str(SCHEDULE_RUN_HISTORY)])
     except DispatchError:
@@ -971,18 +986,18 @@ def _openclaw_runs(job_id: str) -> list[tuple[datetime, str]]:
             continue
         reply = str(entry.get("summary") or "") if entry.get("status") == "ok" else ""
         runs.append((datetime.fromisoformat(at), reply))
-    return sorted(runs, key=lambda run: run[0], reverse=True)
+    runs.sort(key=lambda run: run[0], reverse=True)
+    if runs and runs[0][0] >= datetime.fromtimestamp(last_run_ms / 1000, UTC):
+        _OPENCLAW_RUNS_CACHE[job_id] = (last_run_ms, runs)
+    return runs
 
 
 def _openclaw_schedules() -> list[dict]:
-    jobs = _openclaw_own_jobs()
-    # Each CLI call takes about a second, so a few run histories are read at once.
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        histories = list(pool.map(lambda job: _openclaw_runs(str(job["id"])), jobs))
     entries = []
-    for job, runs in zip(jobs, histories, strict=True):
+    for job in _openclaw_own_jobs():
         stored = job.get("state")
         state: dict[str, Any] = stored if isinstance(stored, dict) else {}
+        runs = _openclaw_runs(str(job["id"]), state.get("lastRunAtMs"))
         entries.append(
             _schedule_entry(
                 job,
