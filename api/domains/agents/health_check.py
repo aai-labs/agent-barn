@@ -18,6 +18,8 @@ from api.domains.agents.models import (
     storage_move_unfinished,
 )
 from api.domains.agents.repository import AgentRepository
+from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
+from api.domains.communications.gateway_service import CommunicationsGatewayService
 from api.domains.events import EventDeliveryDispatcher
 from api.domains.restore_points.service import RestorePointService
 from api.infrastructure.kubernetes.client import CRASH_LOOP, OUT_OF_MEMORY, KubernetesClient, PodHealth
@@ -28,6 +30,7 @@ CHAT_RESTART_EXIT_CODE = 75
 IMAGE_PULL_GRACE = timedelta(minutes=3)
 NOT_READY_GRACE = timedelta(minutes=10)
 RECOVERED_AFTER = timedelta(minutes=10)
+WEB_CHAT_GRACE = timedelta(minutes=3)
 HEALTHZ_DEADLINE_SECONDS = 20
 HEALTHZ_WORKERS = 10
 _IMAGE_REASONS = frozenset({"ImagePullBackOff", "ErrImagePull"})
@@ -91,13 +94,24 @@ def _crash_reason(
     return AgentCrashReason.NOT_READY if now - unready_since >= NOT_READY_GRACE else None
 
 
+def cannot_reply(agent: Agent, parent: Agent, pod: PodHealth | None, served: set[str] | None, now: datetime) -> bool:
+    if agent.status != AgentStatus.RUNNING or parent.status != AgentStatus.RUNNING:
+        return True
+    if pod is None:
+        return False
+    if pod.ready:
+        missing = agent.id != parent.id and served is not None and str(agent.id) not in served
+        return missing and agent.crashed_since is not None and now - agent.crashed_since >= WEB_CHAT_GRACE
+    grace = NOT_READY_GRACE if parent.crashed_since is None else WEB_CHAT_GRACE
+    return parent.unready_since is not None and now - parent.unready_since >= grace
+
+
 def _checkable(agent: Agent) -> bool:
-    return (
-        agent.deleted_at is None
-        and agent.status == AgentStatus.RUNNING
-        and not managed_update_in_flight(agent)
-        and not storage_move_unfinished(agent)
-    )
+    return agent.deleted_at is None and agent.status == AgentStatus.RUNNING and not _being_changed(agent)
+
+
+def _being_changed(agent: Agent) -> bool:
+    return managed_update_in_flight(agent) or storage_move_unfinished(agent)
 
 
 def _pod_name(agent: Agent) -> str:
@@ -112,6 +126,8 @@ class AgentHealthCheckService:
     k8s: KubernetesClient
     restore_points: RestorePointService
     event_delivery_dispatcher: EventDeliveryDispatcher
+    deliveries: CommunicationDeliveryRepository
+    communications: CommunicationsGatewayService
     config: Config
 
     def check(self) -> None:
@@ -127,8 +143,28 @@ class AgentHealthCheckService:
             except Exception:
                 logger.exception("Could not check the health of agent %s", agent.id)
                 failed += 1
+        accepted_before = datetime.now(UTC) - WEB_CHAT_GRACE
+        for agent_id in self.deliveries.agents_with_waiting_web_chat(accepted_before=accepted_before):
+            try:
+                self._end_web_chat_if_down(agent_id, pods, served, accepted_before)
+            except Exception:
+                logger.exception("Could not end the waiting Web Chat messages of agent %s", agent_id)
+                failed += 1
         if failed:
             raise HealthCheckPassError(f"{failed} Agent(s) could not be checked")
+
+    def _end_web_chat_if_down(
+        self, agent_id: UUID, pods: dict[str, PodHealth], served: dict[str, set[str]], accepted_before: datetime
+    ) -> None:
+        agent = self.repository.get_by_id(agent_id)
+        parent = self.repository.get_by_id(pod_agent_id(agent)) if agent is not None else None
+        if agent is None or parent is None or _being_changed(agent) or _being_changed(parent):
+            return
+        name = _pod_name(agent)
+        if not cannot_reply(agent, parent, pods.get(name), served.get(name), datetime.now(UTC)):
+            return
+        if not self.restore_points.has_blocking_operation(parent.id):
+            self.communications.end_waiting_web_chat(agent.id, accepted_before=accepted_before)
 
     def _check(self, agent: Agent, pod: PodHealth, served: set[str] | None) -> None:
         finding = self._judge(agent, pod, lambda: served)

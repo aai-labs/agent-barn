@@ -1,15 +1,25 @@
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from hamcrest import assert_that, empty, equal_to, none, not_none
 
 from api.domains.agents.health_check import AgentHealthCheckService
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.repository import AgentRepository
+from api.domains.communications.delivery_repository import CommunicationDeliveryRepository
+from api.domains.communications.models import (
+    CommunicationConnection,
+    CommunicationDelivery,
+    CommunicationSender,
+    ConversationLocation,
+    NormalizedCommunicationEnvelope,
+)
 from api.domains.events.catalog import AGENT_CRASHED
 from api.infrastructure.kubernetes.client import PodHealth
+from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given
 from api.tests.integration.test_agent_bots import _GIVEN, _k8s, _parent_with_bots, _stored
-from api.tests.integration.test_agent_failure_events import _change, _events
+from api.tests.integration.test_agent_failure_events import _change, _events, _session
 
 
 def _now() -> datetime:
@@ -83,3 +93,99 @@ def test_only_the_bot_its_ready_pod_does_not_serve_is_reported():
 
         assert_that(_check(context, PodHealth(ready=True)), empty())
         assert_that(_check(context, PodHealth(ready=True), [served]), equal_to([(missing, "bot_not_running", True)]))
+
+
+def _web_messages(context, agent_id) -> tuple[UUID, UUID]:
+    delegate = context.injector.get(PostgresRepositoryDelegate)
+    connection = CommunicationConnection(
+        organization_id=context.parent.organization_id,
+        agent_id=agent_id,
+        platform_key="web",
+        display_name="Web Chat",
+        credentials_encrypted="unused",
+    )
+    delegate.save(connection)
+    repository = context.injector.get(CommunicationDeliveryRepository)
+    answered, waiting = (
+        repository.accept_inbound(
+            connection_id=connection.id,
+            envelope=NormalizedCommunicationEnvelope(
+                provider_message_id=f"{agent_id}-{number}",
+                occurred_at=_now(),
+                location=ConversationLocation(id="user", type="DM", thread_id="main"),
+                sender=CommunicationSender(id="user"),
+                text="hello",
+            ),
+        ).delivery_id
+        for number in range(2)
+    )
+    repository.claim_next_inbound(agent_id=agent_id)
+    return answered, waiting
+
+
+def _age(context, *delivery_ids: UUID) -> None:
+    with _session(context) as session:
+        for delivery_id in delivery_ids:
+            delivery = session.get_one(CommunicationDelivery, delivery_id)
+            delivery.created_at = _now() - timedelta(minutes=4)
+            session.add(delivery)
+        session.commit()
+
+
+def _codes(context, *delivery_ids: UUID) -> list[str | None]:
+    with _session(context) as session:
+        return [session.get_one(CommunicationDelivery, delivery_id).last_error_code for delivery_id in delivery_ids]
+
+
+_DOWN_CODES = ["AGENT_INTERRUPTED", "AGENT_DOWN"]
+
+
+def test_web_chat_messages_end_once_the_agent_has_been_down_long_enough():
+    with given([*_GIVEN, _parent_with_bots()]) as context:
+        _running(context)
+        messages = _web_messages(context, context.parent.id)
+        down = PodHealth(ready=False)
+
+        _change(context, context.parent.id, unready_since=_now() - timedelta(minutes=11))
+        _check(context, down)
+        assert_that(_codes(context, *messages), equal_to([None, None]))
+
+        _age(context, *messages)
+        _check(context, PodHealth(ready=True))
+        assert_that(_codes(context, *messages), equal_to([None, None]))
+
+        _change(context, context.parent.id, unready_since=_now() - timedelta(minutes=4), crashed_since=None)
+        _check(context, down)
+        assert_that(_codes(context, *messages), equal_to([None, None]))
+
+        _change(context, context.parent.id, crashed_since=_now() - timedelta(minutes=4))
+        _check(context, down)
+        assert_that(_codes(context, *messages), equal_to(_DOWN_CODES))
+
+
+def test_web_chat_messages_of_an_agent_that_is_not_running_end_unless_it_is_being_updated():
+    with given([*_GIVEN, _parent_with_bots()]) as context:
+        _running(context)
+        messages = _web_messages(context, context.parent.id)
+        _age(context, *messages)
+        _change(context, context.parent.id, status=AgentStatus.ERROR, managed_update_heartbeat_at=_now())
+        _check(context, PodHealth(ready=False))
+        assert_that(_codes(context, *messages), equal_to([None, None]))
+
+        _change(context, context.parent.id, managed_update_heartbeat_at=None)
+        _check(context, PodHealth(ready=False))
+        assert_that(_codes(context, *messages), equal_to(_DOWN_CODES))
+
+
+def test_web_chat_messages_of_a_bot_its_pod_does_not_serve_end():
+    with given([*_GIVEN, _parent_with_bots(1, 2)]) as context:
+        _running(context)
+        served, missing = context.bots
+        kept, ended = (_web_messages(context, bot.id) for bot in (served, missing))
+        _age(context, *kept, *ended)
+        _change(context, missing.id, crashed_since=_now() - timedelta(minutes=4))
+
+        _check(context, PodHealth(ready=True), [str(served.id)])
+
+        assert_that(_codes(context, *kept), equal_to([None, None]))
+        assert_that(_codes(context, *ended), equal_to(_DOWN_CODES))

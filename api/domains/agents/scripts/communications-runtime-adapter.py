@@ -71,6 +71,12 @@ _APPROVAL_CHOICES = frozenset({"once", "session", "always", "deny"})
 _APPROVAL_CHOICE_ALIASES = {"approve": "once", "approved": "once", "allow": "once"}
 _MANUAL_APPROVAL_CHOICES = ("once", "deny")
 _APPROVAL_METADATA_KEY = "approval_id"
+_INTERRUPTED_CODE = "AGENT_INTERRUPTED"
+_EMPTY_REPLY_CODE = "EMPTY_REPLY"
+_OPENCLAW_EMPTY_REPLY = "No response from OpenClaw."
+_INTERRUPTED_TURNS_DIR = os.environ.get("AGENTBARN_INTERRUPTED_TURNS_DIR", "/tmp/agentbarn-interrupted-turns")
+_RUNTIME_GONE = (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, http.client.IncompleteRead)
+_STARTUP_RETRY_SECONDS = 2
 _CANCELLED_COMPLETION = {
     "succeeded": False,
     "error_code": "CANCELLED",
@@ -91,6 +97,14 @@ class ActiveRun:
 
 
 class _TurnCancelled(Exception):
+    pass
+
+
+class _AgentInterruptedError(RuntimeError):
+    pass
+
+
+class _EmptyReplyError(RuntimeError):
     pass
 
 
@@ -410,10 +424,29 @@ def _spend_limit_reached(delivery_id: str) -> bool:
 _SPEND_LIMIT_ERROR = RuntimeError("Model spend limit reached")
 
 
+def _failure_code(delivery_id: str, error: Exception) -> str:
+    if isinstance(error, _AgentInterruptedError):
+        return _INTERRUPTED_CODE
+    fallback = _EMPTY_REPLY_CODE if isinstance(error, _EmptyReplyError) else type(error).__name__
+    return _terminal_llm_error(delivery_id) or fallback
+
+
+def _interrupted_turn_path(session_key: str) -> str:
+    return os.path.join(_INTERRUPTED_TURNS_DIR, hashlib.sha256(session_key.encode()).hexdigest())
+
+
+def _take_interrupted_turn(session_key: str) -> bool:
+    try:
+        os.remove(_interrupted_turn_path(session_key))
+    except OSError:
+        return False
+    return True
+
+
 def _failure(delivery_id: str, error: Exception) -> dict:
     return {
         "succeeded": False,
-        "error_code": _terminal_llm_error(delivery_id) or type(error).__name__,
+        "error_code": _failure_code(delivery_id, error),
         "error_message": str(error)[:500],
     }
 
@@ -627,6 +660,8 @@ def run_delivery_chat_completions(delivery: dict) -> None:
                     "messages": [{"role": "user", "content": envelope.get("text", "")}],
                 },
             )
+        except _RUNTIME_GONE as exc:
+            raise _AgentInterruptedError("The runtime went away during the turn") from exc
         finally:
             if live is not None:
                 live_events().close(session_key, live)
@@ -636,6 +671,8 @@ def run_delivery_chat_completions(delivery: dict) -> None:
             completion = _failure(delivery_id, _SPEND_LIMIT_ERROR)
         else:
             reply = result["choices"][0]["message"]["content"]
+            if not (reply or "").strip() or reply == _OPENCLAW_EMPTY_REPLY:
+                raise _EmptyReplyError("The turn ended without a reply")
             post_reply(delivery_id, reply)
             completion = {"succeeded": True}
     except Exception as exc:
@@ -783,6 +820,7 @@ def _run_and_drain(delivery: dict, session_key: str) -> None:
     try:
         if IN_FLIGHT.is_cancel_requested(delivery_id):
             raise _TurnCancelled
+        _take_interrupted_turn(session_key)
         started = http_request(
             "POST",
             f"{RUNTIME_API_URL}/v1/runs",
@@ -794,13 +832,16 @@ def _run_and_drain(delivery: dict, session_key: str) -> None:
         stop_run = functools.partial(_stop_hermes_run, run_id, session_key, delivery_id)
         if IN_FLIGHT.set_abort(delivery_id, stop_run):
             _run_abort(delivery_id, stop_run)
-        _drain_run(
-            started["run_id"],
-            delivery_id,
-            session_key,
-            progress_updates=delivery.get("progress_updates", True),
-            live_updates=delivery.get("live_updates", False),
-        )
+        try:
+            _drain_run(
+                started["run_id"],
+                delivery_id,
+                session_key,
+                progress_updates=delivery.get("progress_updates", True),
+                live_updates=delivery.get("live_updates", False),
+            )
+        except _RUNTIME_GONE as exc:
+            raise _AgentInterruptedError("The runtime went away during the turn") from exc
     except Exception as exc:
         with _PENDING_APPROVALS_LOCK:
             _PENDING_APPROVALS.pop(session_key, None)
@@ -954,18 +995,25 @@ def _drain_run(
             if event == "run.completed":
                 with _PENDING_APPROVALS_LOCK:
                     _PENDING_APPROVALS.pop(session_key, None)
+                if _take_interrupted_turn(session_key):
+                    raise _AgentInterruptedError("The runtime stopped during the turn")
                 if _spend_limit_reached(delivery_id):
                     complete_delivery(delivery_id, succeeded=False, error=_SPEND_LIMIT_ERROR)
                     return
-                post_reply(delivery_id, payload.get("text") or payload.get("output") or "", suffix=str(sequence))
+                reply = payload.get("text") or payload.get("output") or ""
+                if not reply.strip():
+                    raise _EmptyReplyError("The turn ended without a reply")
+                post_reply(delivery_id, reply, suffix=str(sequence))
                 complete_delivery(delivery_id, succeeded=True)
                 return
 
             if event in ("run.failed", "run.cancelled"):
                 with _PENDING_APPROVALS_LOCK:
                     _PENDING_APPROVALS.pop(session_key, None)
+                interrupted = _take_interrupted_turn(session_key) or event == "run.cancelled"
+                error_type = _AgentInterruptedError if interrupted else RuntimeError
                 complete_delivery(
-                    delivery_id, succeeded=False, error=RuntimeError(payload.get("error") or f"Run {event}")
+                    delivery_id, succeeded=False, error=error_type(payload.get("error") or f"Run {event}")
                 )
                 return
 
@@ -974,7 +1022,9 @@ def _drain_run(
     # spinning on the lease-expiry reclaim forever.
     with _PENDING_APPROVALS_LOCK:
         _PENDING_APPROVALS.pop(session_key, None)
-    complete_delivery(delivery_id, succeeded=False, error=RuntimeError(f"Run {run_id} events stream ended early"))
+    complete_delivery(
+        delivery_id, succeeded=False, error=_AgentInterruptedError(f"Run {run_id} events stream ended early")
+    )
 
 
 def run_delivery(delivery: dict) -> None:
@@ -982,6 +1032,31 @@ def run_delivery(delivery: dict) -> None:
         run_delivery_hermes(delivery)
     else:
         run_delivery_chat_completions(delivery)
+
+
+def wait_for_runtime() -> None:
+    parts = urllib.parse.urlsplit(RUNTIME_API_URL)
+    address = (parts.hostname or "", parts.port or (443 if parts.scheme == "https" else 80))
+    while True:
+        try:
+            socket.create_connection(address, timeout=_REQUEST_TIMEOUT_SECONDS).close()
+            return
+        except OSError:
+            time.sleep(_STARTUP_RETRY_SECONDS)
+
+
+def report_interrupted_deliveries() -> None:
+    while True:
+        try:
+            http_request(
+                "POST",
+                f"{COMMUNICATIONS_URL}/agents/{AGENT_ID}/deliveries/interrupted",
+                headers=communications_headers(),
+            )
+            return
+        except Exception as exc:
+            print(f"[communications-adapter] reporting interrupted messages: {exc}", flush=True)
+            time.sleep(_STARTUP_RETRY_SECONDS)
 
 
 class DeliveryWorker:
@@ -998,6 +1073,8 @@ class DeliveryWorker:
         self._wake.set()
 
     def _run(self) -> None:
+        report_interrupted_deliveries()
+        wait_for_runtime()
         while True:
             # Redis is only a wakeup optimization. A publish can fail after
             # PostgreSQL commits, so periodically retry the durable claim even

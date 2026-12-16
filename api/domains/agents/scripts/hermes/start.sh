@@ -49,6 +49,9 @@ cp /app/config/agentbarn-tasks-init.py /opt/data/plugins/agentbarn-tasks/__init_
 mkdir -p /opt/data/plugins/agentbarn-workflows
 cp /app/config/agentbarn-workflows-plugin.yaml /opt/data/plugins/agentbarn-workflows/plugin.yaml
 cp /app/config/agentbarn-workflows-init.py /opt/data/plugins/agentbarn-workflows/__init__.py
+mkdir -p /opt/data/plugins/agentbarn-notices
+cp /app/config/agentbarn-notices-plugin.yaml /opt/data/plugins/agentbarn-notices/plugin.yaml
+cp /app/config/agentbarn-notices-init.py /opt/data/plugins/agentbarn-notices/__init__.py
 # Enabled only for Agents with listen-in rooms via plugins.enabled.
 mkdir -p /opt/data/plugins/agentbarn-listen-in
 cp /app/config/agentbarn-listen-in-plugin.yaml /opt/data/plugins/agentbarn-listen-in/plugin.yaml

@@ -305,6 +305,7 @@ The `agent-health-check` job (`api/domains/agents/health_check.py`, every minute
 - **Not a crash.** Exit code 75 is Hermes' own `/restart` command. An evicted pod counts only as not ready.
 - **Once per episode.** `crashed_since` opens with the Event and closes once the Agent is ready with no crash exit in the last 10 minutes, or is started again. A Bot's closes once its pod serves it.
 - **Updates, moves and restores** are skipped. The end of an update or a move sets `exits_seen_until`, so exits during it never count.
+- **Web Chat.** The same job ends Web Chat messages an Agent that is down can't answer ([Web Chat](web-chat.md#when-the-agent-stops)).
 - **Locking.** The job takes the lifecycle lock only when it has something to record, and reads the pod and the row again under it.
 
 ### Stop and delete

@@ -47,6 +47,7 @@ _TELEMETRY_PUSH = _SCRIPTS / "plugins" / "telemetry-push"
 _OBSERVER = _SCRIPTS / "plugins" / "agentbarn-observer"
 _TASKS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-tasks"
 _WORKFLOWS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-workflows"
+_NOTICES_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-notices"
 _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
 _SLACK_ACCESS = _SCRIPTS / "plugins" / "agentbarn-slack-access"
 _SLACK_COMPAT = _SCRIPTS / "plugins" / "agentbarn-slack-compat"
@@ -68,6 +69,8 @@ TASKS_PLUGIN_YAML: str = (_TASKS_PLUGIN / "plugin.yaml").read_text()
 TASKS_PLUGIN_INIT: str = (_TASKS_PLUGIN / "__init__.py").read_text()
 WORKFLOWS_PLUGIN_YAML: str = (_WORKFLOWS_PLUGIN / "plugin.yaml").read_text()
 WORKFLOWS_PLUGIN_INIT: str = (_WORKFLOWS_PLUGIN / "__init__.py").read_text()
+NOTICES_PLUGIN_YAML: str = (_NOTICES_PLUGIN / "plugin.yaml").read_text()
+NOTICES_PLUGIN_INIT: str = (_NOTICES_PLUGIN / "__init__.py").read_text()
 LISTEN_IN_PLUGIN_YAML: str = (_LISTEN_IN / "plugin.yaml").read_text()
 LISTEN_IN_PLUGIN_INIT: str = (_LISTEN_IN / "__init__.py").read_text()
 LISTEN_IN_CHECK_PY: str = (_SCRIPTS / "listen-in-check.py").read_text()
@@ -255,7 +258,7 @@ def build_hermes_gateway_config(
     custom_slack: bool = False,
     whatsapp_settings: dict | None = None,
 ) -> dict:
-    plugins = ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows"]
+    plugins = ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows", "agentbarn-notices"]
     if (
         native_slack
         or native_discord
@@ -651,6 +654,8 @@ def build_hermes_config_map(
         "agentbarn-tasks-init.py": TASKS_PLUGIN_INIT,
         "agentbarn-workflows-plugin.yaml": WORKFLOWS_PLUGIN_YAML,
         "agentbarn-workflows-init.py": WORKFLOWS_PLUGIN_INIT,
+        "agentbarn-notices-plugin.yaml": NOTICES_PLUGIN_YAML,
+        "agentbarn-notices-init.py": NOTICES_PLUGIN_INIT,
         "agentbarn-observer-init.py": OBSERVER_PLUGIN_INIT,
         "agentbarn-listen-in-plugin.yaml": LISTEN_IN_PLUGIN_YAML,
         "agentbarn-listen-in-init.py": LISTEN_IN_PLUGIN_INIT,

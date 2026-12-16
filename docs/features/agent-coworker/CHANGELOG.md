@@ -17,9 +17,10 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   plain Web Chat copy for failed model calls. Since S1, every Agent is also told that
   platform rules win over its own text, and may send a Template's short setup list once,
   and the contradictions found in the platform Templates are fixed.
-- Delivered from S3a: emails to the people responsible when an Agent fails or crashes.
+- Delivered from S3a: emails to the people responsible when an Agent fails or crashes, and
+  Web Chat says so when the Agent stopped before answering.
 - In transition: S3a, failures and crashes.
-- Next: S2 remembers and stops re-asking; the rest of S3a (Web Chat, Tasks).
+- Next: S2 remembers and stops re-asking; the rest of S3a (Tasks).
 - Later: S3b progress and failure replies in chat apps; S4 see schedules; S5 control schedules.
 - Blockers: none.
 
@@ -38,6 +39,16 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 
 ## Changes
 
+### 2026-12-16 — AF-511 — S3a, Web Chat
+
+- Delivered: a Web Chat message whose Agent stopped ends with a plain sentence instead of
+  being answered again by itself or left waiting ([Web Chat](../web-chat.md#when-the-agent-stops)).
+- Changed: new runtime route `deliveries/interrupted` and new plugin `agentbarn-notices` on
+  both runtimes. OpenClaw no longer resumes interrupted Web Chat and Email turns itself. An
+  empty reply has its own sentence instead of "No response from OpenClaw." or an HTTP 422.
+- Running Agents get the plugin and the new adapter at their next restart.
+- Follow-up: Tasks after a crash.
+
 ### 2026-12-16 — AF-511 — S3a, crash check
 
 - Delivered: a job looks at every running Agent each minute and emails the same people when
@@ -45,7 +56,6 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
   ([agents](../agents.md#crash-emails)).
 - Changed: new Event `agent.crashed` and job `agent-health-check`; health reasons say when a
   crash loop is caused by memory and no longer show unknown cluster reasons.
-- Follow-up: Web Chat and Tasks after a crash.
 
 ### 2026-12-16 — AF-511 — S3a, failure emails
 

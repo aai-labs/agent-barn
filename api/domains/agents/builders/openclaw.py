@@ -51,6 +51,7 @@ _BOT_ENV = _SCRIPTS / "plugins" / "agentbarn-bot-env"
 _TASKS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-tasks"
 _LIVE_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-live"
 _WORKFLOWS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-workflows"
+_NOTICES_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-notices"
 _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
 
 # OpenClaw's gateway binds this port and its own `openclaw health` CLI resolves
@@ -117,6 +118,9 @@ LIVE_PLUGIN_JSON: str = (_LIVE_PLUGIN / "openclaw.plugin.json").read_text()
 WORKFLOWS_PLUGIN_INDEX_JS: str = (_WORKFLOWS_PLUGIN / "index.js").read_text()
 WORKFLOWS_PLUGIN_PACKAGE_JSON: str = (_WORKFLOWS_PLUGIN / "package.json").read_text()
 WORKFLOWS_PLUGIN_JSON: str = (_WORKFLOWS_PLUGIN / "openclaw.plugin.json").read_text()
+NOTICES_PLUGIN_INDEX_JS: str = (_NOTICES_PLUGIN / "index.js").read_text()
+NOTICES_PLUGIN_PACKAGE_JSON: str = (_NOTICES_PLUGIN / "package.json").read_text()
+NOTICES_PLUGIN_JSON: str = (_NOTICES_PLUGIN / "openclaw.plugin.json").read_text()
 LISTEN_IN_INDEX_JS: str = (_LISTEN_IN / "index.js").read_text()
 LISTEN_IN_PACKAGE_JSON: str = (_LISTEN_IN / "package.json").read_text()
 LISTEN_IN_PLUGIN_JSON: str = (_LISTEN_IN / "openclaw.plugin.json").read_text()
@@ -179,6 +183,7 @@ def _openclaw_config_core(
                 "agentbarn-tasks",
                 "agentbarn-workflows",
                 "agentbarn-live",
+                "agentbarn-notices",
             ],
             "load": {
                 "paths": [
@@ -186,6 +191,7 @@ def _openclaw_config_core(
                     "/home/node/.openclaw/local-plugins/agentbarn-tasks",
                     "/home/node/.openclaw/local-plugins/agentbarn-workflows",
                     "/home/node/.openclaw/local-plugins/agentbarn-live",
+                    "/home/node/.openclaw/local-plugins/agentbarn-notices",
                 ]
             },
             "slots": {"memory": "memory-core"},
@@ -217,6 +223,10 @@ def _openclaw_config_core(
                 # Only a tool, built per run with the session key; no hooks.
                 "agentbarn-workflows": {"enabled": True},
                 "agentbarn-live": {"enabled": True},
+                "agentbarn-notices": {
+                    "enabled": True,
+                    "hooks": {"allowConversationAccess": True},
+                },
             },
         },
         "gateway": {
@@ -787,6 +797,9 @@ def build_config_map(
         data["agentbarn-workflows-index.js"] = WORKFLOWS_PLUGIN_INDEX_JS
         data["agentbarn-workflows-package.json"] = WORKFLOWS_PLUGIN_PACKAGE_JSON
         data["agentbarn-workflows-plugin.json"] = WORKFLOWS_PLUGIN_JSON
+        data["agentbarn-notices-index.js"] = NOTICES_PLUGIN_INDEX_JS
+        data["agentbarn-notices-package.json"] = NOTICES_PLUGIN_PACKAGE_JSON
+        data["agentbarn-notices-plugin.json"] = NOTICES_PLUGIN_JSON
         data["agentbarn-listen-in-index.js"] = LISTEN_IN_INDEX_JS
         data["agentbarn-listen-in-package.json"] = LISTEN_IN_PACKAGE_JSON
         data["agentbarn-listen-in-plugin.json"] = LISTEN_IN_PLUGIN_JSON

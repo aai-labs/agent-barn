@@ -1,4 +1,5 @@
 import ast
+import http.client
 import importlib.util
 import io
 import json
@@ -18,6 +19,7 @@ import pytest
 from api.domains.communications.plugins.approvals import APPROVAL_METADATA_KEY
 
 _ADAPTER_PATH = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "communications-runtime-adapter.py"
+_NOTICES_PLUGIN_PATH = _ADAPTER_PATH.parent / "hermes" / "plugins" / "agentbarn-notices" / "__init__.py"
 
 
 def _load_adapter(
@@ -46,6 +48,15 @@ def _load_adapter(
     spec = importlib.util.spec_from_file_location("communications_runtime_adapter_test", _ADAPTER_PATH)
     if spec is None or spec.loader is None:
         raise RuntimeError("Could not load Communications runtime adapter")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_notices_plugin() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("agentbarn_notices_test", _NOTICES_PLUGIN_PATH)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Could not load the notices plugin")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -279,6 +290,8 @@ def test_delivery_worker_safety_poll_claims_without_a_control_signal(monkeypatch
             return None
 
     wake = Wake()
+    monkeypatch.setattr(adapter, "report_interrupted_deliveries", Mock())
+    monkeypatch.setattr(adapter, "wait_for_runtime", Mock())
     worker = adapter.DeliveryWorker()
     worker._wake = wake
 
@@ -1302,7 +1315,7 @@ def test_hermes_stream_closing_without_a_terminal_event_fails_the_delivery(monke
 
     complete_calls = [payload for url, payload in calls if url.endswith("/complete")]
     assert complete_calls == [
-        {"succeeded": False, "error_code": "RuntimeError", "error_message": "Run run-1 events stream ended early"}
+        {"succeeded": False, "error_code": "AGENT_INTERRUPTED", "error_message": "Run run-1 events stream ended early"}
     ]
 
 
@@ -1722,3 +1735,133 @@ def test_a_cancel_signal_runs_the_turns_abort_off_the_control_stream(monkeypatch
     adapter.request_local_cancel("delivery-1")
 
     assert aborted.wait(5)
+
+
+def _completion_codes(adapter, monkeypatch: pytest.MonkeyPatch, *, cancel: bool = False) -> tuple[list[str], list[str]]:
+    replies: list[str] = []
+    codes: list[str] = []
+
+    def fake_http_request(_method, url, *, headers, payload=None, **_):
+        del headers
+        if url.endswith("/v1/runs"):
+            if cancel:
+                adapter.IN_FLIGHT.request_cancel(_DELIVERY["delivery_id"])
+            return {"run_id": "run-1"}
+        if url.endswith("/replies"):
+            replies.append(payload["text"])
+        if url.endswith("/complete"):
+            codes.append(payload.get("error_code", "succeeded"))
+        return None
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    return replies, codes
+
+
+@pytest.mark.parametrize(
+    ("outcome", "code"),
+    [
+        (http.client.RemoteDisconnected("closed"), "AGENT_INTERRUPTED"),
+        (ConnectionResetError(), "AGENT_INTERRUPTED"),
+        (ConnectionRefusedError(), "ConnectionRefusedError"),
+        ("No response from OpenClaw.", "EMPTY_REPLY"),
+        ("", "EMPTY_REPLY"),
+        (None, "EMPTY_REPLY"),
+    ],
+)
+def test_openclaw_turn_without_an_answer_says_why(monkeypatch: pytest.MonkeyPatch, outcome, code: str) -> None:
+    adapter = _load_adapter(monkeypatch)
+    replies, codes = _completion_codes(adapter, monkeypatch)
+
+    def fake_turn(_url: str, **_):
+        if isinstance(outcome, Exception):
+            raise outcome
+        return {"choices": [{"message": {"content": outcome}}]}
+
+    monkeypatch.setattr(adapter, "runtime_turn_request", fake_turn)
+
+    adapter.run_delivery(_delivery())
+
+    assert (replies, codes) == ([], [code])
+
+
+@pytest.mark.parametrize(
+    ("events", "interrupted", "cancel", "code"),
+    [
+        ([("run.completed", {"output": "half an ans"})], True, False, "AGENT_INTERRUPTED"),
+        ([("run.failed", {"error": "boom"})], True, False, "AGENT_INTERRUPTED"),
+        ([("run.cancelled", {})], False, False, "AGENT_INTERRUPTED"),
+        ([], False, False, "AGENT_INTERRUPTED"),
+        ([("run.completed", {"output": " "})], False, False, "EMPTY_REPLY"),
+        ([("run.cancelled", {})], True, True, "CANCELLED"),
+    ],
+)
+def test_hermes_turn_without_an_answer_says_why(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, events: list, interrupted: bool, cancel: bool, code: str
+) -> None:
+    monkeypatch.setenv("AGENTBARN_INTERRUPTED_TURNS_DIR", str(tmp_path))
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    plugin = _load_notices_plugin()
+    replies, codes = _completion_codes(adapter, monkeypatch, cancel=cancel)
+    session_key = adapter.session_key_for(_DELIVERY)
+    stream = _fake_urlopen(events)
+
+    def fake_urlopen(request, timeout=900):
+        plugin._on_session_end(task_id=session_key, interrupted=interrupted)
+        return stream(request, timeout)
+
+    monkeypatch.setattr(adapter.urllib.request, "urlopen", fake_urlopen)
+
+    adapter._run_and_drain(_DELIVERY, session_key)
+
+    assert (replies, codes) == ([], [code])
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_interruption_left_by_an_earlier_turn_does_not_end_the_next_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("AGENTBARN_INTERRUPTED_TURNS_DIR", str(tmp_path))
+    adapter = _load_adapter(monkeypatch, runtime_kind="hermes")
+    session_key = adapter.session_key_for(_DELIVERY)
+    plugin = _load_notices_plugin()
+    plugin._on_session_end(task_id=session_key, interrupted=True)
+    plugin._on_session_end(task_id="cron_job_1", interrupted=True)
+    assert len(list(tmp_path.iterdir())) == 1
+    replies, codes = _completion_codes(adapter, monkeypatch)
+    monkeypatch.setattr(adapter.urllib.request, "urlopen", _fake_urlopen([("run.completed", {"output": "done"})]))
+
+    adapter._run_and_drain(_DELIVERY, session_key)
+
+    assert (replies, codes) == (["done"], ["succeeded"])
+
+
+def test_a_restarted_adapter_claims_only_after_its_report_is_accepted_and_the_runtime_listens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    adapter = _load_adapter(monkeypatch)
+    steps: list[str] = []
+    report = Mock(side_effect=[RuntimeError("HTTP 409: Agent is not running"), None])
+    connect = Mock(side_effect=[ConnectionRefusedError(), Mock()])
+
+    def fake_http_request(_method, url, *, headers, payload=None, **_):
+        del headers, payload
+        steps.append(url.rsplit("/", 1)[-1])
+        if url.endswith("/interrupted"):
+            return report()
+        raise KeyboardInterrupt
+
+    def fake_connect(address, timeout):
+        del timeout
+        steps.append(f"connect {address[0]}:{address[1]}")
+        return connect()
+
+    monkeypatch.setattr(adapter, "http_request", fake_http_request)
+    monkeypatch.setattr(adapter.socket, "create_connection", fake_connect)
+    monkeypatch.setattr(adapter.time, "sleep", Mock())
+    worker = adapter.DeliveryWorker()
+    worker.wake()
+
+    with pytest.raises(KeyboardInterrupt):
+        worker._run()
+
+    assert steps == ["interrupted", "interrupted", "connect runtime.test:80", "connect runtime.test:80", "claim"]

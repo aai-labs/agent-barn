@@ -105,6 +105,32 @@ a turn during which no other Web Chat or email turn of the Agent ran; a turn tha
 overlapped another keeps its own reply or error, and that error is classified as any
 other failure. Email turns get the same codes; native chat channels are unchanged.
 
+### When the Agent stops
+
+A Web Chat message is never answered again by itself after its Agent stopped. It ends as
+failed, and the chat says why under it:
+
+| Code | When |
+|---|---|
+| `AGENT_INTERRUPTED` | The Agent was working on the message when its runtime stopped |
+| `AGENT_DOWN` | The message was still waiting and the Agent isn't coming back |
+| `EMPTY_REPLY` | The turn ended without a reply, for any other reason |
+
+- **After a restart** the new runtime adapter reports the messages the last one left in
+  progress, ones waiting for an approval included, before it takes a new one
+  ([protocol](../architecture/runtime-and-deployment.md#runtime-neutral-communications)). A
+  message whose claim expired ends the same way.
+- **When the Agent doesn't come back**, the [`agent-health-check`](agents.md#crash-emails)
+  job ends messages that have waited 3 minutes or longer. It does so when the Agent is not
+  `RUNNING`, has crashed and not been ready for 3 minutes, or has not been ready for 10. An
+  Agent being updated, moved or restored is left alone.
+- **OpenClaw** resumes an interrupted turn itself after a restart. The `agentbarn-notices`
+  plugin ends that resumed run in `connection:` sessions only, so Slack, Discord and
+  Telegram keep resuming.
+- **Hermes** reports an interrupted run as completed, with the text written so far. Its
+  `agentbarn-notices` plugin records the interruption, so that text is not sent as the answer.
+- **Email** is retried as before. Stopping a turn still shows it as stopped.
+
 ## Attached files
 
 A message's files are the Agent's own [files](agent-artifacts.md), uploaded first through

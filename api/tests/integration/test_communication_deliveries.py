@@ -20,6 +20,7 @@ from hamcrest import (
 from sqlmodel import Session, col, select
 from starlette.testclient import TestClient
 
+from api.communications_app import create_communications_app
 from api.domains.agents.models import AgentStatus, AgentType
 from api.domains.communications import delivery_repository
 from api.domains.communications.delivery_repository import (
@@ -28,6 +29,7 @@ from api.domains.communications.delivery_repository import (
     InboundHold,
 )
 from api.domains.communications.error_details import normalize_communication_error
+from api.domains.communications.gateway_service import CommunicationsGatewayService
 from api.domains.communications.models import (
     CommunicationConnection,
     CommunicationDelivery,
@@ -37,12 +39,14 @@ from api.domains.communications.models import (
     ConnectionObservedStatus,
     ConversationLocation,
     NormalizedCommunicationEnvelope,
+    RuntimeDeliveryResult,
     RuntimeLeaseRenewal,
     RuntimeReplyCreate,
 )
 from api.domains.communications.repository import CommunicationConnectionRepository
 from api.domains.conversations.models import AgentChatMessage
 from api.domains.events.models import ActorIdentity, ActorIdentityType
+from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given, then, when
 from api.tests.core.modules import (
@@ -91,11 +95,12 @@ def _create_connection(
     context,
     bot_token: str = "gateway-token",
     display_name: str = "Web Chat",
+    platform_key: str = "web",
 ) -> UUID:
     connection = CommunicationConnection(
         organization_id=context.agent.organization_id,
         agent_id=context.agent.id,
-        platform_key="web",
+        platform_key=platform_key,
         display_name=display_name,
         credentials_encrypted="unused",
     )
@@ -586,7 +591,7 @@ def test_runtime_claim_reblocks_a_conversation_once_its_run_resumes() -> None:
 
 def test_runtime_claim_reclaims_an_inbound_delivery_whose_lease_expired() -> None:
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
-        connection_id = _create_connection(context)
+        connection_id = _create_connection(context, platform_key="email")
         repository = context.injector.get(CommunicationDeliveryRepository)
         accepted = repository.accept_inbound(connection_id=connection_id, envelope=_envelope("provider-1"))
         delegate = context.injector.get(PostgresRepositoryDelegate)
@@ -643,7 +648,7 @@ def _clear_backoff(delegate: PostgresRepositoryDelegate, delivery_id: UUID) -> N
 
 def test_runtime_claim_dead_letters_an_inbound_delivery_after_repeated_lease_expiry() -> None:
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
-        connection_id = _create_connection(context)
+        connection_id = _create_connection(context, platform_key="email")
         repository = context.injector.get(CommunicationDeliveryRepository)
         accepted = repository.accept_inbound(connection_id=connection_id, envelope=_envelope("provider-1"))
         delegate = context.injector.get(PostgresRepositoryDelegate)
@@ -1066,3 +1071,95 @@ def test_cancelled_source_rejects_runtime_reply_atomically() -> None:
         with Session(delegate.engine) as session:
             leaked = session.exec(select(AgentChatMessage).where(AgentChatMessage.content == "must not leak")).all()
         assert_that(leaked, empty())
+
+
+def _claimed(context, connection_id: UUID, thread_id: str = "thread-one") -> UUID:
+    repository = context.injector.get(CommunicationDeliveryRepository)
+    envelope = _envelope(f"{connection_id}-{thread_id}")
+    location = envelope.location.model_copy(update={"thread_id": thread_id})
+    accepted = repository.accept_inbound(
+        connection_id=connection_id, envelope=envelope.model_copy(update={"location": location})
+    )
+    assert_that(repository.claim_next_inbound(agent_id=context.agent.id), not_(none()))
+    return accepted.delivery_id
+
+
+def _outcome(context, delivery_id: UUID) -> tuple[CommunicationDeliveryStatus, str | None]:
+    delivery = _delivery(context, delivery_id)
+    return delivery.status, delivery.last_error_code
+
+
+_INTERRUPTED = (CommunicationDeliveryStatus.DEAD_LETTERED, "AGENT_INTERRUPTED")
+
+
+def test_an_interrupted_web_chat_message_ends_while_an_email_is_retried() -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        service = context.injector.get(CommunicationsGatewayService)
+        web = _claimed(context, _create_connection(context))
+        email = _claimed(context, _create_connection(context, display_name="Email", platform_key="email"))
+        result = RuntimeDeliveryResult(succeeded=False, error_code="AGENT_INTERRUPTED")
+
+        for delivery_id in (web, email):
+            assert_that(service.complete_runtime_delivery(context.agent, delivery_id, result), is_(True))
+
+        assert_that(_outcome(context, web), equal_to(_INTERRUPTED))
+        assert_that(_delivery(context, web).last_error_message, contains_string("Check what it finished"))
+        assert_that(_outcome(context, email), equal_to((CommunicationDeliveryStatus.PENDING, "AGENT_INTERRUPTED")))
+
+
+def test_a_web_chat_message_whose_lease_expired_ends_and_wakes_the_open_chat(monkeypatch) -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        service = context.injector.get(CommunicationsGatewayService)
+        delivery_id = _claimed(context, _create_connection(context))
+        _expire_lease(context.injector.get(PostgresRepositoryDelegate), delivery_id)
+        signalled = []
+        monkeypatch.setattr(service, "_publish_signal", lambda _agent_id, signal: signalled.append(signal.delivery_id))
+
+        assert_that(service.claim_runtime_delivery(context.agent), none())
+
+        assert_that(_outcome(context, delivery_id), equal_to(_INTERRUPTED))
+        assert_that(signalled, equal_to([delivery_id]))
+
+
+def test_a_restarted_runtime_reports_only_its_own_web_chat_messages_in_progress() -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        service = context.injector.get(CommunicationsGatewayService)
+        repository = context.injector.get(CommunicationDeliveryRepository)
+        web_connection = _create_connection(context)
+        answered = _claimed(context, web_connection)
+        stopped = _claimed(context, web_connection, "thread-two")
+        repository.request_cancel(stopped, agent_id=context.agent.id)
+        email = _claimed(context, _create_connection(context, display_name="Email", platform_key="email"))
+        waiting = repository.accept_inbound(connection_id=web_connection, envelope=_envelope("next")).delivery_id
+        repository.renew_runtime_delivery_lease(answered, agent_id=context.agent.id, awaiting_input=True)
+
+        service.interrupt_web_chat(context.agent)
+
+        assert_that(_outcome(context, answered), equal_to(_INTERRUPTED))
+        assert_that(_delivery(context, waiting).status, equal_to(CommunicationDeliveryStatus.PENDING))
+        assert_that(_delivery(context, stopped).status, equal_to(CommunicationDeliveryStatus.CANCELLED))
+        assert_that(_delivery(context, email).status, equal_to(CommunicationDeliveryStatus.PROCESSING))
+
+
+def test_the_interrupted_route_needs_the_agents_key_and_a_running_agent() -> None:
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        context.agent.communication_key_encrypted = encrypt_token("runtime-key", TEST_ENCRYPTION_KEY)
+        delegate = context.injector.get(PostgresRepositoryDelegate)
+        delegate.save(context.agent)
+        delivery_id = _claimed(context, _create_connection(context))
+        client = TestClient(create_communications_app(context.injector))
+
+        def post(key: str) -> int:
+            return client.post(
+                f"/communications/v1/agents/{context.agent.id}/deliveries/interrupted",
+                headers={"Authorization": f"Bearer {key}", "X-AgentBarn-Communications-Version": "2"},
+            ).status_code
+
+        assert_that(post("wrong"), equal_to(401))
+        assert_that(_delivery(context, delivery_id).status, equal_to(CommunicationDeliveryStatus.PROCESSING))
+        assert_that(post("runtime-key"), equal_to(204))
+        assert_that(_outcome(context, delivery_id), equal_to(_INTERRUPTED))
+
+        context.agent.status = AgentStatus.STOPPED
+        delegate.save(context.agent)
+        assert_that(post("runtime-key"), equal_to(409))

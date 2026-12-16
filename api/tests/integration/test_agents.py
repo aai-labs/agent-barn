@@ -3028,7 +3028,8 @@ def test_start_hermes_agent_configmap_has_hermes_config():
             assert_that(cfg["model"]["base_url"], equal_to("http://localhost:8090"))
             assert_that(cfg["display"]["platforms"], equal_to({}))
             assert_that(
-                cfg["plugins"]["enabled"], equal_to(["telemetry-push", "agentbarn-tasks", "agentbarn-workflows"])
+                cfg["plugins"]["enabled"],
+                equal_to(["telemetry-push", "agentbarn-tasks", "agentbarn-workflows", "agentbarn-notices"]),
             )
             assert_that(cfg, is_not(has_key("slack")))
 
