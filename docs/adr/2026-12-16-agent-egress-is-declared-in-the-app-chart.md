@@ -2,7 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-16
-Origin: [AF-565](https://aai-labs.atlassian.net/browse/AF-565); the Agent Browser ADR on [PR #481](https://github.com/aai-labs/agent-barn/pull/481)
+Origin: [AF-565](https://aai-labs.atlassian.net/browse/AF-565); the [Agent Browser ADR](2026-12-09-agents-install-their-own-browser.md)
 
 Agent pods could connect to almost everything in their cluster. The application chart now declares a NetworkPolicy for Agent pods that allows DNS, the platform services Agents call, and the internet outside private ranges and the nodes' own addresses, and the tenant release stops giving Agent pods its allow-all egress. The Agent's shell already had this reach; the Agent Browser makes it worse, because a web page can steer the browser to these addresses. Internet access stays unrestricted, as the [credential gateway ADR](2026-09-02-credential-gateway-egress-modes.md) keeps it. Current behavior is in [runtime and deployment](../architecture/runtime-and-deployment.md#agent-network-egress); rollout and rollback are in [operations](../guidelines/operations.md#agent-egress).
 
@@ -46,7 +46,7 @@ In local k3d (k3s v1.31.5, whose embedded controller enforces policies) on 2026-
 
 - Staging and the public cluster: whether their network plugins enforce NetworkPolicies, and the reach probe and a real Agent once step 2 is out. These are part of AF-565's done criteria.
 - Memory end to end: locally the memory gateway refused for its own spend check before calling Hindsight, so only the Agent-to-gateway hop was shown.
-- The Agent Browser, which is not on `staging` yet.
+- The Agent Browser: the local test Agent ran an image without it.
 
 ## Open for maintainers
 
