@@ -1,7 +1,7 @@
 """Keep the last schedules read from each Agent's pod
 
 Revision ID: 45d01cdfea6f
-Revises: 3d87eabae790
+Revises: b5d1f7c3e092
 Create Date: 2026-12-16
 
 An Agent's native schedules live only in its runtime's job store. Each read through its trigger
@@ -17,7 +17,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "45d01cdfea6f"
-down_revision: str | Sequence[str] | None = "3d87eabae790"
+down_revision: str | Sequence[str] | None = "b5d1f7c3e092"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
