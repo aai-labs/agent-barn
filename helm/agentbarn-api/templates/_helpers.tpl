@@ -95,8 +95,6 @@ resume CronJob, which starts Agents again, both take it.
   value: "{{ .Values.registryPrefix }}/{{ .Values.hermesImage.repository }}:{{ .Values.hermesImage.tag }}"
 - name: API_EXTERNAL_URL
   value: "{{ .Values.apiExternalUrl }}"
-- name: LITELLM_BASE_URL
-  value: "{{ .Values.litellmBaseUrl }}"
 - name: AGENT_LITELLM_BASE_URL
   value: "{{ .Values.agentLitellmBaseUrl }}"
 - name: COMMUNICATIONS_BASE_URL
