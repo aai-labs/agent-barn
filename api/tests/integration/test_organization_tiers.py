@@ -14,6 +14,7 @@ import pytest
 from fastapi import status
 from hamcrest import assert_that, equal_to, has_entries, instance_of, is_, none, not_
 
+from api.core.config import Config
 from api.domains.agents.models import AgentStatus
 from api.domains.organizations.repository import OrganizationRepository
 from api.domains.rbac.catalog import OrganizationRole
@@ -360,6 +361,43 @@ def test_the_premade_agent_on_openclaw_is_a_custom_agent():
 def test_without_a_tier_any_agent_may_be_hired():
     with given(_setup()) as context:
         assert_that(hire(context).status_code, equal_to(status.HTTP_201_CREATED))
+
+
+def memory_is_set_up(context):
+    context.injector.get(Config).memory_runtime_service_key = "memory-settings-test-key"
+
+
+def test_a_hired_agent_has_memory_on_where_memory_is_set_up():
+    with given(_setup(memory_is_set_up)) as context:
+        with when("the owner hires an Agent on each runtime"):
+            hired = [hire(context, agent_type=runtime) for runtime in ("openclaw", "hermes")]
+
+        with then("both start with memory on, recorded as turned on by the owner"):
+            for response in hired:
+                assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+                assert_that(response.json()["memory_enabled"], is_(True))
+            enabled = events_named(context, "agent.memory.enabled")
+            assert_that(
+                sorted(str(message.payload["agent_id"]) for message in enabled),
+                equal_to(sorted(response.json()["id"] for response in hired)),
+            )
+
+
+def test_a_hired_agent_has_memory_off_where_memory_is_not_set_up():
+    with given(_setup()) as context:
+        response = hire(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+        assert_that(response.json()["memory_enabled"], is_(False))
+        assert_that(events_named(context, "agent.memory.enabled"), equal_to([]))
+
+
+def test_a_hired_agent_has_memory_off_on_a_tier_without_memory():
+    with given(_setup(memory_is_set_up, on_tier("free"))) as context:
+        response = hire(context, "general-purpose", "hermes")
+
+        assert_that(response.status_code, equal_to(status.HTTP_201_CREATED), response.text)
+        assert_that(response.json()["memory_enabled"], is_(False))
 
 
 def test_platforms_free_leaves_out_are_not_listed_or_connected():

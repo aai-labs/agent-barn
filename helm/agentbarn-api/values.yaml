@@ -371,13 +371,16 @@ jobsWorker:
   tokenSecretName: hatchet-jobs-token
   # The worker measured 377Mi at peak running two jobs on staging (2026-12-15), before
   # each pass became a child process; every concurrent pass adds a Python process.
+  # Two cores: with sixteen jobs a pass cost 6.6 CPU-seconds yet took about 20 seconds on
+  # one core, because two or three passes overlap (staging, 2026-12-16), and the
+  # every-minute job is killed at 55 seconds.
   resources:
     requests:
       memory: 384Mi
       cpu: 100m
     limits:
       memory: 1Gi
-      cpu: 1000m
+      cpu: 2000m
 
 # Temporary sizing aid (templates/cgroup-sampler-deployment.yaml): samples every platform
 # container's cgroup CPU and memory for Prometheus. Off unless helmfile switches it on.

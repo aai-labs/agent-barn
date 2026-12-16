@@ -16,12 +16,10 @@ from hamcrest import (
     contains_exactly,
     equal_to,
     has_entries,
-    has_key,
     has_length,
     has_properties,
     instance_of,
     is_,
-    is_not,
     none,
 )
 
@@ -61,19 +59,6 @@ def _rate(signal=AnomalySignal.TOOL_CALLS_PER_HOUR, *, observed=400.0, usual=100
         started_at=STARTED,
         last_observed_at=STARTED + timedelta(minutes=45),
         ended_at=ended,
-    )
-
-
-def _first_use(signal: AnomalySignal, subject: str, uses: int = 3):
-    return AgentAnomaly(
-        organization_id=uuid4(),
-        agent_id=uuid4(),
-        signal=signal.value,
-        subject=subject,
-        observed_value=uses,
-        started_at=STARTED,
-        last_observed_at=STARTED,
-        ended_at=STARTED,
     )
 
 
@@ -138,32 +123,6 @@ def test_a_cap_is_described_against_the_cap_with_no_usual_value():
     )
 
 
-@pytest.mark.parametrize(
-    "signal, subject",
-    [
-        (AnomalySignal.NEW_TOOL, "web_fetch"),
-        (AnomalySignal.NEW_INTEGRATION, "crm"),
-        (AnomalySignal.NEW_INTEGRATION_ACTION, "crm delete"),
-    ],
-)
-def test_a_first_use_of_a_tool_or_integration_names_it(signal, subject):
-    state, _ = classification_request([_first_use(signal, subject, uses=3)], CONTEXT, other_ongoing=[])
-
-    assert_that(
-        state["flagged"][0],
-        equal_to({"ref": "a1", "signal": signal.value, "kind": "first_use", "subject": subject, "uses": 3}),
-    )
-
-
-def test_a_new_destination_never_sends_its_host():
-    host = "customer-portal.example.com"
-
-    state, _ = classification_request([_first_use(AnomalySignal.NEW_DESTINATION, host)], CONTEXT, other_ongoing=[])
-
-    assert_that(state["flagged"][0], is_not(has_key("subject")))
-    assert host not in json.dumps(state)
-
-
 def test_no_identifiers_or_timestamps_reach_the_provider():
     anomaly = _rate()
 
@@ -214,6 +173,13 @@ def test_one_decision_stays_within_the_question_limit():
 def test_more_items_than_one_decision_takes_are_refused():
     with pytest.raises(ValueError):
         classification_request([_rate()] * (MAX_ITEMS_PER_DECISION + 1), CONTEXT, other_ongoing=[])
+
+
+@pytest.mark.parametrize("signal", [AnomalySignal.NEW_TOOL, AnomalySignal.RISKY_ACTIVITY])
+def test_only_rates_and_caps_are_classified(signal):
+    """No check flags a first use since AF-558, and risky activity comes classified."""
+    with pytest.raises(ValueError):
+        classification_request([_rate(signal)], CONTEXT, other_ongoing=[])
 
 
 def _answers(ref: str, *, unusual=0.85, category="RUNAWAY_LOOP", score=2.2):

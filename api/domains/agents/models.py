@@ -2229,6 +2229,18 @@ class AgentFilter(PydanticBaseModel):
     include_bots: bool = False
 
 
+class AgentJobProfile(NamedTuple):
+    """What an Agent is set up to do, for background work that judges its activity: its
+    pinned template's name, description and instructions, the providers it is connected
+    to and its skills' names. No credentials."""
+
+    name: str | None
+    description: str | None
+    instructions: str | None
+    integrations: tuple[str, ...]
+    skills: tuple[str, ...]
+
+
 class PlatformAgentIdentity(NamedTuple):
     """An Agent as the Platform view may name it: identity and lifecycle, nothing more.
 

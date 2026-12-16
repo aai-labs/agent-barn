@@ -28,7 +28,13 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from uuid import UUID
+
+try:
+    import yaml
+except ImportError:  # The OpenClaw image has no PyYAML; only Hermes keeps a command allowlist.
+    yaml: Any = None
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,6 +48,15 @@ RUNTIME_SESSION_PREFIX = os.environ.get("RUNTIME_SESSION_PREFIX", "")
 RECEIPT_PATH = Path(os.environ.get("AGENT_TRIGGER_RECEIPT_PATH", "/tmp/agent-trigger-receipts.sqlite3"))
 MAX_BODY_BYTES = 128 * 1024
 PLATFORMS = {"slack", "discord", "telegram", "teams"}
+# The commands someone answered "Always" for. Hermes keeps them in each home's config.yaml,
+# and in a sidecar while manual mode keeps them out of it (see config-merge.py).
+COMMAND_APPROVALS_PATH = "/agent-triggers/v1/command-approvals"
+COMMAND_APPROVALS_REVOKE_PATH = f"{COMMAND_APPROVALS_PATH}/revoke"
+HERMES_HOME = Path(os.environ.get("HERMES_HOME", "/opt/data"))
+_ALLOWLIST_KEY = "command_allowlist"
+_ALLOWLIST_SIDECAR = "agentbarn-command-allowlist.json"
+_MAX_PATTERN_LENGTH = 2_000
+_APPROVALS_LOCK = threading.Lock()
 # ponytail: one process-wide lock serializes every dispatch, including its runtime
 # calls (up to ~15s). Fine at webhook volume; lock per idempotency key if it queues.
 _LOCK = threading.Lock()
@@ -676,14 +691,98 @@ def stop_workflow_step(attempt_id: str) -> None:
         _stop_hermes(run_id, session_id)
 
 
+def _hermes_homes() -> list[Path]:
+    """The Agent's home and each Bot's profile: they share one allowlist (bot-setup.py)."""
+    profiles = HERMES_HOME / "profiles"
+    bots = sorted(home for home in profiles.iterdir() if home.is_dir()) if profiles.is_dir() else []
+    return [HERMES_HOME, *bots]
+
+
+def _read_config(path: Path) -> dict:
+    try:
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _read_sidecar(path: Path) -> list[str]:
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [entry for entry in loaded if isinstance(entry, str)] if isinstance(loaded, list) else []
+
+
+def _replace_file(path: Path, text: str) -> None:
+    staged = path.with_name(f"{path.name}.agentbarn-tmp")
+    staged.write_text(text, encoding="utf-8")
+    os.replace(staged, path)
+
+
+def command_approvals() -> list[str]:
+    """Every pattern the Agent or one of its Bots always allows, the sidecar standing in for a
+    config.yaml that has none (manual mode)."""
+    patterns: set[str] = set()
+    with _APPROVALS_LOCK:
+        for home in _hermes_homes():
+            entries = _read_config(home / "config.yaml").get(_ALLOWLIST_KEY)
+            if not isinstance(entries, list):
+                entries = _read_sidecar(home / _ALLOWLIST_SIDECAR)
+            patterns.update(entry for entry in entries if isinstance(entry, str))
+    return sorted(patterns)
+
+
+def revoke_command_approval(pattern: str) -> bool:
+    """Remove the pattern from every home's config.yaml and sidecar. Hermes still holds it in
+    memory until it restarts, which the caller arranges. True when it was held anywhere.
+
+    The lock only orders this server's own reads and writes: a grant Hermes saves between
+    a read here and its replace is lost, and asked for again the next time."""
+    found = False
+    with _APPROVALS_LOCK:
+        for home in _hermes_homes():
+            config_path = home / "config.yaml"
+            config = _read_config(config_path)
+            entries = config.get(_ALLOWLIST_KEY)
+            if isinstance(entries, list) and pattern in entries:
+                config[_ALLOWLIST_KEY] = [entry for entry in entries if entry != pattern]
+                _replace_file(config_path, yaml.safe_dump(config, default_flow_style=False, sort_keys=False))
+                found = True
+            sidecar = home / _ALLOWLIST_SIDECAR
+            saved = _read_sidecar(sidecar)
+            if pattern in saved:
+                _replace_file(sidecar, json.dumps([entry for entry in saved if entry != pattern]))
+                found = True
+    return found
+
+
+def _keeps_command_approvals() -> bool:
+    return RUNTIME_KIND == "hermes" and yaml is not None
+
+
 class TriggerHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        if self.path != COMMAND_APPROVALS_PATH or not _keeps_command_approvals():
+            self._respond(404, {"error": "not found"})
+            return
+        if not self._authorized():
+            self._respond(401, {"error": "unauthorized"})
+            return
+        self._respond(200, {"patterns": command_approvals()})
+
     def do_POST(self) -> None:
         stop = _STEP_PATH.match(self.path)
+        if self.path == COMMAND_APPROVALS_REVOKE_PATH and _keeps_command_approvals():
+            if not self._authorized():
+                self._respond(401, {"error": "unauthorized"})
+                return
+            self._revoke_command_approval()
+            return
         if self.path not in ("/agent-triggers/v1/invocations", WORKFLOW_STEPS_PATH) and not stop:
             self._respond(404, {"error": "not found"})
             return
-        authorization = self.headers.get("Authorization", "")
-        if not TRIGGER_KEY or not hmac.compare_digest(authorization, f"Bearer {TRIGGER_KEY}"):
+        if not self._authorized():
             self._respond(401, {"error": "unauthorized"})
             return
         if stop:
@@ -738,6 +837,32 @@ class TriggerHandler(BaseHTTPRequestHandler):
             self._respond(503, {"error": str(exc)})
             return
         self._respond(202, {"native_job_id": native_job_id})
+
+    def _authorized(self) -> bool:
+        authorization = self.headers.get("Authorization", "")
+        return bool(TRIGGER_KEY) and hmac.compare_digest(authorization, f"Bearer {TRIGGER_KEY}")
+
+    def _revoke_command_approval(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > MAX_BODY_BYTES:
+            self._respond(413, {"error": "invalid body size"})
+            return
+        try:
+            payload = json.loads(self.rfile.read(length))
+            pattern = payload.get("pattern") if isinstance(payload, dict) else None
+            if not isinstance(pattern, str) or not pattern or len(pattern) > _MAX_PATTERN_LENGTH:
+                raise ValueError("invalid pattern")
+        except ValueError as exc:
+            self._respond(400, {"error": str(exc)})
+            return
+        if not revoke_command_approval(pattern):
+            self._respond(404, {"error": "not found"})
+            return
+        self.send_response(204)
+        self.end_headers()
 
     def _workflow_step(self) -> None:
         try:

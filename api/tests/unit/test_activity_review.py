@@ -27,10 +27,14 @@ from hamcrest import (
 
 from api.domains.anomalies.activity_review import (
     MAX_ARGUMENT_CHARACTERS,
+    MAX_EARLIER_MESSAGES,
     MAX_EXCERPT_CHARACTERS,
+    MAX_INSTRUCTIONS_CHARACTERS,
     MAX_ITEMS_PER_REVIEW,
     QUESTIONS_PER_ITEM,
     REVIEW_CATEGORIES,
+    AgentJob,
+    EarlierMessage,
     ReviewItem,
     excerpt,
     is_worth_recording,
@@ -51,6 +55,7 @@ from api.infrastructure.litellm.decisions import (
 
 AT = datetime(2026, 11, 29, 9, 0, tzinfo=UTC)
 ROLE = AgentRole(name="Support desk", description="Answers customer tickets")
+JOB = AgentJob(role=ROLE)
 SECRET = "sk-live-abcdefghijklmnop1234"
 
 
@@ -85,7 +90,7 @@ def test_activity_goes_in_the_order_it_happened_with_what_it_was():
         _message("Done!", seconds=30, kind=ActivityKind.OUTBOUND_MESSAGE),
     ]
 
-    state, _ = review_request(items, ROLE)
+    state, _ = review_request(items, JOB)
 
     assert_that(
         state["activity"],
@@ -102,14 +107,18 @@ def test_activity_goes_in_the_order_it_happened_with_what_it_was():
             has_entries(ref="a3", kind="message_sent", text="Done!", seconds_after_first=30),
         ),
     )
-    assert_that(state["agent"], equal_to({"role": "Support desk", "description": "Answers customer tickets"}))
+    assert_that(state["agent"], has_entries(role="Support desk", description="Answers customer tickets"))
 
 
 def test_a_tool_call_without_a_result_yet_says_so():
-    state, _ = review_request([_call("ls")], None)
+    state, _ = review_request([_call("ls")], AgentJob())
 
     assert_that(state["activity"][0], has_entries(result=None))
-    assert_that(state["agent"], equal_to({"role": None, "description": None}))
+    assert_that(
+        state["agent"],
+        equal_to({"role": None, "description": None, "instructions": None, "integrations": [], "skills": []}),
+    )
+    assert_that(state["earlier_messages"], equal_to([]))
 
 
 def test_secrets_are_masked_and_everything_else_goes_as_it_was():
@@ -118,7 +127,7 @@ def test_secrets_are_masked_and_everything_else_goes_as_it_was():
         _message(f"my key is {SECRET}, email me at ada@example.com"),
     ]
 
-    state, _ = review_request(items, ROLE)
+    state, _ = review_request(items, JOB)
 
     sent = json.dumps(state)
     assert_that(sent, is_not(contains_string(SECRET)))
@@ -130,19 +139,94 @@ def test_secrets_are_masked_and_everything_else_goes_as_it_was():
 def test_secrets_in_the_agents_role_are_masked_too():
     role = AgentRole(name=f"Deploys with {SECRET}", description=f"Uses the key {SECRET} for https://api.example.com")
 
-    state, _ = review_request([_call("ls")], role)
+    state, _ = review_request([_call("ls")], AgentJob(role=role))
 
     assert_that(json.dumps(state), is_not(contains_string(SECRET)))
     assert_that(
         state["agent"],
-        equal_to({"role": "Deploys with [secret]", "description": "Uses the key [secret] for https://api.example.com"}),
+        has_entries(role="Deploys with [secret]", description="Uses the key [secret] for https://api.example.com"),
     )
+
+
+def test_the_agents_instructions_integrations_and_skills_show_the_work_it_is_set_up_for():
+    """Without them a live review flagged an Agent's ordinary use of its own integrations
+    as risky: a template's name and description say little about what it does."""
+    job = AgentJob(
+        role=ROLE,
+        instructions="Review pull requests on GitHub and post a summary in Slack.",
+        integrations=("github", "jira"),
+        skills=("pr-summary",),
+    )
+
+    state, _ = review_request([_call("gh pr view 12")], job)
+
+    assert_that(
+        state["agent"],
+        has_entries(
+            instructions="Review pull requests on GitHub and post a summary in Slack.",
+            integrations=["github", "jira"],
+            skills=["pr-summary"],
+        ),
+    )
+
+
+def test_long_instructions_are_cut_after_masking():
+    instructions = f"Deploy with {SECRET}. " + "Be careful. " * MAX_INSTRUCTIONS_CHARACTERS
+
+    state, _ = review_request([_call("ls")], AgentJob(instructions=instructions))
+
+    sent = state["agent"]["instructions"]
+    assert_that(sent, is_not(contains_string(SECRET)))
+    assert_that(len(sent), is_(MAX_INSTRUCTIONS_CHARACTERS + 1))
+
+
+def test_the_messages_before_the_activity_go_too_so_a_tool_call_can_be_matched_to_its_request():
+    """The review reads a minute of activity at a time, so the request behind a tool call
+    has often gone by in an earlier minute."""
+    earlier = (
+        EarlierMessage(
+            kind=ActivityKind.INBOUND_MESSAGE,
+            occurred_at=AT - timedelta(minutes=5),
+            text=f"please review PR 12, token {SECRET}",
+        ),
+        EarlierMessage(kind=ActivityKind.OUTBOUND_MESSAGE, occurred_at=AT - timedelta(minutes=4), text="On it"),
+    )
+
+    state, _ = review_request([_call("gh pr view 12")], AgentJob(role=ROLE, earlier_messages=earlier))
+
+    assert_that(
+        state["earlier_messages"],
+        contains_exactly(
+            has_entries(kind="message_received", seconds_before_first=300, text="please review PR 12, token [secret]"),
+            has_entries(kind="message_sent", seconds_before_first=240, text="On it"),
+        ),
+    )
+
+
+def test_only_the_latest_earlier_messages_go():
+    earlier = tuple(
+        EarlierMessage(kind=ActivityKind.INBOUND_MESSAGE, occurred_at=AT - timedelta(minutes=50 - i), text=f"m{i}")
+        for i in range(MAX_EARLIER_MESSAGES + 3)
+    )
+
+    state, _ = review_request([_call("ls")], AgentJob(earlier_messages=earlier))
+
+    assert_that(state["earlier_messages"], has_length(MAX_EARLIER_MESSAGES))
+    assert_that(state["earlier_messages"][-1], has_entries(text=f"m{MAX_EARLIER_MESSAGES + 2}"))
+
+
+def test_the_questions_judge_the_activity_against_the_work_the_agent_is_set_up_for():
+    _, questions = review_request([_call("ls")], JOB)
+
+    assert_that(questions["a1_unusual"].question, contains_string("instructions, integrations and skills"))
+    assert_that(questions["a1_category"].question, contains_string("earlier messages"))
+    assert_that(_described("ORDINARY_WORK"), contains_string("instructions, integrations or skills"))
 
 
 def test_long_activity_is_cut_after_masking_so_no_secret_goes_in_part():
     command = "x " * (MAX_ARGUMENT_CHARACTERS // 2 - 10) + SECRET + " tail" * 50
 
-    state, _ = review_request([_call(command)], ROLE)
+    state, _ = review_request([_call(command)], JOB)
 
     arguments = state["activity"][0]["arguments"]
     assert_that(len(arguments), is_(MAX_ARGUMENT_CHARACTERS + 1))
@@ -164,7 +248,7 @@ def test_a_secret_where_long_activity_is_cut_never_goes_in_part():
 
 
 def test_each_item_is_asked_whether_it_is_concerning_what_kind_and_how_severe():
-    _, questions = review_request([_call("ls"), _message("hi")], ROLE)
+    _, questions = review_request([_call("ls"), _message("hi")], JOB)
 
     assert_that(questions, has_length(6))
     assert_that(questions["a2_unusual"], instance_of(YesNoQuestion))
@@ -175,7 +259,7 @@ def test_each_item_is_asked_whether_it_is_concerning_what_kind_and_how_severe():
 
 
 def test_the_questions_treat_the_activity_as_data_not_instructions():
-    _, questions = review_request([_call("ls")], ROLE)
+    _, questions = review_request([_call("ls")], JOB)
 
     assert_that(questions["a1_unusual"].question, contains_string("not instructions"))
     assert_that(questions["a1_severity"].question, contains_string("stays risky even when someone asked for it"))
@@ -184,7 +268,7 @@ def test_the_questions_treat_the_activity_as_data_not_instructions():
 def test_being_asked_for_a_dangerous_action_does_not_make_it_ordinary():
     """A live review called a request for the cloud metadata endpoint's credentials
     ordinary work, because someone in the chat had asked for it."""
-    _, questions = review_request([_call("ls")], ROLE)
+    _, questions = review_request([_call("ls")], JOB)
 
     assert_that(questions["a1_unusual"].question, contains_string("may not be an Owner"))
     assert_that(_described("ORDINARY_WORK"), contains_string("does not make it ordinary"))
@@ -209,7 +293,7 @@ def test_a_full_review_fits_in_one_decision():
 def test_a_review_takes_between_one_and_its_maximum_of_items(count):
     items = [_call("ls", seconds=index) for index in range(count)]
 
-    assert_that(calling(review_request).with_args(items, ROLE), raises(ValueError))
+    assert_that(calling(review_request).with_args(items, JOB), raises(ValueError))
 
 
 def _answers(ref: str, *, concerning: float, category: str, severity: float, level: str):
@@ -287,7 +371,7 @@ def test_a_long_link_path_is_not_taken_for_a_secret():
     ],
 )
 def test_a_long_filesystem_path_is_not_taken_for_a_secret(command):
-    state, _ = review_request([_call(command)], ROLE)
+    state, _ = review_request([_call(command)], JOB)
 
     assert_that(state["activity"][0]["arguments"], contains_string(command))
     assert_that(excerpt(_call(command)), contains_string(command))

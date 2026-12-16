@@ -4,10 +4,11 @@ Not part of the production or test code path. A fresh Agent is flagged for nothi
 until it has been active on three different days, so this gives a real Agent five days
 of steady activity (tool calls, model calls, `crm` reads, fetches from one host) and
 runs a check that learns it. From then on, what the Agent does is judged against that
-history: ask it to fetch a host it never used and the next check flags it.
+history: a burst well above it is flagged by the next check.
 
 `--spike` also adds an unusual few minutes just now (a burst of tool calls, half of
-them failing, `crm` deletes, model calls, many of them failing, and a new host), and
+them failing, `crm` deletes, model calls, many of them failing, and a new host,
+which is learned but not flagged), and
 runs a check that flags it. Model-usage anomalies need the cost sync to have run recently, as they would live.
 
 Seeded rows are marked (tool call session `anomaly-seed`, cost request ids

@@ -274,8 +274,8 @@ class AnomalySettingsRepository:
                 .values(ended_at=now, updated_at=now)
             )
             # The check stops reading while detection is off. Forgetting how far it
-            # got makes it learn the gap when turned back on, rather than flag
-            # everything the Agents did meanwhile as a first use.
+            # got makes it start afresh when turned back on, rather than read
+            # everything the Agents did meanwhile in one go.
             session.exec(
                 sa.delete(AgentAnomalyState).where(  # type: ignore[call-overload]
                     col(AgentAnomalyState.organization_id) == settings.organization_id
@@ -570,17 +570,6 @@ class AnomalyRepository:
         with Session(self.delegate.engine) as session:
             return session.exec(select(AgentAnomalyState).where(col(AgentAnomalyState.agent_id) == agent_id)).first()
 
-    def last_seen(self, agent_id: UUID, kind: SeenKind, subjects: Collection[str]) -> dict[str, datetime]:
-        if not subjects:
-            return {}
-        with Session(self.delegate.engine) as session:
-            query = select(col(AgentActivitySeen.subject), col(AgentActivitySeen.last_seen_at)).where(
-                col(AgentActivitySeen.agent_id) == agent_id,
-                col(AgentActivitySeen.kind) == kind.value,
-                col(AgentActivitySeen.subject).in_(list(subjects)),
-            )
-            return dict(session.exec(query).all())  # type: ignore[arg-type]
-
     def list_anomalies(self, agent_id: UUID, pagination: Pagination) -> tuple[list[AgentAnomaly], int]:
         """One Agent's Anomalies, most recently started first. The caller has already
         authorized the Agent."""
@@ -837,23 +826,6 @@ class CheckWrites:
             )
             .values(ended_at=at, updated_at=datetime.now(UTC))
         )
-
-    def record_first_use(self, signal: AnomalySignal, subject: str, at: datetime, uses: int) -> UUID:
-        """A first use is a moment, not a stretch of time: it starts and ends at once."""
-        anomaly = AgentAnomaly(
-            organization_id=self.organization_id,
-            agent_id=self.agent_id,
-            signal=signal.value,
-            subject=subject,
-            observed_value=uses,
-            check_id=self.check_id,
-            started_at=at,
-            last_observed_at=at,
-            ended_at=at,
-        )
-        self.session.add(anomaly)
-        self.session.flush()
-        return anomaly.id
 
     def mark_seen(self, uses: list[SeenUse]) -> None:
         """Record uses (one per kind and subject), keeping the earliest first use and

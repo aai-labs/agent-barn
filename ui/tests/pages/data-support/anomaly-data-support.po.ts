@@ -128,6 +128,7 @@ export class AnomalyDataSupport {
     agentId = MOCK_AGENT_ID,
     organizationId = TEST_ORG_ID,
     refuseRelease,
+    activityDetails = {},
   }: {
     anomalies?: Json[];
     normal?: Json;
@@ -135,6 +136,8 @@ export class AnomalyDataSupport {
     organizationId?: string;
     /** Answer a release with this 409 reason instead of releasing. */
     refuseRelease?: string;
+    /** A flagged item's full tool call or message, by the item's id. */
+    activityDetails?: Record<string, Json>;
   } = {}): Promise<AnomalyMock> {
     const mock: AnomalyMock = { requests: [] };
     const base = `**/api/v1/organizations/${organizationId}/agents/${agentId}`;
@@ -152,6 +155,11 @@ export class AnomalyDataSupport {
         return json(route, 200, review(anomalies, url, body));
       }
       mock.requests.push({ method: route.request().method(), url, body: null });
+      const detail = url.pathname.match(/\/anomalies\/([^/]+)\/activity$/);
+      if (detail) {
+        const found = activityDetails[detail[1]];
+        return found ? json(route, 200, found) : json(route, 404, { detail: "Flagged activity not found." });
+      }
       const page = Number(url.searchParams.get("page") ?? 1);
       const pageSize = Number(url.searchParams.get("page_size") ?? 50);
       const items = anomalies.slice((page - 1) * pageSize, page * pageSize);

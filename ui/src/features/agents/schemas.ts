@@ -791,3 +791,10 @@ export const AgentIdleAutostopSchema = z.object({
 });
 
 export type AgentIdleAutostop = z.infer<typeof AgentIdleAutostopSchema>;
+
+// Commands someone answered "Always" for, so the Agent runs them without asking again.
+export const AgentCommandApprovalsSchema = z.object({
+  patterns: z.array(z.string()),
+});
+
+export type AgentCommandApprovals = z.infer<typeof AgentCommandApprovalsSchema>;

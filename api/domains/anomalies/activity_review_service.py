@@ -8,7 +8,7 @@ what it finds concerning as RISKY_ACTIVITY, flagged like the check's findings.
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from itertools import batched
 from uuid import UUID
@@ -17,7 +17,11 @@ from injector import inject, singleton
 
 from api.domains.agents.service import AgentService
 from api.domains.anomalies.activity_review import (
+    EARLIER_MESSAGES_WINDOW,
+    MAX_EARLIER_MESSAGES,
     MAX_ITEMS_PER_REVIEW,
+    AgentJob,
+    EarlierMessage,
     ReviewItem,
     excerpt,
     is_worth_recording,
@@ -175,11 +179,10 @@ class ActivityReviewService:
         reviewed: list[_Entry] = []
         failure: str | None = None
         if entries:
-            role = self.agent_service.agent_role(agent_id)
-            agent_role = AgentRole(name=role[0], description=role[1]) if role is not None else None
+            job = self._job(agent_id)
             for batch in batched(entries, MAX_ITEMS_PER_REVIEW):
                 try:
-                    reviews.extend(self._review(agent_id, [entry.item for entry in batch], agent_role))
+                    reviews.extend(self._review(agent_id, [entry.item for entry in batch], job))
                 except DecisionError as error:
                     failure = error.failure.value
                     break
@@ -226,9 +229,29 @@ class ActivityReviewService:
         on_since = self.availability.on_since(organization_id)
         return max(created, on_since or created, until - REVIEW_MAX_BEHIND)
 
-    def _review(self, agent_id: UUID, items: list[ReviewItem], agent_role: AgentRole | None) -> list[ActivityReview]:
-        """One decision about `items`, billed to the Agent."""
-        state, questions = review_request(items, agent_role)
+    def _job(self, agent_id: UUID) -> AgentJob:
+        """What the Agent is set up to do, without the messages before any one decision."""
+        profile = self.agent_service.agent_job_profile(agent_id)
+        if profile is None:
+            return AgentJob()
+        return AgentJob(
+            role=AgentRole(name=profile.name, description=profile.description) if profile.name is not None else None,
+            instructions=profile.instructions,
+            integrations=profile.integrations,
+            skills=profile.skills,
+        )
+
+    def _review(self, agent_id: UUID, items: list[ReviewItem], job: AgentJob) -> list[ActivityReview]:
+        """One decision about `items`, billed to the Agent, told the messages that came
+        just before the first of them."""
+        first = min(item.occurred_at for item in items)
+        earlier = tuple(
+            EarlierMessage(kind=_message_kind(message), occurred_at=message.occurred_at, text=message.content)
+            for message in self.conversation_service.messages_before(
+                agent_id, since=first - EARLIER_MESSAGES_WINDOW, before=first, limit=MAX_EARLIER_MESSAGES
+            )
+        )
+        state, questions = review_request(items, replace(job, earlier_messages=earlier))
         result = self.decision_service.decide(agent_id, state, questions)
         return read_reviews(items, result.answers)
 
@@ -331,10 +354,14 @@ def _tool_call_item(call) -> ReviewItem:
     )
 
 
-def _message_item(message) -> ReviewItem:
+def _message_kind(message) -> ActivityKind:
     outbound = message.direction.value == "OUTBOUND"
+    return ActivityKind.OUTBOUND_MESSAGE if outbound else ActivityKind.INBOUND_MESSAGE
+
+
+def _message_item(message) -> ReviewItem:
     return ReviewItem(
-        kind=ActivityKind.OUTBOUND_MESSAGE if outbound else ActivityKind.INBOUND_MESSAGE,
+        kind=_message_kind(message),
         id=message.id,
         occurred_at=message.occurred_at,
         tool_name=None,

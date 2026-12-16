@@ -16,12 +16,13 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   per-integration gateway notes, plain-language schedules in the platform templates, and
   plain Web Chat copy for failed model calls. Since S1, every Agent is also told that
   platform rules win over its own text, and may send a Template's short setup list once,
-  and the contradictions found in the platform Templates are fixed.
-- Delivered from S3a: emails to the people responsible when an Agent fails or crashes, and
-  Web Chat says so when the Agent stopped before answering, and a Task whose run died is
+  and the contradictions found in the platform Templates are fixed. From S2, the rule to
+  save standing instructions before confirming them, and Agent Memory on by default for
+  new Agents. From S3a, emails to the people responsible when an Agent fails or crashes,
+  Web Chat saying when the Agent stopped before answering, and a Task whose run died
   failed with the reason.
-- In transition: S3a, failures and crashes.
-- Next: S2 remembers and stops re-asking.
+- In transition: none.
+- Next: S2 follow-ups (OpenClaw approvals, approval tuning).
 - Later: S3b progress and failure replies in chat apps; S4 see schedules; S5 control schedules.
 - Blockers: none.
 
@@ -80,6 +81,30 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
   failure no longer sends the "stopped" email as well. One
   migration adds the columns the failure emails and the crash check use.
 - Follow-up: the crash check.
+
+### 2026-12-14 — AF-510 — S2 "Agents remember what they're told"
+
+- Delivered: a one-line rule under "Ask or act" in the "Working with people" block: save
+  standing instructions to memory before confirming, and never claim a save that didn't
+  happen. It is one line because the platform sections are at their size budget
+  ([runtime and deployment](../../architecture/runtime-and-deployment.md)). New Agents start with Agent
+  Memory on where it is deployed and their Tier includes it ([Agent Memory](../agent-memory.md)).
+  Owners see and revoke a Hermes Agent's "Always" command approvals in its settings
+  ([agents](../agents.md)). Hermes approval prompts and answers reach the Journal so
+  their volume can be counted ([communications](../communications/CHANGELOG.md)).
+- Scenario 10 (recorded only), local k3d, model z-ai/glm-5.2, Agent Memory off, a new
+  chat for the instruction and another after a stop and start. Each run used a different
+  date format; the Agent's notes were cleared between runs.
+
+  | Run | Hermes | OpenClaw |
+  |---|---|---|
+  | Before the rule | Said "noted", saved nothing, answered in its own format | Saved to `USER.md`, followed it |
+  | With the rule, run 1 | Saved to `USER.md`, followed it | Saved to `MEMORY.md`, followed it |
+  | With the rule, run 2 | Saved, followed it | Saved, followed it |
+  | With the rule, run 3 | Saved, followed it | Saved, followed it |
+
+- Follow-up: approvals on OpenClaw, which runs every command without asking; tuning
+  Hermes' approval patterns once prompt volume is counted after deploy.
 
 ### 2026-12-14 — AF-556 — platform Templates follow the platform rules
 
