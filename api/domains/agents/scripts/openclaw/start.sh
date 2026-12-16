@@ -41,6 +41,11 @@ mkdir -p "$WORKFLOWS_DIR"
 cp /app/config/agentbarn-workflows-index.js "$WORKFLOWS_DIR/index.js"
 cp /app/config/agentbarn-workflows-package.json "$WORKFLOWS_DIR/package.json"
 cp /app/config/agentbarn-workflows-plugin.json "$WORKFLOWS_DIR/openclaw.plugin.json"
+NOTICES_DIR="/home/node/.openclaw/local-plugins/agentbarn-notices"
+mkdir -p "$NOTICES_DIR"
+cp /app/config/agentbarn-notices-index.js "$NOTICES_DIR/index.js"
+cp /app/config/agentbarn-notices-package.json "$NOTICES_DIR/package.json"
+cp /app/config/agentbarn-notices-plugin.json "$NOTICES_DIR/openclaw.plugin.json"
 # Loaded only with room events via plugins.load.paths.
 LISTEN_IN_DIR="/home/node/.openclaw/local-plugins/agentbarn-listen-in"
 mkdir -p "$LISTEN_IN_DIR"
@@ -64,6 +69,12 @@ done
 # credential gateway. Ahead of /usr/local/bin so agent commands resolve it first.
 export PATH="/home/node/.local/bin:$PATH"
 
+# Browser turned on: install agent-browser and Chrome onto the volume in the background,
+# so a first start's download never holds the gateway back and a failure never stops it.
+if [ -f /app/config/browser-setup.sh ]; then
+  sh /app/config/browser-setup.sh &
+fi
+
 if [ -f /app/config/aai-cli-setup.sh ]; then
   sh /app/config/aai-cli-setup.sh || exit $?
 fi
@@ -77,6 +88,8 @@ fi
 if [ -n "${MEMORY_API_KEY:-}" ]; then
   python3 /app/config/memory-gateway-ready.py || true
 fi
+python3 /app/config/unfinished-tasks.py collect "$HOME/.openclaw" || true
+python3 /app/config/unfinished-tasks.py report "$HOME/.openclaw" &
 python3 /app/config/file-sync.py --once || true
 python3 /app/config/file-sync.py &
 touch "$AGENT_RUNTIME_SETUP_READY_FILE"

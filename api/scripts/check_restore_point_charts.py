@@ -20,8 +20,8 @@ CHART = ROOT / "helm/agentbarn-api"
 HELMFILE = ROOT / "helmfile.yaml.gotmpl"
 # Unset, Agents keep the platform's class: an existing deploy sees no change.
 AGENT_STORAGE_CLASS_VALUE = '{{ env "AGENT_STORAGE_CLASS" | default (env "STORAGE_CLASS") | quote }}'
-# workflow-maintenance runs every minute, so this allows two more on any one minute.
-MAX_CRONJOBS_PER_MINUTE = 3
+# workflow-maintenance and agent-health-check run every minute, so this allows two more on any one minute.
+MAX_CRONJOBS_PER_MINUTE = 4
 RESTORE_POINT_VARIABLES = (
     "RESTORE_POINT_SIZE",
     "RESTORE_POINT_MAX_PER_AGENT",
@@ -163,7 +163,7 @@ def main() -> None:
     check_deploy_passthrough()
     check_agent_storage_class()
     cronjobs = {document["metadata"]["name"]: document for document in render() if document["kind"] == "CronJob"}
-    assert len(cronjobs) == 16, f"expected all 16 CronJobs to render, got {sorted(cronjobs)}"
+    assert len(cronjobs) == 17, f"expected all 17 CronJobs to render, got {sorted(cronjobs)}"
     check_cronjob_load(cronjobs)
     for name in ("restore-points-test-restore-point-schedule", "restore-points-test-restore-point-reconciliation"):
         spec = cronjobs[name]["spec"]

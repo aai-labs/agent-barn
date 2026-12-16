@@ -309,7 +309,7 @@ activityReview:
 storageMoveResume:
   enabled: true
   # Every five minutes, on minutes ending in 3 and 8, the only offset that keeps every minute
-  # to three CronJobs: finishes an Agent's storage move that stopped when the API process
+  # to four CronJobs: finishes an Agent's storage move that stopped when the API process
   # running it went (a deploy, a crash), so the Agent isn't left stopped until someone
   # presses Finish. A run that finds no such move does nothing.
   schedule: "3-59/5 * * * *"
@@ -320,13 +320,13 @@ volumeAlerts:
   # emails Platform Administrators the same way about the platform's own volumes and node
   # disks (AF-544). Off here switches both off for the whole deployment.
   enabled: true
-  # Every ten minutes. Every minute ending in 0 then runs three CronJobs, the most any
-  # minute does; a five-minute slot would give some minute a fourth.
+  # Every ten minutes. Every minute ending in 0 then runs four CronJobs, the most any
+  # minute does; a five-minute slot would give some minute a fifth.
   schedule: "0-59/10 * * * *"
 
 tierSweep:
   enabled: true
-  # Every five minutes, on minutes ending in 4 and 9 so no minute starts more than three
+  # Every five minutes, on minutes ending in 4 and 9 so no minute starts more than four
   # CronJobs: ends subscription periods that have run out and applies Tier Holds whose
   # choosing time is up. A run that finds nothing due does nothing.
   schedule: "4-59/5 * * * *"

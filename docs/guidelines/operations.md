@@ -775,7 +775,7 @@ again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the work
   `admin@example.com` with `HATCHET_ADMIN_PASSWORD` (default `Admin123!!`, read only when
   the engine first starts). Sign-up is off, so there is one tenant and the worker's token
   belongs to it.
-- **Which jobs run:** all sixteen, including the seven that have no loop service. That
+- **Which jobs run:** all seventeen, including the eight that have no loop service. That
   includes `agent-autostop`, which stops local Agents nobody has used for the idle
   window. Set `JOBS_ENABLED` in `.env` to a comma-separated list to run fewer.
 - **What a job needs:** the same as its CronJob. `volume-alerts` fails without the k3d

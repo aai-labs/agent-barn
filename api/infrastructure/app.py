@@ -4,6 +4,7 @@ from api.core.config import Config, get_config
 from api.domains.agent_memory.key_repository import MemoryKeyRepository
 from api.domains.agents.event_handlers import (
     AgentBudgetEmailHandler,
+    AgentFailureEmailHandler,
     AgentLifecycleEmailHandler,
     AgentVolumeEmailHandler,
 )
@@ -148,6 +149,7 @@ class AppModule(Module):
     def provide_event_handler_registry(
         self,
         agent_lifecycle_email_handler: AgentLifecycleEmailHandler,
+        agent_failure_email_handler: AgentFailureEmailHandler,
         organization_budget_email_handler: OrganizationBudgetEmailHandler,
         organization_trial_expiry_handler: OrganizationTrialExpiryHandler,
         agent_budget_email_handler: AgentBudgetEmailHandler,
@@ -164,6 +166,7 @@ class AppModule(Module):
         return EventHandlerRegistry(
             [
                 agent_lifecycle_email_handler,
+                agent_failure_email_handler,
                 organization_budget_email_handler,
                 organization_trial_expiry_handler,
                 agent_budget_email_handler,

@@ -47,6 +47,7 @@ _TELEMETRY_PUSH = _SCRIPTS / "plugins" / "telemetry-push"
 _OBSERVER = _SCRIPTS / "plugins" / "agentbarn-observer"
 _TASKS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-tasks"
 _WORKFLOWS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-workflows"
+_NOTICES_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-notices"
 _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
 _SLACK_ACCESS = _SCRIPTS / "plugins" / "agentbarn-slack-access"
 _SLACK_COMPAT = _SCRIPTS / "plugins" / "agentbarn-slack-compat"
@@ -55,6 +56,7 @@ HERMES_BOOTLOADER_FOOTER: str = (_SCRIPTS / "bootloader-footer.md").read_text()
 HERMES_CONFIG_MERGE_PY: str = (_SCRIPTS / "config-merge.py").read_text()
 HERMES_MEMORY_SETUP_PY: str = (_SCRIPTS / "memory-setup.py").read_text()
 MEMORY_GATEWAY_READY_PY: str = (_COMMON_SCRIPTS / "memory-gateway-ready.py").read_text()
+UNFINISHED_TASKS_PY: str = (_COMMON_SCRIPTS / "unfinished-tasks.py").read_text()
 HERMES_HEALTHZ_PY: str = (_SCRIPTS / "healthz-server.py").read_text()
 HERMES_START_SH: str = (_SCRIPTS / "start.sh").read_text()
 HERMES_SESSION_PRUNE_PY: str = (_SCRIPTS / "session-prune.py").read_text()
@@ -68,6 +70,8 @@ TASKS_PLUGIN_YAML: str = (_TASKS_PLUGIN / "plugin.yaml").read_text()
 TASKS_PLUGIN_INIT: str = (_TASKS_PLUGIN / "__init__.py").read_text()
 WORKFLOWS_PLUGIN_YAML: str = (_WORKFLOWS_PLUGIN / "plugin.yaml").read_text()
 WORKFLOWS_PLUGIN_INIT: str = (_WORKFLOWS_PLUGIN / "__init__.py").read_text()
+NOTICES_PLUGIN_YAML: str = (_NOTICES_PLUGIN / "plugin.yaml").read_text()
+NOTICES_PLUGIN_INIT: str = (_NOTICES_PLUGIN / "__init__.py").read_text()
 LISTEN_IN_PLUGIN_YAML: str = (_LISTEN_IN / "plugin.yaml").read_text()
 LISTEN_IN_PLUGIN_INIT: str = (_LISTEN_IN / "__init__.py").read_text()
 LISTEN_IN_CHECK_PY: str = (_SCRIPTS / "listen-in-check.py").read_text()
@@ -262,7 +266,7 @@ def build_hermes_gateway_config(
     custom_slack: bool = False,
     whatsapp_settings: dict | None = None,
 ) -> dict:
-    plugins = ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows"]
+    plugins = ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows", "agentbarn-notices"]
     if (
         native_slack
         or native_discord
@@ -658,6 +662,8 @@ def build_hermes_config_map(
         "agentbarn-tasks-init.py": TASKS_PLUGIN_INIT,
         "agentbarn-workflows-plugin.yaml": WORKFLOWS_PLUGIN_YAML,
         "agentbarn-workflows-init.py": WORKFLOWS_PLUGIN_INIT,
+        "agentbarn-notices-plugin.yaml": NOTICES_PLUGIN_YAML,
+        "agentbarn-notices-init.py": NOTICES_PLUGIN_INIT,
         "agentbarn-observer-init.py": OBSERVER_PLUGIN_INIT,
         "agentbarn-listen-in-plugin.yaml": LISTEN_IN_PLUGIN_YAML,
         "agentbarn-listen-in-init.py": LISTEN_IN_PLUGIN_INIT,
@@ -670,6 +676,7 @@ def build_hermes_config_map(
         "config-merge.py": HERMES_CONFIG_MERGE_PY,
         "memory-setup.py": HERMES_MEMORY_SETUP_PY,
         "memory-gateway-ready.py": MEMORY_GATEWAY_READY_PY,
+        "unfinished-tasks.py": UNFINISHED_TASKS_PY,
         "start.sh": HERMES_START_SH,
         "session-prune.py": HERMES_SESSION_PRUNE_PY,
         "terminal-env.sh": 'export PATH="/home/hermes/.local/bin:$PATH"\n',

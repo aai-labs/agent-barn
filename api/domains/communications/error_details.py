@@ -12,6 +12,8 @@ from pydantic import ValidationError
 
 from api.domains.communications.models import CommunicationErrorCategory, CommunicationErrorDetails
 
+AGENT_INTERRUPTED = "AGENT_INTERRUPTED"
+AGENT_DOWN = "AGENT_DOWN"
 _SAFE_IDENTIFIER = re.compile(r"^[A-Za-z0-9_.:-]{1,100}$")
 _SAFE_OPERATION = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
 _SENSITIVE_PARTS = (
@@ -89,13 +91,20 @@ _RUNTIME_CODES = {
     "MODEL_UNAVAILABLE": (
         "The model service is not responding, so this agent could not reply. Try again in a few minutes."
     ),
+    AGENT_INTERRUPTED: (
+        "The agent stopped while working on this. Check what it finished, then send your message again."
+    ),
+    AGENT_DOWN: "The agent isn't running, so it can't reply. Send your message again once it's back.",
+    "EMPTY_REPLY": "The agent finished without a reply. Try sending your message again.",
 }
 _RUNTIME_CODE_CATEGORIES = {
     "MODEL_KEY_REJECTED": CommunicationErrorCategory.AUTHENTICATION,
     "MODEL_ACCESS_DENIED": CommunicationErrorCategory.AUTHORIZATION,
     "MODEL_UNAVAILABLE": CommunicationErrorCategory.PROVIDER_UNAVAILABLE,
+    AGENT_INTERRUPTED: CommunicationErrorCategory.PROVIDER_UNAVAILABLE,
+    AGENT_DOWN: CommunicationErrorCategory.PROVIDER_UNAVAILABLE,
 }
-_RETRYABLE_RUNTIME_CODES = frozenset({"MODEL_UNAVAILABLE"})
+_RETRYABLE_RUNTIME_CODES = frozenset({"MODEL_UNAVAILABLE", AGENT_INTERRUPTED})
 _SUMMARY_BY_HTTP_STATUS = {
     402: "The provider reports exhausted credits or billing; add credits to the provider account, then retry",
 }

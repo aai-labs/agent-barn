@@ -97,7 +97,7 @@ class AgentModelCutoffService:
             if pod.status != AgentStatus.RUNNING:
                 for bot in bots:
                     record_stop(bot, failure)
-                    self.repository.save(bot)
+                    self.agents._save_failure(bot)
                 return
             if (
                 managed_update_in_flight(pod)

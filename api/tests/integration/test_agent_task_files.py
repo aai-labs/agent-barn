@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlmodel import Session, col, select
 
 from api.domains.agent_tasks import service as task_service
-from api.domains.agent_tasks.models import AgentTaskCreate, AgentTaskFileCreate, AgentTaskStatus
+from api.domains.agent_tasks.models import AgentTask, AgentTaskCreate, AgentTaskFileCreate, AgentTaskStatus
 from api.domains.agent_tasks.service import AgentTaskService
 from api.domains.agents.models import Agent
 from api.domains.artifacts.models import Artifact, ArtifactReference
@@ -302,6 +302,30 @@ def test_another_organizations_artifact_cannot_be_attached():
         artifact = _artifact(context, context.other_org_agent)
 
         assert_that(_status_code(lambda: _attach(context, task, artifact)), equal_to(status.HTTP_404_NOT_FOUND))
+
+
+def test_the_task_is_locked_before_an_artifact_is_pinned_or_released(monkeypatch):
+    with given([*_GIVEN, there_is_an_agent()]) as context:
+        task, artifact = _task(context), _artifact(context)
+        service = _service(context)
+        free: list[bool] = []
+
+        def probing(method):
+            def probe(*args, **kwargs):
+                with Session(context.postgres_delegate.engine) as session:
+                    query = select(AgentTask).where(col(AgentTask.id) == task.id).with_for_update(skip_locked=True)
+                    free.append(session.exec(query).first() is not None)
+                return method(*args, **kwargs)
+
+            return probe
+
+        for name in ("pin", "release"):
+            monkeypatch.setattr(service.artifacts, name, probing(getattr(service.artifacts, name)))
+
+        file = _attach(context, task, artifact)
+        service.remove_file(context.agent.organization_id, context.agent.id, task.id, file.id)
+
+        assert_that(free, equal_to([False, False]))
 
 
 def test_a_file_cannot_be_attached_to_another_agents_task():
