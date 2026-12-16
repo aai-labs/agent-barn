@@ -58,8 +58,6 @@ spec:
                 # deliberately not mounted here.
                 - name: ORGANIZATION_LLM_BUDGET_ALERT_THRESHOLDS
                   value: {{ .Values.organizationLlmBudgets.alertThresholds | quote }}
-                - name: LITELLM_BASE_URL
-                  value: "{{ .Values.litellmBaseUrl }}"
                 - name: LITELLM_SECRET_NAME
                   value: "{{ .Values.litellmSecretName }}"
               volumeMounts:

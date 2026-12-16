@@ -42,11 +42,6 @@ spec:
               envFrom:
                 - secretRef:
                     name: {{ .Values.secretName }}
-              env:
-                # Not in the Secret: classifying what a check flags asks the decision
-                # model through LiteLLM.
-                - name: LITELLM_BASE_URL
-                  value: "{{ .Values.litellmBaseUrl }}"
               resources:
                 {{- toYaml .Values.jobs.resources | nindent 16 }}
 {{- end }}

@@ -24,7 +24,7 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 
 ### 2026-12-16 — AF-562 (decisions from the activity review)
 
-- Fixed: the activity review Deployment is given `LITELLM_BASE_URL` (from `litellmBaseUrl`), which the shared Secret does not hold. Without it every decision failed as unavailable before a request was made, so on staging nothing was reviewed. The anomaly check's CronJob is given it too, for when that job runs as a CronJob rather than on the job engine, whose worker already has it. Chart 0.28.1.
+- Fixed: the activity review was not given `LITELLM_BASE_URL`, so every decision failed as unavailable before a request was made, and on staging nothing was reviewed. The address now comes from the shared Secret (from `litellmBaseUrl`), which every platform workload reads, instead of each workload's own env, so the activity review, the anomaly check's CronJob and any new workload have it. Chart 0.28.1.
 
 ### 2026-12-14 — AF-558 (the review's view of the Agent's job)
 
