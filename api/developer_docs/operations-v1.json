@@ -391,6 +391,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/anomalies/{anomaly_id}/activity",
+    "get_anomaly_activity_organizations__organization_id__agents__agent_id__anomalies__anomaly_id__activity_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/artifacts",
     "list_artifacts_organizations__organization_id__agents__agent_id__artifacts_get"
   ],

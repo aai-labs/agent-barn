@@ -15,27 +15,22 @@ The contract under test:
 Whether an Event becomes an email (severity, probably fine) is the handler's call.
 """
 
-from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 from hamcrest import assert_that, empty, equal_to, has_length, not_none
 
 from api.domains.agents.models import AgentType
-from api.domains.anomalies.models import AnomalySignal
 from api.domains.events import EventDeliveryDispatcher, OutboxMessage
 from api.domains.events.catalog import AGENT_ANOMALY_FLAGGED
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.tests.core.givenpy import given
-from api.tests.integration.test_anomaly_checks import LATER, NOW, _anomalies, _check, _save, _tool_call
+from api.tests.integration.test_anomaly_checks import LATER, _anomalies, _check
 from api.tests.integration.test_anomaly_classification_checks import (
     _a_tool_call_spike,
     _given,
     the_decision_model_classifies,
 )
-
-# Enough that naming each Anomaly in the Event went over its payload limit.
-DESTINATIONS = 420
 
 
 def _flagged_events(context) -> list[OutboxMessage]:
@@ -65,29 +60,6 @@ def test_a_newly_flagged_anomaly_raises_one_alert_event_naming_its_check(agent_t
             ),
         )
         assert_that(events[0].organization_id, equal_to(context.agent.organization_id))
-
-
-def test_a_check_that_flags_hundreds_of_new_destinations_records_them_all_with_one_event():
-    """Naming every Anomaly in the Event once pushed it over the payload limit and
-    rolled the whole check back."""
-    with given(_given(the_decision_model_classifies())) as context:
-        _check(context)
-        at = NOW + timedelta(minutes=1)
-        _save(
-            context,
-            *[
-                _tool_call(context.agent, at, arguments={"url": f"https://host-{index}.example.org/"})
-                for index in range(DESTINATIONS)
-            ],
-        )
-
-        summary = _check(context, LATER)
-
-        assert_that(summary.failures, equal_to(0))
-        destinations = _anomalies(context, AnomalySignal.NEW_DESTINATION)
-        assert_that(destinations, has_length(DESTINATIONS))
-        assert_that({anomaly.check_id for anomaly in destinations}, has_length(1))
-        assert_that(_flagged_events(context), has_length(1))
 
 
 def test_an_ongoing_anomaly_raises_no_further_alert_event():

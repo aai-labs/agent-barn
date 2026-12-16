@@ -37,6 +37,7 @@ import {
   isProbablyFine,
   parseCap,
 } from "../utils";
+import { ActivityDetails } from "./activity-details";
 import { AnomalyAlert, errorMessage } from "./anomaly-alert";
 import { ReviewActions, ReviewHistory } from "./anomaly-review";
 import { QuarantineBanner } from "./quarantine-banner";
@@ -65,7 +66,8 @@ export function AnomalyRow({
 }) {
   const firstUse = isFirstUse(anomaly.signal);
   const activity = anomaly.activity ?? null;
-  // A first use and a piece of risky activity are moments, not stretches of time.
+  // Risky activity, and a first use recorded before first uses stopped being flagged,
+  // are moments, not stretches of time.
   const moment = firstUse || activity !== null;
   const ongoing = anomaly.endedAt === null;
   return (
@@ -123,6 +125,7 @@ export function AnomalyRow({
               .filter(Boolean)
               .join(" · ")}
       </div>
+      {activity && <ActivityDetails agentId={agentId} anomalyId={anomaly.id} />}
       <ReviewHistory anomaly={anomaly} />
       {canReview && <ReviewActions anomaly={anomaly} agentId={agentId} />}
     </li>
@@ -191,7 +194,7 @@ function FlaggedActivity({
           Flagged activity
         </h3>
         <Muted>
-          What {agent.name} did that was unusual for it, most recent first. {DESTINATIONS_NOTE}
+          What {agent.name} did that was unusual for it, most recent first.
         </Muted>
       </header>
       <ChecksOffNotice agent={agent} detectionEnabled={detectionEnabled} />

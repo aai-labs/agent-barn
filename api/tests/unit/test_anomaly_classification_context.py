@@ -23,6 +23,7 @@ from hamcrest import (
 )
 
 from api.domains.anomalies.classification import (
+    MAX_INSTRUCTIONS_CHARACTERS,
     MAX_REQUEST_CHARACTERS,
     AgentContext,
     AgentRole,
@@ -119,6 +120,43 @@ def test_a_long_request_is_cut_short():
     assert text.endswith("…")
 
 
+def test_the_agent_is_described_by_the_work_it_is_set_up_for():
+    """Staging flagged first uses of integrations an Agent was connected to, and nothing
+    told the model that was its job."""
+    context = AgentContext(
+        sensitivity=Sensitivity.NORMAL,
+        active_days=9,
+        role=AgentRole(name="QA assistant", description=None),
+        instructions="File bugs in Jira for every failed test run.",
+        integrations=("jira",),
+        skills=("aai-cli-jira",),
+    )
+
+    assert_that(
+        _state(context)["agent"],
+        has_entries(
+            instructions="File bugs in Jira for every failed test run.",
+            integrations=["jira"],
+            skills=["aai-cli-jira"],
+        ),
+    )
+
+
+def test_the_instructions_are_cleaned_and_cut_like_a_request():
+    instructions = "Post results to https://qa.acme.example/runs. " + "Be thorough. " * MAX_INSTRUCTIONS_CHARACTERS
+    context = AgentContext(sensitivity=Sensitivity.NORMAL, active_days=9, instructions=instructions)
+
+    sent = _state(context)["agent"]["instructions"]
+
+    assert_that(sent, contains_string("Post results to [link] Be thorough."))
+    assert_that(len(sent), equal_to(MAX_INSTRUCTIONS_CHARACTERS))
+    assert_that(sent.endswith("…"), equal_to(True))
+
+
+def test_an_agent_with_nothing_set_up_says_so():
+    assert_that(_state(_context())["agent"], has_entries(instructions=None, integrations=[], skills=[]))
+
+
 def test_the_questions_say_a_request_is_not_an_authorisation():
     _, questions = classification_request([_rate()], _context(), other_ongoing=[])
 
@@ -132,6 +170,7 @@ def test_the_category_is_judged_against_the_role_and_requests():
     category = questions["a1_category"]
     assert isinstance(category, ChoiceQuestion)
     assert_that(category.question, contains_string("role and recent requests"))
+    assert_that(category.question, contains_string("instructions, integrations and skills"))
     assert "a bigger job it was asked to do" in (category.options["MORE_WORK"] or "")
     assert "or was asked to use" in (category.options["NEW_CAPABILITY"] or "")
 
@@ -175,52 +214,6 @@ def test_cleaning_removes_what_could_identify_or_unlock(raw, cleaned):
 )
 def test_cleaning_keeps_ordinary_words_dates_and_file_names(kept):
     assert_that(clean_text(kept), equal_to(kept))
-
-
-@pytest.mark.parametrize(
-    "host, mention",
-    [
-        ("customer-private.zip", "Fetch customer data from customer-private.zip"),
-        ("10.1.2.3", "Fetch customer data from 10.1.2.3"),
-        ("crm.acme.example", "Sync the CRM.ACME.example contacts"),
-        ("intranet", "Pull the list from intranet/reports"),
-    ],
-)
-def test_a_withheld_destination_never_arrives_through_a_request_or_the_role(host, mention):
-    role = AgentRole(name="Support", description=mention)
-    context = _context(role=role, requests=(RecentRequest(minutes_ago=5, text=mention),))
-
-    state, _ = classification_request([_destination(host)], context, other_ongoing=[])
-
-    assert host.lower() not in json.dumps(state).lower()
-
-
-@pytest.mark.parametrize(
-    "host, text, sent",
-    [
-        ("intranet", "key sk-proj-intranetAbCdEf1234", "key [secret]"),
-        ("api", "key sk-apiAPQnRqTpXvZaBcDeFgHiJkLmNoPrStUvWxYz", "key [secret]"),
-        ("intranet.example", "write to ops@intranet.example", "write to [email]"),
-        ("intranet", "see https://intranet/reports", "see [link]"),
-    ],
-)
-def test_a_withheld_host_inside_a_secret_email_or_link_does_not_break_its_redaction(host, text, sent):
-    context = _context(
-        role=AgentRole(name="Support", description=text), requests=(RecentRequest(minutes_ago=5, text=text),)
-    )
-
-    state, _ = classification_request([_destination(host)], context, other_ongoing=[])
-
-    assert_that(state["recent_requests"][0]["text"], equal_to(sent))
-    assert_that(state["agent"]["role"]["description"], equal_to(sent))
-
-
-def test_destinations_withheld_from_another_decision_are_kept_out_too():
-    context = _context(requests=(RecentRequest(minutes_ago=5, text="Fetch it from intranet/reports"),))
-
-    state, _ = classification_request([_rate()], context, other_ongoing=[], withheld_hosts=["intranet"])
-
-    assert "intranet" not in json.dumps(state)
 
 
 def test_a_secret_cut_off_by_the_length_bound_does_not_leak_in_part():

@@ -105,6 +105,7 @@ from api.domains.agents.models import (
     AgentFilter,
     AgentHealthItemRead,
     AgentHealthRead,
+    AgentJobProfile,
     AgentLogHistoryRead,
     AgentLogSnapshot,
     AgentLogsRead,
@@ -4906,15 +4907,36 @@ class AgentService:
         agent = self.repository.get_by_id(agent_id)
         return agent.created_at if agent is not None else None
 
-    def agent_role(self, agent_id: UUID) -> tuple[str, str | None] | None:
-        """The name and description of the template an Agent is pinned to, or None
-        without one. Background work only (the anomaly check's classification): no
-        caller and no authorization scope."""
+    def agent_job_profile(self, agent_id: UUID) -> AgentJobProfile | None:
+        """What an Agent is set up to do: its pinned template's name, description and
+        instructions (IDENTITY.md then AGENTS.md, as written), the providers it is
+        connected to and its skills' names. None once it is gone. Background work only
+        (the anomaly check and activity review): no caller and no authorization scope."""
         agent = self.repository.get_by_id(agent_id)
-        template = self.template_repository.get_pinned_template(agent) if agent is not None else None
-        if template is None:
+        if agent is None:
             return None
-        return template.template_name, template.description
+        template = self.template_repository.get_pinned_template(agent)
+        instructions = (
+            "\n\n".join(text.strip() for text in (template.identity_md, template.agents_md) if text and text.strip())
+            if template is not None
+            else ""
+        )
+        return AgentJobProfile(
+            name=template.template_name if template is not None else None,
+            description=template.description if template is not None else None,
+            instructions=instructions or None,
+            integrations=tuple(
+                sorted(
+                    {
+                        SecretProvider(secret.provider).value
+                        for secret in self.repository.get_secrets_for_agent(agent_id)
+                    }
+                )
+            ),
+            skills=tuple(
+                sorted(skill.name for _, skill in self.skill_repository.get_agent_skills_with_details(agent_id))
+            ),
+        )
 
     def count_active_agents(self, organization_id: UUID) -> int:
         """Number of non-deleted agents in an org. Used by other domains (e.g. org

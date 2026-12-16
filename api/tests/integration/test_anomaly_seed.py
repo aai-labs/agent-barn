@@ -80,7 +80,7 @@ def test_seeded_history_is_ordinary_and_enough_to_judge_by():
         assert_that(_anomalies(context), empty())
 
 
-def test_a_seeded_spike_is_flagged_on_every_rate_and_as_first_uses():
+def test_a_seeded_spike_is_flagged_on_every_rate():
     with given(_GIVEN) as context:
         _seed(context, spike=True)
 
@@ -94,8 +94,6 @@ def test_a_seeded_spike_is_flagged_on_every_rate_and_as_first_uses():
                     (AnomalySignal.LLM_CALLS_PER_HOUR.value, None),
                     (AnomalySignal.LLM_TOKENS_PER_HOUR.value, None),
                     (AnomalySignal.LLM_ERROR_RATE.value, None),
-                    (AnomalySignal.NEW_DESTINATION.value, "unusual.seed.example"),
-                    (AnomalySignal.NEW_INTEGRATION_ACTION.value, "crm delete"),
                 }
             ),
         )
