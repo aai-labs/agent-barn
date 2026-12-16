@@ -12,7 +12,7 @@ Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../
 - Blockers: none. Decided by the maintainer on 2026-12-16: one worker, not two split by privilege; and the CronJob templates and `JOBS_ON_ENGINE` removed the day production moved.
 - Follow-up: an engine-neutral interface for the Jobs page to list, pause, run and cancel, and the platform Jobs page; restricting who can reach the engine dashboards (an IP allowlist or the platform's own sign-in in front, through the chart's `ingress.annotations`); the environment health page's scheduled jobs section, which no longer shows the platform's jobs; dropping the removal of retired loop containers from `docker/hatchet/jobs-up.sh` once no local stack predates it.
 
-### 2026-12-16 — AF-575 — local jobs on the engine only
+### 2026-12-16 — AF-577 — local jobs on the engine only
 
 - Removed: the ten Compose loop services that ran jobs locally (`workflow-maintenance`, `cost-sync`, `anomaly-checks`, `activity-review`, `tier-sweep`, `agent-autostop`, `restore-point-scheduler`, `restore-point-reconciler`, `budget-snapshots`, `artifact-purge`) and every job module's `--watch` / `--interval` loop, which only they used. Each job's `main()` is one pass.
 - Changed: `./run.sh` starts the engine and the jobs worker as its last step (`docker/hatchet/jobs-up.sh`, still `make jobs-up` on its own), so locally all eighteen jobs run on the registry's schedules, as in a cluster. Two differences from before: `agent-autostop` now runs locally (daily; it stops a development Agent unused for the idle window, seven days by default), and artifact request recovery runs every ten minutes instead of every ten seconds. `JOBS_ENABLED` in `.env` narrows the jobs.
