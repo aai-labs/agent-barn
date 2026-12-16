@@ -290,6 +290,23 @@ An Agent that ends in `ERROR` emits `agent.failed`, and its email says why and l
 - **Stops.** A stop caused by a failure, as when the Agent's model is withdrawn, sends this email and not the "stopped" one.
 - **Wording.** The reason is the category's fixed text. The Event carries only its code, so no cluster text reaches an email.
 
+### Crash emails
+
+The `agent-health-check` job (`api/domains/agents/health_check.py`, every minute) reads the pods of every running Agent and emits `agent.crashed`. It only notifies: the Agent's status never changes. The email has the same recipients as a failure email and shares its one per hour; a crash inside the hour is not emailed later.
+
+| Seen | Crash |
+|---|---|
+| A container exit later than `exits_seen_until` | At once |
+| A crash loop, or a container configuration error | At once |
+| An image that can't be pulled | After 3 minutes not ready |
+| Not ready for any other reason, a missing pod included | After 10 minutes |
+| A Bot its ready pod does not list in `served_bots` | At once, for that Bot only |
+
+- **Not a crash.** Exit code 75 is Hermes' own `/restart` command. An evicted pod counts only as not ready.
+- **Once per episode.** `crashed_since` opens with the Event and closes once the Agent is ready with no crash exit in the last 10 minutes, or is started again. A Bot's closes once its pod serves it.
+- **Updates, moves and restores** are skipped. The end of an update or a move sets `exits_seen_until`, so exits during it never count.
+- **Locking.** The job takes the lifecycle lock only when it has something to record, and reads the pod and the row again under it.
+
 ### Stop and delete
 
 Stop snapshots logs before removing active runtime resources and marking the Agent stopped, clearing the recorded running model, runtime configuration digest and AGENTS.md length. A successful transition to `STOPPED` emits `agent.stopped`; its email handler notifies the Agent Creator and users with Agent Owner access, de-duplicated by email. Delete removes runtime resources, retires all owned Communication Connections (cancelling pending deliveries and releasing provider credential identities), soft-deletes the Agent, and preserves the record for history and cost attribution. It also revokes memory credentials and grants and schedules [Agent Memory cleanup](agent-memory.md#deletion-cleanup). The same transaction deletes the Agent's [Tasks](agent-tasks.md#deletion) with their Notes and Files. When the Organization syncs files, the Sync Engine's next pass deletes the Agent's [folder at the provider](sync-provider/README.md#agent-folders), and the retire dialog says so. Individual Communication Connection retirement remains an independent Communications workflow. Workflows are not deleted with an Agent, and its workflow runs stay readable; see [Agent workflows](agent-workflows.md#ownership-and-authority).

@@ -10,6 +10,7 @@ from injector import inject, singleton
 from sqlalchemy import exists, func, or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
+from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import Session, col, select
 
 from api.domains.agent_memory.repository import stage_agent_memory_cleanup
@@ -58,6 +59,7 @@ from api.domains.events.catalog import (
     AGENT_ACCESS_REVOKED,
     AGENT_AGENT_SIZE_CHANGED,
     AGENT_AGENT_STORAGE_SIZE_CHANGED,
+    AGENT_CRASHED,
     AGENT_CREATED,
     AGENT_DELETED,
     AGENT_FAILED,
@@ -68,6 +70,7 @@ from api.domains.events.catalog import (
     AGENT_QUARANTINED,
     AGENT_SECRET_ADDED,
     AGENT_SECRET_REMOVED,
+    AGENT_STARTED,
     AGENT_UPDATED,
     EVENT_REGISTRY,
 )
@@ -95,6 +98,7 @@ from api.infrastructure.shared.models import Pagination
 
 FAILURE_EMAIL_INTERVAL = timedelta(hours=1)
 FAILURE_ACTOR = ActorIdentity(type=ActorIdentityType.SYSTEM, id="agent-failures")
+_HEALTH_STATE_COLUMNS = frozenset({"exits_seen_until", "unready_since", "crashed_since"})
 
 
 @dataclass(frozen=True)
@@ -229,6 +233,31 @@ class AgentRepository:
                 .order_by(col(Agent.created_at).asc())
             )
             return list(session.exec(query).all())
+
+    def list_health_check_targets(self) -> list[Agent]:
+        with Session(self.delegate.engine) as session:
+            query = select(Agent).where(col(Agent.deleted_at).is_(None), col(Agent.status) == AgentStatus.RUNNING)
+            return list(session.exec(query.order_by(col(Agent.created_at).asc())).all())
+
+    def record_health_state(
+        self, agent_id: UUID, values: dict[str, datetime | None], *, crash_reason: str | None
+    ) -> list[UUID]:
+        unknown = set(values) - _HEALTH_STATE_COLUMNS
+        if unknown:
+            raise ValueError(f"not health state columns: {sorted(unknown)}")
+        with Session(self.delegate.engine) as session:
+            persisted = self._lock_live_agent(session, agent_id)
+            if persisted is None or persisted.status != AgentStatus.RUNNING:
+                return []
+            for name, value in values.items():
+                setattr(persisted, name, value)
+            flag_modified(persisted, "updated_at")
+            session.add(persisted)
+            delivery_ids = (
+                self._stage_outage(session, persisted, AGENT_CRASHED, crash_reason=crash_reason) if crash_reason else []
+            )
+            session.commit()
+            return delivery_ids
 
     # The only columns the volume alerts pass writes.
     _VOLUME_STATE_COLUMNS = frozenset(
@@ -1444,7 +1473,10 @@ class AgentRepository:
         )
 
     def release_managed_update(self, agent_id: UUID) -> None:
-        self._update_agent(agent_id, {"managed_update_heartbeat_at": None})
+        self._update_agent(
+            agent_id,
+            {"managed_update_heartbeat_at": None, "exits_seen_until": datetime.now(UTC), "unready_since": None},
+        )
 
     def record_managed_update_outcome(
         self,
@@ -1614,6 +1646,8 @@ class AgentRepository:
             "storage_move_restart": False,
             "storage_move_outcome": outcome,
             "storage_move_failure_reason": failure_reason[:500] if failure_reason else None,
+            "exits_seen_until": datetime.now(UTC),
+            "unready_since": None,
         }
         if backup_removed:
             values["storage_move_restore_point_id"] = None
@@ -1716,6 +1750,9 @@ class AgentRepository:
         persisted.communication_key_encrypted = agent.communication_key_encrypted
 
     def _stage_failure(self, session: Session, persisted: Agent) -> list[UUID]:
+        return self._stage_outage(session, persisted, AGENT_FAILED, failure_code=persisted.last_error_code)
+
+    def _stage_outage(self, session: Session, persisted: Agent, event_name: str, **reason: str | None) -> list[UUID]:
         now = datetime.now(UTC)
         emailed_at = persisted.failure_emailed_at
         send_email = emailed_at is None or now - emailed_at >= FAILURE_EMAIL_INTERVAL
@@ -1723,7 +1760,7 @@ class AgentRepository:
             persisted.failure_emailed_at = now
         session.add(persisted)
         event = EVENT_REGISTRY.build_event(
-            event_name=AGENT_FAILED,
+            event_name=event_name,
             schema_version=1,
             occurred_at=now,
             organization_id=persisted.organization_id,
@@ -1739,8 +1776,8 @@ class AgentRepository:
                 "agent_id": persisted.id,
                 "agent_name": persisted.name,
                 "runtime": persisted.agent_type,
-                "failure_code": persisted.last_error_code,
                 "send_email": send_email,
+                **reason,
             },
         )
         self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
@@ -1774,6 +1811,9 @@ class AgentRepository:
             if in_transaction is not None:
                 in_transaction(session)
             self._copy_lifecycle_fields(persisted, agent)
+            if event_name == AGENT_STARTED:
+                persisted.unready_since = None
+                persisted.crashed_since = None
             session.add(persisted)
             session.flush()
             payload: dict[str, Any] = {

@@ -17,6 +17,7 @@ AGENT_CREATED = "agent.created"
 AGENT_STARTED = "agent.started"
 AGENT_STOPPED = "agent.stopped"
 AGENT_FAILED = "agent.failed"
+AGENT_CRASHED = "agent.crashed"
 AGENT_TEMPLATE_OVERRIDE_DRAFT_SAVED = "agent.template_override.draft_saved"
 AGENT_TEMPLATE_OVERRIDE_PUBLISHED = "agent.template_override.published"
 AGENT_TEMPLATE_OVERRIDE_SELECTED = "agent.template_override.selected"
@@ -278,6 +279,17 @@ class AgentFailedPayload(BaseModel):
     agent_name: str
     runtime: str
     failure_code: str
+    send_email: bool
+
+
+class AgentCrashedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    agent_name: str
+    runtime: str
+    crash_reason: str
     send_email: bool
 
 
@@ -1717,6 +1729,15 @@ def build_default_event_registry() -> DomainEventRegistry:
             event_name=AGENT_FAILED,
             schema_version=1,
             payload_model=AgentFailedPayload,
+            handler_names=(AGENT_FAILURE_EMAIL_HANDLER,),
+            event_scope=EventScope.ORGANIZATION,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=AGENT_CRASHED,
+            schema_version=1,
+            payload_model=AgentCrashedPayload,
             handler_names=(AGENT_FAILURE_EMAIL_HANDLER,),
             event_scope=EventScope.ORGANIZATION,
         )

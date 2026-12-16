@@ -10,7 +10,7 @@ from api.core.config import Config
 from api.domains.agents.event_handlers import AgentFailureEmailHandler, AgentLifecycleEmailHandler
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.repository import AgentLifecycleEmailRecipient, AgentRepository
-from api.domains.events.catalog import AGENT_FAILED, AGENT_FAILURE_EMAIL_HANDLER, AGENT_STOPPED
+from api.domains.events.catalog import AGENT_CRASHED, AGENT_FAILED, AGENT_FAILURE_EMAIL_HANDLER, AGENT_STOPPED
 from api.domains.events.handlers import (
     EventDeliveryContext,
     RetryableEventHandlerError,
@@ -110,6 +110,16 @@ def _event(event_name: str = AGENT_FAILED, **payload) -> tuple[DomainEventEnvelo
         organization_id=ORG_ID,
     )
     return event, context
+
+
+def test_a_crash_is_its_own_email_and_does_not_say_the_agent_is_still_down():
+    client = _Client()
+
+    _handler(_Repository(OWNER), client).handle(*_event(AGENT_CRASHED, crash_reason="out_of_memory"))
+
+    (email,) = client.sent
+    assert_that(email.subject, equal_to("Ada ran out of memory"))
+    assert_that(email.html_part, contains_string("may already be running again"))
 
 
 def test_the_owner_is_told_why_the_agent_is_down_with_a_link_to_it():

@@ -7,10 +7,12 @@ from uuid import UUID
 from injector import inject
 
 from api.core.config import Config
+from api.domains.agents.error_messages import CRASH_HEADLINES, CRASH_MESSAGES, AgentCrashReason
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.provisioning_errors import persisted_provisioning_error
 from api.domains.agents.repository import AgentRepository
 from api.domains.events.catalog import (
+    AGENT_CRASHED,
     AGENT_FAILED,
     AGENT_FAILURE_EMAIL_HANDLER,
     AGENT_LIFECYCLE_EMAIL_HANDLER,
@@ -119,7 +121,10 @@ class AgentFailureEmailHandler:
     config: Config
 
     name: ClassVar[str] = AGENT_FAILURE_EMAIL_HANDLER
-    supported_events: ClassVar[Sequence[SupportedEvent]] = (SupportedEvent(AGENT_FAILED, 1),)
+    supported_events: ClassVar[Sequence[SupportedEvent]] = (
+        SupportedEvent(AGENT_FAILED, 1),
+        SupportedEvent(AGENT_CRASHED, 1),
+    )
 
     def handle(self, event: DomainEventEnvelope, context: EventDeliveryContext) -> None:
         if event.organization_id is None:
@@ -128,11 +133,7 @@ class AgentFailureEmailHandler:
             return
         agent_id = UUID(str(event.payload["agent_id"]))
         agent_name = str(event.payload["agent_name"])
-        failure = persisted_provisioning_error(
-            code=str(event.payload["failure_code"]), detail=None, legacy_message=None
-        )
-        assert failure is not None
-        body = f"{failure.summary} Until it runs again, it won't answer messages or run its schedules."
+        headline, body = self._message(event, agent_name)
         link = f"{self.config.web_app_url}/dashboard/{event.organization_id}/agents/{agent_id}"
         already_notified = self.repository.find_notified_lifecycle_email_recipients(context.delivery_id)
         retryable: list[str] = []
@@ -147,7 +148,7 @@ class AgentFailureEmailHandler:
                 self.email_service.send_agent_failure_email(
                     receiver_email=recipient.email,
                     receiver_name=recipient.full_name,
-                    headline=f"{agent_name} isn't running",
+                    headline=headline,
                     body=body,
                     link=None if recipient.through_bot else link,
                     reason=f"You received this because you own {owned}.",
@@ -172,6 +173,20 @@ class AgentFailureEmailHandler:
             raise RetryableEventHandlerError(f"{len(retryable)} agent failure email(s) failed transiently")
         if terminal:
             raise TerminalEventHandlerError(f"{len(terminal)} agent failure email(s) cannot be delivered")
+
+    @staticmethod
+    def _message(event: DomainEventEnvelope, agent_name: str) -> tuple[str, str]:
+        if event.event_name == AGENT_CRASHED:
+            reason = AgentCrashReason(str(event.payload["crash_reason"]))
+            return CRASH_HEADLINES[reason].format(name=agent_name), CRASH_MESSAGES[reason]
+        failure = persisted_provisioning_error(
+            code=str(event.payload["failure_code"]), detail=None, legacy_message=None
+        )
+        assert failure is not None
+        return (
+            f"{agent_name} isn't running",
+            f"{failure.summary} Until it runs again, it won't answer messages or run its schedules.",
+        )
 
 
 def _format_usd(value: float, limit: float) -> str:

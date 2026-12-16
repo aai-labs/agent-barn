@@ -272,7 +272,7 @@ from api.infrastructure.integration_validators import (
 from api.infrastructure.integration_validators.atlassian_utils import (
     with_atlassian_cloud_id,
 )
-from api.infrastructure.kubernetes.client import KubernetesClient
+from api.infrastructure.kubernetes.client import CRASH_LOOPS, KubernetesClient
 from api.infrastructure.litellm.client import LiteLLMClient, LiteLLMError
 from api.infrastructure.openrouter.client import OpenRouterClient
 from api.infrastructure.shared.models import PaginatedItems, Pagination
@@ -1071,7 +1071,7 @@ class AgentService:
                         return
                     if (
                         latest.state == "ready"
-                        and reason == "CrashLoopBackOff"
+                        and reason in CRASH_LOOPS
                         and not self._failed_for_good(pod_name, reason)
                     ):
                         return
@@ -3278,6 +3278,8 @@ class AgentService:
         agent.last_error = None
         agent.last_error_code = None
         agent.last_error_detail = None
+        agent.unready_since = None
+        agent.crashed_since = None
         # Pin what this pod was started on. The runtime reads its config once, so this
         # is the model it serves until someone restarts it — however the Organization
         # default moves in the meantime.
@@ -4746,7 +4748,7 @@ class AgentService:
         them instead. A crash loop is final once the container has failed twice,
         so a crashing image does not burn the whole window before rolling back.
         """
-        if reason == "CrashLoopBackOff":
+        if reason in CRASH_LOOPS:
             return self.k8s.get_pod_restart_count(deployment, self.config.k8s_namespace) >= 2
         return reason in ("CreateContainerConfigError", "CreateContainerError")
 

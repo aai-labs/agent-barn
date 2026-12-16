@@ -44,6 +44,22 @@ _LOG_TIMESTAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z
 KUBELET_PORT = 10250
 
 
+CRASH_LOOP = "CrashLoopBackOff"
+OUT_OF_MEMORY = "OOMKilled"
+OUT_OF_MEMORY_LOOP = "OOMKilledCrashLoop"
+CRASH_LOOPS = frozenset({CRASH_LOOP, OUT_OF_MEMORY_LOOP})
+_STARTING_REASONS = frozenset({None, "ContainerCreating", "PodInitializing"})
+
+
+@dataclass(frozen=True)
+class PodHealth:
+    ready: bool = False
+    waiting_reason: str | None = None
+    exited_at: datetime | None = None
+    exit_reason: str | None = None
+    exit_code: int | None = None
+
+
 def kubelet_url(address: str, port: int = KUBELET_PORT) -> str:
     """The base URL of the kubelet at a node's address, IPv6 included."""
     host = f"[{address}]" if ":" in address else address
@@ -543,6 +559,12 @@ class KubernetesClient:
     ) -> dict[str, tuple[str | None, str | None]]:
         """``get_pod_readiness`` for many Deployments, with one cluster read per 50 names
         rather than one per Deployment. Every name asked about gets an entry."""
+        return {name: self._readiness_of(pod) for name, pod in self._newest_pods(deployment_names, namespace).items()}
+
+    def get_pods_health(self, deployment_names: Collection[str], namespace: str) -> dict[str, PodHealth]:
+        return {name: self._health_of(pod) for name, pod in self._newest_pods(deployment_names, namespace).items()}
+
+    def _newest_pods(self, deployment_names: Collection[str], namespace: str) -> dict[str, client.V1Pod | None]:
         names = sorted(set(deployment_names))
         pods_by_app: dict[str, list[client.V1Pod]] = {name: [] for name in names}
         for start in range(0, len(names), self._READINESS_BATCH):
@@ -552,7 +574,32 @@ class KubernetesClient:
                 app = (pod.metadata.labels or {}).get("app")
                 if app in pods_by_app:
                     pods_by_app[app].append(pod)
-        return {name: self._readiness_of(self._newest_of(pods)) for name, pods in pods_by_app.items()}
+        return {name: self._newest_of(pods) for name, pods in pods_by_app.items()}
+
+    @staticmethod
+    def _health_of(pod: client.V1Pod | None) -> PodHealth:
+        if pod is None or (pod.status.phase == "Failed" and pod.status.reason):
+            return PodHealth()
+        containers = pod.status.container_statuses or []
+        waiting = [
+            status.state.waiting.reason
+            for status in [*(pod.status.init_container_statuses or []), *containers]
+            if status.state and status.state.waiting and status.state.waiting.reason not in _STARTING_REASONS
+        ]
+        exits = [
+            state.terminated
+            for status in containers
+            for state in (status.state, status.last_state)
+            if state and state.terminated and state.terminated.finished_at
+        ]
+        last_exit = max(exits, key=lambda ended: ended.finished_at, default=None)
+        return PodHealth(
+            ready=any(c.type == "Ready" and c.status == "True" for c in pod.status.conditions or []),
+            waiting_reason=next(iter(waiting), None),
+            exited_at=last_exit.finished_at if last_exit else None,
+            exit_reason=last_exit.reason if last_exit else None,
+            exit_code=last_exit.exit_code if last_exit else None,
+        )
 
     def _readiness_of(self, pod: client.V1Pod | None) -> tuple[str | None, str | None]:
         if pod is None:
@@ -574,6 +621,9 @@ class KubernetesClient:
                 return "ready", None
             for cs in pod.status.container_statuses or []:
                 if cs.state and cs.state.waiting and cs.state.waiting.reason in self._TERMINAL_WAITING_REASONS:
+                    ended = cs.last_state.terminated if cs.last_state else None
+                    if cs.state.waiting.reason == CRASH_LOOP and ended and ended.reason == OUT_OF_MEMORY:
+                        return "crashed", OUT_OF_MEMORY_LOOP
                     return "crashed", cs.state.waiting.reason
             return "initializing", None
         return None, None

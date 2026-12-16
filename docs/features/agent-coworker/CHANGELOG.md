@@ -17,9 +17,9 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   plain Web Chat copy for failed model calls. Since S1, every Agent is also told that
   platform rules win over its own text, and may send a Template's short setup list once,
   and the contradictions found in the platform Templates are fixed.
-- Delivered from S3a: emails to the people responsible when an Agent fails.
+- Delivered from S3a: emails to the people responsible when an Agent fails or crashes.
 - In transition: S3a, failures and crashes.
-- Next: S2 remembers and stops re-asking; the rest of S3a (crash check, Web Chat, Tasks).
+- Next: S2 remembers and stops re-asking; the rest of S3a (Web Chat, Tasks).
 - Later: S3b progress and failure replies in chat apps; S4 see schedules; S5 control schedules.
 - Blockers: none.
 
@@ -37,6 +37,15 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-16 — AF-511 — S3a, crash check
+
+- Delivered: a job looks at every running Agent each minute and emails the same people when
+  one crashes, can't start or isn't becoming ready, once per episode
+  ([agents](../agents.md#crash-emails)).
+- Changed: new Event `agent.crashed` and job `agent-health-check`; health reasons say when a
+  crash loop is caused by memory and no longer show unknown cluster reasons.
+- Follow-up: Web Chat and Tasks after a crash.
 
 ### 2026-12-16 — AF-511 — S3a, failure emails
 

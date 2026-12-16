@@ -23,6 +23,7 @@ RETRIES = 6
 
 JOBS = (
     Job("agent-autostop", "2 3 * * *", 3600, "api.domains.agents.idle_autostop", RETRIES),
+    Job("agent-health-check", "* * * * *", 55, "api.domains.agents.health_check", RETRIES),
     Job("analytics-message-counts", "15 * * * *", 3300, "api.domains.analytics.message_counts", RETRIES),
     Job("anomaly-checks", "11-59/15 * * * *", 840, "api.domains.anomalies.checks", RETRIES),
     Job("artifact-purge", "4-59/10 * * * *", 600, "api.domains.artifacts.maintenance", RETRIES),
