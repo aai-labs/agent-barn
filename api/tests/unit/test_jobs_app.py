@@ -10,10 +10,9 @@ from api.jobs_app import JOBS, enabled_jobs
 
 API = Path(__file__).resolve().parents[2]
 TEMPLATES = Path(__file__).resolve().parents[3] / "helm" / "agentbarn-api" / "templates"
-# Three jobs run every minute, so this allows two more on any one minute. Each pass that
-# overlaps another is one more Python process in the worker's memory and CPU limits
-# (`jobsWorker.resources` in the API chart, sized for this number): raise them together.
-MAX_JOBS_STARTING_PER_MINUTE = 5
+# Two jobs run every minute, so this allows two more on any one minute. Each pass that
+# overlaps another is one more Python process in the worker's memory and CPU limits.
+MAX_JOBS_STARTING_PER_MINUTE = 4
 
 
 def _start_minutes(cron: str) -> set[int]:

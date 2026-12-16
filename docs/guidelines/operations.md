@@ -705,13 +705,14 @@ host.
 
 ## Activity review
 
-The `activity-review` job (`activityReview.enabled` chart value, `* * * * *`) has the
-decision model review each opted-in Agent's new tool calls and messages every minute
+The `activity-review` job (`activityReview.enabled` chart value, `1-59/15 * * * *`) has
+the decision model review the new tool calls and messages of each opted-in Agent that
+has any, every 15 minutes
 ([Activity review](../features/anomaly-detection.md#activity-review)). It runs in the
-[jobs worker](#job-engine) like every periodic job, one pass at a time: a minute that
-finds the last pass still running is skipped. A pass is killed after ten minutes and is
-not retried; the next minute's pass carries on from what was recorded. It uses the
-database and LiteLLM only. Its log lines (`Reviewed N agents in M organizations`) are in
+[jobs worker](#job-engine) like every periodic job, one pass at a time. A pass stops
+going back to busy Agents after eight minutes, is killed at 14 if it hangs, and is not
+retried; the next pass carries on from what was recorded. It uses the database and
+LiteLLM only. Its log lines (`Reviewed N agents in M organizations`, counting only Agents with activity) are in
 the worker's log, and its runs in the engine's dashboard. An Agent whose review fails is
 logged and retried next pass; after an hour of failures the review moves past that
 Agent's backlog with a warning. Locally, `./run.sh` runs it as Compose's
@@ -787,8 +788,7 @@ again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the work
   `main()` is one pass, with its schedule, time limit and retries, and one line for its
   switch in the API chart's `agentbarn-api.jobSwitches` helper. Job code never imports the
   engine's SDK. `api/tests/unit/test_jobs_app.py` fails when the registry and the chart's
-  switches name different jobs, or when one minute would start more than five jobs, the number the worker's
-  memory and CPU limits (`jobsWorker.resources`) are sized for.
+  switches name different jobs, or when one minute would start more than four jobs.
 - **How a run behaves:** each pass is a child process of the worker, so its output is in
   `docker compose --profile hatchet logs jobs` and the end of its stderr is on the failed
   run in the dashboard. A pass is killed at its time limit or when the run is cancelled,

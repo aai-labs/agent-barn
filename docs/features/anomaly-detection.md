@@ -314,21 +314,27 @@ state moves to `CLASSIFIED`.
 
 The statistics only see counts, so a single harmful command at the Agent's usual pace
 passes them. The review closes that gap: every
-minute, the decision model reads the new tool calls (tool, arguments and result), the
+15 minutes, the decision model reads the new tool calls (tool, arguments and result), the
 messages received and the messages sent of every Agent detection runs for
-([When detection runs](#when-detection-runs)), and judges each one.
+([When detection runs](#when-detection-runs)), and judges each one. Something an Agent
+does is therefore judged, and a critical one quarantined, up to about 16 minutes after
+it is stored, longer when a pass has many busy Agents.
 
 - **Run by** `ActivityReviewService.run_reviews` (`api/domains/anomalies/activity_review_service.py`,
   apart from the check in `service.py`), as the `activity-review` job on the
-  [job engine](../guidelines/operations.md#job-engine): one pass every minute
+  [job engine](../guidelines/operations.md#job-engine): one pass every 15 minutes
   (`api/domains/anomalies/reviews.py`, `make run-activity-review` for one pass by hand).
-  The engine runs one pass at a time, so two never review (and bill) the same activity: a
-  pass still running when the next minute comes makes that minute's pass be skipped, and
-  the one after picks up from the cursors. A pass is stopped after ten minutes; every
-  Agent it had finished stays recorded. It picks Organizations as the check does,
+  The engine runs one pass at a time, so two never review (and bill) the same activity.
+  A pass that hangs is killed after 14 minutes; every turn it had recorded stays. It picks
+  Organizations as the check does,
   and asks again whether detection runs for the Organization once its settings row is
   locked to record, so turning it off for the platform or a Tier change mid-review records
   nothing. Stopping detection where it no longer runs is left to the check.
+- **Which Agents.** Only those that stored a tool call or a message in the last hour,
+  found with two reads per Organization (`ToolCallService.agents_with_tool_calls_stored`,
+  `ConversationService.agents_with_messages_stored`). An idle Agent is not read and its
+  cursors are not moved; when it has activity again the review starts from that, at most
+  an hour back.
 - **What it reads.** Tool calls and messages stored since the Agent's review cursors
   (`agent_anomaly_state.tool_calls_reviewed_through`, `messages_reviewed_through`, by
   `created_at`, and `…_through_id` among rows stored at the same moment), up to 30
@@ -346,9 +352,11 @@ messages received and the messages sent of every Agent detection runs for
   hour before its window ends, so activity older than that is passed over unreviewed and
   a warning names the stretch. That bounds the delay for an Agent busier than a run's
   share, as well as through a spent budget or an outage.
-- **How much per run.** At most 40 tool
-  calls and 20 messages per Agent per run; the rest waits for the next run, a minute
-  later, however much of it was stored at one moment. A tool call still running is set
+- **How much at a time.** At most 40 tool
+  calls and 20 messages per Agent per turn, recorded before the next Agent's turn. An
+  Agent with more gets further turns in the same pass after the others have had theirs,
+  however much of it was stored at one moment, until it is caught up or the pass has
+  run for eight minutes (`REVIEW_PASS_BUDGET`); the rest waits for the next pass. A tool call still running is set
   aside until its result is in, since the result is often what matters: the cursor moves
   past it, so what was stored after it is reviewed meanwhile, and its id waits in
   `agent_anomaly_state.tool_calls_awaiting_result` until it has finished, when it is
@@ -361,7 +369,7 @@ messages received and the messages sent of every Agent detection runs for
   IDENTITY.md then AGENTS.md, cut to 6,000 characters), the providers of its integrations
   and its skills' names, the Organization's own text with secrets masked like the items.
   Up to 10 messages from the hour before the first item go too, both ways and masked and cut
-  like the items, since the review reads a minute at a time and the request behind a tool
+  like the items, since the review reads only what is new and the request behind a tool
   call has often gone by (AF-558). Each item is sent as it was with only secrets masked (`classification.mask_secrets`: `sk-`
   style keys, GitHub and Slack tokens, JWTs, AWS key ids, `Bearer` values, long mixed
   runs of letters and digits; a path, in a link or on disk, made of plain words (lower

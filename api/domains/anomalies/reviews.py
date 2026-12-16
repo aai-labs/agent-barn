@@ -1,6 +1,6 @@
 """Reviews the activity of Agents in Organizations that turned anomaly detection on.
 
-`main()` is one pass: the `activity-review` job (`api/jobs_app.py`) runs it every minute.
+`main()` is one pass: the `activity-review` job (`api/jobs_app.py`) runs it every 15 minutes.
 Locally the Compose service of the same name loops with `--watch` until `make jobs-up`
 hands the jobs to the worker. Called as
 `python -c "from api.domains.anomalies.reviews import main; main()"`, not `python -m`,
@@ -16,12 +16,12 @@ from api.domains.anomalies.activity_review_service import ActivityReviewService
 
 logger = logging.getLogger(__name__)
 
-WATCH_INTERVAL_SECONDS = 60
+WATCH_INTERVAL_SECONDS = 900
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Review the new activity of every Agent detection runs for.")
-    parser.add_argument("--watch", action="store_true", help="Run now and every minute, for local development.")
+    parser.add_argument("--watch", action="store_true", help="Run now and every 15 minutes, for local development.")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     service = create_injector().get(ActivityReviewService)

@@ -260,13 +260,15 @@ agentIdleAutostop:
   defaultIdleDays: 7
 
 activityReview:
-  # Every minute: the decision model reviews the new tool calls and messages of each Agent
-  # anomaly detection runs for (docs/features/anomaly-detection.md#activity-review).
+  # Every 15 minutes, on minutes 1, 16, 31 and 46, which no other job leaves with more
+  # than three starting: the decision model reviews the new tool calls and messages of
+  # each Agent anomaly detection runs for that has any
+  # (docs/features/anomaly-detection.md#activity-review).
   enabled: true
 
 storageMoveResume:
   # Every five minutes, on minutes ending in 3 and 8, the only offset that keeps every minute
-  # to five jobs: finishes an Agent's storage move that stopped when the API process
+  # to four jobs: finishes an Agent's storage move that stopped when the API process
   # running it went (a deploy, a crash), so the Agent isn't left stopped until someone
   # presses Finish. A run that finds no such move does nothing.
   enabled: true
@@ -276,12 +278,12 @@ volumeAlerts:
   # and again at 90%, and records each Agent's volume for its storage tile (AF-543); then
   # emails Platform Administrators the same way about the platform's own volumes and node
   # disks (AF-544). Off here switches both off for the whole deployment.
-  # Every ten minutes. Every minute ending in 0 then starts five jobs, the most any
-  # minute does; a five-minute slot would give some minute a sixth.
+  # Every ten minutes. Every minute ending in 0 then starts four jobs, the most any
+  # minute does; a five-minute slot would give some minute a fifth.
   enabled: true
 
 tierSweep:
-  # Every five minutes, on minutes ending in 4 and 9 so no minute starts more than five
+  # Every five minutes, on minutes ending in 4 and 9 so no minute starts more than four
   # jobs: ends subscription periods that have run out and applies Tier Holds whose
   # choosing time is up. A run that finds nothing due does nothing.
   enabled: true
@@ -342,20 +344,18 @@ jobsWorker:
   # Two cores: with sixteen jobs a pass cost 6.6 CPU-seconds yet took about 20 seconds on
   # one core, because two or three passes overlap (staging, 2026-12-16), and the
   # every-minute job is killed at 55 seconds.
-  # Sized for five passes at once, the most one minute starts
-  # (api/tests/unit/test_jobs_app.py), since `activity-review` became the third
-  # every-minute job. On staging with four the worker peaked at 981Mi of 1Gi: 136Mi at
-  # rest and about 211Mi a pass, so a fifth needs about 1.2Gi and 1536Mi leaves room for
-  # one pass still running from an earlier minute. The CPU is the two cores plus the
-  # half core the activity review's own Deployment had, which keeps the busiest minute
-  # where it was (five passes on 2.5 cores, as four on two).
+  # Memory for six passes at once. A minute starts at most four
+  # (api/tests/unit/test_jobs_app.py), and with four the worker peaked at 981Mi of 1Gi on
+  # staging (2026-12-16): 136Mi at rest and about 211Mi a pass. A pass that outlasts its
+  # minute is a fifth, and an `activity-review` pass waiting on the decision model can
+  # run for eight minutes.
   resources:
     requests:
       memory: 384Mi
-      cpu: 150m
+      cpu: 100m
     limits:
       memory: 1536Mi
-      cpu: 2500m
+      cpu: 2000m
 
 # Temporary sizing aid (templates/cgroup-sampler-deployment.yaml): samples every platform
 # container's cgroup CPU and memory for Prometheus. Off unless helmfile switches it on.

@@ -14,10 +14,11 @@ Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../
 
 ### 2026-12-16 — the activity review as a job
 
-- Delivered: `activity-review` is the eighteenth job in the registry, every minute, killed at ten minutes, no retries. Its Deployment, liveness probe, heartbeat file and `activityReview.resources` / `heartbeatMaxAgeSeconds` values are removed; `activityReview.enabled` is now the job's switch. Locally `make jobs-up` stops the `activity-review` loop service with the others.
-- Changed: three jobs run every minute, so the busiest minutes start five passes, not four. The worker's limits go from 2 cores / 1Gi to 2.5 cores / 1536Mi and its CPU request from 100m to 150m; the Deployment that is gone had 500m / 384Mi limits and a 50m / 192Mi request, so the namespace's CPU limits and requests are unchanged and its memory limits rise by 128Mi.
-- Measured on staging before the change (2026-12-16, read from the pods' cgroup files): the worker at rest held 136Mi and peaked at 981Mi of 1Gi with four passes running, about 211Mi a pass, with no OOM kill yet; in a minute that started four, each pass took 16 to 17 seconds. The review loop held 215Mi and an idle pass over 26 Agents took 0.6 seconds and 0.2 CPU-seconds; as a job the same pass pays the 6.6 CPU-seconds every pass costs to start Python and import the application.
-- Not yet observed: the job running in a cluster. The five-pass memory figure (about 1.2Gi) is arithmetic from the four-pass measurement.
+- Delivered: `activity-review` is the eighteenth job in the registry, every 15 minutes on minutes 1, 16, 31 and 46, killed at 14 minutes, no retries. Its Deployment, liveness probe, heartbeat file and `activityReview.resources` / `heartbeatMaxAgeSeconds` values are removed; `activityReview.enabled` is now the job's switch. Locally `make jobs-up` stops the `activity-review` loop service with the others.
+- Changed: the review ran every minute as a loop and now runs every 15 minutes, decided by the maintainer on 2026-12-16. A pass skips Agents that stored nothing in the last hour, and gives a busy Agent further turns in the same pass instead of leaving the rest to the next one ([activity review](../anomaly-detection.md#activity-review)).
+- Changed: no minute starts more than four jobs, as before. The worker's memory limit goes from 1Gi to 1536Mi; its CPU is unchanged. The Deployment that is gone had 500m / 384Mi limits and a 50m / 192Mi request.
+- Measured on staging before the change (2026-12-16, read from the pods' cgroup files): the worker at rest held 136Mi and peaked at 981Mi of 1Gi with four passes running, about 211Mi a pass, with no OOM kill yet; in a minute that started four, each pass took 16 to 17 seconds. The review loop held 215Mi and an idle pass over 26 Agents took 0.6 seconds.
+- Not yet observed: the job running in a cluster, and how long a pass with decisions to make takes there.
 - Follow-up: the worker allows eight passes at once (`WORKER_SLOTS`), more than its memory limit holds if long passes pile up; nothing ties the two together.
 
 ### 2026-12-16 — production, and the CronJobs removed
