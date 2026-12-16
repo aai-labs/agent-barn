@@ -14,6 +14,7 @@ from api.domains.agent_tasks.models import (
     AgentTaskDetail,
     AgentTaskFileCreate,
     AgentTaskFileRead,
+    AgentTaskInterrupted,
     AgentTaskNoteCreate,
     AgentTaskNoteRead,
     AgentTaskRead,
@@ -87,6 +88,17 @@ def update_task_status(
     service: Annotated[AgentTaskService, Injected(AgentTaskService)],
 ):
     return service.update_status(agent.organization_id, agent.id, task_id, data.status)
+
+
+@agent_task_router.post("/{agent_id}/tasks/{task_id}/interrupted", status_code=status.HTTP_204_NO_CONTENT)
+def report_interrupted_task(
+    agent: Annotated[Agent, Depends(authenticated_agent)],
+    task_id: UUID,
+    data: AgentTaskInterrupted,
+    service: Annotated[AgentTaskService, Injected(AgentTaskService)],
+):
+    service.interrupt(agent.organization_id, agent.id, task_id, data)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @agent_task_router.post(

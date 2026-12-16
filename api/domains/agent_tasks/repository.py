@@ -60,12 +60,21 @@ def _lock_live_agent(session: Session, organization_id: UUID, agent_id: UUID) ->
     return session.exec(query).first() is not None
 
 
-def _find_agent_task(session: Session, organization_id: UUID, agent_id: UUID, task_id: UUID) -> AgentTask | None:
+def _release_files(session: Session, task_id: UUID, release: Callable[[Session, UUID], None]) -> None:
+    for file_id in session.exec(select(AgentTaskFile.id).where(col(AgentTaskFile.task_id) == task_id)):
+        release(session, file_id)
+
+
+def _find_agent_task(
+    session: Session, organization_id: UUID, agent_id: UUID, task_id: UUID, for_update: bool = False
+) -> AgentTask | None:
     query = select(AgentTask).where(
         col(AgentTask.id) == task_id,
         col(AgentTask.agent_id) == agent_id,
         col(AgentTask.organization_id) == organization_id,
     )
+    if for_update:
+        query = query.with_for_update()
     return session.exec(query).first()
 
 
@@ -102,8 +111,31 @@ class AgentTaskRepository:
             task.status = status
             session.add(task)
             if status in _FINISHED:
-                for file_id in session.exec(select(AgentTaskFile.id).where(col(AgentTaskFile.task_id) == task_id)):
-                    release(session, file_id)
+                _release_files(session, task_id, release)
+            session.commit()
+            return task
+
+    def interrupt(
+        self,
+        organization_id: UUID,
+        agent_id: UUID,
+        task_id: UUID,
+        restarted_at: datetime,
+        runs_left: bool,
+        body: str,
+        release: Callable[[Session, UUID], None],
+    ) -> AgentTask | None:
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            if not _lock_live_agent(session, organization_id, agent_id):
+                return None
+            task = _find_agent_task(session, organization_id, agent_id, task_id, for_update=True)
+            if task is None or task.status in _FINISHED or task.updated_at > restarted_at:
+                return task
+            session.add(AgentTaskNote(task_id=task_id, body=body))
+            if not runs_left:
+                task.status = AgentTaskStatus.FAILED
+                _release_files(session, task_id, release)
+            _touch(session, task)
             session.commit()
             return task
 

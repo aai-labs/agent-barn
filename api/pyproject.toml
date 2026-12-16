@@ -68,6 +68,7 @@ line-length = 120
 "domains/agents/scripts/agent-trigger-server.py" = "py312"
 "domains/agents/scripts/retire-messaging.py" = "py312"
 "domains/agents/scripts/memory-gateway-ready.py" = "py312"
+"domains/agents/scripts/unfinished-tasks.py" = "py312"
 "domains/agents/scripts/agentbarn_memory.py" = "py312"
 "domains/agents/scripts/agentbarn_task.py" = "py312"
 "domains/agents/scripts/agentbarn_workflow.py" = "py312"

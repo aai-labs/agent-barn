@@ -2,13 +2,18 @@
 //
 // Usage: node openclaw_tasks_plugin_driver.mjs <plugin-index.js> <steps.json>
 // Each step is {"hook": name, "event": {...}, "ctx": {...}} or {"tool": {...params}, "ctx": {...}};
+// {"elapse": ms} moves the plugin's own timers forward without waiting;
 // a tool registered as a factory is built with the step's ctx, as the gateway builds it for each run.
 // Prints one JSON line: {"hooks": [...], "tools": [...], "results": [...]}, one result per step.
 import { readFileSync } from "node:fs";
+import { mock } from "node:test";
 import { pathToFileURL } from "node:url";
 
 const [, , pluginPath, stepsPath] = process.argv;
 const { default: plugin } = await import(pathToFileURL(pluginPath).href);
+
+const steps = JSON.parse(readFileSync(stepsPath, "utf8"));
+if (steps.some((step) => step.elapse)) mock.timers.enable({ apis: ["setTimeout"] });
 
 const hooks = new Map();
 const tools = new Map();
@@ -23,8 +28,11 @@ plugin.register({
 
 const results = [];
 let call = 0;
-for (const step of JSON.parse(readFileSync(stepsPath, "utf8"))) {
-  if (step.tool) {
+for (const step of steps) {
+  if (step.elapse) {
+    mock.timers.tick(step.elapse);
+    results.push(null);
+  } else if (step.tool) {
     const tool = tools.get("agentbarn_task")(step.ctx ?? {});
     results.push(await tool.execute(`call-${call++}`, step.tool));
   } else {

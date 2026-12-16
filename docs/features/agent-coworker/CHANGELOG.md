@@ -18,9 +18,10 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   platform rules win over its own text, and may send a Template's short setup list once,
   and the contradictions found in the platform Templates are fixed.
 - Delivered from S3a: emails to the people responsible when an Agent fails or crashes, and
-  Web Chat says so when the Agent stopped before answering.
+  Web Chat says so when the Agent stopped before answering, and a Task whose run died is
+  failed with the reason.
 - In transition: S3a, failures and crashes.
-- Next: S2 remembers and stops re-asking; the rest of S3a (Tasks).
+- Next: S2 remembers and stops re-asking.
 - Later: S3b progress and failure replies in chat apps; S4 see schedules; S5 control schedules.
 - Blockers: none.
 
@@ -38,6 +39,18 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-16 — AF-511 — S3a, Tasks
+
+- Delivered: a Task whose run died with the Agent is failed at the next start, with a Note
+  saying why, instead of staying in progress or being marked done
+  ([Agent Tasks](../agent-tasks.md#when-the-agent-stops-mid-task)).
+- Changed: new runtime route `tasks/{task_id}/interrupted` and startup script
+  `unfinished-tasks.py`. An interrupted Hermes turn no longer marks its Task done. Each turn's
+  Task list also shows recent failed Tasks.
+- OpenClaw continues an interrupted Slack, Discord or Telegram conversation itself and picks
+  its Task up again; Hermes only asks what to do next, so its Task stays failed.
+- Running Agents get this at their next restart. Tasks already stuck are not repaired.
 
 ### 2026-12-16 — AF-511 — S3a, Web Chat
 

@@ -1641,3 +1641,134 @@ def test_a_schedule_linked_without_an_agent_finishes_its_task_as_the_parent(tmp_
     _drive(tmp_path, [_removed()], BOT_SECRET_ROOT=pod)
 
     assert_that([env["AGENT_ID"] for env in _env_of(tmp_path, "status")], equal_to([_PARENT_ID]))
+
+
+# --- Tasks in flight: what a restart finds when the run died ---
+
+_RESUME = (
+    "Your previous turn was interrupted by a gateway restart while OpenClaw was waiting on tool/model work. "
+    "Continue from the existing transcript and finish the interrupted response."
+)
+_SLACK_SESSION = "agent:main:slack:channel:c1"
+
+
+def _state(tmp_path: Path, name: str) -> dict:
+    path = tmp_path / ".openclaw" / f"agentbarn-tasks-{name}.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def _in_progress(keep: bool = False) -> dict:
+    return _task_recorded("in_progress", keep=keep)
+
+
+def test_a_task_is_in_flight_while_its_run_goes_on(tmp_path: Path):
+    _drive(tmp_path, [_in_progress()])
+
+    assert_that(_state(tmp_path, "in-flight"), equal_to({_TASK_ID: {"agent": "main", "conversation": "s1"}}))
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_a_task_is_not_in_flight_after_its_run(tmp_path: Path, keep: bool):
+    _drive(tmp_path, [_in_progress(keep), _agent_end()])
+
+    assert_that(_state(tmp_path, "in-flight"), equal_to({}))
+
+
+def test_an_interrupted_run_reopens_its_task_and_leaves_it_in_flight(tmp_path: Path):
+    _drive(tmp_path, [_in_progress(), _agent_end(success=False)])
+
+    assert_that(_statuses(tmp_path), equal_to([["status", _TASK_ID, "open"]]))
+    assert_that(_state(tmp_path, "in-flight")[_TASK_ID], has_entries(conversation="s1", interrupted_at=is_not(None)))
+
+
+def test_a_run_a_person_stopped_is_forgotten_once_the_runtime_lived_on(tmp_path: Path):
+    _drive(tmp_path, [_in_progress(), _agent_end(success=False), {"elapse": 60_000}])
+
+    assert_that(_state(tmp_path, "in-flight"), equal_to({}))
+
+
+@pytest.mark.parametrize("once", [False, True])
+def test_a_scheduled_runs_task_is_in_flight_from_the_start(tmp_path: Path, once: bool):
+    (tmp_path / ".openclaw").mkdir()
+    link = {"task_id": _TASK_ID, "agent": "main", **({"once": True} if once else {})}
+    (tmp_path / ".openclaw" / "agentbarn-task-schedules.json").write_text(json.dumps({_JOB_ID: link}))
+
+    _drive(tmp_path, [_cron_prompt()])
+
+    assert_that(
+        _state(tmp_path, "in-flight"),
+        equal_to({_TASK_ID: {"agent": "main", "conversation": _CRON_SESSION, "job_id": _JOB_ID, "once": once}}),
+    )
+
+
+def test_an_interrupted_one_off_run_does_not_finish_its_task(tmp_path: Path):
+    (tmp_path / ".openclaw").mkdir()
+    link = {"task_id": _TASK_ID, "agent": "main", "once": True}
+    (tmp_path / ".openclaw" / "agentbarn-task-schedules.json").write_text(json.dumps({_JOB_ID: link}))
+    ended = _cron_end()
+    ended["event"]["success"] = False
+
+    _drive(tmp_path, [_cron_prompt(), ended])
+
+    assert_that(_statuses(tmp_path), equal_to([["status", _TASK_ID, "open"]]))
+    assert_that(_links(tmp_path), equal_to({}))
+    assert_that(_state(tmp_path, "in-flight")[_TASK_ID], has_entries(once=True))
+
+
+def test_a_one_off_schedule_is_linked_as_having_one_run(tmp_path: Path):
+    _drive(tmp_path, [_schedule_added(kind="at"), _task_recorded(), _agent_end()], FAKE_SCHEDULE_INTENT="runs")
+
+    assert_that(_links(tmp_path)[_JOB_ID], has_entries(once=True))
+
+
+def _unfinished(tmp_path: Path, conversation: str) -> None:
+    (tmp_path / ".openclaw").mkdir()
+    (tmp_path / ".openclaw" / "agentbarn-tasks-unfinished.json").write_text(
+        json.dumps({_TASK_ID: {"agent": "main", "conversation": conversation, "reported": True}})
+    )
+
+
+def _turn(prompt: str) -> list[dict]:
+    step = _prompt(session=_SLACK_SESSION, prompt=prompt)
+    step["ctx"]["runId"] = "run-1"
+    return [step, _agent_end(session=_SLACK_SESSION)]
+
+
+def test_a_conversation_openclaw_resumes_takes_its_task_up_again_and_finishes_it(tmp_path: Path):
+    _unfinished(tmp_path, _SLACK_SESSION)
+
+    _drive(tmp_path, _turn(_RESUME))
+
+    assert_that(_statuses(tmp_path), equal_to([["status", _TASK_ID, "in_progress"], ["status", _TASK_ID, "done"]]))
+
+
+def test_a_task_finished_since_is_not_taken_up_again(tmp_path: Path):
+    _unfinished(tmp_path, _SLACK_SESSION)
+
+    _drive(tmp_path, _turn(_RESUME), FAKE_TASK_STATUS="done")
+
+    assert_that(_statuses(tmp_path), equal_to([]))
+
+
+@pytest.mark.parametrize(
+    ("conversation", "prompt"), [("agent:main:slack:channel:c2", _RESUME), (_SLACK_SESSION, "Any news on the report?")]
+)
+def test_only_the_resumed_conversation_takes_its_task_up_again(tmp_path: Path, conversation: str, prompt: str):
+    _unfinished(tmp_path, conversation)
+
+    _drive(tmp_path, _turn(prompt))
+
+    assert_that(_statuses(tmp_path), equal_to([]))
+
+
+def test_failed_tasks_are_shown_with_their_reason(tmp_path: Path):
+    failed = [
+        {"id": f"task-{n}", "title": "Report", "status": "failed", "latest_note": "The agent stopped."}
+        for n in range(4)
+    ]
+
+    context = _context(_drive(tmp_path, [_prompt()], open_tasks=failed)["results"][0])
+
+    assert_that(context, contains_string('task-0 [failed] Report (latest note: "The agent stopped.")'))
+    assert_that(context, contains_string("task-2 [failed]"))
+    assert_that("task-3 [failed]" in context, is_(False))

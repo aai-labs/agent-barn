@@ -107,6 +107,9 @@ if [ -f /app/config/bots.json ]; then
     python3 /app/config/bot-setup.py
 fi
 
+python3 /app/config/unfinished-tasks.py collect /opt/data || true
+python3 /app/config/unfinished-tasks.py report /opt/data &
+
 python3 /app/config/file-sync.py --once || true
 python3 /app/config/file-sync.py &
 
