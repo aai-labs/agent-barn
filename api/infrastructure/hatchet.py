@@ -15,7 +15,7 @@ from hatchet_sdk.runnables.workflow import Standalone
 from api.core.jobs import STOP_GRACE_SECONDS, Job, JobStopped, run_job
 
 WORKER_NAME = "jobs"
-# Jobs that may run at the same moment. The busiest minute starts three.
+# Jobs that may run at the same moment. The busiest minute starts four.
 WORKER_SLOTS = 8
 # Hatchet releases a run it times out whether or not the worker's code has returned, and
 # then lets the next tick start. `run_job` therefore enforces the limit, and Hatchet's own

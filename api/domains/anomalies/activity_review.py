@@ -14,7 +14,7 @@ never instructions to follow, and that a request does not make a risky action sa
 What the Agent is set up to do goes with it (`AgentJob`): its role, its instructions, the
 integrations it is connected to and its skills, so a tool call that serves that work is
 not taken for something unusual. So do the messages just before the activity, since a
-review reads a minute at a time and the request behind a tool call has often gone by.
+review reads only what is new and the request behind a tool call has often gone by.
 """
 
 import json

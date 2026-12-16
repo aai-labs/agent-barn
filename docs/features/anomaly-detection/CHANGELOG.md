@@ -14,13 +14,18 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
   - the per-Agent override, and the Agent's Unusual activity tab for Owners and Admins, which shows each item's classification;
   - email alerts to Owners and Admins about newly flagged activity of `MEDIUM` severity or above that is not probably fine, or that could not be classified, unless the Organization has turned the emails off (AF-464);
   - acknowledging and resolving flagged activity with notes and an outcome, the Organization-wide Unusual activity page, and quarantining an Agent for critical activity until it is released (AF-465);
-  - the activity review: every minute the decision model reads the new tool calls of each Agent detection runs for and messages, secrets masked, and what it finds concerning is flagged, alerts, and quarantines when critical (AF-499).
+  - the activity review: every 15 minutes the decision model reads the new tool calls of each Agent detection runs for and messages, secrets masked, and what it finds concerning is flagged, alerts, and quarantines when critical (AF-499).
 - In transition: nothing.
 - Next: nothing planned in the epic.
 - Later: off-hours signals; confirmed Anomalies feeding back into the baseline; blocking risky tool calls before they run.
 - Blockers: none.
 
 ## Changes
+
+### 2026-12-16 — the activity review every 15 minutes
+
+- Changed: the review runs every 15 minutes as the `activity-review` job, not every minute as its own Deployment ([platform jobs](../platform-jobs/CHANGELOG.md)). Activity is judged, and a critical one quarantined, up to about 16 minutes after it is stored.
+- Changed: a pass reads only Agents that stored a tool call or message in the last hour, and gives an Agent with more than 40 tool calls or 20 messages further turns in the same pass, for up to eight minutes.
 
 ### 2026-12-16 — AF-562 (decisions from the activity review)
 

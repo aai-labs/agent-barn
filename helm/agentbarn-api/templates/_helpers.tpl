@@ -132,6 +132,7 @@ schedule, time limit and retries; api/tests/unit/test_jobs_app.py fails when the
 lists differ.
 */}}
 {{- define "agentbarn-api.jobSwitches" -}}
+activity-review: {{ if .Values.activityReview.enabled }}true{{ else }}false{{ end }}
 agent-autostop: {{ if .Values.agentIdleAutostop.enabled }}true{{ else }}false{{ end }}
 agent-health-check: true
 analytics-message-counts: {{ if eq (toString .Values.analyticsEnabled) "true" }}true{{ else }}false{{ end }}
