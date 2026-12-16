@@ -90,9 +90,7 @@ def internet_rule(found: dict[str, Any]) -> dict[str, Any]:
 
 def allows(found: dict[str, Any], pod_labels: dict[str, str], port: int) -> bool:
     """Whether a pod carrying `pod_labels` is allowed on TCP `port` by some pod rule."""
-    return any(
-        labels.items() <= pod_labels.items() and ("TCP", port) in ports for labels, ports in pod_rules(found)
-    )
+    return any(labels.items() <= pod_labels.items() and ("TCP", port) in ports for labels, ports in pod_rules(found))
 
 
 def service_target(documents: list[dict[str, Any]], url: str) -> tuple[dict[str, str], int]:
@@ -195,7 +193,9 @@ def check_node_addresses() -> None:
     )
     check_internet(policy(render_api("agentEgress.nodeAddresses={138.201.9.251}")), ["138.201.9.251/32"])
     for invalid in ("fe80::1", "node-1"):
-        result = helm_template(RELEASE, "helm/agentbarn-api", [*REQUIRED_API_VALUES, f"agentEgress.nodeAddresses={invalid}"])
+        result = helm_template(
+            RELEASE, "helm/agentbarn-api", [*REQUIRED_API_VALUES, f"agentEgress.nodeAddresses={invalid}"]
+        )
         assert result.returncode and "is not an IPv4 address or CIDR" in result.stderr, result.stderr
 
 
