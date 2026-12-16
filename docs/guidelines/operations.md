@@ -311,7 +311,7 @@ credentials.
 choose subsequent models in Platform Settings → Agent Memory. Do not share this key with Agents or attach it to
 an Organization team. The chart runs a pinned startup bridge that sends each
 operation's canonical bank as the model request's `user` field; the existing cost
-CronJob attributes LiteLLM's billed calls to that Organization without reading
+job attributes LiteLLM's billed calls to that Organization without reading
 Hindsight traces. Deployment loads the current key's SHA-256 hash through the hook-generated
 `hindsight-litellm-hashes` Secret into `MEMORY_LITELLM_KEY_HASHES`. The hook retains
 retired hashes so late/replayed calls keep their attribution. Only hashes,
@@ -324,7 +324,7 @@ SHA-256 of its dedicated LiteLLM key. The standard upstream entrypoint does not
 install our bridge and cannot attribute memory spend per Organization.
 
 The enabled gateway chart requires attribution key hashes. Keep the existing
-cost-sync CronJob (every 15 minutes) and LLM-budget-alerts snapshot job (every
+cost-sync job (every 15 minutes) and LLM-budget-alerts snapshot job (every
 5 minutes) running. All Organizations need a successful cost sync and a current
 runtime snapshot before retain/reflect become available. The local `./run.sh`
 stack runs cost sync immediately and every 15 minutes through Compose's
@@ -445,7 +445,7 @@ Admins set a lower limit of their own, a default for their Agents, and a limit p
 Agent. The behaviour contract is in
 [Costs](../features/costs.md#organization-llm-budgets).
 
-Two deployment settings are **required** — the API, its worker, every CronJob and the
+Two deployment settings are **required** — the API, its worker, the jobs worker and the
 migration job all refuse to start without them:
 
 | Setting | Meaning |
@@ -501,7 +501,7 @@ against lifetime spend until the 1st. LiteLLM's only team-wide option is
 Saving a limit writes the row first and then pushes it to LiteLLM. A
 proxy failure returns `502` with the amount already stored, because losing an
 administrator's setting because the proxy blinked is worse than a delayed push. The
-`<release>-llm-budget-reconciler` CronJob pushes stored limits onto every team and
+`<release>-llm-budget-reconciler` job pushes stored limits onto every team and
 Agent key every 15 minutes to repair exactly that kind of drift, logging
 `Organization LiteLLM budgets reconciled`. It then sets every live Agent key's model
 list ([LLM Providers](../features/llm-providers.md#provider-access)), logging
@@ -521,7 +521,7 @@ Run either pass by hand with `make reconcile-llm-budgets` or `make run-llm-budge
 Organization's Owners and Admins are notified — comma separated, each between 1 and
 100, defaulting to `80,100`. A malformed list refuses to boot rather than quietly
 alerting nobody. The value is read by the API and by the
-`<release>-llm-budget-alerts` CronJob, which runs every 5 minutes over every
+`<release>-llm-budget-alerts` job, which runs every 5 minutes over every
 Organization and every Agent key. The same thresholds apply to an Agent's own limit,
 whose alerts go to its creator and Owners. Alerting is informational: the limit is
 enforced in the request path, so the interval only bounds how late someone is told.
@@ -570,11 +570,11 @@ Business events go to the Agent Barn PostHog project (EU) through the `product_a
 - **User privacy.** Analytics never sends user email or full name. The former user-details setting has been removed; stale environment entries have no effect in updated processes. Previously sent personal details require separate PostHog cleanup.
 - **Installation label.** Events use the `WEB_APP_URL` hostname for remote installs, or `local-<first 8 UUID characters>` for localhost, loopback, unspecified IPs, or a missing host. The `installation_environment` property labels these as `remote` or `local`; it does not control telemetry. A developer stack with a custom domain is labelled remote. There is no name override, and URL changes preserve the Installation UUID. See [`../features/product-analytics.md`](../features/product-analytics.md).
 - **`ANALYTICS_POSTHOG_HOST`** and **`ANALYTICS_POSTHOG_PROJECT_TOKEN`** default to the EU host and the Agent Barn project token committed in `api/core/config.py`. Override them only to point an install at a test receiver. The project token is write-only and public by design; never commit a personal API key (`phx_`).
-- **Message counts CronJob.**
-  - `analytics-message-counts` runs at minute 15 each hour (`analyticsMessageCounts.schedule`). It sends the previous closed hour's counts, then that hour's first runs and activations.
-  - The chart renders it only when `analyticsEnabled` is `"true"`.
+- **Message counts job.**
+  - `analytics-message-counts` runs at minute 15 each hour (`api/jobs_app.py`). It sends the previous closed hour's counts, then that hour's first runs and activations.
+  - The jobs worker runs it only when `analyticsEnabled` is `"true"`.
   - Run the same pass by hand with `make report-message-counts`.
-  - It reads `ANALYTICS_*` from the API Secret only. A `kubectl set env` on the Deployments does not reach it, so override the CronJob itself when pointing a test stack at a recording endpoint.
+  - It reads `ANALYTICS_*` from the API Secret only. A `kubectl set env` on the Deployments does not reach it, so set it on the `<release>-jobs` Deployment when pointing a test stack at a recording endpoint.
 - **Outbox volume.** Every successful login writes one Outbox Message and one Event Delivery, and outbox rows are never pruned. Expect `user.logged_in` to dominate the Platform Event Delivery Monitor.
 - **Testing.** Local and staging stacks report to the real project deliberately; filter `installation_environment = remote` and exclude the staging `installation_name` to see production only. Events cannot be removed from the project, so for end-to-end checks of analytics itself set `ANALYTICS_POSTHOG_HOST` to a local recording endpoint.
 
@@ -691,7 +691,7 @@ Organizations on Credit buy more through Stripe Checkout (see `../features/credi
 
 ## Anomaly checks
 
-The `anomaly-checks` CronJob (`anomalyChecks` chart values, `11-59/15 * * * *`) compares
+The `anomaly-checks` job (`anomalyChecks` chart values, `11-59/15 * * * *`) compares
 each Agent of an Organization where [anomaly detection](../features/anomaly-detection.md#when-detection-runs)
 runs with its own last 14 days. It checks nothing until a Platform Administrator turns it on
 in Platform settings → Unusual activity, which a new environment and an upgrade to this
@@ -778,16 +778,17 @@ again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the work
 - **Which jobs run:** all seventeen, including the eight that have no loop service. That
   includes `agent-autostop`, which stops local Agents nobody has used for the idle
   window. Set `JOBS_ENABLED` in `.env` to a comma-separated list to run fewer.
-- **What a job needs:** the same as its CronJob. `volume-alerts` fails without the k3d
+- **What a job needs:** whatever its pass reads. `volume-alerts` fails without the k3d
   cluster and `artifact-purge` without Garage, both of which `./run.sh` starts.
 - **Adding a job:** one `Job(...)` line in `api/jobs_app.py` naming the module whose
-  `main()` is one pass. Job code never imports the engine's SDK. Until the CronJobs are
-  removed it also needs its CronJob template, and `api/tests/unit/test_jobs_app.py` fails
-  when the two disagree on name, schedule, time limit, entry point or retries.
+  `main()` is one pass, with its schedule, time limit and retries, and one line for its
+  switch in the API chart's `agentbarn-api.jobSwitches` helper. Job code never imports the
+  engine's SDK. `api/tests/unit/test_jobs_app.py` fails when the registry and the chart's
+  switches name different jobs, or when one minute would start more than four jobs.
 - **How a run behaves:** each pass is a child process of the worker, so its output is in
   `docker compose --profile hatchet logs jobs` and the end of its stderr is on the failed
   run in the dashboard. A pass is killed at its time limit or when the run is cancelled,
-  and a failed pass is retried as often as its CronJob would be.
+  and a failed pass is retried as often as its `Job(...)` line says.
 - **Starting over:** `docker compose --profile hatchet rm -sf hatchet-lite jobs`, drop the
   `hatchet` database, remove the `hatchet_lite_config` volume and clear
   `HATCHET_CLIENT_TOKEN`. The volume holds the keys that sign tokens, so a token minted
@@ -796,12 +797,10 @@ again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the work
 ### In a cluster
 
 Every deploy installs the engine (the `hatchet` release) and the `agentbarn-api-jobs`
-worker. Every job runs on the engine and no CronJob is deployed. It needs no secret and no
-setting.
-
-| Setting | CI | Operator deploy (`.env.deploy`) | Meaning |
-|---|---|---|---|
-| Jobs on the engine (optional) | variable `JOBS_ON_ENGINE` (`STAGING_JOBS_ON_ENGINE` on staging) | `JOBS_ON_ENGINE` | Comma-separated job names. Only these run on the engine; the others go back to their CronJobs. Unset means every job. |
+worker. Every job runs on the engine; the chart has no CronJobs. It needs no secret and no
+setting. A job whose own chart switch is off (`artifacts.purgeEnabled`, `memory.enabled`,
+`analyticsEnabled` and the like) is left out of the worker's `JOBS_ENABLED` and does not
+run.
 
 - **Passwords:** the chart makes the `hatchet` role's password and the dashboard
   administrator's on the first install and keeps them in the `hatchet` Secret, which
@@ -813,11 +812,10 @@ setting.
   to 30 connections. The engine's queries go through `pgbouncer-app`, which gets a
   `hatchet` pool of 15 and checks the role's password against PostgreSQL itself; its
   schema changes and `LISTEN` sessions connect to `postgres-app` directly.
-- **Sending a job back to its CronJob:** set `JOBS_ON_ENGINE` to the names that
-  should stay on the engine and deploy. The same render gives every other job its CronJob
-  again, so a job never runs in both places. A name that is not a job fails the deploy
-  before anything changes; a job whose own chart switch is off stays off. The CronJob
-  templates stay in the chart for this until the engine has proved itself.
+- **No way back to CronJobs:** the CronJob templates and the `JOBS_ON_ENGINE` setting
+  were removed on 2026-12-16. If the engine or the worker is down, no periodic job runs
+  until it is back; a single pass can still be run by hand with its `make` target or
+  `python -c "from <module> import main; main()"` in an API pod.
 - **Dashboard:** there is no ingress. `kubectl -n <namespace> port-forward svc/hatchet
   8888:8888`, then `http://localhost:8888` as `admin@agent-barn.com` with the password above.
 - **Worker token:** the `hatchet-worker-token` hook Job keeps it in the
@@ -838,7 +836,7 @@ charges nothing; it is a deployment setting (the `tiersMockPayments` API chart v
 default, and must stay off wherever customers pay. Locally, set it in `.env` and restart the
 API. Subscriptions also need a paid Tier offered under **Tiers**.
 
-The `tier-sweep` CronJob (`tierSweep` chart values, every five minutes) finishes
+The `tier-sweep` job (`tierSweep` chart values, every five minutes) finishes
 subscription activations that stopped partway, ends demo subscription periods that have run out (Stripe renews its own), ends subscriptions past due
 for longer than the payment grace period (cancelling them at Stripe), applies the Tier Holds
 of Organizations whose choosing time is up, and stops any held Agent still running. It needs the API's Secret and, like cost sync, the
@@ -855,11 +853,11 @@ a database-wide setting doesn't end it.
 
 ## Idle autostop
 
-The `agent-autostop` CronJob (`agentIdleAutostop` chart values, daily at 03:02 UTC) stops
+The `agent-autostop` job (`agentIdleAutostop` chart values, daily at 03:02 UTC) stops
 running Agents nobody has used for their Organization's idle window
 ([Agents](../features/agents.md#idle-autostop)). Like the Tier sweep it needs the API's
-Secret and the cluster access to stop Agents. `agentIdleAutostop.enabled: false` removes
-the CronJob, which turns autostop off everywhere whatever Organizations chose.
+Secret and the cluster access to stop Agents. `agentIdleAutostop.enabled: false` takes
+the job out of the worker, which turns autostop off everywhere whatever Organizations chose.
 
 The platform policy is set by Platform Administrators in Platform settings → Idle Agents.
 While it is on, its days are the most any Organization gets. Until one saves it, it is two
@@ -874,8 +872,8 @@ these no longer apply:
 
 A run fails (exits non-zero) only when it stopped nothing and at least one Agent or Organization
 failed, which points at the run itself: cluster access or the database. A failing `agent-autostop`
-CronJob means idle Agents are not being stopped anywhere; its logs name each failure. Single
-failures are logged and retried by the next day's run without failing the Job.
+job means idle Agents are not being stopped anywhere; its logs name each failure. Single
+failures are logged and retried by the next day's run without failing the run.
 
 Locally `./run.sh` does not start it, so a development Agent is not stopped under you;
 `docker compose --profile k3d up agent-autostop` runs it once a day and
@@ -1039,7 +1037,7 @@ That editorial process does not change tag, image, or deployment rules.
   dashboards ConfigMap is deliberately not labeled `grafana_dashboard` — the
   cluster's central Grafana imports that label from every namespace.
 - Required GitHub Actions config: secrets `SLACK_ALERTS_WEBHOOK_URL` (incoming webhook for `#alerts`), `GRAFANA_ADMIN_PASSWORD`, and `MONITORING_WEB_PASSWORD` / `STAGING_MONITORING_WEB_PASSWORD` (basic auth on Prometheus and Alertmanager, which agent pods can otherwise reach in-namespace; 12+ alphanumeric, e.g. `openssl rand -hex 16`); variable `GRAFANA_HOST` (DNS must resolve for the http01 challenge). The credits metric polls `GET /key` for the key's `limit_remaining`, using the OpenRouter key saved in Platform Admin settings, or the `OPENROUTER_API_KEY` secret while none is saved; for `OpenRouterCreditsLow` to be meaningful, set a credit limit on that key at openrouter.ai — an unlimited key reports `+Inf`.
-- Volume alerts (AF-543, AF-544) warn when a volume has been 75% full for 15 minutes and are critical at 90%, the levels [environment health](../features/environment-health.md) shows. `AgentVolumeNearlyFull` reads the figures each Agent's health server reports; `PlatformVolumeNearlyFull` reads a `volume-stats` sidecar beside each postgres release, the Prometheus server and Alertmanager (`files/volume_stats.py`, `statvfs` on a read-only mount), and Garage's own `garage_local_disk_*` figures, which its NetworkPolicy lets the Prometheus server scrape. Recording rules in the `agent-barn.volumes` group put them all in one shape by claim name, for the platform and node alerts; `AgentVolumeNearlyFull` keeps reading the Agents' own series. Organizations also hear of their own Agents' volumes by email, from the API's `volume-alerts` CronJob ([Agent storage sizes](../features/agent-storage-sizes.md#how-full-it-is)); `volumeAlerts.enabled: false` in the API chart turns those off for the whole deployment.
+- Volume alerts (AF-543, AF-544) warn when a volume has been 75% full for 15 minutes and are critical at 90%, the levels [environment health](../features/environment-health.md) shows. `AgentVolumeNearlyFull` reads the figures each Agent's health server reports; `PlatformVolumeNearlyFull` reads a `volume-stats` sidecar beside each postgres release, the Prometheus server and Alertmanager (`files/volume_stats.py`, `statvfs` on a read-only mount), and Garage's own `garage_local_disk_*` figures, which its NetworkPolicy lets the Prometheus server scrape. Recording rules in the `agent-barn.volumes` group put them all in one shape by claim name, for the platform and node alerts; `AgentVolumeNearlyFull` keeps reading the Agents' own series. Organizations also hear of their own Agents' volumes by email, from the API's `volume-alerts` job ([Agent storage sizes](../features/agent-storage-sizes.md#how-full-it-is)); `volumeAlerts.enabled: false` in the API chart turns those off for the whole deployment.
   - A figure counts for its volume only when it is no larger than 1.25 times the claim kube-state-metrics reports. On storage that doesn't enforce sizes (local-path, as on the shared k3s cluster) every volume reports its node's disk instead; those figures raise `NodeDiskNearlyFull`, once per node at the fullest figure on it. kube-state-metrics needs to read volume claims for any of this: the shared cluster's tenant Role allows it, and elsewhere `k8s/agent-farm-user.yaml` grants it (`deploy.sh` applies it). Without it every volume alert stays silent rather than alerting on a figure it can't place. The bound is the claim's request, since what a volume was given is on its PersistentVolume, which a tenant cannot read: where storage gives a volume much more than it asked for (a provider's minimum size), these alerts stay quiet, while environment health, which reads the claim's capacity, and the emails still see it.
   - A running Agent reports its volume only once it is updated to a healthz script that does. A volume nothing runs on reports nothing and does not alert.
 - Monitoring verification and its prerequisites live in
@@ -1118,18 +1116,18 @@ That editorial process does not change tag, image, or deployment rules.
   the same `STAGING_`, unprefixed and `PUBLIC_` naming as above. Choose a class that enforces
   volume sizes, such as Ceph RBD: on `local-path` a volume's size is not a limit. A change
   applies to new volumes only; existing ones keep their class until they are moved.
-- **Scheduled snapshots** come from a `<release>-restore-point-schedule` CronJob
-  (`restorePoints.schedule.*`: `cron` every 5 minutes, `intervalMinutes` 360 with 0 to turn
-  snapshots off, `maxPerAgent` 4, `maxConcurrent` 2; disable the CronJob with
+- **Scheduled snapshots** come from a `<release>-restore-point-schedule` job
+  (every 5 minutes; `restorePoints.schedule.*`: `intervalMinutes` 360 with 0 to turn
+  snapshots off, `maxPerAgent` 4, `maxConcurrent` 2; switch the job off with
   `restorePoints.schedule.enabled=false`). It uses the API's kubeconfig and needs the same Job and
   PVC permissions. Each run logs `Scheduled snapshot summary: in_flight started failed`. The
-  oldest snapshots past each Agent's limits are deleted by the reconciliation CronJob below.
+  oldest snapshots past each Agent's limits are deleted by the reconciliation job below.
   `maxConcurrent` exists because each capture Job's 512Mi memory limit counts against the
   namespace's `limits.memory` quota. A run is stopped after 280s (`activeDeadlineSeconds`), so one
   that never finishes cannot hold its quota or, under `concurrencyPolicy: Forbid`, skip every later
   run. Run one pass by hand with `make snapshot-restore-points`.
 - Restore point rows resolve from live Job status when they are read, and a
-  `<release>-restore-point-reconciliation` CronJob resolves the ones nobody reads. It runs every
+  `<release>-restore-point-reconciliation` job resolves the ones nobody reads. It runs every
   10 minutes (`restorePoints.reconciliation.schedule`, disable with
   `restorePoints.reconciliation.enabled=false`) under `concurrencyPolicy: Forbid`, with each run
   stopped after 540s (`activeDeadlineSeconds`, above its own 120s budget), and needs the
@@ -1238,7 +1236,7 @@ the attempt deadline. Non-successful Agent dispatch responses are logged with
 the run identity and HTTP status. A 404 on the workflow step route indicates an
 older trigger server; pause and start that Agent to load the current configuration.
 
-`workflow-maintenance-cronjob.yaml` runs once per minute. It uses the existing
+The `workflow-maintenance` job runs once per minute. It uses the existing
 operator kubeconfig seam, reconciles up to 100 active runs, asks Agents to stop
 fenced sessions and expires text content from up to 100 settled runs per pass.
 Event workers dispatch immediately after committed workflow transitions; the

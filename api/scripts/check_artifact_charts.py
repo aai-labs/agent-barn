@@ -41,33 +41,25 @@ def main() -> None:
         if result.returncode:
             raise RuntimeError(result.stderr)
         items = [item for item in yaml.safe_load_all(result.stdout) if item]
-        jobs = [item for item in items if item["metadata"]["name"] == "artifact-test-artifact-purge"]
-        assert len(jobs) == int(enabled)
+        # artifact-purge runs in the jobs worker, only while purging is on.
+        worker = next(item for item in items if item["metadata"]["name"] == "artifact-test-jobs")
+        worker_env = {
+            entry["name"]: entry.get("value") for entry in worker["spec"]["template"]["spec"]["containers"][0]["env"]
+        }
+        assert ("artifact-purge" in worker_env["JOBS_ENABLED"].split(",")) == enabled
         assert len([item for item in items if item["metadata"]["name"] == "artifact-test-artifact-provisioner"]) == 0
         for item in items:
-            if item["kind"] not in {"Deployment", "CronJob"}:
+            if item["kind"] != "Deployment":
                 continue
-            spec = item["spec"]
-            if item["kind"] == "CronJob":
-                spec = spec["jobTemplate"]["spec"]
-            pod = spec["template"]["spec"]
+            pod = item["spec"]["template"]["spec"]
             for container in pod["containers"]:
                 names = [ref["secretRef"]["name"] for ref in container.get("envFrom", []) if "secretRef" in ref]
-                # The storage move resume CronJob starts Agents, which reads the API's artifact
-                # settings, so it takes the API's environment whole.
-                expected = item["metadata"]["name"] in {
-                    "artifact-test",
-                    "artifact-test-artifact-purge",
-                    "artifact-test-storage-move-resume",
-                }
+                # The jobs worker runs artifact-purge, and storage-move-resume, which starts
+                # Agents and so reads the API's artifact settings: it takes the API's
+                # environment whole.
+                expected = item["metadata"]["name"] in {"artifact-test", "artifact-test-jobs"}
                 assert ("private-artifact-storage" in names) == expected, item["metadata"]["name"]
-                assert ("private-artifact-provisioner" in names) == (
-                    item["metadata"]["name"]
-                    in {"artifact-test", "artifact-test-artifact-purge", "artifact-test-storage-move-resume"}
-                )
-            if item["metadata"]["name"] == "artifact-test-artifact-purge":
-                assert pod["automountServiceAccountToken"] is False
-                assert pod["containers"][0]["command"] == ["python", "-m", "api.domains.artifacts.maintenance"]
+                assert ("private-artifact-provisioner" in names) == expected, item["metadata"]["name"]
         config = next(
             item
             for item in items

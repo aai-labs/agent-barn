@@ -158,7 +158,7 @@ transaction; it never delays the creation response for Garage. Artifacts exposes
 status and an explicit Provision/retry action for existing Agents. Post-response
 API work attempts the request immediately; maintenance recovers interrupted tasks
 and retries failures without changing the key identity. Local Compose runs bounded
-maintenance every ten seconds. The enabled Kubernetes purge CronJob recovers
+maintenance every ten seconds. The enabled purge job recovers
 requests every ten minutes; Helmfile enables it by default. Supply both storage and management Secrets for unattended recovery; direct
 chart installs must set `artifacts.purgeEnabled=true`. Requests remain durable if that
 schedule is disabled, but require an explicit retry or `make purge-artifacts`.

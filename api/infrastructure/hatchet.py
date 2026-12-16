@@ -39,7 +39,7 @@ class HatchetJobEngine:
         return self.hatchet.task(
             name=job.name,
             on_crons=[job.cron],
-            # The CronJobs' `concurrencyPolicy: Forbid`: a tick that finds a run in flight is dropped.
+            # One run of a job at a time: a tick that finds a run in flight is dropped.
             concurrency=ConcurrencyStrategy(expression="'singleton'", max_runs=1, strategy="CANCEL_NEWEST"),
             execution_timeout=timedelta(seconds=job.timeout_seconds) + ENGINE_TIMEOUT_MARGIN,
             retries=job.retries,

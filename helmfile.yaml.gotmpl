@@ -185,8 +185,8 @@ releases:
         value: {{ env "POSTGRES_FIRECRAWL_DB" | required "POSTGRES_FIRECRAWL_DB is required" | quote }}
 
   # The job engine for the platform's periodic jobs
-  # (docs/adr/2026-12-15-hatchet-runs-platform-jobs.md). Every job runs on it
-  # unless JOBS_ON_ENGINE says otherwise (see agentbarn-api below). Its database is a
+  # (docs/adr/2026-12-15-hatchet-runs-platform-jobs.md). Every job runs on it,
+  # in the agentbarn-api release's jobs worker. Its database is a
   # `hatchet` database on postgres-app, owned by a `hatchet` role; the chart's pre-install
   # hook creates both, and the chart makes and keeps the passwords itself.
   - name: hatchet
@@ -417,11 +417,6 @@ releases:
       # Temporary sizing aid; deploy.yml sets it on staging only.
       - name: cgroupSampler.enabled
         value: {{ if eq (env "CGROUP_SAMPLER_ENABLED") "true" }}true{{ else }}false{{ end }}
-      # Every periodic job runs on the job engine and its CronJob is not rendered.
-      # JOBS_ON_ENGINE narrows that to the names given (comma-separated, from
-      # api/jobs_app.py), which sends the others back to their CronJobs.
-      - name: jobsWorker.jobs
-        value: {{ env "JOBS_ON_ENGINE" | default "all" | quote }}
     needs:
       - {{ env "NAMESPACE" | default "agent-farm" }}/hatchet
       - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
