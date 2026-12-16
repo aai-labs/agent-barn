@@ -19,7 +19,7 @@ from api.domains.agents.repository import AgentRepository
 from api.domains.agents.restore_point_job import EXIT_RESTORE_FAILED, EXIT_RESTORE_TOO_LARGE
 from api.domains.agents.service import AgentService
 from api.domains.auth.models import CurrentUserContext
-from api.domains.events.catalog import AGENT_MANAGED_UPDATE_BACKUP_SKIPPED
+from api.domains.events.catalog import AGENT_FAILED, AGENT_MANAGED_UPDATE_BACKUP_SKIPPED
 from api.domains.events.models import OutboxMessage
 from api.domains.restore_points.repository import RestorePointRepository
 from api.domains.restore_points.service import RestorePointService
@@ -527,6 +527,35 @@ def test_a_managed_update_rolls_back_when_the_start_itself_fails():
             assert_that(body["status"], equal_to(AgentStatus.RUNNING.value))
             assert_that(body["last_managed_update"]["outcome"], equal_to(ManagedUpdateOutcome.ROLLED_BACK.value))
             assert_that(starts["count"], equal_to(2))
+
+        with then("nobody is told of the start that failed on the way"):
+            assert_that(_failures(context), equal_to([]))
+
+
+def _failures(context) -> list[tuple[str, bool]]:
+    messages = context.injector.get(PostgresRepositoryDelegate).find_all(OutboxMessage)
+    return [
+        (message.payload["failure_code"], message.payload["send_email"])
+        for message in messages
+        if message.event_name == AGENT_FAILED
+    ]
+
+
+def test_an_update_whose_starts_all_fail_is_reported_once_when_it_ends():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        _succeed_capture_job(context)
+        _k8s(context).get_pod_image.return_value = _OLD_IMAGE
+        _k8s(context).create_deployment.side_effect = RuntimeError("cluster said no")
+
+        with when("neither the new version nor the previous one can start"):
+            _run(context)
+
+        with then("the agent is in ERROR on its previous image, says why, and one failure is raised"):
+            body = _read_agent(context)
+            assert_that(body["status"], equal_to(AgentStatus.ERROR.value))
+            assert_that(body["last_error"]["code"], equal_to("UPDATE_FAILED"))
+            assert_that(_stored_agent(context).pinned_runtime_image, equal_to(_OLD_IMAGE))
+            assert_that(_failures(context), equal_to([("UPDATE_FAILED", True)]))
 
 
 def test_a_cluster_error_while_watching_the_new_pod_rolls_back():

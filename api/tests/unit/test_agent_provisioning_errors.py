@@ -10,6 +10,8 @@ from api.domains.agents.provisioning_errors import (
     model_unavailable_failure,
     normalize_agent_provisioning_error,
     persisted_provisioning_error,
+    runtime_crashed_failure,
+    update_failed_failure,
 )
 
 MODEL_UNAVAILABLE_SUMMARY = (
@@ -192,6 +194,18 @@ def test_an_unexpected_failure_falls_back_to_generic_copy_and_its_exception_type
     assert_that(normalized.code, equal_to("PROVISIONING_FAILED"))
     assert_that(normalized.detail, equal_to("ValueError"))
     assert_that(normalized.display_message, is_not(contains_string("unusable manifest")))
+
+
+def test_an_unrecognized_failure_blames_nothing_in_particular() -> None:
+    ending = "something unexpected went wrong. Try again; if it keeps failing, ask an administrator."
+    for operation, lead in (
+        (AgentProvisioningOperation.START, "The agent could not start"),
+        (AgentProvisioningOperation.BACKUP, "The backup could not be created"),
+        (AgentProvisioningOperation.RESTORE, "The restore could not be completed"),
+    ):
+        failure = normalize_agent_provisioning_error(RuntimeError("model service down"), operation=operation)
+
+        assert_that(failure.summary, equal_to(f"{lead} — {ending}"))
 
 
 def test_cluster_text_quoting_a_secret_value_never_reaches_the_normalized_error() -> None:
@@ -438,6 +452,17 @@ def test_a_model_no_longer_available_says_the_agent_cant_run_and_what_to_do() ->
             ("MODEL_UNAVAILABLE", AgentProvisioningErrorCategory.MODEL_UNAVAILABLE, MODEL_UNAVAILABLE_SUMMARY, None)
         ),
     )
+
+
+def test_a_crash_and_a_failed_update_each_say_what_happened_when_read_back() -> None:
+    crashed, update_failed = runtime_crashed_failure(), update_failed_failure()
+
+    assert_that(crashed.summary, contains_string("The agent crashed"))
+    assert_that(update_failed.summary, contains_string("The agent's update failed"))
+    for failure in (crashed, update_failed):
+        assert_that(
+            persisted_provisioning_error(code=failure.code, detail=None, legacy_message=None), equal_to(failure)
+        )
 
 
 def test_a_stored_model_unavailable_failure_is_rebuilt_from_its_code_without_a_detail() -> None:

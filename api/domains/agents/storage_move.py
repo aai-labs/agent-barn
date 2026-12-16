@@ -176,13 +176,22 @@ class StorageMoveService:
         """
         # One that never stopped, as when the stop itself failed, is left running as it is.
         current = self.repository.get_by_id(agent.id)
+        restarted = True
         if agent.storage_move_restart and current is not None and current.status != AgentStatus.RUNNING:
-            self.agents.start_for_storage_move(agent.id, actor)
+            restarted = self.agents.start_for_storage_move(agent.id, actor)
         self.repository.finish_storage_move(agent.id, outcome, failure_reason=reason)
+        if not restarted:
+            self._report_failed_start(agent.id)
         if backup_id is not None:
             self.restore_points.discard_storage_move_backup(agent.id, backup_id)
             self.repository.forget_storage_move_backup(agent.id, backup_id)
         return True
+
+    def _report_failed_start(self, agent_id: UUID) -> None:
+        try:
+            self.event_delivery_dispatcher.enqueue_immediate(self.repository.record_failure_if_down(agent_id))
+        except Exception:
+            logger.exception("Could not report that agent %s did not start after its storage move", agent_id)
 
     # --- after it: the files are in the backup until a restore succeeds ------------------
 
@@ -223,6 +232,7 @@ class StorageMoveService:
             self.repository.finish_storage_move(
                 agent.id, StorageMoveOutcome.SUCCEEDED, failure_reason=NOT_STARTED_DETAIL
             )
+            self._report_failed_start(agent.id)
             return True
         if backup_id is not None:
             self.restore_points.discard_storage_move_backup(agent.id, backup_id)
@@ -267,11 +277,12 @@ class StorageMoveService:
             failure = self._restore_backup(agent, actor, actor_display)
             if failure is not None:
                 raise RuntimeError(f"The storage move of agent {agent.id} could not recover: {failure}")
-        if agent.storage_move_restart:
-            self.agents.start_for_storage_move(agent.id, actor)
+        restarted = not agent.storage_move_restart or self.agents.start_for_storage_move(agent.id, actor)
         self.repository.finish_storage_move(
             agent.id, StorageMoveOutcome.MOVE_FAILED, failure_reason=agent.storage_move_failure_reason
         )
+        if not restarted:
+            self._report_failed_start(agent.id)
         return True
 
     def _earlier_recovery_restored(self, agent: Agent) -> bool:

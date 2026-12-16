@@ -17,9 +17,10 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   plain Web Chat copy for failed model calls. Since S1, every Agent is also told that
   platform rules win over its own text, and may send a Template's short setup list once,
   and the contradictions found in the platform Templates are fixed.
-- In transition: none.
-- Next: S2 remembers and stops re-asking.
-- Later: S3 failures and progress visible; S4 see schedules; S5 control schedules.
+- Delivered from S3a: emails to the people responsible when an Agent fails.
+- In transition: S3a, failures and crashes.
+- Next: S2 remembers and stops re-asking; the rest of S3a (crash check, Web Chat, Tasks).
+- Later: S3b progress and failure replies in chat apps; S4 see schedules; S5 control schedules.
 - Blockers: none.
 
 ## Results
@@ -36,6 +37,17 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-16 — AF-511 — S3a, failure emails
+
+- Delivered: an Agent that ends in `ERROR` emails its creator and Owners why, at most once
+  an hour. A failure of a shared pod is one email that also reaches the Bots' owners
+  ([agents](../agents.md#failure-emails)).
+- Changed: new Event `agent.failed`; a failed update and a crash have their own plain
+  reasons; a failure we don't recognize no longer blames Kubernetes; a stop caused by a
+  failure no longer sends the "stopped" email as well. One
+  migration adds the columns the failure emails and the crash check use.
+- Follow-up: the crash check.
 
 ### 2026-12-14 — AF-556 — platform Templates follow the platform rules
 

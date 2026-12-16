@@ -170,6 +170,8 @@ from api.domains.agents.provisioning_errors import (
     model_unavailable_failure,
     normalize_agent_provisioning_error,
     persisted_provisioning_error,
+    runtime_crashed_failure,
+    update_failed_failure,
 )
 from api.domains.agents.repository import (
     AgentRepository,
@@ -346,6 +348,10 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     if failure is None:
         agent.status = AgentStatus.STOPPED
         return
+    _set_failure(agent, failure)
+
+
+def _set_failure(agent: Agent, failure: NormalizedAgentProvisioningError) -> None:
     agent.status = AgentStatus.ERROR
     agent.last_error = failure.display_message
     agent.last_error_code = failure.code
@@ -1069,7 +1075,7 @@ class AgentService:
                         and not self._failed_for_good(pod_name, reason)
                     ):
                         return
-                    self._record_provisioning_failure(current, RuntimeError("Agent runtime exited"))
+                    self._record_provisioning_failure(current, runtime_crashed_failure())
                     agent.status = current.status
                     agent.last_error = current.last_error
                     agent.last_error_code = current.last_error_code
@@ -3077,7 +3083,16 @@ class AgentService:
         except Exception:
             logger.exception("Could not remove the runtime of agent %s after its start was refused", agent.id)
 
-    def _record_provisioning_failure(self, agent: Agent, exc: Exception) -> HTTPException:
+    def _save_failure(self, agent: Agent) -> None:
+        pod = self.repository.get_by_id(pod_agent_id(agent))
+        in_operation = pod is not None and (managed_update_in_flight(pod) or storage_move_unfinished(pod))
+        self.event_delivery_dispatcher.enqueue_immediate(
+            self.repository.save_with_failure_event(agent, report=not in_operation)
+        )
+
+    def _record_provisioning_failure(
+        self, agent: Agent, cause: Exception | NormalizedAgentProvisioningError
+    ) -> HTTPException:
         """Persist a sanitized failure on the Agent and build the error to raise.
 
         The full exception is already in the logs; only the normalized form is
@@ -3090,17 +3105,15 @@ class AgentService:
             logger.exception("Could not terminate failed runtime for agent %s", agent.id)
         self.integrations.set_state(agent.id, "failed")
         self.credential_gateway.revoke_for_agent(agent.id, agent.organization_id)
-        normalized = (
-            model_unavailable_failure()
-            if isinstance(exc, ModelUnavailable)
-            else normalize_agent_provisioning_error(exc)
-        )
-        agent.status = AgentStatus.ERROR
-        agent.last_error = normalized.display_message
-        agent.last_error_code = normalized.code
-        agent.last_error_detail = normalized.detail
+        if isinstance(cause, NormalizedAgentProvisioningError):
+            normalized = cause
+        elif isinstance(cause, ModelUnavailable):
+            normalized = model_unavailable_failure()
+        else:
+            normalized = normalize_agent_provisioning_error(cause)
+        _set_failure(agent, normalized)
         try:
-            self.repository.save(agent)
+            self._save_failure(agent)
         except Exception:
             # A database fault is one of the things that lands here, and it would
             # raise again on this write. The caller still gets the classified cause.
@@ -4324,7 +4337,10 @@ class AgentService:
             bot_failure = failure if bot.id in failed_ids else None
             record_stop(bot, bot_failure)
             self.integrations.set_state(bot.id, "stopped" if bot_failure is None else "failed")
-            self.repository.save(bot)
+            if bot_failure is None:
+                self.repository.save(bot)
+            else:
+                self._save_failure(bot)
 
     def _fail_bots(self, parent: Agent) -> None:
         ns = self.config.k8s_namespace
@@ -4683,9 +4699,9 @@ class AgentService:
         agent = self.repository.get_by_id(agent_id)
         if agent is None:
             return
-        agent.status = AgentStatus.ERROR
+        _set_failure(agent, update_failed_failure())
         agent.pinned_runtime_image = previous_image
-        self.repository.save(agent)
+        self.event_delivery_dispatcher.enqueue_immediate(self.repository.save_with_failure_event(agent))
         self.repository.record_managed_update_outcome(
             agent_id, ManagedUpdateOutcome.ROLLBACK_FAILED, restore_point_id=backup_id
         )

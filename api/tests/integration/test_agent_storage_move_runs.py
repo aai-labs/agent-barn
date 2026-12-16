@@ -56,6 +56,8 @@ from api.domains.agents.restore_point_job import EXIT_RESTORE_FAILED, EXIT_RESTO
 from api.domains.agents.storage_move import NOT_STOPPED_DETAIL, StorageMoveService
 from api.domains.agents.storage_move_resume import StorageMoveResumeRunner
 from api.domains.events import ActorIdentity, ActorIdentityType
+from api.domains.events.catalog import AGENT_FAILED
+from api.domains.events.models import OutboxMessage
 from api.domains.restore_points.repository import RestorePointRepository
 from api.infrastructure.kubernetes import KubernetesClient
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
@@ -414,6 +416,47 @@ def test_a_move_whose_agent_does_not_come_back_up_keeps_its_backup():
             [backup] = _backups(context)
             assert_that(backup.status, equal_to(RestorePointStatus.READY))
             assert_that(agent.storage_move_restore_point_id, equal_to(backup.id))
+
+
+def _failed_agents(context) -> list[str]:
+    return [
+        message.payload["agent_id"]
+        for message in _delegate(context).find_all(OutboxMessage)
+        if message.event_name == AGENT_FAILED
+    ]
+
+
+@pytest.mark.parametrize(
+    ("cluster", "outcome"),
+    [
+        ({}, StorageMoveOutcome.SUCCEEDED),
+        ({"capture_ok": False}, StorageMoveOutcome.BACKUP_FAILED),
+        ({"restores": ("failed", "ok")}, StorageMoveOutcome.MOVE_FAILED),
+    ],
+    ids=["moved", "unchanged", "recovered"],
+)
+def test_a_move_whose_agent_cannot_start_again_is_reported_once(cluster, outcome):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        small = _small(context)
+        _Cluster(context, content_bytes=1 * GIB, **cluster)
+        _k8s(context).create_deployment.side_effect = RuntimeError("cluster said no")
+
+        with when("the move ends but the Agent cannot be started"):
+            _move(context, small, restart=True)
+
+        with then("the Agent is in ERROR and one failure is raised"):
+            agent = _stored_agent(context)
+            assert_that((agent.status, agent.storage_move_outcome), equal_to((AgentStatus.ERROR, outcome)))
+            assert_that(_failed_agents(context), equal_to([str(agent.id)]))
+
+
+def test_a_move_of_a_stopped_agent_in_error_raises_nothing():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.ERROR)]) as context:
+        _Cluster(context, content_bytes=1 * GIB)
+
+        _move(context, _small(context), restart=False)
+
+        assert_that(_failed_agents(context), equal_to([]))
 
 
 # --- a move that stops before the old volume goes ---------------------------------------

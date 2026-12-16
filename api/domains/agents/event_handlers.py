@@ -7,8 +7,12 @@ from uuid import UUID
 from injector import inject
 
 from api.core.config import Config
+from api.domains.agents.models import AgentStatus
+from api.domains.agents.provisioning_errors import persisted_provisioning_error
 from api.domains.agents.repository import AgentRepository
 from api.domains.events.catalog import (
+    AGENT_FAILED,
+    AGENT_FAILURE_EMAIL_HANDLER,
     AGENT_LIFECYCLE_EMAIL_HANDLER,
     AGENT_LLM_BUDGET_EMAIL_HANDLER,
     AGENT_LLM_BUDGET_EXHAUSTED,
@@ -55,6 +59,8 @@ class AgentLifecycleEmailHandler:
         if event.organization_id is None:
             raise TerminalEventHandlerError("Agent lifecycle event requires an Organization")
         agent_name = str(event.payload["agent_name"])
+        if event.event_name == AGENT_STOPPED and event.payload.get("new_status") == AgentStatus.ERROR.value:
+            return
         action = "started" if event.event_name == AGENT_STARTED else "stopped"
         # Only a stop made by idle autostop carries it; that email says why and links to the Agent.
         idle_days = event.payload.get("idle_days") if event.event_name == AGENT_STOPPED else None
@@ -103,6 +109,69 @@ class AgentLifecycleEmailHandler:
             raise TerminalEventHandlerError(
                 f"Agent lifecycle email permanently failed for {len(terminal_recipients)} recipient(s)"
             )
+
+
+@inject
+@dataclass
+class AgentFailureEmailHandler:
+    repository: AgentRepository
+    email_service: EmailService
+    config: Config
+
+    name: ClassVar[str] = AGENT_FAILURE_EMAIL_HANDLER
+    supported_events: ClassVar[Sequence[SupportedEvent]] = (SupportedEvent(AGENT_FAILED, 1),)
+
+    def handle(self, event: DomainEventEnvelope, context: EventDeliveryContext) -> None:
+        if event.organization_id is None:
+            raise TerminalEventHandlerError("Agent failure event requires an Organization")
+        if not event.payload["send_email"]:
+            return
+        agent_id = UUID(str(event.payload["agent_id"]))
+        agent_name = str(event.payload["agent_name"])
+        failure = persisted_provisioning_error(
+            code=str(event.payload["failure_code"]), detail=None, legacy_message=None
+        )
+        assert failure is not None
+        body = f"{failure.summary} Until it runs again, it won't answer messages or run its schedules."
+        link = f"{self.config.web_app_url}/dashboard/{event.organization_id}/agents/{agent_id}"
+        already_notified = self.repository.find_notified_lifecycle_email_recipients(context.delivery_id)
+        retryable: list[str] = []
+        terminal: list[str] = []
+        for recipient in self.repository.find_lifecycle_email_recipients(
+            agent_id, event.organization_id, for_failure=True
+        ):
+            if recipient.email in already_notified:
+                continue
+            owned = f"a Bot that runs in {agent_name}" if recipient.through_bot else agent_name
+            try:
+                self.email_service.send_agent_failure_email(
+                    receiver_email=recipient.email,
+                    receiver_name=recipient.full_name,
+                    headline=f"{agent_name} isn't running",
+                    body=body,
+                    link=None if recipient.through_bot else link,
+                    reason=f"You received this because you own {owned}.",
+                )
+            except RetryableEmailSendingException:
+                retryable.append(recipient.email)
+                continue
+            except TerminalEmailSendingException:
+                terminal.append(recipient.email)
+                continue
+            except Exception:
+                logger.exception("Unexpected error sending agent failure email")
+                retryable.append(recipient.email)
+                continue
+            try:
+                self.repository.record_lifecycle_email_recipient_notified(context.delivery_id, recipient.email)
+            except Exception:
+                logger.exception("Could not record an agent failure email as sent")
+                retryable.append(recipient.email)
+
+        if retryable:
+            raise RetryableEventHandlerError(f"{len(retryable)} agent failure email(s) failed transiently")
+        if terminal:
+            raise TerminalEventHandlerError(f"{len(terminal)} agent failure email(s) cannot be delivered")
 
 
 def _format_usd(value: float, limit: float) -> str:
