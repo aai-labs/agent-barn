@@ -920,21 +920,21 @@ def _hermes_schedules() -> list[dict]:
     return entries
 
 
-def _openclaw_schedule_text(schedule: object) -> str:
-    if not isinstance(schedule, dict):
-        return ""
-    kind = schedule.get("kind")
+def _openclaw_schedule_text(schedule: Any) -> str:
+    fields = schedule if isinstance(schedule, dict) else {}
+    kind = fields.get("kind")
     if kind == "cron":
-        expr = str(schedule.get("expr") or "")
-        return f"{expr} ({schedule['tz']})" if schedule.get("tz") else expr
-    if kind == "every" and isinstance(schedule.get("everyMs"), int):
-        minutes = schedule["everyMs"] // 60_000
+        expr = str(fields.get("expr") or "")
+        return f"{expr} ({fields['tz']})" if fields.get("tz") else expr
+    every = fields.get("everyMs")
+    if kind == "every" and isinstance(every, int):
+        minutes = every // 60_000
         for unit, size in (("d", 1440), ("h", 60)):
             if minutes and minutes % size == 0:
                 return f"every {minutes // size}{unit}"
-        return f"every {minutes}m" if minutes else f"every {schedule['everyMs'] // 1000}s"
+        return f"every {minutes}m" if minutes else f"every {every // 1000}s"
     if kind == "at":
-        return f"once at {schedule['at']}" if schedule.get("at") else "once"
+        return f"once at {fields['at']}" if fields.get("at") else "once"
     return str(kind or "")
 
 
@@ -964,7 +964,9 @@ def _openclaw_runs(job_id: str) -> list[tuple[datetime, str]]:
     entries = payload.get("entries") if isinstance(payload, dict) else None
     runs = []
     for entry in entries if isinstance(entries, list) else []:
-        at = _iso_from_ms(entry.get("runAtMs") or entry.get("ts")) if isinstance(entry, dict) else None
+        if not isinstance(entry, dict):
+            continue
+        at = _iso_from_ms(entry.get("runAtMs") or entry.get("ts"))
         if at is None:
             continue
         reply = str(entry.get("summary") or "") if entry.get("status") == "ok" else ""
@@ -979,7 +981,8 @@ def _openclaw_schedules() -> list[dict]:
         histories = list(pool.map(lambda job: _openclaw_runs(str(job["id"])), jobs))
     entries = []
     for job, runs in zip(jobs, histories, strict=True):
-        state = job.get("state") if isinstance(job.get("state"), dict) else {}
+        stored = job.get("state")
+        state: dict[str, Any] = stored if isinstance(stored, dict) else {}
         entries.append(
             _schedule_entry(
                 job,

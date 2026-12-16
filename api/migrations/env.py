@@ -8,6 +8,7 @@ from sqlmodel import SQLModel
 
 import api.domains.agent_memory.models
 import api.domains.agent_memory.platform_models
+import api.domains.agent_schedules.models
 import api.domains.agent_settings.models
 import api.domains.agent_sizes.models
 import api.domains.agent_storage_sizes.models
