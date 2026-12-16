@@ -55,7 +55,7 @@ Other state directories must be outside the repository. Secret key imports trave
 through stdin rather than CLI arguments, keeping them out of exec request URLs,
 audit metadata, process listings and Docker exec events.
 The root `compose.yml` includes `docker/garage/compose.yml`: Garage is a required
-service in the main application project, alongside the API and purge worker.
+service in the main application project, alongside the API and the jobs worker that runs the cleanup.
 The helper prepares private Garage configuration and the API/cleanup control-plane
 credential. The API starts each requested bucket/key after the response. It also refreshes the non-secret saved path,
 port and volume prefix (`GARAGE_SAVED_*`) in the existing ignored application
@@ -66,7 +66,7 @@ volumes retain their exact names when adopting an older standalone local store;
 the helper stops/removes only its old Garage container before starting the main
 project's replacement. Keys, node identity and bytes remain unchanged. The local S3
 port is published only on loopback for native development/operator access, never for
-browser downloads. Compose API/purge use the private `garage:3900` service address.
+browser downloads. The Compose API and jobs worker use the private `garage:3900` service address.
 Repeated startup reuses identities, endpoint and volumes. S3 and native-management ports are published only on loopback; RPC/website
 endpoints are not published and website serving is disabled.
 `GARAGE_S3_PORT` is optional: it defaults to 3900 and only selects the loopback
@@ -91,10 +91,11 @@ app links. That endpoint-only operation does not migrate legacy shared-bucket
 files into the new per-Agent layout. HTTP is for trusted local
 storage traffic; externally shared app links use the existing app HTTPS origin.
 
-Run `./run.sh` for normal startup. Garage and the bounded ten-second maintenance worker
-are required, with no profile opt-in. The launcher prepares configuration and
-bootstraps Garage before API/purge containers load their credentials; those services
-also depend on Garage health in Compose. On first setup, use the launcher or
+Run `./run.sh` for normal startup. Garage is required, with no profile opt-in, and the
+bounded maintenance pass runs every ten minutes as the `artifact-purge` job in the jobs
+worker ([job engine](operations.md#job-engine)) that `./run.sh` starts. The launcher
+prepares configuration and bootstraps Garage before the API and jobs containers load
+their credentials; both also depend on Garage health in Compose. On first setup, use the launcher or
 `make garage-up` after application `.env` setup and before invoking bare
 `docker compose up`: starting Garage needs the generated private files. Root
 Compose parsing, db/redis-only Make targets and `./stop.sh` work without `.garage/`.
@@ -105,11 +106,11 @@ Compose uses a separate `.garage-unconfigured` path and
 bare Compose attempt can leave these empty sentinel volumes, but they never match
 the real store's initialization guard. Normal `make garage-up` remains recoverable.
 After successful bootstrap, operators may remove those two explicitly named sentinel
-volumes if unused; never remove the configured store volumes. Subsequent `docker compose up` includes Garage and
-purge automatically; `./stop.sh` stops them with the rest of the stack. Failed cleanup passes retry on the next interval,
+volumes if unused; never remove the configured store volumes. Subsequent `docker compose up` includes Garage
+automatically, and `make jobs-up` starts the worker that runs the cleanup; `./stop.sh` stops them with the rest of the stack. Failed cleanup passes retry on the next run,
 including when an initial pass precedes completion of API migrations.
 `.garage/application.env` contains only the private S3 endpoint; it has no
-credentials or bucket naming configuration. API/purge read it. Both also read `.garage/provisioner.env` containing
+credentials or bucket naming configuration. The API and the jobs worker read it. Both also read `.garage/provisioner.env` containing
 `ARTIFACT_PROVISIONER_URL/TOKEN`. The retained file/setting names describe the
 management client, not a separate running provisioner. Compose blanks management
 authority in other workloads and shared data keys everywhere, even if an operator
@@ -120,7 +121,7 @@ an already running stack, migrate and recreate these processes:
 ```sh
 make migrate
 docker compose up -d --no-deps api
-docker compose up -d artifact-purge
+make jobs-up
 # Upgrade only: stop/remove the retired worker if it exists.
 docker compose rm -sf artifact-provisioner
 ```

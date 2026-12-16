@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One-command local dev stack: validates .env, brings up the k3d cluster +
 # LiteLLM, loads agent base images (skipping any already in the cluster),
-# runs migrations, then starts db/pgbouncer/redis/api/worker/sync-engine/cost-sync/tier-sweep/anomaly-checks/restore-point-scheduler/restore-point-reconciler/communications/memory/credential-gateway/ui
-# in Docker with hot reload.
+# runs migrations, then starts db/pgbouncer/redis/api/worker/sync-engine/communications/memory/credential-gateway/ui
+# in Docker with hot reload, and the job engine with the worker that runs the periodic jobs.
 #
 # Usage:
 #   ./run.sh            start everything, then follow logs (Ctrl-C detaches;
@@ -112,12 +112,17 @@ ${COMPOSE} run --rm --no-deps --workdir /app/api \
   -e "ALEMBIC_DB_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}" \
   api python -m alembic upgrade head
 
-step "Building and starting api, worker, sync-engine, cost-sync, tier-sweep, anomaly-checks, budget-snapshots, workflow-maintenance, restore-point-scheduler, restore-point-reconciler, communications, memory, credential-gateway, ui, artifact-purge"
+step "Building and starting api, worker, sync-engine, communications, memory, credential-gateway, ui"
 if [[ ",${COMPOSE_PROFILES:-}," == *",local-hindsight,"* ]]; then
   step "Starting local Hindsight database and backend"
   ${COMPOSE} up -d hindsight-db hindsight
 fi
-${COMPOSE} up -d --build api worker sync-engine cost-sync tier-sweep anomaly-checks budget-snapshots workflow-maintenance restore-point-scheduler restore-point-reconciler communications memory credential-gateway ui artifact-purge
+${COMPOSE} up -d --build api worker sync-engine communications memory credential-gateway ui
+
+# The periodic jobs (api/jobs_app.py) run only on the engine; see
+# docs/guidelines/operations.md#job-engine.
+step "Starting the job engine and the jobs worker"
+bash docker/hatchet/jobs-up.sh
 
 # Prints a boxed row padded to the border width, measuring visible width only
 # (ANSI color/bold codes stripped before computing the pad) so values of any

@@ -324,11 +324,10 @@ install our bridge and cannot attribute memory spend per Organization.
 The enabled gateway chart requires attribution key hashes. Keep the existing
 cost-sync job (every 15 minutes) and LLM-budget-alerts snapshot job (every
 5 minutes) running. All Organizations need a successful cost sync and a current
-runtime snapshot before retain/reflect become available. The local `./run.sh`
-stack runs cost sync immediately and every 15 minutes through Compose's
-`cost-sync` service. Restart that service after changing its Python code or
-environment. Compose's `budget-snapshots` service refreshes runtime snapshots immediately
-and every five minutes. Restart it after changes to code or environment. Host-run setups also need cost sync
+runtime snapshot before retain/reflect become available. Locally the
+[jobs worker](#job-engine) that `./run.sh` starts runs both on the same schedules
+(`cost-sync` and `llm-budget-alerts`); restart it with `make jobs-up` after changing
+their environment. Host-run setups also need cost sync
 on its schedule (`cd api && uv run python -c "from api.domains.costs.sync import main; main()"`). See
 [Costs](../features/costs.md#organization-llm-budgets) for freshness
 requirements, 429/503 behavior, and the observed-spend limitation. The gateway
@@ -432,8 +431,7 @@ rather than squashed, preserving saved records, grants, and development data.
 Migration `e81c2a97b4f3` also joins the memory team-key history with staging's
 Personal API Keys history. Run migrations before restarting API processes after integrating staging. Both
 `ORGANIZATION_DEFAULT_LLM_BUDGET_USD` and `AGENT_DEFAULT_LLM_BUDGET_USD` are required;
-set them before startup. The new local `budget-snapshots` service uses the same
-`--watch` loop as the budget job entry point, refreshing every five minutes.
+set them before startup.
 
 ## Organization LLM budgets
 
@@ -697,8 +695,8 @@ release both start without; each run also stops detection for Organizations no l
 figures it reads are as fresh as they get; it reads them only up to the last completed sync.
 It needs only the API's Secret (the database), no cluster access. An Agent whose check
 fails is logged and the rest are still checked; the Job succeeds and the next run retries
-that Agent. Only a run that cannot check at all (no database) fails the Job. Locally, `./run.sh` runs it as Compose's
-`anomaly-checks` service every 15 minutes; `make run-anomaly-checks` runs one pass from the
+that Agent. Only a run that cannot check at all (no database) fails the Job. Locally the
+[jobs worker](#job-engine) runs it too; `make run-anomaly-checks` runs one pass from the
 host.
 
 ## Activity review
@@ -713,9 +711,8 @@ retried; the next pass carries on from what was recorded. It uses the database a
 LiteLLM only. Its log lines (`Reviewed N agents in M organizations`, counting only Agents with activity) are in
 the worker's log, and its runs in the engine's dashboard. An Agent whose review fails is
 logged and retried next pass; after an hour of failures the review moves past that
-Agent's backlog with a warning. Locally it has no Compose loop service: it runs only
-in the worker `make jobs-up` starts, and `make run-activity-review` runs one pass from
-the host.
+Agent's backlog with a warning. Locally the [jobs worker](#job-engine) runs it too;
+`make run-activity-review` runs one pass from the host.
 
 ## Connection pooling (PgBouncer)
 
@@ -755,31 +752,30 @@ sizes and what code may not do behind it;
 
 Periodic jobs are moving onto a self-hosted Hatchet engine
 ([ADR](../adr/2026-12-15-hatchet-runs-platform-jobs.md),
-[delivery state](../features/platform-jobs/CHANGELOG.md)). Locally the engine is opt-in:
+[delivery state](../features/platform-jobs/CHANGELOG.md)). Locally too, the engine is the
+only thing that runs them: `./run.sh` starts it and the jobs worker as its last step, and
+there are no Compose loop services.
 
-```bash
-./run.sh --detach   # the usual stack first
-make jobs-up        # engine + jobs worker; stops the loop services that run the same jobs
-```
+`make jobs-up` (`docker/hatchet/jobs-up.sh`) is that step on its own, and safe to repeat:
+run it to restart the worker or to bring the engine back without the rest of `./run.sh`.
+It creates a `hatchet` database on the app Postgres server, starts `hatchet-lite` (whose
+queries go through [the pooler](#connection-pooling-pgbouncer), with its schema changes
+and pub/sub listeners direct), mints a one-year worker token into `.env` as
+`HATCHET_CLIENT_TOKEN` when none is set, and starts the `jobs` worker. It also removes
+the containers of the retired loop services (`cost-sync`, `anomaly-checks` and the rest)
+left by a stack started before they were removed, so no job runs twice. `./stop.sh`
+stops the engine and the worker with everything else.
 
-`make jobs-up` (`docker/hatchet/jobs-up.sh`) is safe to repeat. It creates a `hatchet`
-database on the app Postgres server, starts `hatchet-lite` (whose queries go through
-[the pooler](#connection-pooling-pgbouncer), with its schema changes and pub/sub
-listeners direct), mints a one-year worker token
-into `.env` as `HATCHET_CLIENT_TOKEN` when none is set, stops the Compose loop services
-(`cost-sync`, `tier-sweep`, `anomaly-checks`, `workflow-maintenance`,
-`agent-autostop`,
-`restore-point-scheduler`, `restore-point-reconciler`, `budget-snapshots`,
-`artifact-purge`) and starts the `jobs` worker. `./run.sh` starts those loop services
-again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the worker.
+Without the engine, nothing runs the jobs locally. A job's `make run-…` target runs one
+pass from the host.
 
 - **Dashboard:** `http://localhost:8888` (`HATCHET_PORT`), bound to loopback. Sign in as
   `admin@example.com` with `HATCHET_ADMIN_PASSWORD` (default `Admin123!!`, read only when
   the engine first starts). Sign-up is off, so there is one tenant and the worker's token
   belongs to it.
-- **Which jobs run:** all eighteen, including the eight that have no loop service. That
-  includes `agent-autostop`, which stops local Agents nobody has used for the idle
-  window. Set `JOBS_ENABLED` in `.env` to a comma-separated list to run fewer.
+- **Which jobs run:** all eighteen, as in a cluster. That includes `agent-autostop`,
+  which stops local Agents nobody has used for the idle window. Set `JOBS_ENABLED` in
+  `.env` to a comma-separated list to run fewer, then `make jobs-up`.
 - **What a job needs:** whatever its pass reads. `volume-alerts` fails without the k3d
   cluster and `artifact-purge` without Garage, both of which `./run.sh` starts.
 - **Adding a job:** one `Job(...)` line in `api/jobs_app.py` naming the module whose
@@ -871,8 +867,8 @@ subscription activations that stopped partway, ends demo subscription periods th
 for longer than the payment grace period (cancelling them at Stripe), applies the Tier Holds
 of Organizations whose choosing time is up, and stops any held Agent still running. It needs the API's Secret and, like cost sync, the
 cluster access to stop and restart Agents and
-the LiteLLM master key to push credit. Locally, `./run.sh` runs it as Compose's
-`tier-sweep` service every five minutes; `make run-tier-sweep` runs one pass from the host.
+the LiteLLM master key to push credit. Locally the [jobs worker](#job-engine) runs it
+too; `make run-tier-sweep` runs one pass from the host.
 A Platform Administrator can end a demo subscription's period immediately from the Platform
 Organization page (**End period now**).
 
@@ -905,8 +901,9 @@ failed, which points at the run itself: cluster access or the database. A failin
 job means idle Agents are not being stopped anywhere; its logs name each failure. Single
 failures are logged and retried by the next day's run without failing the run.
 
-Locally `./run.sh` does not start it, so a development Agent is not stopped under you;
-`docker compose --profile k3d up agent-autostop` runs it once a day and
+Locally the [jobs worker](#job-engine) runs it daily too, so a development Agent nobody
+has used for the idle window (seven days unless Platform settings say otherwise) is
+stopped like anywhere else. To keep yours running, list every other job in `JOBS_ENABLED`;
 `make run-agent-autostop` runs one pass from the host.
 
 ## Staging environment

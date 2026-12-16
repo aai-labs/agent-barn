@@ -293,7 +293,7 @@ session history like any other assistant message.
 
 ## Operational
 
-- Local `./run.sh` starts the Compose `cost-sync` service: it syncs immediately and every 15 minutes using the same entrypoint with `--watch`. Runs never overlap; a failed run retries on the next interval. The UI reads imported records, so calls recorded only in LiteLLM stay invisible until this job runs.
+- Locally the jobs worker that `./run.sh` starts runs the same `cost-sync` job every 15 minutes ([job engine](../guidelines/operations.md#job-engine)); `cd api && uv run python -c "from api.domains.costs.sync import main; main()"` runs one pass now. Runs never overlap; a failed run is retried as its registry line says. The UI reads imported records, so calls recorded only in LiteLLM stay invisible until this job runs.
 - The job runs every 15 minutes, one run at a time. `COST_SYNC_MAX_RUNTIME_SECONDS` must stay below the schedule interval: an overrunning pass does not overlap, it silently costs the next tick.
 - Unlike the event reconciler, this job talks to the Kubernetes API — it reads the LiteLLM master key from the `litellm` Secret. It needs the service account, `K8S_NAMESPACE`, `K8S_KUBECONFIG_PATH` and the mounted kubeconfig, or it fails on first run with `Secret 'litellm' not found`.
 - `/spend/logs/v2` needs the LiteLLM **master** key; the virtual key in `litellmApiKeySecretName` cannot authenticate it.

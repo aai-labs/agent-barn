@@ -200,7 +200,8 @@ the cluster is up.
 This validates `.env`, bootstraps persistent private Garage storage, brings up
 the k3d cluster and LiteLLM, builds and loads the agent base images, starts `db`
 and `redis`, runs database migrations, then starts `api`, `worker`, `sync-engine`,
-`communications`, `memory`, `artifact-purge`, `workflow-maintenance`, and `ui` with hot reload and follows
+`communications`, `memory` and `ui` with hot reload, then the job engine and the
+`jobs` worker that runs the periodic jobs ([job engine](docs/guidelines/operations.md#job-engine)), and follows
 the logs. `Ctrl-C` detaches without stopping anything; use `./run.sh --detach`
 to skip the logs entirely.
 
@@ -438,7 +439,7 @@ maintenance automatically. After signing in, check storage with:
 ```bash
 make garage-status
 # The application services and Garage should be running:
-docker compose ps garage api artifact-purge ui
+docker compose --profile hatchet ps garage api jobs ui
 ```
 
 Open an Agent's **Artifacts** tab. A new Agent queues private storage setup without
@@ -482,7 +483,7 @@ restore and cluster installation are documented in [Garage operations](docs/guid
 | --- | --- |
 | Storage unavailable / not configured | Confirm Docker is running, run `make garage-up`, then restart the API so it loads generated settings. Check `make garage-status`. |
 | Garage cannot start on port 3900 | Set `GARAGE_S3_PORT` in `.env` before the first `make garage-up`. Existing initialized stores keep their saved port; follow the operations guide to migrate or restore. |
-| Provisioning failed or stays pending | Check `docker compose logs --tail=100 api artifact-purge garage`; in native development run `make purge-artifacts` and retry from Artifacts. |
+| Provisioning failed or stays pending | Check `docker compose --profile hatchet logs --tail=100 api jobs garage`; in native development run `make purge-artifacts` and retry from Artifacts. |
 | Download links use the wrong host/port | `WEB_APP_URL` must match the UI origin that download clients can reach. Adjust it for a second worktree and restart the API. |
 | A file uses the previous storage layout | This PR deliberately does not migrate old shared-bucket files. Re-upload or plan a verified migration; provisioning a new bucket does not move old bytes. |
 | Delete reports an active pin | The owning run or review must release its reference through its lifecycle before deletion. |
