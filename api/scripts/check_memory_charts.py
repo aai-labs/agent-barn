@@ -23,6 +23,28 @@ def render(chart: str, values: dict[str, Any]) -> list[dict[str, Any]]:
     return [document for document in yaml.safe_load_all(result.stdout) if document]
 
 
+SETTINGS_PATH = "/memory/runtime/v1/model"
+
+
+def routes_settings_path(rule_path: dict[str, Any]) -> bool:
+    """Whether an Ingress path would send the settings route's path to its backend."""
+    if rule_path.get("pathType") == "Exact":
+        return rule_path["path"] == SETTINGS_PATH
+    prefix = rule_path["path"].rstrip("/")
+    return SETTINGS_PATH == prefix or SETTINGS_PATH.startswith(prefix + "/")
+
+
+def paths_routed_to(documents: list[dict[str, Any]], service: str) -> list[dict[str, Any]]:
+    return [
+        rule_path
+        for document in documents
+        if document["kind"] == "Ingress"
+        for rule in document["spec"]["rules"]
+        for rule_path in rule["http"]["paths"]
+        if rule_path["backend"]["service"]["name"] == service
+    ]
+
+
 def main() -> None:
     compose = yaml.safe_load((ROOT / "compose.yml").read_text())
     services = compose["services"]
@@ -170,6 +192,16 @@ def main() -> None:
         port["name"] == "memory-runtime" and port["port"] == port["targetPort"] == 8004
         for port in api_service["spec"]["ports"]
     )
+    # The product API port also serves the settings route, which returns an Organization's
+    # memory key: no ingress in the API or UI chart may route its path to the API Service.
+    api_paths = paths_routed_to(enabled, "agentbarn-api")
+    ui_paths = paths_routed_to(render("agentbarn-ui", {}), "agentbarn-api")
+    for found in (api_paths, ui_paths):
+        assert "/api" in {rule_path["path"] for rule_path in found}
+    for rule_path in api_paths + ui_paths:
+        assert not routes_settings_path(rule_path), f"Ingress path {rule_path['path']} exposes {SETTINGS_PATH}"
+    for exposed in ({"path": "/", "pathType": "Prefix"}, {"path": "/memory", "pathType": "Prefix"}):
+        assert routes_settings_path(exposed)
     backend = render(
         "hindsight",
         {

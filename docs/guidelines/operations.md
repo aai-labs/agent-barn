@@ -382,8 +382,11 @@ bridge files (`start_hindsight.py` and `memory_model.py`) and set
 separate random credential and supply it to the bridge as
 `AGENTBARN_MEMORY_SETTINGS_KEY`; never reuse Hindsight's API auth key. Compose and Helm supply the internal URL. Existing backends need one
 restart to install the bridge; subsequent settings changes need none. The
-endpoint is absent from the public product API and is not published by Compose
-or routed through ingress. The API workload receives only the settings key
+endpoint is absent from the public product API and is not routed through ingress.
+Compose does not publish port 8004. The product API port (8000) serves the same
+route outside `/api` while the key is set; Compose publishes that port to the
+host, where the settings key still guards the route, and `make check-memory`
+fails if an API or UI ingress would route it. The API workload receives only the settings key
 through an explicit Secret reference; Agent pods do not.
 
 Set `MEMORY_LITELLM_ACTIVE_KEY_HASH` when retaining multiple attribution hashes.

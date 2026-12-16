@@ -4,6 +4,21 @@ Status: Active
 Epic: Hindsight Agent Memory (no ticket yet)
 Related context: [`../agent-memory.md`](../agent-memory.md), [`../rbac/IMPLEMENTATION-BRIEF.md`](../rbac/IMPLEMENTATION-BRIEF.md), [`../costs.md`](../costs.md), [`../../architecture/runtime-and-deployment.md`](../../architecture/runtime-and-deployment.md)
 
+## Settings route on the product API port
+
+The port-8004 settings listener is a process of its own that costs about as much
+memory as a second copy of the API for one read-only route. It is being retired in
+two releases, because Helmfile syncs Hindsight before the API and the bridge has no
+fallback for an Organization when the settings request fails.
+
+- Delivered: the product API process also serves `GET /memory/runtime/v1/model` on
+  port 8000 while `MEMORY_RUNTIME_SERVICE_KEY` is set. Nothing is removed and
+  Hindsight still calls port 8004.
+- Next: point Hindsight at port 8000 and remove the listener, its container port and
+  its Service port. That change MUST reach an environment only after this one is
+  running there, so the two MUST NOT first reach the public instance in the same
+  tagged release.
+
 ## Follow-up review: credential lifecycle
 
 - Bootstrap model access is restricted to explicit provider connection verification.
