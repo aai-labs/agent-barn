@@ -80,6 +80,7 @@ export function AgentSchedulesPanel({ agent }: { agent: Agent }) {
               key={`${schedule.agentId}:${schedule.id}`}
               schedule={schedule}
               ownerLabel={schedule.agentId === agent.id ? null : schedule.agentName}
+              current={!sources.some((source) => source.agentId === schedule.agentId && source.stale)}
               busy={change.isPending}
               onChange={(action) => (action === "remove" ? setRemoving(schedule) : void run(schedule, action))}
             />
@@ -117,7 +118,11 @@ export function AgentSchedulesPanel({ agent }: { agent: Agent }) {
 }
 
 function Freshness({ agent, sources }: { agent: Agent; sources: AgentSchedules["sources"] }) {
-  const stale = sources.filter((source) => source.stale && source.capturedAt);
+  // A stopped Agent's Bots stop with it, so the one line about the Agent covers them.
+  const stopped = agent.status !== "RUNNING";
+  const stale = sources.filter(
+    (source) => source.stale && source.capturedAt && (!stopped || source.agentId === agent.id),
+  );
   if (stale.length === 0) return null;
   return (
     <div className="mb-3 flex flex-col gap-1 text-[0.8rem]" style={{ color: "var(--ink-4)" }}>
@@ -126,7 +131,7 @@ function Freshness({ agent, sources }: { agent: Agent; sources: AgentSchedules["
         const self = source.agentId === agent.id;
         return (
           <p key={source.agentId} className="m-0">
-            {self && agent.status !== "RUNNING"
+            {stopped
               ? `This agent is stopped. Its schedules are shown as they were on ${when}.`
               : `Couldn't reach ${self ? "this agent" : source.agentName} just now. Showing its schedules as of ${when}.`}
           </p>
@@ -139,11 +144,14 @@ function Freshness({ agent, sources }: { agent: Agent; sources: AgentSchedules["
 function ScheduleRow({
   schedule,
   ownerLabel,
+  current,
   busy,
   onChange,
 }: {
   schedule: AgentSchedule;
   ownerLabel: string | null;
+  // False when these are kept from an earlier read: a stopped Agent runs nothing next.
+  current: boolean;
   busy: boolean;
   onChange: (action: ScheduleAction) => void;
 }) {
@@ -171,7 +179,7 @@ function ScheduleRow({
               schedule.lastRunAt
                 ? `last ran ${formatRelativeTime(schedule.lastRunAt)}${schedule.lastStatus === "error" ? " (failed)" : ""}`
                 : "hasn't run yet",
-              schedule.state === "active" && schedule.nextRunAt ? `next ${formatRelativeTime(schedule.nextRunAt)}` : null,
+              current && schedule.state === "active" && schedule.nextRunAt ? `next ${formatRelativeTime(schedule.nextRunAt)}` : null,
             ]
               .filter(Boolean)
               .join(" · ")}

@@ -130,10 +130,16 @@ test.describe("Agent schedules", () => {
     await openSchedules(page, {
       agent: { status: "STOPPED" },
       schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, can_manage: false })],
-      sources: [{ agent_id: MOCK_AGENT_ID, agent_name: "Sprint Helper", captured_at: "2026-12-14T10:00:00Z", stale: true }],
+      sources: [
+        { agent_id: MOCK_AGENT_ID, agent_name: "Sprint Helper", captured_at: "2026-12-14T10:00:00Z", stale: true },
+        { agent_id: BOT_ID, agent_name: "Inbox Bot", captured_at: "2026-12-14T10:00:00Z", stale: true },
+      ],
     });
 
     await expect(panel(page)).toContainText("This agent is stopped. Its schedules are shown as they were on");
+    await expect(row(page, "blocker-scan")).toContainText("last ran 2 hours ago");
+    await expect(row(page, "blocker-scan")).not.toContainText("next in");
+    await expect(panel(page)).not.toContainText("Couldn't reach");
     await expect(row(page, "blocker-scan").getByRole("button")).toHaveCount(0);
   });
 
