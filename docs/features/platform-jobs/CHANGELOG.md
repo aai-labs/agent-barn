@@ -1,7 +1,7 @@
 # Platform jobs on a job engine — change log
 
 Status: Active
-Epic: AF-572
+Epic: AF-573
 Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../../adr/2026-12-15-hatchet-runs-platform-jobs.md), [service deployment](../../architecture/runtime-and-deployment.md#service-deployment), [operations: job engine](../../guidelines/operations.md#job-engine)
 
 ## Current state
