@@ -9,7 +9,7 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 - Delivered:
   - the platform decision model and `DecisionService.decide` (AF-449);
   - the platform switch, the `anomaly_detection` Tier feature and the Organization's setting, which together decide whether an Organization is checked; the setting tells Owners that checks may be billed to each Agent;
-  - the scheduled statistics-only check: rates against each Agent's own last 14 days, first use of tools, integrations, actions and hosts, and hard caps on model tokens and calls;
+  - the scheduled statistics-only check: rates against each Agent's own last 14 days and hard caps on model tokens and calls; it no longer flags first use of tools, integrations, actions and hosts (AF-558), but still learns them for Normal behaviour;
   - Anomaly records; each new one is classified once by the decision model (kind, severity, how likely it is really unusual), billed to its Agent, and stays `STATISTICS_ONLY` if that call fails (AF-459);
   - the per-Agent override, and the Agent's Unusual activity tab for Owners and Admins, which shows each item's classification;
   - email alerts to Owners and Admins about newly flagged activity of `MEDIUM` severity or above that is not probably fine, or that could not be classified, unless the Organization has turned the emails off (AF-464);
