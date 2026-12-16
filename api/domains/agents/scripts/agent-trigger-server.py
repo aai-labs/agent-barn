@@ -1020,17 +1020,22 @@ def change_schedule(job_id: str, action: str) -> None:
         raise ScheduleNotFoundError(job_id)
     if job.get("declarationKey"):
         raise ScheduleConflictError("The runtime manages this job from its configuration")
+    if RUNTIME_KIND == "hermes" and action == "resume" and _hermes_finished(job):
+        raise ScheduleConflictError("This job has finished and cannot run again")
+    if action == "remove":
+        # Recorded first: a job deleted without its name on the list would be created again by
+        # the Agent's startup checklist. A name listed for a job still there is harmless.
+        try:
+            _record_removed(str(job.get("name") or ""))
+        except OSError as exc:
+            raise DispatchError("Could not record the removed schedule") from exc
     if RUNTIME_KIND == "hermes":
-        if action == "resume" and _hermes_finished(job):
-            raise ScheduleConflictError("This job has finished and cannot run again")
         if action == "remove":
             _request_json("DELETE", f"/api/jobs/{job_id}")
         else:
             _request_json("POST", f"/api/jobs/{job_id}/{action}")
     else:
         _openclaw_json([{"pause": "disable", "resume": "enable", "remove": "rm"}[action], job_id])
-    if action == "remove":
-        _record_removed(str(job.get("name") or ""))
 
 
 def _keeps_command_approvals() -> bool:

@@ -159,6 +159,17 @@ def test_a_removed_job_is_recorded_so_the_agent_does_not_create_it_again(server_
     assert server_module.removed_schedule_names() == ["blocker-scan", "sprint-check"]
 
 
+def test_a_job_is_not_removed_when_its_name_cannot_be_recorded(server_module, monkeypatch, tmp_path) -> None:
+    calls = _hermes(server_module, monkeypatch, HERMES_JOBS)
+    blocked = tmp_path / "workspace"
+    blocked.write_text("a file where the workspace should be")
+
+    with pytest.raises(server_module.DispatchError):
+        server_module.change_schedule("a1b2c3", "remove")
+
+    assert ("DELETE", "/api/jobs/a1b2c3") not in calls
+
+
 def test_a_hermes_bots_removed_list_sits_beside_its_own_boot_file(server_module, monkeypatch, tmp_path) -> None:
     _hermes(server_module, monkeypatch, HERMES_JOBS)
     monkeypatch.setattr(server_module, "RUNTIME_API_URL", f"http://127.0.0.1:8642/p/{BOT}")
