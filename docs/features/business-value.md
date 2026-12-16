@@ -230,7 +230,7 @@ Each metric is named for what the data proves.
 What the delivery statuses mean:
 - UNAVAILABLE means the message arrived while the Agent was not running. It is set only when the delivery is accepted, so it counts as a failure.
 - SUCCEEDED means the runtime completed its run, not that the reply was correct.
-- An INBOUND delivery that fails in a retryable way, including a lease expiry, returns to PENDING on the same row and keeps its `attempt_count`. Only a claim raises that count.
+- An INBOUND delivery that fails in a retryable way, including a lease expiry, returns to PENDING on the same row and keeps its `attempt_count`. Only a claim raises that count. A Web Chat message whose Agent stopped is the exception: it ends DEAD_LETTERED at once ([Web Chat](web-chat.md#when-the-agent-stops)).
   - It counts once, at its final status.
   - If it ends SUCCEEDED, it is handled but left out of the median, which times first attempts only.
   - Only OUTBOUND deliveries can be retried by hand, and DEAD_LETTERED is final for an INBOUND delivery.

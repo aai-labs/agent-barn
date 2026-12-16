@@ -19,7 +19,9 @@ def _terminated_status(reason=None, exit_code=None):
 
 
 def _waiting_status(reason):
-    return SimpleNamespace(state=SimpleNamespace(terminated=None, waiting=SimpleNamespace(reason=reason)))
+    return SimpleNamespace(
+        state=SimpleNamespace(terminated=None, waiting=SimpleNamespace(reason=reason)), last_state=None
+    )
 
 
 def _pod(name, phase, *, created, deleting=False, ready=False, container_statuses=None):

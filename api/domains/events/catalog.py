@@ -16,6 +16,8 @@ AGENT_GENERAL_ACCESS_CHANGED = "agent.general_access.changed"
 AGENT_CREATED = "agent.created"
 AGENT_STARTED = "agent.started"
 AGENT_STOPPED = "agent.stopped"
+AGENT_FAILED = "agent.failed"
+AGENT_CRASHED = "agent.crashed"
 AGENT_TEMPLATE_OVERRIDE_DRAFT_SAVED = "agent.template_override.draft_saved"
 AGENT_TEMPLATE_OVERRIDE_PUBLISHED = "agent.template_override.published"
 AGENT_TEMPLATE_OVERRIDE_SELECTED = "agent.template_override.selected"
@@ -139,6 +141,7 @@ AGENT_ANOMALY_FLAGGED = "agent.anomaly.flagged"
 
 SECURITY_AUDIT_HANDLER = "security_audit.projection"
 AGENT_LIFECYCLE_EMAIL_HANDLER = "agent.lifecycle_email.notification"
+AGENT_FAILURE_EMAIL_HANDLER = "agent.failure_email.notification"
 ORGANIZATION_LLM_BUDGET_EMAIL_HANDLER = "organization.llm_budget_email.notification"
 ORGANIZATION_TRIAL_EXPIRY_HANDLER = "organization.trial_expiry.projection"
 AGENT_LLM_BUDGET_EMAIL_HANDLER = "agent.llm_budget_email.notification"
@@ -267,6 +270,28 @@ class AgentLifecyclePayload(BaseModel):
     # Set only on a stop a person asked for with the Stop action, not one made to restart or
     # move the Agent. Optional in version 1, so events recorded before it stay valid.
     requested: bool | None = None
+
+
+class AgentFailedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    agent_name: str
+    runtime: str
+    failure_code: str
+    send_email: bool
+
+
+class AgentCrashedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    agent_name: str
+    runtime: str
+    crash_reason: str
+    send_email: bool
 
 
 class AgentTemplateOverrideDraftSavedPayload(BaseModel):
@@ -1711,6 +1736,24 @@ def build_default_event_registry() -> DomainEventRegistry:
             schema_version=1,
             payload_model=AgentManagedUpdateBackupSkippedPayload,
             handler_names=(SECURITY_AUDIT_HANDLER,),
+            event_scope=EventScope.ORGANIZATION,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=AGENT_FAILED,
+            schema_version=1,
+            payload_model=AgentFailedPayload,
+            handler_names=(AGENT_FAILURE_EMAIL_HANDLER,),
+            event_scope=EventScope.ORGANIZATION,
+        )
+    )
+    registry.register(
+        DomainEventDefinition(
+            event_name=AGENT_CRASHED,
+            schema_version=1,
+            payload_model=AgentCrashedPayload,
+            handler_names=(AGENT_FAILURE_EMAIL_HANDLER,),
             event_scope=EventScope.ORGANIZATION,
         )
     )

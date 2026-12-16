@@ -68,6 +68,8 @@ HERMES_EXCLUDED = (
     "workspace/HEARTBEAT.md",
 )
 
+TASKS_IN_FLIGHT = ("agentbarn-tasks-in-flight.json", "agentbarn-tasks-unfinished.json")
+
 HERMES_BOT_PROFILE = re.compile(r"^profiles/[^/]+/(.+)$")
 HERMES_BOT_EXCLUDED = (
     ".cache",
@@ -136,6 +138,9 @@ def _matches_prefix(rel_path: str, prefixes: tuple[str, ...]) -> bool:
 
 
 def is_excluded(rel_path: str, runtime: str) -> bool:
+    bot_file = HERMES_BOT_PROFILE.match(rel_path)
+    if (bot_file.group(1) if bot_file else rel_path) in TASKS_IN_FLIGHT:
+        return True
     if runtime != RUNTIME_HERMES:
         for pattern, excluded in (
             (OPENCLAW_BOT_WORKSPACE, OPENCLAW_BOT_WORKSPACE_EXCLUDED),
@@ -144,7 +149,6 @@ def is_excluded(rel_path: str, runtime: str) -> bool:
             if bot_file := pattern.match(rel_path):
                 return _matches_prefix(bot_file.group(1), excluded)
         return _matches_prefix(rel_path, OPENCLAW_EXCLUDED)
-    bot_file = HERMES_BOT_PROFILE.match(rel_path)
     path, excluded = (bot_file.group(1), HERMES_BOT_EXCLUDED) if bot_file else (rel_path, HERMES_EXCLUDED)
     return path.startswith(".env_") or _matches_prefix(path, excluded)
 

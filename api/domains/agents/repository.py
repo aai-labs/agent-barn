@@ -10,6 +10,7 @@ from injector import inject, singleton
 from sqlalchemy import exists, func, or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
+from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import Session, col, select
 
 from api.domains.agent_memory.repository import stage_agent_memory_cleanup
@@ -60,8 +61,10 @@ from api.domains.events.catalog import (
     AGENT_AGENT_SIZE_CHANGED,
     AGENT_AGENT_STORAGE_SIZE_CHANGED,
     AGENT_BROWSER_CHANGED,
+    AGENT_CRASHED,
     AGENT_CREATED,
     AGENT_DELETED,
+    AGENT_FAILED,
     AGENT_GENERAL_ACCESS_CHANGED,
     AGENT_LLM_BUDGET_CHANGED,
     AGENT_MANAGED_UPDATE_BACKUP_SKIPPED,
@@ -70,6 +73,7 @@ from api.domains.events.catalog import (
     AGENT_QUARANTINED,
     AGENT_SECRET_ADDED,
     AGENT_SECRET_REMOVED,
+    AGENT_STARTED,
     AGENT_UPDATED,
     EVENT_REGISTRY,
 )
@@ -94,6 +98,10 @@ from api.domains.users.models import User
 from api.domains.users.organization_users.models import OrganizationUser
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
 from api.infrastructure.shared.models import Pagination
+
+FAILURE_EMAIL_INTERVAL = timedelta(hours=1)
+FAILURE_ACTOR = ActorIdentity(type=ActorIdentityType.SYSTEM, id="agent-failures")
+_HEALTH_STATE_COLUMNS = frozenset({"exits_seen_until", "unready_since", "crashed_since"})
 
 
 @dataclass(frozen=True)
@@ -150,6 +158,7 @@ class AgentStorageSizeTooSmall(Exception):
 class AgentLifecycleEmailRecipient:
     email: str
     full_name: str | None
+    through_bot: bool = False
 
 
 def agent_scope_predicates(authorization_scope: AuthorizationScope, *, include_deleted: bool = False):
@@ -245,6 +254,31 @@ class AgentRepository:
                 .order_by(col(Agent.created_at).asc())
             )
             return list(session.exec(query).all())
+
+    def list_health_check_targets(self) -> list[Agent]:
+        with Session(self.delegate.engine) as session:
+            query = select(Agent).where(col(Agent.deleted_at).is_(None), col(Agent.status) == AgentStatus.RUNNING)
+            return list(session.exec(query.order_by(col(Agent.created_at).asc())).all())
+
+    def record_health_state(
+        self, agent_id: UUID, values: dict[str, datetime | None], *, crash_reason: str | None
+    ) -> list[UUID]:
+        unknown = set(values) - _HEALTH_STATE_COLUMNS
+        if unknown:
+            raise ValueError(f"not health state columns: {sorted(unknown)}")
+        with Session(self.delegate.engine) as session:
+            persisted = self._lock_live_agent(session, agent_id)
+            if persisted is None or persisted.status != AgentStatus.RUNNING:
+                return []
+            for name, value in values.items():
+                setattr(persisted, name, value)
+            flag_modified(persisted, "updated_at")
+            session.add(persisted)
+            delivery_ids = (
+                self._stage_outage(session, persisted, AGENT_CRASHED, crash_reason=crash_reason) if crash_reason else []
+            )
+            session.commit()
+            return delivery_ids
 
     # The only columns the volume alerts pass writes.
     _VOLUME_STATE_COLUMNS = frozenset(
@@ -1479,7 +1513,10 @@ class AgentRepository:
         )
 
     def release_managed_update(self, agent_id: UUID) -> None:
-        self._update_agent(agent_id, {"managed_update_heartbeat_at": None})
+        self._update_agent(
+            agent_id,
+            {"managed_update_heartbeat_at": None, "exits_seen_until": datetime.now(UTC), "unready_since": None},
+        )
 
     def record_managed_update_outcome(
         self,
@@ -1638,7 +1675,8 @@ class AgentRepository:
         *,
         failure_reason: str | None = None,
         backup_removed: bool = False,
-    ) -> None:
+        start_failed: bool = False,
+    ) -> list[UUID]:
         """End a move, saying how. It no longer holds its target size. The backup it took stays
         named, unless `backup_removed` says it is gone."""
         values: dict[str, Any] = {
@@ -1649,10 +1687,18 @@ class AgentRepository:
             "storage_move_restart": False,
             "storage_move_outcome": outcome,
             "storage_move_failure_reason": failure_reason[:500] if failure_reason else None,
+            "exits_seen_until": datetime.now(UTC),
+            "unready_since": None,
         }
         if backup_removed:
             values["storage_move_restore_point_id"] = None
-        self._update_agent(agent_id, values)
+        with Session(self.delegate.engine) as session:
+            persisted = self._lock_live_agent(session, agent_id)
+            session.exec(sa.update(Agent).where(col(Agent.id) == agent_id).values(**values))
+            failed = start_failed and persisted is not None and persisted.status == AgentStatus.ERROR
+            delivery_ids = self._stage_failure(session, persisted) if failed else []
+            session.commit()
+            return delivery_ids
 
     def forget_storage_move_backup(self, agent_id: UUID, restore_point_id: UUID) -> None:
         """Stop naming a finished move's backup once it is removed. Left alone once another move
@@ -1706,6 +1752,76 @@ class AgentRepository:
             requested=requested,
         )
 
+    def save_with_failure_event(self, agent: Agent, *, report: bool = True) -> list[UUID]:
+        with Session(self.delegate.engine) as session:
+            persisted = self._lock_live_agent(session, agent.id)
+            if persisted is None:
+                return []
+            self._copy_lifecycle_fields(persisted, agent)
+            persisted.pinned_runtime_image = agent.pinned_runtime_image
+            delivery_ids = self._stage_failure(session, persisted) if report else []
+            session.commit()
+            return delivery_ids
+
+    @staticmethod
+    def _lock_live_agent(session: Session, agent_id: UUID) -> Agent | None:
+        return session.exec(
+            select(Agent).where(col(Agent.id) == agent_id, col(Agent.deleted_at).is_(None)).with_for_update()
+        ).first()
+
+    @staticmethod
+    def _copy_lifecycle_fields(persisted: Agent, agent: Agent) -> None:
+        # Only the fields a lifecycle transition owns are copied onto the locked row,
+        # so a concurrent edit elsewhere is not clobbered by this caller's stale copy.
+        # Anything start/stop writes has to be listed here or it is silently dropped.
+        persisted.status = agent.status
+        persisted.last_error = agent.last_error
+        persisted.last_error_code = agent.last_error_code
+        persisted.last_error_detail = agent.last_error_detail
+        persisted.ingest_key_encrypted = agent.ingest_key_encrypted
+        persisted.memory_key_hash = agent.memory_key_hash
+        persisted.running_model = agent.running_model
+        persisted.running_resources = agent.running_resources
+        persisted.running_browser = agent.running_browser
+        persisted.provisioned_storage_bytes = agent.provisioned_storage_bytes
+        persisted.running_agents_md_chars = agent.running_agents_md_chars
+        persisted.running_config_digest = agent.running_config_digest
+        persisted.communication_key_encrypted = agent.communication_key_encrypted
+
+    def _stage_failure(self, session: Session, persisted: Agent) -> list[UUID]:
+        return self._stage_outage(session, persisted, AGENT_FAILED, failure_code=persisted.last_error_code)
+
+    def _stage_outage(self, session: Session, persisted: Agent, event_name: str, **reason: str | None) -> list[UUID]:
+        now = datetime.now(UTC)
+        emailed_at = persisted.failure_emailed_at
+        send_email = emailed_at is None or now - emailed_at >= FAILURE_EMAIL_INTERVAL
+        if send_email:
+            persisted.failure_emailed_at = now
+        session.add(persisted)
+        event = EVENT_REGISTRY.build_event(
+            event_name=event_name,
+            schema_version=1,
+            occurred_at=now,
+            organization_id=persisted.organization_id,
+            actor=FAILURE_ACTOR,
+            subject=SubjectIdentity(
+                type=SubjectIdentityType.AGENT,
+                id=persisted.id,
+                organization_id=persisted.organization_id,
+            ),
+            correlation_id=uuid4(),
+            payload={
+                "organization_id": persisted.organization_id,
+                "agent_id": persisted.id,
+                "agent_name": persisted.name,
+                "runtime": persisted.agent_type,
+                "send_email": send_email,
+                **reason,
+            },
+        )
+        self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+        return self.outbox_repository.delivery_ids_for_event(session, event.event_id)
+
     def _record_agent_event(
         self,
         agent: Agent,
@@ -1733,22 +1849,11 @@ class AgentRepository:
                 return AgentLifecycleEventResult(agent=agent, delivery_ids=[])
             if in_transaction is not None:
                 in_transaction(session)
-            # Only the fields a lifecycle transition owns are copied onto the locked row,
-            # so a concurrent edit elsewhere is not clobbered by this caller's stale copy.
-            # Anything start/stop writes has to be listed here or it is silently dropped.
-            persisted.status = agent.status
-            persisted.last_error = agent.last_error
-            persisted.last_error_code = agent.last_error_code
-            persisted.last_error_detail = agent.last_error_detail
-            persisted.ingest_key_encrypted = agent.ingest_key_encrypted
-            persisted.memory_key_hash = agent.memory_key_hash
-            persisted.running_model = agent.running_model
-            persisted.running_resources = agent.running_resources
-            persisted.running_browser = agent.running_browser
-            persisted.provisioned_storage_bytes = agent.provisioned_storage_bytes
-            persisted.running_agents_md_chars = agent.running_agents_md_chars
-            persisted.running_config_digest = agent.running_config_digest
-            persisted.communication_key_encrypted = agent.communication_key_encrypted
+            self._copy_lifecycle_fields(persisted, agent)
+            if event_name == AGENT_STARTED:
+                persisted.unready_since = None
+                persisted.crashed_since = None
+                persisted.failure_emailed_at = None
             session.add(persisted)
             session.flush()
             payload: dict[str, Any] = {
@@ -1782,6 +1887,8 @@ class AgentRepository:
             )
             self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
             delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
+            if persisted.status == AgentStatus.ERROR:
+                delivery_ids += self._stage_failure(session, persisted)
             session.commit()
             return AgentLifecycleEventResult(agent=persisted, delivery_ids=delivery_ids)
 
@@ -2601,7 +2708,7 @@ class AgentRepository:
             return delivery_ids
 
     def find_lifecycle_email_recipients(
-        self, agent_id: UUID, organization_id: UUID
+        self, agent_id: UUID, organization_id: UUID, *, can_read: Callable[[UUID, UUID], bool] | None = None
     ) -> list[AgentLifecycleEmailRecipient]:
         with Session(self.delegate.engine) as session:
             agent = session.exec(
@@ -2613,29 +2720,47 @@ class AgentRepository:
             ).first()
             if agent is None:
                 return []
-            users: list[User] = []
-            if agent.created_by_user_id is not None:
-                creator = session.get(User, agent.created_by_user_id)
-                if creator is not None:
-                    users.append(creator)
-            owner_users = session.exec(
-                select(User)
-                .join(OrganizationUser, col(OrganizationUser.user_id) == col(User.id))
-                .join(AgentAccess, col(AgentAccess.membership_id) == col(OrganizationUser.id))
-                .where(
-                    col(AgentAccess.agent_id) == agent_id,
-                    col(AgentAccess.organization_id) == organization_id,
-                    col(AgentAccess.access_role_id) == AGENT_OWNER_ROLE_ID,
-                )
-            ).all()
-            users.extend(owner_users)
-        recipients: dict[str, AgentLifecycleEmailRecipient] = {}
-        for user in users:
-            recipients.setdefault(
-                str(user.email).lower(),
-                AgentLifecycleEmailRecipient(email=str(user.email), full_name=user.full_name),
+            recipients: dict[str, AgentLifecycleEmailRecipient] = {}
+            for owned in [agent, *(self._live_bots(session, agent_id) if can_read is not None else [])]:
+                for user in self._creator_and_owners(session, owned, can_read):
+                    recipients.setdefault(
+                        str(user.email).lower(),
+                        AgentLifecycleEmailRecipient(
+                            email=str(user.email), full_name=user.full_name, through_bot=owned.id != agent_id
+                        ),
+                    )
+            return list(recipients.values())
+
+    @staticmethod
+    def _creator_and_owners(
+        session: Session, agent: Agent, can_read: Callable[[UUID, UUID], bool] | None
+    ) -> list[User]:
+        creators = (
+            select(User, OrganizationUser.id)
+            .outerjoin(
+                OrganizationUser,
+                sa.and_(
+                    col(OrganizationUser.user_id) == col(User.id),
+                    col(OrganizationUser.organization_id) == agent.organization_id,
+                ),
             )
-        return list(recipients.values())
+            .where(col(User.id) == agent.created_by_user_id)
+        )
+        owners = (
+            select(User, OrganizationUser.id)
+            .join(OrganizationUser, col(OrganizationUser.user_id) == col(User.id))
+            .join(AgentAccess, col(AgentAccess.membership_id) == col(OrganizationUser.id))
+            .where(
+                col(AgentAccess.agent_id) == agent.id,
+                col(AgentAccess.organization_id) == agent.organization_id,
+                col(AgentAccess.access_role_id) == AGENT_OWNER_ROLE_ID,
+            )
+        )
+        return [
+            user
+            for user, membership_id in [*session.exec(creators), *session.exec(owners)]
+            if can_read is None or (membership_id is not None and can_read(membership_id, agent.id))
+        ]
 
     def find_notified_lifecycle_email_recipients(self, delivery_id: UUID) -> set[str]:
         with Session(self.delegate.engine) as session:
@@ -2683,13 +2808,17 @@ class AgentRepository:
 
     def find_live_bots(self, parent_id: UUID) -> list[Agent]:
         with Session(self.delegate.engine) as session:
-            return list(
-                session.exec(
-                    select(Agent)
-                    .where(col(Agent.parent_agent_id) == parent_id, col(Agent.deleted_at).is_(None))
-                    .order_by(col(Agent.bot_slot).asc())
-                ).all()
-            )
+            return self._live_bots(session, parent_id)
+
+    @staticmethod
+    def _live_bots(session: Session, parent_id: UUID) -> list[Agent]:
+        return list(
+            session.exec(
+                select(Agent)
+                .where(col(Agent.parent_agent_id) == parent_id, col(Agent.deleted_at).is_(None))
+                .order_by(col(Agent.bot_slot).asc())
+            ).all()
+        )
 
     def find_deleted_bots(self, parent_id: UUID) -> list[Agent]:
         with Session(self.delegate.engine) as session:

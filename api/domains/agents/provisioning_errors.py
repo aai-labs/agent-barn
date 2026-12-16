@@ -47,6 +47,8 @@ class AgentProvisioningErrorCategory(str, enum.Enum):
     NAMESPACE_MISSING = "namespace_missing"
     CLUSTER_UNAVAILABLE = "cluster_unavailable"
     MODEL_UNAVAILABLE = "model_unavailable"
+    UPDATE_FAILED = "update_failed"
+    RUNTIME_CRASHED = "runtime_crashed"
     UNKNOWN = "unknown"
 
 
@@ -66,6 +68,8 @@ _LEAD_BY_OPERATION: dict[AgentProvisioningOperation, str] = {
 
 _LEAD_BY_CATEGORY: dict[AgentProvisioningErrorCategory, str] = {
     AgentProvisioningErrorCategory.MODEL_UNAVAILABLE: "The agent couldn't run",
+    AgentProvisioningErrorCategory.UPDATE_FAILED: "The agent's update failed",
+    AgentProvisioningErrorCategory.RUNTIME_CRASHED: "The agent crashed",
 }
 
 
@@ -77,6 +81,8 @@ _ERROR_CODES: dict[AgentProvisioningErrorCategory, str] = {
     AgentProvisioningErrorCategory.NAMESPACE_MISSING: "NAMESPACE_MISSING",
     AgentProvisioningErrorCategory.CLUSTER_UNAVAILABLE: "CLUSTER_UNAVAILABLE",
     AgentProvisioningErrorCategory.MODEL_UNAVAILABLE: "MODEL_UNAVAILABLE",
+    AgentProvisioningErrorCategory.UPDATE_FAILED: "UPDATE_FAILED",
+    AgentProvisioningErrorCategory.RUNTIME_CRASHED: "RUNTIME_CRASHED",
     AgentProvisioningErrorCategory.UNKNOWN: "PROVISIONING_FAILED",
 }
 
@@ -110,9 +116,16 @@ _CONDITION_BY_CATEGORY: dict[AgentProvisioningErrorCategory, str] = {
         "its model was no longer available to this organization. "
         "Choose another model or ask a Platform Administrator, then start the agent again."
     ),
+    AgentProvisioningErrorCategory.UPDATE_FAILED: (
+        "its previous version could not be brought back. "
+        "Restore the backup taken before the update, then start the agent again."
+    ),
+    AgentProvisioningErrorCategory.RUNTIME_CRASHED: (
+        "its runtime stopped unexpectedly. "
+        "Start the agent again; if it keeps crashing, ask an administrator to check its logs."
+    ),
     AgentProvisioningErrorCategory.UNKNOWN: (
-        "creating the Kubernetes resources failed unexpectedly. "
-        "Try again; if it keeps failing, ask an administrator to check the cluster."
+        "something unexpected went wrong. Try again; if it keeps failing, ask an administrator."
     ),
 }
 
@@ -204,6 +217,14 @@ def persisted_provisioning_error(
 def model_unavailable_failure() -> NormalizedAgentProvisioningError:
     """The failure of an Agent whose model its Organization can no longer use."""
     return _for_category(AgentProvisioningErrorCategory.MODEL_UNAVAILABLE, detail=None)
+
+
+def update_failed_failure() -> NormalizedAgentProvisioningError:
+    return _for_category(AgentProvisioningErrorCategory.UPDATE_FAILED, detail=None)
+
+
+def runtime_crashed_failure() -> NormalizedAgentProvisioningError:
+    return _for_category(AgentProvisioningErrorCategory.RUNTIME_CRASHED, detail=None)
 
 
 def cluster_rejection_detail(message: str) -> tuple[AgentProvisioningErrorCategory, str] | None:

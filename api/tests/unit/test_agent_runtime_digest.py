@@ -24,6 +24,7 @@ _ASSEMBLY_METHODS = {
     "_assemble_agent",
     "_record_started",
     "_record_provisioning_failure",
+    "_save_failure",
     "_fail_bots",
     "_platform_pin_for",
     "_effective_runtime_image",

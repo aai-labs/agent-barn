@@ -3,13 +3,16 @@ from unittest.mock import Mock
 import pytest
 from hamcrest import assert_that, equal_to, is_
 
-from api.domains.agents.event_handlers import AgentLifecycleEmailHandler
+from api.domains.agents.event_handlers import AgentFailureEmailHandler, AgentLifecycleEmailHandler
 from api.domains.analytics.event_handlers import ProductAnalyticsHandler
 from api.domains.events.catalog import (
     AGENT_ACCESS_GRANTED,
     AGENT_ACCESS_REVOKED,
+    AGENT_CRASHED,
     AGENT_CREATED,
     AGENT_DELETED,
+    AGENT_FAILED,
+    AGENT_FAILURE_EMAIL_HANDLER,
     AGENT_FILE_SYNC_ENABLED,
     AGENT_GENERAL_ACCESS_CHANGED,
     AGENT_LIFECYCLE_EMAIL_HANDLER,
@@ -74,6 +77,7 @@ def _build_production_handler_registry() -> EventHandlerRegistry:
     return EventHandlerRegistry(
         [
             AgentLifecycleEmailHandler(repository=Mock(), email_service=Mock(), config=Mock()),
+            AgentFailureEmailHandler(repository=Mock(), authorization=Mock(), email_service=Mock(), config=Mock()),
             SecurityAuditProjection(repository=Mock()),
             OrganizationBudgetEmailHandler(repository=Mock(), email_service=Mock()),
             OrganizationTrialExpiryHandler(repository=Mock(), event_delivery_dispatcher=Mock()),
@@ -105,6 +109,8 @@ def _build_production_handler_registry() -> EventHandlerRegistry:
         (AGENT_UPDATED, {SECURITY_AUDIT_HANDLER, PRODUCT_ANALYTICS_HANDLER}),
         (AGENT_STARTED, {AGENT_LIFECYCLE_EMAIL_HANDLER, PRODUCT_ANALYTICS_HANDLER}),
         (AGENT_STOPPED, {AGENT_LIFECYCLE_EMAIL_HANDLER, PRODUCT_ANALYTICS_HANDLER}),
+        (AGENT_FAILED, {AGENT_FAILURE_EMAIL_HANDLER}),
+        (AGENT_CRASHED, {AGENT_FAILURE_EMAIL_HANDLER}),
         (AGENT_DELETED, {SECURITY_AUDIT_HANDLER, PRODUCT_ANALYTICS_HANDLER}),
         (ORGANIZATION_MEMBER_ADDED, {SECURITY_AUDIT_HANDLER, PRODUCT_ANALYTICS_HANDLER}),
         (ORGANIZATION_MEMBER_REMOVED, {SECURITY_AUDIT_HANDLER, PRODUCT_ANALYTICS_HANDLER}),

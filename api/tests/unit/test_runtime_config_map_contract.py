@@ -141,6 +141,7 @@ def test_every_agent_ships_the_task_command_and_when_to_use_it(builder, memory_e
     data = builder(memory_enabled=memory_enabled).data
     assert data["agentbarn_task.py"] == TASK_TOOL
     assert data["agentbarn-task"] == TASK_COMMAND
+    assert "def collect" in data["unfinished-tasks.py"]
     assert TASK_TOOL_INSTRUCTIONS in data["AGENTS.md"]
     assert data["AGENTS.md"].startswith("agents")
 

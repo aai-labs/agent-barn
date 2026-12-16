@@ -297,6 +297,14 @@ def test_neither_runtime_excludes_its_agent_owned_user_profile(runtime, path):
     assert_that(is_excluded(path, runtime), equal_to(False))
 
 
+@pytest.mark.parametrize(
+    ("runtime", "folder"), [(_HERMES, ""), (_HERMES, "profiles/0000000b-0000-4000-8000-00000000000b/"), (_OPENCLAW, "")]
+)
+@pytest.mark.parametrize("name", ["agentbarn-tasks-in-flight.json", "agentbarn-tasks-unfinished.json"])
+def test_a_restore_point_never_brings_back_tasks_in_flight(runtime, folder, name):
+    assert_that(is_excluded(folder + name, runtime), equal_to(True))
+
+
 def test_openclaw_capture_excludes_regenerated_state_and_the_message_spool(tmp_path):
     source, dest = tmp_path / "src", tmp_path / "dst"
     source.mkdir()
