@@ -6,6 +6,7 @@ import {
   MessageSquare,
   PlugZap,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   UserRound,
@@ -22,6 +23,7 @@ import type {
   AgentOverrideVersion,
   AgentTemplateRead,
 } from "../schemas";
+import { hasCommandApprovals } from "../hooks/use-command-approvals";
 import { canAgent } from "../utils";
 
 export type ArtifactKey = TemplateFileKey;
@@ -40,6 +42,7 @@ export type AgentConfigurationSectionKey =
   | "keys"
   | "mcp"
   | "override"
+  | "approvals"
   | "restore"
   | "spend"
   | "danger";
@@ -97,6 +100,11 @@ export const AGENT_CONFIGURATION_SECTIONS: AgentConfigurationSection[] = [
     description: "Draft, edit, and publish a private template snapshot.",
   },
   {
+    key: "approvals",
+    label: "Allowed commands",
+    description: "Commands someone approved with “Always”. The Agent runs these without asking again.",
+  },
+  {
     key: "restore",
     label: "Restore points",
     description: "Capture and roll back the Agent's working files.",
@@ -123,6 +131,7 @@ export const AGENT_CONFIGURATION_ICONS = {
   keys: KeyRound,
   mcp: PlugZap,
   override: SlidersHorizontal,
+  approvals: ShieldCheck,
   restore: History,
   spend: Wallet,
   danger: ShieldAlert,
@@ -137,17 +146,19 @@ export function configurationSectionLabel(
 /**
  * The configuration sections this viewer may open. Restore points read from the
  * activity surface and the spend limit from the cost surface, so an Agent the viewer
- * can see without that access does not offer them.
+ * can see without that access does not offer them. Allowed commands exist only
+ * on a Hermes Agent: OpenClaw never asks, and a Bot's commands are listed on its Agent.
  */
 export function visibleAgentConfigurationSections(
-  agent: Pick<Agent, "allowedActions" | "parentAgentId"> | null | undefined,
+  agent: Pick<Agent, "allowedActions" | "parentAgentId" | "agentType"> | null | undefined,
 ): AgentConfigurationSection[] {
   const canReadActivity = canAgent(agent, "activity.read");
   const canReadCosts = canAgent(agent, "cost.read");
   return AGENT_CONFIGURATION_SECTIONS.filter(
     (item) =>
       (item.key !== "restore" || (canReadActivity && !agent?.parentAgentId)) &&
-      (item.key !== "spend" || canReadCosts),
+      (item.key !== "spend" || canReadCosts) &&
+      (item.key !== "approvals" || (!!agent && hasCommandApprovals(agent))),
   );
 }
 

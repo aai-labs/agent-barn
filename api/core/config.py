@@ -388,6 +388,11 @@ class Config(BaseSettings):
         return [int(part) for part in self.organization_llm_budget_alert_thresholds.split(",")]
 
     @property
+    def is_agent_memory_available(self) -> bool:
+        """The chart sets this key on the API only when it deploys Agent Memory (`memory.enabled`)."""
+        return bool(self.memory_runtime_service_key)
+
+    @property
     def memory_cost_key_hashes(self) -> frozenset[str]:
         return frozenset(part.strip() for part in self.memory_litellm_key_hashes.split(",") if part.strip())
 

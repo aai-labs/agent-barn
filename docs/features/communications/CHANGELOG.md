@@ -15,6 +15,10 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ## Changes
 
+### 2026-12-14 — AF-510 — Approval prompts in the Journal — PR pending
+
+- Added: the `approval_requested` and `approval_answered` Journal stages. The Hermes observer already reported both when a native Connection's turn asked someone to approve a command and got an answer, and the API dropped them as unknown; they now join that inbound message's Delivery timeline, so approval prompts can be counted per Agent. Web Chat approvals were already stored with their reply. OpenClaw runs commands without asking, so it reports neither. The Journal's stage filter offers both.
+
 ### 2026-12-08 — Lease renewal reports a cancelled turn — PR pending
 
 - Changed: `POST /communications/v1/agents/{agent_id}/deliveries/{delivery_id}/renew` answers `200` with `{"cancel_requested": bool}` instead of `204`, so a runtime that missed a cancellation signal finds it on its next renewal. Adapters already running ignore the body. See [Web Chat change log](../web-chat/CHANGELOG.md).
