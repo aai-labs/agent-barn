@@ -328,6 +328,10 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(link).toHaveAttribute("target", "_blank");
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");
     await expect(healthPage.section("scheduled")).toContainText("Job engine dashboard");
+    await expect(healthPage.section("scheduled")).toContainText(
+      "The platform's jobs run on the job engine, not as Kubernetes CronJobs, so they are not listed here. Their runs are in the job engine dashboard.",
+    );
+    await expect(healthPage.section("scheduled")).not.toContainText("No scheduled jobs found");
   });
 
   test("shows no job engine link where the environment gives it no address", async () => {
@@ -335,7 +339,7 @@ test.describe("Platform environment health (platform_admin)", () => {
 
     await healthPage.goto();
 
-    await expect(healthPage.section("scheduled")).toBeVisible();
+    await expect(healthPage.section("scheduled")).toContainText("which has no address in this environment");
     await expect(healthPage.jobEngineLink()).toHaveCount(0);
   });
 

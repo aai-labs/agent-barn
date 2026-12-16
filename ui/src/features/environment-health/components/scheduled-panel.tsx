@@ -120,7 +120,14 @@ export function ScheduledPanel({
       }
     >
       {cronJobs.length === 0 ? (
-        <EmptyRow state={state}>No scheduled jobs found.</EmptyRow>
+        <EmptyRow state={state}>
+          <span data-testid="scheduled-on-job-engine">
+            The platform&apos;s jobs run on the job engine, not as Kubernetes CronJobs, so they are not listed here.{" "}
+            {jobEngineDashboardUrl
+              ? "Their runs are in the job engine dashboard."
+              : "Their runs are in the job engine's dashboard, which has no address in this environment."}
+          </span>
+        </EmptyRow>
       ) : (
         <ul className="af-card m-0 list-none divide-y p-0">
           {cronJobs.map((cron) => (
