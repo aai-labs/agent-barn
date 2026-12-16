@@ -3287,6 +3287,7 @@ class AgentService:
         agent.last_error_detail = None
         agent.unready_since = None
         agent.crashed_since = None
+        agent.failure_emailed_at = None
         # Pin what this pod was started on. The runtime reads its config once, so this
         # is the model it serves until someone restarts it — however the Organization
         # default moves in the meantime.

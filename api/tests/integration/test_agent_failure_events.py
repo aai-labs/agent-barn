@@ -97,17 +97,22 @@ def test_a_second_failure_within_the_hour_is_not_emailed_and_one_after_it_is():
         assert_that(_failures(context)[-1], equal_to((agent_id, True)))
 
 
-def test_a_successful_start_keeps_the_hour():
+def test_a_failure_after_a_successful_start_is_emailed_within_the_hour():
     with given([*_GIVEN, _parent_with_bots(1)]) as context:
-        emailed_at = datetime.now(UTC)
-        for agent_id in (context.parent.id, context.bots[0].id):
-            _change(context, agent_id, failure_emailed_at=emailed_at)
+        agent_ids = (context.parent.id, context.bots[0].id)
+        for agent_id in agent_ids:
+            _change(context, agent_id, failure_emailed_at=datetime.now(UTC))
 
         response = _start(context)
 
         assert_that(response.status_code, equal_to(status.HTTP_200_OK), response.text)
-        for agent_id in (context.parent.id, context.bots[0].id):
-            assert_that(_stored(context, agent_id).failure_emailed_at, equal_to(emailed_at))
+        assert_that([_stored(context, agent_id).failure_emailed_at for agent_id in agent_ids], equal_to([None, None]))
+
+        context.injector.get(AgentService)._record_provisioning_failure(
+            _stored(context, context.parent.id), runtime_crashed_failure()
+        )
+
+        assert_that(_failures(context), equal_to([(str(context.parent.id), True)]))
 
 
 def test_a_pod_that_fails_is_one_event_on_the_parent():

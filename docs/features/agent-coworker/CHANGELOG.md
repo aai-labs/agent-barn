@@ -74,8 +74,8 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 ### 2026-12-16 — AF-511 — S3a, failure emails
 
 - Delivered: an Agent that ends in `ERROR` emails its creator and Owners why, at most once
-  an hour. A failure of a shared pod is one email that also reaches the Bots' owners
-  ([agents](../agents.md#failure-emails)).
+  an hour until it is started again. A failure of a shared pod is one email that also
+  reaches the Bots' owners ([agents](../agents.md#failure-emails)).
 - Changed: new Event `agent.failed`; a failed update and a crash have their own plain
   reasons; a failure we don't recognize no longer blames Kubernetes; a stop caused by a
   failure no longer sends the "stopped" email as well. One

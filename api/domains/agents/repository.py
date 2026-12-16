@@ -1834,6 +1834,7 @@ class AgentRepository:
             if event_name == AGENT_STARTED:
                 persisted.unready_since = None
                 persisted.crashed_since = None
+                persisted.failure_emailed_at = None
             session.add(persisted)
             session.flush()
             payload: dict[str, Any] = {
