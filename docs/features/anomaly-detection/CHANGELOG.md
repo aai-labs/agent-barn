@@ -22,6 +22,10 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 
 ## Changes
 
+### 2026-12-16 — AF-562 (decisions from the activity review)
+
+- Fixed: the activity review was not given `LITELLM_BASE_URL`, so every decision failed as unavailable before a request was made, and on staging nothing was reviewed. The address now comes from the shared Secret (from `litellmBaseUrl`), which every platform workload reads, instead of each workload's own env, so the activity review, the anomaly check's CronJob and any new workload have it. Chart 0.28.1.
+
 ### 2026-12-14 — AF-558 (the review's view of the Agent's job)
 
 - Changed: the activity review is told what the Agent is set up to do, its template's instructions, its integrations and its skills, and the messages from the hour before what it reviews, so ordinary use of its own integrations is no longer taken for risky activity. What is recorded is unchanged; each decision is larger, by up to about 16,000 characters, and billed to the Agent as before.
