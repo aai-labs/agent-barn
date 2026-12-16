@@ -132,6 +132,7 @@ function HealthBody({ health }: { health: EnvironmentHealth }) {
         backups={health.backups}
         state={states.cron_jobs}
         runsState={states.jobs}
+        jobEngineDashboardUrl={health.jobEngineDashboardUrl}
       />
       <WorkloadsPanel
         workloads={health.workloads}

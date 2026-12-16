@@ -818,14 +818,42 @@ run.
   were removed on 2026-12-16. If the engine or the worker is down, no periodic job runs
   until it is back; a single pass can still be run by hand with its `make` target or
   `python -c "from <module> import main; main()"` in an API pod.
-- **Dashboard:** there is no ingress. `kubectl -n <namespace> port-forward svc/hatchet
-  8888:8888`, then `http://localhost:8888` as `admin@agent-barn.com` with the password above.
+- **Dashboard:** sign in as `admin@agent-barn.com` with the password above.
+  - **With a host** (`HATCHET_HOST`, optional per environment): open `https://<host>`.
+    `deploy.yml` sets it in its `resolve-env` job, beside each environment's namespace:
+    staging `hatchet.agent-farm-staging.k8s.aai-labs.com`, production
+    `hatchet.agentbarn.k8s.aai-labs.com`. Changing either is a change to that file, not a
+    GitHub variable. The public deploy (`deploy-public.yml`) passes none. The release adds an Ingress for the
+    whole host, Traefik on `websecure` with a `letsencrypt-http01` certificate in the
+    `hatchet-tls` Secret, the engine's URL and session cookie follow the host, and
+    Platform → Environment health shows a **Job engine dashboard** button under
+    Scheduled jobs (the API's `JOB_ENGINE_DASHBOARD_URL`, which Helmfile builds from the
+    host). Under the cluster's wildcard record a `*.k8s.aai-labs.com` name needs no DNS
+    change. It cannot be a path on an AgentBarn host, because the dashboard calls the
+    engine's API at `/api` on its own host. Only the HTTP port is exposed; the worker
+    stays on gRPC inside the namespace.
+  - **Who can reach it:** anyone on the internet who has the host. The dashboard can
+    trigger and cancel that environment's jobs, and only the administrator password
+    guards it (sign-up, tenant creation and invites are off). The chart's
+    `ingress.annotations` value is the place to add a restriction, such as a Traefik
+    IP-allowlist or forward-auth middleware; nothing sets one yet.
+  - **Without one** (the default): `kubectl -n <namespace> port-forward svc/hatchet
+    8888:8888`, then `http://localhost:8888`.
+  - **Setting, changing or clearing the host** changes the engine's URL, and the engine
+    refuses tokens minted under another URL. The token hook finds the worker token
+    refused and mints a new one, and the API release, which syncs after the engine,
+    rolls the worker onto it: the host is also in the API Secret
+    (`JOB_ENGINE_DASHBOARD_URL`), so the worker's `checksum/secret` changes with it, even
+    on a re-run of the same commit. Jobs pause from the engine's restart until the
+    worker's new pod is up.
 - **Worker token:** the `hatchet-worker-token` hook Job keeps it in the
   `hatchet-jobs-token` Secret and mints a new one only when the engine no longer accepts
   it or it expires within 60 days. To force a new one, delete the Secret and deploy.
   Replaced tokens are not revoked; revoke one from the dashboard.
 - **Do not change the administrator password secret** after the first install: the engine
-  keeps the first one, and the token hook would fail to sign in.
+  keeps the first one, and the token hook would fail to sign in. For the same reason an
+  engine with a host refuses password changes from the dashboard
+  (`SERVER_ALLOW_CHANGE_PASSWORD=false`).
 - **The `hatchet-config` volume** holds the keys that sign tokens and survives
   `helm uninstall`. Deleting it invalidates every token; the next deploy mints another.
 

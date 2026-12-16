@@ -446,3 +446,7 @@ class EnvironmentHealthRead(PydanticBaseModel):
     idle_after_days: int = 14
     events: list[WarningEventRead] = Field(default_factory=list)
     totals: ListTotalsRead = Field(default_factory=ListTotalsRead)
+    # The job engine's dashboard, where the platform's own jobs and their runs are, since the
+    # cluster's CronJobs no longer show them. Deployment configuration, not read from the
+    # cluster; null where the environment gives it no address.
+    job_engine_dashboard_url: str | None = None

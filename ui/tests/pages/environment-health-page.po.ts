@@ -58,6 +58,10 @@ export class EnvironmentHealthPage {
     return this.page.getByTestId("environment-backups");
   }
 
+  jobEngineLink(): Locator {
+    return this.page.getByTestId("environment-job-engine-link");
+  }
+
   cronJob(name: string): Locator {
     return this.page.getByTestId(`cron-job-${name}`);
   }
