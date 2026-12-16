@@ -22,6 +22,10 @@ from api.core.jobs import Job, JobEngine
 RETRIES = 6
 
 JOBS = (
+    # A pass stops going back to busy Agents after eight minutes (`REVIEW_PASS_BUDGET`), so
+    # this limit is for one that hangs. A killed pass keeps every turn it recorded. No
+    # retries: a failed pass would only review again what the next one will.
+    Job("activity-review", "1-59/15 * * * *", 840, "api.domains.anomalies.reviews", 0),
     Job("agent-autostop", "2 3 * * *", 3600, "api.domains.agents.idle_autostop", RETRIES),
     Job("agent-health-check", "* * * * *", 55, "api.domains.agents.health_check", RETRIES),
     Job("analytics-message-counts", "15 * * * *", 3300, "api.domains.analytics.message_counts", RETRIES),

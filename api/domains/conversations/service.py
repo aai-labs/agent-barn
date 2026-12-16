@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -76,6 +77,14 @@ class ConversationService:
         oldest first, for the scheduled activity review. Background work: no caller and
         no authorization scope."""
         return self.repository.stored_for_review(agent_id, after=after, after_id=after_id, until=until, limit=limit)
+
+    def agents_with_messages_stored(
+        self, agent_ids: Collection[UUID], *, after: datetime, until: datetime
+    ) -> set[UUID]:
+        """Those of `agent_ids` with a message, either way, stored in (`after`, `until`],
+        for the scheduled activity review to leave the others alone. Background work: no
+        caller and no authorization scope."""
+        return self.repository.agents_stored_for_review(agent_ids, after=after, until=until)
 
     def message_for_review(self, agent_id: UUID, message_id: UUID) -> ReviewedMessage | None:
         """One of an Agent's messages in full, or None once it is gone. For the anomaly

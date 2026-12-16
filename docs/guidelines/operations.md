@@ -97,8 +97,6 @@ The deployable services have independent Helm charts. `../../helmfile.yaml.gotmp
 
 Before any sync, `deploy.yml` renders every release with `helmfile template` and runs `api/scripts/check_admission.py`, which dry-runs each pod template as a Pod in the target namespace. Pod admission (the namespace LimitRange, for instance a minimum memory request per container: 48Mi on staging, 64Mi on prod) applies to Pods, not to the StatefulSets and Deployments that create them, so the workload alone passes a server dry run while its pods are refused. Any rejection fails the deploy before anything changes. An exceeded ResourceQuota only warns, since the dry run counts the pods the rollout replaces. The postgres releases and monitoring are `atomic`: a sync whose `--wait` fails rolls that release back to its last good revision rather than leaving a StatefulSet without its pod. Garage is not: its release sets `wait: false` so a first install can finish before cluster-init, and atomic would force the wait.
 
-The shared cluster grants no cAdvisor, kubelet stats or metrics API, so the platform's own pods have no CPU or memory history. To size them, staging runs a temporary `cgroup-sampler` Deployment (API chart, `cgroupSampler.enabled`, switched on by `deploy.yml` through `CGROUP_SAMPLER_ENABLED` on staging only). Every minute it execs `cat` on each running platform container's cgroup v2 files with the API's account and serves `platform_container_*` series that the monitoring chart's `cgroup-sampler` job scrapes: CPU and throttling counters (use `rate()`), working set and peak memory, and `platform_container_sample_ok` (0 for distroless images such as Garage and kube-state-metrics). Agents and Jobs are left out. Remove it once the platform pods are sized.
-
 LiteLLM uses a non-overlapping rolling update (`maxSurge: 0`, `maxUnavailable: 1`): the namespace quota cannot accommodate its old and replacement 2Gi pods at once. Upgrades briefly interrupt the proxy while Kubernetes replaces the pod; do not restore the default surge behavior unless the quota is increased first.
 
 ### LiteLLM salt key
@@ -705,16 +703,19 @@ host.
 
 ## Activity review
 
-The `activity-review` Deployment (`activityReview` chart values) has the decision model
-review each opted-in Agent's new tool calls and messages every minute
-([Activity review](../features/anomaly-detection.md#activity-review)). One replica,
-`Recreate` on rollout, so two never review the same activity. It loops every 60 seconds
-and touches `/tmp/activity-review-heartbeat` after each pass; the liveness probe restarts
-it when that is more than `heartbeatMaxAgeSeconds` (600) old. It needs only the API's
-Secret (the database and LiteLLM), no cluster access. An Agent whose review fails is
+The `activity-review` job (`activityReview.enabled` chart value, `1-59/15 * * * *`) has
+the decision model review the new tool calls and messages of each opted-in Agent that
+has any, every 15 minutes
+([Activity review](../features/anomaly-detection.md#activity-review)). It runs in the
+[jobs worker](#job-engine) like every periodic job, one pass at a time. A pass stops
+going back to busy Agents after eight minutes, is killed at 14 if it hangs, and is not
+retried; the next pass carries on from what was recorded. It uses the database and
+LiteLLM only. Its log lines (`Reviewed N agents in M organizations`, counting only Agents with activity) are in
+the worker's log, and its runs in the engine's dashboard. An Agent whose review fails is
 logged and retried next pass; after an hour of failures the review moves past that
 Agent's backlog with a warning. Locally, `./run.sh` runs it as Compose's
-`activity-review` service; `make run-activity-review` runs one pass from the host.
+`activity-review` loop service until `make jobs-up` hands it to the worker;
+`make run-activity-review` runs one pass from the host.
 
 ## Connection pooling (PgBouncer)
 
@@ -766,7 +767,8 @@ database on the app Postgres server, starts `hatchet-lite` (whose queries go thr
 [the pooler](#connection-pooling-pgbouncer), with its schema changes and pub/sub
 listeners direct), mints a one-year worker token
 into `.env` as `HATCHET_CLIENT_TOKEN` when none is set, stops the Compose loop services
-(`cost-sync`, `tier-sweep`, `anomaly-checks`, `workflow-maintenance`, `agent-autostop`,
+(`cost-sync`, `tier-sweep`, `anomaly-checks`, `activity-review`, `workflow-maintenance`,
+`agent-autostop`,
 `restore-point-scheduler`, `restore-point-reconciler`, `budget-snapshots`,
 `artifact-purge`) and starts the `jobs` worker. `./run.sh` starts those loop services
 again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the worker.
@@ -775,7 +777,7 @@ again, so run `make jobs-up` after it; `./stop.sh` stops the engine and the work
   `admin@example.com` with `HATCHET_ADMIN_PASSWORD` (default `Admin123!!`, read only when
   the engine first starts). Sign-up is off, so there is one tenant and the worker's token
   belongs to it.
-- **Which jobs run:** all seventeen, including the eight that have no loop service. That
+- **Which jobs run:** all eighteen, including the eight that have no loop service. That
   includes `agent-autostop`, which stops local Agents nobody has used for the idle
   window. Set `JOBS_ENABLED` in `.env` to a comma-separated list to run fewer.
 - **What a job needs:** whatever its pass reads. `volume-alerts` fails without the k3d

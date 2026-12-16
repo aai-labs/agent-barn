@@ -263,16 +263,11 @@ agentIdleAutostop:
   defaultIdleDays: 7
 
 activityReview:
+  # Every 15 minutes, on minutes 1, 16, 31 and 46, which no other job leaves with more
+  # than three starting: the decision model reviews the new tool calls and messages of
+  # each Agent anomaly detection runs for that has any
+  # (docs/features/anomaly-detection.md#activity-review).
   enabled: true
-  # A pass a minute; a busy pass can take longer, so the probe allows several.
-  heartbeatMaxAgeSeconds: 600
-  resources:
-    requests:
-      memory: 192Mi
-      cpu: 50m
-    limits:
-      memory: 384Mi
-      cpu: 500m
 
 storageMoveResume:
   # Every five minutes, on minutes ending in 3 and 8, the only offset that keeps every minute
@@ -352,26 +347,18 @@ jobsWorker:
   # Two cores: with sixteen jobs a pass cost 6.6 CPU-seconds yet took about 20 seconds on
   # one core, because two or three passes overlap (staging, 2026-12-16), and the
   # every-minute job is killed at 55 seconds.
+  # Memory for six passes at once. A minute starts at most four
+  # (api/tests/unit/test_jobs_app.py), and with four the worker peaked at 981Mi of 1Gi on
+  # staging (2026-12-16): 136Mi at rest and about 211Mi a pass. A pass that outlasts its
+  # minute is a fifth, and an `activity-review` pass waiting on the decision model can
+  # run for eight minutes.
   resources:
     requests:
       memory: 384Mi
       cpu: 100m
     limits:
-      memory: 1Gi
+      memory: 1536Mi
       cpu: 2000m
-
-# Temporary sizing aid (templates/cgroup-sampler-deployment.yaml): samples every platform
-# container's cgroup CPU and memory for Prometheus. Off unless helmfile switches it on.
-cgroupSampler:
-  enabled: false
-  intervalSeconds: 60
-  resources:
-    requests:
-      memory: 128Mi
-      cpu: 20m
-    limits:
-      memory: 256Mi
-      cpu: 200m
 
 syncEngine:
   enabled: true

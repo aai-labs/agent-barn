@@ -82,9 +82,16 @@ def check_with_host() -> None:
     (path,) = rule["http"]["paths"]
     annotations = ingress["metadata"]["annotations"]
     check(spec["ingressClassName"] == "traefik", "The Ingress must use Traefik")
-    check(rule["host"] == HOST and spec["tls"] == [{"hosts": [HOST], "secretName": "hatchet-tls"}], f"Bad host/TLS: {spec}")
-    check(path["path"] == "/" and path["backend"]["service"]["port"] == {"name": "http"}, "Only the HTTP port, whole host")
-    check(annotations.get("cert-manager.io/cluster-issuer") == "letsencrypt-http01", "The certificate issuer is missing")
+    check(
+        rule["host"] == HOST and spec["tls"] == [{"hosts": [HOST], "secretName": "hatchet-tls"}],
+        f"Bad host/TLS: {spec}",
+    )
+    check(
+        path["path"] == "/" and path["backend"]["service"]["port"] == {"name": "http"}, "Only the HTTP port, whole host"
+    )
+    check(
+        annotations.get("cert-manager.io/cluster-issuer") == "letsencrypt-http01", "The certificate issuer is missing"
+    )
     check(annotations.get(MIDDLEWARE) == "ns-allow@kubernetescrd", "ingress.annotations must reach the Ingress")
 
 
