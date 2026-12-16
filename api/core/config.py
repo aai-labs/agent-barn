@@ -151,6 +151,10 @@ class Config(BaseSettings):
     memory_litellm_key_hashes: str = ""
 
     memory_runtime_service_key: str = ""
+    # Port the product API process serves the internal memory settings listener on when
+    # the key above is set; 0 serves none. `api/start.sh` and Compose set 8004, so other
+    # ways of running the product API (`make dev-api`, tests) never open it.
+    memory_runtime_port: int = Field(default=0, ge=0, le=65535)
 
     memory_default_model: str = "openrouter/openai/gpt-4.1-mini"
     # Used until a Platform Administrator chooses a Playbook Extraction model.

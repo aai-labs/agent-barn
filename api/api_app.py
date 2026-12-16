@@ -6,7 +6,7 @@ from typing import Annotated
 import anyio.to_thread
 from fastapi import FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi_injector import Injected, attach_injector
+from fastapi_injector import Injected, attach_injector, get_injector_instance
 from injector import Injector
 from prometheus_client import REGISTRY
 from sqlmodel import Session, select
@@ -120,6 +120,7 @@ from api.infrastructure.email.logging_utils import (
     log_email_delivery_disabled_warning,
 )
 from api.infrastructure.postgres.repository import PostgresRepositoryDelegate
+from api.memory_runtime_app import memory_runtime_listener
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +134,7 @@ def apply_thread_limit(config: Config) -> None:
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     config = get_config()
     apply_thread_limit(config)
     if not config.is_email_delivery_enabled:
@@ -155,7 +156,8 @@ async def lifespan(_: FastAPI):
             detail="Error while initializing startup data",
         )
 
-    yield
+    async with memory_runtime_listener(config, get_injector_instance(app)):
+        yield
 
 
 def create_app(injector: Injector | None = None):

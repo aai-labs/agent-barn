@@ -155,7 +155,6 @@ services:
     restart: unless-stopped
     command: >
       sh -c "uvicorn api.ingest_main:app --host 0.0.0.0 --port 8001 --reload &
-        uvicorn api.memory_runtime_main:app --host 0.0.0.0 --port 8004 --reload --no-access-log &
         exec fastapi dev api/main.py --host 0.0.0.0 --port 8000"
     depends_on:
       garage:
@@ -177,6 +176,9 @@ services:
       <<: *api-env
       ARTIFACT_PROVISIONER_URL: http://garage:3903
       MEMORY_RUNTIME_SERVICE_KEY: ${MEMORY_RUNTIME_SERVICE_KEY:-}
+      # The product API process serves the internal memory settings listener on this
+      # port when the key above is set; the port is not published to the host.
+      MEMORY_RUNTIME_PORT: 8004
       ARTIFACT_S3_ENDPOINT_URL: http://garage:3900
       # Agent pods run in k3d, outside this Compose network, so they reach the
       # Communications gateway through the same host hop as Ingest and LiteLLM.
