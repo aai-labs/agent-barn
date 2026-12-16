@@ -61,6 +61,11 @@
   ],
   [
     "DELETE",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}",
+    "remove_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__delete"
+  ],
+  [
+    "DELETE",
     "/organizations/{organization_id}/agents/{agent_id}/skills/{skill_id}",
     "delete_agent_skill_organizations__organization_id__agents__agent_id__skills__skill_id__delete"
   ],
@@ -593,6 +598,11 @@
     "GET",
     "/organizations/{organization_id}/agents/{agent_id}/restore-points/{restore_point_id}",
     "get_restore_point_organizations__organization_id__agents__agent_id__restore_points__restore_point_id__get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules",
+    "list_agent_schedules_organizations__organization_id__agents__agent_id__schedules_get"
   ],
   [
     "GET",
@@ -1663,6 +1673,16 @@
     "POST",
     "/organizations/{organization_id}/agents/{agent_id}/restore-points/{restore_point_id}/restore",
     "restore_restore_point_organizations__organization_id__agents__agent_id__restore_points__restore_point_id__restore_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}/pause",
+    "pause_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__pause_post"
+  ],
+  [
+    "POST",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}/resume",
+    "resume_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__resume_post"
   ],
   [
     "POST",
