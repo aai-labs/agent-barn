@@ -22,6 +22,10 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 
 ## Changes
 
+### 2026-12-16 — AF-562 (decisions from the activity review)
+
+- Fixed: the activity review Deployment is given `LITELLM_BASE_URL` (from `litellmBaseUrl`), which the shared Secret does not hold. Without it every decision failed as unavailable before a request was made, so on staging nothing was reviewed. The anomaly check's CronJob is given it too, for when that job runs as a CronJob rather than on the job engine, whose worker already has it. Chart 0.28.1.
+
 ### 2026-12-14 — AF-558 (the review's view of the Agent's job)
 
 - Changed: the activity review is told what the Agent is set up to do, its template's instructions, its integrations and its skills, and the messages from the hour before what it reviews, so ordinary use of its own integrations is no longer taken for risky activity. What is recorded is unchanged; each decision is larger, by up to about 16,000 characters, and billed to the Agent as before.

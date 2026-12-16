@@ -44,6 +44,10 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ .Values.secretName }}
+          env:
+            # Not in the Secret: every review asks the decision model through LiteLLM.
+            - name: LITELLM_BASE_URL
+              value: "{{ .Values.litellmBaseUrl }}"
           livenessProbe:
             exec:
               command:
