@@ -285,9 +285,9 @@ An Agent on a [Tier Hold](tiers.md#tier-holds) is refused before any of this, on
 An Agent that ends in `ERROR` emits `agent.failed`, and its email says why and links to the Agent. One write saves the failure, decides whether to email and stages the Event (`AgentRepository.save_with_failure_event`), so neither a retry nor two failures at once can email twice.
 
 - **At most one email per Agent per hour, until it is started again.** `failure_emailed_at` is when the last one was decided. A failure inside the hour still emits the Event, with `send_email` false, and is never emailed about later. A successful start clears it, so a failure or crash after one is emailed at once. A container Kubernetes restarts by itself is not a start.
-- **Who.** The creator, while still a member of the Organization, and explicit Agent Owners. A Parent Agent's failure also goes to its Bots' creators and Owners, once per person, without a link, since they may not have access to the Parent Agent.
+- **Who.** The creator and explicit Agent Owners, each only if they can read the Agent when the email is sent ([access](rbac/IMPLEMENTATION-BRIEF.md#agent-access)). A Parent Agent's failure also goes to the creators and Owners of its Bots who can read their Bot, once per person, without a link.
 - **Bots.** A failure of the shared pod is one Event, on the Parent Agent. A Bot that fails on its own has its own.
-- **Updates and moves.** A failed start inside a managed update or a storage move emits nothing. The update emits once if it ends in `ERROR`, and the move once if it tried to start the Agent and that failed. A Bot that failed on its own meanwhile shows its error but is not emailed about.
+- **Updates and moves.** A failed start inside a managed update or a storage move emits nothing. The update emits once if it ends in `ERROR`, and the move once if it tried to start the Agent and that failed, in the write that ends the move. A Bot that failed on its own meanwhile shows its error but is not emailed about.
 - **Stops.** A stop caused by a failure, as when the Agent's model is withdrawn, sends this email and not the "stopped" one.
 - **Wording.** The reason is the category's fixed text. The Event carries only its code, so no cluster text reaches an email.
 

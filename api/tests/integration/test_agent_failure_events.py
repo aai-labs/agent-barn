@@ -2,18 +2,19 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi import status
 from hamcrest import assert_that, contains_inanyorder, empty, equal_to, has_entries, not_none
 from sqlmodel import Session, col, select
 
+from api.domains.agents.event_handlers import AgentFailureEmailHandler
 from api.domains.agents.model_cutoff import SWEEP_ACTOR, AgentModelCutoffService
 from api.domains.agents.models import Agent, AgentStatus, StorageMoveStep
 from api.domains.agents.provisioning_errors import runtime_crashed_failure
-from api.domains.agents.repository import AgentRepository
 from api.domains.agents.service import AgentService
 from api.domains.events.catalog import AGENT_FAILED, AGENT_STOPPED
 from api.domains.events.models import OutboxMessage
-from api.domains.rbac.catalog import AGENT_OWNER_ROLE_ID
+from api.domains.rbac.catalog import AGENT_OWNER_ROLE_ID, AGENT_VIEWER_ROLE_ID
 from api.domains.users.organization_users.models import OrganizationRole, OrganizationUser
 from api.tests.core.givenpy import given
 from api.tests.integration.test_agent_bots import _GIVEN, _k8s, _parent_with_bots, _start, _stored
@@ -197,6 +198,33 @@ def test_a_bot_cut_off_while_its_parent_is_stopped_is_reported():
         assert_that(_failures(context), equal_to([(str(bot), True)]))
 
 
+def _failure_emails(context, agent_id: UUID, organization_id: UUID | None = None) -> list[tuple[str, bool]]:
+    recipients = context.injector.get(AgentFailureEmailHandler).recipients(
+        agent_id, organization_id or context.organization.id
+    )
+    return [(recipient.email, recipient.through_bot) for recipient in recipients]
+
+
+@pytest.mark.parametrize(
+    ("role", "access", "emailed"),
+    [
+        (OrganizationRole.MEMBER, {}, False),
+        (OrganizationRole.MEMBER, {"general_access_role_id": AGENT_VIEWER_ROLE_ID}, True),
+        (OrganizationRole.ADMIN, {}, True),
+    ],
+)
+def test_a_creator_is_emailed_only_while_they_can_read_the_agent(role, access, emailed):
+    with given(_GIVEN) as context:
+        creator_id = uuid4()
+        there_is_a_user(id=creator_id, email="creator@example.com", role=role)(context)
+        there_is_an_agent(created_by_user_id=creator_id)(context)
+        _change(context, context.agent.id, **access)
+
+        assert_that(
+            _failure_emails(context, context.agent.id), equal_to([("creator@example.com", False)] if emailed else [])
+        )
+
+
 def test_a_shared_failure_reaches_bot_owners_once_and_never_someone_who_left():
     with given(_GIVEN) as context:
         owner_id, owner_email = context.user.id, context.user.email
@@ -221,18 +249,15 @@ def test_a_shared_failure_reaches_bot_owners_once_and_never_someone_who_left():
                 name=f"Bot {slot}", created_by_user_id=owner_id, parent_agent_id=parent.id, bot_slot=slot
             )(context)
             there_is_agent_access(bot_owner_membership, context.agent.id, AGENT_OWNER_ROLE_ID)(context)
-        repository = context.injector.get(AgentRepository)
 
-        recipients = repository.find_lifecycle_email_recipients(parent.id, context.organization.id, for_failure=True)
+        assert_that(_failure_emails(context, parent.id), equal_to([(owner_email, False)]))
+
+        there_is_agent_access(bot_owner_membership, parent.id, AGENT_VIEWER_ROLE_ID)(context)
 
         assert_that(
-            [(recipient.email, recipient.through_bot) for recipient in recipients],
-            equal_to([(owner_email, False), ("bot-owner@example.com", True)]),
+            _failure_emails(context, parent.id), equal_to([(owner_email, False), ("bot-owner@example.com", True)])
         )
-        assert_that(
-            repository.find_lifecycle_email_recipients(parent.id, _organization(context, "Other"), for_failure=True),
-            empty(),
-        )
+        assert_that(_failure_emails(context, parent.id, _organization(context, "Other")), empty())
 
 
 def test_an_agent_starts_with_no_failure_state():

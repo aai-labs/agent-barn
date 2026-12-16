@@ -15,6 +15,7 @@ restore Jobs end. What is checked is what the move does with the Agent, its volu
 
 import json
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 import pytest
 from fastapi import HTTPException, status
@@ -448,6 +449,24 @@ def test_a_move_whose_agent_cannot_start_again_is_reported_once(cluster, outcome
             agent = _stored_agent(context)
             assert_that((agent.status, agent.storage_move_outcome), equal_to((AgentStatus.ERROR, outcome)))
             assert_that(_failed_agents(context), equal_to([str(agent.id)]))
+
+
+def test_a_move_stays_open_when_its_failure_cannot_be_recorded(monkeypatch):
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        _Cluster(context, content_bytes=1 * GIB)
+        _k8s(context).create_deployment.side_effect = RuntimeError("cluster said no")
+        repository = context.injector.get(AgentRepository)
+
+        with when("the failure of its start cannot be recorded"), monkeypatch.context() as broken:
+            broken.setattr(repository, "_stage_failure", Mock(side_effect=RuntimeError("database went away")))
+            _move(context, _small(context), restart=True)
+
+        with then("the move can be finished later, and reports the failure then"):
+            assert_that(_stored_agent(context).storage_move_step, equal_to(StorageMoveStep.STARTING))
+            assert_that(_failed_agents(context), equal_to([]))
+            _resume(context)
+            assert_that(_stored_agent(context).storage_move_step, none())
+            assert_that(_failed_agents(context), equal_to([str(context.agent.id)]))
 
 
 def test_a_move_of_a_stopped_agent_in_error_raises_nothing():

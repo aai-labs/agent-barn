@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -51,8 +52,8 @@ class _Repository:
         self.failures_only = failures_only
         self.notified: set[str] = set()
 
-    def find_lifecycle_email_recipients(self, agent_id, organization_id, *, for_failure=False):
-        return self.recipients if for_failure or not self.failures_only else []
+    def find_lifecycle_email_recipients(self, agent_id, organization_id, *, can_read=None):
+        return self.recipients if can_read is not None or not self.failures_only else []
 
     def find_notified_lifecycle_email_recipients(self, delivery_id):
         return set(self.notified)
@@ -76,6 +77,7 @@ class _Client:
 def _handler(repository: _Repository, client: _Client) -> AgentFailureEmailHandler:
     return AgentFailureEmailHandler(
         repository=cast(AgentRepository, repository),
+        authorization=Mock(),
         email_service=EmailService(config=CONFIG, client=cast(EmailClient, client)),
         config=CONFIG,
     )

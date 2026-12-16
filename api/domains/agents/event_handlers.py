@@ -1,16 +1,18 @@
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import ClassVar
 from uuid import UUID
 
 from injector import inject
 
 from api.core.config import Config
+from api.domains.agents.authorization import AgentAuthorization
 from api.domains.agents.error_messages import CRASH_HEADLINES, CRASH_MESSAGES, AgentCrashReason
 from api.domains.agents.models import AgentStatus
 from api.domains.agents.provisioning_errors import persisted_provisioning_error
-from api.domains.agents.repository import AgentRepository
+from api.domains.agents.repository import AgentLifecycleEmailRecipient, AgentRepository
 from api.domains.events.catalog import (
     AGENT_CRASHED,
     AGENT_FAILED,
@@ -117,6 +119,7 @@ class AgentLifecycleEmailHandler:
 @dataclass
 class AgentFailureEmailHandler:
     repository: AgentRepository
+    authorization: AgentAuthorization
     email_service: EmailService
     config: Config
 
@@ -138,9 +141,7 @@ class AgentFailureEmailHandler:
         already_notified = self.repository.find_notified_lifecycle_email_recipients(context.delivery_id)
         retryable: list[str] = []
         terminal: list[str] = []
-        for recipient in self.repository.find_lifecycle_email_recipients(
-            agent_id, event.organization_id, for_failure=True
-        ):
+        for recipient in self.recipients(agent_id, event.organization_id):
             if recipient.email in already_notified:
                 continue
             owned = f"a Bot that runs in {agent_name}" if recipient.through_bot else agent_name
@@ -173,6 +174,10 @@ class AgentFailureEmailHandler:
             raise RetryableEventHandlerError(f"{len(retryable)} agent failure email(s) failed transiently")
         if terminal:
             raise TerminalEventHandlerError(f"{len(terminal)} agent failure email(s) cannot be delivered")
+
+    def recipients(self, agent_id: UUID, organization_id: UUID) -> list[AgentLifecycleEmailRecipient]:
+        can_read = partial(self.authorization.membership_has_permission, permission=PermissionKey.AGENT_READ)
+        return self.repository.find_lifecycle_email_recipients(agent_id, organization_id, can_read=can_read)
 
     @staticmethod
     def _message(event: DomainEventEnvelope, agent_name: str) -> tuple[str, str]:

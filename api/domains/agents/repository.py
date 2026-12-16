@@ -1675,7 +1675,8 @@ class AgentRepository:
         *,
         failure_reason: str | None = None,
         backup_removed: bool = False,
-    ) -> None:
+        start_failed: bool = False,
+    ) -> list[UUID]:
         """End a move, saying how. It no longer holds its target size. The backup it took stays
         named, unless `backup_removed` says it is gone."""
         values: dict[str, Any] = {
@@ -1691,7 +1692,13 @@ class AgentRepository:
         }
         if backup_removed:
             values["storage_move_restore_point_id"] = None
-        self._update_agent(agent_id, values)
+        with Session(self.delegate.engine) as session:
+            persisted = self._lock_live_agent(session, agent_id)
+            session.exec(sa.update(Agent).where(col(Agent.id) == agent_id).values(**values))
+            failed = start_failed and persisted is not None and persisted.status == AgentStatus.ERROR
+            delivery_ids = self._stage_failure(session, persisted) if failed else []
+            session.commit()
+            return delivery_ids
 
     def forget_storage_move_backup(self, agent_id: UUID, restore_point_id: UUID) -> None:
         """Stop naming a finished move's backup once it is removed. Left alone once another move
@@ -1753,15 +1760,6 @@ class AgentRepository:
             self._copy_lifecycle_fields(persisted, agent)
             persisted.pinned_runtime_image = agent.pinned_runtime_image
             delivery_ids = self._stage_failure(session, persisted) if report else []
-            session.commit()
-            return delivery_ids
-
-    def record_failure_if_down(self, agent_id: UUID) -> list[UUID]:
-        with Session(self.delegate.engine) as session:
-            persisted = self._lock_live_agent(session, agent_id)
-            if persisted is None or persisted.status != AgentStatus.ERROR:
-                return []
-            delivery_ids = self._stage_failure(session, persisted)
             session.commit()
             return delivery_ids
 
@@ -2710,7 +2708,7 @@ class AgentRepository:
             return delivery_ids
 
     def find_lifecycle_email_recipients(
-        self, agent_id: UUID, organization_id: UUID, *, for_failure: bool = False
+        self, agent_id: UUID, organization_id: UUID, *, can_read: Callable[[UUID, UUID], bool] | None = None
     ) -> list[AgentLifecycleEmailRecipient]:
         with Session(self.delegate.engine) as session:
             agent = session.exec(
@@ -2723,8 +2721,8 @@ class AgentRepository:
             if agent is None:
                 return []
             recipients: dict[str, AgentLifecycleEmailRecipient] = {}
-            for owned in [agent, *(self._live_bots(session, agent_id) if for_failure else [])]:
-                for user in self._creator_and_owners(session, owned, members_only=for_failure):
+            for owned in [agent, *(self._live_bots(session, agent_id) if can_read is not None else [])]:
+                for user in self._creator_and_owners(session, owned, can_read):
                     recipients.setdefault(
                         str(user.email).lower(),
                         AgentLifecycleEmailRecipient(
@@ -2734,28 +2732,35 @@ class AgentRepository:
             return list(recipients.values())
 
     @staticmethod
-    def _creator_and_owners(session: Session, agent: Agent, *, members_only: bool) -> list[User]:
-        users: list[User] = []
-        if agent.created_by_user_id is not None:
-            creators = select(User).where(col(User.id) == agent.created_by_user_id)
-            if members_only:
-                creators = creators.join(OrganizationUser, col(OrganizationUser.user_id) == col(User.id)).where(
-                    col(OrganizationUser.organization_id) == agent.organization_id
-                )
-            users.extend(session.exec(creators).all())
-        users.extend(
-            session.exec(
-                select(User)
-                .join(OrganizationUser, col(OrganizationUser.user_id) == col(User.id))
-                .join(AgentAccess, col(AgentAccess.membership_id) == col(OrganizationUser.id))
-                .where(
-                    col(AgentAccess.agent_id) == agent.id,
-                    col(AgentAccess.organization_id) == agent.organization_id,
-                    col(AgentAccess.access_role_id) == AGENT_OWNER_ROLE_ID,
-                )
-            ).all()
+    def _creator_and_owners(
+        session: Session, agent: Agent, can_read: Callable[[UUID, UUID], bool] | None
+    ) -> list[User]:
+        creators = (
+            select(User, OrganizationUser.id)
+            .outerjoin(
+                OrganizationUser,
+                sa.and_(
+                    col(OrganizationUser.user_id) == col(User.id),
+                    col(OrganizationUser.organization_id) == agent.organization_id,
+                ),
+            )
+            .where(col(User.id) == agent.created_by_user_id)
         )
-        return users
+        owners = (
+            select(User, OrganizationUser.id)
+            .join(OrganizationUser, col(OrganizationUser.user_id) == col(User.id))
+            .join(AgentAccess, col(AgentAccess.membership_id) == col(OrganizationUser.id))
+            .where(
+                col(AgentAccess.agent_id) == agent.id,
+                col(AgentAccess.organization_id) == agent.organization_id,
+                col(AgentAccess.access_role_id) == AGENT_OWNER_ROLE_ID,
+            )
+        )
+        return [
+            user
+            for user, membership_id in [*session.exec(creators), *session.exec(owners)]
+            if can_read is None or (membership_id is not None and can_read(membership_id, agent.id))
+        ]
 
     def find_notified_lifecycle_email_recipients(self, delivery_id: UUID) -> set[str]:
         with Session(self.delegate.engine) as session:

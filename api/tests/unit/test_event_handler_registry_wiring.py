@@ -77,7 +77,7 @@ def _build_production_handler_registry() -> EventHandlerRegistry:
     return EventHandlerRegistry(
         [
             AgentLifecycleEmailHandler(repository=Mock(), email_service=Mock(), config=Mock()),
-            AgentFailureEmailHandler(repository=Mock(), email_service=Mock(), config=Mock()),
+            AgentFailureEmailHandler(repository=Mock(), authorization=Mock(), email_service=Mock(), config=Mock()),
             SecurityAuditProjection(repository=Mock()),
             OrganizationBudgetEmailHandler(repository=Mock(), email_service=Mock()),
             OrganizationTrialExpiryHandler(repository=Mock(), event_delivery_dispatcher=Mock()),
