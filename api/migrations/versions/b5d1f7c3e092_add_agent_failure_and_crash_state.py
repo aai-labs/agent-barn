@@ -1,7 +1,7 @@
 """add agent failure and crash state
 
 Revision ID: b5d1f7c3e092
-Revises: e7b2d4f8a916
+Revises: 3d87eabae790
 Create Date: 2026-12-16
 
 """
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "b5d1f7c3e092"
-down_revision: str | None = "e7b2d4f8a916"
+down_revision: str | None = "3d87eabae790"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
