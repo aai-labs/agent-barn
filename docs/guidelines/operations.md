@@ -818,10 +818,10 @@ run.
   `python -c "from <module> import main; main()"` in an API pod.
 - **Dashboard:** sign in as `admin@agent-barn.com` with the password above.
   - **With a host** (`HATCHET_HOST`, optional per environment): open `https://<host>`.
-    The GitHub variables are `STAGING_HATCHET_HOST`
-    (`hatchet.agent-farm-staging.k8s.aai-labs.com`) and `HATCHET_HOST`
-    (`hatchet.agentbarn.k8s.aai-labs.com`), named after each environment's API host. The
-    public deploy (`deploy-public.yml`) passes none. The release adds an Ingress for the
+    `deploy.yml` sets it in its `resolve-env` job, beside each environment's namespace:
+    staging `hatchet.agent-farm-staging.k8s.aai-labs.com`, production
+    `hatchet.agentbarn.k8s.aai-labs.com`. Changing either is a change to that file, not a
+    GitHub variable. The public deploy (`deploy-public.yml`) passes none. The release adds an Ingress for the
     whole host, Traefik on `websecure` with a `letsencrypt-http01` certificate in the
     `hatchet-tls` Secret, the engine's URL and session cookie follow the host, and
     Platform → Environment health shows a **Job engine dashboard** button under
