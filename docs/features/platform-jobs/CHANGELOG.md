@@ -1,7 +1,7 @@
 # Platform jobs on a job engine — change log
 
 Status: Active
-Epic: not yet ticketed
+Epic: [AF-573](https://aai-labs.atlassian.net/browse/AF-573)
 Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../../adr/2026-12-15-hatchet-runs-platform-jobs.md), [service deployment](../../architecture/runtime-and-deployment.md#service-deployment), [operations: job engine](../../guidelines/operations.md#job-engine)
 
 ## Current state
@@ -12,7 +12,7 @@ Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../
 - Blockers: none. Decided by the maintainer on 2026-12-16: one worker, not two split by privilege; and the CronJob templates and `JOBS_ON_ENGINE` removed the day production moved.
 - Follow-up: an engine-neutral interface for the Jobs page to list, pause, run and cancel, and the platform Jobs page; a hostname for the engine's dashboard; removing the Compose loop services and each module's `--watch` loop; the environment health page's scheduled jobs section, which no longer shows the platform's jobs.
 
-### 2026-12-16 — the activity review as a job
+### 2026-12-16 — AF-575 — the activity review as a job
 
 - Delivered: `activity-review` is the eighteenth job in the registry, every 15 minutes on minutes 1, 16, 31 and 46, killed at 14 minutes, no retries. Its Deployment, liveness probe, heartbeat file and `activityReview.resources` / `heartbeatMaxAgeSeconds` values are removed; `activityReview.enabled` is now the job's switch. Locally `make jobs-up` stops the `activity-review` loop service with the others.
 - Changed: the review ran every minute as a loop and now runs every 15 minutes, decided by the maintainer on 2026-12-16. A pass skips Agents that stored nothing in the last hour, and gives a busy Agent further turns in the same pass instead of leaving the rest to the next one ([activity review](../anomaly-detection.md#activity-review)).
