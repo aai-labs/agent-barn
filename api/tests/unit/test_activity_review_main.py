@@ -1,22 +1,16 @@
 """The activity-review entrypoint (AF-499).
 
-One pass without `--watch`, as the `activity-review` job runs it, which fails only when
-it cannot review at all. With `--watch`, for local development, it reviews every minute
-and keeps going after a failed pass.
+One pass, as the `activity-review` job runs it, which fails only when it cannot review
+at all.
 """
 
-import sys
 from dataclasses import dataclass
 
 import pytest
-from hamcrest import assert_that, equal_to, is_
+from hamcrest import assert_that, equal_to
 
 from api.domains.anomalies import reviews
 from api.domains.anomalies.service import CheckSummary
-
-
-class _Stop(Exception):
-    pass
 
 
 @dataclass
@@ -39,9 +33,8 @@ class _Injector:
         return self.service
 
 
-def _main(monkeypatch: pytest.MonkeyPatch, service: _Service, *args: str) -> None:
+def _main(monkeypatch: pytest.MonkeyPatch, service: _Service) -> None:
     monkeypatch.setattr(reviews, "create_injector", lambda: _Injector(service))
-    monkeypatch.setattr(sys, "argv", ["reviews", *args])
     reviews.main()
 
 
@@ -56,21 +49,3 @@ def test_one_pass_where_some_agents_failed_still_succeeds(monkeypatch: pytest.Mo
 def test_one_pass_that_cannot_review_at_all_fails(monkeypatch: pytest.MonkeyPatch):
     with pytest.raises(RuntimeError):
         _main(monkeypatch, _Service(fails=True))
-
-
-def test_watching_keeps_going_after_a_failed_pass(monkeypatch: pytest.MonkeyPatch):
-    sleeps: list[float] = []
-
-    def sleep(seconds: float) -> None:
-        sleeps.append(seconds)
-        if len(sleeps) == 2:
-            raise _Stop
-
-    monkeypatch.setattr(reviews.time, "sleep", sleep)
-    service = _Service(fails=True)
-
-    with pytest.raises(_Stop):
-        _main(monkeypatch, service, "--watch")
-
-    assert_that(service.runs, equal_to(2))
-    assert_that(all(0 < seconds <= reviews.WATCH_INTERVAL_SECONDS for seconds in sleeps), is_(True))

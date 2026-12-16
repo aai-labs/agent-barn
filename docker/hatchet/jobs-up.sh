@@ -23,7 +23,7 @@ COMPOSE=(docker compose -f compose.yml --profile hatchet)
 # Hatchet seeds this tenant on first start (its documented DEFAULT_TENANT_ID).
 TENANT_ID="707d0855-80ab-4e1f-a156-f1c4546cbf52"
 # The Compose services that run the same jobs on a sleep loop. A job must run in one place.
-LOOP_SERVICES=(workflow-maintenance cost-sync anomaly-checks activity-review tier-sweep agent-autostop
+LOOP_SERVICES=(workflow-maintenance cost-sync anomaly-checks tier-sweep agent-autostop
   restore-point-scheduler restore-point-reconciler budget-snapshots artifact-purge)
 
 step "Creating the engine's database"

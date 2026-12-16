@@ -213,8 +213,8 @@ run-agent-autostop:
 run-anomaly-checks:
 	api/.venv/bin/python -c "from api.domains.anomalies.checks import main; main()"
 
-# One activity review of every Agent in Organizations that turned detection on. ./run.sh
-# runs it every 15 minutes as activity-review.
+# One activity review of every Agent in Organizations that turned detection on. The jobs
+# worker (make jobs-up) runs it every 15 minutes as activity-review.
 run-activity-review:
 	api/.venv/bin/python -c "from api.domains.anomalies.reviews import main; main()"
 

@@ -1,7 +1,7 @@
 # Platform jobs on a job engine — change log
 
 Status: Active
-Epic: AF-572
+Epic: [AF-573](https://aai-labs.atlassian.net/browse/AF-573)
 Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../../adr/2026-12-15-hatchet-runs-platform-jobs.md), [service deployment](../../architecture/runtime-and-deployment.md#service-deployment), [operations: job engine](../../guidelines/operations.md#job-engine)
 
 ## Current state
@@ -19,13 +19,19 @@ Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../
 - Added: a **Job engine dashboard** button in the Scheduled jobs section of Platform → Environment health that opens the dashboard in a new tab. The environment health response carries `job_engine_dashboard_url` (the API's `JOB_ENGINE_DASHBOARD_URL`, built by Helmfile from the host) and the button shows only when it is set.
 - Found while checking Hatchet's source: the engine refuses tokens whose `server_url` claim differs from its current `SERVER_URL`, so turning the host on, changing it or clearing it invalidates the worker token. The token hook already re-mints on refusal, and the same deploy rolls the worker onto the new token: the host is in the API Secret too (the link above), so the worker's `checksum/secret` changes with it, even on a re-run of the same commit. On k3d, turning the host on and off again each re-minted the token, and a worker on the new token registered and ran a task.
 
-### 2026-12-16 — the activity review as a job
+### 2026-12-16 — AF-575 — the activity review's Compose service removed
+
+- Removed: the `activity-review` Compose loop service and the `--watch` loop of `api/domains/anomalies/reviews.py`, which only it used. `./run.sh` no longer starts it and `make jobs-up` no longer stops it. Locally the review runs only in the worker `make jobs-up` starts, or once with `make run-activity-review`; detection is off locally by default.
+- Observed on staging after #543 (2026-12-16): the review Deployment is gone and the jobs worker ran the job at 14:16 and 14:31, each pass about 10 seconds, `Reviewed 0 agents in 13 organizations, 0 failed`; no Agent had stored activity since 12:31. The worker's memory peaked at 985Mi of 1536Mi with no OOM kill, and it was throttled in 33% of CPU periods since its start at 14:15.
+- Not yet observed: a pass reviewing an Agent with activity on staging.
+
+### 2026-12-16 — AF-575 — the activity review as a job
 
 - Delivered: `activity-review` is the eighteenth job in the registry, every 15 minutes on minutes 1, 16, 31 and 46, killed at 14 minutes, no retries. Its Deployment, liveness probe, heartbeat file and `activityReview.resources` / `heartbeatMaxAgeSeconds` values are removed; `activityReview.enabled` is now the job's switch. Locally `make jobs-up` stops the `activity-review` loop service with the others.
 - Changed: the review ran every minute as a loop and now runs every 15 minutes, decided by the maintainer on 2026-12-16. A pass skips Agents that stored nothing in the last hour, and gives a busy Agent further turns in the same pass instead of leaving the rest to the next one ([activity review](../anomaly-detection.md#activity-review)).
 - Changed: no minute starts more than four jobs, as before. The worker's memory limit goes from 1Gi to 1536Mi; its CPU is unchanged. The Deployment that is gone had 500m / 384Mi limits and a 50m / 192Mi request.
 - Measured on staging before the change (2026-12-16, read from the pods' cgroup files): the worker at rest held 136Mi and peaked at 981Mi of 1Gi with four passes running, about 211Mi a pass, with no OOM kill yet; in a minute that started four, each pass took 16 to 17 seconds. The review loop held 215Mi and an idle pass over 26 Agents took 0.6 seconds.
-- Not yet observed: the job running in a cluster, and how long a pass with decisions to make takes there.
+- Not yet observed: how long a pass with decisions to make takes in a cluster.
 - Follow-up: the worker allows eight passes at once (`WORKER_SLOTS`), more than its memory limit holds if long passes pile up; nothing ties the two together.
 
 ### 2026-12-16 — production, and the CronJobs removed

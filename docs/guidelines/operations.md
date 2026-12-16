@@ -713,9 +713,9 @@ retried; the next pass carries on from what was recorded. It uses the database a
 LiteLLM only. Its log lines (`Reviewed N agents in M organizations`, counting only Agents with activity) are in
 the worker's log, and its runs in the engine's dashboard. An Agent whose review fails is
 logged and retried next pass; after an hour of failures the review moves past that
-Agent's backlog with a warning. Locally, `./run.sh` runs it as Compose's
-`activity-review` loop service until `make jobs-up` hands it to the worker;
-`make run-activity-review` runs one pass from the host.
+Agent's backlog with a warning. Locally it has no Compose loop service: it runs only
+in the worker `make jobs-up` starts, and `make run-activity-review` runs one pass from
+the host.
 
 ## Connection pooling (PgBouncer)
 
@@ -767,7 +767,7 @@ database on the app Postgres server, starts `hatchet-lite` (whose queries go thr
 [the pooler](#connection-pooling-pgbouncer), with its schema changes and pub/sub
 listeners direct), mints a one-year worker token
 into `.env` as `HATCHET_CLIENT_TOKEN` when none is set, stops the Compose loop services
-(`cost-sync`, `tier-sweep`, `anomaly-checks`, `activity-review`, `workflow-maintenance`,
+(`cost-sync`, `tier-sweep`, `anomaly-checks`, `workflow-maintenance`,
 `agent-autostop`,
 `restore-point-scheduler`, `restore-point-reconciler`, `budget-snapshots`,
 `artifact-purge`) and starts the `jobs` worker. `./run.sh` starts those loop services
