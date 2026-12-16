@@ -569,8 +569,8 @@ status excludes it for missing and stopped Garage containers. A real pre-bootstr
 Garage start must fail on absent bind sources without creating real store volumes;
 the same test then bootstraps successfully and removes its sentinel volumes.
 It deletes only its own generated Compose project/volumes; developer storage is
-untouched. The local cleanup process supports one bounded pass or `--interval 600`
-with graceful shutdown. `make check-artifacts` also checks the single-node default and the explicit three-node Garage
+untouched. The cleanup entry point runs one bounded pass; the `artifact-purge` job repeats it.
+`make check-artifacts` also checks the single-node default and the explicit three-node Garage
 chart's persistent storage, non-root pods, private Secret reference, distinct-node
 scheduling, network policy and TLS ingress render.
 

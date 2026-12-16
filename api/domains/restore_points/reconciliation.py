@@ -1,4 +1,3 @@
-import argparse
 import logging
 import time
 from dataclasses import dataclass, replace
@@ -303,27 +302,9 @@ def build_reconciler() -> RestorePointReconciler:
     return injector.get(RestorePointReconciler)
 
 
-WATCH_INTERVAL_SECONDS = 600
-
-
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Resolve stranded restore points and reclaim orphaned resources.")
-    parser.add_argument(
-        "--watch", action="store_true", help="Run immediately and every 10 minutes for local development."
-    )
-    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
-    while True:
-        started = time.monotonic()
-        try:
-            build_reconciler().run_once()
-        except Exception:
-            if not args.watch:
-                raise
-            logger.exception("Restore point reconciliation failed; retrying on the next interval.")
-        if not args.watch:
-            return
-        time.sleep(max(0, WATCH_INTERVAL_SECONDS - (time.monotonic() - started)))
+    build_reconciler().run_once()
 
 
 if __name__ == "__main__":
