@@ -849,7 +849,9 @@ run.
   it or it expires within 60 days. To force a new one, delete the Secret and deploy.
   Replaced tokens are not revoked; revoke one from the dashboard.
 - **Do not change the administrator password secret** after the first install: the engine
-  keeps the first one, and the token hook would fail to sign in.
+  keeps the first one, and the token hook would fail to sign in. For the same reason an
+  engine with a host refuses password changes from the dashboard
+  (`SERVER_ALLOW_CHANGE_PASSWORD=false`).
 - **The `hatchet-config` volume** holds the keys that sign tokens and survives
   `helm uninstall`. Deleting it invalidates every token; the next deploy mints another.
 

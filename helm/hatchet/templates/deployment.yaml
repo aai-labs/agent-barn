@@ -39,13 +39,19 @@ spec:
               value: postgres
             {{- if .Values.ingress.host }}
             # The dashboard's own host (templates/ingress.yaml), over HTTPS. Tokens carry
-            # this URL and the engine refuses those minted under another one.
+            # this URL and the engine refuses those minted under another one. Helmfile
+            # builds the API's link to the dashboard the same way (jobEngineDashboardUrl;
+            # api/scripts/check_hatchet_chart.py holds the two together).
             - name: SERVER_AUTH_COOKIE_DOMAIN
               value: {{ .Values.ingress.host | quote }}
             - name: SERVER_AUTH_COOKIE_INSECURE
               value: "f"
             - name: SERVER_URL
               value: "https://{{ .Values.ingress.host }}"
+            # Reachable from the internet, so nobody changes the administrator's password
+            # from the dashboard: the token hook signs in with the one in the Secret.
+            - name: SERVER_ALLOW_CHANGE_PASSWORD
+              value: "false"
             {{- else }}
             # No ingress: the dashboard is reached through `kubectl port-forward`.
             - name: SERVER_AUTH_COOKIE_DOMAIN

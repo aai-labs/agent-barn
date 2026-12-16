@@ -334,7 +334,8 @@ releases:
         value: {{ env "WEB_APP_URL" | required "WEB_APP_URL is required" | quote }}
       - name: mcpPublicBaseUrl
         value: {{ env "MCP_PUBLIC_BASE_URL" | default "" | quote }}
-      # The hatchet release's dashboard host, when it has one, for the environment health link.
+      # The hatchet release's dashboard host, when it has one, for the environment health link:
+      # the engine's own SERVER_URL (api/scripts/check_hatchet_chart.py checks they match).
       - name: jobEngineDashboardUrl
         value: {{ if env "HATCHET_HOST" }}{{ printf "https://%s" (env "HATCHET_HOST") | quote }}{{ else }}""{{ end }}
       - name: cloudflareAccountId

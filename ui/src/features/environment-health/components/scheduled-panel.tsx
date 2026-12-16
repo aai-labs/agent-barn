@@ -103,7 +103,7 @@ export function ScheduledPanel({
     <Section
       title="Scheduled jobs"
       testId="environment-scheduled"
-      description="The platform's background jobs: backups, clean-up, cost and budget updates."
+      description="Kubernetes CronJobs in the namespace, and the agents' scheduled backups."
       actions={
         jobEngineDashboardUrl && (
           <a

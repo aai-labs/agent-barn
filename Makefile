@@ -106,6 +106,9 @@ check-restore-points:
 check-agent-models:
 	cd api && uv run --frozen python scripts/check_agent_model_charts.py
 
+check-hatchet:
+	cd api && uv run --frozen python scripts/check_hatchet_chart.py
+
 # Local runtime-owned Teams: the API (Docker or host) cannot reach Agent Services
 # in k3d, so expose one Agent's webhook port on the host. Re-run after the pod
 # restarts. Usage: make forward-teams AGENT=<agent-uuid>
