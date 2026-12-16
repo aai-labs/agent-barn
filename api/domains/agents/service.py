@@ -4128,6 +4128,27 @@ class AgentService:
                 return
             self._start_agent_unchecked(self._stop_agent_unchecked(pod, actor), actor)
 
+    def change_then_restart(self, agent_id: UUID, actor: ActorIdentity, change: Callable[[Agent], None]) -> None:
+        """Run `change` on a running Agent, then restart it, both under its lifecycle lock,
+        for a change its runtime only drops when it restarts. Refused with a 409, before
+        `change` runs, while another lifecycle operation holds the Agent: one that left it
+        running would keep the old state in memory."""
+        with self.repository.lifecycle_lock(agent_id) as acquired:
+            if not acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="The Agent is busy starting, stopping or updating. Try again in a moment.",
+                )
+            current = self.repository.get_by_id(agent_id)
+            if current is None or current.deleted_at is not None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found")
+            _refuse_during_managed_update(current)
+            refuse_during_storage_move(current)
+            if current.status != AgentStatus.RUNNING:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The Agent is not running.")
+            change(current)
+            self._start_agent_unchecked(self._stop_agent_unchecked(current, actor), actor)
+
     def stop_running_held(self, actor: ActorIdentity) -> None:
         """Stop every Agent still running though it is suspended or quarantined: one whose
         stop was skipped because another lifecycle operation held its lock, or failed."""

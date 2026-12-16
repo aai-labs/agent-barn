@@ -1000,6 +1000,7 @@ def test_the_trigger_server_lists_and_revokes_with_the_trigger_key(trigger_serve
         revoke = "/agent-triggers/v1/command-approvals/revoke"
         assert _request(server, "POST", revoke, {"pattern": "git push *"}, key="wrong")[0] == 401
         assert _request(server, "POST", revoke, {"pattern": ""})[0] == 400
+        assert _request(server, "POST", revoke, {"pattern": "x" * 2_001})[0] == 400
         assert _request(server, "POST", revoke, {"pattern": "git push *"})[0] == 204
         assert _request(server, "POST", revoke, {"pattern": "git push *"})[0] == 404
     finally:

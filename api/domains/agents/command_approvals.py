@@ -67,13 +67,20 @@ class AgentCommandApprovalService:
     def revoke(self, agent_id: UUID, pattern: str, context: CurrentUserContext) -> None:
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         self.authorization.require_action_for_visible(context, agent, PermissionKey.AGENT_LIFECYCLE_MANAGE)
-        code, _ = self._call(agent, "POST", COMMAND_APPROVALS_REVOKE_PATH, json.dumps({"pattern": pattern}).encode())
-        if code == status.HTTP_404_NOT_FOUND:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "This command is not always allowed.")
-        if code != status.HTTP_204_NO_CONTENT:
-            raise _unavailable(agent, code)
-        # Until it restarts, Hermes still holds the pattern in memory and would write it back.
-        self.agents.restart_to_apply(agent.id, resolve_actor_identity(context, agent.organization_id))
+        _require_grants(agent)
+
+        def remove(current: Agent) -> None:
+            code, _ = self._call(
+                current, "POST", COMMAND_APPROVALS_REVOKE_PATH, json.dumps({"pattern": pattern}).encode()
+            )
+            if code == status.HTTP_404_NOT_FOUND:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "This command is not always allowed.")
+            if code != status.HTTP_204_NO_CONTENT:
+                raise _unavailable(current, code)
+
+        # Until it restarts, Hermes still holds the pattern in memory and would write it back,
+        # so the pattern is removed only when the restart is sure to follow.
+        self.agents.change_then_restart(agent.id, resolve_actor_identity(context, agent.organization_id), remove)
 
     def _call(self, agent: Agent, method: str, path: str, body: bytes) -> tuple[int, bytes]:
         _require_grants(agent)

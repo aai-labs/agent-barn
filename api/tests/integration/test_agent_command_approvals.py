@@ -15,7 +15,8 @@ from api.domains.agents.models import AgentStatus, AgentType
 from api.domains.agents.repository import AgentRepository
 from api.domains.events.catalog import AGENT_STARTED, AGENT_STOPPED
 from api.domains.events.models import OutboxMessage
-from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_VIEWER_ROLE_ID
+from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_VIEWER_ROLE_ID, PERMISSION_ID_BY_KEY, PermissionKey
+from api.domains.rbac.models import AgentAccessRole, AgentAccessRolePermission
 from api.domains.users.organization_users.models import OrganizationRole
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.kubernetes.client import KubernetesClient
@@ -156,6 +157,43 @@ def test_agent_access_decides_who_may_revoke(role_id, listed, revoked):
         revoke_response = _revoke(context, "git push *")
 
         assert_that((list_response.status_code, revoke_response.status_code), equal_to((listed, revoked)))
+
+
+def _a_custom_role_that_may_edit_but_not_restart(context):
+    delegate = context.injector.get(PostgresRepositoryDelegate)
+    role = AgentAccessRole(organization_id=context.organization.id, name="Edits only", is_system=False)
+    delegate.save(role)
+    for key in (PermissionKey.AGENT_READ, PermissionKey.AGENT_UPDATE):
+        delegate.save(AgentAccessRolePermission(role_id=role.id, permission_id=PERMISSION_ID_BY_KEY[key]))
+    there_is_agent_access(access_role_id=role.id)(context)
+
+
+def test_revoking_needs_lifecycle_access_as_well_as_update():
+    with given(
+        agent_memory_api_setup(
+            _a_running_hermes_agent(),
+            the_agent_is_reachable(status_code=204),
+            signed_in_as(OrganizationRole.MEMBER),
+            _a_custom_role_that_may_edit_but_not_restart,
+        )
+    ) as context:
+        response = _revoke(context, "git push *")
+
+        assert_that(response.status_code, equal_to(status.HTTP_403_FORBIDDEN), response.text)
+        context.k8s.proxy_to_agent.assert_not_called()
+
+
+def test_a_revoke_while_another_lifecycle_operation_runs_changes_nothing():
+    with given(agent_memory_api_setup(_a_running_hermes_agent(), the_agent_is_reachable(status_code=204))) as context:
+        with when("the owner revokes while the Agent is being started, stopped or updated"):
+            with context.injector.get(AgentRepository).lifecycle_lock(context.agent.id) as acquired:
+                assert acquired
+                response = _revoke(context, "git push *")
+
+        with then("the pod keeps the grant, so it is not gone from disk while Hermes still holds it"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT), response.text)
+            context.k8s.proxy_to_agent.assert_not_called()
+            assert_that(_event_names(context), not_(has_item(AGENT_STOPPED)))
 
 
 def test_a_member_without_access_cannot_see_the_agent():
