@@ -101,6 +101,34 @@ agentFirecrawlBaseUrl: "http://firecrawl:3002"
 agentFirecrawlApiKey: ""
 ingestBaseUrl: "http://agentbarn-api:8001/ingest/v1"
 
+# Where Agent pods (agentbarn.io/component: agent) may connect to: DNS, the platform
+# services they call (this chart's API, gateway, memory and communications, plus
+# LiteLLM and Firecrawl below), and the internet outside private ranges and
+# nodeAddresses. It narrows nothing while another policy, such as a tenant's
+# allow-all-egress, still selects Agent pods.
+# docs/adr/2026-12-16-agent-egress-is-declared-in-the-app-chart.md
+agentEgress:
+  enabled: true
+  # The nodes' own addresses outside the private ranges, usually their public IPs,
+  # which would otherwise count as internet. Per environment: comma-separated or a
+  # list of IPv4 addresses or CIDRs; a bare address means /32.
+  nodeAddresses: ""
+  dns:
+    namespace: kube-system
+    podLabels:
+      k8s-app: kube-dns
+  # The pods behind agentLitellmBaseUrl and agentFirecrawlBaseUrl, and their
+  # container ports. Must follow those URLs if they change.
+  litellm:
+    podLabels:
+      app.kubernetes.io/name: litellm
+    port: 4000
+  firecrawl:
+    podLabels:
+      app.kubernetes.io/name: firecrawl
+      app.kubernetes.io/component: api
+    port: 3002
+
 # The monitoring release's Prometheus, queried for each Agent's CPU and memory (the
 # Resource usage views). The Service is release-name-derived, so the short name
 # resolves within this namespace for staging and production alike. Prometheus

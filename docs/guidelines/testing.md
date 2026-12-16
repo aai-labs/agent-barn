@@ -97,6 +97,7 @@ deployment limits cannot change their expected budget contracts.
 | `make check-api-probes` | Render the API Deployment and check its startup, liveness and readiness probes: a slow start gets time, a hung API is still restarted | Helm 3.19.0 |
 | `make check-workflows` | Render API, event worker and workflow maintenance cluster-access wiring with default and custom kubeconfig Secrets | Helm 3.19.0 |
 | `make check-agent-models` | Render the chart with and without `agentDefaultModel` and check that `AGENT_DEFAULT_MODEL` is set only in the shared Secret, which the API, the event worker and the LLM budget reconciler load, so they list the same default on Agent keys | Helm 3.19.0 |
+| `make check-agent-egress` | Render the Agent egress NetworkPolicy and check that it allows DNS and, by pod label and container port, the Service behind every address the API gives Agents (API, ingest, gateway, memory, communications, and LiteLLM and Firecrawl from their own charts), not the API's 8004; that the internet rule refuses the private, shared and link-local ranges and the configured node addresses; and that the switches leave out the policy or its rules | Helm 3.19.0 |
 | `make coverage` | All API tests with terminal and XML coverage, including the Kubernetes client test | Docker, Node.js, and the Kubernetes prerequisites above |
 | `make lint-ui` | ESLint | None |
 | `make check-ui` | TypeScript type check | None |

@@ -6,6 +6,7 @@ RUNTIME ?= hermes
 	check-workflows \
 	check-restore-points \
 	check-agent-models \
+	check-agent-egress \
 	reconcile-workflows \
 	setup run stop stop-clean test-api-runtime test-integration-isolation \
 	restart-ui \
@@ -105,6 +106,9 @@ check-restore-points:
 
 check-agent-models:
 	cd api && uv run --frozen python scripts/check_agent_model_charts.py
+
+check-agent-egress:
+	cd api && uv run --frozen python scripts/check_agent_egress_charts.py
 
 # Local runtime-owned Teams: the API (Docker or host) cannot reach Agent Services
 # in k3d, so expose one Agent's webhook port on the host. Re-run after the pod
