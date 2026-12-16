@@ -30,6 +30,7 @@ import type {
   AgentWake,
 } from "../schemas";
 import { canAgent } from "../utils";
+import { AgentSchedulesPanel } from "./agent-schedules";
 import { TRIGGER_LABEL, formatCadence, formatClock } from "./activity-format";
 import { ByPeriodTable, CallsTable, TableSkeleton, WakesTable } from "./activity-tables";
 import { Pagination } from "./pagination";
@@ -77,6 +78,7 @@ function RuntimeOnly({ agent }: { agent: Agent }) {
       >
         Usage and spend for this agent need cost access, which you don&apos;t have.
       </div>
+      <AgentSchedulesPanel agent={agent} />
       <RuntimeDiagnostics agent={agent} orgId={orgId} lastCallAt={null} usageAvailable={false} />
     </div>
   );
@@ -210,6 +212,8 @@ function ActivityUsage({ agent }: { agent: Agent }) {
           </>
         )}
       </Section>
+
+      <AgentSchedulesPanel agent={agent} />
 
       <RuntimeDiagnostics agent={agent} orgId={orgId} lastCallAt={data?.lastCallAt ?? null} usageAvailable={!!data} />
 

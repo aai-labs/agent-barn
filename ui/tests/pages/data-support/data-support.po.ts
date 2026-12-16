@@ -2,6 +2,7 @@ import { Page } from "@playwright/test";
 
 import { AgentDataSupport } from "./agent-data-support.po";
 import { AgentMemoryDataSupport } from "./agent-memory-data-support.po";
+import { AgentScheduleDataSupport } from "./agent-schedule-data-support.po";
 import { AgentWebhookDataSupport } from "./agent-webhook-data-support.po";
 import { AnomalyDataSupport } from "./anomaly-data-support.po";
 import { AuthSupport } from "./auth-support.po";
@@ -32,6 +33,7 @@ export class DataSupport {
   public users: UserDataSupport;
   public agents: AgentDataSupport;
   public agentMemory: AgentMemoryDataSupport;
+  public agentSchedules: AgentScheduleDataSupport;
   public agentWebhooks: AgentWebhookDataSupport;
   public commandApprovals: CommandApprovalDataSupport;
   public communicationConnections: CommunicationConnectionDataSupport;
@@ -60,6 +62,7 @@ export class DataSupport {
     this.users = new UserDataSupport(page);
     this.agents = new AgentDataSupport(page);
     this.agentMemory = new AgentMemoryDataSupport(page);
+    this.agentSchedules = new AgentScheduleDataSupport(page);
     this.agentWebhooks = new AgentWebhookDataSupport(page);
     this.commandApprovals = new CommandApprovalDataSupport(page);
     this.communicationConnections = new CommunicationConnectionDataSupport(page);

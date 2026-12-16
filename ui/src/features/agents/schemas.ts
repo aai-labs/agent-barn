@@ -808,3 +808,45 @@ export const AgentCommandApprovalsSchema = z.object({
 });
 
 export type AgentCommandApprovals = z.infer<typeof AgentCommandApprovalsSchema>;
+
+// One of an Agent's own scheduled jobs, read from its runtime. Times come from the runtime, so
+// they are kept as plain strings rather than checked for an offset.
+export const AgentScheduleSchema = z.object({
+  id: z.string(),
+  agentId: z.string(),
+  agentName: z.string(),
+  name: z.string(),
+  schedule: z.string(),
+  state: z.enum(["active", "paused", "finished"]),
+  // Built into the runtime's own setup: shown, never paused or removed here.
+  managed: z.boolean(),
+  lastRunAt: z.string().nullable(),
+  lastStatus: z.string().nullable(),
+  nextRunAt: z.string().nullable(),
+  lastOutput: z.string().nullable(),
+  lastOutputAt: z.string().nullable(),
+  // Over the past 7 days. Spend is null for someone without cost access.
+  recentRuns: z.number().int(),
+  silentRuns: z.number().int(),
+  backgroundWakes: z.number().int(),
+  backgroundSpend: z.number().nullable(),
+  noisy: z.boolean(),
+  canManage: z.boolean(),
+});
+
+export type AgentSchedule = z.infer<typeof AgentScheduleSchema>;
+
+export const AgentSchedulesSchema = z.object({
+  schedules: z.array(AgentScheduleSchema),
+  // Whose schedules are listed (the Agent and, on a Parent Agent, its Bots) and how fresh.
+  sources: z.array(
+    z.object({
+      agentId: z.string(),
+      agentName: z.string(),
+      capturedAt: z.string().nullable(),
+      stale: z.boolean(),
+    }),
+  ),
+});
+
+export type AgentSchedules = z.infer<typeof AgentSchedulesSchema>;

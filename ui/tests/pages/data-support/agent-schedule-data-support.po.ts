@@ -1,0 +1,59 @@
+import { Page } from "@playwright/test";
+
+export type MockSchedule = Record<string, unknown> & { id: string; agent_id: string; name: string };
+
+export const mockSchedule = (overrides: Partial<MockSchedule> & { agent_id: string }): MockSchedule => ({
+  id: "job-1",
+  agent_name: "Sprint Helper",
+  name: "blocker-scan",
+  schedule: "0 9 * * *",
+  state: "active",
+  managed: false,
+  last_run_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  last_status: "ok",
+  next_run_at: new Date(Date.now() + 20 * 3_600_000).toISOString(),
+  last_output: "Two blockers: PROJ-1 waits on review.",
+  last_output_at: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+  recent_runs: 7,
+  silent_runs: 1,
+  background_wakes: 7,
+  background_spend: 0.42,
+  noisy: false,
+  can_manage: true,
+  ...overrides,
+});
+
+export class AgentScheduleDataSupport {
+  constructor(private page: Page) {}
+
+  /** Stateful mock of an Agent's schedules: pausing, resuming and removing change what is
+   * listed next, and every change is recorded as `<action> <agent id>/<schedule id>`. */
+  async interceptScheduleRequests({
+    agentId,
+    schedules,
+    sources,
+  }: {
+    agentId: string;
+    schedules: MockSchedule[];
+    sources?: Record<string, unknown>[];
+  }) {
+    const current = schedules.map((schedule) => ({ ...schedule }));
+    const changes: string[] = [];
+    const listed = sources ?? [{ agent_id: agentId, agent_name: "Sprint Helper", captured_at: new Date().toISOString(), stale: false }];
+
+    await this.page.route(`**/api/v1/organizations/*/agents/${agentId}/schedules`, (route) =>
+      route.fulfill({ json: { schedules: current, sources: listed } }),
+    );
+    await this.page.route(/\/api\/v1\/organizations\/[^/]+\/agents\/([^/]+)\/schedules\/([^/]+)(?:\/(pause|resume))?$/, async (route) => {
+      const match = new URL(route.request().url()).pathname.match(/agents\/([^/]+)\/schedules\/([^/]+)(?:\/(pause|resume))?$/);
+      const [, owner, scheduleId, action] = match ?? [];
+      const verb = route.request().method() === "DELETE" ? "remove" : action;
+      changes.push(`${verb} ${owner}/${scheduleId}`);
+      const index = current.findIndex((schedule) => schedule.id === scheduleId && schedule.agent_id === owner);
+      if (verb === "remove") current.splice(index, 1);
+      else current[index] = { ...current[index], state: verb === "pause" ? "paused" : "active" };
+      await route.fulfill({ status: 204, body: "" });
+    });
+    return { changes };
+  }
+}
