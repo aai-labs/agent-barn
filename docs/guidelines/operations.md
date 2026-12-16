@@ -881,6 +881,54 @@ Locally `./run.sh` does not start it, so a development Agent is not stopped unde
 `docker compose --profile k3d up agent-autostop` runs it once a day and
 `make run-agent-autostop` runs one pass from the host.
 
+## Agent egress
+
+The API chart's `agentbarn-api-agent-egress` NetworkPolicy limits Agent pods to DNS, the
+platform services they call and the internet ([what it allows](../architecture/runtime-and-deployment.md#agent-network-egress);
+[why](../adr/2026-12-16-agent-egress-is-declared-in-the-app-chart.md)). Two deploy
+variables set it per environment; Helmfile passes them to the `agentbarn-api` release:
+
+| Helmfile environment value | k3s variable (staging) | Public variable | Meaning |
+| --- | --- | --- | --- |
+| `AGENT_EGRESS_NODE_ADDRESSES` | `AGENT_EGRESS_NODE_ADDRESSES` (`STAGING_AGENT_EGRESS_NODE_ADDRESSES`) | `PUBLIC_AGENT_EGRESS_NODE_ADDRESSES` | The nodes' own IPv4 addresses outside the private ranges, usually their public IPs, control plane included, comma-separated; a bare address means `/32`. Agents may not reach them. Unset leaves the nodes' public addresses reachable as internet. An address that is not IPv4 fails the render. |
+| `AGENT_EGRESS_POLICY_ENABLED` | `AGENT_EGRESS_POLICY_ENABLED` (`STAGING_AGENT_EGRESS_POLICY_ENABLED`) | `PUBLIC_AGENT_EGRESS_POLICY_ENABLED` | `false` leaves the policy out. Unset or anything else renders it. |
+
+The policy restricts Agents only where no other policy gives them wider egress. On k3s the
+tenant release (`tenant-<namespace>`, owned by infra, outside this repository) has
+`allow-all-egress` selecting every pod, so the policy has no effect there until infra
+narrows it. Roll out per environment in this order:
+
+1. Set the environment's `AGENT_EGRESS_NODE_ADDRESSES`, then deploy this release.
+   `kubectl -n <namespace> get networkpolicy agentbarn-api-agent-egress` shows the
+   policy; Agents behave as before.
+2. Confirm the cluster's network plugin enforces NetworkPolicies. k3s's embedded
+   controller does; Talos's default plugin does not.
+3. Infra changes `allow-all-egress` to stop selecting Agent pods
+   (`agentbarn.io/component NotIn [agent]`). This must not happen in an environment
+   before step 1 is deployed there: Agents would keep only DNS and stop working.
+4. From a pod labelled `agentbarn.io/component: agent`, check that the platform
+   services, DNS and the internet connect and that other Services, other Agents,
+   the Kubernetes API and the nodes are refused; then check a real Agent's chat,
+   memory, artifacts, communications, an MCP server and Firecrawl.
+
+**Rollback** is reverting infra's change in step 3, which gives Agents every
+destination again at once. Do not roll back by setting `AGENT_EGRESS_POLICY_ENABLED`
+to `false` after step 3: without this policy Agents are left with the tenant's
+default deny and DNS.
+
+A new address the API gives Agents for an in-cluster service needs a rule in this
+policy before it ships ([change impact](../architecture/runtime-and-deployment.md#change-impact)).
+Where nothing like `allow-all-egress` selects Agents (for example a cluster without the
+tenant policies), deploying the policy restricts Agents at once.
+
+**Locally** the policy is not deployed: `./run.sh` runs the platform in Compose and
+Agents reach it at `host.docker.internal`, a private address the policy refuses. To
+exercise it in k3d, render it with `helm template` and apply it in a disposable
+namespace beside pods that carry the production labels. The k3s controller
+enforces it. After a Docker restart changed the k3d node's address, the controller
+was seen to keep building no per-pod rules, so nothing was refused; restarting the
+node container (`docker restart k3d-agentfarm-dev-server-0`) fixed it.
+
 ## Staging environment
 
 Staging is a fully separate stack in its own namespace (`agent-farm-staging`),
@@ -950,6 +998,8 @@ git push origin "$RELEASE_TAG"
 | `PUBLIC_ORGANIZATION_DEFAULT_AGENT_LIMIT` | How many Agents a non-trial Organization may run until a Platform Administrator saves a default on the platform settings page. Unset is 10 |
 | `PUBLIC_STORAGE_CLASS` | `rook-ceph-block-main` (or `local-path` until Ceph OSDs exist) |
 | `PUBLIC_AGENT_STORAGE_CLASS` | Unset: Agents use `PUBLIC_STORAGE_CLASS` |
+| `PUBLIC_AGENT_EGRESS_NODE_ADDRESSES` | The Talos nodes' public IPv4 addresses, comma-separated; see [Agent egress](#agent-egress) |
+| `PUBLIC_AGENT_EGRESS_POLICY_ENABLED` | Unset (the policy is rendered); `false` leaves it out. See [Agent egress](#agent-egress) |
 
 ### Public GitHub secrets
 
