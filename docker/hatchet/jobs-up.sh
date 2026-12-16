@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Starts the job engine (Hatchet) and the jobs worker beside a stack ./run.sh already
-# started, and hands the periodic jobs over to them. Safe to run again.
+# Starts the job engine (Hatchet) and the jobs worker, which run every periodic job.
+# ./run.sh calls it after starting the stack; `make jobs-up` runs it alone. Safe to run again.
 #
 # See docs/guidelines/operations.md#job-engine.
 
@@ -22,9 +22,11 @@ set +a
 COMPOSE=(docker compose -f compose.yml --profile hatchet)
 # Hatchet seeds this tenant on first start (its documented DEFAULT_TENANT_ID).
 TENANT_ID="707d0855-80ab-4e1f-a156-f1c4546cbf52"
-# The Compose services that run the same jobs on a sleep loop. A job must run in one place.
-LOOP_SERVICES=(workflow-maintenance cost-sync anomaly-checks activity-review tier-sweep agent-autostop
-  restore-point-scheduler restore-point-reconciler budget-snapshots artifact-purge)
+# Compose services that ran the jobs on a sleep loop before the engine did. They are gone
+# from compose.yml, but a stack started before that still has their containers, and a job
+# must run in one place. Remove this once no checkout predates 2026-12-16.
+RETIRED_LOOP_SERVICES=(workflow-maintenance cost-sync anomaly-checks activity-review tier-sweep
+  agent-autostop restore-point-scheduler restore-point-reconciler budget-snapshots artifact-purge)
 
 step "Creating the engine's database"
 "${COMPOSE[@]}" up -d --wait db >/dev/null
@@ -59,11 +61,19 @@ else
   green "  minted and saved to .env (valid for one year)"
 fi
 
-step "Handing the jobs over"
-"${COMPOSE[@]}" stop "${LOOP_SERVICES[@]}" >/dev/null 2>&1 || true
+step "Starting the jobs worker"
+project="$("${COMPOSE[@]}" config 2>/dev/null | sed -n 's/^name: //p' | head -1)"
+for service in "${RETIRED_LOOP_SERVICES[@]}"; do
+  retired="$(docker ps -aq --filter "label=com.docker.compose.project=${project}" \
+    --filter "label=com.docker.compose.service=${service}")"
+  if [[ -n "$retired" ]]; then
+    # shellcheck disable=SC2086 # one container id per word
+    docker rm -f $retired >/dev/null
+    green "  removed the retired ${service} container"
+  fi
+done
 "${COMPOSE[@]}" up -d --build --no-deps jobs >/dev/null
-green "  loop services stopped; jobs worker started"
+green "  started"
 
 printf '\n'
 echo "Dashboard -> http://localhost:${HATCHET_PORT:-8888}  (admin@example.com / HATCHET_ADMIN_PASSWORD, default Admin123!!)"
-echo "The next ./run.sh starts the loop services again; run 'make jobs-up' after it."

@@ -1,16 +1,24 @@
 # Platform jobs on a job engine — change log
 
 Status: Active
-Epic: AF-573
+Epic: [AF-573](https://aai-labs.atlassian.net/browse/AF-573)
 Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../../adr/2026-12-15-hatchet-runs-platform-jobs.md), [service deployment](../../architecture/runtime-and-deployment.md#service-deployment), [operations: job engine](../../guidelines/operations.md#job-engine)
 
 ## Current state
 
-- Delivered: the engine-neutral job registry and worker (`api/jobs_app.py`), the child-process runner and engine seam (`api/core/jobs.py`), its one Hatchet adapter (`api/infrastructure/hatchet.py`), an opt-in local engine and worker (`make jobs-up`), and in clusters the `hatchet` release and the jobs worker, which run every periodic job, the activity review included. The engine's dashboard has its own host on staging and production (none on the public instance), linked from Platform → Environment health. The chart has no CronJobs and no way back to them. The registry is the only place a schedule, time limit or retry count is set.
-- In production since 2026-12-16; the public instance gets it at its next release. `./run.sh` still runs the jobs as Compose loop services unless `make jobs-up` is used.
+- Delivered: the engine-neutral job registry and worker (`api/jobs_app.py`), the child-process runner and engine seam (`api/core/jobs.py`), its one Hatchet adapter (`api/infrastructure/hatchet.py`), a local engine and worker that `./run.sh` starts (`make jobs-up`), and in clusters the `hatchet` release and the jobs worker, which run every periodic job, the activity review included. The engine's dashboard has its own host on staging and production (none on the public instance), linked from Platform → Environment health. The chart has no CronJobs and no way back to them. The registry is the only place a schedule, time limit or retry count is set.
+- In production since 2026-12-16; the public instance gets it at its next release. Locally, too, only the engine runs the jobs: there are no Compose loop services and no `--watch` loops.
 - Next: an alert when the worker or engine is down.
 - Blockers: none. Decided by the maintainer on 2026-12-16: one worker, not two split by privilege; and the CronJob templates and `JOBS_ON_ENGINE` removed the day production moved.
-- Follow-up: an engine-neutral interface for the Jobs page to list, pause, run and cancel, and the platform Jobs page; restricting who can reach the engine dashboards (an IP allowlist or the platform's own sign-in in front, through the chart's `ingress.annotations`); removing the Compose loop services and each module's `--watch` loop; the environment health page's scheduled jobs section, which no longer shows the platform's jobs.
+- Follow-up: an engine-neutral interface for the Jobs page to list, pause, run and cancel, and the platform Jobs page; restricting who can reach the engine dashboards (an IP allowlist or the platform's own sign-in in front, through the chart's `ingress.annotations`); the environment health page's scheduled jobs section, which no longer shows the platform's jobs; dropping the removal of retired loop containers from `docker/hatchet/jobs-up.sh` once no local stack predates it.
+
+### 2026-12-16 — AF-575 — local jobs on the engine only
+
+- Removed: the ten Compose loop services that ran jobs locally (`workflow-maintenance`, `cost-sync`, `anomaly-checks`, `activity-review`, `tier-sweep`, `agent-autostop`, `restore-point-scheduler`, `restore-point-reconciler`, `budget-snapshots`, `artifact-purge`) and every job module's `--watch` / `--interval` loop, which only they used. Each job's `main()` is one pass.
+- Changed: `./run.sh` starts the engine and the jobs worker as its last step (`docker/hatchet/jobs-up.sh`, still `make jobs-up` on its own), so locally all eighteen jobs run on the registry's schedules, as in a cluster. Two differences from before: `agent-autostop` now runs locally (daily; it stops a development Agent unused for the idle window, seven days by default), and artifact request recovery runs every ten minutes instead of every ten seconds. `JOBS_ENABLED` in `.env` narrows the jobs.
+- Changed: `jobs-up.sh` removes the containers of the retired loop services from a stack started before this, so no job runs twice. The Garage credential test now holds the management credentials to the API and the jobs worker.
+- Observed on staging after #543 (2026-12-16): the review Deployment is gone and the jobs worker ran the job at 14:16 and 14:31, each pass about 10 seconds, `Reviewed 0 agents in 13 organizations, 0 failed`; no Agent had stored activity since 12:31. The worker's memory peaked at 985Mi of 1536Mi with no OOM kill, and it was throttled in 33% of CPU periods since its start at 14:15.
+- Not yet observed: a full `./run.sh` from a clean checkout with this change, and a review pass with activity on staging.
 
 ### 2026-12-16 — a hostname for the engine's dashboard (AF-572)
 
@@ -19,13 +27,13 @@ Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../
 - Added: a **Job engine dashboard** button in the Scheduled jobs section of Platform → Environment health that opens the dashboard in a new tab. The environment health response carries `job_engine_dashboard_url` (the API's `JOB_ENGINE_DASHBOARD_URL`, built by Helmfile from the host) and the button shows only when it is set.
 - Found while checking Hatchet's source: the engine refuses tokens whose `server_url` claim differs from its current `SERVER_URL`, so turning the host on, changing it or clearing it invalidates the worker token. The token hook already re-mints on refusal, and the same deploy rolls the worker onto the new token: the host is in the API Secret too (the link above), so the worker's `checksum/secret` changes with it, even on a re-run of the same commit. On k3d, turning the host on and off again each re-minted the token, and a worker on the new token registered and ran a task.
 
-### 2026-12-16 — the activity review as a job
+### 2026-12-16 — AF-575 — the activity review as a job
 
 - Delivered: `activity-review` is the eighteenth job in the registry, every 15 minutes on minutes 1, 16, 31 and 46, killed at 14 minutes, no retries. Its Deployment, liveness probe, heartbeat file and `activityReview.resources` / `heartbeatMaxAgeSeconds` values are removed; `activityReview.enabled` is now the job's switch. Locally `make jobs-up` stops the `activity-review` loop service with the others.
 - Changed: the review ran every minute as a loop and now runs every 15 minutes, decided by the maintainer on 2026-12-16. A pass skips Agents that stored nothing in the last hour, and gives a busy Agent further turns in the same pass instead of leaving the rest to the next one ([activity review](../anomaly-detection.md#activity-review)).
 - Changed: no minute starts more than four jobs, as before. The worker's memory limit goes from 1Gi to 1536Mi; its CPU is unchanged. The Deployment that is gone had 500m / 384Mi limits and a 50m / 192Mi request.
 - Measured on staging before the change (2026-12-16, read from the pods' cgroup files): the worker at rest held 136Mi and peaked at 981Mi of 1Gi with four passes running, about 211Mi a pass, with no OOM kill yet; in a minute that started four, each pass took 16 to 17 seconds. The review loop held 215Mi and an idle pass over 26 Agents took 0.6 seconds.
-- Not yet observed: the job running in a cluster, and how long a pass with decisions to make takes there.
+- Not yet observed: how long a pass with decisions to make takes in a cluster.
 - Follow-up: the worker allows eight passes at once (`WORKER_SLOTS`), more than its memory limit holds if long passes pile up; nothing ties the two together.
 
 ### 2026-12-16 — production, and the CronJobs removed

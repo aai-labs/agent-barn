@@ -54,7 +54,7 @@ def main() -> None:
         assert services[name]["environment"]["HINDSIGHT_LITELLM_API_KEY"] == ""
         assert services[name]["environment"]["HINDSIGHT_DB_PASSWORD"] == ""
         assert services[name]["environment"]["HINDSIGHT_API_KEY"] == ""
-    for name in ("worker", "cost-sync", "budget-snapshots", "communications"):
+    for name in ("worker", "jobs", "communications"):
         assert services[name]["environment"]["MEMORY_RUNTIME_SERVICE_KEY"] == ""
     assert services["api"]["environment"]["MEMORY_RUNTIME_SERVICE_KEY"] == "${MEMORY_RUNTIME_SERVICE_KEY:-}"
     assert "8004:8004" not in services["api"]["ports"]
