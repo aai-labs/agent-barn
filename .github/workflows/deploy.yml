@@ -470,6 +470,8 @@ jobs:
           GRAFANA_ADMIN_PASSWORD: ${{ github.ref_name == 'staging' && secrets.STAGING_GRAFANA_ADMIN_PASSWORD || secrets.GRAFANA_ADMIN_PASSWORD }}
           MONITORING_WEB_PASSWORD: ${{ github.ref_name == 'staging' && secrets.STAGING_MONITORING_WEB_PASSWORD || secrets.MONITORING_WEB_PASSWORD }}
           GRAFANA_HOST: ${{ github.ref_name == 'staging' && vars.STAGING_GRAFANA_HOST || vars.GRAFANA_HOST }}
+          # The job engine dashboard's own hostname; unset keeps it on port-forward only.
+          HATCHET_HOST: ${{ vars[format('{0}HATCHET_HOST', github.ref_name == 'staging' && 'STAGING_' || '')] }}
         run: |
           set -euo pipefail
           credentials_file="$(mktemp)"

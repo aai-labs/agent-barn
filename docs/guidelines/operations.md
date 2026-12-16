@@ -816,8 +816,27 @@ run.
   were removed on 2026-12-16. If the engine or the worker is down, no periodic job runs
   until it is back; a single pass can still be run by hand with its `make` target or
   `python -c "from <module> import main; main()"` in an API pod.
-- **Dashboard:** there is no ingress. `kubectl -n <namespace> port-forward svc/hatchet
-  8888:8888`, then `http://localhost:8888` as `admin@agent-barn.com` with the password above.
+- **Dashboard:** sign in as `admin@agent-barn.com` with the password above.
+  - **With a host** (`HATCHET_HOST`; on staging the GitHub variable
+    `STAGING_HATCHET_HOST`, set to `hatchet-staging.k8s.aai-labs.com`): open
+    `https://<host>`. The release adds an Ingress for the whole host, Traefik on
+    `websecure` with a `letsencrypt-http01` certificate in the `hatchet-tls` Secret, and
+    the engine's URL and session cookie follow the host. Under the cluster's wildcard
+    record a `<service>.k8s.aai-labs.com` name needs no DNS change. It cannot be a path
+    on an AgentBarn host, because the dashboard calls the engine's API at `/api` on its
+    own host. Only the HTTP port is exposed; the worker stays on gRPC inside the
+    namespace. Production and the public deploy pass no host: on a public name the
+    dashboard, which can trigger and cancel jobs, is protected only by that one
+    password.
+  - **Without one** (the default): `kubectl -n <namespace> port-forward svc/hatchet
+    8888:8888`, then `http://localhost:8888`.
+  - **Setting, changing or clearing the host** changes the engine's URL, and the engine
+    refuses tokens minted under another URL. The token hook finds the worker token
+    refused and mints a new one, and the API release, which syncs after the engine,
+    rolls the worker onto it. The worker rolls only when the deploy is of a new commit
+    (its `build-sha` annotation), so change the variable before a deploy of a new commit.
+    After a re-run of the same commit, no job runs until the next deploy of a new commit
+    or `kubectl -n <namespace> rollout restart deployment/agentbarn-api-jobs`.
 - **Worker token:** the `hatchet-worker-token` hook Job keeps it in the
   `hatchet-jobs-token` Secret and mints a new one only when the engine no longer accepts
   it or it expires within 60 days. To force a new one, delete the Secret and deploy.

@@ -37,6 +37,16 @@ spec:
               value: {{ .Values.database.minConns | quote }}
             - name: SERVER_MSGQUEUE_KIND
               value: postgres
+            {{- if .Values.ingress.host }}
+            # The dashboard's own host (templates/ingress.yaml), over HTTPS. Tokens carry
+            # this URL and the engine refuses those minted under another one.
+            - name: SERVER_AUTH_COOKIE_DOMAIN
+              value: {{ .Values.ingress.host | quote }}
+            - name: SERVER_AUTH_COOKIE_INSECURE
+              value: "f"
+            - name: SERVER_URL
+              value: "https://{{ .Values.ingress.host }}"
+            {{- else }}
             # No ingress: the dashboard is reached through `kubectl port-forward`.
             - name: SERVER_AUTH_COOKIE_DOMAIN
               value: localhost
@@ -44,6 +54,7 @@ spec:
               value: "t"
             - name: SERVER_URL
               value: "http://localhost:{{ .Values.service.http }}"
+            {{- end }}
             # Plain gRPC inside the namespace, as the other in-cluster services.
             - name: SERVER_GRPC_BIND_ADDRESS
               value: "0.0.0.0"

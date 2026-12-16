@@ -10,7 +10,12 @@ Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../
 - In production since 2026-12-16; the public instance gets it at its next release. `./run.sh` still runs the jobs as Compose loop services unless `make jobs-up` is used.
 - Next: the `activity-review` Deployment as a job; an alert when the worker or engine is down.
 - Blockers: none. Decided by the maintainer on 2026-12-16: one worker, not two split by privilege; and the CronJob templates and `JOBS_ON_ENGINE` removed the day production moved.
-- Follow-up: an engine-neutral interface for the Jobs page to list, pause, run and cancel, and the platform Jobs page; a hostname for the engine's dashboard; removing the Compose loop services and each module's `--watch` loop; the environment health page's scheduled jobs section, which no longer shows the platform's jobs.
+- Follow-up: an engine-neutral interface for the Jobs page to list, pause, run and cancel, and the platform Jobs page; whether production's engine dashboard gets a hostname, which waits on a decision about who may reach it; removing the Compose loop services and each module's `--watch` loop; the environment health page's scheduled jobs section, which no longer shows the platform's jobs.
+
+### 2026-12-16 — a hostname for the engine's dashboard (AF-572)
+
+- Added: an optional `ingress.host` on the `hatchet` chart, from `HATCHET_HOST` (`STAGING_HATCHET_HOST` on staging). Set, the release adds an Ingress for the whole host with a `letsencrypt-http01` certificate and derives the engine's `SERVER_URL`, cookie domain and secure cookie from it. Unset renders exactly as before. Staging gets `hatchet-staging.k8s.aai-labs.com`; production and the public deploy pass no host until someone decides who may reach a dashboard guarded only by the administrator password.
+- Found while checking Hatchet's source: the engine refuses tokens whose `server_url` claim differs from its current `SERVER_URL`, so turning the host on, changing it or clearing it invalidates the worker token. The token hook already re-mints on refusal, and a deploy of a new commit rolls the worker onto the new token; a re-run of the same commit does not, and leaves jobs stopped until the worker restarts. On k3d, turning the host on and off again each re-minted the token, and a worker on the new token registered and ran a task.
 
 ### 2026-12-16 — production, and the CronJobs removed
 

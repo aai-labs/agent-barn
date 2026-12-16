@@ -202,6 +202,10 @@ releases:
           storageClass: {{ env "STORAGE_CLASS" | default "" | quote }}
         workerToken:
           serviceAccountName: {{ env "LITELLM_KEY_SERVICE_ACCOUNT" | default "agent-farm-user" | quote }}
+        # The dashboard's own hostname; empty keeps it reachable only through
+        # `kubectl port-forward`. Set on staging only (deploy.yml).
+        ingress:
+          host: {{ env "HATCHET_HOST" | default "" | quote }}
     needs:
       - {{ env "NAMESPACE" | default "agent-farm" }}/postgres-app
       - {{ env "NAMESPACE" | default "agent-farm" }}/pgbouncer-app
