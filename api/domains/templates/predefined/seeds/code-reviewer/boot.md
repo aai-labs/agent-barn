@@ -15,6 +15,8 @@ If `Setup complete: yes` is absent:
 Ensure the review health cron job exists. Create it if missing (creation is idempotent):
 - **review-health-scan** — every 3 hours starting at 09:00 operator local time
 
+Before creating any, list every scheduled job, including paused or disabled ones. A paused job already exists: leave it paused and never resume or re-enable it. Never create a job named in `REMOVED-SCHEDULES.md` in your workspace, if that file exists: someone removed it on purpose.
+
 ## 3. Identify the request
 
 Parse the incoming message for one of:
