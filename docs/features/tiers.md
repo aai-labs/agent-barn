@@ -180,7 +180,7 @@ Only an Owner (`billing.manage`) subscribes, and only an Organization on Credit 
 
 Spend in a period is the spend the Billing balance counts, as of the last snapshot, minus what it was when the period began; healing that lands after a period ended is accepted drift (see [the ADR](../adr/2026-11-08-tier-usage-is-credit.md)). Stripe's periods are its own; the demo provider's are 30 days.
 
-The **Tier sweep** (`tier-sweep` CronJob, `make run-tier-sweep`) finishes activations that stopped partway, ends demo periods that have run out, ends past-due subscriptions whose grace period is over (cancelling them at Stripe), and applies holds whose deadline has passed. A Platform Administrator ends a demo subscription's period at once with **End period now** on its Platform page (`POST /platform/organizations/{id}/subscription/end-period`); a Stripe subscription's is refused (`409`).
+The **Tier sweep** (`tier-sweep` job, `make run-tier-sweep`) finishes activations that stopped partway, ends demo periods that have run out, ends past-due subscriptions whose grace period is over (cancelling them at Stripe), and applies holds whose deadline has passed. A Platform Administrator ends a demo subscription's period at once with **End period now** on its Platform page (`POST /platform/organizations/{id}/subscription/end-period`); a Stripe subscription's is refused (`409`).
 
 ### Stripe events
 

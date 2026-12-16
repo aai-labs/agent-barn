@@ -6,7 +6,7 @@ Read before changing spend attribution, the cost sync job, cost healing, cost su
 
 ## Role in the system
 
-Costs owns a persistent record of every billed LLM call. A CronJob pulls LiteLLM's spend log into the `cost_record` table, attributes each row to an agent and organization, and recovers costs LiteLLM failed to record by asking OpenRouter what it actually charged. The Agent, org and platform read surfaces query that table, never LiteLLM.
+Costs owns a persistent record of every billed LLM call. A periodic job pulls LiteLLM's spend log into the `cost_record` table, attributes each row to an agent and organization, and recovers costs LiteLLM failed to record by asking OpenRouter what it actually charged. The Agent, org and platform read surfaces query that table, never LiteLLM.
 
 Reading the proxy at request time — the earlier arrangement — meant a failed query rendered as a confident $0.00, corrected figures had nowhere to live, and server-side filtering and pagination were impossible.
 
@@ -231,7 +231,7 @@ the setting retained. Only changed fields are written, because re-sending a wind
 reschedules the renewal date. When an Organization-wide change moves many Agents,
 only the keys whose resolved limit actually changed are rewritten; a key that cannot
 be updated is left to reconciliation rather than failing a change already saved. The
-reconciliation CronJob pushes every team and every Agent key, and also re-applies the
+reconciliation job pushes every team and every Agent key, and also re-applies the
 "never above the Organization" rule, so an Agent limit left above a lowered
 Organization limit by an interrupted request is brought back within it. It then sets
 every live Agent key's model list ([LLM Providers](llm-providers.md#provider-access)).
@@ -294,7 +294,7 @@ session history like any other assistant message.
 ## Operational
 
 - Local `./run.sh` starts the Compose `cost-sync` service: it syncs immediately and every 15 minutes using the same entrypoint with `--watch`. Runs never overlap; a failed run retries on the next interval. The UI reads imported records, so calls recorded only in LiteLLM stay invisible until this job runs.
-- The CronJob runs every 15 minutes under `concurrencyPolicy: Forbid`. `COST_SYNC_MAX_RUNTIME_SECONDS` must stay below the schedule interval: an overrunning pass does not overlap, it silently costs the next tick.
+- The job runs every 15 minutes, one run at a time. `COST_SYNC_MAX_RUNTIME_SECONDS` must stay below the schedule interval: an overrunning pass does not overlap, it silently costs the next tick.
 - Unlike the event reconciler, this job talks to the Kubernetes API — it reads the LiteLLM master key from the `litellm` Secret. It needs the service account, `K8S_NAMESPACE`, `K8S_KUBECONFIG_PATH` and the mounted kubeconfig, or it fails on first run with `Secret 'litellm' not found`.
 - `/spend/logs/v2` needs the LiteLLM **master** key; the virtual key in `litellmApiKeySecretName` cannot authenticate it.
 - The entrypoint is `python -c "from api.domains.costs.sync import main; main()"`, never `python -m`. Running the module as `__main__` re-imports it under a second name, so its `CostSynchronizer` no longer matches the class AppModule's provider bound.
@@ -326,12 +326,12 @@ Agents own LiteLLM key creation, encryption, deletion blocking, and lifecycle st
 | LiteLLM client                | `../../api/infrastructure/litellm/`         |
 | OpenRouter client             | `../../api/infrastructure/openrouter/`      |
 | Agent key lifecycle           | `../../api/domains/agents/service.py`       |
-| CronJob                       | `../../helm/agentbarn-api/templates/cost-sync-cronjob.yaml` |
+| Schedule                      | `../../api/jobs_app.py` (schedule and time limit) |
 | Org budget storage and policy | `../../api/domains/organizations/llm_budget_service.py`, `../../api/domains/organizations/routes.py` |
 | Agent spend limits            | `../../api/domains/agents/llm_budget.py`, `../../api/domains/agents/routes.py`, `../../api/domains/agent_settings/service.py` (default Agent limit) |
-| Org budget reconciler         | `../../api/domains/organizations/llm_budget_reconciliation.py` (`make reconcile-llm-budgets`), `../../helm/agentbarn-api/templates/llm-budget-reconciliation-cronjob.yaml` |
+| Org budget reconciler         | `../../api/domains/organizations/llm_budget_reconciliation.py` (`make reconcile-llm-budgets`), `../../api/jobs_app.py` (schedule and time limit) |
 | Spend limit UI                | `../../ui/src/features/spend-limits/` (Settings → Spend limits: organization limit, default Agent limit, Agent limits table), `../../ui/src/features/agents/components/agent-spend-limit-settings.tsx`, `../../ui/src/features/organizations/components/llm-budget-card.tsx` (ceiling), `../../ui/src/features/organizations/components/spend-limit-status.tsx` and `llm-budget-banner.tsx` (Costs page) |
-| Threshold alerts              | `../../api/domains/organizations/llm_budget_alerts.py` (`make run-llm-budget-alerts`), `../../helm/agentbarn-api/templates/llm-budget-alerts-cronjob.yaml` |
+| Threshold alerts              | `../../api/domains/organizations/llm_budget_alerts.py` (`make run-llm-budget-alerts`), `../../api/jobs_app.py` (schedule and time limit) |
 | Budget notification email     | `../../api/domains/organizations/event_handlers.py`, `../../api/domains/agents/event_handlers.py` (Agent limits), `../../api/infrastructure/email/templates/organization-budget-template.mjml` |
 | Agent-facing rejection        | `../../api/domains/agents/scripts/hermes/healthz-server.py`, `../../api/domains/agents/scripts/openclaw/healthz-server.js` |
 | UI schemas, hooks, and charts | `../../ui/src/features/costs/`              |

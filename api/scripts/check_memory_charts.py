@@ -88,19 +88,12 @@ def main() -> None:
     else:
         raise AssertionError("Memory deployment must require the cost attribution key hashes")
     enabled = render("agentbarn-api", memory_values)
-    job = next(document for document in enabled if document["metadata"]["name"] == "agentbarn-api-memory-purge")
-    assert job["spec"]["concurrencyPolicy"] == "Forbid"
-    job_pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-    assert job_pod["automountServiceAccountToken"] is False
-    assert "volumes" not in job_pod
-    job_container = job_pod["containers"][0]
-    assert "envFrom" not in job_container
-    assert {item["name"] for item in job_container["env"]} == {
-        "DB_CONNECTION_URL",
-        "HINDSIGHT_BASE_URL",
-        "HINDSIGHT_API_KEY",
-    }
-    assert not any(document["metadata"]["name"] == "agentbarn-api-memory-purge" for document in disabled)
+    # memory-purge runs in the jobs worker, which reaches Hindsight only while memory is on.
+    for documents, memory_on in ((enabled, True), (disabled, False)):
+        worker = next(document for document in documents if document["metadata"]["name"] == "agentbarn-api-jobs")
+        worker_env = {item["name"]: item for item in worker["spec"]["template"]["spec"]["containers"][0]["env"]}
+        assert ("memory-purge" in worker_env["JOBS_ENABLED"]["value"].split(",")) == memory_on
+        assert ({"HINDSIGHT_BASE_URL", "HINDSIGHT_API_KEY"} <= set(worker_env)) == memory_on
     shared_secret = next(
         document for document in enabled if "MEMORY_LITELLM_KEY_HASHES" in document.get("stringData", {})
     )
@@ -144,6 +137,11 @@ def main() -> None:
                     "key": "HINDSIGHT_API_TENANT_API_KEY",
                 }
                 assert "--no-access-log" in pod["containers"][0]["command"]
+            elif document["metadata"]["name"] == "agentbarn-api-jobs":
+                # The jobs worker runs memory-purge, the only other holder of the key.
+                assert [entry["valueFrom"]["secretKeyRef"] for entry in key_env] == [
+                    {"name": "hindsight", "key": "HINDSIGHT_API_TENANT_API_KEY"}
+                ]
             else:
                 assert not key_env
     api_deployment = next(

@@ -125,10 +125,11 @@ resume CronJob, which starts Agents again, both take it.
 {{- end }}
 
 {{/*
-The periodic jobs and the chart switch that turns each one on. A job runs in exactly one
-place: as its CronJob, or on the job engine once `jobsWorker.jobs` names it. A job whose
-switch is off runs nowhere. The names are the registry's in api/jobs_app.py;
-api/tests/unit/test_jobs_app.py fails when the two lists differ.
+The periodic jobs and the chart switch that turns each one on. Every job runs on the job
+engine, in the jobs worker (jobs-worker-deployment.yaml); a job whose switch is off runs
+nowhere. The names are the registry's in api/jobs_app.py, which also holds each job's
+schedule, time limit and retries; api/tests/unit/test_jobs_app.py fails when the two
+lists differ.
 */}}
 {{- define "agentbarn-api.jobSwitches" -}}
 agent-autostop: {{ if .Values.agentIdleAutostop.enabled }}true{{ else }}false{{ end }}
@@ -150,35 +151,14 @@ volume-alerts: {{ if .Values.volumeAlerts.enabled }}true{{ else }}false{{ end }}
 workflow-maintenance: true
 {{- end }}
 
-{{/*
-The jobs the engine's worker owns, comma-separated: those `jobsWorker.jobs` names whose
-switch is on; `all` names every job. A name that is not a job fails the render, as it
-stops the worker.
-*/}}
-{{- define "agentbarn-api.jobsOnEngine" -}}
+{{/* The jobs the worker runs, comma-separated: those whose switch is on. */}}
+{{- define "agentbarn-api.enabledJobs" -}}
 {{- $switches := include "agentbarn-api.jobSwitches" . | fromYaml -}}
-{{- $moved := list -}}
-{{- $named := splitList "," (toString .Values.jobsWorker.jobs) -}}
-{{- if eq (trim (toString .Values.jobsWorker.jobs)) "all" -}}
-{{- $named = keys $switches | sortAlpha -}}
-{{- end -}}
-{{- range $named -}}
-{{- $name := trim . -}}
-{{- if $name -}}
-{{- if not (hasKey $switches $name) -}}
-{{- fail (printf "jobsWorker.jobs names an unknown job: %s" $name) -}}
-{{- end -}}
+{{- $enabled := list -}}
+{{- range $name := keys $switches | sortAlpha -}}
 {{- if get $switches $name -}}
-{{- $moved = append $moved $name -}}
+{{- $enabled = append $enabled $name -}}
 {{- end -}}
 {{- end -}}
-{{- end -}}
-{{- join "," $moved -}}
-{{- end }}
-
-{{/* Non-empty when the job's CronJob should exist: switched on and not moved to the engine. */}}
-{{- define "agentbarn-api.runsAsCronJob" -}}
-{{- $switches := include "agentbarn-api.jobSwitches" .ctx | fromYaml -}}
-{{- $moved := splitList "," (include "agentbarn-api.jobsOnEngine" .ctx) -}}
-{{- if and (get $switches .job) (not (has .job $moved)) -}}true{{- end -}}
+{{- join "," $enabled -}}
 {{- end }}

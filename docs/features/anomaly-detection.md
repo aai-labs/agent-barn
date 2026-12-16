@@ -202,7 +202,7 @@ Pure functions in `api/domains/anomalies/detection.py`.
 
 ## The check
 
-`AnomalyCheckService.run_checks`, run by the `anomaly-checks` CronJob every 15 minutes,
+`AnomalyCheckService.run_checks`, run by the `anomaly-checks` job every 15 minutes,
 five minutes after each cost sync starts (`make run-anomaly-checks` locally).
 
 - The checked hour ends two minutes before the run, because rows are stamped when

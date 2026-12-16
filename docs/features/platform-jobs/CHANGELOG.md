@@ -6,18 +6,18 @@ Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../
 
 ## Current state
 
-- Delivered: the engine-neutral job registry and worker (`api/jobs_app.py`), the child-process runner and engine seam (`api/core/jobs.py`), its one Hatchet adapter (`api/infrastructure/hatchet.py`), and an opt-in local engine and worker (`make jobs-up`). Tests hold the registry to the Helm CronJobs' names, schedules, time limits, entry points and retries.
-- In transition: in clusters every deploy installs the engine and runs every job on it, with no CronJob deployed; the CronJob templates stay in the chart as the way back (`JOBS_ON_ENGINE`). Staging gets this first; each other environment gets it at its next deploy. `./run.sh` still runs the jobs as Compose loop services unless `make jobs-up` is used.
-- Next: watch the jobs on staging's engine against their CronJobs' last runs before the next production release.
-- Blockers: none. Decided by the maintainer on 2026-12-16: one worker, not two split by privilege. The staging deploy account may read and write Secrets and create Jobs, volume claims and ingresses (asked of the API server on 2026-12-16).
+- Delivered: the engine-neutral job registry and worker (`api/jobs_app.py`), the child-process runner and engine seam (`api/core/jobs.py`), its one Hatchet adapter (`api/infrastructure/hatchet.py`), an opt-in local engine and worker (`make jobs-up`), and in clusters the `hatchet` release and the jobs worker, which run every periodic job. The chart has no CronJobs and no way back to them. The registry is the only place a schedule, time limit or retry count is set.
+- In production since 2026-12-16; the public instance gets it at its next release. `./run.sh` still runs the jobs as Compose loop services unless `make jobs-up` is used.
+- Next: the `activity-review` Deployment as a job; an alert when the worker or engine is down.
+- Blockers: none. Decided by the maintainer on 2026-12-16: one worker, not two split by privilege; and the CronJob templates and `JOBS_ON_ENGINE` removed the day production moved.
+- Follow-up: an engine-neutral interface for the Jobs page to list, pause, run and cancel, and the platform Jobs page; a hostname for the engine's dashboard; removing the Compose loop services and each module's `--watch` loop; the environment health page's scheduled jobs section, which no longer shows the platform's jobs.
 
-## Changes
+### 2026-12-16 — production, and the CronJobs removed
 
-### 2026-12-15 — registry, worker and opt-in local engine
-
-- Delivered: `api/jobs_app.py` registers all sixteen periodic jobs; `run_job` in `api/core/jobs.py` runs each pass as a child process with its CronJob's command and kills it at its time limit or on cancel; only `api/infrastructure/hatchet.py` imports the Hatchet SDK; `make jobs-up` starts the engine and worker locally and stops the loop services.
-- Changed: `hatchet-sdk` dependency; `hatchet-lite` and `jobs` Compose services under the `hatchet` profile; `./stop.sh` stops them. No Helm, CI or deployment change.
-- Follow-up: cluster deployment; moving jobs over in batches behind `JOBS_ENABLED`; an engine-neutral interface for the Jobs page to list, pause, run and cancel; the `activity-review` Deployment as a one-minute job; removing the CronJob templates, loop services and each module's `--watch` loop; the platform Jobs page.
+- Delivered: production runs every job on the engine. One hour after its deploy: 181 runs across 15 of the 16 jobs then registered, none failed, the two hourly jobs included; `agent-autostop` (daily) had not come due. The 17 CronJob templates (`agent-health-check` joined on 2026-12-16), the `jobsWorker.jobs` value, the `JOBS_ON_ENGINE` setting, the `jobs.resources` value and the twelve schedule values only the templates read are removed.
+- Changed: the worker Deployment always exists and runs every job whose chart switch is on. The chart checks (`api/scripts/check_*_charts.py`) assert on the worker instead of the CronJobs. The registry tests no longer compare against templates; they hold the registry to the chart's switches, to at most four jobs starting in one minute, and to the restore point jobs' time limits.
+- Lost with the CronJobs: per-job least privilege. `memory-purge` ran with three variables and no service account token, and `artifact-purge` with no token; both now run in the worker, which holds the API's environment, kubeconfig and the Hindsight key.
+- Seen in production: for the first hour PgBouncer logged `got packet 'A' from server when not linked` about once a second for one `hatchet` connection, then stopped. Runs were unaffected. The cause is not confirmed.
 
 ### 2026-12-15 — engine release and jobs worker for clusters
 

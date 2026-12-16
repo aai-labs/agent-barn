@@ -64,7 +64,7 @@ A Connected App is a person's OAuth grant letting one AI app act for them in one
 
 ## Cleanup
 
-The API chart's `oauth-purge` CronJob runs hourly (`../../api/domains/connected_apps/purge.py`). It deletes expired authorization requests and tokens, and clients older than seven days that no Connected App or pending request uses. It needs only the product database URL.
+The API chart's `oauth-purge` job runs hourly (`../../api/domains/connected_apps/purge.py`). It deletes expired authorization requests and tokens, and clients older than seven days that no Connected App or pending request uses. It needs only the product database URL.
 
 ## Source map and change impact
 
@@ -74,4 +74,4 @@ The API chart's `oauth-purge` CronJob runs hourly (`../../api/domains/connected_
 - `../../ui/src/app/oauth/consent/page.tsx`, `../../ui/src/features/connected-apps/`: the consent page, the account page's Connected Apps section, and the connect panel shown in Organization Settings → AI apps (`../../ui/src/app/dashboard/[orgId]/settings/page.tsx`); `../../ui/tests/e2e/oauth-consent.spec.ts`, `../../ui/tests/e2e/connected-apps.spec.ts`.
 - Changing the consent routes changes `../../api/developer_docs/operations-v1.json`.
 - `../../api/migrations/versions/a7c3e9f41b28_add_connected_apps.py`: the four tables.
-- `../../helm/agentbarn-api/templates/oauth-purge-cronjob.yaml`: the cleanup schedule.
+- `../../api/jobs_app.py` (schedule and time limit): the cleanup schedule.
