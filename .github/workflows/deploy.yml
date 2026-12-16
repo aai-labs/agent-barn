@@ -430,8 +430,6 @@ jobs:
           # (STAGING_ prefix on staging); unset means false (local-path).
           STORAGE_ENFORCES_SIZE: ${{ vars[format('{0}STORAGE_ENFORCES_SIZE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
           ARTIFACT_PURGE_ENABLED: ${{ vars[format('{0}ARTIFACT_PURGE_ENABLED', github.ref_name == 'staging' && 'STAGING_' || '')] }}
-          # Samples the platform pods' cgroup usage for sizing (temporary); staging only.
-          CGROUP_SAMPLER_ENABLED: ${{ github.ref_name == 'staging' && 'true' || '' }}
           # Restore point sizing and retention, optional per environment; unset means the
           # Helmfile default.
           RESTORE_POINT_SIZE: ${{ vars[format('{0}RESTORE_POINT_SIZE', github.ref_name == 'staging' && 'STAGING_' || '')] }}
