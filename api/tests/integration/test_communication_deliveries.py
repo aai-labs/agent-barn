@@ -1103,7 +1103,7 @@ def test_an_interrupted_web_chat_message_ends_while_an_email_is_retried() -> Non
             assert_that(service.complete_runtime_delivery(context.agent, delivery_id, result), is_(True))
 
         assert_that(_outcome(context, web), equal_to(_INTERRUPTED))
-        assert_that(_delivery(context, web).last_error_message, contains_string("Check what it finished"))
+        assert_that(str(_delivery(context, web).last_error_message), contains_string("Check what it finished"))
         assert_that(_outcome(context, email), equal_to((CommunicationDeliveryStatus.PENDING, "AGENT_INTERRUPTED")))
 
 

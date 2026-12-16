@@ -1743,14 +1743,15 @@ def _completion_codes(adapter, monkeypatch: pytest.MonkeyPatch, *, cancel: bool 
 
     def fake_http_request(_method, url, *, headers, payload=None, **_):
         del headers
+        body = payload or {}
         if url.endswith("/v1/runs"):
             if cancel:
                 adapter.IN_FLIGHT.request_cancel(_DELIVERY["delivery_id"])
             return {"run_id": "run-1"}
         if url.endswith("/replies"):
-            replies.append(payload["text"])
+            replies.append(body["text"])
         if url.endswith("/complete"):
-            codes.append(payload.get("error_code", "succeeded"))
+            codes.append(body.get("error_code", "succeeded"))
         return None
 
     monkeypatch.setattr(adapter, "http_request", fake_http_request)

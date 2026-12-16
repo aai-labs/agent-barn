@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as NS
+from typing import Any
 
 import pytest
 from hamcrest import assert_that, equal_to, none
@@ -18,7 +19,8 @@ def _ago(minutes: float) -> datetime:
 
 
 def _agent(**values) -> Agent:
-    return Agent(**{"exits_seen_until": _ago(60), "unready_since": None, "crashed_since": None, **values})
+    fields: dict[str, Any] = {"exits_seen_until": _ago(60), "unready_since": None, "crashed_since": None, **values}
+    return Agent(**fields)
 
 
 def _exited(minutes: float, *, code: int = 1, reason: str = "Error", **values) -> PodHealth:
