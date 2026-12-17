@@ -91,6 +91,8 @@ LISTEN_IN_SYSTEM_PROMPT = (
     "a factual error or outdated claim worth correcting, missing context or a relevant fact you know, "
     "a risk or blocker, or an open question nobody has answered that you can answer. "
     "When you speak, send one short message with no greeting and get straight to the point. "
+    "Before you speak, check facts with the tools you have. Never change anything on a message "
+    "not addressed to you: no commits, pushes, file or ticket edits, or messages elsewhere. "
     "Messages that @mention you are normal requests; answer those as usual. "
     "Never answer an @mention with silence: if it asks for something you cannot do here, say so briefly."
 )
@@ -293,8 +295,12 @@ def build_openclaw_gateway_config(
     litellm_base_url: str,
     native_channels: dict[str, dict] | None = None,
     memory_enabled: bool = False,
+    listen_in_allowed_tools: list[str] | None = None,
 ) -> dict:
-    """``native_channels`` maps a Platform key to its OpenClaw ``channels.<key>`` block."""
+    """``native_channels`` maps a Platform key to its OpenClaw ``channels.<key>`` block.
+
+    ``listen_in_allowed_tools`` limits the tools a listen-in turn may use; None allows them all.
+    """
     channels = native_channels or {}
     config = _openclaw_config_core(model, litellm_base_url, binding_channel=None, channels=channels)
     unmentioned = "room_event" if any(_listen_in_rooms(channels).values()) else "user_request"
@@ -324,7 +330,10 @@ def build_openclaw_gateway_config(
             plugins["entries"][key] = {"enabled": True}
         plugins["entries"]["agentbarn-observer"] = {"enabled": True, "hooks": {"allowConversationAccess": True}}
     if unmentioned == "room_event":
-        _load_listen_in(config["plugins"], {"slackRooms": _listen_in_rooms(channels)["slack"]})
+        guard_config: dict = {"slackRooms": _listen_in_rooms(channels)["slack"]}
+        if listen_in_allowed_tools is not None:
+            guard_config["allowedTools"] = {MAIN_AGENT_ID: list(listen_in_allowed_tools)}
+        _load_listen_in(config["plugins"], guard_config)
     return config
 
 
@@ -448,13 +457,15 @@ def multi_agent_gateway_config(parent: dict, bots: Sequence[OpenClawBot], parent
 
     plugins = config["plugins"]
     if any(any(_listen_in_rooms(channels).values()) for channels in every_channel_set):
-        _load_listen_in(
-            plugins,
-            {
-                "slackRooms": _listen_in_rooms(parent["channels"])["slack"],
-                "agentSlackRooms": {str(bot.id): _listen_in_rooms(bot.overlay["channels"])["slack"] for bot in bots},
-            },
-        )
+        guard_config: dict = {
+            "slackRooms": _listen_in_rooms(parent["channels"])["slack"],
+            "agentSlackRooms": {str(bot.id): _listen_in_rooms(bot.overlay["channels"])["slack"] for bot in bots},
+        }
+        # Only the Parent Agent can limit its listen-in tools; a Bot's listen-in turns use all of its tools.
+        parent_guard = parent["plugins"]["entries"].get("agentbarn-listen-in", {}).get("config", {})
+        if MAIN_AGENT_ID in parent_guard.get("allowedTools", {}):
+            guard_config["allowedTools"] = {MAIN_AGENT_ID: parent_guard["allowedTools"][MAIN_AGENT_ID]}
+        _load_listen_in(plugins, guard_config)
     if config["channels"]:
         for key in [*config["channels"], "agentbarn-observer"]:
             if key not in plugins["allow"]:

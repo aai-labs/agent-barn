@@ -428,6 +428,11 @@ def test_listen_in_prompt_never_leaves_a_mention_unanswered() -> None:
     assert "Never answer an @mention with silence" in LISTEN_IN_SYSTEM_PROMPT
 
 
+def test_listen_in_prompt_says_to_check_facts_but_change_nothing() -> None:
+    assert "Before you speak, check facts with the tools you have" in LISTEN_IN_SYSTEM_PROMPT
+    assert "Never change anything on a message not addressed to you" in LISTEN_IN_SYSTEM_PROMPT
+
+
 def test_listen_in_prompt_says_when_to_stay_silent_and_when_to_speak() -> None:
     assert "Stay silent" in LISTEN_IN_SYSTEM_PROMPT
     assert "factual error" in LISTEN_IN_SYSTEM_PROMPT
@@ -884,6 +889,41 @@ def test_the_listen_in_guard_knows_the_slack_rooms() -> None:
     config = build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000", _listening_channels())
 
     assert config["plugins"]["entries"]["agentbarn-listen-in"]["config"] == {"slackRooms": ["C0B3K981AAK"]}
+
+
+def test_the_listen_in_guard_allows_every_tool_unless_the_agent_lists_them() -> None:
+    every_tool = build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000", _listening_channels())
+    limited = build_openclaw_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", _listening_channels(), listen_in_allowed_tools=["web_search", "read"]
+    )
+    post_only = build_openclaw_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", _listening_channels(), listen_in_allowed_tools=[]
+    )
+
+    assert "allowedTools" not in every_tool["plugins"]["entries"]["agentbarn-listen-in"]["config"]
+    assert limited["plugins"]["entries"]["agentbarn-listen-in"]["config"] == {
+        "slackRooms": ["C0B3K981AAK"],
+        "allowedTools": {"main": ["web_search", "read"]},
+    }
+    assert post_only["plugins"]["entries"]["agentbarn-listen-in"]["config"]["allowedTools"] == {"main": []}
+
+
+def test_a_limit_changes_nothing_else_about_listen_in_rooms() -> None:
+    every_tool = build_openclaw_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", _listening_channels(), memory_enabled=True
+    )
+    limited = build_openclaw_gateway_config(
+        "litellm/gpt-5",
+        "http://litellm:4000",
+        _listening_channels(),
+        memory_enabled=True,
+        listen_in_allowed_tools=["web_search"],
+    )
+
+    del limited["plugins"]["entries"]["agentbarn-listen-in"]["config"]["allowedTools"]
+    assert limited == every_tool
+    assert every_tool["messages"]["groupChat"]["unmentionedInbound"] == "room_event"
+    assert _hindsight(every_tool)["statelessSessionPatterns"]
 
 
 def test_a_room_that_only_requires_a_mention_is_not_a_listen_in_room() -> None:
