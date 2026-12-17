@@ -404,6 +404,18 @@ def test_failed_runs_are_counted_apart_from_runs_that_said_nothing():
         assert_that(schedule["noisy"], equal_to(False))
 
 
+def test_failures_do_not_hide_a_schedule_whose_finished_runs_said_nothing():
+    with given(
+        agent_memory_api_setup(
+            _running(), the_pod_answers({8082: [_job(runs=_hourly_runs(count=10, useful=0, failed=4))]})
+        )
+    ) as context:
+        (schedule,) = _list(context).json()["schedules"]
+
+        assert_that(schedule["silent_runs"], equal_to(6))
+        assert_that(schedule["noisy"], equal_to(True))
+
+
 def test_a_snapshot_from_before_failures_were_recorded_counts_none():
     old_runs = [
         {key: value for key, value in run.items() if key != "failed"} for run in _hourly_runs(count=6, useful=1)
