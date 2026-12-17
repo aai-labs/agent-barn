@@ -446,11 +446,22 @@ def test_a_reply_copies_only_people_who_may_email_the_agent() -> None:
     assert copied == "lead@acme.com"
 
 
-def test_an_open_connection_copies_nobody() -> None:
-    plugin = _plugin()
-    [envelope] = plugin.normalize_inbound(_settings(plugin), _inbound(cc=["lead@acme.com"]))
+def test_an_open_connection_copies_everyone_the_sender_addressed() -> None:
+    """Who may be copied follows who may email the agent: on Open, that is anyone."""
+    copied = _copied(
+        _plugin(),
+        header_to=[AGENT_ADDRESS, "ops@elsewhere.test"],
+        cc=["lead@acme.com"],
+        sender_policy="open",
+    )
 
-    assert "cc" not in envelope.provider_metadata
+    assert copied == "ops@elsewhere.test lead@acme.com"
+
+
+def test_an_open_connection_still_skips_what_is_not_one_plain_address() -> None:
+    copied = _copied(_plugin(), cc=["lead@acme.com, other@elsewhere.test", "ok@elsewhere.test"], sender_policy="open")
+
+    assert copied == "ok@elsewhere.test"
 
 
 def test_a_reply_does_not_copy_the_sender_or_the_agent_and_copies_each_person_once() -> None:
@@ -559,7 +570,7 @@ def test_the_agent_is_told_who_its_reply_is_copied_to() -> None:
 
 def test_the_agent_is_not_told_of_copies_when_there_are_none() -> None:
     plugin = _plugin()
-    [envelope] = plugin.normalize_inbound(_settings(plugin), _inbound(cc=["lead@acme.com"]))
+    [envelope] = plugin.normalize_inbound(_settings(plugin), _inbound())
 
     assert "Cc:" not in plugin.runtime_prompt(envelope)
 

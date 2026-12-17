@@ -77,8 +77,8 @@ class EmailSettings(PlatformSettings):
         title="Who may email this agent",
         description=(
             "Allowlist accepts only the senders below. Open accepts mail from anyone who knows the address; "
-            "the agent replies only to whoever wrote to it either way. With Allowlist, a reply also copies the "
-            "people the sender addressed who are allowed senders; with Open, it copies nobody."
+            "a reply also copies the people the sender put on To or Cc who could email this agent themselves: "
+            "everyone with Open, only allowed senders with Allowlist."
         ),
     )
     allowed_senders: list[str] = Field(
@@ -110,8 +110,9 @@ class EmailPlatformPlugin(GatewayDeliveryPlugin):
         "full addresses where it matters.\n\n"
         "What the agent can do\n"
         "• The agent can only reply to someone who wrote to it first. It cannot start a conversation or add "
-        "another recipient. With Allowlist, its reply also copies the people the sender put on To or Cc who "
-        "are allowed senders; anyone else on the email is left off.\n"
+        "another recipient. Its reply also copies the people the sender put on To or Cc who could email it "
+        "themselves: everyone with Open, only allowed senders with Allowlist. A forwarded email's own "
+        "recipients are never copied.\n"
         "• Files attached to an email reach the agent, up to 10 per email, counting images shown in its body. A whole email may be 25 MB, which "
         "leaves about 18 MB for its files. Replies are plain text and carry no attachments."
     )
@@ -305,13 +306,11 @@ def _addressed(payload: dict[str, Any]) -> list[str]:
 
 
 def _copies(settings: EmailSettings, addresses: list[str], *excluded: str) -> list[str]:
-    """The addresses a reply copies: plain ones the allowlist admits, once each.
+    """The addresses a reply copies: plain ones that could email the agent, once each.
 
-    An open Connection copies nobody, so whoever can write to the agent cannot make
-    it send its replies anywhere they like.
+    Who may be copied follows Who may email this agent, so an Open Connection copies
+    everyone the sender addressed and an Allowlist copies only allowed senders.
     """
-    if settings.sender_policy != "allowlist":
-        return []
     skip = {address.strip().lower() for address in excluded}
     copies: list[str] = []
     for raw in addresses:
