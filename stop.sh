@@ -49,6 +49,8 @@ if [[ "$CLEAN" == true ]]; then
   ${COMPOSE_ALL} down --remove-orphans
 
   step "Deleting k3d cluster '${CLUSTER}'"
+  # The Garage S3 forwarder sits on the cluster network, which can't be removed while it does.
+  docker rm -f "k3d-${CLUSTER}-garage-s3" >/dev/null 2>&1 || true
   ${COMPOSE} --profile k3d run --rm k3d-runner k3d cluster delete "${CLUSTER}" || true
   rm -rf .k3d
 
@@ -58,6 +60,7 @@ else
   ${COMPOSE_ALL} down
 
   step "Stopping k3d cluster '${CLUSTER}'"
+  docker stop "k3d-${CLUSTER}-garage-s3" >/dev/null 2>&1 || true
   ${COMPOSE} --profile k3d run --rm k3d-runner k3d cluster stop "${CLUSTER}" 2>/dev/null || true
 
   green "Stopped. Resume with ./run.sh"

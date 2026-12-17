@@ -3,8 +3,10 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+import sqlalchemy as sa
 from pydantic import BaseModel as PydanticBaseModel
 from pydantic import ConfigDict, Field
+from sqlmodel import Field as SqlField
 
 from api.domains.agents.models import (
     AgentTemplateSelection,
@@ -13,6 +15,7 @@ from api.domains.agents.models import (
     RestorePointStatus,
     SkillVersionPin,
 )
+from api.infrastructure.postgres.models import BaseModel
 from api.infrastructure.shared.models import PaginatedItems
 
 CONFIG_MANIFEST_VERSION = 2
@@ -49,6 +52,30 @@ AUTOMATIC_BACKUP_ORIGINS = (
 MANUAL_GROUP_ORIGINS = (RestorePointOrigin.MANUAL, *AUTOMATIC_BACKUP_ORIGINS)
 
 
+class RestorePointBucket(BaseModel, table=True):
+    """An Agent's restore-point bucket in Garage, and the API's own key for it.
+
+    No foreign keys: this row is the bucket's deletion journal and has to outlive
+    the Agent, so a bucket left behind by a deleted Agent can still be emptied and
+    removed.
+    """
+
+    __tablename__: str = "restore_point_bucket"
+    __table_args__ = (
+        sa.CheckConstraint("state IN ('PENDING','READY','DELETING','DELETED')", name="ck_restore_point_bucket_state"),
+    )
+    organization_id: UUID = SqlField(index=True)
+    agent_id: UUID = SqlField(unique=True)
+    name: str = SqlField(unique=True)
+    access_key: str = SqlField(unique=True)
+    secret_key_encrypted: str
+    provider_id: str | None = SqlField(default=None, unique=True)
+    state: str = "PENDING"
+    attempts: int = 0
+    retry_at: datetime = SqlField(sa_column=sa.Column(sa.DateTime(timezone=True), nullable=False, index=True))
+    last_error: str | None = None
+
+
 class RestorePointSkill(PydanticBaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -60,8 +87,8 @@ class RestorePointSkill(PydanticBaseModel):
 class RestorePointConfigManifest(PydanticBaseModel):
     """Display-only record of an Agent's pins at capture time.
 
-    Never holds credentials: the archive lives on a PVC and Agent Secrets stay in
-    their own encrypted columns.
+    Never holds credentials: the archive is stored apart from this record, and Agent
+    Secrets stay in their own encrypted columns.
     """
 
     model_config = ConfigDict(extra="forbid")

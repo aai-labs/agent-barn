@@ -1,0 +1,102 @@
+"""Deciding whether a capture fits in Garage, and how much it may then write."""
+
+import pytest
+from hamcrest import assert_that, equal_to
+
+from api.core.config import Config
+from api.domains.restore_points.capacity import CaptureAllowance, GarageCapacity, estimate_archive_bytes
+from api.infrastructure.s3.provisioner import GarageDiskSpace, GarageProvisioner
+
+GIB = 1024**3
+
+
+class FakeProvisioner(GarageProvisioner):
+    def __init__(self, available: int):
+        self.available = available
+        self.reads = 0
+
+    def disk_space(self) -> GarageDiskSpace:
+        self.reads += 1
+        return GarageDiskSpace(available=self.available, total=500 * GIB)
+
+
+def capacity(available: int, *, per_agent: int = 200 * GIB, min_free: int = 20 * GIB):
+    config = Config.model_construct(
+        restore_point_max_bytes_per_agent=per_agent, restore_point_garage_min_free_bytes=min_free
+    )
+    provider = FakeProvisioner(available)
+    return GarageCapacity(config, provider), provider
+
+
+def test_an_agent_with_no_archive_yet_is_estimated_at_nothing():
+    assert_that(estimate_archive_bytes(None), equal_to(0))
+    assert_that(estimate_archive_bytes(10 * GIB), equal_to(12 * GIB))
+
+
+def test_a_capture_may_use_what_is_free_beyond_the_reserve():
+    guard, _ = capacity(100 * GIB)
+
+    allowance = guard.allowance(estimate=10 * GIB, in_flight=0, agent_stored_bytes=0)
+
+    assert_that(allowance, equal_to(CaptureAllowance(True, 80 * GIB, 100 * GIB)))
+
+
+def test_captures_already_running_count_against_free_space():
+    guard, _ = capacity(100 * GIB)
+
+    allowance = guard.allowance(estimate=10 * GIB, in_flight=75 * GIB, agent_stored_bytes=0)
+
+    assert_that(allowance.allowed, equal_to(False))
+    assert_that(allowance.max_archive_bytes, equal_to(0))
+
+
+def test_the_agent_limit_caps_what_one_capture_may_write():
+    guard, _ = capacity(1000 * GIB)
+
+    allowance = guard.allowance(estimate=5 * GIB, in_flight=0, agent_stored_bytes=190 * GIB)
+
+    assert_that(allowance, equal_to(CaptureAllowance(True, 10 * GIB, 1000 * GIB)))
+
+
+@pytest.mark.parametrize("stored", [200 * GIB, 250 * GIB])
+def test_an_agent_at_its_limit_gets_no_capture(stored):
+    guard, _ = capacity(1000 * GIB)
+
+    assert_that(guard.allowance(estimate=0, in_flight=0, agent_stored_bytes=stored).allowed, equal_to(False))
+
+
+def test_garage_is_asked_for_its_free_space_at_most_once_per_window():
+    guard, provider = capacity(100 * GIB)
+
+    for _ in range(3):
+        guard.allowance(estimate=0, in_flight=0, agent_stored_bytes=0)
+
+    assert_that(provider.reads, equal_to(1))
+
+
+class ClusterStatus(GarageProvisioner):
+    def __init__(self, response):
+        self.response = response
+
+    def request(self, operation, *, method="POST", params=None, body=None):
+        assert operation == "GetClusterStatus"
+        return self.response
+
+
+def node(available, *, up=True, role=True):
+    return {
+        "isUp": up,
+        "role": {"zone": "dc1", "capacity": 1} if role else None,
+        "dataPartition": {"available": available, "total": 900},
+    }
+
+
+def test_free_space_is_the_fullest_storage_node():
+    provider = ClusterStatus({"nodes": [node(500), node(300), node(10, up=False), node(5, role=False)]})
+
+    assert_that(provider.disk_space(), equal_to(GarageDiskSpace(available=300, total=900)))
+
+
+def test_no_storage_node_is_an_error_not_zero_free_space():
+    with pytest.raises(OSError):
+        ClusterStatus({"nodes": [node(10, up=False)]}).disk_space()

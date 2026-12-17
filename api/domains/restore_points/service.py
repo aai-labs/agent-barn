@@ -200,6 +200,13 @@ def _deadline_exceeded(job: V1Job) -> bool:
     return any(c.type == "Failed" and c.status == "True" and c.reason == "DeadlineExceeded" for c in conditions or [])
 
 
+def _pvc_name(row: AgentRestorePoint) -> str:
+    """The volume of a restore point stored on a PVC. Every PVC row has one."""
+    if row.pvc_name is None:
+        raise ValueError(f"Restore point {row.id} has no volume")
+    return row.pvc_name
+
+
 def _mounted_claims(job: V1Job) -> set[str]:
     template = job.spec.template if job.spec is not None else None
     volumes = template.spec.volumes if template is not None and template.spec is not None else None
@@ -1319,8 +1326,8 @@ class RestorePointService:
                     image=self.config.api_image,
                     runtime=agent.agent_type,
                     agent_pvc=f"agent-{agent.id}",
-                    backup_pvc=backup.pvc_name if backup is not None else None,
-                    archive_pvc=target.pvc_name,
+                    backup_pvc=_pvc_name(backup) if backup is not None else None,
+                    archive_pvc=_pvc_name(target),
                     timeout_seconds=self.config.restore_point_restore_timeout_seconds,
                     image_pull_secret=self.config.agent_image_pull_secret or None,
                     recorded_owner=recorded_owner,
@@ -1334,7 +1341,7 @@ class RestorePointService:
             reason = friendly_k8s_error(exc, operation=AgentProvisioningOperation.RESTORE)
             if backup is not None:
                 self.repository.mark_failed(backup.id, reason[:_MAX_FAILURE_REASON])
-                self.k8s.delete_pvc(backup.pvc_name, namespace)
+                self.k8s.delete_pvc(_pvc_name(backup), namespace)
             self.repository.mark_restored(target.id, cancel_replay=True)
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=reason) from exc
 
@@ -1474,7 +1481,7 @@ class RestorePointService:
             image=self.config.api_image,
             runtime=agent.agent_type,
             agent_pvc=f"agent-{agent.id}",
-            dest_pvc=restore_point.pvc_name,
+            dest_pvc=_pvc_name(restore_point),
             timeout_seconds=self.config.restore_point_capture_timeout_seconds,
             image_pull_secret=self.config.agent_image_pull_secret or None,
             beside_running_agent=beside_running_agent,
@@ -1520,7 +1527,7 @@ class RestorePointService:
             restore_point.status = RestorePointStatus.FAILED
             restore_point.failure_reason = friendly_k8s_error(exc, operation=AgentProvisioningOperation.BACKUP)
             self.repository.save(restore_point)
-            self.k8s.delete_pvc(restore_point.pvc_name, namespace)
+            self.k8s.delete_pvc(_pvc_name(restore_point), namespace)
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=restore_point.failure_reason,
