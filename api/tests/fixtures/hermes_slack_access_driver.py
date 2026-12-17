@@ -226,13 +226,45 @@ def check() -> None:
     print(f"PASS {case['settings']}")
 
 
+def _check_api() -> list:
+    """Stands in for the ingest API: judges a conversation by its latest message, and keeps what it was asked."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    asked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            messages = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["messages"]
+            asked.append((self.path, self.headers["Authorization"], messages))
+            latest = messages[-1]["text"]
+            verdict = "finished" if "thanks" in latest else "stuck" if "again" in latest else "progress"
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"verdict": verdict}).encode())
+
+        def log_message(self, format, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    os.environ["INGEST_URL"] = f"http://127.0.0.1:{server.server_port}/ingest/v1"
+    os.environ["AGENT_ID"], os.environ["INGEST_API_KEY"] = "agent-1", "test-key"
+    return asked
+
+
 def check_bots() -> None:
     import asyncio
+    import contextvars
     import itertools
+    import threading
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
     adapter, runner, received = _runtime()
+    asked = _check_api()
+    from gateway.session_context import clear_session_vars, set_session_vars  # ty: ignore[unresolved-import]
+    from hermes_cli.plugins import invoke_hook  # ty: ignore[unresolved-import]
     from tools import clarify_gateway  # ty: ignore[unresolved-import]
 
     bots = {"UALLOWED", "UOTHER", "UUNMARKED"}
@@ -247,6 +279,24 @@ def check_bots() -> None:
 
     async def turn(event):
         await runner.receive(event)
+        source = event.source
+        tokens = set_session_vars(
+            platform="slack",
+            chat_id=source.chat_id,
+            scope_id=source.scope_id or "",
+            thread_id=source.thread_id,
+            session_key=next(key for key in adapter._active_sessions if source.thread_id in key),
+        )
+        for platform, reply in (("subagent", "a helper's result"), ("slack", "NO_REPLY"), ("slack", "my reply")):
+            invoke_hook("post_llm_call", platform=platform, assistant_response=reply)
+        review = threading.Thread(
+            target=contextvars.copy_context().run,
+            args=(lambda: invoke_hook("post_llm_call", platform="slack", assistant_response="a review's notes"),),
+            name="bg-review",
+        )
+        review.start()
+        review.join()
+        clear_session_vars(tokens)
         if "long job" in event.text:
             await finish.wait()
         if "ask me" in event.text:
@@ -283,11 +333,19 @@ def check_bots() -> None:
         for text in ("/new", "!new"):
             (command,) = await post("UALLOWED", f"<@UBOT> {text}", thread_ts="100.0", **marked)
             assert not command.is_command() and not command.allow_gateway_control, "a bot can run commands"
-        for number in range(8):
+        for number in range(12):
             assert len(await post("UALLOWED", deliveries=2, thread_ts=f"{100 + number % 2}.0", **marked)) == 1, number
+        assert len(asked) == 13, "every bot message after the first is checked once"
+        path, key, messages = asked[-1]
+        assert (path, key) == ("/ingest/v1/agents/agent-1/bot-conversation/check", "Bearer test-key")
+        assert [message["role"] for message in messages[-3:]] == ["bot", "agent", "bot"], messages
+        assert {message["text"] for message in messages if message["role"] == "agent"} == {"my reply"}
+        assert not await post("UALLOWED", "<@UBOT> thanks", thread_ts="100.0", **marked), "a thank-you got an answer"
         adapter.send.assert_not_awaited()
         for _ in range(3):
-            assert not await post("UALLOWED", thread_ts="100.0", **marked), "bots were not paused"
+            refused = await post("UALLOWED", "<@UBOT> again", thread_ts="100.0", **marked)
+            assert not refused, "bots were not paused"
+        assert len(asked) == 15, "a paused conversation was checked"
         adapter.send.assert_awaited_once()
         assert adapter.send.await_args.kwargs["metadata"] == {"thread_id": "100.0"}
 

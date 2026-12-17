@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from api.domains.communications.bot_conversation import BotConversationCheckRequest
+
 _PLUGIN = Path(__file__).parents[2] / "domains/agents/scripts/hermes/plugins/agentbarn-slack-access/__init__.py"
 _AGENT = "UAGENT"
 _ALLOWED = "U0BOT1"
@@ -25,9 +27,30 @@ def plugin(monkeypatch):
     return module
 
 
+class _Check:
+    """Stands in for the API's check, and keeps what it was asked."""
+
+    def __init__(self):
+        self.asked = []
+        self.verdict = "progress"
+        self.meanwhile = lambda: None
+
+    def __call__(self, messages):
+        self.asked.append(messages)
+        self.meanwhile()
+        if isinstance(self.verdict, Exception):
+            raise self.verdict
+        return self.verdict
+
+
 @pytest.fixture
-def gate(plugin):
-    return plugin.BotGate(frozenset({_ALLOWED, _ALLOWED_TOO}), lambda message: message.get("text", ""), _inline)
+def check():
+    return _Check()
+
+
+@pytest.fixture
+def gate(plugin, check):
+    return plugin.BotGate(frozenset({_ALLOWED, _ALLOWED_TOO}), lambda message: message.get("text", ""), _inline, check)
 
 
 def _inline(text, max_chars=240):
@@ -82,8 +105,8 @@ def _admits(gate, adapter, event) -> bool:
     return asyncio.run(gate.admits(adapter, event, {}))
 
 
-def _answers(gate, adapter, event) -> bool:
-    return asyncio.run(gate.answers(adapter, event))
+def _answers(gate, adapter, event, **kwargs) -> bool:
+    return asyncio.run(gate.answers(adapter, event, **kwargs))
 
 
 def _pause(plugin, gate, adapter, thread="1.0") -> None:
@@ -121,7 +144,7 @@ def test_a_refused_bot_is_logged_only_when_it_addressed_the_agent(gate, caplog) 
 
 
 def test_without_allowed_bots_people_cost_no_extra_lookup(plugin) -> None:
-    gate = plugin.BotGate(frozenset(), lambda message: message.get("text", ""), _inline)
+    gate = plugin.BotGate(frozenset(), lambda message: message.get("text", ""), _inline, None)
     adapter = _adapter()
 
     assert _admits(gate, adapter, _slack("U1")) is True
@@ -203,6 +226,139 @@ def test_the_agent_gets_the_last_held_message_when_a_person_restarts_bots(plugin
     later = _event("U1")
     _answers(gate, adapter, later)
     assert later.channel_context is None
+
+
+def test_the_first_bot_message_and_people_are_not_checked(gate, check) -> None:
+    adapter = _adapter()
+
+    assert _answers(gate, adapter, _event("U1")) and _answers(gate, adapter, _event(_ALLOWED))
+    assert check.asked == []
+    assert _answers(gate, adapter, _event(_ALLOWED)) is True
+    assert len(check.asked) == 1
+
+
+def test_the_check_reads_everyone_since_the_person(plugin, gate, check) -> None:
+    adapter = _adapter()
+    _answers(gate, adapter, _event("U1", text="work with the scanner"))
+    _answers(gate, adapter, _event(_ALLOWED, text="is 8080 open?"))
+    gate.heard_agent("T1", "C1", "1.0", "yes, for health checks")
+    gate.heard_agent("T1", "C1", "9.0", "an answer in a thread without bots")
+    gate.heard_agent("T1", "C2", "1.0", "an answer in another channel")
+    _answers(gate, adapter, _event(_ALLOWED_TOO, text="x" * 5000))
+
+    assert check.asked == [
+        [
+            {"role": "person", "sender": "name of U1", "text": "work with the scanner"},
+            {"role": "bot", "sender": f"name of {_ALLOWED}", "text": "is 8080 open?"},
+            {"role": "agent", "text": "yes, for health checks"},
+            {"role": "bot", "sender": f"name of {_ALLOWED_TOO}", "text": "x" * 2000},
+        ]
+    ]
+
+
+def test_the_api_accepts_what_the_plugin_sends(gate, check) -> None:
+    adapter = _adapter()
+    _answers(gate, adapter, _event("U1", text="start"))
+    for number in range(40):
+        _answers(gate, adapter, _event(_ALLOWED, text="y" * 3000 if number % 2 else ""))
+        gate.heard_agent("T1", "C1", "1.0", "z" * 3000)
+
+    for messages in check.asked:
+        BotConversationCheckRequest.model_validate({"messages": messages})
+    assert len(check.asked[-1]) == 30
+    assert check.asked[-1][0]["text"] == "start"
+
+
+def test_a_finished_conversation_gets_no_answer_and_no_note(gate, check) -> None:
+    adapter = _adapter()
+    _answers(gate, adapter, _event(_ALLOWED))
+    check.verdict = "finished"
+    assert _answers(gate, adapter, _event(_ALLOWED, text="thanks")) is False
+    adapter.send.assert_not_awaited()
+
+    check.verdict = "progress"
+    later = _event(_ALLOWED, text="now check web-2")
+    assert _answers(gate, adapter, later) is True
+    assert "thanks" in later.channel_context
+
+
+def test_a_stuck_conversation_is_paused_until_a_person_steps_in(plugin, gate, check) -> None:
+    adapter = _adapter()
+    _answers(gate, adapter, _event(_ALLOWED))
+    check.verdict = "stuck"
+    assert [_answers(gate, adapter, _event(_ALLOWED)) for _ in range(3)] == [False] * 3
+    adapter.send.assert_awaited_once_with(chat_id="C1", content=plugin.PAUSE_NOTE, metadata={"thread_id": "1.0"})
+    assert len(check.asked) == 1
+
+    _answers(gate, adapter, _event("U1"))
+    assert _answers(gate, adapter, _event(_ALLOWED)) is True
+
+
+@pytest.mark.parametrize("failure", [None, "nonsense", RuntimeError("down")], ids=["no answer", "unknown", "error"])
+def test_a_failing_check_answers_until_it_failed_too_often(plugin, gate, check, failure) -> None:
+    adapter = _adapter()
+    _answers(gate, adapter, _event(_ALLOWED))
+    check.verdict = failure
+    almost = plugin.CHECK_FAILURE_LIMIT - 1
+    assert all(_answers(gate, adapter, _event(_ALLOWED)) for _ in range(almost))
+    check.verdict = "progress"
+    assert _answers(gate, adapter, _event(_ALLOWED)) is True
+
+    check.verdict = failure
+    assert all(_answers(gate, adapter, _event(_ALLOWED)) for _ in range(almost))
+    assert _answers(gate, adapter, _event(_ALLOWED)) is False
+    adapter.send.assert_awaited_once()
+
+
+def test_an_answer_the_agent_asked_for_is_not_checked(gate, check) -> None:
+    adapter = _adapter()
+    _answers(gate, adapter, _event(_ALLOWED))
+    check.verdict = "finished"
+
+    assert _answers(gate, adapter, _event(_ALLOWED, text="yes"), expected=True) is True
+    assert check.asked == []
+
+
+def test_a_person_writing_during_a_check_overrules_it(gate, check) -> None:
+    adapter = _adapter()
+    _answers(gate, adapter, _event(_ALLOWED))
+    check.verdict = "stuck"
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        check.meanwhile = lambda: asyncio.run_coroutine_threadsafe(gate.answers(adapter, _event("U1")), loop).result(5)
+        return await gate.answers(adapter, _event(_ALLOWED))
+
+    assert asyncio.run(scenario()) is True
+    adapter.send.assert_not_awaited()
+
+
+def test_a_channel_checks_one_bot_message_at_a_time(gate, check) -> None:
+    adapter = _adapter()
+    running = []
+
+    def overlap():
+        running.append(1)
+        assert len(running) == 1
+        running.pop()
+
+    check.meanwhile = overlap
+
+    async def scenario():
+        return await asyncio.gather(*(gate.answers(adapter, _event(_ALLOWED, text=str(n))) for n in range(4)))
+
+    assert asyncio.run(scenario()) == [True] * 4
+    assert [messages[-1]["text"] for messages in check.asked] == ["1", "2", "3"]
+
+
+def test_a_persons_other_thread_does_not_restart_bots(gate, check) -> None:
+    adapter = _adapter()
+    _answers(gate, adapter, _event("U1", thread="9.0"))
+    _answers(gate, adapter, _event(_ALLOWED))
+    _answers(gate, adapter, _event("U1", thread="9.0"))
+    _answers(gate, adapter, _event(_ALLOWED))
+
+    assert len(check.asked) == 1
 
 
 def test_a_quiet_hour_clears_the_count_but_not_a_pause(plugin, gate) -> None:

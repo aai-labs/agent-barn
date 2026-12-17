@@ -6,9 +6,12 @@ at the authorization seam shared by adapter intake and the gateway runner.
 """
 
 import asyncio
+import json
 import logging
 import os
+import threading
 import time
+import urllib.request
 from collections import deque
 from dataclasses import dataclass, field
 from functools import wraps
@@ -17,30 +20,45 @@ from weakref import WeakKeyDictionary
 
 logger = logging.getLogger(__name__)
 
-BOT_MESSAGE_LIMIT = 10
+BOT_MESSAGE_LIMIT = 100
 QUIET_SECONDS = 3600
 BUSY_CHECK_SECONDS = 1
+CHECK_SECONDS = 15
+CHECK_FAILURE_LIMIT = 10
+CHECK_MESSAGES = 30
+CHECK_TEXT_CHARS = 2000
+CHECK_SENDER_CHARS = 200
+VERDICTS = {"progress", "finished", "stuck"}
+REVIEW_THREAD = "bg-review"
 PAUSE_NOTE = "I'm pausing my chat with other bots in this channel. @mention me in this thread to carry on."
-HELD_HEADER = "[Last bot message you did not answer because you had paused. Background for the new message:]"
+HELD_HEADER = "[Last bot message you did not answer. Background for the new message:]"
 
 
 @dataclass
 class _BotChat:
+    """A channel's bot messages since a person last wrote to the Agent there."""
+
+    opener: dict | None = None
+    opener_thread: str | None = None
+    lines: list[dict] = field(default_factory=list)
     messages: int = 0
+    failures: int = 0
     threads: set[str | None] = field(default_factory=set)
     last_at: float = 0.0
     paused: bool = False
     held: dict[str | None, str] = field(default_factory=dict)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class BotGate:
     """Which Slack bots reach the Agent, and how long they can talk in a channel without a person."""
 
-    def __init__(self, allowed: frozenset[str], mention_text, inline_text):
+    def __init__(self, allowed: frozenset[str], mention_text, inline_text, check):
         self._allowed = allowed
         self._mention_text = mention_text
         self._inline_text = inline_text
-        self._chats: dict[tuple[str | None, str], _BotChat] = {}
+        self._check = check
+        self._chats: dict[tuple[str, str], _BotChat] = {}
         self._people: set[tuple[str | None, str]] = set()
 
     def is_from_bot(self, event) -> bool:
@@ -72,40 +90,93 @@ class BotGate:
             )
         return not is_bot
 
-    async def answers(self, adapter, event) -> bool:
-        """Whether the Agent should answer an admitted message. Counts bots; a person in their thread restarts them."""
+    async def answers(self, adapter, event, *, expected=False) -> bool:
+        """Whether the Agent should answer an admitted message. `expected`: it answers the Agent's own question."""
         source = event.source
         if event.internal or source.chat_type == "dm":
             return True
-        key = (source.scope_id, source.chat_id)
+        key = (source.scope_id or "", source.chat_id)
         if self.is_from_bot(event):
             event.allow_gateway_control = False
-            return await self._count(adapter, event, key)
-        chat = self._chats.get(key)
-        if chat and source.thread_id in chat.threads and await self._is_person(adapter, event):
-            self._chats.pop(key, None)
-            if held := chat.held.get(source.thread_id):
-                event.channel_context = "\n\n".join(filter(None, (event.channel_context, f"{HELD_HEADER}\n{held}")))
+            return await self._answers_bot(adapter, event, key, expected)
+        chat = self._current(key)
+        starts_over = chat is None or not chat.messages or source.thread_id in chat.threads
+        if starts_over and await self._is_person(adapter, event):
+            if chat:
+                _add_held(chat, event)
+            self._chats[key] = _BotChat(opener=self._line("person", event), opener_thread=source.thread_id)
         return True
 
-    async def _count(self, adapter, event, key) -> bool:
-        source = event.source
-        now = time.monotonic()
+    def heard_agent(self, scope_id, chat_id, thread_id, text) -> None:
+        """Remember the Agent's reply, if it belongs to the conversation the check reads."""
+        chat = self._chats.get((scope_id or "", chat_id))
+        if chat and text and (thread_id in chat.threads or thread_id == chat.opener_thread):
+            chat.lines.append({"role": "agent", "text": text[:CHECK_TEXT_CHARS]})
+
+    def _current(self, key) -> _BotChat | None:
         chat = self._chats.get(key)
-        if chat is None or (not chat.paused and now - chat.last_at >= QUIET_SECONDS):
-            chat = self._chats[key] = _BotChat()
-        chat.last_at = now
-        if not chat.paused:
-            chat.threads.add(source.thread_id)
-            chat.messages += 1
-            if chat.messages <= BOT_MESSAGE_LIMIT:
-                return True
-        name = self._inline_text(source.user_name or "bot")
-        chat.held[source.thread_id] = f"{name} (<@{source.user_id}>): {self._inline_text(event.text, max_chars=0)}"
+        if chat and chat.messages and not chat.paused and time.monotonic() - chat.last_at >= QUIET_SECONDS:
+            return None
+        return chat
+
+    async def _answers_bot(self, adapter, event, key, expected) -> bool:
+        while True:
+            chat = self._current(key)
+            if chat is None:
+                chat = self._chats[key] = _BotChat()
+            async with chat.lock:
+                if self._chats.get(key) is not chat:
+                    continue
+                verdict = await self._judge(chat, event, expected)
+                if self._chats.get(key) is not chat:
+                    continue
+                if verdict == "progress":
+                    _add_held(chat, event)
+                    return True
+                line = self._line("bot", event)
+                text = self._inline_text(line["text"], max_chars=0)
+                chat.held[event.source.thread_id] = f"{line['sender']} (<@{event.source.user_id}>): {text}"
+                if verdict == "stuck" and not chat.paused:
+                    await self._pause(adapter, event.source, chat)
+                return False
+
+    async def _judge(self, chat, event, expected) -> str:
+        chat.last_at = time.monotonic()
         if chat.paused:
-            return False
+            return "stuck"
+        line, earlier = self._line("bot", event), list(chat.lines)
+        chat.lines.append(line)
+        chat.threads.add(event.source.thread_id)
+        chat.messages += 1
+        if chat.messages > BOT_MESSAGE_LIMIT:
+            return "stuck"
+        if chat.messages == 1 or expected:
+            return "progress"
+        opener = [chat.opener] if chat.opener else []
+        room = CHECK_MESSAGES - len(opener) - 1
+        verdict = await self._ask([*opener, *earlier[-room:], line])
+        if verdict is None:
+            chat.failures += 1
+            return "stuck" if chat.failures >= CHECK_FAILURE_LIMIT else "progress"
+        chat.failures = 0
+        return verdict
+
+    async def _ask(self, messages) -> str | None:
+        try:
+            verdict = await asyncio.wait_for(asyncio.to_thread(self._check, messages), CHECK_SECONDS)
+        except Exception as error:
+            logger.warning("agentbarn-slack-access could not check a bot conversation: %r", error)
+            return None
+        return verdict if verdict in VERDICTS else None
+
+    async def _pause(self, adapter, source, chat) -> None:
         chat.paused = True
-        logger.info("agentbarn-slack-access paused bots in %s after %d messages", source.chat_id, BOT_MESSAGE_LIMIT)
+        logger.info(
+            "agentbarn-slack-access paused bots in %s after %d messages and %d failed checks",
+            source.chat_id,
+            chat.messages,
+            chat.failures,
+        )
         try:
             result = await adapter.send(
                 chat_id=source.chat_id, content=PAUSE_NOTE, metadata={"thread_id": source.thread_id}
@@ -114,7 +185,10 @@ class BotGate:
                 logger.warning("agentbarn-slack-access could not post the pause note: %s", result.error)
         except Exception:
             logger.exception("agentbarn-slack-access could not post the pause note")
-        return False
+
+    def _line(self, role, event) -> dict:
+        sender = self._inline_text(event.source.user_name or role, max_chars=CHECK_SENDER_CHARS)
+        return {"role": role, "sender": sender, "text": event.text.strip()[:CHECK_TEXT_CHARS] or "[no text]"}
 
     async def _is_person(self, adapter, event) -> bool:
         """True only when Slack confirms it. Hermes' own lookup treats a failure as a person."""
@@ -135,6 +209,23 @@ class BotGate:
             return False
         self._people.add(key)
         return True
+
+
+def _add_held(chat, event) -> None:
+    """Show the Agent the last bot message it left unanswered in this thread."""
+    if held := chat.held.pop(event.source.thread_id, None):
+        event.channel_context = "\n\n".join(filter(None, (event.channel_context, f"{HELD_HEADER}\n{held}")))
+
+
+def _check_with_api(messages) -> str | None:
+    request = urllib.request.Request(
+        f"{os.environ['INGEST_URL'].rstrip('/')}/agents/{os.environ['AGENT_ID']}/bot-conversation/check",
+        data=json.dumps({"messages": messages}).encode(),
+        headers={"Authorization": f"Bearer {os.environ['INGEST_API_KEY']}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=CHECK_SECONDS) as response:
+        return json.load(response)["verdict"]
 
 
 class BotTurns:
@@ -186,12 +277,15 @@ class BotTurns:
         finally:
             del self._waiting[key]
 
-    def _answer(self, adapter, event, key) -> bool:
-        """Pass the message to a question the Agent asked in this bot's own turn, if one is open."""
+    def question(self, adapter, event, key):
+        """The question the Agent asked in this bot's own turn, if one is open."""
         task = adapter._session_tasks.get(key)
         if task is None or self._asked_by.get(task) != event.source.user_id:
-            return False
-        question = self._questions.get_pending_for_session(key, include_choice_prompts=True)
+            return None
+        return self._questions.get_pending_for_session(key, include_choice_prompts=True)
+
+    def _answer(self, adapter, event, key) -> bool:
+        question = self.question(adapter, event, key)
         if question is None:
             return False
         if not self._questions.resolve_text_response_for_session(key, event.text):
@@ -209,10 +303,12 @@ def _is_bot_profile(path: Path) -> bool:
 # Hermes APIs; run it whenever updating the Hermes image.
 def register(ctx):
     from gateway.authz_mixin import GatewayAuthorizationMixin, _platform_gate_env  # ty: ignore[unresolved-import]
+    from gateway.response_filters import is_intentional_silence_response  # ty: ignore[unresolved-import]
     from gateway.session import (  # ty: ignore[unresolved-import]
         build_session_key,
         neutralize_untrusted_inline_text,
     )
+    from gateway.session_context import get_session_env  # ty: ignore[unresolved-import]
     from plugins.platforms.slack.adapter import (  # ty: ignore[unresolved-import]
         SlackAdapter,
         _slack_mention_detection_text,
@@ -272,7 +368,7 @@ def register(ctx):
     is_parent = not _is_bot_profile(Path(__file__).resolve())
     bot_ids = os.environ.get("AGENTBARN_SLACK_ALLOWED_BOTS", "") if is_parent else ""
     allowed_bots = frozenset(filter(None, bot_ids.split(",")))
-    gate = BotGate(allowed_bots, _slack_mention_detection_text, neutralize_untrusted_inline_text)
+    gate = BotGate(allowed_bots, _slack_mention_detection_text, neutralize_untrusted_inline_text, _check_with_api)
 
     def handles_bots(adapter):
         return is_parent and adapter._owner_profile is None
@@ -297,16 +393,31 @@ def register(ctx):
         is_bot = gate.is_from_bot(event)
         if is_bot and not adapter._is_sender_authorized(source.user_id, source.chat_type, source.chat_id):
             return
-        if not await gate.answers(adapter, event):
-            return
         key = session_key(adapter, source)
+        expected = is_bot and turns.question(adapter, event, key) is not None
+        if not await gate.answers(adapter, event, expected=expected):
+            return
         if is_bot:
             return await turns.run(adapter, event, key)
         turns.person_joined(adapter, key)
         await start(adapter, event)
 
+    def remember_reply(assistant_response=None, platform=None, **_):
+        if platform != "slack" or threading.current_thread().name == REVIEW_THREAD:
+            return
+        if not get_session_env("HERMES_SESSION_KEY").startswith("agent:main:"):
+            return
+        if not is_intentional_silence_response(assistant_response):
+            gate.heard_agent(
+                get_session_env("HERMES_SESSION_SCOPE_ID"),
+                get_session_env("HERMES_SESSION_CHAT_ID"),
+                get_session_env("HERMES_SESSION_THREAD_ID") or None,
+                assistant_response,
+            )
+
     if allowed_bots:
         SlackAdapter.handle_message = handle_message
+        ctx.register_hook("post_llm_call", remember_reply)
 
     intake = SlackAdapter._handle_slack_message
 

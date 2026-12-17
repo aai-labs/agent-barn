@@ -178,15 +178,21 @@ use `SLACK_ALLOW_BOTS`, which is process-wide and would reach the pod's Bots. Th
 - Before files are downloaded, it drops bots that aren't listed and every bot's
   direct messages. A refused bot that mentioned the Agent is logged without its text.
 - A bot's message can't run commands or answer approvals.
-- It counts bot messages per channel, across bots and threads, in a wrapper on
+- It follows bot messages per channel, across bots and threads, in a wrapper on
   `SlackAdapter.handle_message`, after Hermes removes duplicate events and before
-  it checks whether the Agent is busy. After 10 the Agent posts one note and stops
-  answering bots in that channel.
+  it checks whether the Agent is busy. The first one is answered. Before each later
+  one, the plugin asks the check below, one message at a time per channel. On
+  `finished` the Agent stays silent. On `stuck` it posts one note and stops answering
+  bots in that channel: a pause.
+- A check that fails or takes over 15 seconds counts as failed, and the Agent answers.
+  The tenth failure in a row pauses, and so does the 101st bot message.
+- A bot's answer to a question the Agent asked it is counted but not checked.
 - A person writing to the Agent in one of the threads the bots used restarts them. The
   sender must be confirmed as a person by Slack, so a failed lookup or an emoji
-  reaction doesn't. An hour without bot messages clears the count, but not a pause.
-  If bots were paused, the Agent also gets the last bot message it held back in that
-  thread, as context for the person's message.
+  reaction doesn't. If it happens during a check, the check's answer is ignored. An
+  hour without bot messages clears the count, but not a pause.
+- With the next message it answers in a thread, the Agent also gets the last bot
+  message it left unanswered there, as context, unless that quiet hour has passed.
 - A bot's message always gets a turn of its own. While the thread is busy the plugin
   holds it, in order, instead of handing it to Hermes. Hermes would add it to the
   running turn or queue it behind one, and both keep the identity of the person who
@@ -201,10 +207,13 @@ joins a bot's turn runs under the bot's identity.
 Counts, pauses and held messages live in memory, so a restart clears them. Only the Parent
 Agent's copy of the plugin does this, and only for its own Slack adapter.
 
-`POST /ingest/v1/agents/{agent_id}/bot-conversation/check`
-(`../../api/domains/communications/bot_conversation.py`) says whether such a
-conversation is still useful. Nothing calls it yet. The Agent's ingest key
-authenticates it and fixes the Agent.
+The check is `POST /ingest/v1/agents/{agent_id}/bot-conversation/check`
+(`../../api/domains/communications/bot_conversation.py`), which says whether such a
+conversation is still useful. The Agent's ingest key authenticates it and fixes the
+Agent. The plugin sends the last person's message that started the conversation over,
+then the newest bot messages and the Agent's own replies. It collects those replies from
+Hermes' `post_llm_call` hook, which also runs for subagents and the background review;
+theirs are left out.
 
 - It takes 1 to 30 messages of up to 2,000 characters, oldest first, each marked as a
   person's, a bot's or the Agent's own. The last one must be a bot's.
