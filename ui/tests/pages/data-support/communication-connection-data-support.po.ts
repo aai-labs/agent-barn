@@ -59,6 +59,7 @@ export class CommunicationConnectionDataSupport {
         guilds: [{ id: "guild-one", label: "Community", detail: null }],
         channels: [{ id: "C1", label: "#ops", detail: null }],
         users: [{ id: "U1", label: "Aria", detail: "@aria" }],
+        bots: [{ id: "U0BOT1", label: "Security Scanner", detail: "@scanner" }],
         roles: [{ id: "role-one", label: "@Maintainer", detail: null }],
       };
       const entries = kind ? entriesByKind[kind] ?? [] : [];
@@ -93,6 +94,7 @@ export class CommunicationConnectionDataSupport {
           guilds: [{ id: "guild-one", label: "Community", detail: null }],
           channels: [{ id: "channel-one", label: "#general", detail: null }],
           users: [{ id: "user-one", label: "Aria", detail: null }],
+          bots: [{ id: "U0BOT1", label: "Security Scanner", detail: "@scanner" }],
           roles: [{ id: "role-one", label: "@Maintainer", detail: null }],
         }[kind] ?? [];
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(entries) });
@@ -159,6 +161,7 @@ export class CommunicationConnectionDataSupport {
         guilds: [{ id: "guild-one", label: "Community", detail: null }],
         channels: [{ id: "channel-one", label: "#general", detail: null }],
         users: [{ id: "user-one", label: "Aria", detail: null }],
+        bots: [{ id: "U0BOT1", label: "Security Scanner", detail: "@scanner" }],
         roles: [{ id: "role-one", label: "@Maintainer", detail: null }],
       }[kind] ?? [];
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(entries) });

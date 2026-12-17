@@ -156,6 +156,27 @@ def test_list_users_can_include_only_bots_or_only_deleted():
     assert [u["id"] for u in with_deleted] == ["U1", "U2"]
 
 
+def test_list_bots_returns_only_active_bots_and_shares_the_member_sweep():
+    page = {
+        **_MIXED_USERS_PAGE,
+        "members": [
+            *_MIXED_USERS_PAGE["members"],
+            {"id": "U4", "name": "oldbot", "is_bot": True, "deleted": True},
+            {"id": "U5", "name": "scanner", "is_bot": True, "profile": {"real_name": "Security Scanner"}},
+        ],
+    }
+    with patch("httpx.request", _mock_httpx([_resp(page)])) as request:
+        client = SlackClient("xoxb-token")
+        people = client.list_users()
+        bots = client.list_bots()
+        found = client.list_bots("security")
+
+    assert [u["id"] for u in people] == ["U1"]
+    assert [u["id"] for u in bots] == ["U3", "U5"]
+    assert found == [{"id": "U5", "name": "scanner", "real_name": "Security Scanner", "display_name": ""}]
+    assert request.call_count == 1
+
+
 # --- name resolution --------------------------------------------------------
 
 

@@ -734,6 +734,7 @@ export function AgentChannelSettings({
   const [discordGuildId, setDiscordGuildId] = useState("");
   const slackChannels = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "channels", "", editingSlack);
   const slackUsers = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "users", "", editingSlack);
+  const slackBots = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "bots", "", editingSlack && customSlackOffered);
   const discordGuilds = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "guilds", "", editingDiscord);
   const discordChannels = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "channels", "", editingDiscord && Boolean(discordGuildId), discordGuildId);
   const discordUsers = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "users", "", editingDiscord && Boolean(discordGuildId), discordGuildId);
@@ -826,6 +827,7 @@ export function AgentChannelSettings({
           : null;
       return {
         channelIds: previewSource("channels", "channels", undefined, disabledReason),
+        allowedBotIds: previewSource("bots", "bots", undefined, disabledReason),
         dmUserIds: previewSource("people", "users", undefined, disabledReason),
         listenInChannelIds: previewSource("channels", "channels", undefined, disabledReason),
       };
@@ -852,6 +854,7 @@ export function AgentChannelSettings({
     if (platformKey === "slack") {
       return {
         channelIds: queryBrowse("channels", slackChannels),
+        allowedBotIds: queryBrowse("bots", slackBots),
         dmUserIds: queryBrowse("people", slackUsers),
         listenInChannelIds: queryBrowse("channels", slackChannels),
       };

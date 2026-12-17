@@ -350,6 +350,29 @@ def test_connection_directory_reports_a_provider_outage_as_bad_gateway() -> None
         assert_that(response.json()["detail"], not_(contains_string("connection refused")))
 
 
+def test_slack_bots_can_be_browsed_before_and_after_saving_a_connection() -> None:
+    with given(_GIVEN) as context:
+        created = context.client.post(_base(context), json=_slack_payload(), headers=_auth(context))
+        with patch(
+            "api.infrastructure.slack.client.SlackClient.list_bots",
+            return_value=[{"id": "U0BOT1", "name": "scanner", "real_name": "Security Scanner", "display_name": ""}],
+        ):
+            saved = context.client.get(
+                f"{_base(context)}/{created.json()['id']}/directory/bots", headers=_auth(context)
+            )
+            preview = context.client.post(
+                f"/api/v1/organizations/{context.organization.id}/agents/{context.agent.id}/connection-directory-preview",
+                json={"platform_key": "slack", "kind": "bots", "credentials": _slack_payload()["credentials"]},
+                headers=_auth(context),
+            )
+
+        bots = [{"id": "U0BOT1", "label": "Security Scanner", "detail": "@scanner"}]
+        assert_that(saved.status_code, equal_to(status.HTTP_200_OK))
+        assert_that(saved.json(), equal_to(bots))
+        assert_that(preview.status_code, equal_to(status.HTTP_200_OK))
+        assert_that(preview.json()["entries"], equal_to(bots))
+
+
 def test_slack_connection_directory_lists_safe_channels_and_users() -> None:
     with given(_GIVEN) as context:
         created = context.client.post(_base(context), json=_slack_payload(), headers=_auth(context))

@@ -311,13 +311,14 @@ class SlackPlatformPlugin(PlatformPlugin):
                 }
                 for channel in client.list_channels(search)
             ]
-        if kind == "users":
+        if kind in ("users", "bots"):
+            members = client.list_users(search) if kind == "users" else client.list_bots(search)
             return [
                 {
                     "id": user["id"],
                     "label": user["display_name"] or user["real_name"] or user["name"] or user["id"],
                     "detail": f"@{user['name']}" if user["name"] else None,
                 }
-                for user in client.list_users(search)
+                for user in members
             ]
         raise ValueError(f"Unsupported Slack directory kind: {kind}")

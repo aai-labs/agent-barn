@@ -19,6 +19,7 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 - Added: `allowed_bot_ids` ("Allowed bots") in Slack settings, the user IDs of other Slack bots an Agent may answer. A bot ID (`B…`) is refused. An empty list is not stored, so a release without the setting can still read the Connection; one with a filled list cannot.
 - Added: OpenClaw Agents and Bots can't use it. The API refuses a filled list on create and update, and the form leaves the field out.
+- Added: the `bots` directory kind for Slack, which lists only active bot users. The form's Browse button on Allowed bots uses it, before and after the Connection is saved.
 - In transition: the setting is only stored. The Hermes runtime still ignores every bot until a later slice reads it.
 
 ### 2026-12-14 — AF-510 — Approval prompts in the Journal — PR pending

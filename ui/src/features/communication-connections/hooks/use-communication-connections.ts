@@ -96,7 +96,7 @@ export function useCommunicationConnections(agentId: string) {
 export function useCommunicationConnectionDirectory(
   agentId: string,
   connectionId: string,
-  kind: "guilds" | "channels" | "users" | "roles",
+  kind: "guilds" | "channels" | "users" | "bots" | "roles",
   search = "",
   enabled = true,
   guildId?: string,
