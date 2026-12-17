@@ -15,6 +15,12 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ## Changes
 
+### 2026-12-17 — Allowed bots setting for Slack — PR pending
+
+- Added: `allowed_bot_ids` ("Allowed bots") in Slack settings, the user IDs of other Slack bots an Agent may answer. A bot ID (`B…`) is refused. An empty list is not stored, so a release without the setting can still read the Connection; one with a filled list cannot.
+- Added: OpenClaw Agents and Bots can't use it. The API refuses a filled list on create and update, and the form leaves the field out.
+- In transition: the setting is only stored. The Hermes runtime still ignores every bot until a later slice reads it.
+
 ### 2026-12-14 — AF-510 — Approval prompts in the Journal — PR pending
 
 - Added: the `approval_requested` and `approval_answered` Journal stages. The Hermes observer already reported both when a native Connection's turn asked someone to approve a command and got an answer, and the API dropped them as unknown; they now join that inbound message's Delivery timeline, so approval prompts can be counted per Agent. Web Chat approvals were already stored with their reply. OpenClaw runs commands without asking, so it reports neither. The Journal's stage filter offers both.

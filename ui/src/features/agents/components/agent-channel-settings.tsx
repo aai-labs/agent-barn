@@ -744,7 +744,7 @@ export function AgentChannelSettings({
     [platformKey, platforms.data],
   );
   const addForm = selectedPlatform
-    ? connectionForm(selectedPlatform, { custom: customSlack, manifest: setupManifest(selectedPlatform.key) })
+    ? connectionForm(selectedPlatform, { custom: customSlack, manifest: setupManifest(selectedPlatform.key), allowedBots: customSlackOffered })
     : null;
 
   /** Wraps a directory query as a browse source for an array field. */
@@ -1328,7 +1328,7 @@ export function AgentChannelSettings({
                   (candidate) => candidate.key === connection.platformKey,
                 );
                 const form = platform
-                  ? connectionForm(platform, { custom: isCustomSlack(connection), manifest: setupManifest(platform.key) })
+                  ? connectionForm(platform, { custom: isCustomSlack(connection), manifest: setupManifest(platform.key), allowedBots: customSlackOffered })
                   : null;
                 return (
                   <div
@@ -1748,7 +1748,7 @@ export function AgentChannelSettings({
                           {addForm?.custom ? (
                             <details className="group rounded-xl" style={{ border: "1px dashed var(--line-strong)" }}>
                               <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-xs" style={{ color: "var(--ink-3)" }}>
-                                Default delivery target · Allowed channels · DMs · Thread mentions · Listen-in
+                                Default delivery target · Allowed channels · Allowed bots · DMs · Thread mentions · Listen-in
                                 <span className="whitespace-nowrap">same as Slack ›</span>
                               </summary>
                               <div className="flex flex-col gap-4 px-3 pb-3">
