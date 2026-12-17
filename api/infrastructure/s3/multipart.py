@@ -50,6 +50,7 @@ class MultipartWriter:
         max_bytes: int | None = None,
         part_size: int = DEFAULT_PART_SIZE,
         in_flight: int = 2,
+        metadata: dict[str, str] | None = None,
     ) -> None:
         if part_size < MIN_PART_SIZE:
             raise ValueError(f"Parts must be at least {MIN_PART_SIZE} bytes")
@@ -61,6 +62,7 @@ class MultipartWriter:
         self.max_bytes = max_bytes
         self.part_size = part_size
         self.in_flight = in_flight
+        self.metadata = metadata or {}
         self.size = 0
         self.result: UploadedObject | None = None
         self._digest = hashlib.sha256()
@@ -73,7 +75,9 @@ class MultipartWriter:
         self._closed = False
 
     def __enter__(self) -> Self:
-        self._upload_id = self.client.create_multipart_upload(Bucket=self.bucket, Key=self.key)["UploadId"]
+        self._upload_id = self.client.create_multipart_upload(Bucket=self.bucket, Key=self.key, Metadata=self.metadata)[
+            "UploadId"
+        ]
         self._executor = ThreadPoolExecutor(max_workers=self.in_flight, thread_name_prefix="s3-part")
         return self
 

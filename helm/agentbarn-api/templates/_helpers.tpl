@@ -51,6 +51,8 @@ always rendered, since 0 (schedule off) is a value an `if` would drop.
 - name: RESTORE_POINT_SCHEDULE_MAX_CONCURRENT
   value: "{{ .Values.restorePoints.schedule.maxConcurrent }}"
 {{- end }}
+- name: RESTORE_POINT_STORAGE
+  value: {{ .Values.restorePoints.storage | default "pvc" | quote }}
 {{- if .Values.restorePoints.maxBytesPerAgent }}
 - name: RESTORE_POINT_MAX_BYTES_PER_AGENT
   value: "{{ .Values.restorePoints.maxBytesPerAgent }}"

@@ -199,6 +199,9 @@ RESTORE_POINT_MAX_PER_AGENT=5
 RESTORE_POINT_SCHEDULE_INTERVAL_MINUTES=360
 RESTORE_POINT_SCHEDULED_MAX_PER_AGENT=4
 RESTORE_POINT_SCHEDULE_MAX_CONCURRENT=2
+# Where new restore point archives go: pvc (a volume each) or garage (the Agent's
+# bucket). Archives already stored stay readable either way.
+RESTORE_POINT_STORAGE=pvc
 # Restore-point buckets in Garage: each Agent's bucket quota and the most one
 # capture may upload, and the free space Garage must keep after a capture, in
 # bytes (200 GiB, 20 GiB).

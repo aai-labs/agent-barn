@@ -394,6 +394,8 @@ releases:
         value: {{ env "RESTORE_POINT_SCHEDULED_MAX_PER_AGENT" | default "4" | quote }}
       - name: restorePoints.schedule.maxConcurrent
         value: {{ env "RESTORE_POINT_SCHEDULE_MAX_CONCURRENT" | default "2" | quote }}
+      - name: restorePoints.storage
+        value: {{ env "RESTORE_POINT_STORAGE" | default "pvc" | quote }}
       - name: restorePoints.maxBytesPerAgent
         value: {{ env "RESTORE_POINT_MAX_BYTES_PER_AGENT" | default "214748364800" | quote }}
       - name: restorePoints.garageMinFreeBytes

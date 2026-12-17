@@ -6,7 +6,14 @@ from injector import inject, singleton
 from sqlalchemy import and_, func, or_, update
 from sqlmodel import Session, col, select
 
-from api.domains.agents.models import Agent, AgentRestorePoint, AgentStatus, RestorePointOrigin, RestorePointStatus
+from api.domains.agents.models import (
+    Agent,
+    AgentRestorePoint,
+    AgentStatus,
+    RestorePointOrigin,
+    RestorePointStatus,
+    RestorePointStorage,
+)
 from api.domains.agents.repository import agent_scope_predicates
 from api.domains.events.catalog import EVENT_REGISTRY
 from api.domains.events.models import ActorIdentity, EventDelivery, SubjectIdentity, SubjectIdentityType
@@ -399,12 +406,77 @@ class RestorePointRepository:
                 select(AgentRestorePoint)
                 .where(
                     col(AgentRestorePoint.status) == RestorePointStatus.READY,
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.PVC,
                     col(AgentRestorePoint.pvc_name).not_in(live_pvc_names),
                 )
                 .order_by(col(AgentRestorePoint.created_at))
                 .limit(limit)
             )
             return list(session.exec(query).all())
+
+    def find_garage_rows_to_verify(self, limit: int) -> list[AgentRestorePoint]:
+        """READY archives in Garage, the longest unchecked first."""
+        with Session(self.delegate.engine) as session:
+            query = (
+                select(AgentRestorePoint)
+                .where(
+                    col(AgentRestorePoint.status) == RestorePointStatus.READY,
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                    col(AgentRestorePoint.object_key).is_not(None),
+                )
+                .order_by(col(AgentRestorePoint.verified_at).asc().nulls_first(), col(AgentRestorePoint.created_at))
+                .limit(limit)
+            )
+            return list(session.exec(query).all())
+
+    def mark_verified(self, restore_point_id: UUID) -> None:
+        with Session(self.delegate.engine) as session:
+            session.exec(
+                update(AgentRestorePoint)
+                .where(col(AgentRestorePoint.id) == restore_point_id)
+                .values(verified_at=datetime.now(UTC))
+            )
+            session.commit()
+
+    def last_ready_archive_bytes(self, agent_id: UUID) -> int | None:
+        """The size of the Agent's newest archive, which the next one is estimated from."""
+        with Session(self.delegate.engine) as session:
+            return session.exec(
+                select(AgentRestorePoint.archive_bytes)
+                .where(
+                    col(AgentRestorePoint.agent_id) == agent_id,
+                    col(AgentRestorePoint.status) == RestorePointStatus.READY,
+                    col(AgentRestorePoint.archive_bytes).is_not(None),
+                )
+                .order_by(col(AgentRestorePoint.captured_at).desc().nulls_last())
+                .limit(1)
+            ).first()
+
+    def garage_stored_bytes(self, agent_id: UUID) -> int:
+        """What the Agent's archives in Garage hold, as far as the rows know."""
+        with Session(self.delegate.engine) as session:
+            total = session.scalar(
+                select(func.coalesce(func.sum(AgentRestorePoint.archive_bytes), 0)).where(
+                    col(AgentRestorePoint.agent_id) == agent_id,
+                    col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                    col(AgentRestorePoint.status).in_(
+                        (RestorePointStatus.READY, RestorePointStatus.RESTORING, RestorePointStatus.DELETING)
+                    ),
+                )
+            )
+            return int(total or 0)
+
+    def find_agent_ids_capturing_into_garage(self) -> list[UUID]:
+        """One entry per capture into Garage still running, across every Agent."""
+        with Session(self.delegate.engine) as session:
+            return list(
+                session.exec(
+                    select(AgentRestorePoint.agent_id).where(
+                        col(AgentRestorePoint.storage_backend) == RestorePointStorage.GARAGE,
+                        col(AgentRestorePoint.status).in_(ACTIVE_CAPTURE_STATUSES),
+                    )
+                ).all()
+            )
 
     def find_existing_ids(self, restore_point_ids: set[UUID]) -> set[UUID]:
         if not restore_point_ids:
@@ -451,6 +523,8 @@ class RestorePointRepository:
         changed_file_count: int | None,
         skipped_file_count: int | None,
         content_bytes: int | None = None,
+        archive_sha256: str | None = None,
+        verified: bool = False,
     ) -> bool:
         return self._conditional_update(
             restore_point_id,
@@ -458,6 +532,8 @@ class RestorePointRepository:
             {
                 "status": RestorePointStatus.READY,
                 "archive_bytes": archive_bytes,
+                "archive_sha256": archive_sha256,
+                "verified_at": datetime.now(UTC) if verified else None,
                 "file_count": file_count,
                 "changed_file_count": changed_file_count,
                 "skipped_file_count": skipped_file_count,
