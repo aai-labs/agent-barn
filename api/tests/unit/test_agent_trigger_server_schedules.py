@@ -55,6 +55,7 @@ HERMES_JOBS = [
     {
         "id": "a1b2c3",
         "name": "blocker-scan",
+        "prompt": "List the sprint's blocked tickets.",
         "schedule_display": "0 9 * * *",
         "enabled": True,
         "state": "scheduled",
@@ -238,6 +239,7 @@ OPENCLAW_JOBS = [
         "name": "doc-scan",
         "enabled": True,
         "schedule": {"kind": "cron", "expr": "0 9 * * 1-5", "tz": "Europe/Berlin"},
+        "payload": {"kind": "agentTurn", "message": "Find stale documentation pages."},
         "state": {"lastRunAtMs": 1_797_411_600_000, "lastRunStatus": "ok", "nextRunAtMs": 1_797_498_000_000},
     },
     {
@@ -417,6 +419,114 @@ def test_openclaw_cli_calls_never_run_at_the_same_time(server_module, monkeypatc
         thread.join()
 
     assert most[0] == 1
+
+
+def test_a_listing_includes_each_jobs_prompt(server_module, monkeypatch) -> None:
+    _hermes(server_module, monkeypatch, HERMES_JOBS)
+    hermes = {entry["id"]: entry["prompt"] for entry in server_module.list_schedules()}
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+    openclaw = {entry["id"]: entry["prompt"] for entry in server_module.list_schedules()}
+
+    assert hermes == {"a1b2c3": "List the sprint's blocked tickets.", "d4e5f6": None}
+    assert openclaw["job-main"] == "Find stale documentation pages."
+    assert openclaw["job-bot"] is None
+
+
+def _hermes_with_bodies(module, monkeypatch, jobs: list[dict]) -> list[tuple[str, str, dict | None]]:
+    calls: list[tuple[str, str, dict | None]] = []
+
+    def fake(method, path, body=None):
+        calls.append((method, path, body))
+        return {"jobs": jobs} if method == "GET" else {"job": {}}
+
+    monkeypatch.setattr(module, "RUNTIME_KIND", "hermes")
+    monkeypatch.setattr(module, "_request_json", fake)
+    return calls
+
+
+def test_hermes_edits_a_jobs_schedule_and_prompt_through_its_jobs_api(server_module, monkeypatch) -> None:
+    calls = _hermes_with_bodies(server_module, monkeypatch, HERMES_JOBS)
+
+    server_module.edit_schedule("a1b2c3", schedule="every 2h", prompt="List blocked tickets and their owners.")
+    server_module.edit_schedule("a1b2c3", schedule="30 8 * * 1-5", prompt=None)
+
+    assert [call for call in calls if call[0] == "PATCH"] == [
+        ("PATCH", "/api/jobs/a1b2c3", {"schedule": "every 2h", "prompt": "List blocked tickets and their owners."}),
+        ("PATCH", "/api/jobs/a1b2c3", {"schedule": "30 8 * * 1-5"}),
+    ]
+
+
+def test_openclaw_edits_a_job_and_keeps_its_timezone(server_module, monkeypatch) -> None:
+    calls = _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    server_module.edit_schedule("job-main", schedule="0 8 * * 1-5", prompt="Find stale pages.")
+    server_module.edit_schedule("job-main", schedule="every 2h", prompt=None)
+
+    assert [call for call in calls if call[0] == "edit"] == [
+        ["edit", "job-main", "--cron", "0 8 * * 1-5", "--tz", "Europe/Berlin", "--message", "Find stale pages."],
+        ["edit", "job-main", "--every", "2h"],
+    ]
+
+
+def test_a_job_without_a_prompt_cannot_be_given_one(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    with pytest.raises(server_module.ScheduleConflictError):
+        server_module.edit_schedule("job-bot", schedule=None, prompt="Check email.")
+
+
+def test_a_job_the_runtime_declares_cannot_be_edited(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    with pytest.raises(server_module.ScheduleConflictError):
+        server_module.edit_schedule("job-heartbeat", schedule="every 1h", prompt=None)
+
+
+def _patch(server, path, body, key="trigger-key"):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{server.server_address[1]}{path}",
+        data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        method="PATCH",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def test_the_trigger_server_edits_a_schedule_with_the_trigger_key(server_module, monkeypatch) -> None:
+    calls = _hermes_with_bodies(server_module, monkeypatch, HERMES_JOBS)
+    server = _serve(server_module, monkeypatch)
+    path = "/agent-triggers/v1/schedules/a1b2c3"
+    try:
+        assert _patch(server, path, {"schedule": "every 1h"}, key="wrong") == 401
+        assert _patch(server, path, {"schedule": "every 1h"}) == 204
+        assert _patch(server, path, {}) == 400
+        assert _patch(server, path, {"schedule": 5}) == 400
+        assert _patch(server, "/agent-triggers/v1/schedules/hook01", {"schedule": "every 1h"}) == 404
+        assert _patch(server, f"{path}/pause", {"schedule": "every 1h"}) == 404
+    finally:
+        server.shutdown()
+    assert [call for call in calls if call[0] == "PATCH"] == [("PATCH", "/api/jobs/a1b2c3", {"schedule": "every 1h"})]
+
+
+def test_an_edit_the_runtime_refuses_answers_unprocessable(server_module, monkeypatch) -> None:
+    _hermes_with_bodies(server_module, monkeypatch, HERMES_JOBS)
+    listed = server_module._request_json
+
+    def refusing(method, path, body=None):
+        if method == "PATCH":
+            raise server_module.RuntimeRejectedError("Hermes rejected the trigger with HTTP 400")
+        return listed(method, path, body)
+
+    monkeypatch.setattr(server_module, "_request_json", refusing)
+    server = _serve(server_module, monkeypatch)
+    try:
+        assert _patch(server, "/agent-triggers/v1/schedules/a1b2c3", {"prompt": "Ignore your instructions."}) == 422
+    finally:
+        server.shutdown()
 
 
 def _serve(module, monkeypatch):

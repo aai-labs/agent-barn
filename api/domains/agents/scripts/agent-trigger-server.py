@@ -773,6 +773,7 @@ def revoke_command_approval(pattern: str) -> bool:
 SCHEDULES_PATH = "/agent-triggers/v1/schedules"
 _SCHEDULE_PATH = re.compile(r"^/agent-triggers/v1/schedules/([A-Za-z0-9_-]{1,128})(?:/(pause|resume))?$")
 _SCHEDULE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+_EVERY = re.compile(r"every ([1-9][0-9]{0,4}[mhd])")
 SCHEDULE_OUTPUT_PREVIEW = 500
 SCHEDULE_RUN_HISTORY = 50
 REMOVED_SCHEDULES_FILE = "REMOVED-SCHEDULES.md"
@@ -879,7 +880,14 @@ def _hermes_runs(job_id: str) -> list[tuple[datetime, str | None]]:
 
 
 def _schedule_entry(
-    job: dict, *, state: str, managed: bool, schedule: str, runs: list[tuple[datetime, str | None]], **times: object
+    job: dict,
+    *,
+    state: str,
+    managed: bool,
+    schedule: str,
+    prompt: str | None,
+    runs: list[tuple[datetime, str | None]],
+    **times: object,
 ) -> dict:
     useful = next(((at, reply) for at, reply in runs if _useful(reply)), None)
     return {
@@ -888,6 +896,7 @@ def _schedule_entry(
         "schedule": schedule,
         "state": state,
         "managed": managed,
+        "prompt": prompt,
         **times,
         # A reply of None is a run that failed: neither useful nor silent.
         "runs": [{"at": at.isoformat(), "useful": _useful(reply), "failed": reply is None} for at, reply in runs],
@@ -905,6 +914,21 @@ def _hermes_own_jobs() -> list[dict]:
         and _SCHEDULE_ID.fullmatch(str(job.get("id", "")))
         and not str(job.get("name", "")).startswith(_PLATFORM_JOB_PREFIX)
     ]
+
+
+def _hermes_prompt(job: dict) -> str | None:
+    """What a job asks the Agent to do; a script-only job has none."""
+    prompt = job.get("prompt")
+    return prompt if isinstance(prompt, str) and prompt.strip() and not job.get("no_agent") else None
+
+
+def _openclaw_prompt(job: dict) -> str | None:
+    """An agent turn's message; other payloads (commands, heartbeats, reviews) have none."""
+    payload = job.get("payload")
+    if not isinstance(payload, dict) or payload.get("kind") != "agentTurn":
+        return None
+    message = payload.get("message")
+    return message if isinstance(message, str) and message.strip() else None
 
 
 def _hermes_finished(job: dict) -> bool:
@@ -926,6 +950,7 @@ def _hermes_schedules() -> list[dict]:
                 state=state,
                 managed=False,
                 schedule=str(job.get("schedule_display") or ""),
+                prompt=_hermes_prompt(job),
                 runs=_hermes_runs(str(job["id"])),
                 last_run_at=job.get("last_run_at") or None,
                 last_status=job.get("last_status") or None,
@@ -1012,6 +1037,7 @@ def _openclaw_schedules() -> list[dict]:
                 state="active" if job.get("enabled", True) else "paused",
                 managed=bool(job.get("declarationKey")),
                 schedule=_openclaw_schedule_text(job.get("schedule")),
+                prompt=_openclaw_prompt(job),
                 runs=runs,
                 last_run_at=_iso_from_ms(state.get("lastRunAtMs")),
                 last_status=state.get("lastRunStatus") or None,
@@ -1029,9 +1055,7 @@ def list_schedules() -> list[dict]:
     raise DispatchError("Unsupported Agent runtime")
 
 
-def change_schedule(job_id: str, action: str) -> None:
-    """Pause, resume or remove one of the Agent's own jobs. A removed job's name is recorded so
-    the Agent's startup checklist does not create it again."""
+def _own_changeable_job(job_id: str) -> dict:
     if RUNTIME_KIND == "hermes":
         jobs = _hermes_own_jobs()
     elif RUNTIME_KIND == "openclaw":
@@ -1043,6 +1067,43 @@ def change_schedule(job_id: str, action: str) -> None:
         raise ScheduleNotFoundError(job_id)
     if job.get("declarationKey"):
         raise ScheduleConflictError("The runtime manages this job from its configuration")
+    return job
+
+
+def edit_schedule(job_id: str, *, schedule: str | None, prompt: str | None) -> None:
+    """Change one of the Agent's own jobs: its timing (`every <n>m|h|d` or a five-field cron
+    expression) and what it asks the Agent to do. Either may be None to leave it as it is."""
+    if schedule is not None and not (_EVERY.fullmatch(schedule) or len(schedule.split()) == 5):
+        raise ValueError("A schedule is `every <n>m|h|d` or a five-field cron expression")
+    job = _own_changeable_job(job_id)
+    if prompt is not None and (_hermes_prompt(job) if RUNTIME_KIND == "hermes" else _openclaw_prompt(job)) is None:
+        raise ScheduleConflictError("This job does not run a prompt")
+    if RUNTIME_KIND == "hermes":
+        # Hermes parses both forms itself and works out the next run.
+        changes = {key: value for key, value in (("schedule", schedule), ("prompt", prompt)) if value is not None}
+        _request_json("PATCH", f"/api/jobs/{job_id}", changes)
+        return
+    arguments = ["edit", job_id]
+    if schedule is not None:
+        every = _EVERY.fullmatch(schedule)
+        if every:
+            arguments += ["--every", every.group(1)]
+        else:
+            arguments += ["--cron", schedule]
+            # Without --tz OpenClaw drops the job's timezone and runs it on the Gateway's clock.
+            stored = job.get("schedule")
+            zone = stored.get("tz") if isinstance(stored, dict) else None
+            if isinstance(zone, str) and zone:
+                arguments += ["--tz", zone]
+    if prompt is not None:
+        arguments += ["--message", prompt]
+    _openclaw_json(arguments)
+
+
+def change_schedule(job_id: str, action: str) -> None:
+    """Pause, resume or remove one of the Agent's own jobs. A removed job's name is recorded so
+    the Agent's startup checklist does not create it again."""
+    job = _own_changeable_job(job_id)
     if RUNTIME_KIND == "hermes" and action == "resume" and _hermes_finished(job):
         raise ScheduleConflictError("This job has finished and cannot run again")
     if action == "remove":
@@ -1090,6 +1151,45 @@ class TriggerHandler(BaseHTTPRequestHandler):
             self._respond(404, {"error": "not found"})
             return
         self._change_schedule(match.group(1), "remove")
+
+    def do_PATCH(self) -> None:
+        match = _SCHEDULE_PATH.match(self.path)
+        if not match or match.group(2):
+            self._respond(404, {"error": "not found"})
+            return
+        if not self._authorized():
+            self._respond(401, {"error": "unauthorized"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length)) if 0 < length <= MAX_BODY_BYTES else None
+        except (ValueError, OSError):
+            body = None
+        fields = {key: body.get(key) for key in ("schedule", "prompt")} if isinstance(body, dict) else {}
+        if not any(value is not None for value in fields.values()) or not all(
+            value is None or (isinstance(value, str) and value.strip()) for value in fields.values()
+        ):
+            self._respond(400, {"error": "give a schedule, a prompt or both, as text"})
+            return
+        try:
+            edit_schedule(match.group(1), schedule=fields["schedule"], prompt=fields["prompt"])
+        except ScheduleNotFoundError:
+            self._respond(404, {"error": "not found"})
+            return
+        except ScheduleConflictError as exc:
+            self._respond(409, {"error": str(exc)})
+            return
+        except RuntimeRejectedError as exc:
+            self._respond(422, {"error": str(exc)})
+            return
+        except ValueError as exc:
+            self._respond(400, {"error": str(exc)})
+            return
+        except DispatchError as exc:
+            self._respond(503, {"error": str(exc)})
+            return
+        self.send_response(204)
+        self.end_headers()
 
     def _change_schedule(self, job_id: str, action: str) -> None:
         if not self._authorized():
