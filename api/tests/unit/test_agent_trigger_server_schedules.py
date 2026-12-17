@@ -1,0 +1,474 @@
+"""The trigger server's view of an Agent's own native schedules, and pausing or removing them."""
+
+import importlib.util
+import json
+import os
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+_SCRIPT = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "agent-trigger-server.py"
+BOT = "0000000a-0000-4000-8000-00000000000a"
+
+
+@pytest.fixture
+def server_module(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("agent_trigger_server_schedules_under_test", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.__dict__["RECEIPT_PATH"] = tmp_path / "receipts.sqlite3"
+    monkeypatch.setattr(module, "HERMES_HOME", tmp_path / "data")
+    monkeypatch.setattr(module, "RUNTIME_API_URL", "http://127.0.0.1:8642")
+    monkeypatch.setenv("ARTIFACT_UPLOAD_ROOTS", str(tmp_path / "workspace"))
+    return module
+
+
+def _hermes(module, monkeypatch, jobs: list[dict]) -> list[tuple[str, str]]:
+    calls: list[tuple[str, str]] = []
+
+    def fake(method, path, body=None):
+        calls.append((method, path))
+        if method == "GET":
+            return {"jobs": jobs}
+        return {"job": {}} if method == "POST" else {"ok": True}
+
+    monkeypatch.setattr(module, "RUNTIME_KIND", "hermes")
+    monkeypatch.setattr(module, "_request_json", fake)
+    return calls
+
+
+def _output(home: Path, job_id: str, stamp: str, response: str, mtime: float) -> None:
+    directory = home / "cron" / "output" / job_id
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{stamp}.md"
+    path.write_text(f"# Cron Job: x\n\n**Job ID:** {job_id}\n\n## Prompt\n\nCheck.\n\n## Response\n\n{response}\n")
+    os.utime(path, (mtime, mtime))
+
+
+HERMES_JOBS = [
+    {
+        "id": "a1b2c3",
+        "name": "blocker-scan",
+        "schedule_display": "0 9 * * *",
+        "enabled": True,
+        "state": "scheduled",
+        "last_run_at": "2026-12-16T09:00:04+00:00",
+        "last_status": "ok",
+        "next_run_at": "2026-12-17T09:00:00+00:00",
+    },
+    {
+        "id": "d4e5f6",
+        "name": "sprint-check",
+        "schedule_display": "every 30m",
+        "enabled": False,
+        "state": "paused",
+        "last_run_at": None,
+        "last_status": None,
+        "next_run_at": None,
+    },
+    {"id": "hook01", "name": "agentbarn-hook-abc-1", "schedule_display": "once", "enabled": True, "state": "scheduled"},
+]
+
+
+def test_hermes_lists_the_agents_own_jobs_with_their_recent_runs(server_module, monkeypatch, tmp_path) -> None:
+    _hermes(server_module, monkeypatch, HERMES_JOBS)
+    home = tmp_path / "data"
+    _output(home, "a1b2c3", "2026-12-15_09-00-00", "Two blockers: PROJ-1, PROJ-2.", 1_797_325_200)
+    _output(home, "a1b2c3", "2026-12-16_09-00-00", "[SILENT]", 1_797_411_600)
+
+    schedules = server_module.list_schedules()
+
+    assert [entry["name"] for entry in schedules] == ["blocker-scan", "sprint-check"]
+    scan, sprint = schedules
+    assert scan["state"] == "active"
+    assert scan["managed"] is False
+    assert scan["schedule"] == "0 9 * * *"
+    assert scan["last_run_at"] == "2026-12-16T09:00:04+00:00"
+    assert scan["next_run_at"] == "2026-12-17T09:00:00+00:00"
+    assert scan["runs"] == [
+        {"at": "2026-12-16T09:00:00+00:00", "useful": False, "failed": False},
+        {"at": "2026-12-15T09:00:00+00:00", "useful": True, "failed": False},
+    ]
+    assert scan["last_output"] == "Two blockers: PROJ-1, PROJ-2."
+    assert scan["last_output_at"] == "2026-12-15T09:00:00+00:00"
+    assert sprint["state"] == "paused"
+    assert sprint["runs"] == []
+    assert sprint["last_output"] is None
+
+
+def test_a_failed_hermes_run_is_a_failure_not_silence(server_module, monkeypatch, tmp_path) -> None:
+    _hermes(server_module, monkeypatch, HERMES_JOBS[:1])
+    directory = tmp_path / "data" / "cron" / "output" / "a1b2c3"
+    directory.mkdir(parents=True)
+    path = directory / "2026-12-16_09-00-00.md"
+    path.write_text(
+        "# Cron Job: blocker-scan (FAILED)\n\n## Prompt\n\nCheck.\n\n## Error\n\n```\nRuntimeError: HTTP 404\n```\n"
+    )
+    os.utime(path, (1_797_411_600, 1_797_411_600))
+
+    (scan,) = server_module.list_schedules()
+
+    assert scan["runs"] == [{"at": "2026-12-16T09:00:00+00:00", "useful": False, "failed": True}]
+
+
+@pytest.mark.parametrize("silent", ["", "NO_REPLY", "[SILENT]", "(No response generated)", "  no_reply  "])
+def test_a_silent_hermes_reply_is_not_useful_output(server_module, monkeypatch, tmp_path, silent) -> None:
+    _hermes(server_module, monkeypatch, HERMES_JOBS[:1])
+    _output(tmp_path / "data", "a1b2c3", "2026-12-16_09-00-00", silent, 1_797_411_600)
+
+    (scan,) = server_module.list_schedules()
+
+    assert scan["runs"] == [{"at": "2026-12-16T09:00:00+00:00", "useful": False, "failed": False}]
+    assert scan["last_output"] is None
+
+
+def test_long_hermes_output_is_cut_to_a_preview(server_module, monkeypatch, tmp_path) -> None:
+    _hermes(server_module, monkeypatch, HERMES_JOBS[:1])
+    _output(tmp_path / "data", "a1b2c3", "2026-12-16_09-00-00", "x" * 5_000, 1_797_411_600)
+
+    (scan,) = server_module.list_schedules()
+
+    assert scan["last_output"] == "x" * server_module.SCHEDULE_OUTPUT_PREVIEW
+
+
+def test_a_hermes_bot_reads_its_own_profiles_run_output(server_module, monkeypatch, tmp_path) -> None:
+    _hermes(server_module, monkeypatch, HERMES_JOBS[:1])
+    monkeypatch.setattr(server_module, "RUNTIME_API_URL", f"http://127.0.0.1:8642/p/{BOT}")
+    _output(tmp_path / "data", "a1b2c3", "2026-12-16_09-00-00", "parent output", 1_797_411_600)
+    _output(tmp_path / "data" / "profiles" / BOT, "a1b2c3", "2026-12-16_09-00-00", "bot output", 1_797_411_600)
+
+    (scan,) = server_module.list_schedules()
+
+    assert scan["last_output"] == "bot output"
+
+
+def test_hermes_pause_resume_and_remove_use_the_jobs_api(server_module, monkeypatch, tmp_path) -> None:
+    calls = _hermes(server_module, monkeypatch, HERMES_JOBS)
+
+    server_module.change_schedule("a1b2c3", "pause")
+    server_module.change_schedule("d4e5f6", "resume")
+    server_module.change_schedule("a1b2c3", "remove")
+
+    assert [call for call in calls if call[0] != "GET"] == [
+        ("POST", "/api/jobs/a1b2c3/pause"),
+        ("POST", "/api/jobs/d4e5f6/resume"),
+        ("DELETE", "/api/jobs/a1b2c3"),
+    ]
+
+
+def test_a_removed_job_is_recorded_so_the_agent_does_not_create_it_again(server_module, monkeypatch, tmp_path) -> None:
+    _hermes(server_module, monkeypatch, HERMES_JOBS)
+    workspace = tmp_path / "workspace"
+
+    server_module.change_schedule("a1b2c3", "remove")
+    server_module.change_schedule("a1b2c3", "remove")
+    server_module.change_schedule("d4e5f6", "remove")
+
+    marker = (workspace / "REMOVED-SCHEDULES.md").read_text()
+    assert marker.count("- blocker-scan\n") == 1
+    assert "- sprint-check\n" in marker
+    assert server_module.removed_schedule_names() == ["blocker-scan", "sprint-check"]
+
+
+def test_a_job_is_not_removed_when_its_name_cannot_be_recorded(server_module, monkeypatch, tmp_path) -> None:
+    calls = _hermes(server_module, monkeypatch, HERMES_JOBS)
+    blocked = tmp_path / "workspace"
+    blocked.write_text("a file where the workspace should be")
+
+    with pytest.raises(server_module.DispatchError):
+        server_module.change_schedule("a1b2c3", "remove")
+
+    assert ("DELETE", "/api/jobs/a1b2c3") not in calls
+
+
+def test_a_hermes_bots_removed_list_sits_beside_its_own_boot_file(server_module, monkeypatch, tmp_path) -> None:
+    _hermes(server_module, monkeypatch, HERMES_JOBS)
+    monkeypatch.setattr(server_module, "RUNTIME_API_URL", f"http://127.0.0.1:8642/p/{BOT}")
+
+    server_module.change_schedule("a1b2c3", "remove")
+
+    assert (tmp_path / "data" / "profiles" / BOT / "REMOVED-SCHEDULES.md").exists()
+    assert not (tmp_path / "workspace" / "REMOVED-SCHEDULES.md").exists()
+
+
+@pytest.mark.parametrize("job_id", ["missing", "hook01"])
+def test_a_job_that_is_not_the_agents_own_cannot_be_changed(server_module, monkeypatch, job_id) -> None:
+    calls = _hermes(server_module, monkeypatch, HERMES_JOBS)
+
+    with pytest.raises(server_module.ScheduleNotFoundError):
+        server_module.change_schedule(job_id, "pause")
+
+    assert all(method == "GET" for method, _ in calls)
+
+
+def test_a_finished_one_shot_cannot_be_resumed(server_module, monkeypatch) -> None:
+    finished = {**HERMES_JOBS[0], "enabled": False, "state": "completed"}
+    _hermes(server_module, monkeypatch, [finished])
+
+    with pytest.raises(server_module.ScheduleConflictError):
+        server_module.change_schedule("a1b2c3", "resume")
+
+
+def _openclaw(module, monkeypatch, jobs: list[dict], runs: dict[str, list[dict]] | None = None, model: str = ""):
+    calls: list[list[str]] = []
+
+    def fake(arguments):
+        calls.append(arguments)
+        if arguments[0] == "list":
+            return {"jobs": jobs}
+        if arguments[0] == "runs":
+            return {"entries": (runs or {}).get(arguments[arguments.index("--id") + 1], [])}
+        return {"id": arguments[1]}
+
+    monkeypatch.setattr(module, "RUNTIME_KIND", "openclaw")
+    monkeypatch.setattr(module, "RUNTIME_MODEL", model)
+    monkeypatch.setattr(module, "_openclaw_json", fake)
+    return calls
+
+
+OPENCLAW_JOBS = [
+    {
+        "id": "job-main",
+        "name": "doc-scan",
+        "enabled": True,
+        "schedule": {"kind": "cron", "expr": "0 9 * * 1-5", "tz": "Europe/Berlin"},
+        "state": {"lastRunAtMs": 1_797_411_600_000, "lastRunStatus": "ok", "nextRunAtMs": 1_797_498_000_000},
+    },
+    {
+        "id": "job-heartbeat",
+        "declarationKey": "heartbeat:main",
+        "agentId": "main",
+        "name": "heartbeat-main",
+        "enabled": False,
+        "schedule": {"kind": "every", "everyMs": 1_800_000},
+        "state": {},
+    },
+    {
+        "id": "job-bot",
+        "agentId": BOT,
+        "name": "email-check",
+        "enabled": True,
+        "schedule": {"kind": "at", "at": "2026-12-20T08:00:00Z"},
+        "state": {},
+    },
+    {"id": "job-hook", "name": "agentbarn-hook-abc-1", "enabled": True, "schedule": {"kind": "at"}, "state": {}},
+]
+
+
+def test_openclaw_lists_every_job_in_a_pod_without_bots(server_module, monkeypatch) -> None:
+    _openclaw(
+        server_module,
+        monkeypatch,
+        OPENCLAW_JOBS,
+        runs={
+            "job-main": [
+                {"runAtMs": 1_797_411_600_000, "status": "ok", "summary": "NO_REPLY"},
+                {"runAtMs": 1_797_325_200_000, "status": "ok", "summary": "Three stale pages."},
+                {"runAtMs": 1_797_238_800_000, "status": "error", "error": "model unavailable"},
+            ]
+        },
+    )
+
+    schedules = {entry["id"]: entry for entry in server_module.list_schedules()}
+
+    assert set(schedules) == {"job-main", "job-heartbeat", "job-bot"}
+    main = schedules["job-main"]
+    assert main["schedule"] == "0 9 * * 1-5 (Europe/Berlin)"
+    assert main["state"] == "active"
+    assert main["last_run_at"] == "2026-12-16T09:00:00+00:00"
+    assert main["last_status"] == "ok"
+    assert main["next_run_at"] == "2026-12-17T09:00:00+00:00"
+    assert [run["useful"] for run in main["runs"]] == [False, True, False]
+    assert [run["failed"] for run in main["runs"]] == [False, False, True]
+    assert main["last_output"] == "Three stale pages."
+    assert main["last_output_at"] == "2026-12-15T09:00:00+00:00"
+    heartbeat = schedules["job-heartbeat"]
+    assert heartbeat["managed"] is True
+    assert heartbeat["state"] == "paused"
+    assert heartbeat["schedule"] == "every 30m"
+    assert schedules["job-bot"]["schedule"] == "once at 2026-12-20T08:00:00Z"
+
+
+def test_a_parent_with_bots_lists_only_the_main_agents_jobs(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS, model="openclaw/main")
+
+    assert {entry["id"] for entry in server_module.list_schedules()} == {"job-main", "job-heartbeat"}
+
+
+def test_a_bot_lists_only_its_own_jobs(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS, model=f"openclaw/{BOT}")
+
+    assert [entry["id"] for entry in server_module.list_schedules()] == ["job-bot"]
+
+
+def test_openclaw_disables_enables_and_removes_through_its_cli(server_module, monkeypatch) -> None:
+    calls = _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    server_module.change_schedule("job-main", "pause")
+    server_module.change_schedule("job-main", "resume")
+    server_module.change_schedule("job-main", "remove")
+
+    assert [call for call in calls if call[0] not in ("list", "runs")] == [
+        ["disable", "job-main"],
+        ["enable", "job-main"],
+        ["rm", "job-main"],
+    ]
+
+
+def test_a_job_the_runtime_declares_from_configuration_is_read_only(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    with pytest.raises(server_module.ScheduleConflictError):
+        server_module.change_schedule("job-heartbeat", "resume")
+
+
+def test_a_bot_cannot_change_its_parents_job(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS, model=f"openclaw/{BOT}")
+
+    with pytest.raises(server_module.ScheduleNotFoundError):
+        server_module.change_schedule("job-main", "pause")
+
+
+def _runs_calls(calls: list[list[str]]) -> list[str]:
+    return [call[call.index("--id") + 1] for call in calls if call[0] == "runs"]
+
+
+def test_a_job_that_has_never_run_has_no_history_to_read(server_module, monkeypatch) -> None:
+    calls = _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    server_module.list_schedules()
+
+    assert _runs_calls(calls) == ["job-main"]
+
+
+def test_a_jobs_history_is_read_again_only_after_it_runs_again(server_module, monkeypatch) -> None:
+    jobs = [dict(OPENCLAW_JOBS[0])]
+    runs = {"job-main": [{"runAtMs": 1_797_411_600_000, "status": "ok", "summary": "Three stale pages."}]}
+    calls = _openclaw(server_module, monkeypatch, jobs, runs=runs)
+
+    server_module.list_schedules()
+    listed = server_module.list_schedules()
+
+    assert _runs_calls(calls) == ["job-main"]
+    assert listed[0]["last_output"] == "Three stale pages."
+
+    runs["job-main"].insert(0, {"runAtMs": 1_797_498_000_000, "status": "ok", "summary": "One new page."})
+    jobs[0]["state"] = {"lastRunAtMs": 1_797_498_000_000, "lastRunStatus": "ok"}
+
+    assert server_module.list_schedules()[0]["last_output"] == "One new page."
+    assert _runs_calls(calls) == ["job-main", "job-main"]
+
+
+def test_a_history_that_does_not_show_the_latest_run_yet_is_read_again(server_module, monkeypatch) -> None:
+    jobs = [{**OPENCLAW_JOBS[0], "state": {"lastRunAtMs": 1_797_498_000_000}}]
+    runs = {"job-main": [{"runAtMs": 1_797_411_600_000, "status": "ok", "summary": "Three stale pages."}]}
+    calls = _openclaw(server_module, monkeypatch, jobs, runs=runs)
+
+    server_module.list_schedules()
+    server_module.list_schedules()
+
+    assert _runs_calls(calls) == ["job-main", "job-main"]
+
+
+def test_a_history_that_could_not_be_read_is_read_again(server_module, monkeypatch) -> None:
+    calls = _openclaw(server_module, monkeypatch, [OPENCLAW_JOBS[0]])
+    listed = server_module._openclaw_json
+    failures = iter([True])
+
+    def flaky(arguments):
+        if arguments[0] == "runs" and next(failures, False):
+            calls.append(arguments)
+            raise server_module.DispatchError("gateway restarting")
+        return listed(arguments)
+
+    monkeypatch.setattr(server_module, "_openclaw_json", flaky)
+
+    server_module.list_schedules()
+    server_module.list_schedules()
+
+    assert _runs_calls(calls) == ["job-main", "job-main"]
+
+
+def test_openclaw_cli_calls_never_run_at_the_same_time(server_module, monkeypatch) -> None:
+    lock = threading.Lock()
+    running = [0]
+    most = [0]
+
+    def fake_run(command, **kwargs):
+        with lock:
+            running[0] += 1
+            most[0] = max(most[0], running[0])
+        time.sleep(0.02)
+        with lock:
+            running[0] -= 1
+        return subprocess.CompletedProcess(command, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(server_module.subprocess, "run", fake_run)
+    threads = [threading.Thread(target=server_module._openclaw_json, args=(["list"],)) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert most[0] == 1
+
+
+def _serve(module, monkeypatch):
+    monkeypatch.setattr(module, "TRIGGER_KEY", "trigger-key")
+    server = module.ThreadingHTTPServer(("127.0.0.1", 0), module.TriggerHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def _request(server, method, path, key="trigger-key"):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{server.server_address[1]}{path}",
+        headers={"Authorization": f"Bearer {key}"},
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def test_the_trigger_server_serves_schedules_with_the_trigger_key(server_module, monkeypatch) -> None:
+    _hermes(server_module, monkeypatch, HERMES_JOBS)
+    server = _serve(server_module, monkeypatch)
+    try:
+        assert _request(server, "GET", "/agent-triggers/v1/schedules", key="wrong")[0] == 401
+        code, body = _request(server, "GET", "/agent-triggers/v1/schedules")
+        assert code == 200
+        assert [entry["id"] for entry in json.loads(body)["schedules"]] == ["a1b2c3", "d4e5f6"]
+        assert _request(server, "POST", "/agent-triggers/v1/schedules/a1b2c3/pause", key="wrong")[0] == 401
+        assert _request(server, "POST", "/agent-triggers/v1/schedules/a1b2c3/pause")[0] == 204
+        assert _request(server, "POST", "/agent-triggers/v1/schedules/a1b2c3/resume")[0] == 204
+        assert _request(server, "POST", "/agent-triggers/v1/schedules/hook01/pause")[0] == 404
+        assert _request(server, "POST", "/agent-triggers/v1/schedules/a1b2c3/stop")[0] == 404
+        assert _request(server, "POST", "/agent-triggers/v1/schedules/..%2Fx/pause")[0] == 404
+        assert _request(server, "DELETE", "/agent-triggers/v1/schedules/a1b2c3", key="wrong")[0] == 401
+        assert _request(server, "DELETE", "/agent-triggers/v1/schedules/a1b2c3")[0] == 204
+    finally:
+        server.shutdown()
+
+
+@pytest.mark.parametrize("error", ["DispatchError", "RuntimeRejectedError"])
+def test_a_runtime_that_cannot_be_read_answers_unavailable(server_module, monkeypatch, error) -> None:
+    monkeypatch.setattr(server_module, "RUNTIME_KIND", "hermes")
+
+    def broken(method, path, body=None):
+        raise getattr(server_module, error)("Hermes rejected the request")
+
+    monkeypatch.setattr(server_module, "_request_json", broken)
+    server = _serve(server_module, monkeypatch)
+    try:
+        assert _request(server, "GET", "/agent-triggers/v1/schedules")[0] == 503
+    finally:
+        server.shutdown()

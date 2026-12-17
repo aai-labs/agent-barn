@@ -41,6 +41,13 @@ test.describe("Agent Detail Page — Activity tab", () => {
     await page.getByRole("complementary").getByRole("link", { name: "Activity", exact: true }).click();
   }
 
+  test("leaves the Agent's schedules to their own tab", async ({ page }) => {
+    await openActivity(page);
+
+    await expect(page.getByTestId("agent-activity-summary")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Schedules" })).toHaveCount(0);
+  });
+
   test("shows crash evidence separately from historical spend", async ({ page }) => {
     await dataSupportPage.agents.interceptGetAgentActivityRequest({ body: {
       ...mockAgentActivitySummary, last_call_at: "2026-09-17T11:29:00Z",

@@ -25,6 +25,7 @@ from api.core.utils import create_injector
 from api.domains.activity.routes import activity_router
 from api.domains.agent_memory.platform_routes import platform_memory_router
 from api.domains.agent_memory.routes import agent_memory_router, memory_grants_router, organization_memory_router
+from api.domains.agent_schedules.routes import agent_schedules_router
 from api.domains.agent_settings.platform_routes import platform_default_model_router, platform_idle_autostop_router
 from api.domains.agent_settings.routes import agent_settings_router
 from api.domains.agent_sizes.routes import (
@@ -193,6 +194,7 @@ def create_app(injector: Injector | None = None):
     subapi.include_router(agents_router)
     subapi.include_router(custom_api_router)
     subapi.include_router(agent_webhooks_router)
+    subapi.include_router(agent_schedules_router)
     subapi.include_router(mcp_router)
     subapi.include_router(oauth_router)
     subapi.include_router(agent_artifacts_router)

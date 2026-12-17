@@ -260,6 +260,18 @@ def test_a_bots_prompt_has_its_own_instructions_and_paths(pod):
     assert "/opt/data/memories" not in soul
 
 
+def test_a_bots_startup_check_reads_the_removed_schedules_in_its_own_profile(pod):
+    pod.manifest()
+    pod.bot()
+    (pod.files / BOT_A / "BOOT.md").write_text("Never create a job named in `REMOVED-SCHEDULES.md` in your workspace.")
+
+    _ok(pod.setup())
+
+    boot = (pod.home() / "BOOT.md").read_text()
+    assert f"`{pod.home()}/REMOVED-SCHEDULES.md`" in boot
+    assert "`REMOVED-SCHEDULES.md`" not in boot
+
+
 def test_the_parents_instructions_move_into_its_soul(pod):
     pod.manifest()
     pod.bot()

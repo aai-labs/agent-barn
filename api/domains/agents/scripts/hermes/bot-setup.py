@@ -138,6 +138,9 @@ def localized(text, bot_id, home):
         ("/workspace/skills", f"{home}/skills"),
         ("./skills/", f"{home}/skills/"),
         ("/workspace/memory/", f"{WORKSPACE}/bots/{bot_id}/memory/"),
+        # A Bot shares the parent's working folder, so its trigger server keeps the jobs
+        # someone removed beside the Bot's own BOOT.md.
+        ("`REMOVED-SCHEDULES.md`", f"`{home}/REMOVED-SCHEDULES.md`"),
     ):
         text = text.replace(old, new)
     return text

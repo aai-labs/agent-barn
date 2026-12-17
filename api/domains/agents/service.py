@@ -2641,6 +2641,10 @@ class AgentService:
             ],
         )
 
+    def live_bots(self, parent: Agent) -> list[Agent]:
+        """A Parent Agent's live Bots. The caller has already resolved and authorized the parent."""
+        return self.repository.find_live_bots(parent.id)
+
     def list_bots(self, agent_id: UUID, context: CurrentUserContext) -> list[AgentRead]:
         parent = self.authorization.require_visible(context, agent_id)
         read_scope = self.authorization.require_collection_scope(context, PermissionKey.AGENT_READ)
