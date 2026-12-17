@@ -299,6 +299,10 @@ _Avoid_: native Connection
 A shared room, listed on a Communication Connection, where the Agent reads every message without being mentioned and posts only when it has something useful to add. Mentions are still required in every other room.
 _Avoid_: ambient room, free-response channel, lurking
 
+**Listen-in tools**:
+The tools an Agent may use on a turn started by a message in a Listen-in channel that doesn't mention it. Every tool by default; an Organization Owner or Admin can limit an Agent to a list. Posting always works.
+_Avoid_: listening tools, room tools
+
 **Runtime Webhook Relay**:
 The product API boundary that authenticates and policy-checks a provider webhook, then forwards the accepted request to a private Agent Runtime listener and returns that listener's HTTP response to the provider.
 _Avoid_: native webhook, native service

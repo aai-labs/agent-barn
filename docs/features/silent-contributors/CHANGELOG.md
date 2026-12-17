@@ -9,11 +9,21 @@ An Agent listens in chosen shared channels without being mentioned, keeps the co
 ## Current state
 
 - Delivered: the PR 0 spike on OpenClaw 2026.8.2, recorded below. Discord keeps its "Require @mention" setting; PR 1's removal was undone before it shipped, and migration `16ac819db080` is a no-op. PR 3: OpenClaw turns unmentioned chatter into room events, and Slack Connections have Listen-in channels. PR 4: Discord Connections have Listen-in channels. PR 5: Telegram Connections have Listen-in groups. PR 5b: OpenClaw transcripts record replies in their inbound channel and thread, with sender and channel names. O1: unmentioned OpenClaw turns are limited to posting and web lookups. H1: the Hermes guard plugin core ships in the ConfigMap, not enabled. H2: it adds `post_to_room` and the per-turn rules, still not enabled. H3: it limits tools on listening turns and keeps them out of memory, still not enabled. H3b: Conversations records busy Hermes turns on every Hermes Agent. H4: listen-in rooms are live on Hermes. H5: Hermes reads recent messages in Slack listen-in channels. H6: image tests pin the private Hermes code the guard and observer rely on.
+- In transition (branch `listen-in-tools`, not merged): listen-in turns use every tool unless an Owner or Admin lists the ones an Agent may use. Before release, list the Agents with listen-in channels on staging and production, since each gets every tool at its next start.
 - In transition: screening listen-in messages with a decision model before a turn. D0 (spike), D1 (the API's screen route) and D2 (both guards report every listening turn to it in shadow mode) are done; nothing acts on the answer yet.
 - Next: deploy D2 and watch `agentbarn_listen_in_shadow_total` on real rooms. Then D3 skips screened-out turns, and D4 covers Bots, docs and a live round. PR 6, the end-to-end check with Agents built by the real builder, then closes ticket 1. PR 2 (a telemetry fix) was dropped after the spike.
 - Blockers: none. Not verified: Hindsight memory on listen-in turns (the spike Agent had Memory off).
 
 ## Changes
+
+### 2026-12-17 — Listen-in turns use every tool unless the Agent is limited
+
+- Changed: a listen-in turn may use every tool the Agent has, instead of only posting and web search, so it can check a fact against the repository, tickets or APIs it was given. The listen-in prompt now says to check facts but never change anything on a message not addressed to the Agent. Decision: [Listening turns use every tool unless limited](../../adr/2026-12-17-listening-turns-use-every-tool-unless-limited.md).
+- Added: [listen-in tools](../../architecture/runtime-and-deployment.md#listen-in-tools), a per-Agent list set by Organization Owners and Admins (`agent.listen_in.manage`) on the Agent's profile, with a "Post and web search only" preset. It applies at the next start (`pending_listen_in_tools`) and is audited as `agent.listen_in_tools.changed`. Bots are never limited.
+- Added: on Hermes, anything that needs approval on a listening turn is denied without a prompt, as for a scheduled job; `send_message`, `clarify` and `text_to_speech` stay blocked, so the turn speaks only through `post_to_room`. OpenClaw has no command approvals.
+- Changed: every existing Agent gets every tool at its next start (migration `3022bd9fb384` sets nothing). The guard change already shows running Agents as having an update.
+- Evidence: guard tests on both runtimes for the default, a list, an empty list, posting, Bots and, on Hermes, approvals and the spill limit with the longest list; builder tests; API integration and migration tests; Playwright tests for the tile.
+- Not verified: a live listening turn on either runtime with every tool, and an unmentioned "push this to main" on Hermes producing no push and no approval prompt.
 
 ### 2026-12-02 — MDP-118 D2 review fixes: what the screen reads
 
