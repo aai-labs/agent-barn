@@ -726,6 +726,7 @@ def _level_with(*rows: VolumeUsageRead) -> HealthLevel:
         deployed=None,
         cron_jobs=[],
         backups=ScheduledBackupsRead(),
+        garage=None,
     )
 
 

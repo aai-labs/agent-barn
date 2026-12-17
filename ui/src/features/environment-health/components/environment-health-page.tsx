@@ -146,6 +146,8 @@ function HealthBody({ health }: { health: EnvironmentHealth }) {
         attentionTotal={health.totals.volumeClaims}
         usageTotal={health.totals.volumeUsage}
         state={states.volume_claims}
+        garage={health.garage}
+        garageState={states.garage}
       />
       <EventsPanel events={health.events} total={health.totals.events} state={states.events} />
     </>

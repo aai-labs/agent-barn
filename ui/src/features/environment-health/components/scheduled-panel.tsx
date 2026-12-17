@@ -1,6 +1,6 @@
 import { ExternalLink } from "lucide-react";
 
-import type { CronJob, ScheduledBackups, SourceState } from "../schemas";
+import type { CronJob, ScheduledBackups, SourceState, StorageRefusal } from "../schemas";
 import { formatAge, type Tone } from "../utils";
 import { AgentLabel, EmptyRow, ExpandableList, Section, StatusDot } from "./section";
 
@@ -18,6 +18,14 @@ function lastWorked(cron: CronJob): string {
   return "has never succeeded";
 }
 
+/** Why restore point storage would refuse an agent's next backup, as the capacity check decides it now. */
+const REFUSAL_TEXT: Record<StorageRefusal, string> = {
+  agent_full: "its restore points are at their storage limit",
+  garage_full: "Garage is low on free space",
+  unavailable: "Garage can't be reached",
+  not_configured: "Garage is not set up",
+};
+
 function every(minutes: number): string {
   if (minutes % 60 === 0) {
     const hours = minutes / 60;
@@ -30,11 +38,13 @@ function every(minutes: number): string {
 function backupsSummary(backups: ScheduledBackups): string {
   const { failedTotal, overdueTotal, runningAgents, failureWindowHours } = backups;
   const overdue = overdueTotal === 1 ? "1 more is overdue" : `${overdueTotal} more are overdue`;
+  const refused =
+    backups.storageRefusedTotal > 0 ? ` · ${backups.storageRefusedTotal} held up by restore point storage` : "";
   if (failedTotal === 0) {
-    return `${overdueTotal} of ${runningAgents} running agents ${overdueTotal === 1 ? "is" : "are"} overdue for a backup`;
+    return `${overdueTotal} of ${runningAgents} running agents ${overdueTotal === 1 ? "is" : "are"} overdue for a backup${refused}`;
   }
   const failed = `${failedTotal} of ${runningAgents} running agents failed a backup in the last ${failureWindowHours} hours`;
-  return overdueTotal === 0 ? failed : `${failed} · ${overdue}`;
+  return overdueTotal === 0 ? failed : `${failed} · ${overdue}${refused}`;
 }
 
 /** Running agents whose scheduled backups fail or have stopped, the worst named. From the platform's own records. */
@@ -74,6 +84,12 @@ function BackupsList({ backups }: { backups: ScheduledBackups }) {
               </span>
               <p className="m-0 mt-1" style={{ color: "var(--ink-3)" }}>
                 Overdue · {row.lastBackupAt ? `last backed up ${formatAge(row.lastBackupAt)}` : "never backed up"}
+                {row.storageRefusal && (
+                  <span data-testid="backup-storage-refusal">
+                    {" "}
+                    · held up: {REFUSAL_TEXT[row.storageRefusal]}
+                  </span>
+                )}
               </p>
             </li>
           ))}

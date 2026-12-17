@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from injector import inject, singleton
 
 from api.core.config import Config
+from api.domains.restore_points.models import StorageRefusal
 from api.infrastructure.s3.provisioner import GarageDiskSpace, GarageProvisioner
 
 # How long one reading of Garage's free space is trusted.
@@ -35,6 +36,8 @@ class CaptureAllowance:
     # Bytes the capture Job may upload. Zero when not allowed.
     max_archive_bytes: int
     available_bytes: int
+    # Why it is refused. None when it is allowed.
+    refusal: StorageRefusal | None = None
 
 
 @inject
@@ -62,9 +65,10 @@ class GarageCapacity:
         Agent's other archives in Garage already hold.
         """
         available = self.disk_space().available
-        spare = available - in_flight - self.config.restore_point_garage_min_free_bytes
         agent_left = self.config.restore_point_max_bytes_per_agent - agent_stored_bytes
-        max_archive_bytes = min(spare, agent_left)
-        if max_archive_bytes <= 0 or estimate > max_archive_bytes:
-            return CaptureAllowance(False, 0, available)
-        return CaptureAllowance(True, max_archive_bytes, available)
+        if agent_left <= 0 or estimate > agent_left:
+            return CaptureAllowance(False, 0, available, StorageRefusal.AGENT_FULL)
+        spare = available - in_flight - self.config.restore_point_garage_min_free_bytes
+        if spare <= 0 or estimate > spare:
+            return CaptureAllowance(False, 0, available, StorageRefusal.GARAGE_FULL)
+        return CaptureAllowance(True, min(spare, agent_left), available)

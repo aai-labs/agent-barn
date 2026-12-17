@@ -5,7 +5,7 @@ import re
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
@@ -90,13 +90,16 @@ from api.domains.restore_points.models import (
     RestorePointBucket,
     RestorePointConfigManifest,
     RestorePointSkill,
+    RestorePointStorageHealth,
     ScheduledBackupHealth,
+    StorageRefusal,
     selection_from_manifest,
 )
 from api.domains.restore_points.repository import RestorePointRepository
 from api.domains.skills.repository import SkillRepository
 from api.domains.templates.repository import TemplateRepository
 from api.infrastructure.kubernetes import KubernetesClient
+from api.infrastructure.s3.provisioner import GarageDiskSpace
 from api.infrastructure.s3.restore_points import RestorePointObjects
 from api.infrastructure.shared.models import Pagination
 
@@ -319,11 +322,64 @@ class RestorePointService:
         if interval == 0:
             return ScheduledBackupHealth(interval_minutes=0, failures=[], overdue=[])
         overdue_before = now - timedelta(minutes=interval * SCHEDULED_BACKUP_OVERDUE_INTERVALS)
+        overdue = self.repository.find_overdue_scheduled_backups(last_ready_before=overdue_before)
         return ScheduledBackupHealth(
             interval_minutes=interval,
             failures=self.repository.find_scheduled_failures_since(now - failure_window),
-            overdue=self.repository.find_overdue_scheduled_backups(last_ready_before=overdue_before),
+            overdue=[
+                replace(row, storage_refusal=refusal)
+                for row, refusal in zip(overdue, self._storage_refusals([row.agent_id for row in overdue]), strict=True)
+            ],
         )
+
+    def _storage_refusals(self, agent_ids: list[UUID]) -> list[StorageRefusal | None]:
+        """Why the schedule's next capture of each Agent would be refused, as the capacity guard
+        decides it now. A refused snapshot writes no row, so this is how a backup held up by
+        storage shows on the environment health page. All None while archives go to volumes.
+        """
+        if self.config.restore_point_storage != "garage" or not agent_ids:
+            return [None] * len(agent_ids)
+        if not self.config.artifact_s3_endpoint_url:
+            return [StorageRefusal.NOT_CONFIGURED] * len(agent_ids)
+        capturing = self.repository.find_agent_ids_capturing_into_garage()
+        stored = self.repository.garage_stored_bytes_for_agents(agent_ids)
+        last = self.repository.last_ready_archive_bytes_for_agents([*agent_ids, *capturing])
+        in_flight = {agent_id: 0 for agent_id in agent_ids}
+        total_in_flight = 0
+        for agent_id in capturing:
+            estimate = estimate_archive_bytes(last.get(agent_id))
+            total_in_flight += estimate
+            if agent_id in in_flight:
+                in_flight[agent_id] += estimate
+        try:
+            return [
+                self.capacity.allowance(
+                    estimate=estimate_archive_bytes(last.get(agent_id)),
+                    in_flight=total_in_flight - in_flight[agent_id],
+                    agent_stored_bytes=stored.get(agent_id, 0),
+                ).refusal
+                for agent_id in agent_ids
+            ]
+        except Exception:
+            logger.warning("Could not read Garage's free space", exc_info=True)
+            return [StorageRefusal.UNAVAILABLE] * len(agent_ids)
+
+    def storage_health(self) -> RestorePointStorageHealth:
+        """Where new archives go and how much of Garage restore points take. For `require_platform_admin` routes only."""
+        archives, archive_bytes = self.repository.garage_totals()
+        return RestorePointStorageHealth(
+            storage=self.config.restore_point_storage,
+            garage_archives=archives,
+            garage_archive_bytes=archive_bytes,
+            garage_min_free_bytes=self.config.restore_point_garage_min_free_bytes,
+        )
+
+    def garage_disk_space(self) -> GarageDiskSpace | None:
+        """The free space of Garage's fullest node, as the capacity guard reads it. None when
+        the API has no Garage admin endpoint. Raises when Garage can't be asked."""
+        if not self.config.artifact_provisioner_url:
+            return None
+        return self.capacity.disk_space()
 
     def ready_totals_for_platform(self, agent_ids: list[UUID]) -> dict[UUID, tuple[int, int]]:
         """(count, archive bytes) of each Agent's READY restore points. For `require_platform_admin` routes only."""
@@ -1654,8 +1710,7 @@ class RestorePointService:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=STORAGE_UNAVAILABLE_DETAIL
             ) from exc
         if not allowance.allowed:
-            agent_left = self.config.restore_point_max_bytes_per_agent - stored
-            detail = AGENT_STORAGE_FULL_DETAIL if agent_left <= 0 or estimate > agent_left else GARAGE_FULL_DETAIL
+            detail = AGENT_STORAGE_FULL_DETAIL if allowance.refusal == StorageRefusal.AGENT_FULL else GARAGE_FULL_DETAIL
             raise RestorePointStorageRefused(status_code=status.HTTP_409_CONFLICT, detail=detail)
         return _GarageCapture(bucket, allowance.max_archive_bytes)
 
