@@ -116,6 +116,46 @@ def check_ingress_is_the_only_entry():
         )
 
 
+def check_typing_starts_inside_processing():
+    # The guard marks the task that processes a message; the typing loop must be a task it starts,
+    # so it inherits the mark, and every platform must use Hermes' own processing and loop.
+    source = inspect.getsource(BasePlatformAdapter._process_message_background)
+    expect(
+        "asyncio.create_task(" in source and "self._keep_typing(" in source,
+        "Hermes no longer starts the typing loop as a task of message processing",
+    )
+    for adapter_class in (SlackAdapter, DiscordAdapter, TelegramAdapter):
+        for name in ("_process_message_background", "_keep_typing"):
+            expect(
+                getattr(adapter_class, name) is getattr(BasePlatformAdapter, name),
+                f"{adapter_class.__name__} overrides {name}, which skips the typing guard",
+            )
+
+
+def check_listening_turns_show_no_typing(plugin):
+    calls = []
+
+    class Probe(SlackAdapter):
+        async def send_typing(self, chat_id, metadata=None):
+            calls.append(chat_id)
+
+    plugin._quiet_typing(Probe)
+    adapter = Probe(PlatformConfig(enabled=True, token="xoxb-1"))
+
+    async def typing_for_a_moment(quiet):
+        plugin._quiet.set(quiet)
+        stop = asyncio.Event()
+        task = asyncio.create_task(adapter._keep_typing("C1", interval=0.05, stop_event=stop))
+        await asyncio.sleep(0.2)
+        stop.set()
+        await asyncio.wait_for(task, 5)
+
+    asyncio.run(typing_for_a_moment(True))
+    expect(calls == [], "a listening turn still shows typing")
+    asyncio.run(typing_for_a_moment(False))
+    expect(calls, "an addressed turn lost its typing")
+
+
 def slack_adapter():
     adapter = SlackAdapter(PlatformConfig(enabled=True, token="xoxb-1", extra={"thread_require_mention": False}))
     adapter._bot_user_id = "UBOT"
@@ -445,10 +485,12 @@ def main():
     check_ingress_is_the_only_entry()
     check_gateway_control()
     check_forks()
+    check_typing_starts_inside_processing()
     plugin, hooks, post = load_plugin()
     manager = get_plugin_manager()
     manager._hooks.setdefault("pre_tool_call", []).append(hooks["pre_tool_call"])
     check_addressing(plugin)
+    check_listening_turns_show_no_typing(plugin)
 
     store = SessionStore(HOME / "sessions", GatewayConfig())
     runner = object.__new__(GatewayRunner)

@@ -16,6 +16,13 @@ An Agent listens in chosen shared channels without being mentioned, keeps the co
 
 ## Changes
 
+### 2026-12-17 — Hermes listening turns show no "working" status
+
+- Found: on staging, a Hermes Agent's Slack listen-in channel showed "is working" under every unmentioned message, including those it stayed silent on. Hermes starts its typing loop, which on Slack sets the assistant thread status, for every message it processes.
+- Fixed: the Hermes guard marks the processing of a message whose turn will be listening, and that turn's `send_typing` does nothing. A turn that takes a mention, alone or merged with chatter, keeps its status.
+- Evidence: guard unit tests for a listening turn, a mention, a chat outside the rooms, a mention merged with chatter, and wrapping once; the real-image contract on `nousresearch/hermes-agent:v2026.8.19` drives Hermes' own typing loop and fails without the fix.
+- Open: OpenClaw starts typing immediately on message-tool-only turns, which room events are, and exposes neither typing to plugins nor a per-room setting; its `typingMode` is per Agent, and only `never` hides it, also on mentions. Not observed live yet.
+
 ### 2026-12-17 — Listen-in turns use every tool unless the Agent is limited
 
 - Changed: a listen-in turn may use every tool the Agent has, instead of only posting and web search, so it can check a fact against the repository, tickets or APIs it was given. The listen-in prompt now says to check facts but never change anything on a message not addressed to the Agent. Decision: [Listening turns use every tool unless limited](../../adr/2026-12-17-listening-turns-use-every-tool-unless-limited.md).

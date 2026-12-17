@@ -24,6 +24,9 @@ Slack gives each top-level message its own session, so the first turn of a Slack
 room session reads the channel's recent messages. Failing to read them only
 leaves the turn without that context.
 
+A listening turn shows no typing or "working" status, which the room would otherwise
+see on every message; an addressed turn keeps it.
+
 Unaddressed messages also lose gateway control, Hermes' own flag for untrusted
 text, so they can't run slash commands or answer approval prompts.
 
@@ -173,6 +176,10 @@ _allowed_tools: frozenset[str] | None = None
 _queues: OrderedDict[str, deque[_Inbound]] = OrderedDict()  # session_key -> oldest-first classified messages
 _lock = threading.Lock()
 _turn: ContextVar[_Turn | None] = ContextVar("agentbarn_listen_in_turn", default=None)
+# Set for the task that processes a message whose turn will be a listening one, and
+# inherited by the typing loop it starts, so that turn shows no "working" status.
+_quiet: ContextVar[bool] = ContextVar("agentbarn_listen_in_quiet", default=False)
+_typing_wrappers: set = set()
 _loop: asyncio.AbstractEventLoop | None = None
 _guards_installed = False
 _approval_check = None  # Hermes' approval check, once wrapped
@@ -342,6 +349,18 @@ def _classify(adapter, event) -> None:
         _queues.move_to_end(key)
         if len(_queues) > _MAX_TRACKED:
             _queues.popitem(last=False)
+
+
+def _quiet_for(event) -> bool:
+    """True when the turn this message starts will be a listening one, as _take and the turn decide it."""
+    source = getattr(event, "source", None)
+    if source is None or getattr(event, "internal", False) or not _is_room(source):
+        return False
+    with _lock:
+        queue = _queues.get(_session_key(source))
+        if queue:
+            return all(inbound.listening for inbound in queue)
+    return not getattr(event, "allow_gateway_control", True)
 
 
 def _take(key: str, user_message) -> list[_Inbound]:
@@ -747,6 +766,7 @@ def _patch_ingress(adapter_class) -> None:
         try:
             if _owned(self, getattr(event, "source", None)):
                 _classify(self, event)
+                _quiet_typing(type(self))
         except Exception:
             logger.exception("agentbarn-listen-in classification failed")
         return await original(self, event)
@@ -754,10 +774,46 @@ def _patch_ingress(adapter_class) -> None:
     adapter_class.handle_message = handle_message
 
 
+def _patch_processing(adapter_class) -> None:
+    """Mark the task that processes a listening turn's message, before Hermes starts its typing loop."""
+    original = adapter_class._process_message_background
+
+    async def process(self, event, session_key):
+        quiet = False
+        try:
+            quiet = _owned(self, getattr(event, "source", None)) and _quiet_for(event)
+        except Exception:
+            logger.exception("agentbarn-listen-in could not tell whether a turn is listening")
+        _quiet.set(quiet)
+        return await original(self, event, session_key)
+
+    adapter_class._process_message_background = process
+
+
+def _quiet_typing(adapter_class) -> None:
+    """Show no typing or "working" status on a listening turn: the room would see it on every message.
+
+    Platform adapters override send_typing, so each class is wrapped the first time one of its
+    adapters receives a message, before that message's processing can call it.
+    """
+    original = adapter_class.send_typing
+    if original in _typing_wrappers:
+        return
+
+    async def send_typing(self, chat_id, metadata=None):
+        if _quiet.get():
+            return None
+        return await original(self, chat_id, metadata=metadata)
+
+    _typing_wrappers.add(send_typing)
+    adapter_class.send_typing = send_typing
+
+
 def _install_ingress() -> None:
     from gateway.platforms.base import BasePlatformAdapter  # ty: ignore[unresolved-import]
 
     _patch_ingress(BasePlatformAdapter)
+    _patch_processing(BasePlatformAdapter)
 
 
 def _patch_memory_sync(agent_class) -> None:
