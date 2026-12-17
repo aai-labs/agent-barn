@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { AgentDetailPage } from "../pages/agent-detail-page.po";
-import { mockSchedule, type MockSchedule } from "../pages/data-support/agent-schedule-data-support.po";
+import { mockSchedule, type MockSchedule, MOCK_TOOLS } from "../pages/data-support/agent-schedule-data-support.po";
 import { MOCK_AGENT_ID, mockAgent, mockAgentAllowedActions } from "../pages/data-support/agent-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 
@@ -337,6 +337,25 @@ test.describe("Agent schedules", () => {
       `edit ${MOCK_AGENT_ID}/job-1 {"tools":["agentbarn_task","web_search"]}`,
       `edit ${MOCK_AGENT_ID}/job-1 {"tools":"all"}`,
     ]);
+  });
+
+  test("a job is limited only once the agent's tools have loaded, so its Tasks and Workflows stay ticked", async ({ page }) => {
+    await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })] });
+    let release = () => {};
+    const loaded = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/api/v1/organizations/*/agents/*/schedules/tools`, async (route) => {
+      await loaded;
+      await route.fulfill({ json: { tools: MOCK_TOOLS } });
+    });
+
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    const form = editForm(page);
+    await expect(form.getByLabel("Only these")).toBeDisabled();
+    release();
+    await form.getByLabel("Only these").check();
+
+    await expect(form.getByLabel("Tasks", { exact: true })).toBeChecked();
+    await expect(form.getByLabel("Workflows", { exact: true })).toBeChecked();
   });
 
   test("a tool limit needs a tool before anything is sent", async ({ page }) => {

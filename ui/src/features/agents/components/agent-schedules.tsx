@@ -589,13 +589,15 @@ function SkillPicker({
   const [search, setSearch] = useState("");
   const term = search.trim().toLowerCase();
   // Before a search, the first skills alphabetically, so the list doesn't look empty.
-  const unattached = installed.filter((skill) => !skills.includes(skill.name));
+  const unattached = installed
+    .filter((skill) => !skills.includes(skill.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const matches = (
     term
       ? unattached.filter((skill) =>
           [skill.name, skill.description, skill.category].some((text) => text.toLowerCase().includes(term)),
         )
-      : [...unattached].sort((a, b) => a.name.localeCompare(b.name))
+      : unattached
   ).slice(0, 6);
 
   return (
