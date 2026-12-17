@@ -468,6 +468,30 @@ def test_openclaw_edits_a_job_and_keeps_its_timezone(server_module, monkeypatch)
     ]
 
 
+def test_openclaw_runs_an_edited_cron_in_the_timezone_given(server_module, monkeypatch) -> None:
+    calls = _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    server_module.edit_schedule("job-main", schedule="0 9 * * 1-5", prompt=None, timezone="Asia/Tokyo")
+
+    assert [call for call in calls if call[0] == "edit"] == [
+        ["edit", "job-main", "--cron", "0 9 * * 1-5", "--tz", "Asia/Tokyo"],
+    ]
+
+
+def test_hermes_has_no_per_job_timezone(server_module, monkeypatch) -> None:
+    _hermes(server_module, monkeypatch, HERMES_JOBS)
+
+    with pytest.raises(server_module.ScheduleConflictError):
+        server_module.edit_schedule("a1b2c3", schedule="0 9 * * 1-5", prompt=None, timezone="Asia/Tokyo")
+
+
+def test_a_timezone_needs_a_cron_schedule(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    with pytest.raises(ValueError):
+        server_module.edit_schedule("job-main", schedule="every 2h", prompt=None, timezone="Asia/Tokyo")
+
+
 def test_a_job_without_a_prompt_cannot_be_given_one(server_module, monkeypatch) -> None:
     _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
 
@@ -505,6 +529,8 @@ def test_the_trigger_server_edits_a_schedule_with_the_trigger_key(server_module,
         assert _patch(server, path, {"schedule": "every 1h"}) == 204
         assert _patch(server, path, {}) == 400
         assert _patch(server, path, {"schedule": 5}) == 400
+        assert _patch(server, path, {"schedule": "0 9 * * *", "timezone": 5}) == 400
+        assert _patch(server, path, {"schedule": "0 9 * * *", "timezone": "Asia/Tokyo"}) == 409
         assert _patch(server, "/agent-triggers/v1/schedules/hook01", {"schedule": "every 1h"}) == 404
         assert _patch(server, f"{path}/pause", {"schedule": "every 1h"}) == 404
     finally:

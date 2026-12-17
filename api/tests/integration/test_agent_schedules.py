@@ -313,6 +313,14 @@ def test_an_edit_sends_only_what_changes():
         assert_that(json.loads(context.pod.bodies[0]), equal_to({"schedule": "*/15 8-18 * * 1-5"}))
 
 
+def test_an_edit_passes_the_timezone_a_cron_schedule_runs_in():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        response = _edit(context, "job-1", {"schedule": "0 9 * * 1-5", "timezone": "Asia/Tokyo"})
+
+        assert_that(response.status_code, equal_to(204), response.text)
+        assert_that(json.loads(context.pod.bodies[0]), equal_to({"schedule": "0 9 * * 1-5", "timezone": "Asia/Tokyo"}))
+
+
 def test_a_bots_schedule_is_edited_through_the_bots_own_trigger_server():
     with given(
         agent_memory_api_setup(_running(name="Parent"), the_pod_answers({8101: [_job("job-b")]}), _parent_with_bot)
@@ -342,6 +350,10 @@ def test_a_bots_schedule_is_edited_through_the_bots_own_trigger_server():
         {"prompt": "   "},
         {"prompt": "x" * 5_001},
         {"schedule": "every 1h", "name": "renamed"},
+        {"schedule": "0 9 * * *", "timezone": "Mars/Olympus"},
+        {"schedule": "0 9 * * *", "timezone": "../etc/passwd"},
+        {"schedule": "every 1h", "timezone": "Asia/Tokyo"},
+        {"prompt": "Check email.", "timezone": "Asia/Tokyo"},
     ],
 )
 def test_an_edit_that_could_not_be_a_schedule_is_refused_before_the_pod(body):

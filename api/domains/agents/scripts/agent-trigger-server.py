@@ -1071,12 +1071,18 @@ def _own_changeable_job(job_id: str) -> dict:
     return job
 
 
-def edit_schedule(job_id: str, *, schedule: str | None, prompt: str | None) -> None:
+def edit_schedule(job_id: str, *, schedule: str | None, prompt: str | None, timezone: str | None = None) -> None:
     """Change one of the Agent's own jobs: its timing (`every <n>m|h|d` or a five-field cron
-    expression) and what it asks the Agent to do. Either may be None to leave it as it is."""
+    expression) and what it asks the Agent to do. Either may be None to leave it as it is.
+    `timezone` (an IANA name) is the zone a cron schedule runs in, which only OpenClaw keeps per job."""
     if schedule is not None and not (_EVERY.fullmatch(schedule) or len(schedule.split()) == 5):
         raise ValueError("A schedule is `every <n>m|h|d` or a five-field cron expression")
+    if timezone is not None and (schedule is None or _EVERY.fullmatch(schedule)):
+        raise ValueError("A timezone goes with a cron schedule")
     job = _own_changeable_job(job_id)
+    if timezone is not None and RUNTIME_KIND == "hermes":
+        # Hermes runs every job on the Agent's own clock.
+        raise ScheduleConflictError("This agent's schedules run on its own clock")
     if prompt is not None and (_hermes_prompt(job) if RUNTIME_KIND == "hermes" else _openclaw_prompt(job)) is None:
         raise ScheduleConflictError("This job does not run a prompt")
     if RUNTIME_KIND == "hermes":
@@ -1093,7 +1099,7 @@ def edit_schedule(job_id: str, *, schedule: str | None, prompt: str | None) -> N
             arguments += ["--cron", schedule]
             # Without --tz OpenClaw drops the job's timezone and runs it on the Gateway's clock.
             stored = job.get("schedule")
-            zone = stored.get("tz") if isinstance(stored, dict) else None
+            zone = timezone or (stored.get("tz") if isinstance(stored, dict) else None)
             if isinstance(zone, str) and zone:
                 arguments += ["--tz", zone]
     if prompt is not None:
@@ -1166,14 +1172,18 @@ class TriggerHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length)) if 0 < length <= MAX_BODY_BYTES else None
         except (ValueError, OSError):
             body = None
-        fields = {key: body.get(key) for key in ("schedule", "prompt")} if isinstance(body, dict) else {}
-        if not any(value is not None for value in fields.values()) or not all(
-            value is None or (isinstance(value, str) and value.strip()) for value in fields.values()
+        fields = {key: body.get(key) for key in ("schedule", "prompt", "timezone")} if isinstance(body, dict) else {}
+        if (
+            fields.get("schedule") is None
+            and fields.get("prompt") is None
+            or not all(value is None or (isinstance(value, str) and value.strip()) for value in fields.values())
         ):
             self._respond(400, {"error": "give a schedule, a prompt or both, as text"})
             return
         try:
-            edit_schedule(match.group(1), schedule=fields["schedule"], prompt=fields["prompt"])
+            edit_schedule(
+                match.group(1), schedule=fields["schedule"], prompt=fields["prompt"], timezone=fields["timezone"]
+            )
         except ScheduleNotFoundError:
             self._respond(404, {"error": "not found"})
             return

@@ -5,6 +5,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import sqlalchemy as sa
 from pydantic import BaseModel as PydanticBaseModel
@@ -84,6 +85,8 @@ class ScheduleEdit(PydanticBaseModel):
 
     schedule: str | None = Field(default=None, max_length=100)
     prompt: str | None = Field(default=None, max_length=MAX_PROMPT_LENGTH)
+    # The IANA zone a cron schedule runs in. Only OpenClaw keeps one per job; Hermes refuses it.
+    timezone: str | None = Field(default=None, max_length=64)
 
     @field_validator("schedule", "prompt")
     @classmethod
@@ -101,10 +104,23 @@ class ScheduleEdit(PydanticBaseModel):
             raise ValueError("must be `every <n>m|h|d` or a five-field cron expression")
         return value
 
+    @field_validator("timezone")
+    @classmethod
+    def _a_timezone(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError("must be an IANA timezone such as Europe/Berlin") from error
+        return value
+
     @model_validator(mode="after")
     def _something(self) -> ScheduleEdit:
         if self.schedule is None and self.prompt is None:
             raise ValueError("give a schedule, a prompt or both")
+        if self.timezone is not None and (self.schedule is None or _EVERY.fullmatch(self.schedule)):
+            raise ValueError("a timezone goes with a cron schedule")
         return self
 
 
