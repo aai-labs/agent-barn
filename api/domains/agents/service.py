@@ -100,6 +100,7 @@ from api.domains.agents.exceptions import (
 )
 from api.domains.agents.key_models import AgentKeyModelService
 from api.domains.agents.limits import MAX_BOT_LIMIT
+from api.domains.agents.listen_in_tools import listen_in_tools_pending, running_listen_in_tools
 from api.domains.agents.llm_budget import AgentLlmBudgetService
 from api.domains.agents.models import (
     PROVIDER_DISPLAY_NAMES,
@@ -355,6 +356,7 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     agent.running_model = ""
     agent.running_resources = None
     agent.running_browser = None
+    agent.running_listen_in_tools = None
     agent.running_agents_md_chars = None
     agent.running_config_digest = ""
     if failure is None:
@@ -386,7 +388,14 @@ class _ModelFields(TypedDict):
     pending_model: str
 
 
-def _browser_fields(agent: Agent, size: AgentSize, storage_size: AgentStorageSize) -> dict[str, bool]:
+class _BrowserFields(TypedDict):
+    browser_enabled: bool
+    pending_browser: bool
+    browser_size_too_small: bool
+    browser_storage_too_small: bool
+
+
+def _browser_fields(agent: Agent, size: AgentSize, storage_size: AgentStorageSize) -> _BrowserFields:
     """The Browser setting as `AgentRead` reports it, against the size the Agent starts on
     and the storage size it gets."""
     if agent.parent_agent_id is not None:
@@ -404,6 +413,24 @@ def _browser_fields(agent: Agent, size: AgentSize, storage_size: AgentStorageSiz
         ),
         "browser_size_too_small": agent.browser_enabled and not size_holds_browser(size),
         "browser_storage_too_small": agent.browser_enabled and not storage_holds_browser(storage_size),
+    }
+
+
+class _ListenInToolsFields(TypedDict):
+    listen_in_allowed_tools: list[str] | None
+    pending_listen_in_tools: bool
+
+
+def _listen_in_tools_fields(agent: Agent) -> _ListenInToolsFields:
+    """The listen-in tools as `AgentRead` reports them. A Bot has no setting of its own and its
+    listen-in turns use all of its tools."""
+    if agent.parent_agent_id is not None:
+        return {"listen_in_allowed_tools": None, "pending_listen_in_tools": False}
+    return {
+        "listen_in_allowed_tools": agent.listen_in_allowed_tools,
+        "pending_listen_in_tools": listen_in_tools_pending(
+            agent.running_listen_in_tools, agent.listen_in_allowed_tools
+        ),
     }
 
 
@@ -625,6 +652,8 @@ class _AssembledAgent:
     overlay: dict | None = None
     # The start gives the pod a browser (see browser.py).
     browser: bool = False
+    # The tools its listen-in turns may use; None for all (see listen_in_tools.py).
+    listen_in_allowed_tools: list[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -786,6 +815,14 @@ class AgentService:
             org_id,
             PermissionKey.AGENT_BROWSER_MANAGE,
             detail="You don't have permission to change an agent's browser.",
+        )
+
+    def _require_listen_in_manage(self, context: CurrentUserContext, org_id: UUID) -> None:
+        self.authorization.policy.require(
+            context,
+            org_id,
+            PermissionKey.AGENT_LISTEN_IN_MANAGE,
+            detail="You don't have permission to change an agent's listen-in tools.",
         )
 
     def _smallest_size_for_browser(self, org_id: UUID) -> AgentSize | None:
@@ -1096,6 +1133,7 @@ class AgentService:
             pending_size=agent.parent_agent_id is None and size_is_pending(agent.running_resources, size),
             agent_size_set_by_platform=agent.agent_size_set_by_platform,
             **_browser_fields(agent, size, storage_size),
+            **_listen_in_tools_fields(agent),
             agent_storage_size_id=agent.agent_storage_size_id,
             agent_storage_size=to_storage_option(storage_size),
             agent_storage_size_set_by_platform=agent.agent_storage_size_set_by_platform,
@@ -1792,6 +1830,45 @@ class AgentService:
                     self._smallest_storage_size_for_browser(agent.organization_id),
                     set_by_platform=refused.set_by_platform,
                 ) from None
+        if result is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found")
+        self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
+        return self._get_agent_read(result.agent, context)
+
+    def set_listen_in_tools(
+        self, agent_id: UUID, allowed_tools: list[str] | None, context: CurrentUserContext
+    ) -> AgentRead:
+        """Set the tools the Agent's listen-in turns may use from its next start: None for all
+        of its tools, a list for only those.
+
+        Never stops or restarts the Agent: a running Agent reads `pending_listen_in_tools`
+        until its next start. Holds the lifecycle lock, as the Browser setting does, since a
+        start or stop can save the whole row.
+        """
+        agent = self.authorization.require_action(
+            context,
+            agent_id,
+            PermissionKey.AGENT_LISTEN_IN_MANAGE,
+            detail="You don't have permission to change this agent's listen-in tools.",
+        )
+        refuse_on_bot(agent)
+        # The Organization grant, which the Agent check above takes for granted from an
+        # Owner or Admin role.
+        self._require_listen_in_manage(context, agent.organization_id)
+        if allowed_tools == agent.listen_in_allowed_tools:
+            return self._get_agent_read(agent, context)
+        with self.repository.lifecycle_lock(agent.id) as acquired:
+            if not acquired:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Agent {agent.id} has a lifecycle operation already in progress",
+                )
+            result = self.repository.set_listen_in_tools_with_event(
+                agent,
+                allowed_tools,
+                actor=resolve_actor_identity(context, agent.organization_id),
+                actor_display=context.user.full_name or context.user.email,
+            )
         if result is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent.id} not found")
         self.event_delivery_dispatcher.enqueue_immediate(result.delivery_ids)
@@ -3510,6 +3587,8 @@ class AgentService:
         agent.running_resources = size_resources(assembled.size)
         # And the browser, so turning it on or off while it runs reads as pending.
         agent.running_browser = assembled.browser
+        # And the listen-in tools, so a change made while it runs reads as pending.
+        agent.running_listen_in_tools = running_listen_in_tools(assembled.listen_in_allowed_tools)
         agent.running_agents_md_chars = len(assembled.config_map.data["AGENTS.md"])
         if agent.agent_type == AgentType.HERMES:
             agent.running_config_digest = agent_runtime_config_digest(
@@ -3614,6 +3693,8 @@ class AgentService:
             size,
             self.agent_storage_sizes.resolve(agent.agent_storage_size_id),
         )
+        # The tools listen-in turns may use. A Bot has no setting of its own: all of its tools.
+        listen_in_allowed_tools = agent.listen_in_allowed_tools if agent.parent_agent_id is None else None
         resources = container_resources(
             cpu_request_millicores=size.cpu_request_millicores,
             cpu_limit_millicores=size.cpu_limit_millicores,
@@ -3643,6 +3724,7 @@ class AgentService:
                 max_turns=agent.max_turns,
                 slack_listen_in=native_slack[0].get("listen_in_channel_ids") if native_slack else None,
                 discord_listen_in=native_discord.settings.get("listen_in_channel_ids") if native_discord else None,
+                listen_in_allowed_tools=listen_in_allowed_tools,
                 custom_slack=bool(native_slack and native_slack[0].get("api_url")),
                 whatsapp_settings=native_whatsapp.settings if native_whatsapp else None,
             )
@@ -3709,7 +3791,11 @@ class AgentService:
                 native_credentials["telegram"] = {"bot_token": agentbarn_telegram.api_token}
                 native_channels["telegram"] = agentbarn_telegram_channel(agentbarn_telegram)
             overlay = build_openclaw_gateway_config(
-                effective_model, llm_proxy_url, native_channels, memory_enabled=agent.memory_enabled
+                effective_model,
+                llm_proxy_url,
+                native_channels,
+                memory_enabled=agent.memory_enabled,
+                listen_in_allowed_tools=listen_in_allowed_tools,
             )
             hermes_cfg = None
             secret = build_secret_runtime(
@@ -4185,6 +4271,7 @@ class AgentService:
             tool_env_names=tool_env_names,
             overlay=overlay,
             browser=browser,
+            listen_in_allowed_tools=listen_in_allowed_tools,
         )
 
     def _persist_started(self, agent: Agent, actor: ActorIdentity, previous_status: str) -> Agent:

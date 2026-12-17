@@ -800,6 +800,19 @@ class Agent(BaseModel, table=True):
         default=None,
         sa_column=Column(sa.Boolean(), nullable=True),
     )
+    # The tools a listen-in turn may use: None means all of the Agent's tools, a list only
+    # those, plus the tool the Agent posts with. See docs/architecture/runtime-and-deployment.md
+    # (Mention gating).
+    listen_in_allowed_tools: list[str] | None = SqlField(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
+    )
+    # What the running pod was started with, as {"allowed_tools": None | [...]}; None means
+    # "not running", which a None list alone could not tell apart from "all tools".
+    running_listen_in_tools: dict | None = SqlField(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
+    )
     # The exact runtime image this Agent starts on. Empty means "follow the
     # platform pin" (config.openclaw_image / config.hermes_image). Only a
     # managed update's rollback sets it, to the image the pod ran before the
@@ -2166,6 +2179,12 @@ class AgentRead(PydanticBaseModel):
     #: Browser is on, but the Agent's storage size has less room than a browser needs, so its
     #: next start gives it no browser.
     browser_storage_too_small: bool = False
+    #: The tools a listen-in turn may use: null means all of the Agent's tools, a list only
+    #: those, plus the tool the Agent posts with.
+    listen_in_allowed_tools: list[str] | None = None
+    #: True only when a running Agent's pod started with other listen-in tools, so a restart
+    #: would change them.
+    pending_listen_in_tools: bool = False
     #: The stored storage choice: null means the Agent follows the platform default.
     agent_storage_size_id: UUID | None = None
     #: The storage size it gets now: its chosen one, else the default.
