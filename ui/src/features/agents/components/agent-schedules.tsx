@@ -588,12 +588,15 @@ function SkillPicker({
   const { skills: installed, isLoadingSkills, skillsError } = useAgentScheduleSkills(agentId, true);
   const [search, setSearch] = useState("");
   const term = search.trim().toLowerCase();
-  const matches = term
-    ? installed
-        .filter((skill) => !skills.includes(skill.name))
-        .filter((skill) => [skill.name, skill.description, skill.category].some((text) => text.toLowerCase().includes(term)))
-        .slice(0, 6)
-    : [];
+  // Before a search, the first skills alphabetically, so the list doesn't look empty.
+  const unattached = installed.filter((skill) => !skills.includes(skill.name));
+  const matches = (
+    term
+      ? unattached.filter((skill) =>
+          [skill.name, skill.description, skill.category].some((text) => text.toLowerCase().includes(term)),
+        )
+      : [...unattached].sort((a, b) => a.name.localeCompare(b.name))
+  ).slice(0, 6);
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -663,6 +666,11 @@ function SkillPicker({
             </li>
           ))}
         </ul>
+      )}
+      {!term && unattached.length > matches.length && (
+        <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
+          {matches.length} of {unattached.length} skills shown. Search to find the rest.
+        </p>
       )}
       {term && matches.length === 0 && !isLoadingSkills && (
         <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>

@@ -262,6 +262,21 @@ test.describe("Agent schedules", () => {
     await expect(row(page, "blocker-scan")).toContainText("Weekdays at 5:00 PM");
   });
 
+  test("before a search, the first skills are listed alphabetically", async ({ page }) => {
+    const names = ["zulu", "echo", "alpha", "golf", "bravo", "foxtrot", "delta", "charlie"];
+    await openSchedules(page, {
+      agent: { agent_type: "hermes" },
+      schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, skills: ["alpha"] })],
+      skills: names.map((name) => ({ name, description: "", category: "" })),
+    });
+
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    const form = editForm(page);
+    const offered = form.getByRole("button", { name: /^Add / });
+    await expect(offered).toHaveText(["bravo", "charlie", "delta", "echo", "foxtrot", "golf"]);
+    await expect(form).toContainText("6 of 7 skills shown. Search to find the rest.");
+  });
+
   test("on an agent whose jobs take skills, skills are found by search and attached", async ({ page }) => {
     const { changes } = await openSchedules(page, {
       agent: { agent_type: "hermes" },
