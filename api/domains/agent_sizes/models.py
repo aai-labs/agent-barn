@@ -22,10 +22,20 @@ from api.infrastructure.postgres.models import BaseModel
 MIB = 1024**2
 GIB = 1024**3
 
-# Bounds no Agent should reach; they only stop a typo from becoming a pod no node can hold.
+# Input sanity bounds, not cluster capacity: they refuse absurd values (extra zeros, fuzzed
+# input) before they reach the database or a pod spec. Nothing derives them, since the API
+# can read neither the nodes nor the namespace quota, so a size under them can still be too
+# big to schedule or to fit the quota.
 MAX_CPU_MILLICORES = 64_000
 MAX_MEMORY_BYTES = 256 * GIB
 MAX_NAME_LENGTH = 64
+
+# The least an Agent runtime is given room to boot on. Positive values alone let a size of
+# 1m CPU and 26057 bytes become staging's default, and every Agent following it was refused
+# at pod admission. The CPU floor is Standard's request; memory sits below Standard's 320Mi
+# request and well above the namespaces' LimitRange minimums (48Mi staging, 64Mi production).
+MIN_CPU_MILLICORES = 50
+MIN_MEMORY_BYTES = 256 * MIB
 
 # The size every Agent ran on before sizes existed, seeded by the migration that created the
 # table as the default. Kept here for tests that reset the catalog to it; the migration
@@ -127,8 +137,13 @@ def _name(value: str) -> str:
     return stripped
 
 
-def check_requests_within_limits(cpu_request: int, cpu_limit: int, memory_request: int, memory_limit: int) -> None:
-    """A container may not ask for more than it is allowed to use; Kubernetes refuses it."""
+def check_values_can_run(cpu_request: int, cpu_limit: int, memory_request: int, memory_limit: int) -> None:
+    """A runtime needs room to boot, and a container may not ask for more than it is allowed
+    to use; Kubernetes refuses it."""
+    if cpu_request < MIN_CPU_MILLICORES:
+        raise ValueError(f"the CPU request must be at least {MIN_CPU_MILLICORES}m")
+    if memory_request < MIN_MEMORY_BYTES:
+        raise ValueError(f"the memory request must be at least {MIN_MEMORY_BYTES // MIB}Mi")
     if cpu_request > cpu_limit:
         raise ValueError("the CPU request must not exceed the CPU limit")
     if memory_request > memory_limit:
@@ -139,10 +154,10 @@ class AgentSizeCreate(PydanticBaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=MAX_NAME_LENGTH)
-    cpu_request_millicores: int = Field(gt=0, le=MAX_CPU_MILLICORES)
-    cpu_limit_millicores: int = Field(gt=0, le=MAX_CPU_MILLICORES)
-    memory_request_bytes: int = Field(gt=0, le=MAX_MEMORY_BYTES)
-    memory_limit_bytes: int = Field(gt=0, le=MAX_MEMORY_BYTES)
+    cpu_request_millicores: int = Field(ge=MIN_CPU_MILLICORES, le=MAX_CPU_MILLICORES)
+    cpu_limit_millicores: int = Field(ge=MIN_CPU_MILLICORES, le=MAX_CPU_MILLICORES)
+    memory_request_bytes: int = Field(ge=MIN_MEMORY_BYTES, le=MAX_MEMORY_BYTES)
+    memory_limit_bytes: int = Field(ge=MIN_MEMORY_BYTES, le=MAX_MEMORY_BYTES)
     enabled: bool = True
     sort_order: int = Field(default=0, ge=0, le=10_000)
 
@@ -153,7 +168,7 @@ class AgentSizeCreate(PydanticBaseModel):
 
     @model_validator(mode="after")
     def _requests_within_limits(self) -> AgentSizeCreate:
-        check_requests_within_limits(
+        check_values_can_run(
             self.cpu_request_millicores,
             self.cpu_limit_millicores,
             self.memory_request_bytes,
@@ -172,10 +187,10 @@ class AgentSizeUpdate(PydanticBaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME_LENGTH)
-    cpu_request_millicores: int | None = Field(default=None, gt=0, le=MAX_CPU_MILLICORES)
-    cpu_limit_millicores: int | None = Field(default=None, gt=0, le=MAX_CPU_MILLICORES)
-    memory_request_bytes: int | None = Field(default=None, gt=0, le=MAX_MEMORY_BYTES)
-    memory_limit_bytes: int | None = Field(default=None, gt=0, le=MAX_MEMORY_BYTES)
+    cpu_request_millicores: int | None = Field(default=None, ge=MIN_CPU_MILLICORES, le=MAX_CPU_MILLICORES)
+    cpu_limit_millicores: int | None = Field(default=None, ge=MIN_CPU_MILLICORES, le=MAX_CPU_MILLICORES)
+    memory_request_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BYTES, le=MAX_MEMORY_BYTES)
+    memory_limit_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BYTES, le=MAX_MEMORY_BYTES)
     enabled: bool | None = None
     is_default: bool | None = None
     sort_order: int | None = Field(default=None, ge=0, le=10_000)

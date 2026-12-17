@@ -1,0 +1,66 @@
+# Agent Schedules
+
+## Read when
+
+Read before changing an Agent's Schedules tab (in the Work group, gated on `activity.read`), the trigger server's `/agent-triggers/v1/schedules` routes, the `agent_schedule_snapshot` table, the noisy-schedule flag, or a seed `boot.md` that creates scheduled jobs.
+
+## Role in the system
+
+Agents create their own scheduled jobs in their runtime: Hermes keeps them in `$HERMES_HOME/cron/jobs.json`, OpenClaw in its automations store. Agent Barn does not create, own or mirror them as its own records. Schedules gives people a view of those jobs and a way to stop noisy ones:
+
+- list every job the Agent (and, on a Parent Agent, each live Bot) runs, with its last run and its last useful output;
+- flag a job that runs often and mostly produces nothing, with the background wakes and spend found at its run times;
+- pause, resume or remove a job.
+
+The runtime stays the source of truth. A read goes to the pod's trigger server, and the API keeps the answer in `agent_schedule_snapshot`, which is both a 15-second cache and what a stopped Agent shows.
+
+## Runtime contract
+
+The trigger server (`api/domains/agents/scripts/agent-trigger-server.py`, Bearer the Agent's communication key) serves:
+
+| Route | Hermes | OpenClaw |
+| --- | --- | --- |
+| `GET /agent-triggers/v1/schedules` | `GET /api/jobs?include_disabled=true`, run history from `cron/output/<job>/*.md` | `openclaw automations list --all --json`, `runs --id <job>` per job |
+| `POST …/schedules/{id}/pause` and `/resume` | `POST /api/jobs/{id}/pause` and `/resume` | `automations disable` and `enable` |
+| `DELETE …/schedules/{id}` | `DELETE /api/jobs/{id}` | `automations rm` |
+
+- A job is the Agent's own when it belongs to the runtime identity the trigger server serves: a Hermes Bot's profile (`RUNTIME_API_URL` ending `/p/<bot>`) or the OpenClaw agent named by `RUNTIME_MODEL` (`main` for a Parent Agent with Bots, which also owns jobs with no `agentId`; the Bot id for a Bot; every job in a pod without Bots). Another identity's job is `404`.
+- OpenClaw CLI calls run one at a time: each is a Node process of about 165 MiB beside a gateway that already holds most of the pod's 1 GiB, and four at once got the pod OOM-killed. A job's run history is read only when its `lastRunAtMs` moves on (never for a job that has not run), so a listing in steady state is one `list` call. The first listing after a pod starts reads each job's history in turn, about a second per job that has run, inside the API's 30 s proxy timeout for any realistic number of jobs.
+- Platform jobs (name prefix `agentbarn-hook-`) are never listed. OpenClaw jobs declared in its config (`declarationKey`, such as the heartbeat and memory dreaming) are listed as built in and changing one is `409`. Resuming a finished Hermes one-shot is `409`.
+- A run is useful unless its reply is empty, `NO_REPLY`, `[SILENT]` or `(No response generated)` on its first line. The last useful output is cut to 500 characters.
+
+## Invariants
+
+- **Pause is the runtime's own disabled state.** Both runtimes keep it in the job store on the Agent's volume, so it survives a restart and an update, and nothing at startup re-enables a job.
+- **Remove is remembered by name.** Removing a job first writes its name to `REMOVED-SCHEDULES.md` (the Agent's workspace, or a Hermes Bot's profile home), then deletes the job. If the name cannot be written, nothing is deleted and the request fails, because a deleted job without its name would be created again on the next start.
+- **Seeds respect both.** A seed `boot.md` that creates jobs lists them including paused ones first, leaves a paused job paused, and skips any name in `REMOVED-SCHEDULES.md`. Migration `6e64d8c7b7d7` publishes that paragraph as the next version of the predefined templates on existing installs.
+- **Snapshots are a cache, not a copy.** A running Agent's snapshot younger than `SNAPSHOT_TTL` (15 s) is served as is; otherwise the pod is read and the snapshot replaced. When the pod cannot be reached the last snapshot is returned marked stale; with none the requested Agent is `503` and a Bot is an empty stale source. A stopped Agent always shows its last snapshot, stale. A change refreshes the snapshot straight away.
+- **Noisy is evidence, not proof.** Over `NOISY_WINDOW` (7 days), a job with at least `NOISY_MIN_RUNS` finished runs of which `NOISY_SILENT_SHARE` or more said nothing is noisy. A failed run (Hermes titles its output `(FAILED)`; OpenClaw records `status: error`) is counted in `failed_runs`, never as silent, and is left out of the noisy share. Background wakes from [Agent Activity](agent-activity.md) are matched to runs when the wake overlaps the run time within `RUN_WAKE_MARGIN`, each wake to at most one run; their count and spend are shown beside the flag.
+
+## Authorization
+
+- Listing needs `activity.read` on the Agent, through `AgentAuthorization`. On a Parent Agent, each live Bot's jobs are included only when the caller also has `activity.read` on that Bot.
+- Spend beside the noisy flag needs `cost.read`; without it the spend is null and the rest is shown.
+- Pause, resume and remove need `agent.update` on the Agent that owns the job; a Bot's job is changed through the Bot's own route. A stopped Agent's jobs cannot be changed (`409`).
+- A row's `can_manage` is true only when the owner is running, the caller holds `agent.update` on it, and the job is not built in.
+
+## Boundaries
+
+Agents own the pod, the trigger server and `KubernetesClient.proxy_to_agent`. Activity owns the wake grouping and lends `ActivityService.background_wakes`; Schedules reads it and writes nothing there. Schedules owns only `agent_schedule_snapshot` and the read shape built from it.
+
+## Known gaps
+
+- The noisy flag matches by time, not identity. A background wake near a run may have been something else, such as a webhook or another job.
+- Whether a seed honours the paused state and the removed list is up to the model following `boot.md`; the runtime does not enforce it.
+- An Agent without its `boot.md` paragraph (a custom template not republished, or an Agent still on a platform template version from before `6e64d8c7b7d7`) may re-create a removed job on start, or create an active copy of a paused one. The paused job itself stays paused.
+
+## Source map
+
+| Area | Path |
+| --- | --- |
+| Trigger server routes | `../../api/domains/agents/scripts/agent-trigger-server.py` |
+| Domain | `../../api/domains/agent_schedules/` |
+| Background wakes | `../../api/domains/activity/repository.py`, `../../api/domains/activity/service.py` |
+| Migrations | `../../api/migrations/versions/45d01cdfea6f_agent_schedule_snapshots.py`, `../../api/migrations/versions/6e64d8c7b7d7_platform_templates_keep_paused_schedules.py` |
+| Seeds | `../../api/domains/templates/predefined/seeds/*/boot.md` |
+| UI | `../../ui/src/features/agents/components/agent-schedules.tsx`, `../../ui/src/features/agents/hooks/use-agent-schedules.ts` |

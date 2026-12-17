@@ -33,6 +33,7 @@ export const agentsKey = {
   health: (id: string) => [..._agentsKeyBase.detail(id), "health"] as const,
   idleAutostop: (id: string) => [..._agentsKeyBase.detail(id), "idle-autostop"] as const,
   commandApprovals: (id: string) => [..._agentsKeyBase.detail(id), "command-approvals"] as const,
+  schedules: (id: string) => [..._agentsKeyBase.detail(id), "schedules"] as const,
   bots: (id: string) => [..._agentsKeyBase.detail(id), "bots"] as const,
   configuration: (id: string) => [..._agentsKeyBase.detail(id), "configuration"] as const,
   draftCheck: (id: string) => [..._agentsKeyBase.detail(id), "draft-check"] as const,
