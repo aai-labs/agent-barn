@@ -14,6 +14,7 @@ export type AgentPageTab =
   | "workflows"
   | "playbooks"
   | "tasks"
+  | "schedules"
   | "file-sync"
   | "activity"
   | "costs"
@@ -32,6 +33,7 @@ export const AGENT_PAGE_TABS: AgentPageTab[] = [
   "workflows",
   "playbooks",
   "tasks",
+  "schedules",
   "file-sync",
   "activity",
   "costs",
@@ -51,6 +53,7 @@ export const AGENT_PAGE_TAB_LABELS: Record<AgentPageTab, string> = {
   workflows: "Workflows",
   playbooks: "Playbooks",
   tasks: "Tasks",
+  schedules: "Schedules",
   "file-sync": "File sync",
   activity: "Activity",
   costs: "Costs",
@@ -92,6 +95,9 @@ export function visibleAgentPageTabs(
     ...(canAgent(agent, "agent.read") ? (["workflows", "files"] as AgentPageTab[]) : []),
     ...(canExtractPlaybooks ? (["playbooks"] as AgentPageTab[]) : []),
     ...(canAgent(agent, "task.read") ? (["tasks"] as AgentPageTab[]) : []),
+    // The jobs an Agent runs on its own; reading them shows what they last said, so they
+    // follow activity.read. Pausing or removing one needs agent.update, checked in the tab.
+    ...(canReadActivity ? (["schedules"] as AgentPageTab[]) : []),
     ...(canReadActivity ? (["file-sync"] as AgentPageTab[]) : []),
     // Every part of Activity needs activity.read: the runtime diagnostics on
     // their own, the usage sections together with cost.read. The tab itself

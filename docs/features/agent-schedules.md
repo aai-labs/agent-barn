@@ -2,7 +2,7 @@
 
 ## Read when
 
-Read before changing the Schedules panel on an Agent's Activity tab, the trigger server's `/agent-triggers/v1/schedules` routes, the `agent_schedule_snapshot` table, the noisy-schedule flag, or a seed `boot.md` that creates scheduled jobs.
+Read before changing an Agent's Schedules tab (in the Work group, gated on `activity.read`), the trigger server's `/agent-triggers/v1/schedules` routes, the `agent_schedule_snapshot` table, the noisy-schedule flag, or a seed `boot.md` that creates scheduled jobs.
 
 ## Role in the system
 

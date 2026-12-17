@@ -24,6 +24,7 @@ import { ConversationsTab } from "./conversations-tab";
 import { ToolCallsTab } from "./tool-calls-tab";
 import { LogsTab } from "./logs-tab";
 import { ActivityTab } from "./activity-tab";
+import { AgentSchedulesPanel } from "./agent-schedules";
 import { AgentMemoryTab } from "@/features/agent-memory/components/agent-memory-tab";
 import { AgentFiles } from "@/features/artifacts/components/agent-files";
 import { AgentWorkflowRuns } from "@/features/workflows/components/agent-workflow-runs";
@@ -228,6 +229,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
             )}
             {resolvedTab === "playbooks" && canExtractPlaybooks && <AgentPlaybooksTab agent={agent} />}
             {resolvedTab === "tasks" && <AgentTasksTab agent={agent} />}
+            {resolvedTab === "schedules" && canReadActivity && <AgentSchedulesPanel agent={agent} />}
             {resolvedTab === "file-sync" && canReadActivity && <FileSyncTab agent={agent} />}
             {resolvedTab === "activity" && <ActivityTab agent={agent} />}
             {resolvedTab === "costs" && <AgentCostsPanel agentId={agent.id} />}

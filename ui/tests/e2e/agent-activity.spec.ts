@@ -34,13 +34,19 @@ test.describe("Agent Detail Page — Activity tab", () => {
     await dataSupportPage.agents.interceptGetAgentActivityRequest();
     await dataSupportPage.agents.interceptGetAgentWakesRequest();
     await dataSupportPage.agents.interceptGetAgentActivityCallsRequest();
-    await dataSupportPage.agentSchedules.interceptScheduleRequests({ agentId: MOCK_AGENT_ID, schedules: [] });
   });
 
   async function openActivity(page: import("@playwright/test").Page) {
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await page.getByRole("complementary").getByRole("link", { name: "Activity", exact: true }).click();
   }
+
+  test("leaves the Agent's schedules to their own tab", async ({ page }) => {
+    await openActivity(page);
+
+    await expect(page.getByTestId("agent-activity-summary")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Schedules" })).toHaveCount(0);
+  });
 
   test("shows crash evidence separately from historical spend", async ({ page }) => {
     await dataSupportPage.agents.interceptGetAgentActivityRequest({ body: {

@@ -9,7 +9,7 @@ const BOT_ID = "0190f000-0000-7000-8000-0000000000b1";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
-/** Opens the Agent's Activity tab with the schedules given, every other read mocked. */
+/** Opens the Agent's Schedules tab with the schedules given, every other read mocked. */
 async function openSchedules(
   page: Page,
   { schedules, agent = {}, sources }: { schedules: MockSchedule[]; agent?: Record<string, unknown>; sources?: Record<string, unknown>[] },
@@ -24,13 +24,10 @@ async function openSchedules(
   await dataSupport.agents.interceptGetConversationChannelsRequest();
   await dataSupport.agents.interceptGetAgentConfigurationRequest();
   await dataSupport.agents.interceptGetModelsRequest();
-  await dataSupport.agents.interceptGetAgentActivityRequest();
-  await dataSupport.agents.interceptGetAgentWakesRequest();
-  await dataSupport.agents.interceptGetAgentActivityCallsRequest();
   const mocked = await dataSupport.agentSchedules.interceptScheduleRequests({ agentId: MOCK_AGENT_ID, schedules, sources });
 
   await new AgentDetailPage(page).goto(MOCK_AGENT_ID);
-  await page.getByRole("complementary").getByRole("link", { name: "Activity", exact: true }).click();
+  await page.getByRole("complementary").getByRole("link", { name: "Schedules", exact: true }).click();
   return mocked;
 }
 

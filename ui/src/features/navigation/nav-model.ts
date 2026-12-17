@@ -1,4 +1,5 @@
 import {
+  CalendarClock,
   Activity,
   BookOpen,
   Bot,
@@ -209,6 +210,7 @@ export const AGENT_TAB_ICONS: Record<AgentPageTab, LucideIcon> = {
   files: PackageOpen,
   playbooks: BookOpen,
   tasks: ListChecks,
+  schedules: CalendarClock,
   "file-sync": FolderSync,
   activity: Activity,
   costs: Wallet,
@@ -220,7 +222,7 @@ export const AGENT_TAB_ICONS: Record<AgentPageTab, LucideIcon> = {
 export const AGENT_TAB_GROUPS: { key: string; label?: string; tabs: AgentPageTab[] }[] = [
   // The Overview (the About section) opens the Agent, so it leads the list.
   { key: "talk", tabs: ["about", "chat", "conversations", "shared-chats", "memory"] },
-  { key: "work", label: "Work", tabs: ["tool-calls", "logs", "workflows", "files", "playbooks", "tasks", "file-sync"] },
+  { key: "work", label: "Work", tabs: ["tool-calls", "logs", "workflows", "files", "playbooks", "tasks", "schedules", "file-sync"] },
   { key: "health", label: "Health", tabs: ["activity", "costs", "unusual-activity", "resource-usage"] },
 ];
 
