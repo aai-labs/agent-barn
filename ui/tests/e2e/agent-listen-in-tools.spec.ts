@@ -1,19 +1,25 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { TEST_ORG_ID } from "../constants";
-import { AgentConfigurationPage } from "../pages/agent-configuration-page.po";
 import {
   MOCK_AGENT_ID,
   mockAgent,
   mockAgentAllowedActions,
 } from "../pages/data-support/agent-data-support.po";
-import { AgentSizeDataSupport } from "../pages/data-support/agent-size-data-support.po";
+import { CommunicationConnectionDataSupport } from "../pages/data-support/communication-connection-data-support.po";
 import { DataSupport } from "../pages/data-support/data-support.po";
 
 const OWNER_ACTIONS = [...mockAgentAllowedActions, "agent.listen_in.manage"];
 const TOOLS_URL = `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/listen-in-tools`;
 
-async function openProfile(page: Page, agent: Record<string, unknown>) {
+const LISTENING = { allowed_channel_ids: ["C1"], listen_in_channel_ids: ["C1"] };
+
+/** Opens Messaging connections with one Discord Connection using the given settings. */
+async function openConnections(
+  page: Page,
+  agent: Record<string, unknown>,
+  settings: { allowed_channel_ids: string[]; listen_in_channel_ids?: string[] } = LISTENING,
+) {
   const data = new DataSupport(page);
   await data.auth.interceptRefreshRequest();
   await data.users.interceptGetUserContextRequest();
@@ -22,10 +28,16 @@ async function openProfile(page: Page, agent: Record<string, unknown>) {
   await data.agents.interceptGetAgentConfigurationRequest();
   await data.agents.interceptGetTemplatesRequest();
   await data.agents.interceptGetTemplateVersionsRequest();
-  await new AgentSizeDataSupport(page).interceptOrganizationSizes({
-    allowed: [],
+  await new CommunicationConnectionDataSupport(page).interceptChannelsRequests({
+    agentId: MOCK_AGENT_ID,
+    connection: { agent_id: MOCK_AGENT_ID, settings },
   });
-  await new AgentConfigurationPage(page).goto(MOCK_AGENT_ID, TEST_ORG_ID);
+  await page.goto(
+    `/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/configuration?section=channels`,
+  );
+  await expect(
+    page.getByRole("region", { name: "Messaging connections" }),
+  ).toBeVisible();
   return page.getByTestId("agent-listen-in-tools-tile");
 }
 
@@ -63,7 +75,7 @@ test.describe("Agent listen-in tools", () => {
     };
     const writes = await recordWrites(page, agent);
 
-    const tile = await openProfile(page, agent);
+    const tile = await openConnections(page, agent);
     const select = tile.getByRole("combobox", { name: "Listen-in tools" });
     await expect(select).toHaveValue("all");
 
@@ -90,7 +102,7 @@ test.describe("Agent listen-in tools", () => {
     };
     const writes = await recordWrites(page, agent);
 
-    const tile = await openProfile(page, agent);
+    const tile = await openConnections(page, agent);
     await tile
       .getByRole("combobox", { name: "Listen-in tools" })
       .selectOption("custom");
@@ -118,11 +130,28 @@ test.describe("Agent listen-in tools", () => {
       allowed_actions: mockAgentAllowedActions,
     };
 
-    const tile = await openProfile(page, agent);
+    const tile = await openConnections(page, agent);
 
     await expect(tile.getByRole("combobox")).toHaveCount(0);
     await expect(page.getByTestId("agent-listen-in-tools-summary")).toHaveText(
       "All tools",
     );
+  });
+
+  test("an agent with no listen-in rooms does not show the setting", async ({
+    page,
+  }) => {
+    const agent = {
+      ...mockAgent,
+      listen_in_allowed_tools: null,
+      allowed_actions: OWNER_ACTIONS,
+    };
+
+    const tile = await openConnections(page, agent, {
+      allowed_channel_ids: ["C1"],
+    });
+
+    await expect(page.getByText("Customer Discord")).toBeVisible();
+    await expect(tile).toHaveCount(0);
   });
 });

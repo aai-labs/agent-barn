@@ -63,7 +63,8 @@ function summary(agent: Agent, mode: Mode): string {
 }
 
 /**
- * The tools an Agent may use on listen-in turns, in the Profile's "Runtime & deployment" block.
+ * The tools an Agent may use on listen-in turns, in its Messaging connections, beside the
+ * Connections whose Listen-in channels it governs. Shown only while one of them has any.
  *
  * A listen-in turn answers a message that doesn't mention the Agent, in a channel its
  * Connection listens in. By default it may use every tool, to check facts before it speaks,
