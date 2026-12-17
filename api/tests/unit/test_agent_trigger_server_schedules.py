@@ -227,10 +227,37 @@ def _openclaw(module, monkeypatch, jobs: list[dict], runs: dict[str, list[dict]]
             return {"entries": (runs or {}).get(arguments[arguments.index("--id") + 1], [])}
         return {"id": arguments[1]}
 
+    def gateway(method, params):
+        calls.append(["gateway", method, json.dumps(params)])
+        return OPENCLAW_CATALOG
+
     monkeypatch.setattr(module, "RUNTIME_KIND", "openclaw")
     monkeypatch.setattr(module, "RUNTIME_MODEL", model)
     monkeypatch.setattr(module, "_openclaw_json", fake)
+    monkeypatch.setattr(module, "_openclaw_gateway", gateway)
     return calls
+
+
+OPENCLAW_CATALOG = {
+    "agentId": "main",
+    "groups": [
+        {
+            "id": "web",
+            "label": "Web",
+            "source": "core",
+            "tools": [
+                {"id": "web_search", "label": "web_search", "description": "Search the web"},
+                {"id": "web_fetch", "label": "web_fetch", "description": "Fetch web content"},
+            ],
+        },
+        {
+            "id": "agentbarn-tasks",
+            "label": "agentbarn-tasks",
+            "source": "plugin",
+            "tools": [{"id": "agentbarn_task", "label": "agentbarn_task", "description": "Create and update tasks"}],
+        },
+    ],
+}
 
 
 OPENCLAW_JOBS = [
@@ -642,9 +669,9 @@ def test_a_listed_job_carries_its_skills_on_hermes_and_its_tools_on_openclaw(ser
     hermes = server_module.list_schedules()[0]
     assert (hermes["skills"], hermes["tools"]) == (["himalaya"], None)
 
-    _openclaw(server_module, monkeypatch, [_main_job_with_tools(["group:web"]), OPENCLAW_JOBS[1]])
+    _openclaw(server_module, monkeypatch, [_main_job_with_tools(["web_search"]), OPENCLAW_JOBS[1]])
     listed = {entry["id"]: entry for entry in server_module.list_schedules()}
-    assert (listed["job-main"]["skills"], listed["job-main"]["tools"]) == (None, ["group:web"])
+    assert (listed["job-main"]["skills"], listed["job-main"]["tools"]) == (None, ["web_search"])
 
 
 def test_an_openclaw_job_with_every_tool_lists_no_limit(server_module, monkeypatch) -> None:
@@ -689,11 +716,11 @@ def test_a_skill_the_agent_does_not_have_is_refused(server_module, monkeypatch) 
 def test_openclaw_limits_a_jobs_tools_or_gives_it_every_tool_again(server_module, monkeypatch) -> None:
     calls = _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
 
-    server_module.edit_schedule("job-main", schedule=None, prompt=None, tools=["group:web", "group:memory"])
+    server_module.edit_schedule("job-main", schedule=None, prompt=None, tools=["web_search", "agentbarn_task"])
     server_module.edit_schedule("job-main", schedule=None, prompt=None, tools="all")
 
     assert [call for call in calls if call[0] == "edit"] == [
-        ["edit", "job-main", "--tools", "group:web,group:memory"],
+        ["edit", "job-main", "--tools", "web_search,agentbarn_task"],
         ["edit", "job-main", "--clear-tools"],
     ]
 
@@ -705,14 +732,14 @@ def test_each_runtime_refuses_what_it_does_not_keep_per_job(server_module, monke
 
     _hermes_with_skills(server_module, monkeypatch, HERMES_JOBS)
     with pytest.raises(server_module.ScheduleConflictError):
-        server_module.edit_schedule("a1b2c3", schedule=None, prompt=None, tools=["group:web"])
+        server_module.edit_schedule("a1b2c3", schedule=None, prompt=None, tools=["web_search"])
 
 
 def test_a_job_that_runs_no_prompt_takes_no_skills_or_tools(server_module, monkeypatch) -> None:
     _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
 
     with pytest.raises(server_module.ScheduleConflictError):
-        server_module.edit_schedule("job-bot", schedule=None, prompt=None, tools=["group:web"])
+        server_module.edit_schedule("job-bot", schedule=None, prompt=None, tools=["web_search"])
 
 
 def test_the_trigger_server_lists_skills_and_edits_tools_over_http(server_module, monkeypatch) -> None:
@@ -725,7 +752,7 @@ def test_the_trigger_server_lists_skills_and_edits_tools_over_http(server_module
         path = "/agent-triggers/v1/schedules/a1b2c3"
         assert _patch(server, path, {"skills": ["himalaya"]}) == 204
         assert _patch(server, path, {"skills": "himalaya"}) == 400
-        assert _patch(server, path, {"tools": ["group:web"]}) == 409
+        assert _patch(server, path, {"tools": ["web_search"]}) == 409
         assert _patch(server, path, {"tools": 5}) == 400
     finally:
         server.shutdown()
@@ -745,3 +772,51 @@ def test_a_very_long_tool_name_an_agent_stored_does_not_break_the_listing(server
     _openclaw(server_module, monkeypatch, [_main_job_with_tools(["mcp__" + "x" * 300])])
 
     assert [len(name) for name in server_module.list_schedules()[0]["tools"]] == [100]
+
+
+def test_openclaw_lists_the_tools_a_job_can_be_limited_to(server_module, monkeypatch) -> None:
+    calls = _openclaw(server_module, monkeypatch, OPENCLAW_JOBS, model="openclaw/bot-1")
+
+    assert server_module.installed_tools() == [
+        {"name": "web_search", "description": "Search the web", "group": "Web"},
+        {"name": "web_fetch", "description": "Fetch web content", "group": "Web"},
+        {"name": "agentbarn_task", "description": "Create and update tasks", "group": "agentbarn-tasks"},
+    ]
+    # A Bot's catalog is its own.
+    assert ["gateway", "tools.catalog", json.dumps({"agentId": "bot-1"})] in calls
+
+
+def test_hermes_has_no_tools_to_limit_a_job_to(server_module, monkeypatch) -> None:
+    _hermes_with_skills(server_module, monkeypatch, HERMES_JOBS)
+
+    with pytest.raises(server_module.ScheduleConflictError):
+        server_module.installed_tools()
+
+
+def test_a_tool_the_agent_does_not_have_is_refused(server_module, monkeypatch) -> None:
+    calls = _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    with pytest.raises(ValueError):
+        server_module.edit_schedule("job-main", schedule=None, prompt=None, tools=["web_search", "not_a_tool"])
+    assert [call for call in calls if call[0] == "edit"] == []
+
+
+def test_a_tool_a_job_already_has_is_kept_even_if_the_agent_lost_it(server_module, monkeypatch) -> None:
+    calls = _openclaw(server_module, monkeypatch, [_main_job_with_tools(["retired_tool"])])
+
+    server_module.edit_schedule("job-main", schedule=None, prompt=None, tools=["retired_tool", "web_search"])
+
+    assert [call for call in calls if call[0] == "edit"] == [["edit", "job-main", "--tools", "retired_tool,web_search"]]
+
+
+def test_the_trigger_server_lists_tools_over_http(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+    server = _serve(server_module, monkeypatch)
+    try:
+        assert _request(server, "GET", "/agent-triggers/v1/tools", key="wrong")[0] == 401
+        status, body = _request(server, "GET", "/agent-triggers/v1/tools")
+        assert status == 200
+        assert [tool["name"] for tool in json.loads(body)["tools"]] == ["web_search", "web_fetch", "agentbarn_task"]
+        assert _request(server, "GET", "/agent-triggers/v1/skills")[0] == 404
+    finally:
+        server.shutdown()

@@ -185,6 +185,24 @@ def _openclaw_json(arguments: list[str]) -> object:
         raise DispatchError("OpenClaw scheduler rejected the trigger") from exc
 
 
+def _openclaw_gateway(method: str, params: dict) -> object:
+    """Call an OpenClaw Gateway method, one CLI process at a time like every other call."""
+    try:
+        with _OPENCLAW_CLI_LOCK:
+            completed = subprocess.run(
+                ["openclaw", "gateway", "call", method, "--params", json.dumps(params), "--json"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        return json.loads(completed.stdout)
+    except FileNotFoundError as exc:
+        raise NotSubmittedError("OpenClaw CLI is not available") from exc
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise DispatchError("OpenClaw Gateway did not answer") from exc
+
+
 def _openclaw_jobs(payload: object) -> list[dict]:
     if isinstance(payload, list):
         return [item for item in payload if isinstance(item, dict)]
@@ -772,6 +790,7 @@ def revoke_command_approval(pattern: str) -> bool:
 
 SCHEDULES_PATH = "/agent-triggers/v1/schedules"
 SKILLS_PATH = "/agent-triggers/v1/skills"
+TOOLS_PATH = "/agent-triggers/v1/tools"
 _SCHEDULE_PATH = re.compile(r"^/agent-triggers/v1/schedules/([A-Za-z0-9_-]{1,128})(?:/(pause|resume))?$")
 _SCHEDULE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _EVERY = re.compile(r"every ([1-9][0-9]{0,4}[mhd])")
@@ -965,6 +984,23 @@ def installed_skills() -> list[dict]:
         {"name": item["name"], "description": item.get("description") or "", "category": item.get("category") or ""}
         for item in listed or []
         if isinstance(item, dict) and isinstance(item.get("name"), str)
+    ]
+
+
+def installed_tools() -> list[dict]:
+    """The tools an OpenClaw job can be limited to: the Agent's own tool catalog, plugins'
+    included. Hermes fixes a job's tools when it is created, so it has none to offer."""
+    if RUNTIME_KIND == "hermes":
+        raise ScheduleConflictError("This agent's jobs keep the tools they were created with")
+    _, _, agent = RUNTIME_MODEL.partition("/")
+    catalog = _openclaw_gateway("tools.catalog", {} if agent in ("", "default") else {"agentId": agent})
+    groups = catalog.get("groups") if isinstance(catalog, dict) else None
+    return [
+        {"name": tool["id"], "description": str(tool.get("description") or ""), "group": str(group.get("label") or "")}
+        for group in groups or []
+        if isinstance(group, dict)
+        for tool in group.get("tools") or []
+        if isinstance(tool, dict) and isinstance(tool.get("id"), str)
     ]
 
 
@@ -1168,6 +1204,12 @@ def edit_schedule(
     if tools == "all":
         arguments += ["--clear-tools"]
     elif tools is not None:
+        # OpenClaw stores any name, so newly named tools are checked against the Agent's catalog;
+        # one the job already has may since have gone.
+        known = set(_openclaw_tools(job) or []) | {tool["name"] for tool in installed_tools()}
+        unknown = set(tools) - known
+        if unknown:
+            raise ValueError(f"This agent has no tool named {', '.join(sorted(unknown))}")
         arguments += ["--tools", ",".join(tools)]
     _openclaw_json(arguments)
 
@@ -1200,12 +1242,15 @@ def _keeps_command_approvals() -> bool:
 
 class TriggerHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        if self.path == SKILLS_PATH:
+        if self.path in (SKILLS_PATH, TOOLS_PATH):
             if not self._authorized():
                 self._respond(401, {"error": "unauthorized"})
                 return
             try:
-                self._respond(200, {"skills": installed_skills()})
+                if self.path == SKILLS_PATH:
+                    self._respond(200, {"skills": installed_skills()})
+                else:
+                    self._respond(200, {"tools": installed_tools()})
             except ScheduleConflictError:
                 self._respond(404, {"error": "not found"})
             except (DispatchError, RuntimeRejectedError, ValueError) as exc:
