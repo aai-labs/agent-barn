@@ -5,7 +5,6 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import sqlalchemy as sa
 from pydantic import BaseModel as PydanticBaseModel
@@ -34,6 +33,7 @@ MAX_RUNS = 50
 MAX_PROMPT_LENGTH = 5_000
 MAX_LISTED_PROMPT = 20_000
 _EVERY = re.compile(r"every [1-9][0-9]{0,4}[mhd]")
+_ZONE = re.compile(r"[A-Za-z0-9_+\-]+(?:/[A-Za-z0-9_+\-]+)*")
 # Minute, hour, day of month, month, day of week (0 and 7 are Sunday).
 _CRON_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
 _CRON_ITEM = re.compile(r"(\*|(\d+)(?:-(\d+))?)(?:/(\d+))?")
@@ -107,12 +107,10 @@ class ScheduleEdit(PydanticBaseModel):
     @field_validator("timezone")
     @classmethod
     def _a_timezone(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        try:
-            ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError) as error:
-            raise ValueError("must be an IANA timezone such as Europe/Berlin") from error
+        # The shape of an IANA name only: browsers send older names (Asia/Calcutta) that the
+        # API image's zone database may lack, and the runtime that keeps the zone judges it.
+        if value is not None and not _ZONE.fullmatch(value):
+            raise ValueError("must be an IANA timezone such as Europe/Berlin")
         return value
 
     @model_validator(mode="after")

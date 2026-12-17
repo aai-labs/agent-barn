@@ -430,7 +430,6 @@ function ScheduleEditForm({
                     id={`${id}-every`}
                     type="number"
                     min={1}
-                    max={repeat.kind === "minutes" ? 1440 : 168}
                     className="af-input max-w-[6rem]"
                     value={Number.isNaN(repeat.every) ? "" : repeat.every}
                     disabled={busy}

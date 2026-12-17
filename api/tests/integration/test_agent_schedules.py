@@ -313,12 +313,15 @@ def test_an_edit_sends_only_what_changes():
         assert_that(json.loads(context.pod.bodies[0]), equal_to({"schedule": "*/15 8-18 * * 1-5"}))
 
 
-def test_an_edit_passes_the_timezone_a_cron_schedule_runs_in():
+@pytest.mark.parametrize("zone", ["Asia/Tokyo", "Asia/Calcutta", "Etc/GMT+5", "UTC"])
+def test_an_edit_passes_the_timezone_a_cron_schedule_runs_in(zone):
+    # Browsers report some zones by their older names (Asia/Calcutta), which a slim image's zone
+    # database lacks; the runtime, which keeps the zone, is the one to judge it.
     with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
-        response = _edit(context, "job-1", {"schedule": "0 9 * * 1-5", "timezone": "Asia/Tokyo"})
+        response = _edit(context, "job-1", {"schedule": "0 9 * * 1-5", "timezone": zone})
 
         assert_that(response.status_code, equal_to(204), response.text)
-        assert_that(json.loads(context.pod.bodies[0]), equal_to({"schedule": "0 9 * * 1-5", "timezone": "Asia/Tokyo"}))
+        assert_that(json.loads(context.pod.bodies[0]), equal_to({"schedule": "0 9 * * 1-5", "timezone": zone}))
 
 
 def test_a_bots_schedule_is_edited_through_the_bots_own_trigger_server():
@@ -350,7 +353,6 @@ def test_a_bots_schedule_is_edited_through_the_bots_own_trigger_server():
         {"prompt": "   "},
         {"prompt": "x" * 5_001},
         {"schedule": "every 1h", "name": "renamed"},
-        {"schedule": "0 9 * * *", "timezone": "Mars/Olympus"},
         {"schedule": "0 9 * * *", "timezone": "../etc/passwd"},
         {"schedule": "every 1h", "timezone": "Asia/Tokyo"},
         {"prompt": "Check email.", "timezone": "Asia/Tokyo"},

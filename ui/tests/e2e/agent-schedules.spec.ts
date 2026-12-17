@@ -223,6 +223,14 @@ test.describe("Agent schedules", () => {
     expect(changes).toEqual([`edit ${MOCK_AGENT_ID}/job-1 {"prompt":"List blocked tickets."}`]);
   });
 
+  test("a whole number of days reads back as the hours picked", async ({ page }) => {
+    await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, schedule: "every 1d" })] });
+
+    await expect(row(page, "blocker-scan")).toContainText("Every 24 hours");
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    await expect(editForm(page).getByLabel("Every")).toHaveValue("24");
+  });
+
   test("a schedule kept in another timezone is shown in the viewer's", async ({ page }) => {
     await openSchedules(page, {
       schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, schedule: "0 9 * * 1-5 (Europe/Berlin)" })],

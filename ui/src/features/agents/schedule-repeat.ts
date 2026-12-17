@@ -92,9 +92,11 @@ function sameDays(days: number[], wanted: number[]): boolean {
 
 /** The repeat a listed schedule is, in the viewer's zone; null when it is not one the picker makes. */
 export function readSchedule(text: string, zone: string, now = new Date()): Repeat | null {
-  const every = /^every ([1-9]\d*)([mh])$/.exec(text);
+  const every = /^every ([1-9]\d*)([mhd])$/.exec(text);
   if (every) {
     const count = Number(every[1]);
+    // OpenClaw lists a whole number of days, such as 24 hours, as `every 1d`.
+    if (every[2] === "d") return { kind: "hours", every: count * 24 };
     if (every[2] === "h") return { kind: "hours", every: count };
     return count % 60 === 0 ? { kind: "hours", every: count / 60 } : { kind: "minutes", every: count };
   }
