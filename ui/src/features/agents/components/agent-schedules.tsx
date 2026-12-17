@@ -44,10 +44,11 @@ export function AgentSchedulesPanel({ agent }: { agent: Agent }) {
   return (
     <section className="af-card p-4" data-testid="agent-schedules" aria-label="Schedules">
       <div className="mb-3 min-w-0">
-        <h2 className="m-0 text-[14px] font-semibold" style={{ color: "var(--ink)" }}>
+        {/* Below lg the Agent page already titles the tab "Schedules". */}
+        <h2 className="m-0 hidden text-[14px] font-semibold lg:block" style={{ color: "var(--ink)" }}>
           Schedules
         </h2>
-        <p className="m-0 mt-1 max-w-[70ch] text-[12px]" style={{ color: "var(--ink-4)" }}>
+        <p className="m-0 max-w-[70ch] text-[12px] lg:mt-1" style={{ color: "var(--ink-4)" }}>
           Jobs the agent runs on its own timer. A schedule that mostly produces nothing is flagged, with
           the background wakes found at its run times over the past 7 days.
         </p>
