@@ -724,7 +724,8 @@ function ToolLimitPicker({
               type="radio"
               name={`${id}-tools`}
               checked={limit.mode === mode}
-              disabled={busy}
+              // Wait for the agent's tools, so its own Tasks and Workflows tools can be ticked.
+              disabled={busy || (mode === "only" && isLoadingTools)}
               onChange={() => choose(mode)}
             />
             {mode === "all" ? "All tools" : "Only these"}
@@ -751,8 +752,8 @@ function ToolLimitPicker({
                 </legend>
                 <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-1 p-0 text-[0.8rem] sm:grid-cols-2">
                   {tools.map((tool) => (
-                    <li key={tool.name} className="flex items-baseline gap-1.5">
-                      <label className="inline-flex items-center gap-1.5" style={{ color: "var(--ink-2)" }}>
+                    <li key={tool.name} className="flex min-w-0 items-center gap-1.5">
+                      <label className="inline-flex shrink-0 items-center gap-1.5 leading-5" style={{ color: "var(--ink-2)" }}>
                         <input
                           type="checkbox"
                           checked={limit.tools.includes(tool.name)}
@@ -762,7 +763,7 @@ function ToolLimitPicker({
                         {tool.label}
                       </label>
                       {tool.description && (
-                        <span className="truncate text-[0.75rem]" style={{ color: "var(--ink-4)" }} title={tool.description}>
+                        <span className="truncate text-[0.75rem] leading-5" style={{ color: "var(--ink-4)" }} title={tool.description}>
                           {tool.description}
                         </span>
                       )}

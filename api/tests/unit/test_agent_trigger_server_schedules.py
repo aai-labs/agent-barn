@@ -820,3 +820,25 @@ def test_the_trigger_server_lists_tools_over_http(server_module, monkeypatch) ->
         assert _request(server, "GET", "/agent-triggers/v1/skills")[0] == 404
     finally:
         server.shutdown()
+
+
+def test_a_long_description_or_odd_tool_id_does_not_break_the_tool_list(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+    catalog = {
+        "groups": [
+            {
+                "label": "Web",
+                "source": "core",
+                "tools": [
+                    {"id": "web_search", "description": "x" * 5000},
+                    {"id": "has a space"},
+                    {"id": "y" * 101},
+                ],
+            }
+        ]
+    }
+    monkeypatch.setattr(server_module, "_openclaw_gateway", lambda method, params: catalog)
+
+    tools = server_module.installed_tools()
+
+    assert [(tool["name"], len(tool["description"])) for tool in tools] == [("web_search", 2000)]

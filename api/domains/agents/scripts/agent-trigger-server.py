@@ -987,6 +987,9 @@ def installed_skills() -> list[dict]:
     ]
 
 
+_TOOL_ID = re.compile(r"[A-Za-z0-9._:-]{1,100}")
+
+
 def _dicts(value: object) -> list[dict]:
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
 
@@ -1002,13 +1005,15 @@ def installed_tools() -> list[dict]:
     return [
         {
             "name": tool["id"],
-            "description": str(tool.get("description") or ""),
+            # Plugins' and MCP servers' descriptions can run long; the API takes 2,000 characters.
+            "description": str(tool.get("description") or "")[:2000],
             # A plugin's group is named after the plugin, so its tools are listed without one.
             "group": str(group.get("label") or "") if group.get("source") == "core" else "",
         }
         for group in groups
         for tool in _dicts(group.get("tools"))
-        if isinstance(tool.get("id"), str)
+        # An id the API would refuse is left out rather than failing the whole list.
+        if isinstance(tool.get("id"), str) and _TOOL_ID.fullmatch(tool["id"])
     ]
 
 
