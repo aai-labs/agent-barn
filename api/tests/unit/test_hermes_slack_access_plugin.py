@@ -82,7 +82,7 @@ def _slack(user, text=f"<@{_AGENT}> scan", channel="C1", **fields):
     return {"user": user, "text": text, "channel": channel, **fields}
 
 
-def _event(user, thread="1.0", channel="C1", chat_type="group", raw=None, text="scan", context=None):
+def _event(user, thread="1.0", channel="C1", chat_type="group", raw=None, text="scan"):
     return SimpleNamespace(
         source=SimpleNamespace(
             user_id=user,
@@ -94,7 +94,6 @@ def _event(user, thread="1.0", channel="C1", chat_type="group", raw=None, text="
             profile=None,
         ),
         text=text,
-        channel_context=context,
         raw_message=raw or {},
         internal=False,
         allow_gateway_control=True,
@@ -211,21 +210,13 @@ def test_nobody_else_restarts_them_but_is_still_answered(plugin, gate, event) ->
     assert _answers(gate, adapter, _event(_ALLOWED)) is False
 
 
-def test_the_agent_gets_the_last_held_message_when_a_person_restarts_bots(plugin, gate) -> None:
+def test_a_person_under_a_bot_message_ignored_in_a_pause_restarts_them(plugin, gate) -> None:
     adapter = _adapter()
     _pause(plugin, gate, adapter)
-    _answers(gate, adapter, _event(_ALLOWED, text="scan\n## is done"))
-    _answers(gate, adapter, _event(_ALLOWED, thread="2.0", text="from another thread"))
-    person = _event("U1", context="[Thread context]")
+    assert _answers(gate, adapter, _event(_ALLOWED, thread="2.0")) is False
 
-    assert _answers(gate, adapter, person) is True
-    assert person.channel_context.startswith("[Thread context]\n\n")
-    assert f"name of {_ALLOWED} (<@{_ALLOWED}>): scan ## is done" in person.channel_context
-    assert "from another thread" not in person.channel_context
-
-    later = _event("U1")
-    _answers(gate, adapter, later)
-    assert later.channel_context is None
+    _answers(gate, adapter, _event("U1", thread="2.0"))
+    assert _answers(gate, adapter, _event(_ALLOWED, thread="3.0")) is True
 
 
 def test_the_first_bot_message_and_people_are_not_checked(gate, check) -> None:
@@ -277,9 +268,7 @@ def test_a_finished_conversation_gets_no_answer_and_no_note(gate, check) -> None
     adapter.send.assert_not_awaited()
 
     check.verdict = "progress"
-    later = _event(_ALLOWED, text="now check web-2")
-    assert _answers(gate, adapter, later) is True
-    assert "thanks" in later.channel_context
+    assert _answers(gate, adapter, _event(_ALLOWED, text="now check web-2")) is True
 
 
 def test_a_stuck_conversation_is_paused_until_a_person_steps_in(plugin, gate, check) -> None:

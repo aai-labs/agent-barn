@@ -191,8 +191,9 @@ use `SLACK_ALLOW_BOTS`, which is process-wide and would reach the pod's Bots. Th
   sender must be confirmed as a person by Slack, so a failed lookup or an emoji
   reaction doesn't. If it happens during a check, the check's answer is ignored. An
   hour without bot messages clears the count, but not a pause.
-- With the next message it answers in a thread, the Agent also gets the last bot
-  message it left unanswered there, as context, unless that quiet hour has passed.
+- A bot's message the Agent doesn't answer, or takes as the answer to its question, stays
+  unread in Hermes. With the next message it gets in that thread, the Agent also gets
+  what is still unread there, from bots and people, up to Hermes' limit of the newest 30.
 - A bot's message always gets a turn of its own. While the thread is busy the plugin
   holds it, in order, instead of handing it to Hermes. Hermes would add it to the
   running turn or queue it behind one, and both keep the identity of the person who
@@ -204,8 +205,9 @@ use `SLACK_ALLOW_BOTS`, which is process-wide and would reach the pod's Bots. Th
 A person's message still joins a running turn as Hermes normally does, so one that
 joins a bot's turn runs under the bot's identity.
 
-Counts, pauses and held messages live in memory, so a restart clears them. Only the Parent
-Agent's copy of the plugin does this, and only for its own Slack adapter.
+Counts, pauses and bot messages waiting for a busy thread live in memory, so a restart
+clears them. Only the Parent Agent's copy of the plugin does this, and only for its own
+Slack adapter.
 
 The check is `POST /ingest/v1/agents/{agent_id}/bot-conversation/check`
 (`../../api/domains/communications/bot_conversation.py`), which says whether such a

@@ -32,7 +32,6 @@ CHECK_SENDER_CHARS = 200
 VERDICTS = {"progress", "finished", "stuck"}
 REVIEW_THREAD = "bg-review"
 PAUSE_NOTE = "I'm pausing my chat with other bots in this channel. @mention me in this thread to carry on."
-HELD_HEADER = "[Last bot message you did not answer. Background for the new message:]"
 
 
 @dataclass
@@ -47,7 +46,6 @@ class _BotChat:
     threads: set[str | None] = field(default_factory=set)
     last_at: float = 0.0
     paused: bool = False
-    held: dict[str | None, str] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -103,8 +101,6 @@ class BotGate:
         chat = self._current(key)
         starts_over = chat is None or not chat.messages or source.thread_id in chat.threads
         if starts_over and await self._is_person(adapter, event):
-            if chat:
-                _add_held(chat, event)
             self._chats[key] = _BotChat(opener=self._line("person", event), opener_thread=source.thread_id)
         return True
 
@@ -132,22 +128,18 @@ class BotGate:
                 if self._chats.get(key) is not chat:
                     continue
                 if verdict == "progress":
-                    _add_held(chat, event)
                     return True
-                line = self._line("bot", event)
-                text = self._inline_text(line["text"], max_chars=0)
-                chat.held[event.source.thread_id] = f"{line['sender']} (<@{event.source.user_id}>): {text}"
                 if verdict == "stuck" and not chat.paused:
                     await self._pause(adapter, event.source, chat)
                 return False
 
     async def _judge(self, chat, event, expected) -> str:
         chat.last_at = time.monotonic()
+        chat.threads.add(event.source.thread_id)
         if chat.paused:
             return "stuck"
         line, earlier = self._line("bot", event), list(chat.lines)
         chat.lines.append(line)
-        chat.threads.add(event.source.thread_id)
         chat.messages += 1
         if chat.messages > BOT_MESSAGE_LIMIT:
             return "stuck"
@@ -210,12 +202,6 @@ class BotGate:
             return False
         self._people.add(key)
         return True
-
-
-def _add_held(chat, event) -> None:
-    """Show the Agent the last bot message it left unanswered in this thread."""
-    if held := chat.held.pop(event.source.thread_id, None):
-        event.channel_context = "\n\n".join(filter(None, (event.channel_context, f"{HELD_HEADER}\n{held}")))
 
 
 def _check_with_api(messages) -> str | None:
@@ -413,6 +399,22 @@ def _apply_rules(ctx, slack):
         await super(SlackAdapter, adapter).handle_message(event)
 
     turns = BotTurns(start, clarify_gateway)
+    mark_read = SlackAdapter._set_thread_watermark
+
+    @wraps(mark_read)
+    def mark_read_except_bots(adapter, channel_id, thread_ts, user_id, watermark_ts, team_id=""):
+        """Hermes marks a thread as read during intake, before the gate has decided on a bot's message."""
+        if user_id not in allowed_bots or not handles_bots(adapter):
+            mark_read(adapter, channel_id, thread_ts, user_id, watermark_ts, team_id)
+
+    def mark_bot_message(adapter, event, *, read):
+        """Keep the thread unread when the Agent won't read this message, so Hermes adds it to the next one."""
+        source = event.source
+        thread = (source.chat_id, source.thread_id, source.user_id, source.scope_id or "")
+        if not read:
+            adapter._thread_rehydration_checked.discard(adapter._thread_rehydration_key(*thread))
+        elif event.message_id > adapter._get_thread_watermark(*thread):
+            mark_read(adapter, *thread[:3], event.message_id, thread[3])
 
     async def handle_message(adapter, event):
         if event.internal or not handles_bots(adapter):
@@ -423,7 +425,10 @@ def _apply_rules(ctx, slack):
             return
         key = session_key(adapter, source)
         expected = is_bot and turns.question(adapter, event, key) is not None
-        if not await gate.answers(adapter, event, expected=expected):
+        answers = await gate.answers(adapter, event, expected=expected)
+        if is_bot:
+            mark_bot_message(adapter, event, read=answers and not expected)
+        if not answers:
             return
         if is_bot:
             return await turns.run(adapter, event, key)
@@ -445,6 +450,7 @@ def _apply_rules(ctx, slack):
 
     if allowed_bots:
         SlackAdapter.handle_message = handle_message
+        SlackAdapter._set_thread_watermark = mark_read_except_bots
         ctx.register_hook("post_llm_call", remember_reply)
 
     intake = SlackAdapter._handle_slack_message
@@ -490,6 +496,8 @@ def _apply_rules(ctx, slack):
             SlackAdapter._handle_slack_message = intake
         if SlackAdapter.__dict__.get("handle_message") is handle_message:
             del SlackAdapter.handle_message
+        if SlackAdapter._set_thread_watermark is mark_read_except_bots:
+            SlackAdapter._set_thread_watermark = mark_read
         for name, (handler, guarded) in actions.items():
             if getattr(SlackAdapter, name) is guarded:
                 setattr(SlackAdapter, name, handler)

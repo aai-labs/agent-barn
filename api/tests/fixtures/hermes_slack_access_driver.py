@@ -78,6 +78,7 @@ def host(image: str) -> None:
             _run(image, settings, sorted(expected), "--check")
     _run(image, {"group_policy": "open", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-bots")
     _run(image, {"group_policy": "allowlist", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-bots")
+    _run(image, {"group_policy": "open", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-unread")
     for group_policy in ("open", "allowlist"):
         _run(image, {"group_policy": group_policy}, [], "--check-guard")
     print("hermes slack access contract ok")
@@ -135,9 +136,11 @@ def _runtime():
     reset_hermes_home_override(token)
     assert bot_adapter and type(bot_adapter) is not type(adapter), "the Bot has no protected adapter of its own"
 
-    adapter._bot_user_id = "UBOT"
-    adapter._client = AsyncMock()
-    adapter._app = SimpleNamespace(client=adapter._client)
+    client = AsyncMock()
+    for each in (adapter, bot_adapter):
+        each._bot_user_id = "UBOT"
+        each._client = client
+        each._app = SimpleNamespace(client=client)
     adapter._client.users_info.return_value = {"user": {"name": "test", "is_bot": False}}
 
     async def channel_info(*, channel):
@@ -155,8 +158,10 @@ def _runtime():
     adapter._client.conversations_info.side_effect = channel_info
     runner.adapters = {Platform.SLACK: adapter}
     runner.pairing_store = PairingStore()
-    adapter._message_handler = runner.receive
-    adapter.set_authorization_check(runner._make_adapter_auth_check(Platform.SLACK))
+    for each in (adapter, bot_adapter):
+        each._message_handler = runner.receive
+        each.set_authorization_check(runner._make_adapter_auth_check(Platform.SLACK))
+    runner.bot_adapter = bot_adapter
     return adapter, runner, received
 
 
@@ -295,6 +300,25 @@ def _check_api() -> list:
     return asked
 
 
+async def _ask(adapter, event) -> str:
+    """The Agent asks a question in the running turn, and gets the answer."""
+    import asyncio
+
+    from tools import clarify_gateway  # ty: ignore[unresolved-import]
+
+    (key,) = adapter._active_sessions
+    clarify_gateway.register(event.message_id, key, "Where?", ["staging", "production"])
+    return await asyncio.to_thread(clarify_gateway.wait_for_response, event.message_id, 5)
+
+
+async def _settled(condition) -> None:
+    import asyncio
+
+    async with asyncio.timeout(5):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
 def check_bots() -> None:
     import asyncio
     import contextvars
@@ -322,13 +346,12 @@ def check_bots() -> None:
     async def turn(event):
         await runner.receive(event)
         source = event.source
-        tokens = set_session_vars(
-            platform="slack",
-            chat_id=source.chat_id,
-            scope_id=source.scope_id or "",
-            thread_id=source.thread_id,
-            session_key=next(key for key in adapter._active_sessions if source.thread_id in key),
-        )
+        key = next(key for key in adapter._active_sessions if source.thread_id in key)
+        place = {"chat_id": source.chat_id, "scope_id": source.scope_id or "", "thread_id": source.thread_id}
+        tokens = set_session_vars(platform="slack", session_key=key.replace(":main:", ":bot:", 1), **place)
+        invoke_hook("post_llm_call", platform="slack", assistant_response="a Bot's reply")
+        clear_session_vars(tokens)
+        tokens = set_session_vars(platform="slack", session_key=key, **place)
         for platform, reply in (("subagent", "a helper's result"), ("slack", "NO_REPLY"), ("slack", "my reply")):
             invoke_hook("post_llm_call", platform=platform, assistant_response=reply)
         review = threading.Thread(
@@ -342,25 +365,19 @@ def check_bots() -> None:
         if "long job" in event.text:
             await finish.wait()
         if "ask me" in event.text:
-            (key,) = adapter._active_sessions
-            clarify_gateway.register(event.message_id, key, "Where?", ["staging", "production"])
-            replies.append(await asyncio.to_thread(clarify_gateway.wait_for_response, event.message_id, 5))
+            replies.append(await _ask(adapter, event))
 
     adapter._message_handler = turn
+    settled = _settled
 
-    async def settled(condition):
-        async with asyncio.timeout(5):
-            while not condition():
-                await asyncio.sleep(0.01)
-
-    async def post(user, text="<@UBOT> hello", *, deliveries=1, wait=True, **fields):
+    async def post(user, text="<@UBOT> hello", *, to=adapter, deliveries=1, wait=True, **fields):
         before = len(received)
         event = {"type": "message", "channel_type": "channel", "channel": "C1", "user": user, "text": text}
         event |= {"ts": f"{next(clock)}.0", "client_msg_id": "c", **fields}
         for _ in range(deliveries):
-            await adapter._handle_slack_message(dict(event))
+            await to._handle_slack_message(dict(event))
         if wait:
-            await settled(lambda: not adapter._active_sessions)
+            await settled(lambda: not to._active_sessions)
         return received[before:]
 
     async def scenario():
@@ -392,11 +409,10 @@ def check_bots() -> None:
         assert adapter.send.await_args.kwargs["metadata"] == {"thread_id": "100.0"}
 
         assert len(await post("U1")) == 1, "a person was not answered during a pause"
-        refused = await post("UALLOWED", "<@UBOT> held last", thread_ts="100.0", **marked)
+        refused = await post("UALLOWED", thread_ts="100.0", **marked)
         assert not refused, "a person elsewhere restarted the bots"
         (person,) = await post("U1", "<@UBOT> carry on", thread_ts="100.0")
         assert person.allow_gateway_control, "a person lost commands"
-        assert "held last" in person.channel_context, "the Agent did not get the held message"
         assert len(await post("UALLOWED", thread_ts="100.0", **marked)) == 1, "a person did not restart the bots"
 
     async def waiting():
@@ -420,25 +436,39 @@ def check_bots() -> None:
 
     async def questions():
         bot = {"bot_id": "B1", "app_id": "A1", "channel": "C3", "thread_ts": "300.0", "wait": False}
-        for answer, expected in (("2", "production"), ("the test server", "the test server")):
+        for answer, expected in (("2", "production"), ("the test server, thanks", "the test server, thanks")):
             await post("UALLOWED", "<@UBOT> ask me", **bot)
             await settled(lambda: clarify_gateway._entries)
             await post("UALLOWED", f"<@UBOT> {answer}", **bot)
             await settled(lambda: not adapter._active_sessions)
             assert replies.pop() == expected, "a bot could not answer its question"
 
-        await post("U1", "<@UBOT> ask me", channel="C3", thread_ts="300.0", wait=False)
-        await settled(lambda: clarify_gateway._entries)
-        await post("UALLOWED", "<@UBOT> 2", **bot)
-        (question,) = clarify_gateway._entries
-        assert clarify_gateway.resolve_gateway_clarify(question, "staging"), "a bot answered a person's question"
-        await settled(lambda: not adapter._active_sessions)
+        person = {"channel": "C3", "thread_ts": "300.0", "wait": False}
+        for asker, fields in (("U1", person), ("UALLOWED", bot)):
+            await post(asker, "<@UBOT> ask me", **fields)
+            await settled(lambda: clarify_gateway._entries)
+            if asker == "UALLOWED":
+                await post("U1", "<@UBOT> hold on", **person)
+            await post("UALLOWED", "<@UBOT> 2", **bot)
+            for question in list(clarify_gateway._entries):
+                clarify_gateway.resolve_gateway_clarify(question, "staging")
+            await settled(lambda: replies)
+            assert replies.pop() == "staging", f"a bot answered a question in {asker}'s turn that wasn't for it"
+            await settled(lambda: "2" in received[-1].text and not adapter._active_sessions)
+
+    async def bot_profiles():
+        before = len(asked)
+        adapter.set_owner_profile("bot")
+        for each in (adapter, runner.bot_adapter):
+            for _ in range(2):
+                assert await post("UALLOWED", "<@UBOT> again", to=each, channel="C4", bot_id="B1", app_id="A1")
+        adapter.set_owner_profile(None)
+        assert len(asked) == before, "the Parent Agent's bot rules reached a Bot"
 
     async def closed():
         for _ in range(12):
-            assert not await post("UALLOWED", thread_ts="100.0", bot_id="B1", app_id="A1"), (
-                "a closed channel let a bot in"
-            )
+            refused = await post("UALLOWED", "<@UBOT> again", thread_ts="100.0", bot_id="B1", app_id="A1")
+            assert not refused, "a closed channel let a bot in"
         adapter.send.assert_not_awaited()
 
     async def everything():
@@ -447,11 +477,103 @@ def check_bots() -> None:
         await scenario()
         await waiting()
         await questions()
+        await bot_profiles()
 
     asyncio.run(everything())
     print("PASS allowed bots")
 
 
+def check_unread() -> None:
+    import asyncio
+    import itertools
+    import tempfile
+    import time
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+
+    adapter, runner, received = _runtime()
+    _check_api()
+    from gateway.session import SessionStore  # ty: ignore[unresolved-import]
+    from tools import clarify_gateway  # ty: ignore[unresolved-import]
+
+    store = SessionStore(Path(tempfile.mkdtemp()), runner.config)
+    adapter.set_session_store(store)
+    adapter.send = AsyncMock(return_value=SimpleNamespace(success=True, error=None))
+    adapter._client.users_info.side_effect = lambda *, user: {"user": {"name": user, "is_bot": user == "UALLOWED"}}
+    clock = itertools.count(1001)
+    threads = {}
+
+    async def thread_messages(*, ts, **_):
+        return {"ok": True, "messages": list(threads[ts])}
+
+    adapter._client.conversations_replies.side_effect = thread_messages
+
+    async def turn(event):
+        store.get_or_create_session(event.source)
+        await runner.receive(event)
+        if "ask me" in event.text:
+            await _ask(adapter, event)
+
+    adapter._message_handler = turn
+
+    async def post(user, text, thread=None, wait=True):
+        ts, before = f"{next(clock)}.000000", len(received)
+        event = {"type": "message", "channel_type": "channel", "channel": "C1", "user": user, "text": text, "ts": ts}
+        event["team"] = "T1"
+        if user == "UALLOWED":
+            event |= {"bot_id": "B1", "app_id": "A1"}
+        if thread:
+            event["thread_ts"] = thread
+        threads.setdefault(thread or ts, []).append(event)
+        await adapter._handle_slack_message(dict(event))
+        if wait:
+            await _settled(lambda: not adapter._active_sessions)
+        return ts, received[before:]
+
+    async def refused(thread):
+        _, turns = await post("UALLOWED", "<@UBOT> thanks", thread)
+        assert not turns, "a thank-you got an answer"
+
+    async def scenario():
+        now = time.monotonic
+        for case, refusals, later in (
+            ("nothing in between", 0, 0),
+            ("a refused bot message", 1, 0),
+            ("two refused bot messages", 2, 0),
+            ("a refused bot message and a quiet hour", 1, 4000),
+            ("a bot's answer to a question", 0, 0),
+        ):
+            asks = "question" in case
+            thread, _ = await post("U1", "<@UBOT> hello")
+            await post("UALLOWED", f"<@UBOT> {'ask me' if asks else 'first'}", thread, wait=not asks)
+            if asks:
+                await _settled(lambda: clarify_gateway._entries)
+            await post("U1", "use staging, not production", thread, wait=not asks)
+            if asks:
+                await post("UALLOWED", "<@UBOT> 2", thread)
+            for _ in range(refusals):
+                await refused(thread)
+            with patch("time.monotonic", lambda later=later: now() + later):
+                _, (person,) = await post("U1", "<@UBOT> now deploy it", thread)
+            context = person.channel_context or ""
+            assert "use staging, not production" in context, f"{case} hid a person's message"
+            assert context.count("thanks") == refusals, f"{case}: {context}"
+
+        await post("UALLOWED", "<@UBOT> first", thread)
+        await refused(thread)
+        _, (bot,) = await post("UALLOWED", "<@UBOT> next item", thread)
+        assert "thanks" in bot.channel_context, "the Agent did not get the message it left unanswered"
+        _, (bot,) = await post("UALLOWED", "<@UBOT> another item", thread)
+        assert not bot.channel_context, "the Agent got a message twice"
+        await refused(thread)
+        adapter.config.extra["thread_require_mention"] = False
+        _, (person,) = await post("U1", "what did it say?", thread)
+        assert "thanks" in (person.channel_context or ""), "an untagged reply hid the message left unanswered"
+
+    asyncio.run(scenario())
+    print("PASS unread messages")
+
+
 if __name__ == "__main__":
-    modes = {"--check": check, "--check-bots": check_bots, "--check-guard": check_guard}
+    modes = {"--check": check, "--check-bots": check_bots, "--check-unread": check_unread, "--check-guard": check_guard}
     modes.get(sys.argv[1], lambda: host(sys.argv[1]))()
