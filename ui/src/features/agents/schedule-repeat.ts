@@ -146,7 +146,10 @@ export function describeRepeat(repeat: Repeat): string {
     case "minutes":
       return repeat.every === 1 ? "Every minute" : `Every ${repeat.every} minutes`;
     case "hours":
-      return repeat.every === 1 ? "Every hour" : `Every ${repeat.every} hours`;
+      if (repeat.every === 1) return "Every hour";
+      // Longer intervals read in days: OpenClaw's weekly review is `every 7d`.
+      if (repeat.every > 24 && repeat.every % 24 === 0) return `Every ${repeat.every / 24} days`;
+      return `Every ${repeat.every} hours`;
     case "daily":
       return `Every day at ${formatTime(repeat.time)}`;
     case "weekdays":

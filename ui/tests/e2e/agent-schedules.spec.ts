@@ -227,9 +227,15 @@ test.describe("Agent schedules", () => {
   });
 
   test("a whole number of days reads back as the hours picked", async ({ page }) => {
-    await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, schedule: "every 1d" })] });
+    await openSchedules(page, {
+      schedules: [
+        mockSchedule({ agent_id: MOCK_AGENT_ID, schedule: "every 1d" }),
+        mockSchedule({ agent_id: MOCK_AGENT_ID, id: "job-2", name: "weekly-review", schedule: "every 7d" }),
+      ],
+    });
 
     await expect(row(page, "blocker-scan")).toContainText("Every 24 hours");
+    await expect(row(page, "weekly-review")).toContainText("Every 7 days");
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
     await expect(editForm(page).getByLabel("Every")).toHaveValue("24");
   });
