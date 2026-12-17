@@ -987,6 +987,10 @@ def installed_skills() -> list[dict]:
     ]
 
 
+def _dicts(value: object) -> list[dict]:
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
 def installed_tools() -> list[dict]:
     """The tools an OpenClaw job can be limited to: the Agent's own tool catalog, plugins'
     included. Hermes fixes a job's tools when it is created, so it has none to offer."""
@@ -994,13 +998,12 @@ def installed_tools() -> list[dict]:
         raise ScheduleConflictError("This agent's jobs keep the tools they were created with")
     _, _, agent = RUNTIME_MODEL.partition("/")
     catalog = _openclaw_gateway("tools.catalog", {} if agent in ("", "default") else {"agentId": agent})
-    groups = catalog.get("groups") if isinstance(catalog, dict) else None
+    groups = _dicts(catalog.get("groups") if isinstance(catalog, dict) else None)
     return [
         {"name": tool["id"], "description": str(tool.get("description") or ""), "group": str(group.get("label") or "")}
-        for group in groups or []
-        if isinstance(group, dict)
-        for tool in group.get("tools") or []
-        if isinstance(tool, dict) and isinstance(tool.get("id"), str)
+        for group in groups
+        for tool in _dicts(group.get("tools"))
+        if isinstance(tool.get("id"), str)
     ]
 
 

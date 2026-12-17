@@ -34,6 +34,9 @@ MAX_PROMPT_LENGTH = 5_000
 MAX_LISTED_PROMPT = 20_000
 MAX_JOB_SKILLS = 50
 SkillName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9._-]{1,100}$")]
+# OpenClaw tool ids, plugins' and MCP servers' included; the Agent checks them against its catalog.
+ToolName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9._:-]{1,100}$")]
+MAX_JOB_TOOLS = 200
 _EVERY = re.compile(r"every [1-9][0-9]{0,4}[mhd]")
 _ZONE = re.compile(r"[A-Za-z0-9_+\-]+(?:/[A-Za-z0-9_+\-]+)*")
 # Minute, hour, day of month, month, day of week (0 and 7 are Sunday).
@@ -80,25 +83,6 @@ def valid_schedule(text: str) -> bool:
     )
 
 
-class ToolGroup(enum.StrEnum):
-    """OpenClaw's documented tool groups: the only names an edit may limit a job's tools to, since
-    OpenClaw stores any name without checking it."""
-
-    COMMANDS = "group:runtime"
-    FILES = "group:fs"
-    SESSIONS = "group:sessions"
-    GITHUB = "group:github"
-    MEMORY = "group:memory"
-    WEB = "group:web"
-    SCREEN = "group:ui"
-    AUTOMATION = "group:automation"
-    MESSAGING = "group:messaging"
-    DEVICES = "group:nodes"
-    AGENTS = "group:agents"
-    MEDIA = "group:media"
-    PLUGINS = "group:plugins"
-
-
 class ScheduleEdit(PydanticBaseModel):
     """What may be changed in a job: its timing, what it asks the Agent to do, and what it may use."""
 
@@ -110,8 +94,8 @@ class ScheduleEdit(PydanticBaseModel):
     timezone: str | None = Field(default=None, max_length=64)
     # Skills attached to a Hermes job, replacing those it has; OpenClaw refuses them.
     skills: list[SkillName] | None = Field(default=None, max_length=MAX_JOB_SKILLS)
-    # The tool groups an OpenClaw job is limited to, or "all" for every tool; Hermes refuses them.
-    tools: Literal["all"] | Annotated[list[ToolGroup], Field(min_length=1, max_length=len(ToolGroup))] | None = None
+    # The tools an OpenClaw job is limited to, or "all" for every tool; Hermes refuses them.
+    tools: Literal["all"] | Annotated[list[ToolName], Field(min_length=1, max_length=MAX_JOB_TOOLS)] | None = None
 
     @field_validator("schedule", "prompt")
     @classmethod
@@ -257,3 +241,17 @@ class AgentSkillRead(PydanticBaseModel):
 
 class AgentSkillsRead(PydanticBaseModel):
     skills: list[AgentSkillRead] = Field(default_factory=list, max_length=1_000)
+
+
+class AgentToolRead(PydanticBaseModel):
+    """A tool in an OpenClaw Agent's catalog, which one of its jobs can be limited to."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: ToolName
+    description: str = Field(default="", max_length=2_000)
+    group: str = Field(default="", max_length=200)
+
+
+class AgentToolsRead(PydanticBaseModel):
+    tools: list[AgentToolRead] = Field(default_factory=list, max_length=1_000)

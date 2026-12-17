@@ -8,6 +8,7 @@ from api.domains.agent_schedules.models import (
     SCHEDULE_ID_PATTERN,
     AgentSchedulesRead,
     AgentSkillsRead,
+    AgentToolsRead,
     ScheduleAction,
     ScheduleEdit,
 )
@@ -41,6 +42,16 @@ def list_agent_schedule_skills(
 ):
     """The skills one of the Agent's jobs can attach; none when its runtime has no per-job skills."""
     return service.installed_skills(agent_id, context)
+
+
+@agent_schedules_router.get("/tools", response_model=AgentToolsRead)
+def list_agent_schedule_tools(
+    agent_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentScheduleService, Injected(AgentScheduleService)],
+):
+    """The tools one of the Agent's jobs can be limited to; none when its runtime has no per-job tools."""
+    return service.installed_tools(agent_id, context)
 
 
 @agent_schedules_router.post("/{schedule_id}/pause", status_code=status.HTTP_204_NO_CONTENT)

@@ -611,6 +611,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/tools",
+    "list_agent_schedule_tools_organizations__organization_id__agents__agent_id__schedules_tools_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/share",
     "get_agent_share_settings_organizations__organization_id__agents__agent_id__share_get"
   ],

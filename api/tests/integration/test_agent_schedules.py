@@ -85,6 +85,14 @@ class _Pod:
         if method == "GET" and path.endswith("/skills"):
             code, skills = self.skills
             return code, json.dumps({"skills": skills}).encode(), {}
+        if method == "GET" and path.endswith("/tools"):
+            return (
+                200,
+                json.dumps(
+                    {"tools": [{"name": "web_search", "description": "Search the web", "group": "Web"}]}
+                ).encode(),
+                {},
+            )
         if method == "GET":
             return 200, json.dumps({"schedules": self.jobs_by_port.get(port, [])}).encode(), {}
         return self.change_status, b"", {}
@@ -368,8 +376,8 @@ def test_a_bots_schedule_is_edited_through_the_bots_own_trigger_server():
         {"skills": ["not a skill name!"]},
         {"skills": [f"skill-{index}" for index in range(51)]},
         {"tools": []},
-        {"tools": ["group:nope"]},
-        {"tools": ["exec"]},
+        {"tools": ["not a tool name!"]},
+        {"tools": [f"tool_{index}" for index in range(201)]},
         {"tools": "some"},
     ],
 )
@@ -590,13 +598,13 @@ def test_a_listing_carries_a_jobs_skills_and_tool_limit():
     with given(
         agent_memory_api_setup(
             _running(),
-            the_pod_answers({8082: [_job(skills=["himalaya"]), _job("job-2", "inbox", tools=["group:web"])]}),
+            the_pod_answers({8082: [_job(skills=["himalaya"]), _job("job-2", "inbox", tools=["web_search"])]}),
         )
     ) as context:
         schedules = {entry["id"]: entry for entry in _list(context).json()["schedules"]}
 
         assert_that((schedules["job-1"]["skills"], schedules["job-1"]["tools"]), equal_to((["himalaya"], None)))
-        assert_that((schedules["job-2"]["skills"], schedules["job-2"]["tools"]), equal_to((None, ["group:web"])))
+        assert_that((schedules["job-2"]["skills"], schedules["job-2"]["tools"]), equal_to((None, ["web_search"])))
 
 
 @pytest.mark.parametrize(
@@ -604,7 +612,7 @@ def test_a_listing_carries_a_jobs_skills_and_tool_limit():
     [
         {"skills": ["himalaya", "github-auth"]},
         {"skills": []},
-        {"tools": ["group:web", "group:memory"]},
+        {"tools": ["web_search", "agentbarn_task"]},
         {"tools": "all"},
     ],
 )
@@ -662,3 +670,15 @@ def test_a_viewer_cannot_list_skills_to_attach():
     ) as context:
         assert_that(_skills(context).status_code, equal_to(status.HTTP_403_FORBIDDEN))
         assert_that(context.pod.calls, has_length(0))
+
+
+def test_the_tools_a_job_can_be_limited_to_are_read_from_the_pod():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        response = context.client.get(_url(context, None, "/tools"), headers=_auth(context))
+
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(
+            response.json(),
+            equal_to({"tools": [{"name": "web_search", "description": "Search the web", "group": "Web"}]}),
+        )
+        assert_that(context.pod.calls, equal_to([(8082, "/agent-triggers/v1/tools", "GET")]))
