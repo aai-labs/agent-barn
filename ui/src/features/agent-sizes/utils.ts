@@ -12,6 +12,8 @@ export const agentSizesKey = {
 export const MIB = 1024 ** 2;
 
 // The API's bounds, so the dialog refuses what the API would.
+export const MIN_CPU_MILLICORES = 50;
+export const MIN_MEMORY_BYTES = 256 * MIB;
 export const MAX_CPU_MILLICORES = 64_000;
 export const MAX_MEMORY_BYTES = 256 * 1024 ** 3;
 

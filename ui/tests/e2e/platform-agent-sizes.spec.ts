@@ -83,13 +83,13 @@ test.describe("Platform Agent sizes (platform_admin)", () => {
       Name: "Lopsided",
       "CPU request (vCPU)": "2",
       "CPU limit (vCPU)": "1",
-      "Memory request (MiB)": "512",
+      "Memory request (MiB)": "128",
       "Memory limit (MiB)": "abc",
     });
     await sizesPage.submit();
 
     await expect(sizesPage.dialog()).toContainText("The request can't be more than the limit.");
-    await expect(sizesPage.dialog()).toContainText("Enter whole MiB above 0");
+    await expect(sizesPage.dialog()).toContainText("Enter whole MiB from 256 to 262144.");
     expect(writes).toEqual([]);
   });
 

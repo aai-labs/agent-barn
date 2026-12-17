@@ -14,7 +14,7 @@ import {
 
 import { useAgentSizeActions } from "../hooks/use-agent-sizes";
 import type { AgentSize, AgentSizeValues } from "../schemas";
-import { MAX_CPU_MILLICORES, MAX_MEMORY_BYTES, MIB } from "../utils";
+import { MAX_CPU_MILLICORES, MAX_MEMORY_BYTES, MIB, MIN_CPU_MILLICORES, MIN_MEMORY_BYTES } from "../utils";
 
 const DECIMAL = /^\d+(\.\d{1,3})?$/;
 const WHOLE = /^\d+$/;
@@ -38,16 +38,16 @@ function parse(text: Record<FieldKey, string>): { values: AgentSizeValues | null
   const cpu = (key: FieldKey) => {
     const value = text[key].trim();
     const millicores = DECIMAL.test(value) ? Math.round(Number(value) * 1000) : Number.NaN;
-    if (!(millicores > 0) || millicores > MAX_CPU_MILLICORES) {
-      errors[key] = `Enter a number of vCPU above 0 and up to ${MAX_CPU_MILLICORES / 1000}.`;
+    if (!(millicores >= MIN_CPU_MILLICORES) || millicores > MAX_CPU_MILLICORES) {
+      errors[key] = `Enter from ${MIN_CPU_MILLICORES / 1000} to ${MAX_CPU_MILLICORES / 1000} vCPU.`;
     }
     return millicores;
   };
   const memory = (key: FieldKey) => {
     const value = text[key].trim();
     const bytes = WHOLE.test(value) ? Number(value) * MIB : Number.NaN;
-    if (!(bytes > 0) || bytes > MAX_MEMORY_BYTES) {
-      errors[key] = `Enter whole MiB above 0 and up to ${MAX_MEMORY_BYTES / MIB}.`;
+    if (!(bytes >= MIN_MEMORY_BYTES) || bytes > MAX_MEMORY_BYTES) {
+      errors[key] = `Enter whole MiB from ${MIN_MEMORY_BYTES / MIB} to ${MAX_MEMORY_BYTES / MIB}.`;
     }
     return bytes;
   };
