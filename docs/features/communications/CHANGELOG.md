@@ -21,7 +21,8 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 - Added: OpenClaw Agents and Bots can't use it. The API refuses a filled list on create and update, and the form leaves the field out.
 - Added: the `bots` directory kind for Slack, which lists only active bot users. The form's Browse button on Allowed bots uses it, before and after the Connection is saved.
 - Added: Hermes Agents answer an allowed bot that @mentions them in a channel, and pause after 10 bot messages there until a person writes in the bots' thread. See [Mention gating](../../architecture/runtime-and-deployment.md#mention-gating). Restart an affected Agent to apply it; no base-image rebuild is needed.
-- In transition: a bot's message that arrives while the Agent is working can still join the running turn, and a bot can't answer a question the Agent asks it. Later slices change both, and replace the fixed limit with a check of whether the conversation is still useful.
+- Added: an allowed bot's message waits for the thread to be free and gets a turn of its own, so it never runs inside a person's turn or under their identity. A bot can answer a question the Agent asked in that bot's own turn. After a pause, the Agent also gets the last bot message it held back.
+- In transition: later slices replace the fixed limit with a check of whether the conversation is still useful.
 
 ### 2026-12-14 — AF-510 — Approval prompts in the Journal — PR pending
 

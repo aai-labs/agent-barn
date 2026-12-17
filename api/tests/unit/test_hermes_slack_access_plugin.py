@@ -27,7 +27,11 @@ def plugin(monkeypatch):
 
 @pytest.fixture
 def gate(plugin):
-    return plugin.BotGate(frozenset({_ALLOWED, _ALLOWED_TOO}), lambda message: message.get("text", ""))
+    return plugin.BotGate(frozenset({_ALLOWED, _ALLOWED_TOO}), lambda message: message.get("text", ""), _inline)
+
+
+def _inline(text, max_chars=240):
+    return " ".join(text.split())
 
 
 def _adapter(people=("U1",), bots=()):
@@ -55,11 +59,19 @@ def _slack(user, text=f"<@{_AGENT}> scan", channel="C1", **fields):
     return {"user": user, "text": text, "channel": channel, **fields}
 
 
-def _event(user, thread="1.0", channel="C1", chat_type="group", raw=None):
+def _event(user, thread="1.0", channel="C1", chat_type="group", raw=None, text="scan", context=None):
     return SimpleNamespace(
         source=SimpleNamespace(
-            user_id=user, chat_id=channel, scope_id="T1", thread_id=thread, chat_type=chat_type, profile=None
+            user_id=user,
+            user_name=f"name of {user}",
+            chat_id=channel,
+            scope_id="T1",
+            thread_id=thread,
+            chat_type=chat_type,
+            profile=None,
         ),
+        text=text,
+        channel_context=context,
         raw_message=raw or {},
         internal=False,
         allow_gateway_control=True,
@@ -109,7 +121,7 @@ def test_a_refused_bot_is_logged_only_when_it_addressed_the_agent(gate, caplog) 
 
 
 def test_without_allowed_bots_people_cost_no_extra_lookup(plugin) -> None:
-    gate = plugin.BotGate(frozenset(), lambda message: message.get("text", ""))
+    gate = plugin.BotGate(frozenset(), lambda message: message.get("text", ""), _inline)
     adapter = _adapter()
 
     assert _admits(gate, adapter, _slack("U1")) is True
@@ -176,6 +188,23 @@ def test_nobody_else_restarts_them_but_is_still_answered(plugin, gate, event) ->
     assert _answers(gate, adapter, _event(_ALLOWED)) is False
 
 
+def test_the_agent_gets_the_last_held_message_when_a_person_restarts_bots(plugin, gate) -> None:
+    adapter = _adapter()
+    _pause(plugin, gate, adapter)
+    _answers(gate, adapter, _event(_ALLOWED, text="scan\n## is done"))
+    _answers(gate, adapter, _event(_ALLOWED, thread="2.0", text="from another thread"))
+    person = _event("U1", context="[Thread context]")
+
+    assert _answers(gate, adapter, person) is True
+    assert person.channel_context.startswith("[Thread context]\n\n")
+    assert f"name of {_ALLOWED} (<@{_ALLOWED}>): scan ## is done" in person.channel_context
+    assert "from another thread" not in person.channel_context
+
+    later = _event("U1")
+    _answers(gate, adapter, later)
+    assert later.channel_context is None
+
+
 def test_a_quiet_hour_clears_the_count_but_not_a_pause(plugin, gate) -> None:
     adapter = _adapter()
     for _ in range(plugin.BOT_MESSAGE_LIMIT):
@@ -201,3 +230,132 @@ def test_only_the_parent_agents_copy_handles_bots(tmp_path, plugin) -> None:
     assert plugin._is_bot_profile(tmp_path / "profiles" / "bot-a" / "plugins" / "slack" / "__init__.py") is True
     assert plugin._is_bot_profile(tmp_path / "data" / "plugins" / "slack" / "__init__.py") is False
     assert plugin._is_bot_profile(Path("/slack-access/__init__.py")) is False
+
+
+class _Task:
+    def done(self) -> bool:
+        return False
+
+
+class _Questions:
+    """The parts of Hermes' clarify_gateway the plugin uses, for one pending question."""
+
+    def __init__(self, accepts=True):
+        self.accepts = accepts
+        self.answers = []
+
+    def get_pending_for_session(self, key, *, include_choice_prompts):
+        return None if self.answers else SimpleNamespace(clarify_id="q1")
+
+    def resolve_text_response_for_session(self, key, text):
+        if self.accepts:
+            self.answers.append(text)
+        return self.accepts
+
+    def resolve_gateway_clarify(self, clarify_id, text):
+        self.answers.append(text)
+        return True
+
+
+def _turns(plugin, monkeypatch, questions=None):
+    monkeypatch.setattr(plugin, "BUSY_CHECK_SECONDS", 0)
+    started = []
+
+    async def start(adapter, event):
+        started.append(event.text)
+        adapter._active_sessions["s"] = object()
+        adapter._session_tasks["s"] = _Task()
+
+    adapter: Any = SimpleNamespace(
+        _active_sessions={},
+        _session_tasks={},
+        _background_tasks=set(),
+        _heal_stale_session_lock=lambda key: False,
+        resume_typing_for_chat=lambda chat_id: None,
+    )
+    idle = questions or SimpleNamespace(get_pending_for_session=lambda key, *, include_choice_prompts: None)
+    return plugin.BotTurns(start, idle), adapter, started
+
+
+async def _settle() -> None:
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+def test_bot_messages_wait_for_the_running_turn_and_keep_their_order(plugin, monkeypatch) -> None:
+    turns, adapter, started = _turns(plugin, monkeypatch)
+
+    async def scenario():
+        adapter._active_sessions["s"] = object()
+        await turns.run(adapter, _event(_ALLOWED, text="first"), "s")
+        await turns.run(adapter, _event(_ALLOWED_TOO, text="second"), "s")
+        await _settle()
+        assert started == []
+
+        del adapter._active_sessions["s"]
+        await _settle()
+        assert started == ["first"]
+
+        del adapter._active_sessions["s"]
+        await _settle()
+        assert started == ["first", "second"]
+        assert not adapter._background_tasks
+
+    asyncio.run(scenario())
+
+
+def test_a_failing_start_does_not_lose_the_next_message(plugin, monkeypatch) -> None:
+    turns, adapter, started = _turns(plugin, monkeypatch)
+    start = turns._start
+
+    async def flaky(adapter, event):
+        if event.text == "first":
+            raise RuntimeError("boom")
+        await start(adapter, event)
+
+    turns._start = flaky
+
+    async def scenario():
+        adapter._active_sessions["s"] = object()
+        await turns.run(adapter, _event(_ALLOWED, text="first"), "s")
+        await turns.run(adapter, _event(_ALLOWED, text="second"), "s")
+        del adapter._active_sessions["s"]
+        await _settle()
+        assert started == ["second"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("accepts", [True, False], ids=["a listed choice", "its own words"])
+def test_a_bot_answers_the_question_its_own_turn_asked(plugin, monkeypatch, accepts) -> None:
+    questions = _Questions(accepts)
+    turns, adapter, started = _turns(plugin, monkeypatch, questions)
+
+    async def scenario():
+        await turns.run(adapter, _event(_ALLOWED, text="scan"), "s")
+        await turns.run(adapter, _event(_ALLOWED, text="staging"), "s")
+
+    asyncio.run(scenario())
+    assert started == ["scan"]
+    assert questions.answers == ["staging"]
+
+
+@pytest.mark.parametrize("case", ["a person's turn", "another bot's turn", "a person joined in"])
+def test_a_bot_cannot_answer_a_question_for_someone_else(plugin, monkeypatch, case) -> None:
+    questions = _Questions()
+    turns, adapter, started = _turns(plugin, monkeypatch, questions)
+
+    async def scenario():
+        if case == "a person's turn":
+            await turns._start(adapter, _event("U1", text="deploy"))
+        else:
+            await turns.run(adapter, _event(_ALLOWED_TOO if "another" in case else _ALLOWED, text="deploy"), "s")
+        if case == "a person joined in":
+            turns.person_joined(adapter, "s")
+        await turns.run(adapter, _event(_ALLOWED, text="yes"), "s")
+        for task in adapter._background_tasks:
+            task.cancel()
+
+    asyncio.run(scenario())
+    assert started == ["deploy"]
+    assert questions.answers == []

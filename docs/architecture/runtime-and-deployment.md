@@ -185,8 +185,20 @@ use `SLACK_ALLOW_BOTS`, which is process-wide and would reach the pod's Bots. Th
 - A person writing to the Agent in one of the threads the bots used restarts them. The
   sender must be confirmed as a person by Slack, so a failed lookup or an emoji
   reaction doesn't. An hour without bot messages clears the count, but not a pause.
+  If bots were paused, the Agent also gets the last bot message it held back in that
+  thread, as context for the person's message.
+- A bot's message always gets a turn of its own. While the thread is busy the plugin
+  holds it, in order, instead of handing it to Hermes. Hermes would add it to the
+  running turn or queue it behind one, and both keep the identity of the person who
+  started that turn, which [chat grants](../features/chat-grants.md#slack) rely on.
+- If the Agent asks a question in a bot's own turn, that bot's next message answers it.
+  A bot can't answer a question from anyone else's turn, or once a person has written
+  into its turn.
 
-Counts and pauses live in memory, so a restart clears them. Only the Parent
+A person's message still joins a running turn as Hermes normally does, so one that
+joins a bot's turn runs under the bot's identity.
+
+Counts, pauses and held messages live in memory, so a restart clears them. Only the Parent
 Agent's copy of the plugin does this, and only for its own Slack adapter.
 
 Shared-room admission is a Platform Plugin concern. Plugin settings define provider-specific restrictions. Discord exposes Hermes' native user, role, and channel gates plus an explicit Allow all users switch. A user allowlist applies in DMs and server messages; channel and role gates apply in server messages. There are no separate guild or DM policy switches. Discord's **Require @mention** setting (on by default) decides whether server messages need a mention of the bot, in parent channels and on Hermes in threads too. Listen-in channels ignore it. Native Hermes receives those gates directly and owns Discord admission; native OpenClaw receives them as a wildcard `guilds["*"]` entry (users, roles, channels) plus a DM `allowFrom`. The Agent Barn observer is telemetry-only on both. Native Telegram keeps the DM and group policies and requires a mention or reply to the bot in groups, never in DMs, except in listen-in groups, where privacy mode must be off so the bot sees every message. Runtime-owned Teams keeps policy enforcement at the authenticated public relay because the runtimes must accept the activity unchanged for Bot Framework lifecycle and Adaptive Card handling. Slack channel messages require a direct bot mention and expose a schema-driven thread policy: `every_message` requires a mention on every thread reply, while `start_only` admits unmentioned replies only after a matching Connection-scoped thread has persisted Agent state. Slack admission runs in the native gateway using the projected Connection restrictions; observers remain telemetry-only. Updating a native Connection restarts a running Agent because its credentials and policy are projected only at boot; Web Chat and Email changes keep their Communications configuration path.
