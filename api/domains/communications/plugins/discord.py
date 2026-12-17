@@ -61,8 +61,9 @@ class DiscordSettings(PlatformSettings):
         title="Listen-in channels",
         description=(
             "Channel IDs where the Agent reads every message without an @mention and posts only when it has "
-            "something useful to add, such as a correction or missing context. Each message there costs one model "
-            "turn, even when the Agent stays silent. When Allowed channels is set, these must be in it. "
+            "something useful to add, such as a correction or missing context. It may check facts with all of its "
+            "tools there, unless an Owner or Admin limits them under Listen-in tools on the Agent's profile. Each "
+            "message there costs one model turn, even when the Agent stays silent. When Allowed channels is set, these must be in it. "
             "On Hermes, Verbose mode is off for this platform and new messages wait for the running "
             "turn instead of interrupting it."
         ),
