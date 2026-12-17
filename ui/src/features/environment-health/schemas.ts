@@ -214,6 +214,14 @@ export const GarageStorageSchema = z.object({
   minFreeBytes: z.number().default(0),
   restorePoints: z.number().int().default(0),
   restorePointBytes: z.number().default(0),
+  /** Whether restore points still on a volume are being moved into Garage. */
+  transferEnabled: z.boolean().default(false),
+  restorePointsOnVolumes: z.number().int().default(0),
+  restorePointsMoving: z.number().int().default(0),
+  /** Moves that stopped after their last allowed attempt; an operator has to look. */
+  transfersStopped: z.number().int().default(0),
+  /** Moved restore points whose old volume is kept for the grace period. */
+  oldVolumesKept: z.number().int().default(0),
   level: CapacityLevelSchema,
 });
 export type GarageStorage = z.infer<typeof GarageStorageSchema>;

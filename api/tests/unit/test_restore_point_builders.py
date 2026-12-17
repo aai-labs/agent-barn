@@ -16,11 +16,13 @@ from api.domains.agents.builders.restore_point import (
     build_job_secret,
     build_restore_job,
     build_restore_point_pvc,
+    build_transfer_job,
     capture_job_name,
     job_secret_name,
     restore_job_name,
     restore_point_id_from_name,
     restore_point_resource_name,
+    transfer_job_name,
 )
 from api.domains.agents.restore_point_job import (
     ARCHIVE_NAME,
@@ -33,10 +35,12 @@ from api.domains.agents.restore_point_job import (
     ENV_DEST,
     ENV_DEST_OBJECT,
     ENV_MAX_ARCHIVE_BYTES,
+    ENV_MODE,
     ENV_S3_ACCESS_KEY_ID,
     ENV_S3_BUCKET,
     ENV_S3_ENDPOINT,
     ENV_S3_SECRET_ACCESS_KEY,
+    MODE_TRANSFER,
     capture,
     main,
 )
@@ -322,6 +326,7 @@ def test_every_generated_resource_name_round_trips_back_to_its_restore_point():
         restore_point_resource_name(_RESTORE_POINT_ID),
         capture_job_name(_RESTORE_POINT_ID),
         restore_job_name(_RESTORE_POINT_ID),
+        transfer_job_name(_RESTORE_POINT_ID),
     ]
 
     for name in names:
@@ -455,3 +460,50 @@ def test_a_secret_needs_a_job_that_exists():
     job = _capture_job(dest_pvc=None, garage=_GARAGE, dest_object="x/archive.tar.zst", max_archive_bytes=1)
 
     assert_that(calling(build_job_secret).with_args(job, JobCredentials("GKjob", "shh")), raises(ValueError))
+
+
+def _transfer_job(**overrides):
+    kwargs: dict[str, Any] = {
+        "job_name": transfer_job_name(_RESTORE_POINT_ID),
+        "restore_point_id": _RESTORE_POINT_ID,
+        "agent_id": _AGENT_ID,
+        "org_id": _ORG_ID,
+        "namespace": _NS,
+        "image": _IMAGE,
+        "archive_pvc": restore_point_resource_name(_RESTORE_POINT_ID),
+        "garage": _GARAGE,
+        "dest_object": f"{_RESTORE_POINT_ID}/archive.tar.gz",
+        "max_archive_bytes": 5000,
+        "timeout_seconds": 1800,
+    }
+    kwargs.update(overrides)
+    return build_transfer_job(**kwargs)
+
+
+def test_a_transfer_mounts_only_the_old_volume_read_only_and_reaches_garage_with_its_own_key():
+    job = _transfer_job()
+
+    container = job.spec.template.spec.containers[0]
+    assert_that(_mounts(job), equal_to({ARCHIVE_MOUNT_PATH: (restore_point_resource_name(_RESTORE_POINT_ID), True)}))
+    assert_that(
+        _env(job),
+        has_entries(
+            {
+                ENV_MODE: MODE_TRANSFER,
+                ENV_ARCHIVE: ARCHIVE_MOUNT_PATH,
+                ENV_DEST_OBJECT: f"{_RESTORE_POINT_ID}/archive.tar.gz",
+                ENV_MAX_ARCHIVE_BYTES: "5000",
+                ENV_S3_BUCKET: "agent-restore-points-x",
+            }
+        ),
+    )
+    assert_that([source.secret_ref.name for source in container.env_from], equal_to([_JOB]))
+    assert_that(job.metadata.labels, has_entries({"agentbarn.io/restore-point-id": str(_RESTORE_POINT_ID)}))
+
+
+def test_a_transfer_is_never_retried_by_kubernetes_since_reconciliation_owns_its_backoff():
+    assert_that(_transfer_job().spec.backoff_limit, equal_to(0))
+
+
+def test_a_transfer_without_a_byte_budget_is_refused():
+    assert_that(calling(_transfer_job).with_args(max_archive_bytes=0), raises(ValueError))

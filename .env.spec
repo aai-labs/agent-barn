@@ -147,6 +147,13 @@ RESTORE_POINT_GARAGE_MIN_FREE_BYTES=21474836480
 # k3d, which reaches the Compose Garage only through the forwarder that
 # docker/k3d/k3d-up.sh starts. Empty uses ARTIFACT_S3_ENDPOINT_URL.
 RESTORE_POINT_S3_JOB_ENDPOINT_URL=http://garage-s3.k3d.internal:3900
+# Moving restore points still on volumes into Garage (reconciliation runs it):
+# on or off, transfers at once, tries per restore point, and the days a moved
+# restore point keeps its old volume so the move can be undone.
+RESTORE_POINT_TRANSFER_ENABLED=false
+RESTORE_POINT_TRANSFER_MAX_CONCURRENT=1
+RESTORE_POINT_TRANSFER_MAX_ATTEMPTS=5
+RESTORE_POINT_TRANSFER_PVC_GRACE_DAYS=7
 # Managed updates: how long the new pod has to report ready before the update
 # rolls back to the captured restore point, and how often it is checked. The
 # window includes pulling the new image. Defaults to 600 and 5 when unset.

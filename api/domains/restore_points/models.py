@@ -277,3 +277,11 @@ class RestorePointStorageHealth:
     garage_archive_bytes: int
     # Captures into Garage are refused once it would keep less than this free.
     garage_min_free_bytes: int
+    # Moving restore points off their volumes: whether it runs, how many are still on a
+    # volume, being moved, stopped after their last allowed attempt, and moved but still
+    # holding their old volume for the grace period.
+    transfer_enabled: bool = False
+    on_volumes: int = 0
+    moving: int = 0
+    transfers_stopped: int = 0
+    volumes_kept: int = 0
