@@ -25,7 +25,14 @@ from api.domains.agents.models import Agent, AgentStatus, AgentType
 from api.domains.communications.models import CommunicationConnection
 from api.domains.events.catalog import AGENT_LISTEN_IN_TOOLS_CHANGED
 from api.domains.events.models import EventScope, OutboxMessage
-from api.domains.rbac.catalog import AGENT_EDITOR_ROLE_ID, AGENT_OWNER_ROLE_ID, AGENT_VIEWER_ROLE_ID
+from api.domains.rbac.catalog import (
+    AGENT_EDITOR_ROLE_ID,
+    AGENT_OWNER_ROLE_ID,
+    AGENT_VIEWER_ROLE_ID,
+    PERMISSION_ID_BY_KEY,
+    PermissionKey,
+)
+from api.domains.rbac.models import AgentAccessRole, AgentAccessRolePermission
 from api.domains.users.organization_users.models import OrganizationRole
 from api.infrastructure.crypto import encrypt_token
 from api.infrastructure.kubernetes.client import KubernetesClient
@@ -169,6 +176,16 @@ def _with_agent_role(role_id):
     return persona
 
 
+def _with_custom_role_carrying_the_key(context):
+    """A Member whose custom Agent Access Role lists the key, which only the Organization role grants."""
+    delegate = _delegate(context)
+    role = AgentAccessRole(organization_id=context.organization.id, name="Listen-in", is_system=False)
+    delegate.save(role)
+    for key in (PermissionKey.AGENT_READ, PermissionKey.AGENT_LISTEN_IN_MANAGE):
+        delegate.save(AgentAccessRolePermission(role_id=role.id, permission_id=PERMISSION_ID_BY_KEY[key]))
+    return _with_agent_role(role.id)(context)
+
+
 def _unassigned_member(context):
     return _member(context, OrganizationRole.MEMBER)[0]
 
@@ -198,11 +215,22 @@ def test_an_agent_may_use_every_tool_on_listen_in_turns_by_default():
         (_with_agent_role(AGENT_OWNER_ROLE_ID), status.HTTP_403_FORBIDDEN),
         (_with_agent_role(AGENT_EDITOR_ROLE_ID), status.HTTP_403_FORBIDDEN),
         (_with_agent_role(AGENT_VIEWER_ROLE_ID), status.HTTP_403_FORBIDDEN),
+        (_with_custom_role_carrying_the_key, status.HTTP_403_FORBIDDEN),
         (_unassigned_member, status.HTTP_404_NOT_FOUND),
         (_pending_member, status.HTTP_404_NOT_FOUND),
         (_platform_admin, status.HTTP_403_FORBIDDEN),
     ],
-    ids=["owner", "admin", "agent-owner", "agent-editor", "agent-viewer", "unassigned", "pending", "platform-admin"],
+    ids=[
+        "owner",
+        "admin",
+        "agent-owner",
+        "agent-editor",
+        "agent-viewer",
+        "custom-role-with-key",
+        "unassigned",
+        "pending",
+        "platform-admin",
+    ],
 )
 def test_only_owners_and_admins_limit_an_agents_listen_in_tools(persona, expected):
     with given([*_GIVEN, there_is_an_agent()]) as context:
