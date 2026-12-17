@@ -608,3 +608,119 @@ def test_a_runtime_that_cannot_be_read_answers_unavailable(server_module, monkey
         assert _request(server, "GET", "/agent-triggers/v1/schedules")[0] == 503
     finally:
         server.shutdown()
+
+
+HERMES_SKILLS = [
+    {"name": "github-auth", "description": "Sign in to GitHub.", "category": "github"},
+    {"name": "himalaya", "description": "Read and send email.", "category": "email"},
+]
+
+
+def _hermes_with_skills(module, monkeypatch, jobs: list[dict]) -> list[tuple[str, str, dict | None]]:
+    calls: list[tuple[str, str, dict | None]] = []
+
+    def fake(method, path, body=None):
+        calls.append((method, path, body))
+        if path == "/v1/skills":
+            return {"object": "list", "data": HERMES_SKILLS}
+        return {"jobs": jobs} if method == "GET" else {"job": {}}
+
+    monkeypatch.setattr(module, "RUNTIME_KIND", "hermes")
+    monkeypatch.setattr(module, "_request_json", fake)
+    return calls
+
+
+def test_a_listed_job_carries_its_skills_on_hermes_and_its_tools_on_openclaw(server_module, monkeypatch) -> None:
+    _hermes_with_skills(server_module, monkeypatch, [{**HERMES_JOBS[0], "skills": ["himalaya"]}])
+    hermes = server_module.list_schedules()[0]
+    assert (hermes["skills"], hermes["tools"]) == (["himalaya"], None)
+
+    limited = {**OPENCLAW_JOBS[0], "payload": {**OPENCLAW_JOBS[0]["payload"], "toolsAllow": ["group:web"]}}
+    _openclaw(server_module, monkeypatch, [limited, OPENCLAW_JOBS[1]])
+    listed = {entry["id"]: entry for entry in server_module.list_schedules()}
+    assert (listed["job-main"]["skills"], listed["job-main"]["tools"]) == (None, ["group:web"])
+
+
+def test_an_openclaw_job_with_every_tool_lists_no_limit(server_module, monkeypatch) -> None:
+    every = {**OPENCLAW_JOBS[0], "payload": {**OPENCLAW_JOBS[0]["payload"], "toolsAllow": ["*"]}}
+    _openclaw(server_module, monkeypatch, [every])
+
+    assert server_module.list_schedules()[0]["tools"] is None
+
+
+def test_hermes_lists_the_skills_a_job_can_attach(server_module, monkeypatch) -> None:
+    _hermes_with_skills(server_module, monkeypatch, HERMES_JOBS)
+
+    assert server_module.installed_skills() == HERMES_SKILLS
+
+
+def test_openclaw_has_no_skills_to_attach_to_a_job(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    with pytest.raises(server_module.ScheduleConflictError):
+        server_module.installed_skills()
+
+
+def test_hermes_attaches_installed_skills_to_a_job(server_module, monkeypatch) -> None:
+    calls = _hermes_with_skills(server_module, monkeypatch, HERMES_JOBS)
+
+    server_module.edit_schedule("a1b2c3", schedule=None, prompt=None, skills=["himalaya", "github-auth"])
+    server_module.edit_schedule("a1b2c3", schedule=None, prompt=None, skills=[])
+
+    assert [call for call in calls if call[0] == "PATCH"] == [
+        ("PATCH", "/api/jobs/a1b2c3", {"skills": ["himalaya", "github-auth"]}),
+        ("PATCH", "/api/jobs/a1b2c3", {"skills": []}),
+    ]
+
+
+def test_a_skill_the_agent_does_not_have_is_refused(server_module, monkeypatch) -> None:
+    calls = _hermes_with_skills(server_module, monkeypatch, HERMES_JOBS)
+
+    with pytest.raises(ValueError):
+        server_module.edit_schedule("a1b2c3", schedule=None, prompt=None, skills=["not-installed"])
+    assert [call for call in calls if call[0] == "PATCH"] == []
+
+
+def test_openclaw_limits_a_jobs_tools_or_gives_it_every_tool_again(server_module, monkeypatch) -> None:
+    calls = _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    server_module.edit_schedule("job-main", schedule=None, prompt=None, tools=["group:web", "group:memory"])
+    server_module.edit_schedule("job-main", schedule=None, prompt=None, tools="all")
+
+    assert [call for call in calls if call[0] == "edit"] == [
+        ["edit", "job-main", "--tools", "group:web,group:memory"],
+        ["edit", "job-main", "--clear-tools"],
+    ]
+
+
+def test_each_runtime_refuses_what_it_does_not_keep_per_job(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+    with pytest.raises(server_module.ScheduleConflictError):
+        server_module.edit_schedule("job-main", schedule=None, prompt=None, skills=["himalaya"])
+
+    _hermes_with_skills(server_module, monkeypatch, HERMES_JOBS)
+    with pytest.raises(server_module.ScheduleConflictError):
+        server_module.edit_schedule("a1b2c3", schedule=None, prompt=None, tools=["group:web"])
+
+
+def test_a_job_that_runs_no_prompt_takes_no_skills_or_tools(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, OPENCLAW_JOBS)
+
+    with pytest.raises(server_module.ScheduleConflictError):
+        server_module.edit_schedule("job-bot", schedule=None, prompt=None, tools=["group:web"])
+
+
+def test_the_trigger_server_lists_skills_and_edits_tools_over_http(server_module, monkeypatch) -> None:
+    _hermes_with_skills(server_module, monkeypatch, HERMES_JOBS)
+    server = _serve(server_module, monkeypatch)
+    try:
+        assert _request(server, "GET", "/agent-triggers/v1/skills", key="wrong")[0] == 401
+        status, body = _request(server, "GET", "/agent-triggers/v1/skills")
+        assert (status, json.loads(body)) == (200, {"skills": HERMES_SKILLS})
+        path = "/agent-triggers/v1/schedules/a1b2c3"
+        assert _patch(server, path, {"skills": ["himalaya"]}) == 204
+        assert _patch(server, path, {"skills": "himalaya"}) == 400
+        assert _patch(server, path, {"tools": ["group:web"]}) == 409
+        assert _patch(server, path, {"tools": 5}) == 400
+    finally:
+        server.shutdown()

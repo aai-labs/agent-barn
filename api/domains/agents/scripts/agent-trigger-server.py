@@ -771,6 +771,7 @@ def revoke_command_approval(pattern: str) -> bool:
 # Agent only; a Bot's runs on the Bot's port.
 
 SCHEDULES_PATH = "/agent-triggers/v1/schedules"
+SKILLS_PATH = "/agent-triggers/v1/skills"
 _SCHEDULE_PATH = re.compile(r"^/agent-triggers/v1/schedules/([A-Za-z0-9_-]{1,128})(?:/(pause|resume))?$")
 _SCHEDULE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _EVERY = re.compile(r"every ([1-9][0-9]{0,4}[mhd])")
@@ -887,6 +888,8 @@ def _schedule_entry(
     schedule: str,
     prompt: str | None,
     runs: list[tuple[datetime, str | None]],
+    skills: list[str] | None = None,
+    tools: list[str] | None = None,
     **times: object,
 ) -> dict:
     useful = next(((at, reply) for at, reply in runs if _useful(reply)), None)
@@ -898,6 +901,9 @@ def _schedule_entry(
         "managed": managed,
         # The API keeps at most this much of a prompt an Agent wrote.
         "prompt": prompt[:20_000] if prompt else None,
+        # Skills attached to a Hermes job; a tool limit on an OpenClaw job, None when it may use every tool.
+        "skills": skills,
+        "tools": tools,
         **times,
         # A reply of None is a run that failed: neither useful nor silent.
         "runs": [{"at": at.isoformat(), "useful": _useful(reply), "failed": reply is None} for at, reply in runs],
@@ -936,6 +942,31 @@ def _hermes_finished(job: dict) -> bool:
     return str(job.get("state") or "") in ("completed", "error") and not job.get("enabled", True)
 
 
+def _openclaw_tools(job: dict) -> list[str] | None:
+    payload = job.get("payload")
+    allowed = payload.get("toolsAllow") if isinstance(payload, dict) else None
+    if not isinstance(allowed, list) or "*" in allowed:
+        return None
+    return [str(name) for name in allowed]
+
+
+def _names(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(name, str) and name for name in value)
+
+
+def installed_skills() -> list[dict]:
+    """The skills a Hermes job can attach: those installed for the Agent. OpenClaw jobs use the
+    Agent's skills as they are, so it has none to attach."""
+    if RUNTIME_KIND != "hermes":
+        raise ScheduleConflictError("This agent's jobs use all of its skills")
+    listed = _request_json("GET", "/v1/skills").get("data")
+    return [
+        {"name": item["name"], "description": item.get("description") or "", "category": item.get("category") or ""}
+        for item in listed or []
+        if isinstance(item, dict) and isinstance(item.get("name"), str)
+    ]
+
+
 def _hermes_schedules() -> list[dict]:
     entries = []
     for job in _hermes_own_jobs():
@@ -952,6 +983,7 @@ def _hermes_schedules() -> list[dict]:
                 managed=False,
                 schedule=str(job.get("schedule_display") or ""),
                 prompt=_hermes_prompt(job),
+                skills=[str(name) for name in job.get("skills") or [] if name],
                 runs=_hermes_runs(str(job["id"])),
                 last_run_at=job.get("last_run_at") or None,
                 last_status=job.get("last_status") or None,
@@ -1039,6 +1071,7 @@ def _openclaw_schedules() -> list[dict]:
                 managed=bool(job.get("declarationKey")),
                 schedule=_openclaw_schedule_text(job.get("schedule")),
                 prompt=_openclaw_prompt(job),
+                tools=_openclaw_tools(job),
                 runs=runs,
                 last_run_at=_iso_from_ms(state.get("lastRunAtMs")),
                 last_status=state.get("lastRunStatus") or None,
@@ -1071,10 +1104,20 @@ def _own_changeable_job(job_id: str) -> dict:
     return job
 
 
-def edit_schedule(job_id: str, *, schedule: str | None, prompt: str | None, timezone: str | None = None) -> None:
+def edit_schedule(
+    job_id: str,
+    *,
+    schedule: str | None,
+    prompt: str | None,
+    timezone: str | None = None,
+    skills: list[str] | None = None,
+    tools: list[str] | str | None = None,
+) -> None:
     """Change one of the Agent's own jobs: its timing (`every <n>m|h|d` or a five-field cron
-    expression) and what it asks the Agent to do. Either may be None to leave it as it is.
-    `timezone` (an IANA name) is the zone a cron schedule runs in, which only OpenClaw keeps per job."""
+    expression) and what it asks the Agent to do. Any may be None to leave it as it is.
+    `timezone` (an IANA name) is the zone a cron schedule runs in, which only OpenClaw keeps per job.
+    `skills` are attached to a Hermes job; `tools` limits an OpenClaw job to these tool names, or
+    "all" gives it every tool again. Each runtime keeps only its own one per job."""
     if schedule is not None and not (_EVERY.fullmatch(schedule) or len(schedule.split()) == 5):
         raise ValueError("A schedule is `every <n>m|h|d` or a five-field cron expression")
     if timezone is not None and (schedule is None or _EVERY.fullmatch(schedule)):
@@ -1083,11 +1126,27 @@ def edit_schedule(job_id: str, *, schedule: str | None, prompt: str | None, time
     if timezone is not None and RUNTIME_KIND == "hermes":
         # Hermes runs every job on the Agent's own clock.
         raise ScheduleConflictError("This agent's schedules run on its own clock")
-    if prompt is not None and (_hermes_prompt(job) if RUNTIME_KIND == "hermes" else _openclaw_prompt(job)) is None:
+    if skills is not None and RUNTIME_KIND != "hermes":
+        raise ScheduleConflictError("This agent's jobs use all of its skills")
+    if tools is not None and RUNTIME_KIND == "hermes":
+        # Hermes fixes a job's tools when the job is created.
+        raise ScheduleConflictError("This agent's jobs keep the tools they were created with")
+    if tools is not None and tools != "all" and not (isinstance(tools, list) and tools):
+        raise ValueError("Give tool names, or all")
+    runs_prompt = (_hermes_prompt(job) if RUNTIME_KIND == "hermes" else _openclaw_prompt(job)) is not None
+    if not runs_prompt and (prompt is not None or skills is not None or tools is not None):
         raise ScheduleConflictError("This job does not run a prompt")
     if RUNTIME_KIND == "hermes":
-        # Hermes parses both forms itself and works out the next run.
-        changes = {key: value for key, value in (("schedule", schedule), ("prompt", prompt)) if value is not None}
+        if skills is not None:
+            unknown = set(skills) - {item["name"] for item in installed_skills()}
+            if unknown:
+                raise ValueError(f"This agent has no skill named {', '.join(sorted(unknown))}")
+        # Hermes parses both schedule forms itself and works out the next run.
+        changes = {
+            key: value
+            for key, value in (("schedule", schedule), ("prompt", prompt), ("skills", skills))
+            if value is not None
+        }
         _request_json("PATCH", f"/api/jobs/{job_id}", changes)
         return
     arguments = ["edit", job_id]
@@ -1104,6 +1163,10 @@ def edit_schedule(job_id: str, *, schedule: str | None, prompt: str | None, time
                 arguments += ["--tz", zone]
     if prompt is not None:
         arguments += ["--message", prompt]
+    if tools == "all":
+        arguments += ["--clear-tools"]
+    elif tools is not None:
+        arguments += ["--tools", ",".join(tools)]
     _openclaw_json(arguments)
 
 
@@ -1135,6 +1198,17 @@ def _keeps_command_approvals() -> bool:
 
 class TriggerHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
+        if self.path == SKILLS_PATH:
+            if not self._authorized():
+                self._respond(401, {"error": "unauthorized"})
+                return
+            try:
+                self._respond(200, {"skills": installed_skills()})
+            except ScheduleConflictError:
+                self._respond(404, {"error": "not found"})
+            except (DispatchError, RuntimeRejectedError, ValueError) as exc:
+                self._respond(503, {"error": str(exc)})
+            return
         if self.path == SCHEDULES_PATH:
             if not self._authorized():
                 self._respond(401, {"error": "unauthorized"})
@@ -1172,17 +1246,25 @@ class TriggerHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length)) if 0 < length <= MAX_BODY_BYTES else None
         except (ValueError, OSError):
             body = None
-        fields = {key: body.get(key) for key in ("schedule", "prompt", "timezone")} if isinstance(body, dict) else {}
+        body = body if isinstance(body, dict) else {}
+        fields = {key: body.get(key) for key in ("schedule", "prompt", "timezone")}
+        skills, tools = body.get("skills"), body.get("tools")
         if (
-            fields.get("schedule") is None
-            and fields.get("prompt") is None
+            all(body.get(key) is None for key in ("schedule", "prompt", "skills", "tools"))
             or not all(value is None or (isinstance(value, str) and value.strip()) for value in fields.values())
+            or not (skills is None or _names(skills))
+            or not (tools is None or tools == "all" or _names(tools))
         ):
-            self._respond(400, {"error": "give a schedule, a prompt or both, as text"})
+            self._respond(400, {"error": "give a schedule, prompt, skills or tools"})
             return
         try:
             edit_schedule(
-                match.group(1), schedule=fields["schedule"], prompt=fields["prompt"], timezone=fields["timezone"]
+                match.group(1),
+                schedule=fields["schedule"],
+                prompt=fields["prompt"],
+                timezone=fields["timezone"],
+                skills=skills,
+                tools=tools,
             )
         except ScheduleNotFoundError:
             self._respond(404, {"error": "not found"})
