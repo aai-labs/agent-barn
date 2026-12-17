@@ -61,7 +61,10 @@ export class AgentScheduleDataSupport {
           await route.fulfill({ status: 400, json: { detail: refuseEdits } });
           return;
         }
-        current[index] = { ...current[index], ...body };
+        // OpenClaw lists a zoned cron with its zone after it.
+        const { timezone, ...fields } = body;
+        if (timezone) fields.schedule = `${fields.schedule} (${timezone})`;
+        current[index] = { ...current[index], ...fields };
         await route.fulfill({ status: 204, body: "" });
         return;
       }

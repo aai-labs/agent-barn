@@ -7,7 +7,21 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatSpend } from "@/features/costs/format";
 import { formatDate, formatRelativeTime } from "@/shared/date";
 
-import { isScheduleText, type ScheduleAction, type ScheduleEdit, useAgentSchedules } from "../hooks/use-agent-schedules";
+import { type ScheduleAction, type ScheduleEdit, useAgentSchedules } from "../hooks/use-agent-schedules";
+import {
+  agentClockTime,
+  changesClocks,
+  DAY_ORDER,
+  describeRepeat,
+  describeSchedule,
+  formatTime,
+  FULL_DAY,
+  readSchedule,
+  type Repeat,
+  scheduleFor,
+  SHORT_DAY,
+  viewerZone,
+} from "../schedule-repeat";
 import type { Agent, AgentSchedule, AgentSchedules } from "../schemas";
 
 const STATE_LABEL: Record<AgentSchedule["state"], string> = {
@@ -82,6 +96,7 @@ export function AgentSchedulesPanel({ agent }: { agent: Agent }) {
               schedule={schedule}
               ownerLabel={schedule.agentId === agent.id ? null : schedule.agentName}
               current={!sources.some((source) => source.agentId === schedule.agentId && source.stale)}
+              runtime={agent.agentType}
               busy={change.isPending || edit.isPending}
               onChange={(action) => (action === "remove" ? setRemoving(schedule) : void run(schedule, action))}
               onEdit={async (changes) => {
@@ -149,11 +164,13 @@ function ScheduleRow({
   schedule,
   ownerLabel,
   current,
+  runtime,
   busy,
   onChange,
   onEdit,
 }: {
   schedule: AgentSchedule;
+  runtime: "hermes" | "openclaw";
   ownerLabel: string | null;
   // False when these are kept from an earlier read: a stopped Agent runs nothing next.
   current: boolean;
@@ -182,7 +199,7 @@ function ScheduleRow({
           </div>
           <p className="m-0 mt-1 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
             {[
-              schedule.schedule,
+              describeSchedule(schedule.schedule, viewerZone()),
               schedule.lastRunAt
                 ? `last ran ${formatRelativeTime(schedule.lastRunAt)}${schedule.lastStatus === "error" ? " (failed)" : ""}`
                 : "hasn't run yet",
@@ -240,6 +257,7 @@ function ScheduleRow({
       {editing && (
         <ScheduleEditForm
           schedule={schedule}
+          runtime={runtime}
           busy={busy}
           onSave={async (changes) => {
             await onEdit(changes);
@@ -282,35 +300,65 @@ function ScheduleRow({
   );
 }
 
+type Kind = Repeat["kind"];
+
+const KIND_LABEL: Record<Kind, string> = {
+  minutes: "Every few minutes",
+  hours: "Every few hours",
+  daily: "Every day",
+  weekdays: "Weekdays",
+  weekly: "On chosen days",
+};
+
+/** A new repeat of `kind`, keeping what carries over from `from`. */
+function switchKind(kind: Kind, from: Repeat): Repeat {
+  if (kind === from.kind) return from;
+  const time = "time" in from ? from.time : "09:00";
+  if (kind === "minutes") return { kind, every: 30 };
+  if (kind === "hours") return { kind, every: 1 };
+  if (kind === "weekly") return { kind, days: from.kind === "weekdays" ? [1, 2, 3, 4, 5] : [], time };
+  return { kind, time };
+}
+
 function ScheduleEditForm({
   schedule,
+  runtime,
   busy,
   onSave,
   onCancel,
 }: {
   schedule: AgentSchedule;
+  runtime: "hermes" | "openclaw";
   busy: boolean;
   onSave: (changes: ScheduleEdit) => Promise<void>;
   onCancel: () => void;
 }) {
-  // OpenClaw shows a cron job's own timezone after it, as "0 9 * * 1-5 (Europe/Berlin)"; the
-  // timezone is kept on save, so only the expression is edited.
-  const zoned = / \(([^()]+)\)$/.exec(schedule.schedule);
-  const original = zoned ? schedule.schedule.slice(0, zoned.index) : schedule.schedule;
-  const [timing, setTiming] = useState(original);
+  const zone = viewerZone();
+  const [original] = useState(() => readSchedule(schedule.schedule, zone));
+  // Null while a schedule the picker can't show is kept as it is.
+  const [repeat, setRepeat] = useState<Repeat | null>(original);
   const [prompt, setPrompt] = useState(schedule.prompt ?? "");
   const [problem, setProblem] = useState<string | null>(null);
   const id = `schedule-${schedule.agentId}-${schedule.id}`;
+  const agentTime = repeat && runtime === "hermes" ? agentClockTime(repeat, zone) : null;
 
   async function save(event: FormEvent) {
     event.preventDefault();
     const changes: ScheduleEdit = {};
-    if (timing.trim() !== original) {
-      if (!isScheduleText(timing.trim())) {
-        setProblem("Use every 30m, every 2h or every 1d, or a cron expression such as 0 9 * * 1-5.");
+    if (repeat && JSON.stringify(repeat) !== JSON.stringify(original)) {
+      if ((repeat.kind === "minutes" || repeat.kind === "hours") && !(Number.isInteger(repeat.every) && repeat.every > 0)) {
+        setProblem("Enter how often, as a whole number.");
         return;
       }
-      changes.schedule = timing.trim();
+      if ("time" in repeat && !repeat.time) {
+        setProblem("Pick a time.");
+        return;
+      }
+      if (repeat.kind === "weekly" && repeat.days.length === 0) {
+        setProblem("Pick at least one day.");
+        return;
+      }
+      Object.assign(changes, scheduleFor(repeat, runtime, zone));
     }
     if (schedule.prompt !== null && prompt.trim() !== schedule.prompt.trim()) {
       if (!prompt.trim()) {
@@ -331,6 +379,7 @@ function ScheduleEditForm({
     }
   }
 
+  const labelClass = "mb-1 block text-[0.8rem] font-medium";
   return (
     <form
       aria-label={`Edit ${schedule.name}`}
@@ -338,26 +387,110 @@ function ScheduleEditForm({
       style={{ border: "1px solid var(--line)", background: "var(--bg)" }}
       onSubmit={(event) => void save(event)}
     >
-      <div>
-        <label htmlFor={`${id}-timing`} className="mb-1 block text-[0.8rem] font-medium" style={{ color: "var(--ink)" }}>
-          Schedule
-        </label>
-        <input
-          id={`${id}-timing`}
-          className="af-input w-full font-mono text-[0.8rem]"
-          value={timing}
-          maxLength={100}
-          onChange={(event) => setTiming(event.target.value)}
-          disabled={busy}
-        />
-        <p className="m-0 mt-1 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
-          every 30m, every 2h or every 1d, or a cron expression such as 0 9 * * 1-5.
-          {zoned && ` Times are in ${zoned[1]}.`}
-        </p>
-      </div>
+      {repeat === null ? (
+        <div className="flex flex-wrap items-center gap-2 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
+          <span>Custom schedule: {schedule.schedule}</span>
+          <button
+            type="button"
+            className="af-btn af-btn-sm"
+            disabled={busy}
+            onClick={() => setRepeat({ kind: "daily", time: "09:00" })}
+          >
+            Change schedule
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label htmlFor={`${id}-kind`} className={labelClass} style={{ color: "var(--ink)" }}>
+                Repeats
+              </label>
+              <select
+                id={`${id}-kind`}
+                className="af-input"
+                value={repeat.kind}
+                disabled={busy}
+                onChange={(event) => setRepeat(switchKind(event.target.value as Kind, repeat))}
+              >
+                {(Object.keys(KIND_LABEL) as Kind[]).map((kind) => (
+                  <option key={kind} value={kind}>
+                    {KIND_LABEL[kind]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {(repeat.kind === "minutes" || repeat.kind === "hours") && (
+              <div>
+                <label htmlFor={`${id}-every`} className={labelClass} style={{ color: "var(--ink)" }}>
+                  Every
+                </label>
+                <div className="flex items-center gap-2 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
+                  <input
+                    id={`${id}-every`}
+                    type="number"
+                    min={1}
+                    max={repeat.kind === "minutes" ? 1440 : 168}
+                    className="af-input max-w-[6rem]"
+                    value={Number.isNaN(repeat.every) ? "" : repeat.every}
+                    disabled={busy}
+                    onChange={(event) => setRepeat({ ...repeat, every: event.target.valueAsNumber })}
+                  />
+                  {repeat.kind}
+                </div>
+              </div>
+            )}
+            {"time" in repeat && (
+              <div>
+                <label htmlFor={`${id}-time`} className={labelClass} style={{ color: "var(--ink)" }}>
+                  At
+                </label>
+                <input
+                  id={`${id}-time`}
+                  type="time"
+                  className="af-input"
+                  value={repeat.time}
+                  disabled={busy}
+                  onChange={(event) => setRepeat({ ...repeat, time: event.target.value })}
+                />
+              </div>
+            )}
+          </div>
+          {repeat.kind === "weekly" && (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days">
+              {DAY_ORDER.map((day) => {
+                const on = repeat.days.includes(day);
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    className={`af-btn af-btn-sm ${on ? "af-btn-primary" : ""}`}
+                    aria-pressed={on}
+                    aria-label={FULL_DAY[day]}
+                    disabled={busy}
+                    onClick={() =>
+                      setRepeat({
+                        ...repeat,
+                        days: on ? repeat.days.filter((item) => item !== day) : [...repeat.days, day].sort((a, b) => a - b),
+                      })
+                    }
+                  >
+                    {SHORT_DAY[day]}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
+            {"time" in repeat ? `${describeRepeat(repeat)}, your time (${zone}).` : `${describeRepeat(repeat)}.`}
+            {agentTime && ` The agent runs it at ${formatTime(agentTime)} UTC.`}
+            {agentTime && changesClocks(zone) && " It moves by an hour when clocks change."}
+          </p>
+        </div>
+      )}
       {schedule.prompt !== null && (
         <div>
-          <label htmlFor={`${id}-prompt`} className="mb-1 block text-[0.8rem] font-medium" style={{ color: "var(--ink)" }}>
+          <label htmlFor={`${id}-prompt`} className={labelClass} style={{ color: "var(--ink)" }}>
             Instructions
           </label>
           <textarea
