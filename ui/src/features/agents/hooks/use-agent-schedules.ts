@@ -12,6 +12,8 @@ import {
   AgentSchedulesSchema,
   type AgentSkill,
   AgentSkillsSchema,
+  type AgentTool,
+  AgentToolsSchema,
 } from "../schemas";
 import { agentsKey, canAgent } from "../utils";
 
@@ -41,6 +43,20 @@ export function useAgentScheduleSkills(agentId: string, enabled: boolean) {
     staleTime: 60_000,
   });
   return { skills: query.data ?? [], isLoadingSkills: query.isLoading, skillsError: query.error };
+}
+
+/** The tools one of the Agent's jobs can be limited to, read while a form needs them. */
+export function useAgentScheduleTools(agentId: string, enabled: boolean) {
+  const orgApiBase = useOrganizationApiBase();
+  const query = useQuery({
+    queryKey: [...agentsKey.schedules(agentId), "tools"],
+    queryFn: async () =>
+      (await api.get<{ tools: AgentTool[] }>(`${orgApiBase}/agents/${agentId}/schedules/tools`, { schema: AgentToolsSchema }))
+        .data.tools,
+    enabled,
+    staleTime: 60_000,
+  });
+  return { tools: query.data ?? [], isLoadingTools: query.isLoading, toolsError: query.error };
 }
 
 /** The Agent's scheduled jobs (with its Bots' on a Parent Agent), and pausing or removing one. */

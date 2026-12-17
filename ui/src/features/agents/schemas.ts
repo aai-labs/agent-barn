@@ -867,3 +867,12 @@ export const AgentSkillSchema = z.object({
 });
 export const AgentSkillsSchema = z.object({ skills: z.array(AgentSkillSchema) });
 export type AgentSkill = z.infer<typeof AgentSkillSchema>;
+
+// A tool the Agent has, which one of its jobs can be limited to; a plugin's tools have no group.
+export const AgentToolSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  group: z.string(),
+});
+export const AgentToolsSchema = z.object({ tools: z.array(AgentToolSchema) });
+export type AgentTool = z.infer<typeof AgentToolSchema>;

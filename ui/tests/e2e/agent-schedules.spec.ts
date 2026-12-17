@@ -288,7 +288,7 @@ test.describe("Agent schedules", () => {
     expect(changes).toEqual([`edit ${MOCK_AGENT_ID}/job-1 {"skills":["himalaya"]}`]);
   });
 
-  test("on an agent whose jobs take a tool limit, a job is limited to chosen kinds of tools", async ({ page }) => {
+  test("on an agent whose jobs take a tool limit, a job is limited to chosen tools", async ({ page }) => {
     const { changes } = await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })] });
 
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
@@ -296,27 +296,29 @@ test.describe("Agent schedules", () => {
     await expect(form.getByLabel("Add a skill")).toHaveCount(0);
     await expect(form.getByLabel("All tools")).toBeChecked();
     await form.getByLabel("Only these").check();
-    await form.getByLabel("Web", { exact: true }).check();
-    await form.getByLabel("Memory", { exact: true }).check();
+    await expect(form.getByRole("group", { name: "Web" })).toContainText("Search the web");
+    await expect(form.getByRole("group", { name: "Other tools" })).toContainText("Create and update tasks");
+    await form.getByLabel("web_search", { exact: true }).check();
+    await form.getByLabel("agentbarn_task", { exact: true }).check();
     await form.getByRole("button", { name: "Save" }).click();
     await expect(form).toHaveCount(0);
-    await expect(row(page, "blocker-scan")).toContainText("Tools: Memory, Web");
+    await expect(row(page, "blocker-scan")).toContainText("Tools: agentbarn_task, web_search");
 
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
     form = editForm(page);
-    await expect(form.getByLabel("Web", { exact: true })).toBeChecked();
+    await expect(form.getByLabel("web_search", { exact: true })).toBeChecked();
     await form.getByLabel("All tools").check();
     await form.getByRole("button", { name: "Save" }).click();
     await expect(form).toHaveCount(0);
     await expect(row(page, "blocker-scan")).not.toContainText("Tools:");
 
     expect(changes).toEqual([
-      `edit ${MOCK_AGENT_ID}/job-1 {"tools":["group:memory","group:web"]}`,
+      `edit ${MOCK_AGENT_ID}/job-1 {"tools":["agentbarn_task","web_search"]}`,
       `edit ${MOCK_AGENT_ID}/job-1 {"tools":"all"}`,
     ]);
   });
 
-  test("a tool limit needs a kind of tool before anything is sent", async ({ page }) => {
+  test("a tool limit needs a tool before anything is sent", async ({ page }) => {
     const { changes } = await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })] });
 
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
@@ -324,19 +326,20 @@ test.describe("Agent schedules", () => {
     await form.getByLabel("Only these").check();
     await form.getByRole("button", { name: "Save" }).click();
 
-    await expect(form.getByRole("alert")).toHaveText("Pick at least one kind of tool.");
+    await expect(form.getByRole("alert")).toHaveText("Pick at least one tool.");
     expect(changes).toEqual([]);
   });
 
-  test("a tool limit the form can't show is kept unless it is changed", async ({ page }) => {
+  test("a tool the agent no longer has stays ticked and is kept unless changed", async ({ page }) => {
     const { changes } = await openSchedules(page, {
-      schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, tools: ["exec", "read"] })],
+      schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, tools: ["web_search", "retired_tool"] })],
     });
 
-    await expect(row(page, "blocker-scan")).toContainText("Tools: exec, read");
+    await expect(row(page, "blocker-scan")).toContainText("Tools: retired_tool, web_search");
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
     const form = editForm(page);
-    await expect(form).toContainText("Custom tool list: exec, read");
+    await expect(form.getByLabel("Only these")).toBeChecked();
+    await expect(form.getByLabel("retired_tool", { exact: true })).toBeChecked();
     await form.getByLabel("Instructions").fill("List blocked tickets.");
     await form.getByRole("button", { name: "Save" }).click();
 
@@ -350,7 +353,7 @@ test.describe("Agent schedules", () => {
     await expect(row(page, "blocker-scan")).toContainText("Tools: none");
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
     const form = editForm(page);
-    await expect(form).toContainText("Custom tool list: none");
+    await expect(form.getByLabel("Only these")).toBeChecked();
     await form.getByLabel("Instructions").fill("List blocked tickets.");
     await form.getByRole("button", { name: "Save" }).click();
 

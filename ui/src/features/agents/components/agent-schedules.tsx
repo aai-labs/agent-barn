@@ -12,6 +12,7 @@ import {
   type ScheduleEdit,
   useAgentSchedules,
   useAgentScheduleSkills,
+  useAgentScheduleTools,
 } from "../hooks/use-agent-schedules";
 import {
   changesClocks,
@@ -215,7 +216,7 @@ function ScheduleRow({
             <p className="m-0 mt-0.5 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
               {[
                 schedule.skills?.length ? `Skills: ${schedule.skills.join(", ")}` : null,
-                schedule.tools ? `Tools: ${toolNames(schedule.tools).join(", ") || "none"}` : null,
+                schedule.tools ? `Tools: ${[...schedule.tools].sort().join(", ") || "none"}` : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -388,12 +389,12 @@ function ScheduleEditForm({
     }
     if (takesSkills && !sameNames(skills, schedule.skills ?? [])) changes.skills = skills;
     if (takesTools && tools.mode === "all" && schedule.tools !== null) changes.tools = "all";
-    if (takesTools && tools.mode === "only") {
-      if (tools.groups.length === 0) {
-        setProblem("Pick at least one kind of tool.");
+    if (takesTools && tools.mode === "only" && (schedule.tools === null || !sameNames(tools.tools, schedule.tools))) {
+      if (tools.tools.length === 0) {
+        setProblem("Pick at least one tool.");
         return;
       }
-      if (schedule.tools === null || !sameNames(tools.groups, schedule.tools)) changes.tools = [...tools.groups].sort();
+      changes.tools = [...tools.tools].sort();
     }
     if (Object.keys(changes).length === 0) {
       onCancel();
@@ -530,7 +531,7 @@ function ScheduleEditForm({
         </div>
       )}
       {takesSkills && <SkillPicker agentId={schedule.agentId} id={id} skills={skills} busy={busy} onChange={setSkills} />}
-      {takesTools && <ToolLimitPicker id={id} limit={tools} busy={busy} onChange={setTools} />}
+      {takesTools && <ToolLimitPicker agentId={schedule.agentId} id={id} limit={tools} busy={busy} onChange={setTools} />}
       {problem && (
         <p className="m-0 text-[0.8rem]" role="alert" style={{ color: "var(--err)" }}>
           {problem}
@@ -552,37 +553,11 @@ function sameNames(a: string[], b: string[]): boolean {
   return a.length === b.length && [...a].sort().every((name, index) => name === [...b].sort()[index]);
 }
 
-// OpenClaw's documented tool groups, which the API accepts, in plain words.
-const TOOL_GROUPS: { value: string; label: string }[] = [
-  { value: "group:web", label: "Web" },
-  { value: "group:fs", label: "Files" },
-  { value: "group:runtime", label: "Run commands" },
-  { value: "group:memory", label: "Memory" },
-  { value: "group:messaging", label: "Messaging" },
-  { value: "group:ui", label: "Browser and screen" },
-  { value: "group:media", label: "Images and media" },
-  { value: "group:sessions", label: "Conversations" },
-  { value: "group:agents", label: "Goals and questions" },
-  { value: "group:github", label: "GitHub" },
-  { value: "group:automation", label: "Schedules and setup" },
-  { value: "group:nodes", label: "Devices" },
-  { value: "group:plugins", label: "Add-ons" },
-];
-const TOOL_LABEL = new Map(TOOL_GROUPS.map((group) => [group.value, group.label]));
-
-/** A job's tool limit in words; a name that is not one of the groups is shown as it is. */
-function toolNames(tools: string[]): string[] {
-  return tools.map((tool) => TOOL_LABEL.get(tool) ?? tool).sort();
-}
-
-// "custom" keeps a limit the form can't show (single tools an agent set itself) until it is
-// replaced; its groups are then the job's own tool names.
-type ToolLimit = { mode: "all" | "only" | "custom"; groups: string[] };
+// A job runs with every tool, or only with the ones listed.
+type ToolLimit = { mode: "all" | "only"; tools: string[] };
 
 function toolLimit(tools: string[] | null): ToolLimit {
-  if (tools === null) return { mode: "all", groups: [] };
-  const known = tools.length > 0 && tools.every((tool) => TOOL_LABEL.has(tool));
-  return { mode: known ? "only" : "custom", groups: tools };
+  return tools === null ? { mode: "all", tools: [] } : { mode: "only", tools };
 }
 
 function SkillPicker({
@@ -687,16 +662,34 @@ function SkillPicker({
 }
 
 function ToolLimitPicker({
+  agentId,
   id,
   limit,
   busy,
   onChange,
 }: {
+  agentId: string;
   id: string;
   limit: ToolLimit;
   busy: boolean;
   onChange: (limit: ToolLimit) => void;
 }) {
+  const { tools: available, isLoadingTools, toolsError } = useAgentScheduleTools(agentId, limit.mode === "only");
+  // The Agent's tools under their headings, then any the job has that the Agent no longer lists.
+  const known = new Set(available.map((tool) => tool.name));
+  const sections = new Map<string, { name: string; description: string }[]>();
+  for (const tool of [
+    ...available,
+    ...limit.tools.filter((name) => !known.has(name)).map((name) => ({ name, description: "", group: "" })),
+  ]) {
+    const heading = tool.group || "Other tools";
+    sections.set(heading, [...(sections.get(heading) ?? []), tool]);
+  }
+
+  function toggle(name: string, on: boolean) {
+    onChange({ mode: "only", tools: on ? [...limit.tools, name] : limit.tools.filter((tool) => tool !== name) });
+  }
+
   return (
     <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
       <legend className="mb-1 text-[0.8rem] font-medium" style={{ color: "var(--ink)" }}>
@@ -710,41 +703,55 @@ function ToolLimitPicker({
               name={`${id}-tools`}
               checked={limit.mode === mode}
               disabled={busy}
-              onChange={() => onChange({ mode, groups: limit.mode === "custom" ? [] : limit.groups })}
+              onChange={() => onChange({ mode, tools: limit.tools })}
             />
             {mode === "all" ? "All tools" : "Only these"}
           </label>
         ))}
       </div>
-      {limit.mode === "custom" && (
-        <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
-          Custom tool list: {limit.groups.join(", ") || "none"}. Kept unless you choose above.
-        </p>
-      )}
       {limit.mode === "only" && (
         <>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[0.8rem] sm:grid-cols-3" style={{ color: "var(--ink-2)" }}>
-            {TOOL_GROUPS.map((group) => (
-              <label key={group.value} className="inline-flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={limit.groups.includes(group.value)}
-                  disabled={busy}
-                  onChange={(event) =>
-                    onChange({
-                      mode: "only",
-                      groups: event.target.checked
-                        ? [...limit.groups, group.value]
-                        : limit.groups.filter((value) => value !== group.value),
-                    })
-                  }
-                />
-                {group.label}
-              </label>
+          {isLoadingTools && (
+            <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
+              Loading tools…
+            </p>
+          )}
+          {toolsError && (
+            <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
+              Couldn&apos;t load this agent&apos;s tools.
+            </p>
+          )}
+          <div className="flex max-h-80 flex-col gap-3 overflow-y-auto">
+            {[...sections].map(([heading, tools]) => (
+              <fieldset key={heading} className="m-0 border-0 p-0">
+                <legend className="mb-1 text-[0.75rem] font-medium" style={{ color: "var(--ink-3)" }}>
+                  {heading}
+                </legend>
+                <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-1 p-0 text-[0.8rem] sm:grid-cols-2">
+                  {tools.map((tool) => (
+                    <li key={tool.name} className="flex items-baseline gap-1.5">
+                      <label className="inline-flex items-center gap-1.5" style={{ color: "var(--ink-2)" }}>
+                        <input
+                          type="checkbox"
+                          checked={limit.tools.includes(tool.name)}
+                          disabled={busy}
+                          onChange={(event) => toggle(tool.name, event.target.checked)}
+                        />
+                        {tool.name}
+                      </label>
+                      {tool.description && (
+                        <span className="truncate text-[0.75rem]" style={{ color: "var(--ink-4)" }} title={tool.description}>
+                          {tool.description}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </fieldset>
             ))}
           </div>
           <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
-            A job fails if it needs a kind of tool that isn&apos;t ticked.
+            A job fails if it needs a tool that isn&apos;t ticked.
           </p>
         </>
       )}

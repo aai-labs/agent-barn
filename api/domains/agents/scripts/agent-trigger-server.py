@@ -1000,7 +1000,12 @@ def installed_tools() -> list[dict]:
     catalog = _openclaw_gateway("tools.catalog", {} if agent in ("", "default") else {"agentId": agent})
     groups = _dicts(catalog.get("groups") if isinstance(catalog, dict) else None)
     return [
-        {"name": tool["id"], "description": str(tool.get("description") or ""), "group": str(group.get("label") or "")}
+        {
+            "name": tool["id"],
+            "description": str(tool.get("description") or ""),
+            # A plugin's group is named after the plugin, so its tools are listed without one.
+            "group": str(group.get("label") or "") if group.get("source") == "core" else "",
+        }
         for group in groups
         for tool in _dicts(group.get("tools"))
         if isinstance(tool.get("id"), str)

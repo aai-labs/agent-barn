@@ -27,6 +27,14 @@ export const mockSchedule = (overrides: Partial<MockSchedule> & { agent_id: stri
   ...overrides,
 });
 
+// An OpenClaw Agent's tools; a plugin's tools come without a group.
+export const MOCK_TOOLS = [
+  { name: "web_search", description: "Search the web", group: "Web" },
+  { name: "web_fetch", description: "Fetch web content", group: "Web" },
+  { name: "memory_search", description: "Search memory", group: "Memory" },
+  { name: "agentbarn_task", description: "Create and update tasks", group: "" },
+];
+
 export class AgentScheduleDataSupport {
   constructor(private page: Page) {}
 
@@ -38,11 +46,14 @@ export class AgentScheduleDataSupport {
     sources,
     refuseEdits,
     skills = [],
+    tools = MOCK_TOOLS,
   }: {
     agentId: string;
     schedules: MockSchedule[];
     /** The skills a job can attach, as the Agent lists them. */
     skills?: Record<string, string>[];
+    /** The tools a job can be limited to, as the Agent lists them. */
+    tools?: Record<string, string>[];
     sources?: Record<string, unknown>[];
     /** Answer every edit with this error detail instead of applying it. */
     refuseEdits?: string;
@@ -67,9 +78,9 @@ export class AgentScheduleDataSupport {
           return;
         }
         // OpenClaw lists a zoned cron with its zone after it.
-        const { timezone, tools, ...fields } = body as Record<string, unknown>;
+        const { timezone, tools: limit, ...fields } = body as Record<string, unknown>;
         if (timezone) fields.schedule = `${fields.schedule} (${timezone})`;
-        if (tools !== undefined) fields.tools = tools === "all" ? null : tools;
+        if (limit !== undefined) fields.tools = limit === "all" ? null : limit;
         current[index] = { ...current[index], ...fields };
         await route.fulfill({ status: 204, body: "" });
         return;
@@ -83,6 +94,9 @@ export class AgentScheduleDataSupport {
     // Registered last so it wins over the schedule-id route above.
     await this.page.route(`**/api/v1/organizations/*/agents/*/schedules/skills`, (route) =>
       route.fulfill({ json: { skills } }),
+    );
+    await this.page.route(`**/api/v1/organizations/*/agents/*/schedules/tools`, (route) =>
+      route.fulfill({ json: { tools } }),
     );
     return { changes };
   }

@@ -780,7 +780,7 @@ def test_openclaw_lists_the_tools_a_job_can_be_limited_to(server_module, monkeyp
     assert server_module.installed_tools() == [
         {"name": "web_search", "description": "Search the web", "group": "Web"},
         {"name": "web_fetch", "description": "Fetch web content", "group": "Web"},
-        {"name": "agentbarn_task", "description": "Create and update tasks", "group": "agentbarn-tasks"},
+        {"name": "agentbarn_task", "description": "Create and update tasks", "group": ""},
     ]
     # A Bot's catalog is its own.
     assert ["gateway", "tools.catalog", json.dumps({"agentId": "bot-1"})] in calls
