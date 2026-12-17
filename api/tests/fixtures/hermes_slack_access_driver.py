@@ -1,4 +1,4 @@
-"""Prove independent Slack channel and DM admission in the pinned Hermes image.
+"""Prove independent Slack channel, DM and bot admission in the pinned Hermes image.
 
 Usage: python hermes_slack_access_driver.py IMAGE
 """
@@ -25,14 +25,39 @@ MESSAGES = [
 ]
 
 
-def host(image: str) -> None:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+def _run(image: str, settings: dict, expected: list[str], mode: str) -> None:
     from api.domains.agents.builders.hermes import (
         build_hermes_config_map,
         build_hermes_gateway_config,
         native_slack_env,
     )
 
+    config = build_hermes_gateway_config(
+        "m/m", "http://x", native_slack=True, slack_allowed_bots=bool(settings.get("allowed_bot_ids"))
+    )
+    data = build_hermes_config_map(UUID(int=1), UUID(int=2), "test", "", "", "", "", "", "", "", config).data
+    env = native_slack_env(settings, {"bot_token": "xoxb-test", "app_token": "xapp-test"})
+    with TemporaryDirectory() as directory:
+        # Linux bind mounts preserve the host's 0700 temporary-directory
+        # mode; Hermes' non-root user must be able to traverse /config.
+        Path(directory).chmod(0o755)
+        for name, content in data.items():
+            Path(directory, name).write_text(content, encoding="utf-8")
+        subprocess.run(
+            [
+                "docker", "run", "--rm", "--network", "none",
+                *[arg for key, value in env.items() for arg in ("-e", f"{key}={value}")],
+                "-e", f"SLACK_CASE={json.dumps({'settings': settings, 'expected': expected})}",
+                "-v", f"{directory}:/config:ro",
+                "-v", f"{Path(__file__).resolve()}:/driver.py:ro",
+                "--entrypoint", "python3", image, "/driver.py", mode,
+            ],
+            check=True,
+        )  # fmt: skip
+
+
+def host(image: str) -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     for group_policy, channels in [("open", []), ("allowlist", ["C1"]), ("allowlist", [])]:
         for dm_policy, users in [("off", []), ("open", []), ("allowlist", ["U1"]), ("allowlist", [])]:
             settings = {
@@ -50,34 +75,15 @@ def host(image: str) -> None:
                 expected.update(["channel mention", "other channel mention", "private channel mention"])
             elif channels:
                 expected.add("channel mention")
-            config = build_hermes_gateway_config("m/m", "http://x", native_slack=True)
-            data = build_hermes_config_map(UUID(int=1), UUID(int=2), "test", "", "", "", "", "", "", "", config).data
-            env = native_slack_env(settings, {"bot_token": "xoxb-test", "app_token": "xapp-test"})
-            with TemporaryDirectory() as directory:
-                # Linux bind mounts preserve the host's 0700 temporary-directory
-                # mode; Hermes' non-root user must be able to traverse /config.
-                Path(directory).chmod(0o755)
-                for name, content in data.items():
-                    Path(directory, name).write_text(content)
-                subprocess.run(
-                    [
-                        "docker", "run", "--rm", "--network", "none",
-                        *[arg for key, value in env.items() for arg in ("-e", f"{key}={value}")],
-                        "-e", f"SLACK_CASE={json.dumps({'settings': settings, 'expected': sorted(expected)})}",
-                        "-v", f"{directory}:/config:ro",
-                        "-v", f"{Path(__file__).resolve()}:/driver.py:ro",
-                        "--entrypoint", "python3", image, "/driver.py", "--check",
-                    ],
-                    check=True,
-                )  # fmt: skip
+            _run(image, settings, sorted(expected), "--check")
+    _run(image, {"group_policy": "open", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-bots")
     print("hermes slack access contract ok")
 
 
-def check() -> None:
-    import asyncio
+def _runtime():
     import tempfile
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import AsyncMock
 
     home = Path(tempfile.mkdtemp())
     os.environ["HERMES_HOME"] = str(home)
@@ -116,12 +122,12 @@ def check() -> None:
         }
 
     adapter._client.conversations_info.side_effect = channel_info
-    got = set()
+    received = []
 
     class AdmissionRunner(GatewayRunner):
         async def receive(self, event):
             if self._is_user_authorized(event.source):
-                got.add(event.message_id)
+                received.append(event)
 
     runner = object.__new__(AdmissionRunner)
     runner.config = config
@@ -129,6 +135,15 @@ def check() -> None:
     runner.pairing_store = PairingStore()
     adapter._message_handler = runner.receive
     adapter.set_authorization_check(runner._make_adapter_auth_check(Platform.SLACK))
+    return adapter, runner, received
+
+
+def check() -> None:
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+
+    adapter, runner, received = _runtime()
+    from gateway.config import Platform  # ty: ignore[unresolved-import]
 
     async def replay():
         for label, channel_type, channel, user, text in MESSAGES:
@@ -184,6 +199,7 @@ def check() -> None:
     asyncio.run(thread_context())
     asyncio.run(approval_buttons())
     case = json.loads(os.environ["SLACK_CASE"])
+    got = {event.message_id for event in received}
     if got != set(case["expected"]):
         raise SystemExit(
             f"Slack access broken for {case['settings']}: received {sorted(got)}, expected {case['expected']}"
@@ -209,5 +225,58 @@ def check() -> None:
     print(f"PASS {case['settings']}")
 
 
+def check_bots() -> None:
+    import asyncio
+    import itertools
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    adapter, _, received = _runtime()
+    bots = {"UALLOWED", "UOTHER", "UUNMARKED"}
+    adapter.send = AsyncMock(return_value=SimpleNamespace(success=True, error=None))
+    adapter._client.users_info.side_effect = lambda *, user: {"user": {"name": user, "is_bot": user in bots}}
+    adapter._client.conversations_replies.return_value = {"ok": True, "messages": []}
+    clock = itertools.count(1)
+
+    async def post(user, text="<@UBOT> hello", *, deliveries=1, **fields):
+        before = len(received)
+        event = {"type": "message", "channel_type": "channel", "channel": "C1", "user": user, "text": text}
+        event |= {"ts": f"{next(clock)}.0", "client_msg_id": "c", **fields}
+        for _ in range(deliveries):
+            await adapter._handle_slack_message(dict(event))
+        while adapter._active_sessions:
+            await asyncio.sleep(0.01)
+        return received[before:]
+
+    async def scenario():
+        marked = {"bot_id": "B1", "app_id": "A1"}
+        assert not await post("UOTHER", bot_id="B2"), "a bot outside Allowed bots came in"
+        assert not await post("UUNMARKED"), "an unmarked bot came in as a person"
+        assert not await post("UALLOWED", "hello", **marked), "an allowed bot came in without a mention"
+        assert not await post("UALLOWED", channel="D1", channel_type="im", **marked), "a bot's DM came in"
+        edited = {"ts": "90.0", "user": "UOTHER", "bot_id": "B2", "text": "<@UBOT> hello"}
+        assert not await post("", "", subtype="message_changed", message=edited), "an edit let a bot in"
+
+        for text in ("/new", "!new"):
+            (command,) = await post("UALLOWED", f"<@UBOT> {text}", thread_ts="100.0", **marked)
+            assert not command.is_command() and not command.allow_gateway_control, "a bot can run commands"
+        for number in range(8):
+            assert len(await post("UALLOWED", deliveries=2, thread_ts=f"{100 + number % 2}.0", **marked)) == 1, number
+        adapter.send.assert_not_awaited()
+        for _ in range(3):
+            assert not await post("UALLOWED", thread_ts="100.0", **marked), "bots were not paused"
+        adapter.send.assert_awaited_once()
+        assert adapter.send.await_args.kwargs["metadata"] == {"thread_id": "100.0"}
+
+        assert len(await post("U1")) == 1, "a person was not answered during a pause"
+        assert not await post("UALLOWED", thread_ts="100.0", **marked), "a person elsewhere restarted the bots"
+        (person,) = await post("U1", "<@UBOT> carry on", thread_ts="100.0")
+        assert person.allow_gateway_control, "a person lost commands"
+        assert len(await post("UALLOWED", thread_ts="100.0", **marked)) == 1, "a person did not restart the bots"
+
+    asyncio.run(scenario())
+    print("PASS allowed bots")
+
+
 if __name__ == "__main__":
-    check() if sys.argv[1] == "--check" else host(sys.argv[1])
+    {"--check": check, "--check-bots": check_bots}.get(sys.argv[1], lambda: host(sys.argv[1]))()

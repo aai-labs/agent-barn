@@ -15,12 +15,13 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ## Changes
 
-### 2026-12-17 — Allowed bots setting for Slack — PR pending
+### 2026-12-17 — Allowed bots for Slack — PR pending
 
 - Added: `allowed_bot_ids` ("Allowed bots") in Slack settings, the user IDs of other Slack bots an Agent may answer. A bot ID (`B…`) is refused. An empty list is not stored, so a release without the setting can still read the Connection; one with a filled list cannot.
 - Added: OpenClaw Agents and Bots can't use it. The API refuses a filled list on create and update, and the form leaves the field out.
 - Added: the `bots` directory kind for Slack, which lists only active bot users. The form's Browse button on Allowed bots uses it, before and after the Connection is saved.
-- In transition: the setting is only stored. The Hermes runtime still ignores every bot until a later slice reads it.
+- Added: Hermes Agents answer an allowed bot that @mentions them in a channel, and pause after 10 bot messages there until a person writes in the bots' thread. See [Mention gating](../../architecture/runtime-and-deployment.md#mention-gating). Restart an affected Agent to apply it; no base-image rebuild is needed.
+- In transition: a bot's message that arrives while the Agent is working can still join the running turn, and a bot can't answer a question the Agent asks it. Later slices change both, and replace the fixed limit with a check of whether the conversation is still useful.
 
 ### 2026-12-14 — AF-510 — Approval prompts in the Journal — PR pending
 

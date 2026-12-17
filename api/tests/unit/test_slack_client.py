@@ -158,9 +158,11 @@ def test_list_users_can_include_only_bots_or_only_deleted():
 
 def test_list_bots_returns_only_active_bots_and_shares_the_member_sweep():
     page = {
-        **_MIXED_USERS_PAGE,
+        "ok": True,
         "members": [
-            *_MIXED_USERS_PAGE["members"],
+            {"id": "U1", "name": "alice"},
+            {"id": "U2", "name": "bob", "deleted": True},
+            {"id": "U3", "name": "mybot", "is_bot": True},
             {"id": "U4", "name": "oldbot", "is_bot": True, "deleted": True},
             {"id": "U5", "name": "scanner", "is_bot": True, "profile": {"real_name": "Security Scanner"}},
         ],

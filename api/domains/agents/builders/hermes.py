@@ -264,6 +264,7 @@ def build_hermes_gateway_config(
     slack_listen_in: list[str] | None = None,
     discord_listen_in: list[str] | None = None,
     custom_slack: bool = False,
+    slack_allowed_bots: bool = False,
     whatsapp_settings: dict | None = None,
 ) -> dict:
     plugins = ["telemetry-push", "agentbarn-tasks", "agentbarn-workflows", "agentbarn-notices"]
@@ -296,7 +297,10 @@ def build_hermes_gateway_config(
         }
         # Slack's markdown block renders standard markdown, tables included, where
         # mrkdwn would fence them as code. Hermes resends plain mrkdwn if rejected.
-        config["platforms"] = {"slack": {"extra": {"markdown_blocks": True}}}
+        slack_extra: dict = {"markdown_blocks": True}
+        if slack_allowed_bots:
+            slack_extra["allow_bots"] = "mentions"
+        config["platforms"] = {"slack": {"extra": slack_extra}}
         # The Agent's Verbose mode. Progress accumulates in one edited message
         # rather than a permanent Slack line per tool call.
         config["display"]["platforms"]["slack"] = {
@@ -447,6 +451,8 @@ def native_slack_env(
     }
     if settings.get("group_policy", "allowlist") == "allowlist":
         env["SLACK_ALLOWED_CHANNELS"] = ",".join(settings.get("channel_ids") or [])
+    if allowed_bots := settings.get("allowed_bot_ids"):
+        env["AGENTBARN_SLACK_ALLOWED_BOTS"] = ",".join(allowed_bots)
     if api_url := settings.get("api_url"):
         # Read by agentbarn-slack-compat, which routes only calls carrying these tokens.
         env["AGENTBARN_SLACK_COMPAT_API_URL"] = api_url
