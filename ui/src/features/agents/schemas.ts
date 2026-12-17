@@ -825,6 +825,8 @@ export const AgentScheduleSchema = z.object({
   nextRunAt: z.string().nullable(),
   lastOutput: z.string().nullable(),
   lastOutputAt: z.string().nullable(),
+  // What the job asks the agent to do; null for a job that runs no prompt.
+  prompt: z.string().nullable(),
   // Over the past 7 days. Spend is null for someone without cost access.
   recentRuns: z.number().int(),
   // Runs that failed are counted apart: they are neither useful nor silent.

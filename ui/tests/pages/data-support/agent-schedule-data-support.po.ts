@@ -14,6 +14,7 @@ export const mockSchedule = (overrides: Partial<MockSchedule> & { agent_id: stri
   next_run_at: new Date(Date.now() + 20 * 3_600_000).toISOString(),
   last_output: "Two blockers: PROJ-1 waits on review.",
   last_output_at: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+  prompt: "List the sprint's blocked tickets.",
   recent_runs: 7,
   failed_runs: 0,
   silent_runs: 1,
@@ -33,10 +34,13 @@ export class AgentScheduleDataSupport {
     agentId,
     schedules,
     sources,
+    refuseEdits,
   }: {
     agentId: string;
     schedules: MockSchedule[];
     sources?: Record<string, unknown>[];
+    /** Answer every edit with this error detail instead of applying it. */
+    refuseEdits?: string;
   }) {
     const current = schedules.map((schedule) => ({ ...schedule }));
     const changes: string[] = [];
@@ -48,9 +52,21 @@ export class AgentScheduleDataSupport {
     await this.page.route(/\/api\/v1\/organizations\/[^/]+\/agents\/([^/]+)\/schedules\/([^/]+)(?:\/(pause|resume))?$/, async (route) => {
       const match = new URL(route.request().url()).pathname.match(/agents\/([^/]+)\/schedules\/([^/]+)(?:\/(pause|resume))?$/);
       const [, owner, scheduleId, action] = match ?? [];
-      const verb = route.request().method() === "DELETE" ? "remove" : action;
-      changes.push(`${verb} ${owner}/${scheduleId}`);
+      const method = route.request().method();
       const index = current.findIndex((schedule) => schedule.id === scheduleId && schedule.agent_id === owner);
+      if (method === "PATCH") {
+        const body = route.request().postDataJSON() as Record<string, string>;
+        changes.push(`edit ${owner}/${scheduleId} ${JSON.stringify(body)}`);
+        if (refuseEdits) {
+          await route.fulfill({ status: 400, json: { detail: refuseEdits } });
+          return;
+        }
+        current[index] = { ...current[index], ...body };
+        await route.fulfill({ status: 204, body: "" });
+        return;
+      }
+      const verb = method === "DELETE" ? "remove" : action;
+      changes.push(`${verb} ${owner}/${scheduleId}`);
       if (verb === "remove") current.splice(index, 1);
       else current[index] = { ...current[index], state: verb === "pause" ? "paused" : "active" };
       await route.fulfill({ status: 204, body: "" });

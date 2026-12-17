@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { type FormEvent, useState } from "react";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatSpend } from "@/features/costs/format";
 import { formatDate, formatRelativeTime } from "@/shared/date";
 
-import { type ScheduleAction, useAgentSchedules } from "../hooks/use-agent-schedules";
+import { isScheduleText, type ScheduleAction, type ScheduleEdit, useAgentSchedules } from "../hooks/use-agent-schedules";
 import type { Agent, AgentSchedule, AgentSchedules } from "../schemas";
 
 const STATE_LABEL: Record<AgentSchedule["state"], string> = {
@@ -21,7 +21,7 @@ const STATE_LABEL: Record<AgentSchedule["state"], string> = {
  * with what each last produced, which ones mostly say nothing, and pausing or removing them.
  */
 export function AgentSchedulesPanel({ agent }: { agent: Agent }) {
-  const { schedules, sources, isLoadingSchedules, schedulesError, refetchSchedules, change } =
+  const { schedules, sources, isLoadingSchedules, schedulesError, refetchSchedules, change, edit } =
     useAgentSchedules(agent);
   const [removing, setRemoving] = useState<AgentSchedule | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -82,8 +82,11 @@ export function AgentSchedulesPanel({ agent }: { agent: Agent }) {
               schedule={schedule}
               ownerLabel={schedule.agentId === agent.id ? null : schedule.agentName}
               current={!sources.some((source) => source.agentId === schedule.agentId && source.stale)}
-              busy={change.isPending}
+              busy={change.isPending || edit.isPending}
               onChange={(action) => (action === "remove" ? setRemoving(schedule) : void run(schedule, action))}
+              onEdit={async (changes) => {
+                await edit.mutateAsync({ schedule, changes });
+              }}
             />
           ))}
         </ul>
@@ -148,6 +151,7 @@ function ScheduleRow({
   current,
   busy,
   onChange,
+  onEdit,
 }: {
   schedule: AgentSchedule;
   ownerLabel: string | null;
@@ -155,7 +159,9 @@ function ScheduleRow({
   current: boolean;
   busy: boolean;
   onChange: (action: ScheduleAction) => void;
+  onEdit: (changes: ScheduleEdit) => Promise<void>;
 }) {
+  const [editing, setEditing] = useState(false);
   return (
     <li
       className="flex flex-col gap-2 rounded-xl px-3.5 py-3"
@@ -186,8 +192,17 @@ function ScheduleRow({
               .join(" · ")}
           </p>
         </div>
-        {schedule.canManage && (
+        {schedule.canManage && !editing && (
           <div className="flex flex-shrink-0 gap-2">
+            <button
+              type="button"
+              className="af-btn af-btn-sm"
+              disabled={busy}
+              aria-label={`Edit ${schedule.name}`}
+              onClick={() => setEditing(true)}
+            >
+              Edit
+            </button>
             {schedule.state === "active" && (
               <button
                 type="button"
@@ -222,6 +237,17 @@ function ScheduleRow({
           </div>
         )}
       </div>
+      {editing && (
+        <ScheduleEditForm
+          schedule={schedule}
+          busy={busy}
+          onSave={async (changes) => {
+            await onEdit(changes);
+            setEditing(false);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      )}
       {schedule.failedRuns > 0 && (
         <p className="m-0 text-[0.8rem]" style={{ color: "var(--warn)" }}>
           {`${schedule.failedRuns} of ${schedule.recentRuns} runs in the past 7 days failed.`}
@@ -253,6 +279,106 @@ function ScheduleRow({
         )}
       </div>
     </li>
+  );
+}
+
+function ScheduleEditForm({
+  schedule,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  schedule: AgentSchedule;
+  busy: boolean;
+  onSave: (changes: ScheduleEdit) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [timing, setTiming] = useState(schedule.schedule);
+  const [prompt, setPrompt] = useState(schedule.prompt ?? "");
+  const [problem, setProblem] = useState<string | null>(null);
+  const id = `schedule-${schedule.agentId}-${schedule.id}`;
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const changes: ScheduleEdit = {};
+    if (timing.trim() !== schedule.schedule) {
+      if (!isScheduleText(timing.trim())) {
+        setProblem("Use every 30m, every 2h or every 1d, or a cron expression such as 0 9 * * 1-5.");
+        return;
+      }
+      changes.schedule = timing.trim();
+    }
+    if (schedule.prompt !== null && prompt.trim() !== schedule.prompt.trim()) {
+      if (!prompt.trim()) {
+        setProblem("Instructions can't be empty.");
+        return;
+      }
+      changes.prompt = prompt.trim();
+    }
+    if (Object.keys(changes).length === 0) {
+      onCancel();
+      return;
+    }
+    setProblem(null);
+    try {
+      await onSave(changes);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "Couldn't change the schedule.");
+    }
+  }
+
+  return (
+    <form
+      aria-label={`Edit ${schedule.name}`}
+      className="flex flex-col gap-3 rounded-lg p-3"
+      style={{ border: "1px solid var(--line)", background: "var(--bg)" }}
+      onSubmit={(event) => void save(event)}
+    >
+      <div>
+        <label htmlFor={`${id}-timing`} className="mb-1 block text-[0.8rem] font-medium" style={{ color: "var(--ink)" }}>
+          Schedule
+        </label>
+        <input
+          id={`${id}-timing`}
+          className="af-input w-full font-mono text-[0.8rem]"
+          value={timing}
+          maxLength={100}
+          onChange={(event) => setTiming(event.target.value)}
+          disabled={busy}
+        />
+        <p className="m-0 mt-1 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
+          every 30m, every 2h or every 1d, or a cron expression such as 0 9 * * 1-5.
+        </p>
+      </div>
+      {schedule.prompt !== null && (
+        <div>
+          <label htmlFor={`${id}-prompt`} className="mb-1 block text-[0.8rem] font-medium" style={{ color: "var(--ink)" }}>
+            Instructions
+          </label>
+          <textarea
+            id={`${id}-prompt`}
+            className="af-input min-h-24 w-full resize-y"
+            value={prompt}
+            maxLength={5000}
+            onChange={(event) => setPrompt(event.target.value)}
+            disabled={busy}
+          />
+        </div>
+      )}
+      {problem && (
+        <p className="m-0 text-[0.8rem]" role="alert" style={{ color: "var(--err)" }}>
+          {problem}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <button type="submit" className="af-btn af-btn-sm af-btn-primary" disabled={busy}>
+          Save
+        </button>
+        <button type="button" className="af-btn af-btn-sm" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
 
