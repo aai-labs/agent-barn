@@ -9,12 +9,10 @@ import { formatDate, formatRelativeTime } from "@/shared/date";
 
 import { type ScheduleAction, type ScheduleEdit, useAgentSchedules } from "../hooks/use-agent-schedules";
 import {
-  agentClockTime,
   changesClocks,
   DAY_ORDER,
   describeRepeat,
   describeSchedule,
-  formatTime,
   FULL_DAY,
   readSchedule,
   type Repeat,
@@ -340,7 +338,8 @@ function ScheduleEditForm({
   const [prompt, setPrompt] = useState(schedule.prompt ?? "");
   const [problem, setProblem] = useState<string | null>(null);
   const id = `schedule-${schedule.agentId}-${schedule.id}`;
-  const agentTime = repeat && runtime === "hermes" ? agentClockTime(repeat, zone) : null;
+  // Hermes keeps no zone per job, so a day-based time is saved on its UTC clock and moves when the viewer's clocks do.
+  const moves = repeat !== null && "time" in repeat && runtime === "hermes" && changesClocks(zone);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -481,9 +480,8 @@ function ScheduleEditForm({
             </div>
           )}
           <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
-            {"time" in repeat ? `${describeRepeat(repeat)}, your time (${zone}).` : `${describeRepeat(repeat)}.`}
-            {agentTime && ` The agent runs it at ${formatTime(agentTime)} UTC.`}
-            {agentTime && changesClocks(zone) && " It moves by an hour when clocks change."}
+            {repeat.kind === "weekly" && repeat.days.length === 0 ? "Pick at least one day." : `${describeRepeat(repeat)}.`}
+            {moves && " The time moves by an hour when your clocks change."}
           </p>
         </div>
       )}

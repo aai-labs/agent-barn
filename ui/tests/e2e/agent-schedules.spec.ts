@@ -118,7 +118,7 @@ test.describe("Agent schedules", () => {
     await form.getByLabel("Repeats").selectOption("weekdays");
     await form.getByLabel("At", { exact: true }).fill("07:30");
     await form.getByLabel("Instructions").fill("List blocked tickets and who owns each.");
-    await expect(form).toContainText("Weekdays at 7:30 AM, your time (Asia/Tokyo)");
+    await expect(form).toContainText("Weekdays at 7:30 AM.");
     await form.getByRole("button", { name: "Save" }).click();
 
     await expect(form).toHaveCount(0);
@@ -138,7 +138,8 @@ test.describe("Agent schedules", () => {
     const form = editForm(page);
     await form.getByLabel("Repeats").selectOption("weekdays");
     await form.getByLabel("At", { exact: true }).fill("07:00");
-    await expect(form).toContainText("The agent runs it at 10:00 PM UTC.");
+    await expect(form).toContainText("Weekdays at 7:00 AM.");
+    await expect(form).not.toContainText("UTC");
     await expect(form).not.toContainText("clocks change");
     await form.getByRole("button", { name: "Save" }).click();
 
@@ -195,9 +196,11 @@ test.describe("Agent schedules", () => {
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
     const form = editForm(page);
     await form.getByLabel("Repeats").selectOption("weekly");
+    await expect(form).toContainText("Pick at least one day.");
+    await expect(form).not.toContainText("Every at");
     await form.getByRole("button", { name: "Save" }).click();
 
-    await expect(form).toContainText("Pick at least one day.");
+    await expect(form.getByRole("alert")).toHaveText("Pick at least one day.");
     expect(changes).toEqual([]);
   });
 
@@ -354,6 +357,6 @@ test.describe("Agent schedules where clocks change", () => {
     await openSchedules(page, { agent: { agent_type: "hermes" }, schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })] });
 
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
-    await expect(editForm(page)).toContainText("It moves by an hour when clocks change.");
+    await expect(editForm(page)).toContainText("The time moves by an hour when your clocks change.");
   });
 });

@@ -130,7 +130,7 @@ export function scheduleFor(
   return { schedule: cron(moved.minuteOfDay, moved.days) };
 }
 
-export function formatTime(time: string): string {
+function formatTime(time: string): string {
   return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(
     new Date(Date.UTC(1970, 0, 1, ...(time.split(":").map(Number) as [number, number]))),
   );
@@ -160,12 +160,6 @@ export function describeRepeat(repeat: Repeat): string {
 export function describeSchedule(text: string, zone: string, now = new Date()): string {
   const repeat = readSchedule(text, zone, now);
   return repeat ? describeRepeat(repeat) : text;
-}
-
-/** The time of a day-based repeat on the Agent's clock, when the runtime keeps no zone of its own. */
-export function agentClockTime(repeat: Repeat, zone: string, now = new Date()): string | null {
-  if (repeat.kind === "minutes" || repeat.kind === "hours") return null;
-  return toTime(moveZone(fromTime(repeat.time), null, zone, AGENT_CLOCK_ZONE, now).minuteOfDay);
 }
 
 export const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
