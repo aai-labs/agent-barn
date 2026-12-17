@@ -20,6 +20,7 @@ import type { Agent, CommandApprovalMode } from "../schemas";
 import { ModelChoice } from "./model-choice";
 import { ModelSourceBadge } from "./model-source-badge";
 import { AgentBrowserTile } from "./agent-browser-tile";
+import { AgentListenInToolsTile } from "./agent-listen-in-tools-tile";
 import { AgentSizeTile } from "./agent-size-tile";
 import { AgentStorageTile } from "./agent-storage-tile";
 import { PendingModelNote } from "./pending-model-note";
@@ -229,6 +230,7 @@ export function AgentProfileSettings({
           {!isBot && <AgentSizeTile agent={agent} />}
           {!isBot && <AgentStorageTile agent={agent} />}
           {!isBot && <AgentBrowserTile agent={agent} />}
+          {!isBot && <AgentListenInToolsTile agent={agent} />}
         </div>
         <p className="mb-0 mt-4 text-[0.8rem]" style={{ color: "var(--ink-4)" }}>
           Live deployment inventory is intentionally not editable from this page. Starting the Agent reconciles its deployment, service, storage, secrets, and configuration resources.

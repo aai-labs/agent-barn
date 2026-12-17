@@ -81,6 +81,8 @@ export const AgentPermissionKeySchema = z.enum([
   "agent.size.manage",
   // Held by Organization Owners and Admins through their role, like the size.
   "agent.browser.manage",
+  // Held by Organization Owners and Admins through their role, like Browser.
+  "agent.listen_in.manage",
   "task.read",
 ]);
 
@@ -169,6 +171,13 @@ export const AgentSchema = z.object({
   browserSizeTooSmall: z.boolean().default(false),
   /** Browser is on, but the Agent's storage size has too little room, so it starts without one. */
   browserStorageTooSmall: z.boolean().default(false),
+  /**
+   * The tools the Agent may use on listen-in turns (unmentioned messages in listen-in
+   * channels), besides posting; null for every tool, the default.
+   */
+  listenInAllowedTools: z.array(z.string()).nullable().default(null),
+  /** True when a restart would change the tools a running Agent's listen-in turns may use. */
+  pendingListenInTools: z.boolean().default(false),
   /** The stored storage choice; null follows the platform default. */
   agentStorageSizeId: z.string().uuid().nullable().default(null),
   /** The storage size it gets now: its chosen one, else the default. */
