@@ -28,6 +28,11 @@ import {
 } from "../schedule-repeat";
 import type { Agent, AgentSchedule, AgentSchedules } from "../schemas";
 
+// Hermes refuses longer instructions, so an edit is held to this on both runtimes. An agent may
+// have written longer ones itself; they are kept until someone changes them. No `maxLength` on the
+// field: the browser would then refuse the form without saying why.
+const MAX_PROMPT = 5000;
+
 const STATE_LABEL: Record<AgentSchedule["state"], string> = {
   active: "Active",
   paused: "Paused",
@@ -385,6 +390,10 @@ function ScheduleEditForm({
         setProblem("Instructions can't be empty.");
         return;
       }
+      if (prompt.trim().length > MAX_PROMPT) {
+        setProblem(`Shorten the instructions to ${MAX_PROMPT.toLocaleString("en-US")} characters to save them.`);
+        return;
+      }
       changes.prompt = prompt.trim();
     }
     if (takesSkills && !sameNames(skills, schedule.skills ?? [])) changes.skills = skills;
@@ -524,10 +533,14 @@ function ScheduleEditForm({
             id={`${id}-prompt`}
             className="af-input min-h-24 w-full resize-y"
             value={prompt}
-            maxLength={5000}
             onChange={(event) => setPrompt(event.target.value)}
             disabled={busy}
           />
+          {prompt.trim().length > MAX_PROMPT && (
+            <p className="m-0 mt-1 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
+              {`These instructions are ${prompt.trim().length.toLocaleString("en-US")} characters. A change is saved only once they are ${MAX_PROMPT.toLocaleString("en-US")} or fewer.`}
+            </p>
+          )}
         </div>
       )}
       {takesSkills && <SkillPicker agentId={schedule.agentId} id={id} skills={skills} busy={busy} onChange={setSkills} />}
@@ -644,7 +657,7 @@ function SkillPicker({
       />
       {skillsError && (
         <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
-          Couldn&apos;t load this agent&apos;s skills.
+          {skillsError.message || "Couldn't load this agent's skills."}
         </p>
       )}
       {matches.length > 0 && (
@@ -751,7 +764,7 @@ function ToolLimitPicker({
           )}
           {toolsError && (
             <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
-              Couldn&apos;t load this agent&apos;s tools.
+              {toolsError.message || "Couldn't load this agent's tools."}
             </p>
           )}
           <div className="flex max-h-80 flex-col gap-3 overflow-y-auto">

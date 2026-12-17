@@ -203,6 +203,25 @@ test.describe("Agent schedules", () => {
     expect(changes).toEqual([`edit ${MOCK_AGENT_ID}/job-1 {"prompt":"List blocked tickets."}`]);
   });
 
+  test("instructions longer than the agent takes are kept until they are shortened", async ({ page }) => {
+    const long = "Check every open ticket. ".repeat(240).trim();
+    const { changes } = await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, prompt: long })] });
+
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    const form = editForm(page);
+    await expect(form).toContainText(`These instructions are ${long.length.toLocaleString("en-US")} characters.`);
+    await form.getByLabel("Instructions").fill(`${long} Then report.`);
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form.getByRole("alert")).toHaveText("Shorten the instructions to 5,000 characters to save them.");
+    expect(changes).toEqual([]);
+
+    await form.getByLabel("Instructions").fill("Check every open ticket.");
+    await expect(form).not.toContainText("These instructions are");
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form).toHaveCount(0);
+    expect(changes).toEqual([`edit ${MOCK_AGENT_ID}/job-1 {"prompt":"Check every open ticket."}`]);
+  });
+
   test("a weekly schedule needs a day before anything is sent", async ({ page }) => {
     const { changes } = await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })] });
 
@@ -301,6 +320,22 @@ test.describe("Agent schedules", () => {
     await expect(form).toHaveCount(0);
     await expect(row(page, "blocker-scan")).toContainText("Skills: himalaya");
     expect(changes).toEqual([`edit ${MOCK_AGENT_ID}/job-1 {"skills":["himalaya"]}`]);
+  });
+
+  test("an agent that must restart before its skills can be listed says so", async ({ page }) => {
+    await openSchedules(page, {
+      agent: { agent_type: "hermes" },
+      schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, skills: ["github-auth"] })],
+    });
+    await page.route(`**/api/v1/organizations/*/agents/*/schedules/skills`, (route) =>
+      route.fulfill({ status: 409, json: { detail: "Restart the agent to choose skills or tools for its schedules." } }),
+    );
+
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    const form = editForm(page);
+    await expect(form).toContainText("Restart the agent to choose skills or tools for its schedules.");
+    await expect(form.getByLabel("Add a skill")).toBeDisabled();
+    await expect(form).toContainText("github-auth");
   });
 
   test("on an agent whose jobs take a tool limit, a job is limited to chosen tools", async ({ page }) => {
