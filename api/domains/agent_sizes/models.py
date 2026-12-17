@@ -22,7 +22,10 @@ from api.infrastructure.postgres.models import BaseModel
 MIB = 1024**2
 GIB = 1024**3
 
-# Bounds no Agent should reach; they only stop a typo from becoming a pod no node can hold.
+# Input sanity bounds, not cluster capacity: they refuse absurd values (extra zeros, fuzzed
+# input) before they reach the database or a pod spec. Nothing derives them, since the API
+# can read neither the nodes nor the namespace quota, so a size under them can still be too
+# big to schedule or to fit the quota.
 MAX_CPU_MILLICORES = 64_000
 MAX_MEMORY_BYTES = 256 * GIB
 MAX_NAME_LENGTH = 64
