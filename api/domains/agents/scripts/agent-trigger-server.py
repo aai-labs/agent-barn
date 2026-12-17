@@ -947,7 +947,8 @@ def _openclaw_tools(job: dict) -> list[str] | None:
     allowed = payload.get("toolsAllow") if isinstance(payload, dict) else None
     if not isinstance(allowed, list) or "*" in allowed:
         return None
-    return [str(name) for name in allowed]
+    # OpenClaw stores any name; an over-long one is cut rather than failing the whole listing.
+    return [str(name)[:100] for name in allowed]
 
 
 def _names(value: object) -> bool:
@@ -1138,7 +1139,8 @@ def edit_schedule(
         raise ScheduleConflictError("This job does not run a prompt")
     if RUNTIME_KIND == "hermes":
         if skills is not None:
-            unknown = set(skills) - {item["name"] for item in installed_skills()}
+            # Only newly attached skills are checked: one the job already has may since have been removed.
+            unknown = set(skills) - set(job.get("skills") or []) - {item["name"] for item in installed_skills()}
             if unknown:
                 raise ValueError(f"This agent has no skill named {', '.join(sorted(unknown))}")
         # Hermes parses both schedule forms itself and works out the next run.

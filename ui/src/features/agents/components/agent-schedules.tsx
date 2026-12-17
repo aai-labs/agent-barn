@@ -215,7 +215,7 @@ function ScheduleRow({
             <p className="m-0 mt-0.5 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
               {[
                 schedule.skills?.length ? `Skills: ${schedule.skills.join(", ")}` : null,
-                schedule.tools ? `Tools: ${toolNames(schedule.tools).join(", ")}` : null,
+                schedule.tools ? `Tools: ${toolNames(schedule.tools).join(", ") || "none"}` : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -581,7 +581,8 @@ type ToolLimit = { mode: "all" | "only" | "custom"; groups: string[] };
 
 function toolLimit(tools: string[] | null): ToolLimit {
   if (tools === null) return { mode: "all", groups: [] };
-  return { mode: tools.every((tool) => TOOL_LABEL.has(tool)) ? "only" : "custom", groups: tools };
+  const known = tools.length > 0 && tools.every((tool) => TOOL_LABEL.has(tool));
+  return { mode: known ? "only" : "custom", groups: tools };
 }
 
 function SkillPicker({
@@ -717,7 +718,7 @@ function ToolLimitPicker({
       </div>
       {limit.mode === "custom" && (
         <p className="m-0 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
-          Custom tool list: {limit.groups.join(", ")}. Kept unless you choose above.
+          Custom tool list: {limit.groups.join(", ") || "none"}. Kept unless you choose above.
         </p>
       )}
       {limit.mode === "only" && (

@@ -344,6 +344,20 @@ test.describe("Agent schedules", () => {
     expect(changes).toEqual([`edit ${MOCK_AGENT_ID}/job-1 {"prompt":"List blocked tickets."}`]);
   });
 
+  test("a job allowed no tools says so and keeps it unless changed", async ({ page }) => {
+    const { changes } = await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, tools: [] })] });
+
+    await expect(row(page, "blocker-scan")).toContainText("Tools: none");
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    const form = editForm(page);
+    await expect(form).toContainText("Custom tool list: none");
+    await form.getByLabel("Instructions").fill("List blocked tickets.");
+    await form.getByRole("button", { name: "Save" }).click();
+
+    await expect(form).toHaveCount(0);
+    expect(changes).toEqual([`edit ${MOCK_AGENT_ID}/job-1 {"prompt":"List blocked tickets."}`]);
+  });
+
   test("a change the agent refuses keeps the form open with the reason", async ({ page }) => {
     await openSchedules(page, {
       schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })],

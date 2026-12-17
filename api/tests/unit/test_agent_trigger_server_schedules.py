@@ -729,3 +729,19 @@ def test_the_trigger_server_lists_skills_and_edits_tools_over_http(server_module
         assert _patch(server, path, {"tools": 5}) == 400
     finally:
         server.shutdown()
+
+
+def test_a_skill_already_attached_but_no_longer_installed_does_not_block_an_edit(server_module, monkeypatch) -> None:
+    calls = _hermes_with_skills(server_module, monkeypatch, [{**HERMES_JOBS[0], "skills": ["retired-skill"]}])
+
+    server_module.edit_schedule("a1b2c3", schedule=None, prompt=None, skills=["retired-skill", "himalaya"])
+
+    assert [call for call in calls if call[0] == "PATCH"] == [
+        ("PATCH", "/api/jobs/a1b2c3", {"skills": ["retired-skill", "himalaya"]})
+    ]
+
+
+def test_a_very_long_tool_name_an_agent_stored_does_not_break_the_listing(server_module, monkeypatch) -> None:
+    _openclaw(server_module, monkeypatch, [_main_job_with_tools(["mcp__" + "x" * 300])])
+
+    assert [len(name) for name in server_module.list_schedules()[0]["tools"]] == [100]
