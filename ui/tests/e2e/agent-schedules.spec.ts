@@ -18,7 +18,14 @@ async function openSchedules(
     agent = {},
     sources,
     refuseEdits,
-  }: { schedules: MockSchedule[]; agent?: Record<string, unknown>; sources?: Record<string, unknown>[]; refuseEdits?: string },
+    skills,
+  }: {
+    schedules: MockSchedule[];
+    agent?: Record<string, unknown>;
+    sources?: Record<string, unknown>[];
+    refuseEdits?: string;
+    skills?: Record<string, string>[];
+  },
 ) {
   const dataSupport = new DataSupport(page);
   await dataSupport.auth.interceptRefreshRequest();
@@ -30,7 +37,13 @@ async function openSchedules(
   await dataSupport.agents.interceptGetConversationChannelsRequest();
   await dataSupport.agents.interceptGetAgentConfigurationRequest();
   await dataSupport.agents.interceptGetModelsRequest();
-  const mocked = await dataSupport.agentSchedules.interceptScheduleRequests({ agentId: MOCK_AGENT_ID, schedules, sources, refuseEdits });
+  const mocked = await dataSupport.agentSchedules.interceptScheduleRequests({
+    agentId: MOCK_AGENT_ID,
+    schedules,
+    sources,
+    refuseEdits,
+    skills,
+  });
 
   await new AgentDetailPage(page).goto(MOCK_AGENT_ID);
   await page.getByRole("complementary").getByRole("link", { name: "Schedules", exact: true }).click();
@@ -249,6 +262,88 @@ test.describe("Agent schedules", () => {
     await expect(row(page, "blocker-scan")).toContainText("Weekdays at 5:00 PM");
   });
 
+  test("on an agent whose jobs take skills, skills are found by search and attached", async ({ page }) => {
+    const { changes } = await openSchedules(page, {
+      agent: { agent_type: "hermes" },
+      schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, skills: ["github-auth"] })],
+      skills: [
+        { name: "github-auth", description: "Sign in to GitHub.", category: "github" },
+        { name: "himalaya", description: "Read and send email.", category: "email" },
+        { name: "excalidraw", description: "Draw diagrams.", category: "creative" },
+      ],
+    });
+
+    await expect(row(page, "blocker-scan")).toContainText("Skills: github-auth");
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    const form = editForm(page);
+    await expect(form.getByLabel("All tools")).toHaveCount(0);
+    await form.getByLabel("Add a skill").fill("email");
+    await expect(form.getByRole("button", { name: /^Add excalidraw/ })).toHaveCount(0);
+    await form.getByRole("button", { name: /^Add himalaya/ }).click();
+    await form.getByRole("button", { name: "Remove github-auth" }).click();
+    await form.getByRole("button", { name: "Save" }).click();
+
+    await expect(form).toHaveCount(0);
+    await expect(row(page, "blocker-scan")).toContainText("Skills: himalaya");
+    expect(changes).toEqual([`edit ${MOCK_AGENT_ID}/job-1 {"skills":["himalaya"]}`]);
+  });
+
+  test("on an agent whose jobs take a tool limit, a job is limited to chosen kinds of tools", async ({ page }) => {
+    const { changes } = await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })] });
+
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    let form = editForm(page);
+    await expect(form.getByLabel("Add a skill")).toHaveCount(0);
+    await expect(form.getByLabel("All tools")).toBeChecked();
+    await form.getByLabel("Only these").check();
+    await form.getByLabel("Web", { exact: true }).check();
+    await form.getByLabel("Memory", { exact: true }).check();
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form).toHaveCount(0);
+    await expect(row(page, "blocker-scan")).toContainText("Tools: Memory, Web");
+
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    form = editForm(page);
+    await expect(form.getByLabel("Web", { exact: true })).toBeChecked();
+    await form.getByLabel("All tools").check();
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form).toHaveCount(0);
+    await expect(row(page, "blocker-scan")).not.toContainText("Tools:");
+
+    expect(changes).toEqual([
+      `edit ${MOCK_AGENT_ID}/job-1 {"tools":["group:memory","group:web"]}`,
+      `edit ${MOCK_AGENT_ID}/job-1 {"tools":"all"}`,
+    ]);
+  });
+
+  test("a tool limit needs a kind of tool before anything is sent", async ({ page }) => {
+    const { changes } = await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })] });
+
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    const form = editForm(page);
+    await form.getByLabel("Only these").check();
+    await form.getByRole("button", { name: "Save" }).click();
+
+    await expect(form.getByRole("alert")).toHaveText("Pick at least one kind of tool.");
+    expect(changes).toEqual([]);
+  });
+
+  test("a tool limit the form can't show is kept unless it is changed", async ({ page }) => {
+    const { changes } = await openSchedules(page, {
+      schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, tools: ["exec", "read"] })],
+    });
+
+    await expect(row(page, "blocker-scan")).toContainText("Tools: exec, read");
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    const form = editForm(page);
+    await expect(form).toContainText("Custom tool list: exec, read");
+    await form.getByLabel("Instructions").fill("List blocked tickets.");
+    await form.getByRole("button", { name: "Save" }).click();
+
+    await expect(form).toHaveCount(0);
+    expect(changes).toEqual([`edit ${MOCK_AGENT_ID}/job-1 {"prompt":"List blocked tickets."}`]);
+  });
+
   test("a change the agent refuses keeps the form open with the reason", async ({ page }) => {
     await openSchedules(page, {
       schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })],
@@ -272,6 +367,7 @@ test.describe("Agent schedules", () => {
     const form = row(page, "blocker-scan").getByRole("form", { name: "Edit blocker-scan" });
     await expect(form.getByLabel("Repeats")).toBeVisible();
     await expect(form.getByLabel("Instructions")).toHaveCount(0);
+    await expect(form.getByLabel("All tools")).toHaveCount(0);
   });
 
   test("pausing and resuming a schedule changes it in place", async ({ page }) => {

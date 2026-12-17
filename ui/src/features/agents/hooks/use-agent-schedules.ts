@@ -5,7 +5,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/shared/api";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 
-import { type Agent, type AgentSchedule, type AgentSchedules, AgentSchedulesSchema } from "../schemas";
+import {
+  type Agent,
+  type AgentSchedule,
+  type AgentSchedules,
+  AgentSchedulesSchema,
+  type AgentSkill,
+  AgentSkillsSchema,
+} from "../schemas";
 import { agentsKey, canAgent } from "../utils";
 
 /** How often an open panel reads again. The API keeps what it read for as long. */
@@ -13,7 +20,28 @@ export const SCHEDULES_REFRESH_MS = 15_000;
 
 export type ScheduleAction = "pause" | "resume" | "remove";
 /** Only what changed is sent. `timezone` is the IANA zone a cron schedule runs in. */
-export type ScheduleEdit = { schedule?: string; timezone?: string; prompt?: string };
+export type ScheduleEdit = {
+  schedule?: string;
+  timezone?: string;
+  prompt?: string;
+  skills?: string[];
+  // Tool names a job is limited to, or "all" for every tool.
+  tools?: string[] | "all";
+};
+
+/** The skills one of the Agent's jobs can attach, read while a form needs them. */
+export function useAgentScheduleSkills(agentId: string, enabled: boolean) {
+  const orgApiBase = useOrganizationApiBase();
+  const query = useQuery({
+    queryKey: [...agentsKey.schedules(agentId), "skills"],
+    queryFn: async () =>
+      (await api.get<{ skills: AgentSkill[] }>(`${orgApiBase}/agents/${agentId}/schedules/skills`, { schema: AgentSkillsSchema }))
+        .data.skills,
+    enabled,
+    staleTime: 60_000,
+  });
+  return { skills: query.data ?? [], isLoadingSkills: query.isLoading, skillsError: query.error };
+}
 
 /** The Agent's scheduled jobs (with its Bots' on a Parent Agent), and pausing or removing one. */
 export function useAgentSchedules(agent: Agent) {

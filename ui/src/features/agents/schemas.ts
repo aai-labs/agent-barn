@@ -827,6 +827,10 @@ export const AgentScheduleSchema = z.object({
   lastOutputAt: z.string().nullable(),
   // What the job asks the agent to do; null for a job that runs no prompt.
   prompt: z.string().nullable(),
+  // Skills attached to the job (Hermes); null where the runtime keeps none per job.
+  skills: z.array(z.string()).nullable(),
+  // The tools the job is limited to (OpenClaw); null when it may use every tool.
+  tools: z.array(z.string()).nullable(),
   // Over the past 7 days. Spend is null for someone without cost access.
   recentRuns: z.number().int(),
   // Runs that failed are counted apart: they are neither useful nor silent.
@@ -854,3 +858,12 @@ export const AgentSchedulesSchema = z.object({
 });
 
 export type AgentSchedules = z.infer<typeof AgentSchedulesSchema>;
+
+// A skill installed for the Agent, which one of its jobs can attach.
+export const AgentSkillSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  category: z.string(),
+});
+export const AgentSkillsSchema = z.object({ skills: z.array(AgentSkillSchema) });
+export type AgentSkill = z.infer<typeof AgentSkillSchema>;

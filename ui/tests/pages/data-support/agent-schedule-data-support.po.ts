@@ -15,6 +15,8 @@ export const mockSchedule = (overrides: Partial<MockSchedule> & { agent_id: stri
   last_output: "Two blockers: PROJ-1 waits on review.",
   last_output_at: new Date(Date.now() - 26 * 3_600_000).toISOString(),
   prompt: "List the sprint's blocked tickets.",
+  skills: null,
+  tools: null,
   recent_runs: 7,
   failed_runs: 0,
   silent_runs: 1,
@@ -35,9 +37,12 @@ export class AgentScheduleDataSupport {
     schedules,
     sources,
     refuseEdits,
+    skills = [],
   }: {
     agentId: string;
     schedules: MockSchedule[];
+    /** The skills a job can attach, as the Agent lists them. */
+    skills?: Record<string, string>[];
     sources?: Record<string, unknown>[];
     /** Answer every edit with this error detail instead of applying it. */
     refuseEdits?: string;
@@ -62,8 +67,9 @@ export class AgentScheduleDataSupport {
           return;
         }
         // OpenClaw lists a zoned cron with its zone after it.
-        const { timezone, ...fields } = body;
+        const { timezone, tools, ...fields } = body as Record<string, unknown>;
         if (timezone) fields.schedule = `${fields.schedule} (${timezone})`;
+        if (tools !== undefined) fields.tools = tools === "all" ? null : tools;
         current[index] = { ...current[index], ...fields };
         await route.fulfill({ status: 204, body: "" });
         return;
@@ -74,6 +80,10 @@ export class AgentScheduleDataSupport {
       else current[index] = { ...current[index], state: verb === "pause" ? "paused" : "active" };
       await route.fulfill({ status: 204, body: "" });
     });
+    // Registered last so it wins over the schedule-id route above.
+    await this.page.route(`**/api/v1/organizations/*/agents/*/schedules/skills`, (route) =>
+      route.fulfill({ json: { skills } }),
+    );
     return { changes };
   }
 }
