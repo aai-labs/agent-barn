@@ -248,7 +248,12 @@ checks `group_policy` and `channel_ids`, while DMs check `dm_policy` and
 `dm_user_ids`. An empty allowlist admits nobody in that scope. Native pairing
 grants and global user allowlists cannot bypass the Connection policy. The
 plugin delegates other Platforms to Hermes' original authorization method;
-Slack's native mention and thread gates still apply. Its files ship in the
+Slack's native mention and thread gates still apply.
+Hermes runs a Slack adapter it loads under its own module name, one copy per
+profile, not the one `plugins.platforms.slack.adapter` imports. The plugin takes
+that copy from Hermes' platform registry. If its rules fail to apply or aren't on
+the adapter Hermes builds, the adapter isn't created: Slack stays off and the
+Agent's log says why. Its files ship in the
 Agent ConfigMap and are enabled only for native Slack. Deploy the API change
 and restart affected Agents to rebuild this configuration. Apply the current
 migration head before deployment as described in the [operations guide](../guidelines/operations.md#database-migrations);

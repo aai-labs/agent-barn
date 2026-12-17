@@ -28,7 +28,8 @@ os.environ.update(
 )
 
 import aiohttp
-import plugins.platforms.slack.adapter as slack  # ty: ignore[unresolved-import]
+from gateway.platform_registry import platform_registry  # ty: ignore[unresolved-import]
+from hermes_cli.plugins import discover_plugins  # ty: ignore[unresolved-import]
 from slack_sdk.web.async_client import AsyncWebClient  # ty: ignore[unresolved-import]
 
 
@@ -49,6 +50,10 @@ def capture(session, method, str_or_url, *args, **kwargs):
 
 
 aiohttp.ClientSession._request = capture
+
+# Importing the adapter by path gives another copy, which Hermes never runs.
+discover_plugins()
+slack = sys.modules[platform_registry.get("slack").adapter_factory.__module__]
 
 spec = importlib.util.spec_from_file_location("agentbarn_slack_compat", "/plugin/__init__.py")
 if spec is None or spec.loader is None:

@@ -78,10 +78,13 @@ def host(image: str) -> None:
             _run(image, settings, sorted(expected), "--check")
     _run(image, {"group_policy": "open", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-bots")
     _run(image, {"group_policy": "allowlist", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-bots")
+    for group_policy in ("open", "allowlist"):
+        _run(image, {"group_policy": group_policy}, [], "--check-guard")
     print("hermes slack access contract ok")
 
 
 def _runtime():
+    import shutil
     import tempfile
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
@@ -100,11 +103,38 @@ def _runtime():
     from gateway.pairing import PairingStore  # ty: ignore[unresolved-import]
     from gateway.run import GatewayRunner  # ty: ignore[unresolved-import]
     from hermes_cli.plugins import discover_plugins  # ty: ignore[unresolved-import]
-    from plugins.platforms.slack.adapter import SlackAdapter  # ty: ignore[unresolved-import]
+    from hermes_constants import (  # ty: ignore[unresolved-import]
+        reset_hermes_home_override,
+        set_hermes_home_override,
+    )
+
+    received = []
+
+    class AdmissionRunner(GatewayRunner):
+        async def receive(self, event):
+            if self._is_user_authorized(event.source):
+                received.append(event)
 
     discover_plugins()
     config = load_gateway_config()
-    adapter = SlackAdapter(config.platforms[Platform.SLACK])
+    runner = object.__new__(AdmissionRunner)
+    runner.config = config
+    # Build it the way the gateway does. Importing SlackAdapter gives another copy, which Hermes never runs.
+    adapter = runner._create_adapter(Platform.SLACK, config.platforms[Platform.SLACK])
+    if adapter is None:
+        return None, runner, received
+
+    # A Bot's profile loads its own copies of the adapter and the plugin into the same process.
+    bot = home / "profiles" / "bot"
+    bot.mkdir(parents=True)
+    shutil.copy(home / "config.yaml", bot)
+    shutil.copytree(home / "plugins", bot / "plugins")
+    token = set_hermes_home_override(str(bot))
+    discover_plugins()
+    bot_adapter = runner._create_adapter(Platform.SLACK, config.platforms[Platform.SLACK])
+    reset_hermes_home_override(token)
+    assert bot_adapter and type(bot_adapter) is not type(adapter), "the Bot has no protected adapter of its own"
+
     adapter._bot_user_id = "UBOT"
     adapter._client = AsyncMock()
     adapter._app = SimpleNamespace(client=adapter._client)
@@ -123,15 +153,6 @@ def _runtime():
         }
 
     adapter._client.conversations_info.side_effect = channel_info
-    received = []
-
-    class AdmissionRunner(GatewayRunner):
-        async def receive(self, event):
-            if self._is_user_authorized(event.source):
-                received.append(event)
-
-    runner = object.__new__(AdmissionRunner)
-    runner.config = config
     runner.adapters = {Platform.SLACK: adapter}
     runner.pairing_store = PairingStore()
     adapter._message_handler = runner.receive
@@ -224,6 +245,27 @@ def check() -> None:
     if not runner._is_user_authorized(source):
         raise SystemExit("Slack policy changed another Platform's authorization")
     print(f"PASS {case['settings']}")
+
+
+def check_guard() -> None:
+    from unittest.mock import patch
+
+    settings = json.loads(os.environ["SLACK_CASE"])["settings"]
+    if settings["group_policy"] == "open":
+        adapter, runner, _ = _runtime()
+        type(adapter)._handle_slack_message = lambda *_: None
+    else:
+        sys.path.insert(0, "/opt/hermes")
+        import gateway.run  # noqa: F401  # ty: ignore[unresolved-import]
+
+        with patch.dict(sys.modules, {"gateway.response_filters": None}):
+            adapter, runner, _ = _runtime()
+        assert adapter is None, "Slack started although the plugin failed"
+    from gateway.config import Platform  # ty: ignore[unresolved-import]
+
+    again = runner._create_adapter(Platform.SLACK, runner.config.platforms[Platform.SLACK])
+    assert again is None, "Slack started without the access rules"
+    print("PASS Slack stays off without the access rules")
 
 
 def _check_api() -> list:
@@ -411,4 +453,5 @@ def check_bots() -> None:
 
 
 if __name__ == "__main__":
-    {"--check": check, "--check-bots": check_bots}.get(sys.argv[1], lambda: host(sys.argv[1]))()
+    modes = {"--check": check, "--check-bots": check_bots, "--check-guard": check_guard}
+    modes.get(sys.argv[1], lambda: host(sys.argv[1]))()

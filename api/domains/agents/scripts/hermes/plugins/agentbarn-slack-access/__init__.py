@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import threading
 import time
 import urllib.request
@@ -302,6 +303,34 @@ def _is_bot_profile(path: Path) -> bool:
 # The pinned-image hermes_slack_access_driver.py contract guards these private
 # Hermes APIs; run it whenever updating the Hermes image.
 def register(ctx):
+    from gateway.platform_registry import platform_registry  # ty: ignore[unresolved-import]
+
+    entry = platform_registry.get("slack")
+    if entry is None:
+        raise RuntimeError("Hermes has no Slack adapter for agentbarn-slack-access to protect")
+    build = entry.adapter_factory
+    intake = None
+
+    @wraps(build)
+    def build_protected(config):
+        adapter = build(config)
+        if intake is None or type(adapter)._handle_slack_message is not intake:
+            raise RuntimeError("Slack stays off: the agentbarn-slack-access rules are not active on this adapter")
+        return adapter
+
+    def restore():
+        if entry.adapter_factory is build_protected:
+            entry.adapter_factory = build
+
+    # Guard the factory first, so a failure below leaves Slack off instead of open.
+    entry.adapter_factory = build_protected
+    # Hermes loads the adapter it runs under its own module name, once per profile.
+    intake = _apply_rules(ctx, sys.modules[build.__module__])
+    ctx.on_unload(restore)
+
+
+def _apply_rules(ctx, slack):
+    """Put the Connection policy on the given Slack adapter module, and return the intake it now has."""
     from gateway.authz_mixin import GatewayAuthorizationMixin, _platform_gate_env  # ty: ignore[unresolved-import]
     from gateway.response_filters import is_intentional_silence_response  # ty: ignore[unresolved-import]
     from gateway.session import (  # ty: ignore[unresolved-import]
@@ -309,14 +338,12 @@ def register(ctx):
         neutralize_untrusted_inline_text,
     )
     from gateway.session_context import get_session_env  # ty: ignore[unresolved-import]
-    from plugins.platforms.slack.adapter import (  # ty: ignore[unresolved-import]
-        SlackAdapter,
-        _slack_mention_detection_text,
-    )
     from tools import clarify_gateway  # ty: ignore[unresolved-import]
 
+    SlackAdapter = slack.SlackAdapter
     original = GatewayAuthorizationMixin._is_user_authorized
-    private_channels = set()
+    # Every profile has its own adapter class but they share this authorization, so they share the channels too.
+    private_channels = getattr(original, "private_channels", set())
 
     async def supported_location(adapter, channel_id, team_id=""):
         # Legacy private channels and group DMs both have G-prefixed IDs.
@@ -363,12 +390,13 @@ def register(ctx):
             return True
         return policy == "allowlist" and identity in {item.strip() for item in allowed.split(",") if item.strip()}
 
+    authorize.private_channels = private_channels  # ty: ignore[unresolved-attribute]
     GatewayAuthorizationMixin._is_user_authorized = authorize
 
     is_parent = not _is_bot_profile(Path(__file__).resolve())
     bot_ids = os.environ.get("AGENTBARN_SLACK_ALLOWED_BOTS", "") if is_parent else ""
     allowed_bots = frozenset(filter(None, bot_ids.split(",")))
-    gate = BotGate(allowed_bots, _slack_mention_detection_text, neutralize_untrusted_inline_text, _check_with_api)
+    gate = BotGate(allowed_bots, slack._slack_mention_detection_text, neutralize_untrusted_inline_text, _check_with_api)
 
     def handles_bots(adapter):
         return is_parent and adapter._owner_profile is None
@@ -467,3 +495,4 @@ def register(ctx):
                 setattr(SlackAdapter, name, handler)
 
     ctx.on_unload(restore)
+    return receive
