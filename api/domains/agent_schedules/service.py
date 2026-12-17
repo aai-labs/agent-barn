@@ -27,9 +27,12 @@ from api.domains.agent_schedules.models import (
     AgentScheduleRead,
     AgentScheduleSourceRead,
     AgentSchedulesRead,
+    AgentSkillsRead,
+    AgentToolsRead,
     PodSchedule,
     PodSchedules,
     ScheduleAction,
+    ScheduleEdit,
 )
 from api.domains.agent_schedules.repository import AgentScheduleRepository
 from api.domains.agents.authorization import AgentAuthorization
@@ -44,7 +47,11 @@ from api.infrastructure.kubernetes.client import KubernetesClient
 logger = logging.getLogger(__name__)
 
 SCHEDULES_PATH = "/agent-triggers/v1/schedules"
+SKILLS_PATH = "/agent-triggers/v1/skills"
+TOOLS_PATH = "/agent-triggers/v1/tools"
 _UNREACHABLE = "The Agent couldn't be reached. Try again in a moment."
+_RESTART_FOR_CHOICES = "Restart the agent to choose skills or tools for its schedules."
+_CHOICES_CHANGED = "This agent's skills or tools have changed. Cancel and edit the schedule again."
 
 
 class _PodUnavailable(Exception):
@@ -142,6 +149,60 @@ class AgentScheduleService:
         except _PodUnavailable:
             logger.warning("Agent %s changed a schedule but could not be read again", agent.id)
 
+    def edit(self, agent_id: UUID, schedule_id: str, edit: ScheduleEdit, context: CurrentUserContext) -> None:
+        """Change a job's schedule, prompt, skills or tools in the Agent's runtime."""
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
+        if agent.status != AgentStatus.RUNNING:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Start the Agent to change its schedules.")
+        code, _ = self._call(
+            agent, "PATCH", f"{SCHEDULES_PATH}/{schedule_id}", edit.model_dump_json(exclude_none=True).encode()
+        )
+        if code == status.HTTP_404_NOT_FOUND:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "This schedule no longer exists.")
+        if code == status.HTTP_409_CONFLICT:
+            raise HTTPException(status.HTTP_409_CONFLICT, "This schedule can't be changed from here.")
+        if code == status.HTTP_400_BAD_REQUEST:
+            # The trigger server's own check: a skill or tool the Agent no longer has, which the
+            # form offered from an earlier read.
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, _CHOICES_CHANGED)
+        if code == status.HTTP_422_UNPROCESSABLE_CONTENT:
+            # The runtime refused the values themselves, such as instructions it will not run.
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "The agent refused this change. Try different wording.")
+        if code != status.HTTP_204_NO_CONTENT:
+            logger.warning("Agent %s answered HTTP %s to a schedule edit", agent.id, code)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNREACHABLE)
+        try:
+            self._refresh(agent, datetime.now(UTC))
+        except _PodUnavailable:
+            logger.warning("Agent %s edited a schedule but could not be read again", agent.id)
+
+    def installed_skills(self, agent_id: UUID, context: CurrentUserContext) -> AgentSkillsRead:
+        """The skills one of the Agent's jobs can attach; none on a runtime without per-job skills."""
+        return self._choices(agent_id, context, SKILLS_PATH, AgentSkillsRead)
+
+    def installed_tools(self, agent_id: UUID, context: CurrentUserContext) -> AgentToolsRead:
+        """The tools one of the Agent's jobs can be limited to; none on a runtime without per-job tools."""
+        return self._choices(agent_id, context, TOOLS_PATH, AgentToolsRead)
+
+    def _choices[Read: AgentSkillsRead | AgentToolsRead](
+        self, agent_id: UUID, context: CurrentUserContext, path: str, read: type[Read]
+    ) -> Read:
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
+        if agent.status != AgentStatus.RUNNING:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Start the Agent to change its schedules.")
+        code, body = self._call(agent, "GET", path)
+        if code == status.HTTP_404_NOT_FOUND:
+            # A trigger server from before these lists; the Agent gets the new one when it restarts.
+            raise HTTPException(status.HTTP_409_CONFLICT, _RESTART_FOR_CHOICES)
+        if code != status.HTTP_200_OK:
+            logger.warning("Agent %s answered HTTP %s for %s", agent.id, code, path)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNREACHABLE)
+        try:
+            return read.model_validate_json(body)
+        except ValidationError:
+            logger.warning("Agent %s answered %s with what could not be read", agent.id, path)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNREACHABLE) from None
+
     def _refresh(self, agent: Agent, now: datetime) -> list[PodSchedule]:
         try:
             code, body = self._call(agent, "GET", SCHEDULES_PATH)
@@ -160,7 +221,7 @@ class AgentScheduleService:
         )
         return schedules
 
-    def _call(self, agent: Agent, method: str, path: str) -> tuple[int, bytes]:
+    def _call(self, agent: Agent, method: str, path: str, body: bytes = b"") -> tuple[int, bytes]:
         if not agent.communication_key_encrypted:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNREACHABLE)
         key = decrypt_token(agent.communication_key_encrypted, self.config.agent_token_encryption_key)
@@ -172,7 +233,7 @@ class AgentScheduleService:
                 port,
                 path,
                 method,
-                b"",
+                body,
                 {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
             )
         except Exception:
