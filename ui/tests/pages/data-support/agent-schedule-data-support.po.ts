@@ -33,6 +33,8 @@ export const MOCK_TOOLS = [
   { name: "web_fetch", description: "Fetch web content", group: "Web" },
   { name: "memory_search", description: "Search memory", group: "Memory" },
   { name: "agentbarn_task", description: "Create and update tasks", group: "" },
+  { name: "agentbarn_workflow", description: "Manage workflows", group: "" },
+  { name: "firecrawl_scrape", description: "Scrape a page", group: "" },
 ];
 
 export class AgentScheduleDataSupport {

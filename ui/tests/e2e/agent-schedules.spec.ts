@@ -297,12 +297,18 @@ test.describe("Agent schedules", () => {
     await expect(form.getByLabel("All tools")).toBeChecked();
     await form.getByLabel("Only these").check();
     await expect(form.getByRole("group", { name: "Web" })).toContainText("Search the web");
-    await expect(form.getByRole("group", { name: "Other tools" })).toContainText("Create and update tasks");
+    // The agent's own Tasks and Workflows come first, in plain words, and stay ticked by default.
+    const ours = form.getByRole("group", { name: "Tasks and workflows" });
+    await expect(ours.getByLabel("Tasks", { exact: true })).toBeChecked();
+    await expect(ours.getByLabel("Workflows", { exact: true })).toBeChecked();
+    await expect(ours).not.toContainText("agentbarn");
+    await expect(form.getByRole("group", { name: "Other tools" })).toContainText("firecrawl_scrape");
+    await expect(form.getByRole("group", { name: "Other tools" })).not.toContainText("agentbarn");
+    await form.getByLabel("Workflows", { exact: true }).uncheck();
     await form.getByLabel("web_search", { exact: true }).check();
-    await form.getByLabel("agentbarn_task", { exact: true }).check();
     await form.getByRole("button", { name: "Save" }).click();
     await expect(form).toHaveCount(0);
-    await expect(row(page, "blocker-scan")).toContainText("Tools: agentbarn_task, web_search");
+    await expect(row(page, "blocker-scan")).toContainText("Tools: Tasks, web_search");
 
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
     form = editForm(page);
@@ -324,6 +330,8 @@ test.describe("Agent schedules", () => {
     await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
     const form = editForm(page);
     await form.getByLabel("Only these").check();
+    await form.getByLabel("Tasks", { exact: true }).uncheck();
+    await form.getByLabel("Workflows", { exact: true }).uncheck();
     await form.getByRole("button", { name: "Save" }).click();
 
     await expect(form.getByRole("alert")).toHaveText("Pick at least one tool.");

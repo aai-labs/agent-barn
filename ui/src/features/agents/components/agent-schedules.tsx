@@ -216,7 +216,7 @@ function ScheduleRow({
             <p className="m-0 mt-0.5 text-[0.8rem]" style={{ color: "var(--ink-3)" }}>
               {[
                 schedule.skills?.length ? `Skills: ${schedule.skills.join(", ")}` : null,
-                schedule.tools ? `Tools: ${[...schedule.tools].sort().join(", ") || "none"}` : null,
+                schedule.tools ? `Tools: ${schedule.tools.map(toolLabel).sort().join(", ") || "none"}` : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -553,6 +553,18 @@ function sameNames(a: string[], b: string[]): boolean {
   return a.length === b.length && [...a].sort().every((name, index) => name === [...b].sort()[index]);
 }
 
+// The platform's own tools, which let an agent work with its Tasks and Workflows: listed first,
+// in plain words, and ticked by default when a job is first limited.
+const OWN_TOOLS = new Map([
+  ["agentbarn_task", { label: "Tasks", description: "Create and update the agent's Tasks" }],
+  ["agentbarn_workflow", { label: "Workflows", description: "Create and manage Workflows" }],
+]);
+const OWN_HEADING = "Tasks and workflows";
+
+function toolLabel(name: string): string {
+  return OWN_TOOLS.get(name)?.label ?? name;
+}
+
 // A job runs with every tool, or only with the ones listed.
 type ToolLimit = { mode: "all" | "only"; tools: string[] };
 
@@ -674,16 +686,26 @@ function ToolLimitPicker({
   busy: boolean;
   onChange: (limit: ToolLimit) => void;
 }) {
-  const { tools: available, isLoadingTools, toolsError } = useAgentScheduleTools(agentId, limit.mode === "only");
-  // The Agent's tools under their headings, then any the job has that the Agent no longer lists.
+  // Read as the form opens, so the platform's own tools can be ticked the moment a job is limited.
+  const { tools: available, isLoadingTools, toolsError } = useAgentScheduleTools(agentId, true);
+  // The platform's own tools first, then the Agent's under their headings, then any the job has
+  // that the Agent no longer lists.
   const known = new Set(available.map((tool) => tool.name));
-  const sections = new Map<string, { name: string; description: string }[]>();
+  const sections = new Map<string, { name: string; label: string; description: string }[]>([[OWN_HEADING, []]]);
   for (const tool of [
     ...available,
     ...limit.tools.filter((name) => !known.has(name)).map((name) => ({ name, description: "", group: "" })),
   ]) {
-    const heading = tool.group || "Other tools";
-    sections.set(heading, [...(sections.get(heading) ?? []), tool]);
+    const own = OWN_TOOLS.get(tool.name);
+    const heading = own ? OWN_HEADING : tool.group || "Other tools";
+    sections.set(heading, [...(sections.get(heading) ?? []), { name: tool.name, label: own?.label ?? tool.name, description: own?.description ?? tool.description }]);
+  }
+  if (sections.get(OWN_HEADING)?.length === 0) sections.delete(OWN_HEADING);
+
+  function choose(mode: ToolLimit["mode"]) {
+    // A job limited from scratch keeps the platform's own tools unless they are unticked.
+    const fresh = mode === "only" && limit.mode === "all" && limit.tools.length === 0;
+    onChange({ mode, tools: fresh ? available.filter((tool) => OWN_TOOLS.has(tool.name)).map((tool) => tool.name) : limit.tools });
   }
 
   function toggle(name: string, on: boolean) {
@@ -703,7 +725,7 @@ function ToolLimitPicker({
               name={`${id}-tools`}
               checked={limit.mode === mode}
               disabled={busy}
-              onChange={() => onChange({ mode, tools: limit.tools })}
+              onChange={() => choose(mode)}
             />
             {mode === "all" ? "All tools" : "Only these"}
           </label>
@@ -737,7 +759,7 @@ function ToolLimitPicker({
                           disabled={busy}
                           onChange={(event) => toggle(tool.name, event.target.checked)}
                         />
-                        {tool.name}
+                        {tool.label}
                       </label>
                       {tool.description && (
                         <span className="truncate text-[0.75rem]" style={{ color: "var(--ink-4)" }} title={tool.description}>
