@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from fastapi import status
-from hamcrest import assert_that, equal_to
+from hamcrest import assert_that, contains_string, equal_to, not_
 from starlette.testclient import TestClient
 
 from api.domains.agents.repository import AgentRepository
@@ -126,6 +126,18 @@ def test_the_model_reads_who_said_what_and_the_agent_pays():
         assert_that(context.decide.call_args.kwargs["timeout_seconds"], equal_to(5.0))
 
 
+def test_the_model_sees_which_thread_a_message_is_in_but_not_its_id():
+    threads = ["1796.2", "1796.2", "1796.2", "1796.1"]
+    with given(_given()) as context:
+        messages = [{**message, "thread": thread} for message, thread in zip(_MESSAGES, threads, strict=True)]
+        _check(context, body={"messages": messages})
+
+        state = context.decide.call_args.args[1]
+        seen = [*state["earlier_messages_oldest_first"], state["latest_message"]]
+        assert_that([message["thread"] for message in seen], equal_to(["thread 1"] * 3 + ["thread 2"]))
+        assert_that(str(state), not_(contains_string("1796")))
+
+
 def test_nothing_is_decided_when_the_model_fails():
     with given(_given(DecisionError(DecisionFailure.UNAVAILABLE))) as context:
         response = _check(context)
@@ -149,10 +161,19 @@ def test_another_agents_key_is_refused_and_nothing_is_asked():
         {"messages": []},
         {"messages": [_MESSAGES[0]] * 30 + [_MESSAGES[3]]},
         {"messages": [{**_MESSAGES[3], "text": "x" * 2001}]},
+        {"messages": [{**_MESSAGES[3], "thread": "1" * 201}]},
         {"messages": [{**_MESSAGES[3], "role": "system"}]},
         {"messages": _MESSAGES[:3]},
     ],
-    ids=["unknown field", "no messages", "too many", "too long", "unknown role", "latest is not a bot's"],
+    ids=[
+        "unknown field",
+        "no messages",
+        "too many",
+        "too long",
+        "thread too long",
+        "unknown role",
+        "latest is not a bot's",
+    ],
 )
 def test_malformed_requests_are_refused_and_nothing_is_asked(body):
     with given(_given()) as context:

@@ -108,7 +108,7 @@ class BotGate:
         """Remember the Agent's reply, if it belongs to the conversation the check reads."""
         chat = self._chats.get((scope_id or "", chat_id))
         if chat and text and (thread_id in chat.threads or thread_id == chat.opener_thread):
-            chat.lines.append({"role": "agent", "text": text[:CHECK_TEXT_CHARS]})
+            chat.lines.append({"role": "agent", "text": text[:CHECK_TEXT_CHARS], "thread": thread_id or ""})
 
     def _current(self, key) -> _BotChat | None:
         chat = self._chats.get(key)
@@ -181,7 +181,8 @@ class BotGate:
 
     def _line(self, role, event) -> dict:
         sender = self._inline_text(event.source.user_name or role, max_chars=CHECK_SENDER_CHARS)
-        return {"role": role, "sender": sender, "text": event.text.strip()[:CHECK_TEXT_CHARS] or "[no text]"}
+        text = event.text.strip()[:CHECK_TEXT_CHARS] or "[no text]"
+        return {"role": role, "sender": sender, "text": text, "thread": event.source.thread_id or ""}
 
     async def _is_person(self, adapter, event) -> bool:
         """True only when Slack confirms it. Hermes' own lookup treats a failure as a person."""

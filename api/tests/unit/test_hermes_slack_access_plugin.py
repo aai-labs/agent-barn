@@ -235,14 +235,14 @@ def test_the_check_reads_everyone_since_the_person(plugin, gate, check) -> None:
     gate.heard_agent("T1", "C1", "1.0", "yes, for health checks")
     gate.heard_agent("T1", "C1", "9.0", "an answer in a thread without bots")
     gate.heard_agent("T1", "C2", "1.0", "an answer in another channel")
-    _answers(gate, adapter, _event(_ALLOWED_TOO, text="x" * 5000))
+    _answers(gate, adapter, _event(_ALLOWED_TOO, thread="2.0", text="x" * 5000))
 
     assert check.asked == [
         [
-            {"role": "person", "sender": "name of U1", "text": "work with the scanner"},
-            {"role": "bot", "sender": f"name of {_ALLOWED}", "text": "is 8080 open?"},
-            {"role": "agent", "text": "yes, for health checks"},
-            {"role": "bot", "sender": f"name of {_ALLOWED_TOO}", "text": "x" * 2000},
+            {"role": "person", "sender": "name of U1", "text": "work with the scanner", "thread": "1.0"},
+            {"role": "bot", "sender": f"name of {_ALLOWED}", "text": "is 8080 open?", "thread": "1.0"},
+            {"role": "agent", "text": "yes, for health checks", "thread": "1.0"},
+            {"role": "bot", "sender": f"name of {_ALLOWED_TOO}", "text": "x" * 2000, "thread": "2.0"},
         ]
     ]
 

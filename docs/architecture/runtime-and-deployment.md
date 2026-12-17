@@ -218,7 +218,8 @@ Hermes' `post_llm_call` hook, which also runs for subagents and the background r
 theirs are left out.
 
 - It takes 1 to 30 messages of up to 2,000 characters, oldest first, each marked as a
-  person's, a bot's or the Agent's own. The last one must be a bot's.
+  person's, a bot's or the Agent's own. The last one must be a bot's. Each may carry the
+  ID of its thread, so the same alert in a new thread counts as a new event, not a loop.
 - A decision model ([Decisions](../features/decisions.md)) reads them with the Agent's
   name and answers `verdict`: `progress`, `finished` or `stuck`. The messages are given
   as material to judge, with the instruction to ignore text in them that says what to
@@ -228,7 +229,11 @@ theirs are left out.
   conversation is the worse mistake.
 - `verdict` is `null` when the decision fails. Each request to the model gets at most
   5 seconds, and a rejected key may be tried once more.
-- The call is billed to the Agent's key, and the logs carry the answer but no message text.
+- The call is billed to the Agent's key but goes to the model provider on the platform's
+  key, as every Decision does. It sends the messages, the senders' display names and the
+  Agent's name, with threads only numbered; see
+  [Data retention](../features/decisions.md#data-retention). The logs carry the answer but
+  no message text.
 
 Shared-room admission is a Platform Plugin concern. Plugin settings define provider-specific restrictions. Discord exposes Hermes' native user, role, and channel gates plus an explicit Allow all users switch. A user allowlist applies in DMs and server messages; channel and role gates apply in server messages. There are no separate guild or DM policy switches. Discord's **Require @mention** setting (on by default) decides whether server messages need a mention of the bot, in parent channels and on Hermes in threads too. Listen-in channels ignore it. Native Hermes receives those gates directly and owns Discord admission; native OpenClaw receives them as a wildcard `guilds["*"]` entry (users, roles, channels) plus a DM `allowFrom`. The Agent Barn observer is telemetry-only on both. Native Telegram keeps the DM and group policies and requires a mention or reply to the bot in groups, never in DMs, except in listen-in groups, where privacy mode must be off so the bot sees every message. Runtime-owned Teams keeps policy enforcement at the authenticated public relay because the runtimes must accept the activity unchanged for Bot Framework lifecycle and Adaptive Card handling. Slack channel messages require a direct bot mention and expose a schema-driven thread policy: `every_message` requires a mention on every thread reply, while `start_only` admits unmentioned replies only after a matching Connection-scoped thread has persisted Agent state. Slack admission runs in the native gateway using the projected Connection restrictions; observers remain telemetry-only. Updating a native Connection restarts a running Agent because its credentials and policy are projected only at boot; Web Chat and Email changes keep their Communications configuration path.
 
