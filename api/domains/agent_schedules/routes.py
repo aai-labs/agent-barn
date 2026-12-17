@@ -4,7 +4,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Response, status
 from fastapi_injector import Injected
 
-from api.domains.agent_schedules.models import SCHEDULE_ID_PATTERN, AgentSchedulesRead, ScheduleAction, ScheduleEdit
+from api.domains.agent_schedules.models import (
+    SCHEDULE_ID_PATTERN,
+    AgentSchedulesRead,
+    AgentSkillsRead,
+    ScheduleAction,
+    ScheduleEdit,
+)
 from api.domains.agent_schedules.service import AgentScheduleService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.utils import get_current_user
@@ -25,6 +31,16 @@ def list_agent_schedules(
 ):
     """The Agent's scheduled jobs, and its Bots' on a Parent Agent, read from its pod."""
     return service.list_schedules(agent_id, context)
+
+
+@agent_schedules_router.get("/skills", response_model=AgentSkillsRead)
+def list_agent_schedule_skills(
+    agent_id: UUID,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentScheduleService, Injected(AgentScheduleService)],
+):
+    """The skills one of the Agent's jobs can attach; none when its runtime has no per-job skills."""
+    return service.installed_skills(agent_id, context)
 
 
 @agent_schedules_router.post("/{schedule_id}/pause", status_code=status.HTTP_204_NO_CONTENT)
@@ -57,7 +73,7 @@ def edit_agent_schedule(
     context: Annotated[CurrentUserContext, Depends(get_current_user())],
     service: Annotated[AgentScheduleService, Injected(AgentScheduleService)],
 ):
-    """Change the job's schedule, its prompt or both."""
+    """Change the job's schedule, prompt, attached skills (Hermes) or tool limit (OpenClaw)."""
     service.edit(agent_id, schedule_id, edit, context)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

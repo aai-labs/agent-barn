@@ -72,11 +72,19 @@ class _Pod:
         self.change_status = 204
         self.calls: list[tuple[int, str, str]] = []
         self.bodies: list[bytes] = []
+        # What the trigger server answers for the skills a job can attach: OpenClaw has none (404).
+        self.skills: tuple[int, list[dict]] = (
+            200,
+            [{"name": "himalaya", "description": "Email.", "category": "email"}],
+        )
 
     def __call__(self, service, namespace, port, path, method, body, headers):
         assert headers["Authorization"] == f"Bearer {_TRIGGER_KEY}"
         self.calls.append((port, path, method))
         self.bodies.append(body)
+        if method == "GET" and path.endswith("/skills"):
+            code, skills = self.skills
+            return code, json.dumps({"skills": skills}).encode(), {}
         if method == "GET":
             return 200, json.dumps({"schedules": self.jobs_by_port.get(port, [])}).encode(), {}
         return self.change_status, b"", {}
@@ -356,6 +364,13 @@ def test_a_bots_schedule_is_edited_through_the_bots_own_trigger_server():
         {"schedule": "0 9 * * *", "timezone": "../etc/passwd"},
         {"schedule": "every 1h", "timezone": "Asia/Tokyo"},
         {"prompt": "Check email.", "timezone": "Asia/Tokyo"},
+        {"skills": "himalaya"},
+        {"skills": ["not a skill name!"]},
+        {"skills": [f"skill-{index}" for index in range(51)]},
+        {"tools": []},
+        {"tools": ["group:nope"]},
+        {"tools": ["exec"]},
+        {"tools": "some"},
     ],
 )
 def test_an_edit_that_could_not_be_a_schedule_is_refused_before_the_pod(body):
@@ -569,3 +584,81 @@ def test_spend_is_withheld_from_a_reader_without_cost_read():
 
         assert_that(schedule["background_wakes"], equal_to(6))
         assert_that(schedule["background_spend"], none())
+
+
+def test_a_listing_carries_a_jobs_skills_and_tool_limit():
+    with given(
+        agent_memory_api_setup(
+            _running(),
+            the_pod_answers({8082: [_job(skills=["himalaya"]), _job("job-2", "inbox", tools=["group:web"])]}),
+        )
+    ) as context:
+        schedules = {entry["id"]: entry for entry in _list(context).json()["schedules"]}
+
+        assert_that((schedules["job-1"]["skills"], schedules["job-1"]["tools"]), equal_to((["himalaya"], None)))
+        assert_that((schedules["job-2"]["skills"], schedules["job-2"]["tools"]), equal_to((None, ["group:web"])))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"skills": ["himalaya", "github-auth"]},
+        {"skills": []},
+        {"tools": ["group:web", "group:memory"]},
+        {"tools": "all"},
+    ],
+)
+def test_an_edit_passes_skills_and_tools_to_the_pod(body):
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        response = _edit(context, "job-1", body)
+
+        assert_that(response.status_code, equal_to(204), response.text)
+        assert_that(json.loads(context.pod.bodies[0]), equal_to(body))
+
+
+def _skills(context, agent_id=None):
+    return context.client.get(_url(context, agent_id, "/skills"), headers=_auth(context))
+
+
+def test_the_skills_a_job_can_attach_are_read_from_the_pod():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        response = _skills(context)
+
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(
+            response.json(), equal_to({"skills": [{"name": "himalaya", "description": "Email.", "category": "email"}]})
+        )
+        assert_that(context.pod.calls, equal_to([(8082, "/agent-triggers/v1/skills", "GET")]))
+
+
+def test_an_agent_without_skills_to_attach_lists_none():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        context.pod.skills = (404, [])
+
+        assert_that(_skills(context).json(), equal_to({"skills": []}))
+
+
+def test_an_unreachable_agent_cannot_list_skills():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        context.pod.skills = (503, [])
+
+        assert_that(_skills(context).status_code, equal_to(status.HTTP_503_SERVICE_UNAVAILABLE))
+
+
+def test_a_stopped_agent_lists_no_skills_to_attach():
+    with given(agent_memory_api_setup(there_is_an_agent(status=AgentStatus.STOPPED), the_pod_answers())) as context:
+        assert_that(_skills(context).status_code, equal_to(status.HTTP_409_CONFLICT))
+        assert_that(context.pod.calls, has_length(0))
+
+
+def test_a_viewer_cannot_list_skills_to_attach():
+    with given(
+        agent_memory_api_setup(
+            _running(),
+            the_pod_answers(),
+            signed_in_as(OrganizationRole.MEMBER),
+            there_is_agent_access(access_role_id=AGENT_VIEWER_ROLE_ID),
+        )
+    ) as context:
+        assert_that(_skills(context).status_code, equal_to(status.HTTP_403_FORBIDDEN))
+        assert_that(context.pod.calls, has_length(0))

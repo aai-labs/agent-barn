@@ -630,20 +630,25 @@ def _hermes_with_skills(module, monkeypatch, jobs: list[dict]) -> list[tuple[str
     return calls
 
 
+def _main_job_with_tools(tools: list[str]) -> dict:
+    return {
+        **OPENCLAW_JOBS[0],
+        "payload": {"kind": "agentTurn", "message": "Find stale documentation pages.", "toolsAllow": tools},
+    }
+
+
 def test_a_listed_job_carries_its_skills_on_hermes_and_its_tools_on_openclaw(server_module, monkeypatch) -> None:
     _hermes_with_skills(server_module, monkeypatch, [{**HERMES_JOBS[0], "skills": ["himalaya"]}])
     hermes = server_module.list_schedules()[0]
     assert (hermes["skills"], hermes["tools"]) == (["himalaya"], None)
 
-    limited = {**OPENCLAW_JOBS[0], "payload": {**OPENCLAW_JOBS[0]["payload"], "toolsAllow": ["group:web"]}}
-    _openclaw(server_module, monkeypatch, [limited, OPENCLAW_JOBS[1]])
+    _openclaw(server_module, monkeypatch, [_main_job_with_tools(["group:web"]), OPENCLAW_JOBS[1]])
     listed = {entry["id"]: entry for entry in server_module.list_schedules()}
     assert (listed["job-main"]["skills"], listed["job-main"]["tools"]) == (None, ["group:web"])
 
 
 def test_an_openclaw_job_with_every_tool_lists_no_limit(server_module, monkeypatch) -> None:
-    every = {**OPENCLAW_JOBS[0], "payload": {**OPENCLAW_JOBS[0]["payload"], "toolsAllow": ["*"]}}
-    _openclaw(server_module, monkeypatch, [every])
+    _openclaw(server_module, monkeypatch, [_main_job_with_tools(["*"])])
 
     assert server_module.list_schedules()[0]["tools"] is None
 

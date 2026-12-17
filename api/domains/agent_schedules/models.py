@@ -3,12 +3,12 @@ from __future__ import annotations
 import enum
 import re
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import sqlalchemy as sa
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, field_validator, model_validator
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field as SqlField
 
@@ -32,6 +32,8 @@ MAX_RUNS = 50
 # may be longer (an Agent wrote it); the trigger server cuts it to MAX_LISTED_PROMPT.
 MAX_PROMPT_LENGTH = 5_000
 MAX_LISTED_PROMPT = 20_000
+MAX_JOB_SKILLS = 50
+SkillName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9._-]{1,100}$")]
 _EVERY = re.compile(r"every [1-9][0-9]{0,4}[mhd]")
 _ZONE = re.compile(r"[A-Za-z0-9_+\-]+(?:/[A-Za-z0-9_+\-]+)*")
 # Minute, hour, day of month, month, day of week (0 and 7 are Sunday).
@@ -78,8 +80,27 @@ def valid_schedule(text: str) -> bool:
     )
 
 
+class ToolGroup(enum.StrEnum):
+    """OpenClaw's documented tool groups: the only names an edit may limit a job's tools to, since
+    OpenClaw stores any name without checking it."""
+
+    COMMANDS = "group:runtime"
+    FILES = "group:fs"
+    SESSIONS = "group:sessions"
+    GITHUB = "group:github"
+    MEMORY = "group:memory"
+    WEB = "group:web"
+    SCREEN = "group:ui"
+    AUTOMATION = "group:automation"
+    MESSAGING = "group:messaging"
+    DEVICES = "group:nodes"
+    AGENTS = "group:agents"
+    MEDIA = "group:media"
+    PLUGINS = "group:plugins"
+
+
 class ScheduleEdit(PydanticBaseModel):
-    """What may be changed in a job: its timing and what it asks the Agent to do."""
+    """What may be changed in a job: its timing, what it asks the Agent to do, and what it may use."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -87,6 +108,10 @@ class ScheduleEdit(PydanticBaseModel):
     prompt: str | None = Field(default=None, max_length=MAX_PROMPT_LENGTH)
     # The IANA zone a cron schedule runs in. Only OpenClaw keeps one per job; Hermes refuses it.
     timezone: str | None = Field(default=None, max_length=64)
+    # Skills attached to a Hermes job, replacing those it has; OpenClaw refuses them.
+    skills: list[SkillName] | None = Field(default=None, max_length=MAX_JOB_SKILLS)
+    # The tool groups an OpenClaw job is limited to, or "all" for every tool; Hermes refuses them.
+    tools: Literal["all"] | Annotated[list[ToolGroup], Field(min_length=1, max_length=len(ToolGroup))] | None = None
 
     @field_validator("schedule", "prompt")
     @classmethod
@@ -115,8 +140,8 @@ class ScheduleEdit(PydanticBaseModel):
 
     @model_validator(mode="after")
     def _something(self) -> ScheduleEdit:
-        if self.schedule is None and self.prompt is None:
-            raise ValueError("give a schedule, a prompt or both")
+        if all(value is None for value in (self.schedule, self.prompt, self.skills, self.tools)):
+            raise ValueError("give a schedule, prompt, skills or tools")
         if self.timezone is not None and (self.schedule is None or _EVERY.fullmatch(self.schedule)):
             raise ValueError("a timezone goes with a cron schedule")
         return self
@@ -147,6 +172,9 @@ class PodSchedule(PydanticBaseModel):
     last_output_at: datetime | None = None
     # What the job asks the Agent to do; None for a job that runs no prompt.
     prompt: str | None = Field(default=None, max_length=MAX_LISTED_PROMPT)
+    # Skills attached to a Hermes job; the tools an OpenClaw job is limited to, None for every tool.
+    skills: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=500)
+    tools: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=500)
     runs: list[PodScheduleRun] = Field(default_factory=list, max_length=MAX_RUNS)
 
 
@@ -188,6 +216,8 @@ class AgentScheduleRead(PydanticBaseModel):
     last_output: str | None
     last_output_at: datetime | None
     prompt: str | None
+    skills: list[str] | None
+    tools: list[str] | None
     # Over NOISY_WINDOW: how often it ran, how many of those runs failed, how many finished
     # but said nothing, and the background wakes found at its run times. Spend is null
     # without `cost.read`.
@@ -213,3 +243,17 @@ class AgentScheduleSourceRead(PydanticBaseModel):
 class AgentSchedulesRead(PydanticBaseModel):
     schedules: list[AgentScheduleRead]
     sources: list[AgentScheduleSourceRead]
+
+
+class AgentSkillRead(PydanticBaseModel):
+    """A skill installed for a Hermes Agent, which one of its jobs can attach."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: SkillName
+    description: str = Field(default="", max_length=2_000)
+    category: str = Field(default="", max_length=100)
+
+
+class AgentSkillsRead(PydanticBaseModel):
+    skills: list[AgentSkillRead] = Field(default_factory=list, max_length=1_000)

@@ -27,6 +27,7 @@ from api.domains.agent_schedules.models import (
     AgentScheduleRead,
     AgentScheduleSourceRead,
     AgentSchedulesRead,
+    AgentSkillsRead,
     PodSchedule,
     PodSchedules,
     ScheduleAction,
@@ -45,6 +46,7 @@ from api.infrastructure.kubernetes.client import KubernetesClient
 logger = logging.getLogger(__name__)
 
 SCHEDULES_PATH = "/agent-triggers/v1/schedules"
+SKILLS_PATH = "/agent-triggers/v1/skills"
 _UNREACHABLE = "The Agent couldn't be reached. Try again in a moment."
 
 
@@ -144,7 +146,7 @@ class AgentScheduleService:
             logger.warning("Agent %s changed a schedule but could not be read again", agent.id)
 
     def edit(self, agent_id: UUID, schedule_id: str, edit: ScheduleEdit, context: CurrentUserContext) -> None:
-        """Change a job's schedule or prompt in the Agent's runtime."""
+        """Change a job's schedule, prompt, skills or tools in the Agent's runtime."""
         agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
         if agent.status != AgentStatus.RUNNING:
             raise HTTPException(status.HTTP_409_CONFLICT, "Start the Agent to change its schedules.")
@@ -165,6 +167,23 @@ class AgentScheduleService:
             self._refresh(agent, datetime.now(UTC))
         except _PodUnavailable:
             logger.warning("Agent %s edited a schedule but could not be read again", agent.id)
+
+    def installed_skills(self, agent_id: UUID, context: CurrentUserContext) -> AgentSkillsRead:
+        """The skills one of the Agent's jobs can attach; none on a runtime without per-job skills."""
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
+        if agent.status != AgentStatus.RUNNING:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Start the Agent to change its schedules.")
+        code, body = self._call(agent, "GET", SKILLS_PATH)
+        if code == status.HTTP_404_NOT_FOUND:
+            return AgentSkillsRead()
+        if code != status.HTTP_200_OK:
+            logger.warning("Agent %s answered HTTP %s for its skills", agent.id, code)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNREACHABLE)
+        try:
+            return AgentSkillsRead.model_validate_json(body)
+        except ValidationError:
+            logger.warning("Agent %s answered with skills that could not be read", agent.id)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNREACHABLE) from None
 
     def _refresh(self, agent: Agent, now: datetime) -> list[PodSchedule]:
         try:

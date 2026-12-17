@@ -606,6 +606,11 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/skills",
+    "list_agent_schedule_skills_organizations__organization_id__agents__agent_id__schedules_skills_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/share",
     "get_agent_share_settings_organizations__organization_id__agents__agent_id__share_get"
   ],
