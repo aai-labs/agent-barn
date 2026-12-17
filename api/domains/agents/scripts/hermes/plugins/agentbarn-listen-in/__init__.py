@@ -15,7 +15,8 @@ once whatever the outcome, because a failed or timed-out send may have reached
 the room in part. Its other ways to speak or ask are blocked. It may use every
 other tool, unless the profile config lists the tools it may use, under
 _agentbarn_listen_in.allowed_tools. A command that needs approval is denied, as
-for a scheduled job, since nobody on the turn can approve it. It leaves nothing in
+for a scheduled job, since nobody on the turn can approve it; if that guard cannot
+be installed, a listening turn keeps to web search and posting. It leaves nothing in
 memory. Background review of a room's session can't save anything either, so a room
 reaches memory only when someone addresses the Agent and asks.
 
@@ -173,8 +174,12 @@ _queues: OrderedDict[str, deque[_Inbound]] = OrderedDict()  # session_key -> old
 _lock = threading.Lock()
 _turn: ContextVar[_Turn | None] = ContextVar("agentbarn_listen_in_turn", default=None)
 _loop: asyncio.AbstractEventLoop | None = None
-_memory_guard_installed = False
+_guards_installed = False
 _approval_check = None  # Hermes' approval check, once wrapped
+# Without the approval guard, a command a listening turn runs could ask the room for approval,
+# so until it is in place a listening turn keeps to the tools that never need one.
+_approval_guarded = False
+_UNGUARDED_TOOLS = frozenset({"web_search", "web_extract", _POSTING_TOOL})
 
 
 def _load_allowed_tools(path: Path) -> frozenset[str] | None:
@@ -473,19 +478,20 @@ def _history_messages(lines: list[str]) -> tuple[_RoomMessage, ...]:
 
 def _ensure_guards() -> None:
     # Not at registration: Hermes discovers plugins while its agent and tools are still importing.
-    global _memory_guard_installed
+    global _guards_installed, _approval_guarded
     with _lock:
-        if _memory_guard_installed:
+        if _guards_installed:
             return
-        _memory_guard_installed = True
+        _guards_installed = True
     try:
         _install_memory_guard()
     except Exception:
         logger.exception("agentbarn-listen-in could not install its memory guard")
     try:
         _install_approval_guard()
+        _approval_guarded = True
     except Exception:
-        logger.exception("agentbarn-listen-in could not install its approval guard")
+        logger.exception("agentbarn-listen-in could not install its approval guard; listening turns keep to web search")
 
 
 def _on_pre_llm_call(platform=None, is_first_turn=False, conversation_history=None, user_message=None, **_):
@@ -508,7 +514,7 @@ def _on_pre_llm_call(platform=None, is_first_turn=False, conversation_history=No
     recent = (_history_messages(lines) + _earlier_messages(conversation_history, user_message))[-_SCREEN_RECENT_LIMIT:]
     _turn.set(_Turn(_LISTENING if listening else _ADDRESSED, message=message, recent=recent))
     history = "\n".join([_HISTORY_HEADER, *lines, _HISTORY_FOOTER]) if lines else ""
-    context = "\n".join(part for part in (history, _reminder(_allowed_tools) if listening else "") if part)
+    context = "\n".join(part for part in (history, _reminder(_listening_tools()) if listening else "") if part)
     if context:
         return {"context": context}
 
@@ -598,12 +604,20 @@ def _block(message: str) -> dict:
     return {"action": "block", "message": message}
 
 
+def _listening_tools() -> frozenset[str] | None:
+    """The tools a listening turn may use now; None for every tool but the speaking ones."""
+    if _approval_guarded:
+        return _allowed_tools
+    return _UNGUARDED_TOOLS if _allowed_tools is None else _allowed_tools & _UNGUARDED_TOOLS
+
+
 def _listening_tool_allowed(tool_name) -> bool:
     if tool_name == _POSTING_TOOL:
         return True
     if tool_name in _SPEAKING_TOOLS:
         return False
-    return _allowed_tools is None or tool_name in _allowed_tools
+    allowed = _listening_tools()
+    return allowed is None or tool_name in allowed
 
 
 def _on_pre_tool_call(tool_name=None, **_):

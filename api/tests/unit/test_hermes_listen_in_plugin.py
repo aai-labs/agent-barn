@@ -50,6 +50,7 @@ def plugin(monkeypatch):
     monkeypatch.setattr(module, "_install_memory_guard", MagicMock(), raising=False)
     module.real_install_approval_guard = module._install_approval_guard
     monkeypatch.setattr(module, "_install_approval_guard", MagicMock(), raising=False)
+    module._approval_guarded = True
     return module
 
 
@@ -1145,6 +1146,48 @@ def test_the_guards_are_installed_once_when_turns_start(plugin) -> None:
     plugin._on_pre_llm_call()
 
     plugin._install_approval_guard.assert_called_once_with()
+
+
+@pytest.fixture
+def unguarded(plugin):
+    """Hermes' approval check could not be wrapped."""
+    plugin._approval_guarded = False
+    plugin._install_approval_guard.side_effect = RuntimeError("renamed")
+    return plugin
+
+
+def test_without_the_approval_guard_a_listening_turn_keeps_to_web_search(unguarded) -> None:
+    _listening_turn(unguarded)
+
+    blocked = {
+        tool: unguarded._on_pre_tool_call(tool_name=tool) is not None
+        for tool in ("terminal", "web_search", "web_extract", "post_to_room")
+    }
+
+    assert blocked == {"terminal": True, "web_search": False, "web_extract": False, "post_to_room": False}
+
+
+def test_without_the_approval_guard_a_listening_turn_is_told_so(unguarded) -> None:
+    unguarded._classify(_discord(), _event())
+
+    context = unguarded._on_pre_llm_call()["context"]
+
+    assert "the only tools that work are post_to_room and web_extract, web_search" in context
+
+
+def test_without_the_approval_guard_a_listed_tool_that_may_need_approval_is_blocked(unguarded) -> None:
+    unguarded._allowed_tools = frozenset({"terminal", "web_search", "post_to_room"})
+    _listening_turn(unguarded)
+
+    assert unguarded._on_pre_tool_call(tool_name="terminal") is not None
+    assert unguarded._on_pre_tool_call(tool_name="web_search") is None
+
+
+def test_without_the_approval_guard_a_mention_keeps_every_tool(unguarded) -> None:
+    unguarded._classify(_discord(mentioned=True), _event())
+    unguarded._on_pre_llm_call()
+
+    assert unguarded._on_pre_tool_call(tool_name="terminal") is None
 
 
 def test_registering_never_imports_the_agent(plugin, monkeypatch, tmp_path) -> None:
