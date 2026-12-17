@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { chunkedBase64, toBase64 } from "../src/payload.js";
-import { messageShowingImages, payloadFor } from "./support.mjs";
+import { CONTRACT_ADDRESS, messageShowingImages, payloadFor } from "./support.mjs";
 
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 const CONTRACT_PAYLOAD = path("../contract/inbound-payload.json");
@@ -18,6 +18,80 @@ test("the contract payload is what buildPayload makes of the contract message", 
   if (process.env.UPDATE_CONTRACT) fs.writeFileSync(CONTRACT_PAYLOAD, `${JSON.stringify(payload, null, 2)}\n`);
 
   assert.deepEqual(payload, JSON.parse(fs.readFileSync(CONTRACT_PAYLOAD, "utf8")));
+});
+
+test("everyone the sender addressed is forwarded as bare addresses, groups unfolded", async () => {
+  const payload = await payloadFor(path("../contract/inbound.eml"));
+
+  assert.deepEqual(payload.header_to, ["agent+tommy-4f2a@agents.agentbarn.test", "ops@acme.test"]);
+  assert.deepEqual(payload.cc, ["lead@acme.test", "kim@acme.test", "outsider@elsewhere.test"]);
+});
+
+test("a message with no Cc forwards empty recipient lists", async () => {
+  const payload = await payloadFor(Buffer.from("From: a@acme.test\r\nSubject: hi\r\n\r\nbody\r\n"));
+
+  assert.deepEqual(payload.header_to, []);
+  assert.deepEqual(payload.cc, []);
+});
+
+// A forward names other people, but only the forwarder chose who the reply reaches:
+// the forwarded message's own To and Cc are never read as recipients.
+test("an inline forward copies only who the forwarder addressed, not who the original was sent to", async () => {
+  const forward = [
+    "From: Tadas <tadas@acme.test>",
+    `To: ${CONTRACT_ADDRESS}`,
+    "Cc: lead@acme.test",
+    "Subject: Fwd: tender",
+    "",
+    "Please investigate.",
+    "",
+    "---------- Forwarded message ---------",
+    "From: <mailer@acme.test>",
+    "To: <sales-staff@acme.test>",
+    "Cc: everyone@acme.test",
+    "Subject: tender",
+    "",
+    "Notice text.",
+    "",
+  ].join("\r\n");
+
+  const payload = await payloadFor(Buffer.from(forward));
+
+  assert.deepEqual(payload.header_to, [CONTRACT_ADDRESS]);
+  assert.deepEqual(payload.cc, ["lead@acme.test"]);
+});
+
+test("a forward attached as an email copies nobody from inside the attachment", async () => {
+  const forward = [
+    "From: Tadas <tadas@acme.test>",
+    `To: ${CONTRACT_ADDRESS}`,
+    "Subject: Fwd: tender",
+    "MIME-Version: 1.0",
+    'Content-Type: multipart/mixed; boundary="b"',
+    "",
+    "--b",
+    "Content-Type: text/plain",
+    "",
+    "Please investigate.",
+    "--b",
+    "Content-Type: message/rfc822",
+    'Content-Disposition: attachment; filename="tender.eml"',
+    "",
+    "From: <mailer@acme.test>",
+    "To: <sales-staff@acme.test>",
+    "Cc: everyone@acme.test",
+    "Subject: tender",
+    "",
+    "Notice text.",
+    "--b--",
+    "",
+  ].join("\r\n");
+
+  const payload = await payloadFor(Buffer.from(forward));
+
+  assert.deepEqual(payload.header_to, [CONTRACT_ADDRESS]);
+  assert.deepEqual(payload.cc, []);
+  assert.deepEqual(payload.attachments.map((file) => file.filename), ["tender.eml"]);
 });
 
 test("an attached email and an image the body shows are both forwarded, and the body itself is not", async () => {

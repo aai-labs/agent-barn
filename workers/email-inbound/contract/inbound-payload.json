@@ -2,6 +2,15 @@
   "to": "agent+tommy-4f2a@agents.agentbarn.test",
   "from": "jane@acme.test",
   "from_name": "Jane Customer",
+  "header_to": [
+    "agent+tommy-4f2a@agents.agentbarn.test",
+    "ops@acme.test"
+  ],
+  "cc": [
+    "lead@acme.test",
+    "kim@acme.test",
+    "outsider@elsewhere.test"
+  ],
   "subject": "Question about pricing",
   "text": "What does the team plan cost? The quote is attached.\n\n",
   "message_id": "<abc123@acme.test>",

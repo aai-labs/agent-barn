@@ -28,6 +28,8 @@ Slice 1 is **inbound and reply only**. An Agent answers mail sent to its own add
 
 The reply-only scope carries the slice's main security property: `RuntimeReplyCreate` has no recipient field, and `enqueue_runtime_reply` copies the location from the source inbound delivery, so an Agent **structurally cannot** address a third party. Recipient policy is a consequence of the data model rather than configuration that can be misconfigured.
 
+Replies copy people, but the sender chooses them, not the Agent: on an allowlist Connection a reply also copies (Cc) the people the inbound message addressed on `To` or `Cc` who are themselves allowed senders, so a reply never reaches anyone who could not have written to the Agent. An open Connection copies nobody. The Agent's reply text is never read as a recipient.
+
 ## Constraints that shape the design
 
 Confirmed against Cloudflare's documentation while planning; recorded here because each one closes off an approach that looks reasonable otherwise.
@@ -39,6 +41,14 @@ Confirmed against Cloudflare's documentation while planning; recorded here becau
 - The Cloudflare daily send quota is **per account and shared with invites, password resets, staging and production** (`../../guidelines/operations.md`). Agent mail draws from the same pool.
 
 ## Changes
+
+### 2026-12-17 — A reply copies the allowed people the sender copied — PR pending
+
+- Delivered: the Worker forwards the inbound message's header `To` and `Cc` addresses (`header_to`, `cc`; named groups unfolded). On an allowlist Connection the plugin keeps the plain addresses the allowlist admits, leaving out the sender and the Agent's own address, at most 20, records them in the message's provider metadata as `cc`, and the reply is sent with them as Cloudflare's `cc` field. Requested on 2026-12-16 for a prod Agent that had promised to reply to everyone its sender copied and could not.
+- Changed: when a message has copies, the runtime prompt carries a `Cc:` line and tells the Agent its reply goes to them too. Every email's framing also says the Agent cannot add or remove recipients and should ask the sender to change who they copy, because an Agent had promised to copy a colleague on every reply, which nothing lets it do.
+- Bounds: an open Connection copies nobody, so anyone who can write to the Agent cannot route its replies to arbitrary addresses. Each address must be one plain ASCII address of at most 254 characters; anything else is skipped rather than refusing the message. The reply checks its copies again against the Connection's settings when it is sent, because the allowlist can narrow while a run or an approval is pending. A copy Cloudflare reports in `permanent_bounces` is logged as a warning and does not fail the delivery, because the person the reply answers received it.
+- Forwards: only the outer message's own `To` and `Cc` headers count, the people the forwarder chose. The `To`/`Cc` of a forwarded message, whether quoted inline in the body or attached as an `.eml`, are never read as recipients, so forwarding a notice sent to a group does not copy that group; Worker tests pin both forms.
+- Notes: copies follow the `To`/`Cc` headers the sender wrote, not who actually received the message, so a colleague named there gets the reply even if the sender's server never delivered the original to them; like any reply-all, a Bcc'd Agent copies everyone visible. A domain allowlist entry also admits list or alias addresses on that domain. Copies are visible to everyone on the reply. A copied person who replies reaches the Agent as their own conversation. Inbound messages accepted before the Worker forwards `header_to`/`cc` carry none, so their replies copy nobody; the API and Worker can deploy in either order.
 
 ### 2026-12-10 — Files attached to an email reach the Agent — PR pending
 
