@@ -13,6 +13,10 @@ export function buildPayload(parsed, envelopeTo, headers) {
     to: envelopeTo,
     from: sender.address ?? "",
     from_name: sender.name ?? "",
+    // Who else the sender addressed, so a reply can copy them. The API decides
+    // which of them are allowed; the Worker only reports what the headers say.
+    header_to: addressList(parsed.to),
+    cc: addressList(parsed.cc),
     subject: parsed.subject ?? "",
     text: (parsed.text || parsed.html || "").slice(0, MAX_BODY_CHARS),
     message_id: parsed.messageId ?? "",
@@ -75,6 +79,15 @@ export function chunkedBase64(bytes) {
     pieces.push(btoa(String.fromCharCode.apply(null, bytes.subarray(offset, offset + BASE64_CHUNK_BYTES))));
   }
   return pieces.join("");
+}
+
+// postal-mime gives `{name, address}` entries, or `{name, group: [...]}` for a
+// named group, so groups are unfolded into their members.
+function addressList(raw) {
+  return (raw ?? [])
+    .flatMap((entry) => entry.group ?? [entry])
+    .map((entry) => entry.address ?? "")
+    .filter(Boolean);
 }
 
 function referenceList(raw) {
