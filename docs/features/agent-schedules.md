@@ -2,7 +2,7 @@
 
 ## Read when
 
-Read before changing an Agent's Schedules tab (in the Work group, gated on `activity.read`), the trigger server's `/agent-triggers/v1/schedules` routes, the `agent_schedule_snapshot` table, the noisy-schedule flag, or a seed `boot.md` that creates scheduled jobs.
+Read before changing an Agent's Schedules tab (in the Work group, gated on `activity.read`), the trigger server's `/agent-triggers/v1/schedules` routes, the `agent_schedule_snapshot` table, the noisy-schedule flag, editing a job's schedule or prompt, or a seed `boot.md` that creates scheduled jobs.
 
 ## Role in the system
 
@@ -23,10 +23,13 @@ The trigger server (`api/domains/agents/scripts/agent-trigger-server.py`, Bearer
 | `GET /agent-triggers/v1/schedules` | `GET /api/jobs?include_disabled=true`, run history from `cron/output/<job>/*.md` | `openclaw automations list --all --json`, `runs --id <job>` per job |
 | `POST …/schedules/{id}/pause` and `/resume` | `POST /api/jobs/{id}/pause` and `/resume` | `automations disable` and `enable` |
 | `DELETE …/schedules/{id}` | `DELETE /api/jobs/{id}` | `automations rm` |
+| `PATCH …/schedules/{id}` (`schedule`, `prompt`) | `PATCH /api/jobs/{id}` with `schedule` and `prompt` | `automations edit <id> --cron <expr> [--tz <job's tz>]` or `--every <n><unit>`, and `--message` |
 
 - A job is the Agent's own when it belongs to the runtime identity the trigger server serves: a Hermes Bot's profile (`RUNTIME_API_URL` ending `/p/<bot>`) or the OpenClaw agent named by `RUNTIME_MODEL` (`main` for a Parent Agent with Bots, which also owns jobs with no `agentId`; the Bot id for a Bot; every job in a pod without Bots). Another identity's job is `404`.
 - OpenClaw CLI calls run one at a time: each is a Node process of about 165 MiB beside a gateway that already holds most of the pod's 1 GiB, and four at once got the pod OOM-killed. A job's run history is read only when its `lastRunAtMs` moves on (never for a job that has not run), so a listing in steady state is one `list` call. The first listing after a pod starts reads each job's history in turn, about a second per job that has run, inside the API's 30 s proxy timeout for any realistic number of jobs.
 - Platform jobs (name prefix `agentbarn-hook-`) are never listed. OpenClaw jobs declared in its config (`declarationKey`, such as the heartbeat and memory dreaming) are listed as built in and changing one is `409`. Resuming a finished Hermes one-shot is `409`.
+- Editing changes only a job's schedule and prompt, the two fields both runtimes take and mean the same by. A schedule is `every <n>m|h|d` or a five-field cron expression of numbers, `*`, ranges, lists and steps, each in range; `ScheduleEdit` refuses anything else (`422`) before the pod. A prompt is at most 5,000 characters, Hermes' own cap, on both runtimes. Only an agent-turn job has a prompt (`prompt` is null for a script, heartbeat or review job), and giving one a prompt is `409`. OpenClaw drops a job's timezone when `--cron` comes without `--tz`, so the job's stored `tz` is passed again. An edit the runtime refuses (Hermes scans a prompt for injection) is `400`.
+- Renaming, the model, delivery and per-job timezones are not editable: renaming a seeded job would make the seed create the old name again, and the rest differ between the runtimes (Hermes takes a model only through its CLI and has no per-job timezone).
 - A run is useful unless its reply is empty, `NO_REPLY`, `[SILENT]` or `(No response generated)` on its first line. The last useful output is cut to 500 characters.
 
 ## Invariants
@@ -41,7 +44,7 @@ The trigger server (`api/domains/agents/scripts/agent-trigger-server.py`, Bearer
 
 - Listing needs `activity.read` on the Agent, through `AgentAuthorization`. On a Parent Agent, each live Bot's jobs are included only when the caller also has `activity.read` on that Bot.
 - Spend beside the noisy flag needs `cost.read`; without it the spend is null and the rest is shown.
-- Pause, resume and remove need `agent.update` on the Agent that owns the job; a Bot's job is changed through the Bot's own route. A stopped Agent's jobs cannot be changed (`409`).
+- Pause, resume, remove and edit need `agent.update` on the Agent that owns the job; a Bot's job is changed through the Bot's own route. A stopped Agent's jobs cannot be changed (`409`).
 - A row's `can_manage` is true only when the owner is running, the caller holds `agent.update` on it, and the job is not built in.
 
 ## Boundaries
