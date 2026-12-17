@@ -817,7 +817,8 @@ def test_the_trigger_server_lists_tools_over_http(server_module, monkeypatch) ->
         status, body = _request(server, "GET", "/agent-triggers/v1/tools")
         assert status == 200
         assert [tool["name"] for tool in json.loads(body)["tools"]] == ["web_search", "web_fetch", "agentbarn_task"]
-        assert _request(server, "GET", "/agent-triggers/v1/skills")[0] == 404
+        # OpenClaw jobs take no skills: an empty list, not a 404, which means an older trigger server.
+        assert _request(server, "GET", "/agent-triggers/v1/skills") == (200, b'{"skills":[]}')
     finally:
         server.shutdown()
 

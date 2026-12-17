@@ -1259,13 +1259,12 @@ class TriggerHandler(BaseHTTPRequestHandler):
             if not self._authorized():
                 self._respond(401, {"error": "unauthorized"})
                 return
+            key = "skills" if self.path == SKILLS_PATH else "tools"
             try:
-                if self.path == SKILLS_PATH:
-                    self._respond(200, {"skills": installed_skills()})
-                else:
-                    self._respond(200, {"tools": installed_tools()})
+                self._respond(200, {key: installed_skills() if key == "skills" else installed_tools()})
             except ScheduleConflictError:
-                self._respond(404, {"error": "not found"})
+                # This runtime's jobs take none. A 404 means a trigger server too old to list them.
+                self._respond(200, {key: []})
             except (DispatchError, RuntimeRejectedError, ValueError) as exc:
                 self._respond(503, {"error": str(exc)})
             return

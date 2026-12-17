@@ -50,6 +50,8 @@ SCHEDULES_PATH = "/agent-triggers/v1/schedules"
 SKILLS_PATH = "/agent-triggers/v1/skills"
 TOOLS_PATH = "/agent-triggers/v1/tools"
 _UNREACHABLE = "The Agent couldn't be reached. Try again in a moment."
+_RESTART_FOR_CHOICES = "Restart the agent to choose skills or tools for its schedules."
+_CHOICES_CHANGED = "This agent's skills or tools have changed. Cancel and edit the schedule again."
 
 
 class _PodUnavailable(Exception):
@@ -159,7 +161,11 @@ class AgentScheduleService:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "This schedule no longer exists.")
         if code == status.HTTP_409_CONFLICT:
             raise HTTPException(status.HTTP_409_CONFLICT, "This schedule can't be changed from here.")
-        if code in (status.HTTP_400_BAD_REQUEST, status.HTTP_422_UNPROCESSABLE_CONTENT):
+        if code == status.HTTP_400_BAD_REQUEST:
+            # The trigger server's own check: a skill or tool the Agent no longer has, which the
+            # form offered from an earlier read.
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, _CHOICES_CHANGED)
+        if code == status.HTTP_422_UNPROCESSABLE_CONTENT:
             # The runtime refused the values themselves, such as instructions it will not run.
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "The agent refused this change. Try different wording.")
         if code != status.HTTP_204_NO_CONTENT:
@@ -186,7 +192,8 @@ class AgentScheduleService:
             raise HTTPException(status.HTTP_409_CONFLICT, "Start the Agent to change its schedules.")
         code, body = self._call(agent, "GET", path)
         if code == status.HTTP_404_NOT_FOUND:
-            return read()
+            # A trigger server from before these lists; the Agent gets the new one when it restarts.
+            raise HTTPException(status.HTTP_409_CONFLICT, _RESTART_FOR_CHOICES)
         if code != status.HTTP_200_OK:
             logger.warning("Agent %s answered HTTP %s for %s", agent.id, code, path)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNREACHABLE)

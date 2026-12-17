@@ -72,7 +72,7 @@ class _Pod:
         self.change_status = 204
         self.calls: list[tuple[int, str, str]] = []
         self.bodies: list[bytes] = []
-        # What the trigger server answers for the skills a job can attach: OpenClaw has none (404).
+        # What the trigger server answers for the skills a job can attach: OpenClaw has none (an empty list).
         self.skills: tuple[int, list[dict]] = (
             200,
             [{"name": "himalaya", "description": "Email.", "category": "email"}],
@@ -400,6 +400,20 @@ def test_the_pods_answer_to_an_edit_is_passed_on(pod_status, expected):
         assert_that(_edit(context, "job-1", {"prompt": "Check again."}).status_code, equal_to(expected))
 
 
+@pytest.mark.parametrize(
+    "pod_status, says",
+    [
+        (400, "This agent's skills or tools have changed. Cancel and edit the schedule again."),
+        (422, "The agent refused this change. Try different wording."),
+    ],
+)
+def test_an_edit_the_pod_refuses_says_why(pod_status, says):
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        context.pod.change_status = pod_status
+
+        assert_that(_edit(context, "job-1", {"skills": ["gone"]}).json()["detail"], equal_to(says))
+
+
 def test_a_stopped_agents_schedule_cannot_be_edited():
     with given(agent_memory_api_setup(there_is_an_agent(status=AgentStatus.STOPPED), the_pod_answers())) as context:
         assert_that(_edit(context, "job-1", {"schedule": "every 1h"}).status_code, equal_to(status.HTTP_409_CONFLICT))
@@ -641,9 +655,21 @@ def test_the_skills_a_job_can_attach_are_read_from_the_pod():
 
 def test_an_agent_without_skills_to_attach_lists_none():
     with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
-        context.pod.skills = (404, [])
+        context.pod.skills = (200, [])
 
         assert_that(_skills(context).json(), equal_to({"skills": []}))
+
+
+def test_an_agent_whose_trigger_server_predates_the_lists_is_asked_to_restart():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        context.pod.skills = (404, [])
+
+        response = _skills(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+        assert_that(
+            response.json()["detail"], equal_to("Restart the agent to choose skills or tools for its schedules.")
+        )
 
 
 def test_an_unreachable_agent_cannot_list_skills():
