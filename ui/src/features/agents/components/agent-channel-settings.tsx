@@ -69,6 +69,7 @@ import { useAgentApplyAndRestart } from "../hooks/use-agent-apply-and-restart";
 import type { Agent } from "../schemas";
 import { canAgent } from "../utils";
 import { AgentConfigurationSection } from "./agent-configuration-section";
+import { AgentListenInToolsTile } from "./agent-listen-in-tools-tile";
 
 /** Built-in, lazily provisioned, one-per-agent, immutable — never user-added or user-edited. */
 const WEB_PLATFORM_KEY = "web";
@@ -140,6 +141,15 @@ function WebhookUrlField({ connectionId, url }: { connectionId: string; url: str
       </p>
     </div>
   );
+}
+
+/** True when an enabled Connection lists rooms its Agent listens in on without a mention. */
+function listensIn(connection: CommunicationConnection): boolean {
+  const { listenInChannelIds, listenInChatIds } = connection.settings;
+  const rooms = [listenInChannelIds, listenInChatIds].flatMap((ids) =>
+    Array.isArray(ids) ? ids : [],
+  );
+  return connection.enabled && rooms.length > 0;
 }
 
 function connectionStatus(connection: CommunicationConnection): {
@@ -1481,6 +1491,10 @@ export function AgentChannelSettings({
               })()}
           </div>
         ))}
+        {agent.parentAgentId === null &&
+          connections.data?.some(listensIn) && (
+            <AgentListenInToolsTile agent={agent} />
+          )}
         {!connections.isPending &&
           (connections.data?.length ?? 0) === 0 &&
           !adding && (

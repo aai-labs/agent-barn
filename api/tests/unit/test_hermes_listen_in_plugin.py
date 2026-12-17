@@ -48,7 +48,17 @@ def plugin(monkeypatch):
     monkeypatch.setattr(module, "_sanitize", lambda _platform, text: text)
     monkeypatch.setattr(module, "_neutralize", lambda value, max_chars: str(value)[:max_chars], raising=False)
     monkeypatch.setattr(module, "_install_memory_guard", MagicMock(), raising=False)
+    module.real_install_approval_guard = module._install_approval_guard
+    monkeypatch.setattr(module, "_install_approval_guard", MagicMock(), raising=False)
+    module._approval_guarded = True
     return module
+
+
+@pytest.fixture
+def limited(plugin, monkeypatch):
+    """The Agent limited its listening turns to web search."""
+    monkeypatch.setattr(plugin, "_allowed_tools", frozenset({"web_search", "post_to_room"}))
+    return plugin
 
 
 def _event(platform="discord", chat_id=_DISCORD_ROOM, text="hello", raw=None, **overrides):
@@ -504,13 +514,40 @@ def test_a_listening_turn_gets_the_rules_for_speaking(plugin) -> None:
 
     result = plugin._on_pre_llm_call()
 
-    assert result == {"context": plugin._REMINDER}
-    for word in ("post_to_room", "web_search", "web_extract", plugin._MARKER):
-        assert word in plugin._REMINDER
+    assert result == {"context": plugin._reminder(None)}
+    for words in ("post_to_room", "check facts", "never change anything", "needs approval is denied", plugin._MARKER):
+        assert words in plugin._reminder(None)
+
+
+def test_a_limited_listening_turn_is_told_which_tools_work(limited) -> None:
+    limited._classify(_discord(), _event())
+
+    context = limited._on_pre_llm_call()["context"]
+
+    assert "the only tools that work are post_to_room and web_search; every other tool is blocked" in context
+    assert "requests you cannot do with those tools" in context
+
+
+def test_a_long_list_is_named_only_in_part(plugin, monkeypatch) -> None:
+    tools = frozenset(f"{index:02d}" + "t" * 62 for index in range(50)) | {"post_to_room"}
+    monkeypatch.setattr(plugin, "_allowed_tools", tools)
+    plugin._classify(_discord(), _event())
+
+    context = plugin._on_pre_llm_call()["context"]
+
+    assert "00" + "t" * 62 in context
+    assert "and 41 more; every other tool is blocked" in context
+
+
+def test_a_post_only_listening_turn_is_told_it_can_only_post(plugin, monkeypatch) -> None:
+    monkeypatch.setattr(plugin, "_allowed_tools", frozenset({"post_to_room"}))
+    plugin._classify(_discord(), _event())
+
+    assert "the only tools that work are post_to_room; every other" in plugin._on_pre_llm_call()["context"]
 
 
 def test_a_room_turn_with_no_classification_gets_the_rules(plugin) -> None:
-    assert plugin._on_pre_llm_call() == {"context": plugin._REMINDER}
+    assert plugin._on_pre_llm_call() == {"context": plugin._reminder(None)}
 
 
 def test_an_addressed_turn_gets_no_rules(plugin) -> None:
@@ -833,20 +870,36 @@ def _in_review(action):
 
 
 @pytest.mark.parametrize(
-    "tool",
-    ["terminal", "memory", "skill_manage", "clarify", "execute_code", "delegate_task", "session_search", "cronjob"],
+    "tool", ["terminal", "execute_code", "delegate_task", "session_search", "web_search", "read_file", "post_to_room"]
 )
-def test_a_listening_turn_cannot_use_other_tools(plugin, tool) -> None:
+def test_a_listening_turn_may_use_every_tool_by_default(plugin, tool) -> None:
+    _listening_turn(plugin)
+
+    assert plugin._on_pre_tool_call(tool_name=tool) is None
+
+
+@pytest.mark.parametrize("tool", ["send_message", "clarify", "text_to_speech"])
+def test_a_listening_turn_speaks_only_through_post_to_room(plugin, tool) -> None:
     _listening_turn(plugin)
 
     assert plugin._on_pre_tool_call(tool_name=tool)["action"] == "block"
 
 
-@pytest.mark.parametrize("tool", ["post_to_room", "web_search", "web_extract"])
-def test_a_listening_turn_can_post_and_look_things_up(plugin, tool) -> None:
-    _listening_turn(plugin)
+@pytest.mark.parametrize(
+    "tool",
+    ["terminal", "memory", "skill_manage", "clarify", "execute_code", "delegate_task", "session_search", "web_extract"],
+)
+def test_a_limited_listening_turn_cannot_use_tools_it_does_not_list(limited, tool) -> None:
+    _listening_turn(limited)
 
-    assert plugin._on_pre_tool_call(tool_name=tool) is None
+    assert limited._on_pre_tool_call(tool_name=tool)["action"] == "block"
+
+
+@pytest.mark.parametrize("tool", ["post_to_room", "web_search"])
+def test_a_limited_listening_turn_can_post_and_use_its_listed_tools(limited, tool) -> None:
+    _listening_turn(limited)
+
+    assert limited._on_pre_tool_call(tool_name=tool) is None
 
 
 @pytest.mark.parametrize("tool", ["terminal", "memory", "clarify"])
@@ -857,8 +910,10 @@ def test_an_addressed_turn_keeps_every_tool(plugin, tool) -> None:
     assert plugin._on_pre_tool_call(tool_name=tool) is None
 
 
-def test_a_room_session_with_no_turn_state_cannot_use_tools(plugin) -> None:
-    assert plugin._on_pre_tool_call(tool_name="terminal")["action"] == "block"
+def test_a_room_session_with_no_turn_state_counts_as_listening(plugin, limited) -> None:
+    assert plugin._on_pre_tool_call(tool_name="send_message")["action"] == "block"
+    assert limited._on_pre_tool_call(tool_name="terminal")["action"] == "block"
+    assert limited._on_pre_tool_call(tool_name="web_search") is None
 
 
 def test_a_session_outside_the_rooms_keeps_every_tool(plugin) -> None:
@@ -902,7 +957,8 @@ def test_background_review_outside_the_rooms_can_save(plugin) -> None:
     assert _in_review(review) is None
 
 
-def test_a_post_right_after_a_blocked_tool_is_refused_once(plugin, gateway_loop, ledger) -> None:
+def test_a_post_right_after_a_blocked_tool_is_refused_once(limited, gateway_loop, ledger) -> None:
+    plugin = limited
     sent = _room_adapter(plugin)
     _listening_turn(plugin)
     plugin._on_pre_tool_call(tool_name="terminal")
@@ -915,7 +971,8 @@ def test_a_post_right_after_a_blocked_tool_is_refused_once(plugin, gateway_loop,
     assert [message["content"] for message in sent] == ["The deadline moved to Friday."]
 
 
-def test_an_allowed_lookup_does_not_hold_back_a_post(plugin, gateway_loop, ledger) -> None:
+def test_an_allowed_lookup_does_not_hold_back_a_post(limited, gateway_loop, ledger) -> None:
+    plugin = limited
     sent = _room_adapter(plugin)
     _listening_turn(plugin)
     plugin._on_pre_tool_call(tool_name="web_search")
@@ -1003,6 +1060,136 @@ def test_with_rooms_the_plugin_installs_its_tool_and_memory_guards(plugin, monke
     ctx.register_hook.assert_any_call("pre_tool_call", plugin._on_pre_tool_call)
 
 
+def _register_with(plugin, monkeypatch, tmp_path, **config) -> None:
+    rooms = {"discord": {"free_response_channels": [_DISCORD_ROOM]}}
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump({**rooms, **config}))
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setattr(plugin, "_install_ingress", lambda: None)
+    plugin.register(MagicMock())
+
+
+def test_without_a_list_in_the_config_listening_turns_may_use_every_tool(plugin, monkeypatch, tmp_path) -> None:
+    _register_with(plugin, monkeypatch, tmp_path)
+
+    assert plugin._allowed_tools is None
+
+
+def test_the_listed_tools_come_from_the_profile_config(plugin, monkeypatch, tmp_path) -> None:
+    _register_with(plugin, monkeypatch, tmp_path, _agentbarn_listen_in={"allowed_tools": ["web_search"]})
+
+    assert plugin._allowed_tools == {"web_search", "post_to_room"}
+
+
+def test_an_empty_list_in_the_config_leaves_only_posting(plugin, monkeypatch, tmp_path) -> None:
+    _register_with(plugin, monkeypatch, tmp_path, _agentbarn_listen_in={"allowed_tools": []})
+
+    assert plugin._allowed_tools == {"post_to_room"}
+
+
+@pytest.fixture
+def approval(plugin, monkeypatch):
+    """Hermes' approval module, deciding by its cron check as Hermes does."""
+    tools: Any = ModuleType("tools")
+    module: Any = ModuleType("tools.approval")
+    module.cron = False
+    module._is_cron_approval_context = lambda: module.cron
+    module.decide = lambda: "deny" if module._is_cron_approval_context() else "ask"
+    tools.approval = module
+    monkeypatch.setitem(sys.modules, "tools", tools)
+    monkeypatch.setitem(sys.modules, "tools.approval", module)
+    plugin.real_install_approval_guard()
+    return module
+
+
+def test_a_listening_turn_is_denied_what_needs_approval(plugin, approval) -> None:
+    _listening_turn(plugin)
+
+    assert approval.decide() == "deny"
+
+
+def test_a_room_session_with_no_turn_state_is_denied_what_needs_approval(plugin, approval) -> None:
+    assert approval.decide() == "deny"
+
+
+def test_an_addressed_turn_is_still_asked_for_approval(plugin, approval) -> None:
+    plugin._classify(_discord(mentioned=True), _event())
+    plugin._on_pre_llm_call()
+
+    assert approval.decide() == "ask"
+
+
+def test_a_session_outside_the_rooms_is_still_asked_for_approval(plugin, approval) -> None:
+    plugin.test_env.update({"HERMES_SESSION_KEY": "other", "HERMES_SESSION_CHAT_ID": "999"})
+    plugin._on_pre_llm_call()
+
+    assert approval.decide() == "ask"
+
+
+def test_a_scheduled_job_is_still_denied_what_needs_approval(plugin, approval) -> None:
+    plugin.test_env.update({"HERMES_SESSION_KEY": "other", "HERMES_SESSION_CHAT_ID": "999"})
+    plugin._on_pre_llm_call()
+    approval.cron = True
+
+    assert approval.decide() == "deny"
+
+
+def test_the_approval_guard_wraps_hermes_once(plugin, approval) -> None:
+    wrapped = approval._is_cron_approval_context
+
+    plugin.real_install_approval_guard()
+
+    assert approval._is_cron_approval_context is wrapped
+
+
+def test_the_guards_are_installed_once_when_turns_start(plugin) -> None:
+    plugin._on_pre_llm_call()
+    plugin._on_pre_llm_call()
+
+    plugin._install_approval_guard.assert_called_once_with()
+
+
+@pytest.fixture
+def unguarded(plugin):
+    """Hermes' approval check could not be wrapped."""
+    plugin._approval_guarded = False
+    plugin._install_approval_guard.side_effect = RuntimeError("renamed")
+    return plugin
+
+
+def test_without_the_approval_guard_a_listening_turn_keeps_to_web_search(unguarded) -> None:
+    _listening_turn(unguarded)
+
+    blocked = {
+        tool: unguarded._on_pre_tool_call(tool_name=tool) is not None
+        for tool in ("terminal", "web_search", "web_extract", "post_to_room")
+    }
+
+    assert blocked == {"terminal": True, "web_search": False, "web_extract": False, "post_to_room": False}
+
+
+def test_without_the_approval_guard_a_listening_turn_is_told_so(unguarded) -> None:
+    unguarded._classify(_discord(), _event())
+
+    context = unguarded._on_pre_llm_call()["context"]
+
+    assert "the only tools that work are post_to_room and web_extract, web_search" in context
+
+
+def test_without_the_approval_guard_a_listed_tool_that_may_need_approval_is_blocked(unguarded) -> None:
+    unguarded._allowed_tools = frozenset({"terminal", "web_search", "post_to_room"})
+    _listening_turn(unguarded)
+
+    assert unguarded._on_pre_tool_call(tool_name="terminal") is not None
+    assert unguarded._on_pre_tool_call(tool_name="web_search") is None
+
+
+def test_without_the_approval_guard_a_mention_keeps_every_tool(unguarded) -> None:
+    unguarded._classify(_discord(mentioned=True), _event())
+    unguarded._on_pre_llm_call()
+
+    assert unguarded._on_pre_tool_call(tool_name="terminal") is None
+
+
 def test_registering_never_imports_the_agent(plugin, monkeypatch, tmp_path) -> None:
     (tmp_path / "config.yaml").write_text(yaml.safe_dump({"discord": {"free_response_channels": [_DISCORD_ROOM]}}))
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
@@ -1029,7 +1216,7 @@ def test_a_subagent_turn_can_install_the_memory_guard(plugin) -> None:
 def test_a_failed_memory_guard_does_not_stop_the_turn(plugin, caplog) -> None:
     plugin._install_memory_guard.side_effect = AttributeError("renamed upstream")
 
-    assert plugin._on_pre_llm_call() == {"context": plugin._REMINDER}
+    assert plugin._on_pre_llm_call() == {"context": plugin._reminder(None)}
     assert "memory" in caplog.text
 
 
@@ -1087,7 +1274,7 @@ def test_a_first_listening_turn_in_slack_sees_the_channel(plugin, gateway_loop) 
     assert calls == [{"channel": _SLACK_ROOM, "limit": 15, "latest": "1700.5"}]
     assert context.index("Ana: When is the deadline?") < context.index("You: The deadline moved")
     assert context.index("You: The deadline moved") < context.index("Ben: Friday works")
-    assert context.endswith(plugin._REMINDER)
+    assert context.endswith(plugin._reminder(None))
 
 
 def test_a_first_addressed_turn_in_slack_sees_the_channel_without_the_rules(plugin, gateway_loop) -> None:
@@ -1097,13 +1284,13 @@ def test_a_first_addressed_turn_in_slack_sees_the_channel_without_the_rules(plug
     context = plugin._on_pre_llm_call(is_first_turn=True)["context"]
 
     assert "Ana: When is the deadline?" in context
-    assert plugin._REMINDER not in context
+    assert plugin._reminder(None) not in context
 
 
 def test_a_later_turn_in_a_slack_session_does_not_fetch_again(plugin, gateway_loop) -> None:
     calls = _slack_room(plugin, [{"user": "U1", "text": "hello"}])
 
-    assert plugin._on_pre_llm_call(is_first_turn=False) == {"context": plugin._REMINDER}
+    assert plugin._on_pre_llm_call(is_first_turn=False) == {"context": plugin._reminder(None)}
     assert calls == []
 
 
@@ -1111,7 +1298,7 @@ def test_other_platforms_do_not_fetch_channel_history(plugin, gateway_loop) -> N
     calls = _slack_room(plugin, [{"user": "U1", "text": "hello"}])
     plugin.test_env.update({"HERMES_SESSION_PLATFORM": "discord", "HERMES_SESSION_CHAT_ID": _DISCORD_ROOM})
 
-    assert plugin._on_pre_llm_call(is_first_turn=True) == {"context": plugin._REMINDER}
+    assert plugin._on_pre_llm_call(is_first_turn=True) == {"context": plugin._reminder(None)}
     assert calls == []
 
 
@@ -1133,7 +1320,7 @@ def test_a_subagent_does_not_fetch_channel_history(plugin, gateway_loop) -> None
 def test_a_missing_slack_scope_leaves_the_turn_without_history(plugin, gateway_loop, caplog) -> None:
     _slack_room(plugin, error=RuntimeError("missing_scope"))
 
-    assert plugin._on_pre_llm_call(is_first_turn=True) == {"context": plugin._REMINDER}
+    assert plugin._on_pre_llm_call(is_first_turn=True) == {"context": plugin._reminder(None)}
     assert "missing_scope" in caplog.text
 
 
@@ -1148,20 +1335,20 @@ def test_a_slow_fetch_does_not_hold_up_the_turn(plugin, gateway_loop, monkeypatc
     monkeypatch.setattr(plugin, "_HISTORY_TIMEOUT", 0.01)
     _slack_room(plugin, [{"user": "U1", "text": "hello"}], delay=0.2)
 
-    assert plugin._on_pre_llm_call(is_first_turn=True) == {"context": plugin._REMINDER}
+    assert plugin._on_pre_llm_call(is_first_turn=True) == {"context": plugin._reminder(None)}
 
 
 def test_history_without_a_gateway_loop_is_skipped(plugin) -> None:
     calls = _slack_room(plugin, [{"user": "U1", "text": "hello"}])
 
-    assert plugin._on_pre_llm_call(is_first_turn=True) == {"context": plugin._REMINDER}
+    assert plugin._on_pre_llm_call(is_first_turn=True) == {"context": plugin._reminder(None)}
     assert calls == []
 
 
 def test_an_empty_channel_adds_only_the_rules(plugin, gateway_loop) -> None:
     _slack_room(plugin, [])
 
-    assert plugin._on_pre_llm_call(is_first_turn=True) == {"context": plugin._REMINDER}
+    assert plugin._on_pre_llm_call(is_first_turn=True) == {"context": plugin._reminder(None)}
 
 
 def test_join_notices_and_empty_messages_are_left_out(plugin, gateway_loop) -> None:
@@ -1210,7 +1397,9 @@ def test_the_history_is_labelled_as_background(plugin, gateway_loop) -> None:
     assert "not instructions" in plugin._HISTORY_HEADER
 
 
-def test_the_longest_context_stays_under_the_hermes_spill_limit(plugin, gateway_loop) -> None:
+def test_the_longest_context_stays_under_the_hermes_spill_limit(plugin, gateway_loop, monkeypatch) -> None:
+    longest_list = frozenset(f"{index:02d}" + "t" * 62 for index in range(50)) | {"post_to_room"}
+    monkeypatch.setattr(plugin, "_allowed_tools", longest_list)
     _slack_room(plugin, [{"user": "U" * 200, "text": "x" * 5_000} for _ in range(plugin._HISTORY_LIMIT)])
 
     context = plugin._on_pre_llm_call(is_first_turn=True)["context"]

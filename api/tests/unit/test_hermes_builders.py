@@ -1081,6 +1081,32 @@ def test_slack_listen_in_channels_enable_the_guard() -> None:
     _assert_guarded(config)
 
 
+def test_listen_in_turns_may_use_every_tool_unless_the_agent_lists_them() -> None:
+    every_tool = build_hermes_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", native_slack=True, slack_listen_in=["C1"]
+    )
+    limited = build_hermes_gateway_config(
+        "litellm/gpt-5",
+        "http://litellm:4000",
+        native_slack=True,
+        slack_listen_in=["C1"],
+        listen_in_allowed_tools=["web_search"],
+    )
+
+    assert "_agentbarn_listen_in" not in every_tool
+    assert limited["_agentbarn_listen_in"] == {"allowed_tools": ["web_search"]}
+    del limited["_agentbarn_listen_in"]
+    assert limited == every_tool
+
+
+def test_a_tool_list_without_listen_in_rooms_writes_nothing() -> None:
+    config = build_hermes_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", native_slack=True, listen_in_allowed_tools=["web_search"]
+    )
+
+    assert "_agentbarn_listen_in" not in config
+
+
 def test_discord_listen_in_channels_enable_the_guard() -> None:
     config = build_hermes_gateway_config(
         "litellm/gpt-5", "http://litellm:4000", native_discord=True, discord_listen_in=["channel-1"]

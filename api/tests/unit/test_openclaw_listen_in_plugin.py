@@ -12,20 +12,24 @@ _DRIVER = Path(__file__).parents[1] / "fixtures" / "openclaw_hook_driver.mjs"
 _SESSION = "agent:main:discord:channel:c1"
 
 
-def _run(steps: list[dict], tmp_path: Path) -> list:
+def _run(steps: list[dict], tmp_path: Path, plugin_config: dict | None = None) -> list:
     node = shutil.which("node")
     assert node is not None, "node is required to exercise the OpenClaw plugin"
     steps_path = tmp_path / "steps.json"
     steps_path.write_text(json.dumps(steps))
-    done = subprocess.run(
-        [node, str(_DRIVER), str(_PLUGIN / "index.js"), str(steps_path)],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+    args = [node, str(_DRIVER), str(_PLUGIN / "index.js"), str(steps_path)]
+    if plugin_config is not None:
+        setup_path = tmp_path / "setup.json"
+        setup_path.write_text(json.dumps({"pluginConfig": plugin_config}))
+        args.append(str(setup_path))
+    done = subprocess.run(args, capture_output=True, text=True, timeout=30, check=False)
     assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)
+    output = json.loads(done.stdout)
+    return output["results"] if plugin_config is not None else output
+
+
+# The Agent limited its listen-in turns to web search.
+_LIMITED = {"allowedTools": {"main": ["web_search"]}}
 
 
 _ROOM_EVENT_MARKER = "[OpenClaw room event]"
@@ -61,22 +65,51 @@ def _tool(name: str, run_id: str, session: str = _SESSION) -> dict:
     return {"hook": "before_tool_call", "event": {"toolName": name}, "ctx": {"sessionKey": session, "runId": run_id}}
 
 
-@pytest.mark.parametrize("tool", ["exec", "write", "apply_patch", "cron", "sessions_history", "ask_user"])
-def test_a_room_event_run_cannot_use_other_tools(tool: str, tmp_path: Path) -> None:
-    results = _run([_room_event_run("r1"), _tool(tool, "r1")], tmp_path)
-
-    assert_that(results[1], has_entries(block=True))
-
-
-@pytest.mark.parametrize("tool", ["message", "web_search", "web_fetch", "x_search"])
-def test_a_room_event_run_can_post_and_look_things_up(tool: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("tool", ["exec", "write", "apply_patch", "cron", "message", "web_search"])
+def test_a_room_event_run_may_use_every_tool_by_default(tool: str, tmp_path: Path) -> None:
     results = _run([_room_event_run("r1"), _tool(tool, "r1")], tmp_path)
 
     assert_that(results[1], equal_to(None))
 
 
+@pytest.mark.parametrize("tool", ["exec", "write", "apply_patch", "cron", "web_fetch", "sessions_history", "ask_user"])
+def test_a_limited_room_event_run_cannot_use_tools_it_does_not_list(tool: str, tmp_path: Path) -> None:
+    results = _run([_room_event_run("r1"), _tool(tool, "r1")], tmp_path, _LIMITED)
+
+    assert_that(results[1], has_entries(block=True))
+
+
+@pytest.mark.parametrize("tool", ["message", "web_search"])
+def test_a_limited_room_event_run_can_post_and_use_its_listed_tools(tool: str, tmp_path: Path) -> None:
+    results = _run([_room_event_run("r1"), _tool(tool, "r1")], tmp_path, _LIMITED)
+
+    assert_that(results[1], equal_to(None))
+
+
+def test_an_empty_list_leaves_only_posting(tmp_path: Path) -> None:
+    results = _run(
+        [_room_event_run("r1"), _tool("message", "r1"), _tool("web_search", "r1")],
+        tmp_path,
+        {"allowedTools": {"main": []}},
+    )
+
+    assert_that(results[1], equal_to(None))
+    assert_that(results[2], has_entries(block=True))
+
+
+def test_one_agents_limit_leaves_another_agent_every_tool(tmp_path: Path) -> None:
+    bot_session = "agent:01a0bot:discord:channel:c1"
+    results = _run(
+        [_room_event_run("r1", session=bot_session), _tool("exec", "r1", session=bot_session)],
+        tmp_path,
+        _LIMITED,
+    )
+
+    assert_that(results[1], equal_to(None))
+
+
 def test_a_mention_run_keeps_every_tool(tmp_path: Path) -> None:
-    results = _run([_mention_run("r1"), _tool("exec", "r1")], tmp_path)
+    results = _run([_mention_run("r1"), _tool("exec", "r1")], tmp_path, _LIMITED)
 
     assert_that(results[1], equal_to(None))
 
@@ -85,6 +118,7 @@ def test_a_marker_only_in_earlier_messages_does_not_limit_the_run(tmp_path: Path
     results = _run(
         [_run_start("r1", _room_event_context(), {"role": "assistant", "content": "ok"}), _tool("exec", "r1")],
         tmp_path,
+        _LIMITED,
     )
 
     assert_that(results[1], equal_to(None))
@@ -101,6 +135,7 @@ def test_runs_in_one_session_keep_their_own_decision(tmp_path: Path) -> None:
             _tool("exec", "r3"),
         ],
         tmp_path,
+        _LIMITED,
     )
 
     assert_that(results[3], has_entries(block=True))
@@ -134,6 +169,7 @@ def test_a_tool_call_without_a_run_id_on_its_context_uses_the_event_run_id(tmp_p
     results = _run(
         [_room_event_run("r1"), {"hook": "before_tool_call", "event": {"toolName": "exec", "runId": "r1"}, "ctx": {}}],
         tmp_path,
+        _LIMITED,
     )
 
     assert_that(results[1], has_entries(block=True))
@@ -146,6 +182,7 @@ def test_a_scheduled_run_is_not_limited(tmp_path: Path) -> None:
             _tool("exec", "r1", session="agent:main:cron:job"),
         ],
         tmp_path,
+        _LIMITED,
     )
 
     assert_that(results[1], equal_to(None))
@@ -385,13 +422,17 @@ _AGENT_ID = "0000000a-0000-4000-8000-00000000000a"
 _INGEST_ENV = {"INGEST_URL": f"{_INGEST}/", "AGENT_ID": _AGENT_ID, "INGEST_API_KEY": "ingest-key"}
 
 
-def _with_ingest(steps: list[dict], tmp_path: Path, ingest: int | dict = 200, **extra_env: str) -> dict:
+def _with_ingest(
+    steps: list[dict], tmp_path: Path, ingest: int | dict = 200, plugin_config: dict | None = None, **extra_env: str
+) -> dict:
     node = shutil.which("node")
     assert node is not None, "node is required to exercise the OpenClaw plugin"
     steps_path = tmp_path / "steps.json"
     steps_path.write_text(json.dumps(steps))
     setup_path = tmp_path / "setup.json"
-    setup_path.write_text(json.dumps({"pluginConfig": {}, "ingest": ingest}))
+    setup_path.write_text(
+        json.dumps({"pluginConfig": _LIMITED if plugin_config is None else plugin_config, "ingest": ingest})
+    )
     done = subprocess.run(
         [node, str(_DRIVER), str(_PLUGIN / "index.js"), str(steps_path), str(setup_path)],
         capture_output=True,
@@ -549,6 +590,13 @@ def test_a_run_that_cannot_be_read_keeps_its_tool_limit_and_reports_nothing(tmp_
     assert_that(done["results"][0], equal_to(None))
     assert_that(done["results"][1], has_entries(block=True))
     assert_that(done["requests"], equal_to([]))
+
+
+def test_a_run_with_every_tool_is_still_reported(tmp_path: Path) -> None:
+    done = _with_ingest([_room_event("r1", "#1 ana: hi"), _tool("exec", "r1"), _end("r1")], tmp_path, plugin_config={})
+
+    assert_that(done["results"][1], equal_to(None))
+    assert_that(done["requests"][0]["body"], has_entries(message={"sender": "ana", "text": "hi"}))
 
 
 def test_a_failed_or_aborted_run_is_not_reported(tmp_path: Path) -> None:

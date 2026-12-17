@@ -66,6 +66,7 @@ from api.domains.events.catalog import (
     AGENT_DELETED,
     AGENT_FAILED,
     AGENT_GENERAL_ACCESS_CHANGED,
+    AGENT_LISTEN_IN_TOOLS_CHANGED,
     AGENT_LLM_BUDGET_CHANGED,
     AGENT_MANAGED_UPDATE_BACKUP_SKIPPED,
     AGENT_MEMORY_ENABLED,
@@ -1783,6 +1784,7 @@ class AgentRepository:
         persisted.running_model = agent.running_model
         persisted.running_resources = agent.running_resources
         persisted.running_browser = agent.running_browser
+        persisted.running_listen_in_tools = agent.running_listen_in_tools
         persisted.provisioned_storage_bytes = agent.provisioned_storage_bytes
         persisted.running_agents_md_chars = agent.running_agents_md_chars
         persisted.running_config_digest = agent.running_config_digest
@@ -2124,6 +2126,65 @@ class AgentRepository:
                     "agent_id": persisted.id,
                     "browser_enabled": enabled,
                     "previous_browser_enabled": previous,
+                    "actor_display": actor_display,
+                    "subject_display": persisted.name,
+                },
+            )
+            self.outbox_repository.stage(session=session, registry=EVENT_REGISTRY, event=event)
+            delivery_ids = list(session.exec(select(EventDelivery.id).where(EventDelivery.event_id == event.event_id)))
+            session.commit()
+            return AgentLifecycleEventResult(agent=persisted, delivery_ids=delivery_ids)
+
+    def set_listen_in_tools_with_event(
+        self,
+        agent: Agent,
+        allowed_tools: list[str] | None,
+        *,
+        actor: ActorIdentity,
+        actor_display: str,
+    ) -> AgentLifecycleEventResult | None:
+        """Set the tools the Agent's listen-in turns may use from its next start, and stage
+        `agent.listen_in_tools.changed`.
+
+        Writes only `listen_in_allowed_tools` on the locked row. No Event when nothing changed.
+        None when the Agent is gone.
+        """
+        with Session(self.delegate.engine, expire_on_commit=False) as session:
+            persisted = session.exec(
+                select(Agent)
+                .where(
+                    col(Agent.id) == agent.id,
+                    col(Agent.organization_id) == agent.organization_id,
+                    col(Agent.deleted_at).is_(None),
+                )
+                .with_for_update()
+            ).first()
+            if persisted is None:
+                return None
+            previous = persisted.listen_in_allowed_tools
+            if previous == allowed_tools:
+                return AgentLifecycleEventResult(agent=persisted, delivery_ids=[])
+            persisted.listen_in_allowed_tools = None if allowed_tools is None else list(allowed_tools)
+            persisted.updated_at = datetime.now(UTC)
+            session.add(persisted)
+            session.flush()
+            event = EVENT_REGISTRY.build_event(
+                event_name=AGENT_LISTEN_IN_TOOLS_CHANGED,
+                schema_version=1,
+                occurred_at=datetime.now(UTC),
+                organization_id=persisted.organization_id,
+                actor=actor,
+                subject=SubjectIdentity(
+                    type=SubjectIdentityType.AGENT,
+                    id=persisted.id,
+                    organization_id=persisted.organization_id,
+                ),
+                correlation_id=uuid4(),
+                payload={
+                    "organization_id": persisted.organization_id,
+                    "agent_id": persisted.id,
+                    "allowed_tools": persisted.listen_in_allowed_tools,
+                    "previous_allowed_tools": previous,
                     "actor_display": actor_display,
                     "subject_display": persisted.name,
                 },

@@ -2131,6 +2131,11 @@
   ],
   [
     "PUT",
+    "/organizations/{organization_id}/agents/{agent_id}/listen-in-tools",
+    "set_agent_listen_in_tools_organizations__organization_id__agents__agent_id__listen_in_tools_put"
+  ],
+  [
+    "PUT",
     "/organizations/{organization_id}/agents/{agent_id}/llm-budget",
     "set_agent_llm_budget_organizations__organization_id__agents__agent_id__llm_budget_put"
   ],
