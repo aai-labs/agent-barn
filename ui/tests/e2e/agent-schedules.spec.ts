@@ -158,6 +158,22 @@ test.describe("Agent schedules", () => {
     await expect(form).toHaveCount(0);
   });
 
+  test("a schedule with its own timezone is edited as a cron expression in that timezone", async ({ page }) => {
+    const { changes } = await openSchedules(page, {
+      schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, schedule: "0 9 * * 1-5 (Europe/Berlin)" })],
+    });
+
+    await row(page, "blocker-scan").getByRole("button", { name: "Edit blocker-scan" }).click();
+    const form = row(page, "blocker-scan").getByRole("form", { name: "Edit blocker-scan" });
+    await expect(form.getByLabel("Schedule")).toHaveValue("0 9 * * 1-5");
+    await expect(form).toContainText("Times are in Europe/Berlin.");
+    await form.getByLabel("Schedule").fill("0 8 * * 1-5");
+    await form.getByRole("button", { name: "Save" }).click();
+
+    await expect(form).toHaveCount(0);
+    expect(changes).toEqual([`edit ${MOCK_AGENT_ID}/job-1 {"schedule":"0 8 * * 1-5"}`]);
+  });
+
   test("a job that runs no prompt can only have its schedule edited", async ({ page }) => {
     await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID, prompt: null })] });
 

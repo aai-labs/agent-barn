@@ -293,7 +293,11 @@ function ScheduleEditForm({
   onSave: (changes: ScheduleEdit) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [timing, setTiming] = useState(schedule.schedule);
+  // OpenClaw shows a cron job's own timezone after it, as "0 9 * * 1-5 (Europe/Berlin)"; the
+  // timezone is kept on save, so only the expression is edited.
+  const zoned = / \(([^()]+)\)$/.exec(schedule.schedule);
+  const original = zoned ? schedule.schedule.slice(0, zoned.index) : schedule.schedule;
+  const [timing, setTiming] = useState(original);
   const [prompt, setPrompt] = useState(schedule.prompt ?? "");
   const [problem, setProblem] = useState<string | null>(null);
   const id = `schedule-${schedule.agentId}-${schedule.id}`;
@@ -301,7 +305,7 @@ function ScheduleEditForm({
   async function save(event: FormEvent) {
     event.preventDefault();
     const changes: ScheduleEdit = {};
-    if (timing.trim() !== schedule.schedule) {
+    if (timing.trim() !== original) {
       if (!isScheduleText(timing.trim())) {
         setProblem("Use every 30m, every 2h or every 1d, or a cron expression such as 0 9 * * 1-5.");
         return;
@@ -348,6 +352,7 @@ function ScheduleEditForm({
         />
         <p className="m-0 mt-1 text-[0.75rem]" style={{ color: "var(--ink-4)" }}>
           every 30m, every 2h or every 1d, or a cron expression such as 0 9 * * 1-5.
+          {zoned && ` Times are in ${zoned[1]}.`}
         </p>
       </div>
       {schedule.prompt !== null && (
