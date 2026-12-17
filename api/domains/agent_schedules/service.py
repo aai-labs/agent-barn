@@ -30,6 +30,7 @@ from api.domains.agent_schedules.models import (
     PodSchedule,
     PodSchedules,
     ScheduleAction,
+    ScheduleEdit,
 )
 from api.domains.agent_schedules.repository import AgentScheduleRepository
 from api.domains.agents.authorization import AgentAuthorization
@@ -142,6 +143,29 @@ class AgentScheduleService:
         except _PodUnavailable:
             logger.warning("Agent %s changed a schedule but could not be read again", agent.id)
 
+    def edit(self, agent_id: UUID, schedule_id: str, edit: ScheduleEdit, context: CurrentUserContext) -> None:
+        """Change a job's schedule or prompt in the Agent's runtime."""
+        agent = self.authorization.require_action(context, agent_id, PermissionKey.AGENT_UPDATE)
+        if agent.status != AgentStatus.RUNNING:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Start the Agent to change its schedules.")
+        code, _ = self._call(
+            agent, "PATCH", f"{SCHEDULES_PATH}/{schedule_id}", edit.model_dump_json(exclude_none=True).encode()
+        )
+        if code == status.HTTP_404_NOT_FOUND:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "This schedule no longer exists.")
+        if code == status.HTTP_409_CONFLICT:
+            raise HTTPException(status.HTTP_409_CONFLICT, "This schedule can't be changed from here.")
+        if code in (status.HTTP_400_BAD_REQUEST, status.HTTP_422_UNPROCESSABLE_CONTENT):
+            # The runtime refused the values themselves, such as instructions it will not run.
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "The agent refused this change. Try different wording.")
+        if code != status.HTTP_204_NO_CONTENT:
+            logger.warning("Agent %s answered HTTP %s to a schedule edit", agent.id, code)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNREACHABLE)
+        try:
+            self._refresh(agent, datetime.now(UTC))
+        except _PodUnavailable:
+            logger.warning("Agent %s edited a schedule but could not be read again", agent.id)
+
     def _refresh(self, agent: Agent, now: datetime) -> list[PodSchedule]:
         try:
             code, body = self._call(agent, "GET", SCHEDULES_PATH)
@@ -160,7 +184,7 @@ class AgentScheduleService:
         )
         return schedules
 
-    def _call(self, agent: Agent, method: str, path: str) -> tuple[int, bytes]:
+    def _call(self, agent: Agent, method: str, path: str, body: bytes = b"") -> tuple[int, bytes]:
         if not agent.communication_key_encrypted:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _UNREACHABLE)
         key = decrypt_token(agent.communication_key_encrypted, self.config.agent_token_encryption_key)
@@ -172,7 +196,7 @@ class AgentScheduleService:
                 port,
                 path,
                 method,
-                b"",
+                body,
                 {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
             )
         except Exception:

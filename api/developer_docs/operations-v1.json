@@ -1321,6 +1321,11 @@
   ],
   [
     "PATCH",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}",
+    "edit_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__patch"
+  ],
+  [
+    "PATCH",
     "/organizations/{organization_id}/agents/{agent_id}/skills/{skill_id}",
     "update_agent_skill_organizations__organization_id__agents__agent_id__skills__skill_id__patch"
   ],

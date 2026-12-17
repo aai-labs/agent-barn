@@ -71,10 +71,12 @@ class _Pod:
         self.jobs_by_port = jobs_by_port
         self.change_status = 204
         self.calls: list[tuple[int, str, str]] = []
+        self.bodies: list[bytes] = []
 
     def __call__(self, service, namespace, port, path, method, body, headers):
         assert headers["Authorization"] == f"Bearer {_TRIGGER_KEY}"
         self.calls.append((port, path, method))
+        self.bodies.append(body)
         if method == "GET":
             return 200, json.dumps({"schedules": self.jobs_by_port.get(port, [])}).encode(), {}
         return self.change_status, b"", {}
@@ -276,6 +278,108 @@ def test_the_pods_refusal_is_passed_on(pod_status, expected):
         context.pod.change_status = pod_status
 
         assert_that(_change(context, "job-1", "pause").status_code, equal_to(expected))
+
+
+def _edit(context, schedule_id: str, body: dict, agent_id=None):
+    return context.client.patch(_url(context, agent_id, f"/{schedule_id}"), json=body, headers=_auth(context))
+
+
+def test_a_listing_carries_each_jobs_prompt():
+    with given(
+        agent_memory_api_setup(_running(), the_pod_answers({8082: [_job(prompt="List blocked tickets.")]}))
+    ) as context:
+        assert_that(_list(context).json()["schedules"][0]["prompt"], equal_to("List blocked tickets."))
+
+
+def test_an_edit_goes_to_the_pod_and_refreshes_the_snapshot():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        _list(context)
+        context.pod.jobs_by_port[8082] = [_job(schedule="every 2h", prompt="List blocked tickets and owners.")]
+
+        response = _edit(context, "job-1", {"schedule": "every 2h", "prompt": "  List blocked tickets and owners. "})
+
+        assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT), response.text)
+        assert_that(context.pod.calls[1], equal_to((8082, "/agent-triggers/v1/schedules/job-1", "PATCH")))
+        assert_that(
+            json.loads(context.pod.bodies[1]),
+            equal_to({"schedule": "every 2h", "prompt": "List blocked tickets and owners."}),
+        )
+        assert_that(_list(context).json()["schedules"][0]["schedule"], equal_to("every 2h"))
+
+
+def test_an_edit_sends_only_what_changes():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        assert_that(_edit(context, "job-1", {"schedule": "*/15 8-18 * * 1-5"}).status_code, equal_to(204))
+        assert_that(json.loads(context.pod.bodies[0]), equal_to({"schedule": "*/15 8-18 * * 1-5"}))
+
+
+def test_a_bots_schedule_is_edited_through_the_bots_own_trigger_server():
+    with given(
+        agent_memory_api_setup(_running(name="Parent"), the_pod_answers({8101: [_job("job-b")]}), _parent_with_bot)
+    ) as context:
+        response = _edit(context, "job-b", {"schedule": "every 1h"}, agent_id=context.bot.id)
+
+        assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT), response.text)
+        assert_that(context.pod.calls[0], equal_to((8101, "/agent-triggers/v1/schedules/job-b", "PATCH")))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"schedule": None, "prompt": None},
+        {"schedule": ""},
+        {"schedule": "every 0m"},
+        {"schedule": "every 2 weeks"},
+        {"schedule": "* * *"},
+        {"schedule": "60 * * * *"},
+        {"schedule": "0 24 * * *"},
+        {"schedule": "0 9 0 * *"},
+        {"schedule": "0 9 * 13 *"},
+        {"schedule": "0 9 * * 8"},
+        {"schedule": "*/0 * * * *"},
+        {"schedule": "5-1 * * * *"},
+        {"prompt": "   "},
+        {"prompt": "x" * 5_001},
+        {"schedule": "every 1h", "name": "renamed"},
+    ],
+)
+def test_an_edit_that_could_not_be_a_schedule_is_refused_before_the_pod(body):
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        response = _edit(context, "job-1", body)
+
+        assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT), response.text)
+        assert_that(context.pod.calls, has_length(0))
+
+
+@pytest.mark.parametrize(
+    "pod_status, expected",
+    [(404, 404), (409, 409), (422, 400), (400, 400), (503, 503)],
+)
+def test_the_pods_answer_to_an_edit_is_passed_on(pod_status, expected):
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        context.pod.change_status = pod_status
+
+        assert_that(_edit(context, "job-1", {"prompt": "Check again."}).status_code, equal_to(expected))
+
+
+def test_a_stopped_agents_schedule_cannot_be_edited():
+    with given(agent_memory_api_setup(there_is_an_agent(status=AgentStatus.STOPPED), the_pod_answers())) as context:
+        assert_that(_edit(context, "job-1", {"schedule": "every 1h"}).status_code, equal_to(status.HTTP_409_CONFLICT))
+        assert_that(context.pod.calls, has_length(0))
+
+
+def test_a_viewer_cannot_edit_a_schedule():
+    with given(
+        agent_memory_api_setup(
+            _running(),
+            the_pod_answers(),
+            signed_in_as(OrganizationRole.MEMBER),
+            there_is_agent_access(access_role_id=AGENT_VIEWER_ROLE_ID),
+        )
+    ) as context:
+        assert_that(_edit(context, "job-1", {"schedule": "every 1h"}).status_code, equal_to(status.HTTP_403_FORBIDDEN))
+        assert_that(context.pod.calls, has_length(0))
 
 
 def test_a_schedule_id_the_runtime_could_not_have_made_is_refused_before_the_pod():

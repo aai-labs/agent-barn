@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Response, status
 from fastapi_injector import Injected
 
-from api.domains.agent_schedules.models import SCHEDULE_ID_PATTERN, AgentSchedulesRead, ScheduleAction
+from api.domains.agent_schedules.models import SCHEDULE_ID_PATTERN, AgentSchedulesRead, ScheduleAction, ScheduleEdit
 from api.domains.agent_schedules.service import AgentScheduleService
 from api.domains.auth.models import CurrentUserContext
 from api.domains.auth.utils import get_current_user
@@ -46,6 +46,19 @@ def resume_agent_schedule(
     service: Annotated[AgentScheduleService, Injected(AgentScheduleService)],
 ):
     service.change(agent_id, schedule_id, ScheduleAction.RESUME, context)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@agent_schedules_router.patch("/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)
+def edit_agent_schedule(
+    agent_id: UUID,
+    schedule_id: ScheduleId,
+    edit: ScheduleEdit,
+    context: Annotated[CurrentUserContext, Depends(get_current_user())],
+    service: Annotated[AgentScheduleService, Injected(AgentScheduleService)],
+):
+    """Change the job's schedule, its prompt or both."""
+    service.edit(agent_id, schedule_id, edit, context)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

@@ -896,7 +896,8 @@ def _schedule_entry(
         "schedule": schedule,
         "state": state,
         "managed": managed,
-        "prompt": prompt,
+        # The API keeps at most this much of a prompt an Agent wrote.
+        "prompt": prompt[:20_000] if prompt else None,
         **times,
         # A reply of None is a run that failed: neither useful nor silent.
         "runs": [{"at": at.isoformat(), "useful": _useful(reply), "failed": reply is None} for at, reply in runs],
