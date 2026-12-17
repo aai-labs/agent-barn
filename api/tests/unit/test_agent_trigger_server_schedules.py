@@ -92,14 +92,29 @@ def test_hermes_lists_the_agents_own_jobs_with_their_recent_runs(server_module, 
     assert scan["last_run_at"] == "2026-12-16T09:00:04+00:00"
     assert scan["next_run_at"] == "2026-12-17T09:00:00+00:00"
     assert scan["runs"] == [
-        {"at": "2026-12-16T09:00:00+00:00", "useful": False},
-        {"at": "2026-12-15T09:00:00+00:00", "useful": True},
+        {"at": "2026-12-16T09:00:00+00:00", "useful": False, "failed": False},
+        {"at": "2026-12-15T09:00:00+00:00", "useful": True, "failed": False},
     ]
     assert scan["last_output"] == "Two blockers: PROJ-1, PROJ-2."
     assert scan["last_output_at"] == "2026-12-15T09:00:00+00:00"
     assert sprint["state"] == "paused"
     assert sprint["runs"] == []
     assert sprint["last_output"] is None
+
+
+def test_a_failed_hermes_run_is_a_failure_not_silence(server_module, monkeypatch, tmp_path) -> None:
+    _hermes(server_module, monkeypatch, HERMES_JOBS[:1])
+    directory = tmp_path / "data" / "cron" / "output" / "a1b2c3"
+    directory.mkdir(parents=True)
+    path = directory / "2026-12-16_09-00-00.md"
+    path.write_text(
+        "# Cron Job: blocker-scan (FAILED)\n\n## Prompt\n\nCheck.\n\n## Error\n\n```\nRuntimeError: HTTP 404\n```\n"
+    )
+    os.utime(path, (1_797_411_600, 1_797_411_600))
+
+    (scan,) = server_module.list_schedules()
+
+    assert scan["runs"] == [{"at": "2026-12-16T09:00:00+00:00", "useful": False, "failed": True}]
 
 
 @pytest.mark.parametrize("silent", ["", "NO_REPLY", "[SILENT]", "(No response generated)", "  no_reply  "])
@@ -109,7 +124,7 @@ def test_a_silent_hermes_reply_is_not_useful_output(server_module, monkeypatch, 
 
     (scan,) = server_module.list_schedules()
 
-    assert scan["runs"] == [{"at": "2026-12-16T09:00:00+00:00", "useful": False}]
+    assert scan["runs"] == [{"at": "2026-12-16T09:00:00+00:00", "useful": False, "failed": False}]
     assert scan["last_output"] is None
 
 
@@ -270,6 +285,7 @@ def test_openclaw_lists_every_job_in_a_pod_without_bots(server_module, monkeypat
     assert main["last_status"] == "ok"
     assert main["next_run_at"] == "2026-12-17T09:00:00+00:00"
     assert [run["useful"] for run in main["runs"]] == [False, True, False]
+    assert [run["failed"] for run in main["runs"]] == [False, False, True]
     assert main["last_output"] == "Three stale pages."
     assert main["last_output_at"] == "2026-12-15T09:00:00+00:00"
     heartbeat = schedules["job-heartbeat"]

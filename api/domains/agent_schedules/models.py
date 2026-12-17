@@ -45,6 +45,8 @@ class ScheduleAction(enum.StrEnum):
 class PodScheduleRun(PydanticBaseModel):
     at: datetime
     useful: bool
+    # Absent from pods and snapshots older than failure tracking.
+    failed: bool = False
 
 
 class PodSchedule(PydanticBaseModel):
@@ -103,9 +105,11 @@ class AgentScheduleRead(PydanticBaseModel):
     next_run_at: datetime | None
     last_output: str | None
     last_output_at: datetime | None
-    # Over NOISY_WINDOW: how often it ran, how many of those runs said nothing, and the
-    # background wakes found at its run times. Spend is null without `cost.read`.
+    # Over NOISY_WINDOW: how often it ran, how many of those runs failed, how many finished
+    # but said nothing, and the background wakes found at its run times. Spend is null
+    # without `cost.read`.
     recent_runs: int
+    failed_runs: int
     silent_runs: int
     background_wakes: int
     background_spend: float | None

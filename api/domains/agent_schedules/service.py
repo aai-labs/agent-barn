@@ -210,17 +210,21 @@ def _reads(
             if wake is not None:
                 unmatched.remove(wake)
                 matched.append(wake)
-        silent = sum(1 for run in recent if not run.useful)
+        failed = sum(1 for run in recent if run.failed)
+        silent = sum(1 for run in recent if not run.useful and not run.failed)
+        # Noisy is about what finished runs said, so failures are left out of it.
+        finished = len(recent) - failed
         reads.append(
             AgentScheduleRead(
                 **schedule.model_dump(exclude={"runs"}),
                 agent_id=source.agent.id,
                 agent_name=source.agent.name,
                 recent_runs=len(recent),
+                failed_runs=failed,
                 silent_runs=silent,
                 background_wakes=len(matched),
                 background_spend=round(sum(wake.spend for wake in matched), 6) if show_spend else None,
-                noisy=len(recent) >= NOISY_MIN_RUNS and silent >= NOISY_SILENT_SHARE * len(recent),
+                noisy=finished >= NOISY_MIN_RUNS and silent >= NOISY_SILENT_SHARE * finished,
                 can_manage=can_manage and not schedule.managed,
             )
         )

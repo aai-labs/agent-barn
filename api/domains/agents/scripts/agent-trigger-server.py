@@ -165,7 +165,7 @@ def _hermes_create(name: str, prompt: str, platform: str | None) -> str:
 # already holds most of the pod's memory limit; a few at once get the pod OOM-killed.
 _OPENCLAW_CLI_LOCK = threading.Lock()
 # Job id -> (the lastRunAtMs its run history was read at, that history).
-_OPENCLAW_RUNS_CACHE: dict[str, tuple[int, list[tuple[datetime, str]]]] = {}
+_OPENCLAW_RUNS_CACHE: dict[str, tuple[int, list[tuple[datetime, str | None]]]] = {}
 
 
 def _openclaw_json(arguments: list[str]) -> object:
@@ -779,6 +779,9 @@ REMOVED_SCHEDULES_FILE = "REMOVED-SCHEDULES.md"
 # Platform webhook one-shots are Agent Barn's own and never listed.
 _PLATFORM_JOB_PREFIX = "agentbarn-hook-"
 _SILENT_REPLIES = {"", "NO_REPLY", "[SILENT]", "(NO RESPONSE GENERATED)"}
+# Hermes titles a failed run's output file `# Cron Job: <name> (FAILED)`. Only the title is read,
+# since a reply may well contain its own `## Error` heading.
+_HERMES_FAILED = re.compile(r"\A# Cron Job: .*\(FAILED\)[ \t]*$", re.MULTILINE)
 _HERMES_BOT_URL = re.compile(r"/p/([0-9a-f-]{36})$")
 _REMOVED_LOCK = threading.Lock()
 
@@ -844,7 +847,7 @@ def _record_removed(name: str) -> None:
         )
 
 
-def _hermes_runs(job_id: str) -> list[tuple[datetime, str]]:
+def _hermes_runs(job_id: str) -> list[tuple[datetime, str | None]]:
     """Each kept run's time and reply, newest first. Hermes writes one file per run and keeps
     the newest 50; its `## Response` section is the reply (a script job's follows `---`)."""
     bot = _hermes_bot_id()
@@ -863,7 +866,10 @@ def _hermes_runs(job_id: str) -> list[tuple[datetime, str]]:
                 text = handle.read(64 * 1024)
         except OSError:
             continue
-        reply = ""
+        reply: str | None = ""
+        if _HERMES_FAILED.search(text):
+            runs.append((datetime.fromtimestamp(mtime, UTC), None))
+            continue
         for marker in ("\n## Response\n", "\n---\n"):
             if marker in text:
                 reply = text.split(marker, 1)[1].strip()
@@ -873,7 +879,7 @@ def _hermes_runs(job_id: str) -> list[tuple[datetime, str]]:
 
 
 def _schedule_entry(
-    job: dict, *, state: str, managed: bool, schedule: str, runs: list[tuple[datetime, str]], **times: object
+    job: dict, *, state: str, managed: bool, schedule: str, runs: list[tuple[datetime, str | None]], **times: object
 ) -> dict:
     useful = next(((at, reply) for at, reply in runs if _useful(reply)), None)
     return {
@@ -883,8 +889,9 @@ def _schedule_entry(
         "state": state,
         "managed": managed,
         **times,
-        "runs": [{"at": at.isoformat(), "useful": _useful(reply)} for at, reply in runs],
-        "last_output": useful[1][:SCHEDULE_OUTPUT_PREVIEW] if useful else None,
+        # A reply of None is a run that failed: neither useful nor silent.
+        "runs": [{"at": at.isoformat(), "useful": _useful(reply), "failed": reply is None} for at, reply in runs],
+        "last_output": (useful[1] or "")[:SCHEDULE_OUTPUT_PREVIEW] if useful else None,
         "last_output_at": useful[0].isoformat() if useful else None,
     }
 
@@ -964,7 +971,7 @@ def _openclaw_own_jobs() -> list[dict]:
     ]
 
 
-def _openclaw_runs(job_id: str, last_run_ms: object) -> list[tuple[datetime, str]]:
+def _openclaw_runs(job_id: str, last_run_ms: object) -> list[tuple[datetime, str | None]]:
     """A job's run history only changes when it runs, so it is read once per run: a job that has
     never run has none, and a cached one holds until the job's last run time moves on."""
     if not isinstance(last_run_ms, int) or isinstance(last_run_ms, bool):
@@ -984,7 +991,8 @@ def _openclaw_runs(job_id: str, last_run_ms: object) -> list[tuple[datetime, str
         at = _iso_from_ms(entry.get("runAtMs") or entry.get("ts"))
         if at is None:
             continue
-        reply = str(entry.get("summary") or "") if entry.get("status") == "ok" else ""
+        status = entry.get("status")
+        reply = str(entry.get("summary") or "") if status == "ok" else None if status == "error" else ""
         runs.append((datetime.fromisoformat(at), reply))
     runs.sort(key=lambda run: run[0], reverse=True)
     if runs and runs[0][0] >= datetime.fromtimestamp(last_run_ms / 1000, UTC):

@@ -75,6 +75,26 @@ test.describe("Agent schedules", () => {
     await expect(check).toContainText("No useful output in its recent runs.");
   });
 
+  test("a schedule whose runs fail says so, apart from runs that said nothing", async ({ page }) => {
+    await openSchedules(page, {
+      schedules: [
+        mockSchedule({
+          agent_id: MOCK_AGENT_ID,
+          name: "inbox-sweep",
+          recent_runs: 41,
+          failed_runs: 30,
+          silent_runs: 10,
+          noisy: true,
+          background_wakes: 0,
+        }),
+      ],
+    });
+
+    const sweep = row(page, "inbox-sweep");
+    await expect(sweep).toContainText("30 of 41 runs in the past 7 days failed.");
+    await expect(sweep).toContainText("10 of 11 finished runs in the past 7 days produced nothing to report");
+  });
+
   test("pausing and resuming a schedule changes it in place", async ({ page }) => {
     const { changes } = await openSchedules(page, { schedules: [mockSchedule({ agent_id: MOCK_AGENT_ID })] });
 

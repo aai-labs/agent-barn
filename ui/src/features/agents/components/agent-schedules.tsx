@@ -221,9 +221,16 @@ function ScheduleRow({
           </div>
         )}
       </div>
+      {schedule.failedRuns > 0 && (
+        <p className="m-0 text-[0.8rem]" style={{ color: "var(--warn)" }}>
+          {`${schedule.failedRuns} of ${schedule.recentRuns} runs in the past 7 days failed.`}
+        </p>
+      )}
       {schedule.noisy && (
         <p className="m-0 text-[0.8rem]" style={{ color: "var(--warn)" }}>
-          {`${schedule.silentRuns} of ${schedule.recentRuns} runs in the past 7 days produced nothing to report`}
+          {schedule.failedRuns > 0
+            ? `${schedule.silentRuns} of ${schedule.recentRuns - schedule.failedRuns} finished runs in the past 7 days produced nothing to report`
+            : `${schedule.silentRuns} of ${schedule.recentRuns} runs in the past 7 days produced nothing to report`}
           {schedule.backgroundWakes > 0 &&
             `, with ${schedule.backgroundWakes} background ${schedule.backgroundWakes === 1 ? "wake" : "wakes"}` +
               (schedule.backgroundSpend !== null ? ` costing ${formatSpend(schedule.backgroundSpend)}` : "")}

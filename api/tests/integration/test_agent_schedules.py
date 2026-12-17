@@ -351,9 +351,13 @@ def test_another_organizations_agent_is_not_found():
         assert_that(context.pod.calls, has_length(0))
 
 
-def _hourly_runs(count: int, useful: int) -> list[dict]:
+def _hourly_runs(count: int, useful: int, failed: int = 0) -> list[dict]:
+    """The newest `useful` runs said something, the oldest `failed` failed, the rest said nothing."""
     now = datetime.now(UTC).replace(second=0, microsecond=0)
-    return [{"at": (now - timedelta(hours=hour + 1)).isoformat(), "useful": hour < useful} for hour in range(count)]
+    return [
+        {"at": (now - timedelta(hours=hour + 1)).isoformat(), "useful": hour < useful, "failed": hour >= count - failed}
+        for hour in range(count)
+    ]
 
 
 def _background_wakes_at_runs(count: int):
@@ -384,6 +388,31 @@ def test_a_schedule_that_mostly_says_nothing_is_flagged_with_the_wakes_it_caused
         assert_that(schedule["silent_runs"], equal_to(5))
         assert_that(schedule["background_wakes"], equal_to(6))
         assert_that(schedule["background_spend"], close_to(1.5, 0.001))
+
+
+def test_failed_runs_are_counted_apart_from_runs_that_said_nothing():
+    with given(
+        agent_memory_api_setup(
+            _running(), the_pod_answers({8082: [_job(runs=_hourly_runs(count=8, useful=1, failed=6))]})
+        )
+    ) as context:
+        (schedule,) = _list(context).json()["schedules"]
+
+        assert_that(schedule["recent_runs"], equal_to(8))
+        assert_that(schedule["failed_runs"], equal_to(6))
+        assert_that(schedule["silent_runs"], equal_to(1))
+        assert_that(schedule["noisy"], equal_to(False))
+
+
+def test_a_snapshot_from_before_failures_were_recorded_counts_none():
+    old_runs = [
+        {key: value for key, value in run.items() if key != "failed"} for run in _hourly_runs(count=6, useful=1)
+    ]
+    with given(agent_memory_api_setup(_running(), the_pod_answers({8082: [_job(runs=old_runs)]}))) as context:
+        (schedule,) = _list(context).json()["schedules"]
+
+        assert_that(schedule["failed_runs"], equal_to(0))
+        assert_that(schedule["silent_runs"], equal_to(5))
 
 
 @pytest.mark.parametrize(

@@ -15,6 +15,7 @@ export const mockSchedule = (overrides: Partial<MockSchedule> & { agent_id: stri
   last_output: "Two blockers: PROJ-1 waits on review.",
   last_output_at: new Date(Date.now() - 26 * 3_600_000).toISOString(),
   recent_runs: 7,
+  failed_runs: 0,
   silent_runs: 1,
   background_wakes: 7,
   background_spend: 0.42,
