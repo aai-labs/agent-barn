@@ -2442,6 +2442,64 @@ test.describe("Agent Detail Page — Channels tab", () => {
     await expect(agentDetailPage.selectPlatformButton("Custom Slack")).toHaveCount(0);
   });
 
+  test("saves Allowed bots on a Hermes Agent's Slack Connection", async ({ page }) => {
+    await dataSupportPage.agents.interceptGetAgentRequest({ body: { ...mockAgent, agent_type: "hermes", status: "STOPPED" } });
+    await serveSavedSlackConnection(page);
+
+    await agentDetailPage.editConnectionButton("Team Slack").click();
+    await agentDetailPage.connectionSettingsInput("Allowed bots").fill("U0BOT1");
+    await agentDetailPage.connectionSettingsInput("Allowed bots").press("Enter");
+    const update = agentDetailPage.waitForConnectionMutation("PATCH");
+    await agentDetailPage.saveConnectionButton().click();
+    expect((await update).postDataJSON()).toMatchObject({ settings: { allowed_bot_ids: ["U0BOT1"] } });
+  });
+
+  async function pickTheOnlyBot(page: Page) {
+    await agentDetailPage.browseDirectoryButton("Allowed bots").click();
+    await expect(agentDetailPage.directoryPickerOption(/Security Scanner/)).toBeVisible();
+    await expect(agentDetailPage.directoryPickerOption(/Aria/)).toHaveCount(0);
+    await agentDetailPage.directoryPickerOption(/Security Scanner/).click();
+    await agentDetailPage.directoryPickerConfirmButton().click();
+    await expect(page.getByRole("button", { name: "Remove Security Scanner", exact: true })).toBeVisible();
+  }
+
+  test("browses bots for Allowed bots on a saved Slack Connection", async ({ page }) => {
+    await dataSupportPage.agents.interceptGetAgentRequest({ body: { ...mockAgent, agent_type: "hermes", status: "STOPPED" } });
+    await serveSavedSlackConnection(page);
+
+    await agentDetailPage.editConnectionButton("Team Slack").click();
+    await pickTheOnlyBot(page);
+    const update = agentDetailPage.waitForConnectionMutation("PATCH");
+    await agentDetailPage.saveConnectionButton().click();
+    expect((await update).postDataJSON()).toMatchObject({ settings: { allowed_bot_ids: ["U0BOT1"] } });
+  });
+
+  test("browses bots for Allowed bots before a Slack Connection is saved", async ({ page }) => {
+    await openAddConnection({ agent_type: "hermes", status: "STOPPED" });
+    await agentDetailPage.selectPlatformButton("Slack").click();
+    await expect(agentDetailPage.browseDirectoryButton("Allowed bots")).toBeDisabled();
+
+    await agentDetailPage.credentialInput("Bot token").fill("xoxb-token");
+    await agentDetailPage.credentialInput("App-level token").fill("xapp-token");
+    await pickTheOnlyBot(page);
+    const create = agentDetailPage.waitForConnectionMutation("POST");
+    await agentDetailPage.connectPlatformButton("Slack").click();
+    expect((await create).postDataJSON()).toMatchObject({ settings: { allowed_bot_ids: ["U0BOT1"] } });
+  });
+
+  test("offers Allowed bots only to a Hermes Agent's own runtime", async () => {
+    for (const [agent, fields] of [
+      [{ agent_type: "hermes" }, 1],
+      [{ agent_type: "openclaw" }, 0],
+      [{ agent_type: "hermes", parent_agent_id: "00000000-0000-4000-8000-0000000000b1" }, 0],
+    ] as const) {
+      await openAddConnection(agent);
+      await agentDetailPage.selectPlatformButton("Slack").click();
+      await expect(agentDetailPage.connectionSettingsInput("Allowed channels")).toBeVisible();
+      await expect(agentDetailPage.connectionSettingsInput("Allowed bots")).toHaveCount(fields);
+    }
+  });
+
   test("labels and edits a saved Custom Slack Connection by its server", async ({ page }) => {
     const settings = { ...savedSlackConnection.settings, api_url: "https://chat.example.com/slack/api/" };
     await serveSavedSlackConnection(page, { display_name: "Chatty", settings });

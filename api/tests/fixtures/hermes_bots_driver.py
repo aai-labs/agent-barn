@@ -22,6 +22,7 @@ from gateway.config import GatewayConfig, Platform, PlatformConfig, load_gateway
 from gateway.delivery import resolve_delivery_transport  # ty: ignore[unresolved-import]
 from gateway.platform_registry import platform_registry  # ty: ignore[unresolved-import]
 from gateway.run import GatewayRunner  # ty: ignore[unresolved-import]
+from hermes_cli.plugins import discover_plugins  # ty: ignore[unresolved-import]
 from hermes_cli.profiles import validate_profile_name  # ty: ignore[unresolved-import]
 from hermes_constants import (  # ty: ignore[unresolved-import]
     get_hermes_home,
@@ -106,6 +107,7 @@ def main() -> None:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    discover_plugins()
     module.register(MagicMock())
     print("ok: the Slack access plugin registers against this Hermes")
 

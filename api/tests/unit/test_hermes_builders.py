@@ -1338,6 +1338,27 @@ def test_slack_itself_gets_no_compat_plugin() -> None:
     assert "agentbarn-slack-compat" not in config["plugins"]["enabled"]
 
 
+def test_allowed_slack_bots_must_mention_the_agent() -> None:
+    credentials = {"bot_token": "xoxb-1", "app_token": "xapp-1"}
+
+    env = native_slack_env({"allowed_bot_ids": ["U0BOT1", "U0BOT2"]}, credentials)
+    config = build_hermes_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", native_slack=True, slack_allowed_bots=True
+    )
+
+    assert env["AGENTBARN_SLACK_ALLOWED_BOTS"] == "U0BOT1,U0BOT2"
+    assert "SLACK_ALLOW_BOTS" not in env
+    assert config["platforms"]["slack"]["extra"]["allow_bots"] == "mentions"
+
+
+def test_without_allowed_slack_bots_hermes_ignores_every_bot() -> None:
+    env = native_slack_env({"allowed_bot_ids": []}, {"bot_token": "xoxb-1", "app_token": "xapp-1"})
+    config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000", native_slack=True)
+
+    assert "AGENTBARN_SLACK_ALLOWED_BOTS" not in env
+    assert "allow_bots" not in config["platforms"]["slack"]["extra"]
+
+
 def test_config_map_installs_the_slack_compat_plugin() -> None:
     config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000", native_slack=True, custom_slack=True)
     config_map = build_hermes_config_map(

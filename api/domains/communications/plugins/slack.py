@@ -49,6 +49,16 @@ class SlackSettings(NativeHomeDeliverySettings, PlatformSettings):
         title="Channel access",
         description="Open responds in any channel it's added to. Allowlist restricts it to Allowed channels.",
     )
+    allowed_bot_ids: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+        title="Allowed bots",
+        description=(
+            "User IDs of other Slack bots this Agent may answer when they @mention it in a channel it may use. "
+            "Leave empty to ignore all bots. An allowed bot can ask this Agent for anything a channel member can, so "
+            "add only bots you trust. Hermes Agents only; not available for Bots."
+        ),
+    )
     dm_policy: str = Field(
         default="off",
         pattern="^(off|open|allowlist)$",
@@ -90,6 +100,14 @@ class SlackSettings(NativeHomeDeliverySettings, PlatformSettings):
             "bot and app-level tokens. Hermes Agents only; not available for Bots."
         ),
     )
+
+    @field_validator("allowed_bot_ids")
+    @classmethod
+    def require_bot_user_ids(cls, values: list[str]) -> list[str]:
+        ids = [value.strip() for value in values if value.strip()]
+        if bot_ids := [value for value in ids if value.startswith("B")]:
+            raise ValueError(f"Instead of {', '.join(bot_ids)}, enter the bot's user ID, which starts with U")
+        return ids
 
     @field_validator("api_url", mode="before")
     @classmethod
@@ -294,13 +312,14 @@ class SlackPlatformPlugin(PlatformPlugin):
                 }
                 for channel in client.list_channels(search)
             ]
-        if kind == "users":
+        if kind in ("users", "bots"):
+            members = client.list_users(search) if kind == "users" else client.list_bots(search)
             return [
                 {
                     "id": user["id"],
                     "label": user["display_name"] or user["real_name"] or user["name"] or user["id"],
                     "detail": f"@{user['name']}" if user["name"] else None,
                 }
-                for user in client.list_users(search)
+                for user in members
             ]
         raise ValueError(f"Unsupported Slack directory kind: {kind}")

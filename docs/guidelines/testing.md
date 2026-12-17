@@ -138,7 +138,9 @@ Choose commands for the touched area. Full Kubernetes or browser suites are requ
 
 The Hermes path filter explicitly includes `hermes_slack_access_driver.py`.
 Changes to that fixture alone select the Hermes image workflow and run the
-real-adapter admission, thread-context, and group-DM button contracts.
+real-adapter admission, thread-context, and group-DM button contracts. Get the
+Slack adapter through Hermes' platform registry in these drivers, as the gateway
+does; importing it by path gives a copy Hermes never runs.
 
 `hermes_slack_compat_driver.py` is in the same filter. It proves that the
 `agentbarn-slack-compat` plugin sends the Connection's Slack SDK, Socket Mode and

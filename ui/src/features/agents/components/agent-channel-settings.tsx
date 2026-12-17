@@ -744,6 +744,7 @@ export function AgentChannelSettings({
   const [discordGuildId, setDiscordGuildId] = useState("");
   const slackChannels = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "channels", "", editingSlack);
   const slackUsers = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "users", "", editingSlack);
+  const slackBots = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "bots", "", editingSlack && customSlackOffered);
   const discordGuilds = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "guilds", "", editingDiscord);
   const discordChannels = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "channels", "", editingDiscord && Boolean(discordGuildId), discordGuildId);
   const discordUsers = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "users", "", editingDiscord && Boolean(discordGuildId), discordGuildId);
@@ -754,7 +755,7 @@ export function AgentChannelSettings({
     [platformKey, platforms.data],
   );
   const addForm = selectedPlatform
-    ? connectionForm(selectedPlatform, { custom: customSlack, manifest: setupManifest(selectedPlatform.key) })
+    ? connectionForm(selectedPlatform, { custom: customSlack, manifest: setupManifest(selectedPlatform.key), allowedBots: customSlackOffered })
     : null;
 
   /** Wraps a directory query as a browse source for an array field. */
@@ -836,6 +837,7 @@ export function AgentChannelSettings({
           : null;
       return {
         channelIds: previewSource("channels", "channels", undefined, disabledReason),
+        allowedBotIds: previewSource("bots", "bots", undefined, disabledReason),
         dmUserIds: previewSource("people", "users", undefined, disabledReason),
         listenInChannelIds: previewSource("channels", "channels", undefined, disabledReason),
       };
@@ -862,6 +864,7 @@ export function AgentChannelSettings({
     if (platformKey === "slack") {
       return {
         channelIds: queryBrowse("channels", slackChannels),
+        allowedBotIds: queryBrowse("bots", slackBots),
         dmUserIds: queryBrowse("people", slackUsers),
         listenInChannelIds: queryBrowse("channels", slackChannels),
       };
@@ -1338,7 +1341,7 @@ export function AgentChannelSettings({
                   (candidate) => candidate.key === connection.platformKey,
                 );
                 const form = platform
-                  ? connectionForm(platform, { custom: isCustomSlack(connection), manifest: setupManifest(platform.key) })
+                  ? connectionForm(platform, { custom: isCustomSlack(connection), manifest: setupManifest(platform.key), allowedBots: customSlackOffered })
                   : null;
                 return (
                   <div
@@ -1762,7 +1765,7 @@ export function AgentChannelSettings({
                           {addForm?.custom ? (
                             <details className="group rounded-xl" style={{ border: "1px dashed var(--line-strong)" }}>
                               <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-xs" style={{ color: "var(--ink-3)" }}>
-                                Default delivery target · Allowed channels · DMs · Thread mentions · Listen-in
+                                Default delivery target · Allowed channels · Allowed bots · DMs · Thread mentions · Listen-in
                                 <span className="whitespace-nowrap">same as Slack ›</span>
                               </summary>
                               <div className="flex flex-col gap-4 px-3 pb-3">

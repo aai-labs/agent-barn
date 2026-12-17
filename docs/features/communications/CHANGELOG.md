@@ -15,6 +15,22 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ## Changes
 
+### 2026-12-17 — Allowed bots for Slack — PR pending
+
+- Added: `allowed_bot_ids` ("Allowed bots") in Slack settings, the user IDs of other Slack bots an Agent may answer. A bot ID (`B…`) is refused. An empty list is not stored, so a release without the setting can still read the Connection; one with a filled list cannot.
+- Added: OpenClaw Agents and Bots can't use it. The API refuses a filled list on create and update, and the form leaves the field out.
+- Added: the `bots` directory kind for Slack, which lists only active bot users. The form's Browse button on Allowed bots uses it, before and after the Connection is saved.
+- Added: Hermes Agents answer an allowed bot that @mentions them in a channel, and pause when bots get stuck there until a person writes in the bots' thread. See [Mention gating](../../architecture/runtime-and-deployment.md#mention-gating). Restart an affected Agent to apply it; no base-image rebuild is needed.
+- Added: an allowed bot's message waits for the thread to be free and gets a turn of its own, so it never runs inside a person's turn or under their identity. A bot can answer a question the Agent asked in that bot's own turn. With its next message in a thread, the Agent also gets what it left unread there: bot messages it didn't answer and what people wrote before them.
+- Added: `POST /ingest/v1/agents/{agent_id}/bot-conversation/check` asks the Platform's decision model whether a conversation with other bots is making progress, finished or stuck. See [Mention gating](../../architecture/runtime-and-deployment.md#mention-gating).
+- Added: before answering a bot's second and later messages, the Agent asks that check. It stays silent when the conversation is finished, and pauses when it is stuck, after 10 failed checks in a row, or after 100 bot messages.
+- Evidence: 60 hand-labelled conversations went through LiteLLM's `/v1/systemone` with jev-1.14 and gpt-6-luna-decisions, including ones of up to 29 messages, three bots, text telling the model what to answer, and German, Spanish and Lithuanian. The first wording got all of them right on both, after we corrected one example we had labelled wrong, so it was not tuned; 16 of them were kept back and scored once at the end. We wrote the conversations ourselves, so real ones will be harder. A check cost about $0.00003 (jev) to $0.00004 (OpenAI) and took 0.3–0.4 s at the median; the largest request allowed cost $0.0006 to $0.0013.
+- Changed: the check also gets each message's thread, and an alert that opens a new thread counts as a new event. Before that, jev-1.14 called the same alert in separate threads stuck, already at the third one, which would pause every bot in the channel.
+- Evidence: the wording with threads still gets the 60 conversations right on both models. On 16 more we wrote, 15 of them across threads, jev-1.14 went from 10 right to 15 and gpt-6-luna-decisions from 13 to 14. We tuned the wording on 10 of those 16. Both models still answer repeated "deploy finished" notes, and gpt-6-luna-decisions missed one loop across threads, which then ends at 100 bot messages.
+- Evidence: on the pinned Hermes image with a stand-in model, real turns in two channels at once gave every reply its own channel and thread in the `post_llm_call` hook.
+- Fixed: `agentbarn-slack-access` and `agentbarn-slack-compat` changed a copy of Hermes' Slack adapter that the gateway doesn't run. Allowed bots, pauses and the bot conversation check had no effect, and private channels with `G…` IDs were refused. A first try in a real Slack workspace showed it. Both plugins now change the adapter the gateway runs.
+- Changed: Slack stays off when the `agentbarn-slack-access` rules aren't active on that adapter. See [Runtime and Deployment](../../architecture/runtime-and-deployment.md).
+
 ### 2026-12-14 — AF-510 — Approval prompts in the Journal — PR pending
 
 - Added: the `approval_requested` and `approval_answered` Journal stages. The Hermes observer already reported both when a native Connection's turn asked someone to approve a command and got an answer, and the API dropped them as unknown; they now join that inbound message's Delivery timeline, so approval prompts can be counted per Agent. Web Chat approvals were already stored with their reply. OpenClaw runs commands without asking, so it reports neither. The Journal's stage filter offers both.

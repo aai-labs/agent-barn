@@ -6,7 +6,7 @@ Read before asking a decision model anything from a platform feature, changing w
 
 ## Role in the system
 
-A **Decision** is one call that asks a decision model a fixed set of typed questions about a piece of state and gets calibrated answers back, instead of free text. Platform features use it to classify or score anything about an Agent, such as whether an incoming message is worth replying to or whether its spend is unusual (MDP-44), or about a platform resource, such as a built-in Template. The module knows nothing about its callers.
+A **Decision** is one call that asks a decision model a fixed set of typed questions about a piece of state and gets calibrated answers back, instead of free text. Platform features use it to classify or score anything about an Agent, such as whether an incoming message is worth replying to, whether its [conversation with other bots](../architecture/runtime-and-deployment.md#mention-gating) is still useful, or whether its spend is unusual (MDP-44), or about a platform resource, such as a built-in Template. The module knows nothing about its callers.
 
 - `api/infrastructure/litellm/decisions.py` holds the question and answer types and the client. All provider wire format stays there, because OpenRouter's decisions route is alpha.
 - `api/domains/decisions/` holds `DecisionService`, which picks the model and the key, and the Platform setting.
