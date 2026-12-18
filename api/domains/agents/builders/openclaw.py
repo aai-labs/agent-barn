@@ -349,7 +349,11 @@ def build_openclaw_gateway_config(
         plugins["allow"].append("agentbarn-slack-access")
         plugins["load"]["paths"].append(_SLACK_ACCESS_PLUGIN_PATH)
         access = slack_bot_access or {"policy": "off", "allowed": []}
-        plugins["entries"]["agentbarn-slack-access"] = {"enabled": True, "config": {"agents": {MAIN_AGENT_ID: access}}}
+        plugins["entries"]["agentbarn-slack-access"] = {
+            "enabled": True,
+            "hooks": {"allowConversationAccess": True},
+            "config": {"agents": {MAIN_AGENT_ID: access}},
+        }
     if unmentioned == "room_event":
         guard_config: dict = {"slackRooms": _listen_in_rooms(channels)["slack"]}
         if listen_in_allowed_tools is not None:

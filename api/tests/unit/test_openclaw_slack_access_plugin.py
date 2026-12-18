@@ -46,12 +46,32 @@ def _room_check(sender: str, account: str = "default") -> dict:
     return {"global": _ROOM_GATE, "event": {"accountId": account, "channelId": "C0ROOM", "senderId": sender}}
 
 
-def _dispatch(sender: str, text: str, *, group: bool = True) -> dict:
+def _dispatch(sender: str, text: str, *, group: bool = True, session: str | None = None) -> dict:
+    event = {"channel": "slack", "senderId": sender, "content": text, "isGroup": group}
+    if session is not None:
+        event["sessionKey"] = session
     return {
         "hook": "before_dispatch",
-        "event": {"channel": "slack", "senderId": sender, "content": text, "isGroup": group},
+        "event": event,
         "ctx": {"accountId": "default", "conversationId": "C0ROOM" if group else "D0BOT1"},
     }
+
+
+def _run_starts(run_id: str, sender: str, session: str = _ROOM) -> dict:
+    return {
+        "hook": "before_agent_run",
+        "event": {},
+        "ctx": {"sessionKey": session, "runId": run_id, "senderId": sender},
+    }
+
+
+def _run_ends(run_id: str, session: str = _ROOM) -> dict:
+    return {"hook": "agent_end", "event": {"runId": run_id}, "ctx": {"sessionKey": session}}
+
+
+def _asks(run_id: str, *, answered: bool = False) -> dict:
+    hook = "after_tool_call" if answered else "before_tool_call"
+    return {"hook": hook, "event": {"toolName": "ask_user"}, "ctx": {"sessionKey": _ROOM, "runId": run_id}}
 
 
 def _reply(sender: str, text: str, *, bot: bool = True, session: str = _ROOM) -> dict:
@@ -146,3 +166,85 @@ def test_reply_dispatch_holds_a_flagged_bot_to_the_policy(policy: dict, refused:
     output = _run([_reply("U0BOT1", "scan finished")], tmp_path, policy)
 
     assert_that(output["results"][0], has_entries(handled=True) if refused else equal_to(None))
+
+
+_OTHER_ROOM = "agent:main:slack:channel:c0room:thread:2.0"
+
+
+def test_a_bots_message_is_dropped_while_its_thread_runs_a_turn_and_answered_after(tmp_path: Path) -> None:
+    steps = [
+        _dispatch("U0PAT", "deploy it", session=_ROOM),
+        _run_starts("r1", "U0PAT"),
+        _dispatch("U0BOT1", "scan finished", session=_ROOM),
+        _dispatch("U0BOT1", "scan finished", session=_OTHER_ROOM),
+        _dispatch("U0PAT", "and staging too", session=_ROOM),
+        _run_ends("r1"),
+        _dispatch("U0BOT1", "scan finished again", session=_ROOM),
+    ]
+
+    output = _run([_room_check("U0BOT1"), *steps], tmp_path, _ALLOWLIST, _IS_PERSON)
+
+    assert_that(output["results"], equal_to([True, None, None, {"handled": True}, None, None, None, None]))
+
+
+def test_a_bots_second_message_is_dropped_while_its_first_turn_starts(tmp_path: Path) -> None:
+    steps = [
+        _room_check("U0BOT1"),
+        _dispatch("U0BOT1", "first finding", session=_ROOM),
+        _dispatch("U0BOT1", "second finding", session=_ROOM),
+    ]
+
+    output = _run(steps, tmp_path, _ALLOWLIST)
+
+    assert_that(output["results"], equal_to([True, None, {"handled": True}]))
+
+
+def test_a_bot_answers_the_question_its_own_turn_asked(tmp_path: Path) -> None:
+    steps = [
+        _room_check("U0BOT1"),
+        _dispatch("U0BOT1", "deploy please", session=_ROOM),
+        _run_starts("r1", "U0BOT1"),
+        _asks("r1"),
+        _dispatch("U0BOT1", "staging", session=_ROOM),
+        _asks("r1", answered=True),
+        _dispatch("U0BOT1", "and prod", session=_ROOM),
+    ]
+
+    output = _run(steps, tmp_path, _ALLOWLIST)
+
+    assert_that(output["results"], equal_to([True, None, None, None, None, None, {"handled": True}]))
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [_run_starts("r1", "U0PAT"), _asks("r1")],
+        [_run_starts("r1", "U0BOT1"), _dispatch("U0PAT", "use prod", session=_ROOM), _asks("r1")],
+        [
+            _dispatch("U0BOT1", "deploy please", session=_ROOM),
+            _dispatch("U0PAT", "use prod", session=_ROOM),
+            _run_starts("r1", "U0BOT1"),
+            _asks("r1"),
+        ],
+    ],
+    ids=["a person's turn asked", "a person wrote into the bot's turn", "a person wrote as the bot's turn started"],
+)
+def test_a_bot_cannot_answer_a_question_that_is_not_its_own(steps: list[dict], tmp_path: Path) -> None:
+    all_steps = [_room_check("U0BOT1"), *steps, _dispatch("U0BOT1", "staging", session=_ROOM)]
+
+    output = _run(all_steps, tmp_path, _ALLOWLIST, _IS_PERSON)
+
+    assert_that(output["results"][-1], has_entries(handled=True))
+
+
+def test_a_turn_that_never_starts_stops_counting_as_busy(tmp_path: Path) -> None:
+    steps = [
+        _room_check("U0BOT1"),
+        _dispatch("U0BOT1", "first finding", session=_ROOM),
+        {"advanceMs": 11000},
+        _dispatch("U0BOT1", "second finding", session=_ROOM),
+    ]
+
+    output = _run(steps, tmp_path, _ALLOWLIST)
+
+    assert_that(output["results"], equal_to([True, None, None, None]))

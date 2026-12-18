@@ -8,6 +8,8 @@ const SLACK_API = "https://slack.com/api";
 const LOOKUP_TIMEOUT_MS = 5000;
 const MAX_TRACKED = 1000;
 const REFUSAL_LOG_MS = 60 * 60 * 1000;
+const STARTING_MS = 10 * 1000;
+const QUESTION_TOOL = "ask_user";
 const SLACK_SESSION_AGENT = /^agent:([^:]+):slack:/;
 const DROP_DISPATCH = { handled: true };
 const DROP_REPLY = { handled: true, queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } };
@@ -56,22 +58,39 @@ export default {
         { policy, allowed: new Set(allowed ?? []) },
       ]),
     );
-    globalThis[STATE] ??= { admitted: new Map(), lookups: new Map(), refusalsLogged: new Map() };
+    globalThis[STATE] ??= { admitted: new Map(), lookups: new Map(), refusalsLogged: new Map(), turns: new Map() };
     // "<agent> <sender>" -> true for bots the policy let in, or whether Slack says the sender is a bot;
-    // "<agent> <sender> <channel>" -> when a refusal was last logged.
-    const { admitted, lookups, refusalsLogged } = globalThis[STATE];
+    // "<agent> <sender> <channel>" -> when a refusal was last logged;
+    // session key -> its running turn: runId (null until it starts), starter, personJoined, asking.
+    const { admitted, lookups, refusalsLogged, turns } = globalThis[STATE];
+
+    const turnOf = (sessionKey) => {
+      const turn = turns.get(sessionKey);
+      if (turn && !turn.runId && Date.now() - turn.at > STARTING_MS) {
+        turns.delete(sessionKey);
+        return undefined;
+      }
+      return turn;
+    };
+    const startTurn = (sessionKey, senderId) => {
+      if (sessionKey) {
+        remember(turns, sessionKey, { runId: null, starter: senderId, personJoined: false, asking: false, at: Date.now() });
+      }
+    };
+
+    const logOnce = (key, line) => {
+      const now = Date.now();
+      if (now - (refusalsLogged.get(key) ?? 0) < REFUSAL_LOG_MS) return;
+      remember(refusalsLogged, key, now);
+      api.logger?.info?.(`agentbarn-slack-access: ${line}`);
+    };
 
     const decide = (agent, senderId, channelId) => {
       if (admits(access.get(agent), senderId)) {
         remember(admitted, `${agent} ${senderId}`, true);
         return true;
       }
-      const key = `${agent} ${senderId} ${channelId}`;
-      const now = Date.now();
-      if (now - (refusalsLogged.get(key) ?? 0) >= REFUSAL_LOG_MS) {
-        remember(refusalsLogged, key, now);
-        api.logger?.info?.(`agentbarn-slack-access: agent ${agent} refused bot ${senderId} in ${channelId}`);
-      }
+      logOnce(`${agent} ${senderId} ${channelId}`, `agent ${agent} refused bot ${senderId} in ${channelId}`);
       return false;
     };
 
@@ -103,18 +122,62 @@ export default {
     api.on("before_dispatch", async (event, ctx) => {
       if (event.channel !== "slack" || !event.senderId) return undefined;
       const agent = agentOfAccount(ctx.accountId);
+      const sessionKey = event.sessionKey ?? ctx.sessionKey;
       try {
-        if (!(await isBot(agent, event.senderId))) return undefined;
+        const turn = turnOf(sessionKey);
+        if (!(await isBot(agent, event.senderId))) {
+          if (turn) turn.personJoined = true;
+          else startTurn(sessionKey, event.senderId);
+          return undefined;
+        }
         if (!event.isGroup) return DROP_DISPATCH;
         if (!admitted.has(`${agent} ${event.senderId}`) && !decide(agent, event.senderId, ctx.conversationId)) {
           return DROP_DISPATCH;
         }
-        return isCommand(event.content) ? DROP_DISPATCH : undefined;
+        if (isCommand(event.content)) return DROP_DISPATCH;
+        if (!turn) {
+          startTurn(sessionKey, event.senderId);
+          return undefined;
+        }
+        if (turn.starter === event.senderId && !turn.personJoined && turn.asking) return undefined;
+        logOnce(`${agent} ${event.senderId} ${sessionKey}`, `agent ${agent} skipped bot ${event.senderId} in a busy thread`);
+        return DROP_DISPATCH;
       } catch (error) {
         api.logger?.warn?.(`agentbarn-slack-access: dispatch check failed: ${error}`);
         return DROP_DISPATCH;
       }
     });
+
+    api.on("before_agent_run", (_event, ctx) => {
+      try {
+        if (!ctx.runId || !SLACK_SESSION_AGENT.test(ctx.sessionKey ?? "")) return undefined;
+        const turn = turns.get(ctx.sessionKey);
+        if (turn?.runId === ctx.runId) return undefined;
+        const personJoined = turn?.runId === null && turn.personJoined;
+        remember(turns, ctx.sessionKey, {
+          runId: ctx.runId,
+          starter: ctx.senderId ?? null,
+          personJoined,
+          asking: false,
+          at: Date.now(),
+        });
+      } catch (error) {
+        api.logger?.warn?.(`agentbarn-slack-access: could not track a run: ${error}`);
+      }
+      return undefined;
+    });
+
+    api.on("agent_end", (event, ctx) => {
+      if (turns.get(ctx.sessionKey)?.runId === (event.runId ?? ctx.runId)) turns.delete(ctx.sessionKey);
+    });
+
+    const markAsking = (asking) => (event, ctx) => {
+      const turn = turns.get(ctx.sessionKey);
+      if (event.toolName === QUESTION_TOOL && turn && turn.runId === ctx.runId) turn.asking = asking;
+      return undefined;
+    };
+    api.on("before_tool_call", markAsking(true));
+    api.on("after_tool_call", markAsking(false));
 
     api.on("reply_dispatch", (event) => {
       const agent = SLACK_SESSION_AGENT.exec(event.sessionKey ?? "")?.[1];

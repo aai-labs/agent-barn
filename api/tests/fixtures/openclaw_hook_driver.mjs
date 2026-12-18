@@ -4,7 +4,7 @@
 // Usage: node openclaw_hook_driver.mjs <plugin-index.js> <steps.json>
 // where steps.json is [{ "hook": ..., "event": {...}, "ctx": {...} }, ...]. A step with
 // "global" instead of "hook" calls the function the plugin put on globalThis under
-// Symbol.for(global), with the step's event.
+// Symbol.for(global), with the step's event. A step with "advanceMs" moves Date.now on.
 // An optional third file gives { "pluginConfig": {...}, "slack": {...} }. "slack"
 // maps a Slack API method to its reply, or to { "throw": message }. "ingest" is the
 // HTTP status every other request gets, or { "throw": message }. Requests are
@@ -46,8 +46,17 @@ plugin.register({
   },
 });
 
+const realNow = Date.now;
+let clockOffset = 0;
+Date.now = () => realNow() + clockOffset;
+
 const results = [];
 for (const step of JSON.parse(readFileSync(stepsPath, "utf8"))) {
+  if (step.advanceMs) {
+    clockOffset += step.advanceMs;
+    results.push(null);
+    continue;
+  }
   if (step.global) {
     results.push((await globalThis[Symbol.for(step.global)](step.event ?? {})) ?? null);
     continue;

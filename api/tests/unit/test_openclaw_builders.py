@@ -575,6 +575,7 @@ def test_slack_bot_access_lets_bots_in_and_names_them_for_the_plugin(
     assert config["channels"]["slack"].get("allowBots") == allow_bots
     assert config["plugins"]["entries"]["agentbarn-slack-access"] == {
         "enabled": True,
+        "hooks": {"allowConversationAccess": True},
         "config": {"agents": {"main": access}},
     }
     assert "agentbarn-slack-access" in config["plugins"]["allow"]

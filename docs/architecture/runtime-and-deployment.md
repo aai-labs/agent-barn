@@ -264,11 +264,20 @@ the function isn't found exactly once, `start.sh` logs it and removes `allowBots
   held to the policy, under Off too. A failed lookup counts as a person.
 - Drops a bot's commands (`/…`), stop words and direct messages in `before_dispatch`,
   and again in `reply_dispatch`, which also drops a bot the policy refuses.
+- Drops a bot's message while its thread has a turn running or starting, so it never
+  joins a turn someone else started and runs under their identity. OpenClaw handles a
+  channel's Slack messages one at a time, so holding it until the turn ends would hold up
+  everyone in that channel. The plugin follows each Slack session's run with
+  `before_agent_run` and `agent_end`, so its entry needs `hooks.allowConversationAccess`.
+  A message counts as starting a turn for 10 seconds, until its run begins. The one
+  exception: while a bot's own turn waits on `ask_user`, and no person has written into
+  that turn, the bot's next message goes in and answers it.
 
 A bot's direct message skips the room check, so when direct messages are Open or
 Allowlist it reaches OpenClaw's message log, and its files are downloaded, before it is
-dropped. OpenClaw Agents don't yet give a bot's message a turn of its own or run the
-conversation check above.
+dropped. OpenClaw Agents don't yet run the conversation check above, and a bot's message
+dropped while its thread was busy gets no answer. A person's message still joins a
+running turn, so one that joins a bot's turn runs under the bot's identity, as on Hermes.
 
 OpenClaw acts on "stop" and `/approve` before any plugin hook runs. The OpenClaw base
 image carries `openclaw-base/patch-bot-fast-commands.mjs`, so a message whose sender is a
