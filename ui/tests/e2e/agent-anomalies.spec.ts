@@ -339,7 +339,32 @@ test.describe("Agent · Unusual activity", () => {
   test("an Agent with nothing flagged says so", async ({ page }) => {
     const { anomaliesPage } = await openTab(page);
 
-    await expect(anomaliesPage.anomalyList()).toContainText("Nothing unusual has been flagged for Sally.");
+    await expect(anomaliesPage.anomalyList()).toContainText("Nothing flagged for Sally needs review.");
+  });
+
+  test("the list opens on what needs review, and resolved items are a filter away", async ({ page }) => {
+    const { mock, anomaliesPage } = await openTab(page, {
+      anomalies: [
+        mockAnomaly({ subject: "open.example", signal: "NEW_DESTINATION" }),
+        mockAnomaly({
+          subject: "done.example",
+          signal: "NEW_DESTINATION",
+          resolution: { by: "Owen Owner", at: "2026-11-26T11:00:00Z", note: null, outcome: "EXPECTED" },
+        }),
+      ],
+    });
+
+    await expect(anomaliesPage.anomalies()).toHaveCount(1);
+    await expect(anomaliesPage.anomalies().first()).toContainText("open.example");
+    const listed = mock.requests.find((request) => request.method === "GET" && request.url.pathname.endsWith("/anomalies"));
+    expect(listed?.url.searchParams.getAll("status")).toEqual(["NEW", "ACKNOWLEDGED"]);
+
+    await anomaliesPage.chooseStatus("Resolved");
+    await expect(anomaliesPage.anomalies()).toHaveCount(1);
+    await expect(anomaliesPage.anomalies().first()).toContainText("done.example");
+
+    await anomaliesPage.chooseStatus("Any status");
+    await expect(anomaliesPage.anomalies()).toHaveCount(2);
   });
 
   test("when checks are off the tab says so and points to settings", async ({ page }) => {
@@ -416,7 +441,7 @@ test.describe("Agent · Unusual activity · Review", () => {
     await expect(item.getByRole("button", { name: "Resolve" })).toBeVisible();
   });
 
-  test("an Owner resolves an item as a problem, and it can no longer be reviewed", async ({ page }) => {
+  test("an Owner resolves an item as a problem, and it moves to the resolved items", async ({ page }) => {
     const { mock, anomaliesPage } = await openTab(page, { anomalies: [mockAnomaly()] });
     const item = anomaliesPage.anomalies().first();
 
@@ -430,6 +455,9 @@ test.describe("Agent · Unusual activity · Review", () => {
       outcome: "PROBLEM",
       note: "Rotated the leaked key",
     });
+    await expect(anomaliesPage.anomalies()).toHaveCount(0);
+
+    await anomaliesPage.chooseStatus("Resolved");
     await expect(item).toContainText("Resolved as a problem by Test User");
     await expect(item).toContainText("Rotated the leaked key");
     await expect(item.getByRole("button", { name: /Acknowledge|Resolve/ })).toHaveCount(0);
@@ -453,6 +481,7 @@ test.describe("Agent · Unusual activity · Review", () => {
       ],
     });
 
+    await anomaliesPage.chooseStatus("Resolved");
     const item = anomaliesPage.anomalies().first();
     await expect(item).toContainText("Acknowledged by Ada Admin");
     await expect(item).toContainText("On it");

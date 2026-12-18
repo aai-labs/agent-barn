@@ -57,6 +57,12 @@ function review(anomalies: Json[], url: URL, body: Json): Json {
   return updated;
 }
 
+/** Where an item stands with reviewers, as the API derives it. */
+function reviewStatus(anomaly: Json): string {
+  if (anomaly.resolution) return "RESOLVED";
+  return anomaly.acknowledgement ? "ACKNOWLEDGED" : "NEW";
+}
+
 function json(route: Route, status: number, body: unknown) {
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -162,8 +168,12 @@ export class AnomalyDataSupport {
       }
       const page = Number(url.searchParams.get("page") ?? 1);
       const pageSize = Number(url.searchParams.get("page_size") ?? 50);
-      const items = anomalies.slice((page - 1) * pageSize, page * pageSize);
-      return json(route, 200, { page, page_size: pageSize, total: anomalies.length, items });
+      const statuses = url.searchParams.getAll("status");
+      const listed = statuses.length
+        ? anomalies.filter((anomaly) => statuses.includes(reviewStatus(anomaly)))
+        : anomalies;
+      const items = listed.slice((page - 1) * pageSize, page * pageSize);
+      return json(route, 200, { page, page_size: pageSize, total: listed.length, items });
     });
     await this.page.route(`${base}/normal-behaviour`, async (route) => {
       mock.requests.push({ method: "GET", url: new URL(route.request().url()), body: null });

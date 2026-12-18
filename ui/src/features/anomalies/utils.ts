@@ -14,8 +14,8 @@ export const anomaliesKey = {
   platform: () => ["platform-anomaly-settings"] as const,
   detection: (organizationId: string) => ["anomalies", "detection", organizationId] as const,
   agent: (organizationId: string, agentId: string) => ["anomalies", "agent", organizationId, agentId] as const,
-  list: (organizationId: string, agentId: string) =>
-    ["anomalies", "agent", organizationId, agentId, "list"] as const,
+  list: (organizationId: string, agentId: string, statuses: readonly string[] = []) =>
+    ["anomalies", "agent", organizationId, agentId, "list", statuses] as const,
   normal: (organizationId: string, agentId: string) =>
     ["anomalies", "agent", organizationId, agentId, "normal"] as const,
   activity: (organizationId: string, agentId: string, anomalyId: string) =>
@@ -23,7 +23,7 @@ export const anomaliesKey = {
   organization: (organizationId: string, filters: object) => ["anomalies", "organization", organizationId, filters] as const,
 };
 
-/** The Organization page's status choices, and the review statuses each one lists. */
+/** The status choices on the Organization page and an Agent's tab, and the review statuses each one lists. */
 export const REVIEW_FILTERS = {
   unresolved: { label: "Needs review", statuses: ["NEW", "ACKNOWLEDGED"] },
   resolved: { label: "Resolved", statuses: ["RESOLVED"] },

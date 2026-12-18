@@ -28,6 +28,12 @@ export class AgentAnomaliesPage {
     return this.page.getByRole("region", { name: "Flagged activity" });
   }
 
+  /** Narrow the flagged activity by review status: "Needs review", "Resolved" or "Any status". */
+  async chooseStatus(option: string) {
+    await this.anomalyList().getByRole("combobox", { name: "Status" }).click();
+    await this.page.getByRole("option", { name: option, exact: true }).click();
+  }
+
   normal(): Locator {
     return this.page.getByRole("region", { name: "Normal behaviour" });
   }
