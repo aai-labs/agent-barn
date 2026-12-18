@@ -185,7 +185,7 @@ unknown agent's command is refused, and a message is pinned to the agent's own a
 and refused on another platform or account. `../../api/tests/unit/test_openclaw_bot_env_plugin.py`
 covers the plugin's rules under Node. The contract also proves that a Bot's own listen-in rooms, with per-agent room events and
 the guard's per-Bot Slack rooms, keep the config valid. Its check scripts install every Agent Barn
-plugin the config loads, including `agentbarn-tasks` and `agentbarn-listen-in`.
+plugin the config loads, including `agentbarn-tasks`, `agentbarn-listen-in` and `agentbarn-slack-access`.
 
 `../../.github/workflows/ci.yml` runs once per pull request, on the
 `pull_request` event, against the merge result. It does not listen to `push`:
@@ -413,7 +413,10 @@ hooks directly. Shared setup lives in
 - `../../openclaw-base/test-startup.sh` proves OpenClaw startup behavior in the
   pinned image: a legacy workspace PVC migrates with `doctor --fix` and a clean
   one never runs doctor, and a stale PVC heartbeat is replaced and stays
-  disabled through validation and doctor.
+  disabled through validation and doctor. It checks the Slack bot gate patch only
+  on a stand-in file, because the image has no `@openclaw/slack` and runs offline:
+  after every OpenClaw upgrade, start an Agent with Slack and check its log has no
+  "Slack bot gate was not found" line.
 - `../../hermes-base/test-image.sh` is the single entrypoint for Hermes image
   verification. It runs the image smoke test, builds the real Deployment spec
   and exercises its init container against a fresh root-owned Docker volume,

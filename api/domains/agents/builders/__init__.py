@@ -1,4 +1,4 @@
-from .common import build_pvc, build_service, container_resources
+from .common import build_pvc, build_service, container_resources, slack_bot_policy
 from .hermes import (
     HERMES_BOOTLOADER_FOOTER,
     HERMES_DEFAULT_MAX_TURNS,
@@ -19,7 +19,6 @@ from .hermes import (
     native_telegram_env,
     native_whatsapp_env,
     runtime_teams_env,
-    slack_bot_policy,
     with_passthrough_placeholders,
 )
 from .openclaw import (
@@ -39,6 +38,7 @@ from .openclaw import (
     build_secret_runtime,
     native_channel_env,
     native_discord_channel,
+    native_slack_bot_access,
     native_slack_channel,
     native_telegram_channel,
     native_whatsapp_channel,
@@ -67,6 +67,7 @@ __all__ = [  # noqa: RUF022 - grouped by runtime (common/openclaw/hermes), not a
     "agentbarn_telegram_channel",
     "agentbarn_telegram_channel_env",
     "native_discord_channel",
+    "native_slack_bot_access",
     "native_slack_channel",
     "native_telegram_channel",
     "native_whatsapp_channel",

@@ -23,7 +23,15 @@ from .artifacts import (
     artifact_command_volume,
     artifact_instructions,
 )
-from .common import INIT_CONTAINER_RESOURCES, _labels, _resource_name, _setting_ids, bot_mounts, bot_volumes
+from .common import (
+    INIT_CONTAINER_RESOURCES,
+    _labels,
+    _resource_name,
+    _setting_ids,
+    bot_mounts,
+    bot_volumes,
+    slack_bot_policy,
+)
 from .memory import (
     MEMORY_COMMAND,
     MEMORY_TOOL_INSTRUCTIONS,
@@ -432,14 +440,6 @@ def bot_gateway_config(
             setting = _LISTEN_IN_ROOM_SETTINGS[platform]
             platforms[platform]["extra"][setting] = list((profile.get(platform) or {}).get(setting) or [])
     return profile
-
-
-def slack_bot_policy(settings: dict) -> str:
-    """Which Slack bots the Agent answers: off, open, or allowlist when it lists any."""
-    policy = settings.get("bot_policy", "off")
-    if policy == "allowlist" and not settings.get("allowed_bot_ids"):
-        return "off"
-    return policy
 
 
 def native_slack_env(

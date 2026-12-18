@@ -3324,7 +3324,13 @@ def _native_slack_connection(context) -> None:
             agent_id=context.agent.id,
             platform_key="slack",
             display_name="Native Slack",
-            settings={"channel_ids": ["C1"], "group_policy": "allowlist", "dm_policy": "off"},
+            settings={
+                "channel_ids": ["C1"],
+                "group_policy": "allowlist",
+                "dm_policy": "off",
+                "bot_policy": "allowlist",
+                "allowed_bot_ids": ["U0BOT1"],
+            },
             credentials_encrypted=encrypt_token(
                 json.dumps({"bot_token": "xoxb-token", "app_token": "xapp-token"}), TEST_ENCRYPTION_KEY
             ),
@@ -3355,6 +3361,11 @@ def test_start_openclaw_agent_runs_chat_platforms_in_the_native_gateway() -> Non
             overlay = json.loads(config_map.data["openclaw-config-overlay.json"])
             assert_that(overlay["channels"]["slack"]["channels"], equal_to({"C1": {"enabled": True}}))
             assert_that(overlay["channels"]["slack"]["dmPolicy"], equal_to("disabled"))
+            assert_that(overlay["channels"]["slack"]["allowBots"], equal_to("mentions"))
+            assert_that(
+                overlay["plugins"]["entries"]["agentbarn-slack-access"]["config"],
+                equal_to({"agents": {"main": {"policy": "allowlist", "allowed": ["U0BOT1"]}}}),
+            )
             assert_that(overlay["channels"]["discord"]["guilds"]["*"]["users"], equal_to(["user-1"]))
             assert_that(overlay["channels"]["telegram"]["groups"], equal_to({"-1001": {"requireMention": True}}))
             assert_that(overlay["channels"]["telegram"]["defaultTo"], equal_to("-1009"))

@@ -2492,11 +2492,12 @@ test.describe("Agent Detail Page — Channels tab", () => {
     expect((await create).postDataJSON()).toMatchObject({ settings: { allowed_bot_ids: ["U0BOT1"] } });
   });
 
-  test("offers Bot access and Allowed bots only to a Hermes Agent's own runtime", async ({ page }) => {
+  test("offers Bot access and Allowed bots to an Agent's own runtime, not to its Bots", async ({ page }) => {
     for (const [agent, fields] of [
       [{ agent_type: "hermes" }, 1],
-      [{ agent_type: "openclaw" }, 0],
+      [{ agent_type: "openclaw" }, 1],
       [{ agent_type: "hermes", parent_agent_id: "00000000-0000-4000-8000-0000000000b1" }, 0],
+      [{ agent_type: "openclaw", parent_agent_id: "00000000-0000-4000-8000-0000000000b1" }, 0],
     ] as const) {
       await openAddConnection(agent);
       await agentDetailPage.selectPlatformButton("Slack").click();

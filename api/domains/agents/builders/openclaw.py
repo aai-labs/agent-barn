@@ -25,7 +25,15 @@ from .artifacts import (
     artifact_instructions,
 )
 from .browser import AGENT_BROWSER_VERSION, BROWSER_INSTRUCTIONS
-from .common import INIT_CONTAINER_RESOURCES, _labels, _resource_name, _setting_ids, bot_mounts, bot_volumes
+from .common import (
+    INIT_CONTAINER_RESOURCES,
+    _labels,
+    _resource_name,
+    _setting_ids,
+    bot_mounts,
+    bot_volumes,
+    slack_bot_policy,
+)
 from .memory import (
     MEMORY_COMMAND,
     MEMORY_PLUGIN_PATH,
@@ -54,6 +62,7 @@ _LIVE_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-live"
 _WORKFLOWS_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-workflows"
 _NOTICES_PLUGIN = _SCRIPTS / "plugins" / "agentbarn-notices"
 _LISTEN_IN = _SCRIPTS / "plugins" / "agentbarn-listen-in"
+_SLACK_ACCESS = _SCRIPTS / "plugins" / "agentbarn-slack-access"
 
 # OpenClaw's gateway binds this port and its own `openclaw health` CLI resolves
 # the same value with no way to override it, so the runtime must not be moved
@@ -131,6 +140,9 @@ NOTICES_PLUGIN_JSON: str = (_NOTICES_PLUGIN / "openclaw.plugin.json").read_text(
 LISTEN_IN_INDEX_JS: str = (_LISTEN_IN / "index.js").read_text()
 LISTEN_IN_PACKAGE_JSON: str = (_LISTEN_IN / "package.json").read_text()
 LISTEN_IN_PLUGIN_JSON: str = (_LISTEN_IN / "openclaw.plugin.json").read_text()
+SLACK_ACCESS_INDEX_JS: str = (_SLACK_ACCESS / "index.js").read_text()
+SLACK_ACCESS_PACKAGE_JSON: str = (_SLACK_ACCESS / "package.json").read_text()
+SLACK_ACCESS_PLUGIN_JSON: str = (_SLACK_ACCESS / "openclaw.plugin.json").read_text()
 COMMUNICATIONS_RUNTIME_ADAPTER_PY: str = (_COMMON_SCRIPTS / "communications-runtime-adapter.py").read_text()
 COMMUNICATIONS_LIVE_EVENTS_PY: str = (_COMMON_SCRIPTS / "communications_live_events.py").read_text()
 RETIRE_MESSAGING_PY: str = (_COMMON_SCRIPTS / "retire-messaging.py").read_text()
@@ -249,6 +261,7 @@ def _openclaw_config_core(
 _OBSERVER_PLUGIN_PATH = "/home/node/.openclaw/local-plugins/agentbarn-observer"
 _BOT_ENV_PLUGIN_PATH = "/home/node/.openclaw/local-plugins/agentbarn-bot-env"
 _LISTEN_IN_PLUGIN_PATH = "/home/node/.openclaw/local-plugins/agentbarn-listen-in"
+_SLACK_ACCESS_PLUGIN_PATH = "/home/node/.openclaw/local-plugins/agentbarn-slack-access"
 _NO_HOME_CHANNEL_TARGET = "channel:__agentbarn_no_home_channel__"
 
 
@@ -296,10 +309,12 @@ def build_openclaw_gateway_config(
     native_channels: dict[str, dict] | None = None,
     memory_enabled: bool = False,
     listen_in_allowed_tools: list[str] | None = None,
+    slack_bot_access: dict | None = None,
 ) -> dict:
     """``native_channels`` maps a Platform key to its OpenClaw ``channels.<key>`` block.
 
     ``listen_in_allowed_tools`` limits the tools a listen-in turn may use; None allows them all.
+    ``slack_bot_access`` is ``native_slack_bot_access`` for the Slack Connection; None answers no bots.
     """
     channels = native_channels or {}
     config = _openclaw_config_core(model, litellm_base_url, binding_channel=None, channels=channels)
@@ -329,6 +344,12 @@ def build_openclaw_gateway_config(
         for key in channels:
             plugins["entries"][key] = {"enabled": True}
         plugins["entries"]["agentbarn-observer"] = {"enabled": True, "hooks": {"allowConversationAccess": True}}
+    if "slack" in channels:
+        plugins = config["plugins"]
+        plugins["allow"].append("agentbarn-slack-access")
+        plugins["load"]["paths"].append(_SLACK_ACCESS_PLUGIN_PATH)
+        access = slack_bot_access or {"policy": "off", "allowed": []}
+        plugins["entries"]["agentbarn-slack-access"] = {"enabled": True, "config": {"agents": {MAIN_AGENT_ID: access}}}
     if unmentioned == "room_event":
         guard_config: dict = {"slackRooms": _listen_in_rooms(channels)["slack"]}
         if listen_in_allowed_tools is not None:
@@ -509,6 +530,12 @@ def multi_agent_runtime_env(parent_env: Mapping[str, str], bots: Sequence[OpenCl
     return env
 
 
+def native_slack_bot_access(settings: dict) -> dict:
+    """Which Slack bots the Agent answers, for ``agentbarn-slack-access``."""
+    policy = slack_bot_policy(settings)
+    return {"policy": policy, "allowed": list(settings["allowed_bot_ids"]) if policy == "allowlist" else []}
+
+
 def native_slack_channel(settings: dict, home_channel: ConversationLocation | None = None) -> dict:
     """Map a Slack Connection's policy onto OpenClaw's native Slack channel.
 
@@ -541,6 +568,8 @@ def native_slack_channel(settings: dict, home_channel: ConversationLocation | No
         for channel_id in listen_in:
             if channel_id in allowed:
                 rooms[channel_id] = {**rooms.get(channel_id, {}), **_LISTEN_IN_ROOM}
+    if slack_bot_policy(settings) != "off":
+        channel["allowBots"] = "mentions"
     if dm_policy == "open":
         channel["allowFrom"] = ["*"]
     elif dm_policy == "allowlist":
@@ -822,6 +851,9 @@ def build_config_map(
         data["agentbarn-listen-in-index.js"] = LISTEN_IN_INDEX_JS
         data["agentbarn-listen-in-package.json"] = LISTEN_IN_PACKAGE_JSON
         data["agentbarn-listen-in-plugin.json"] = LISTEN_IN_PLUGIN_JSON
+        data["agentbarn-slack-access-index.js"] = SLACK_ACCESS_INDEX_JS
+        data["agentbarn-slack-access-package.json"] = SLACK_ACCESS_PACKAGE_JSON
+        data["agentbarn-slack-access-plugin.json"] = SLACK_ACCESS_PLUGIN_JSON
         data["communications-runtime-adapter.py"] = COMMUNICATIONS_RUNTIME_ADAPTER_PY
         data["communications_live_events.py"] = COMMUNICATIONS_LIVE_EVENTS_PY
         data["agent-trigger-server.py"] = AGENT_TRIGGER_SERVER_PY

@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 from uuid import UUID
 
+import pytest
+
 from api.domains.agent_sizes.models import (
     STANDARD_CPU_LIMIT_MILLICORES,
     STANDARD_CPU_REQUEST_MILLICORES,
@@ -19,6 +21,7 @@ from api.domains.agents.builders import (
     container_resources,
     native_channel_env,
     native_discord_channel,
+    native_slack_bot_access,
     native_slack_channel,
     native_telegram_channel,
     native_whatsapp_channel,
@@ -344,7 +347,7 @@ def test_gateway_config_leaves_the_listen_in_guard_off_without_room_events() -> 
         assert "agentbarn-listen-in" not in config["plugins"]["entries"]
 
 
-def test_config_map_and_startup_ship_the_listen_in_guard() -> None:
+def test_config_map_and_startup_ship_the_listen_in_guard_and_slack_access() -> None:
     config_map = build_config_map(
         _AGENT_ID,
         _ORG_ID,
@@ -367,6 +370,13 @@ def test_config_map_and_startup_ship_the_listen_in_guard() -> None:
     ):
         assert key in config_map.data
         assert f'cp /app/config/{key} "$LISTEN_IN_DIR/{target}"' in START_SH
+    for key, target in (
+        ("agentbarn-slack-access-index.js", "index.js"),
+        ("agentbarn-slack-access-package.json", "package.json"),
+        ("agentbarn-slack-access-plugin.json", "openclaw.plugin.json"),
+    ):
+        assert key in config_map.data
+        assert f'cp /app/config/{key} "$SLACK_ACCESS_DIR/{target}"' in START_SH
 
 
 def test_every_agent_ships_and_loads_the_live_updates_plugin_on_the_adapters_port() -> None:
@@ -537,6 +547,47 @@ def test_native_slack_channel_maps_connection_policy() -> None:
     # Meeting recordings run well past OpenClaw's 20 MB default; an hour of MP3 is ~60-90 MB.
     assert unset["mediaMaxMb"] == 100
     assert unset["defaultTo"] == "channel:__agentbarn_no_home_channel__"
+
+
+@pytest.mark.parametrize(
+    ("settings", "allow_bots", "access"),
+    [
+        ({}, None, {"policy": "off", "allowed": []}),
+        ({"bot_policy": "open", "allowed_bot_ids": ["U0BOT1"]}, "mentions", {"policy": "open", "allowed": []}),
+        (
+            {"bot_policy": "allowlist", "allowed_bot_ids": ["U0BOT1"]},
+            "mentions",
+            {"policy": "allowlist", "allowed": ["U0BOT1"]},
+        ),
+        ({"bot_policy": "allowlist"}, None, {"policy": "off", "allowed": []}),
+        ({"allowed_bot_ids": ["U0BOT1"]}, None, {"policy": "off", "allowed": []}),
+    ],
+)
+def test_slack_bot_access_lets_bots_in_and_names_them_for_the_plugin(
+    settings: dict, allow_bots: str | None, access: dict
+) -> None:
+    channels = {"slack": native_slack_channel(settings)}
+
+    config = build_openclaw_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", channels, slack_bot_access=native_slack_bot_access(settings)
+    )
+
+    assert config["channels"]["slack"].get("allowBots") == allow_bots
+    assert config["plugins"]["entries"]["agentbarn-slack-access"] == {
+        "enabled": True,
+        "config": {"agents": {"main": access}},
+    }
+    assert "agentbarn-slack-access" in config["plugins"]["allow"]
+    assert "/home/node/.openclaw/local-plugins/agentbarn-slack-access" in config["plugins"]["load"]["paths"]
+
+
+def test_an_agent_without_slack_loads_no_slack_access_plugin() -> None:
+    channels = {"discord": native_discord_channel({"allow_all_users": True})}
+
+    config = build_openclaw_gateway_config("litellm/gpt-5", "http://litellm:4000", channels)
+
+    assert "agentbarn-slack-access" not in config["plugins"]["entries"]
+    assert "agentbarn-slack-access" not in config["plugins"]["allow"]
 
 
 def test_native_discord_channel_maps_global_gates_to_every_guild() -> None:

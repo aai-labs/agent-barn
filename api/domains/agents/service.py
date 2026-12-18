@@ -71,6 +71,7 @@ from api.domains.agents.builders import (
     native_channel_env,
     native_discord_channel,
     native_discord_env,
+    native_slack_bot_access,
     native_slack_channel,
     native_slack_env,
     native_telegram_channel,
@@ -3774,9 +3775,11 @@ class AgentService:
         else:
             native_channels: dict[str, dict] = {}
             native_credentials: dict[str, dict] = {}
+            slack_bot_access = None
             if native_slack := self._native_slack_connection(agent.id):
                 slack_settings, native_credentials["slack"], home_channel = native_slack
                 native_channels["slack"] = native_slack_channel(slack_settings, home_channel)
+                slack_bot_access = native_slack_bot_access(slack_settings)
             if native_discord := self._native_connection_configuration(agent.id, "discord"):
                 native_credentials["discord"] = native_discord.credentials
                 native_channels["discord"] = native_discord_channel(native_discord.settings)
@@ -3800,6 +3803,7 @@ class AgentService:
                 native_channels,
                 memory_enabled=agent.memory_enabled,
                 listen_in_allowed_tools=listen_in_allowed_tools,
+                slack_bot_access=slack_bot_access,
             )
             hermes_cfg = None
             secret = build_secret_runtime(
