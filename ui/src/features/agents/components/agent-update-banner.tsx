@@ -8,6 +8,8 @@ import { toastError } from "@/shared/toast";
 
 import { useManagedUpdate } from "../hooks/use-managed-update";
 import type { Agent } from "../schemas";
+import { volumeHeld } from "../utils";
+import { PendingChanges } from "./pending-model-note";
 
 const RELEASES_URL = "https://github.com/aai-labs/agent-barn/releases";
 
@@ -37,7 +39,7 @@ export function AgentUpdateBanner({ agent, className }: { agent: Agent; classNam
   return (
     <div
       data-testid="agent-update-banner"
-      className={`mb-6 flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 ${className ?? ""}`}
+      className={`mb-6 flex flex-col items-start justify-between gap-3 rounded-2xl px-4 py-3.5 sm:flex-row sm:items-center ${className ?? ""}`}
       style={{
         background: "var(--accent-soft)",
         border: "1px solid color-mix(in srgb, var(--accent-color) 25%, transparent)",
@@ -54,6 +56,11 @@ export function AgentUpdateBanner({ agent, className }: { agent: Agent; classNam
           <Sparkles size={16} />
         </span>
         <p className="m-0 text-[0.844rem] leading-relaxed" style={{ color: "var(--accent-ink)" }}>
+          {agent.restartRequired && (
+            <span className="mb-1 block font-medium">
+              <PendingChanges agent={agent} updating />
+            </span>
+          )}
           <UpdateExplanation agentName={agent.name} />{" "}
           <a
             href={RELEASES_URL}
@@ -69,10 +76,10 @@ export function AgentUpdateBanner({ agent, className }: { agent: Agent; classNam
       <button
         className="af-btn af-btn-primary af-btn-sm flex-shrink-0"
         data-testid="agent-update-button"
-        disabled={updating}
+        disabled={updating || volumeHeld(agent)}
         onClick={update}
       >
-        <RotateCcw size={14} /> {updating ? "Updating…" : "Update"}
+        <RotateCcw size={14} /> {updating ? "Updating…" : agent.restartRequired ? "Update and apply changes" : "Update"}
       </button>
     </div>
   );
@@ -134,7 +141,7 @@ export function AgentUpdateNotice({ agent }: { agent: Agent }) {
           >
             Release notes
           </a>
-          <button className="af-btn af-btn-primary af-btn-sm" onClick={update}>
+          <button className="af-btn af-btn-primary af-btn-sm" disabled={volumeHeld(agent)} onClick={update}>
             <RotateCcw size={14} /> Update
           </button>
         </div>

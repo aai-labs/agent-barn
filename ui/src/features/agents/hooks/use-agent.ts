@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
+import { mcpServersKey } from "@/features/mcp-servers/utils";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 
 import { Agent, AgentSchema } from "../schemas";
@@ -65,6 +66,7 @@ export function useAgent(agentId: string) {
   useEffect(() => {
     if (wasInProgressRef.current && !updateInProgress) {
       void queryClient.invalidateQueries({ queryKey: agentsKey.restorePoints(agentId) });
+      void queryClient.invalidateQueries({ queryKey: mcpServersKey.all });
       void queryClient.invalidateQueries({ queryKey: agentsKey.health(agentId) });
       void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
     }

@@ -50,6 +50,34 @@ test.describe("Agent update banner", () => {
     await expect(agentDetailPage.updateButton()).toHaveCount(0);
   });
 
+  for (const width of [390, 1280]) {
+    test(`update and apply changes uses the managed update at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const agent = {
+        ...mockAgent,
+        status: "RUNNING",
+        update_available: true,
+        restart_required: true,
+        restart_reasons: ["size", "mcp_servers"],
+      };
+      await dataSupport.agents.interceptGetAgentRequest({ body: agent });
+      await page.route(`**/agents/${MOCK_AGENT_ID}/managed-update`, (route) =>
+        route.fulfill({ status: 202, json: { ...agent, update_in_progress: true } }),
+      );
+      await agentDetailPage.goto(MOCK_AGENT_ID);
+      await expect(agentDetailPage.updateBanner()).toContainText("Agent size and MCP servers");
+      await expect(agentDetailPage.updateButton()).toHaveText("Update and apply changes");
+      await expect(agentDetailPage.pendingModelRestartButton()).toHaveCount(0);
+      await expect(agentDetailPage.updateNotice()).toHaveCount(0);
+      const request = page.waitForRequest(
+        (r) => r.method() === "POST" && r.url().endsWith(`/agents/${MOCK_AGENT_ID}/managed-update`),
+      );
+      await agentDetailPage.updateButton().click();
+      expect((await request).postData()).toBeNull();
+      await expect(agentDetailPage.updateButton()).toBeDisabled();
+    });
+  }
+
   test("appears in the update banner when an update is available", async () => {
     await dataSupport.agents.interceptGetAgentRequest({
       body: { ...mockAgent, status: "RUNNING", update_available: true },

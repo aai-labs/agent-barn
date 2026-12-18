@@ -195,7 +195,9 @@ export const AgentSchema = z.object({
   volumeNotMeasured: z.enum(["not_mounted", "size_not_enforced", "no_reading"]).nullable().catch(null).default(null),
   /** A move of its files to another storage size: running, interrupted, or how the last one ended. */
   storageMove: AgentStorageMoveSchema.nullish(),
-  /** True when a running Agent's pod was built from older platform code or images. */
+  restartRequired: z.boolean().default(false),
+  restartReasons: z.array(z.enum(["model", "size", "browser", "listen_in_tools", "mcp_servers"])).default([]),
+  /** True when the running image or configuration version differs from the platform target. */
   updateAvailable: z.boolean().default(false),
   /** A managed update is running; lifecycle actions are refused until it ends. */
   updateInProgress: z.boolean().default(false),
