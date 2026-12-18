@@ -94,9 +94,12 @@ class ConcurrentReads:
         self._pool.shutdown()
         self._kubelets.shutdown()
 
-    def start[T](self, what: str, read: Callable[[], T]) -> Callable[[], T]:
-        """A read that handles its own failure."""
-        return self._pool.submit(lambda: timed(what, read)).result
+    def start[T](self, what: str, read: Callable[[], T], *, times_itself: bool = False) -> Callable[[], T]:
+        """A read that handles its own failure.
+
+        One that may reuse an earlier answer `times_itself`, so only its real reads are recorded.
+        """
+        return self._pool.submit(read if times_itself else lambda: timed(what, read)).result
 
     def cluster[T](self, source: EnvironmentSource, read: Callable[[], T]) -> Callable[[], T | None]:
         result = self.start(source.value, read)
@@ -115,7 +118,9 @@ class ConcurrentReads:
 
         return settle
 
-    def prometheus[T](self, what: str, read: Callable[[], T], *, optional: bool = False) -> Callable[[], T | None]:
+    def prometheus[T](
+        self, what: str, read: Callable[[], T], *, optional: bool = False, times_itself: bool = False
+    ) -> Callable[[], T | None]:
         """One query, on its own, so a failed one still keeps the others that answered.
 
         A failure makes monitoring unavailable, unless the query is `optional`.
@@ -124,7 +129,7 @@ class ConcurrentReads:
             self.sources[EnvironmentSource.PROMETHEUS] = SourceState.NOT_CONFIGURED
             return lambda: None
         self.sources.setdefault(EnvironmentSource.PROMETHEUS, SourceState.AVAILABLE)
-        result = self.start(what, read)
+        result = self.start(what, read, times_itself=times_itself)
 
         def settle() -> T | None:
             try:

@@ -217,10 +217,10 @@ class EnvironmentHealthService:
             events_read = reads.cluster(EnvironmentSource.EVENTS, repository.warning_events)
             alerts_read = reads.prometheus("firing_alerts", lambda: repository.firing_alerts(at=now))
             runtime_read = reads.prometheus("runtime_health", lambda: repository.runtime_health(at=now))
-            restarts_read = reads.prometheus("restart_history", lambda: self._restart_history(now))
+            restarts_read = reads.prometheus("restart_history", lambda: self._restart_history(now), times_itself=True)
             agent_volumes_read = reads.prometheus("agent_volumes", lambda: repository.agent_volumes(at=now))
             platform_volumes_read = reads.prometheus("platform_volumes", lambda: repository.platform_volumes(at=now))
-            peaks_read = reads.start("capacity_peaks", lambda: self._capacity_peaks(now))
+            peaks_read = reads.start("capacity_peaks", lambda: self._capacity_peaks(now), times_itself=True)
             usage_read = reads.start("capacity_now", lambda: self.platform_usage_service.namespace_capacity(now))
 
             pods = pods_read()
@@ -334,7 +334,7 @@ class EnvironmentHealthService:
             deployments_read = reads.cluster(EnvironmentSource.DEPLOYMENTS, repository.deployments)
             stateful_sets_read = reads.cluster(EnvironmentSource.STATEFUL_SETS, repository.stateful_sets)
             replica_sets_read = reads.cluster(EnvironmentSource.REPLICA_SETS, repository.replica_sets)
-            restarts_read = reads.prometheus("restart_history", lambda: self._restart_history(now))
+            restarts_read = reads.prometheus("restart_history", lambda: self._restart_history(now), times_itself=True)
             pods, crons, jobs, events = pods_read(), crons_read(), jobs_read(), events_read()
             owners = cluster.workload_owners(
                 deployments=deployments_read() or [],
@@ -411,10 +411,16 @@ class EnvironmentHealthService:
         )
 
     def _restart_history(self, now: datetime) -> list[PrometheusSample]:
-        return self._restarts.get(lambda: self.repository.restart_history(at=now, window_days=RESTART_WINDOW_DAYS))
+        def read() -> list[PrometheusSample]:
+            return self.repository.restart_history(at=now, window_days=RESTART_WINDOW_DAYS)
+
+        return self._restarts.get(lambda: timed("restart_history", read))
 
     def _capacity_peaks(self, now: datetime) -> NamespacePeaksRead:
-        return self._peaks.get(lambda: self.platform_usage_service.namespace_peaks(now, window_hours=PEAK_WINDOW_HOURS))
+        def read() -> NamespacePeaksRead:
+            return self.platform_usage_service.namespace_peaks(now, window_hours=PEAK_WINDOW_HOURS)
+
+        return self._peaks.get(lambda: timed("capacity_peaks", read))
 
     def _workloads(
         self,

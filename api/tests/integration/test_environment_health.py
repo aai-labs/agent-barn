@@ -606,11 +606,18 @@ def test_peaks_and_restart_history_are_reused_for_five_minutes_while_the_rest_st
             first_slow, first_live, _ = load()
             peak["pods"] = 30.0
             clock["now"] += 299
+            timed = _reads_timed(context)
             second = load()
 
         with then("only the live queries run again"):
             assert_that(first_slow, equal_to(3))
             assert_that(second, equal_to((0, first_live, 21.0)))
+
+        with then("a reused answer is not timed as a read, which would hide how slow the real ones are"):
+            again = _reads_timed(context)
+            assert_that(again["pods"] - timed["pods"], equal_to(1))
+            for read in ("capacity_peaks", "restart_history"):
+                assert_that(again[read] - timed[read], equal_to(0), read)
 
         with when("five minutes have passed"):
             clock["now"] += 2

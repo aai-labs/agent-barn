@@ -96,7 +96,7 @@ AF-544. The API's `volume-alerts` job (every 10 minutes) runs the Agents' pass (
 
 - A part's cluster lists and Prometheus queries run at once (`ConcurrentReads` in `reads.py`), so it loads in about the time of its slowest read plus the database reads after it.
 - The 24-hour peaks and the 7-day restart history are the most expensive queries, and slow each other down on a small Prometheus. Each process reuses its last answer for five minutes (`history.py`), so a new restart problem, or a past peak, can take that long to show. Current capacity, services, alerts and pods' own state are read on every load. A failed read is not reused.
-- `agentbarn_environment_health_read_seconds` on the API's `/metrics` times every read by name (`read`), failed ones included. Find the slowest with `histogram_quantile(0.95, sum by (read, le) (rate(agentbarn_environment_health_read_seconds_bucket[1h])))`.
+- `agentbarn_environment_health_read_seconds` on the API's `/metrics` times every read by name (`read`), failed ones included and reused answers left out. Find the slowest with `histogram_quantile(0.95, sum by (read, le) (rate(agentbarn_environment_health_read_seconds_bucket[1h])))`.
 
 ## Known gaps
 
