@@ -10,6 +10,7 @@ const ROOM_GATE = Symbol.for("agentbarn.slackBotRoomAccess");
 const STATE = Symbol.for("agentbarn.slackAccessState");
 const SLACK_API = "https://slack.com/api";
 const LOOKUP_TIMEOUT_MS = 5000;
+const LOOKUP_RETRY_MS = 60 * 1000;
 const MAX_TRACKED = 1000;
 const REFUSAL_LOG_MS = 60 * 60 * 1000;
 const STARTING_MS = 10 * 1000;
@@ -134,6 +135,7 @@ export default {
     globalThis[STATE] ??= {
       admitted: new Map(),
       lookups: new Map(),
+      failedLookups: new Map(),
       refusalsLogged: new Map(),
       turns: new Map(),
       chats: new Map(),
@@ -141,12 +143,14 @@ export default {
       missed: new Map(),
       prompted: new Map(),
     };
-    // "<agent> <sender>" -> true for bots the policy let in, or whether Slack says the sender is a bot;
+    // "<agent> <sender>" -> true for bots the policy let in, whether Slack says the sender is a bot,
+    // or when Slack last failed to say;
     // "<agent> <sender> <channel>" -> when a refusal was last logged;
     // session key -> its running turn: runId (null until it starts), starter, personJoined, asking;
     // channel key -> its bot conversation, and the work waiting on it; session key -> bot messages
     // the agent hasn't seen; run id -> what its prompt got of them.
-    const { admitted, lookups, refusalsLogged, turns, chats, queues, missed, prompted } = globalThis[STATE];
+    const { admitted, lookups, failedLookups, refusalsLogged, turns, chats, queues, missed, prompted } =
+      globalThis[STATE];
 
     const turnOf = (sessionKey) => {
       const turn = turns.get(sessionKey);
@@ -182,13 +186,16 @@ export default {
       const key = `${agent} ${senderId}`;
       if (admitted.has(key)) return true;
       if (lookups.has(key)) return lookups.get(key);
+      if (Date.now() - (failedLookups.get(key) ?? -Infinity) < LOOKUP_RETRY_MS) return false;
       const token = slackToken(agent);
       if (!token) return false;
       try {
         const bot = await isBotUser(senderId, token);
+        failedLookups.delete(key);
         remember(lookups, key, bot);
         return bot;
       } catch (error) {
+        remember(failedLookups, key, Date.now());
         api.logger?.warn?.(`agentbarn-slack-access: agent ${agent} could not look up ${senderId}: ${error}`);
         return false;
       }

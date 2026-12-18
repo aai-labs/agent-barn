@@ -173,7 +173,8 @@ the Agent or Bot, set on each one's own Slack Connection:
 - **Off**, the default and not stored, ignores every bot.
 - **Open** lets in any bot.
 - **Allowlist** lets in only the **Allowed bots** (`allowed_bot_ids`, user IDs). An
-  empty list lets in none.
+  empty list lets in none. The form shows Allowed bots only under Allowlist; a list
+  saved under another policy is kept and shows again when Allowlist is picked.
 
 On Hermes, when the policy can let a bot in, the builder sets Hermes'
 `platforms.slack.extra.allow_bots` to `mentions`, so a bot needs an @mention in every
@@ -272,7 +273,9 @@ the function isn't found exactly once, `start.sh` logs it and removes `allowBots
   Secret's `AGENT_ID` isn't the Bot's, the Bot looks nobody up and its checks fail.
 - Looks up other senders with Slack's `users.info` in `before_dispatch`, cached, because
   OpenClaw treats a bot message without `bot_id` as a person's. A bot found this way is
-  held to the policy, under Off too. A failed lookup counts as a person.
+  held to the policy, under Off too. A failed lookup counts as a person, and that sender
+  isn't looked up again for a minute, so a slow or rate-limited Slack doesn't hold up
+  each of its messages.
 - Drops a bot's commands (`/…`), stop words and direct messages in `before_dispatch`,
   and again in `reply_dispatch`, which also drops a bot the policy refuses.
 - Drops a bot's message while its thread has a turn running or starting, so it never

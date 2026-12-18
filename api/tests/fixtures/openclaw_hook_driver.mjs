@@ -9,7 +9,8 @@
 // maps a Slack API method to its reply, or to { "throw": message }. "ingest" is the
 // HTTP status every other request gets, or { "throw": message }, or a list of JSON
 // bodies, or { "throw": message }, that the other requests get in turn. Requests are
-// printed with the results, as { "results": [...], "requests": [...] }.
+// printed with the results, as { "results": [...], "requests": [...] }. With
+// "loggerThrows", the plugin's logger throws on info and not on warn.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -48,6 +49,14 @@ const { default: plugin } = await import(pathToFileURL(pluginPath).href);
 const handlers = new Map();
 plugin.register({
   pluginConfig: setup.pluginConfig,
+  logger: setup.loggerThrows
+    ? {
+        info() {
+          throw new Error("logger down");
+        },
+        warn() {},
+      }
+    : undefined,
   on(name, fn) {
     handlers.set(name, fn);
   },

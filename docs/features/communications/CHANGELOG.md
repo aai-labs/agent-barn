@@ -18,7 +18,7 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 
 ### 2026-12-18 — Slack Bot access — PR pending
 
-- Added: `bot_policy` ("Bot access") in Slack settings: Off, Open or Allowlist, like Channel access and Direct messages. Off is the default and is not stored. Open answers any bot that @mentions the Agent; Allowlist answers only Allowed bots, and an empty list answers none. A filled list under Off or Open is kept but not used.
+- Added: `bot_policy` ("Bot access") in Slack settings: Off, Open or Allowlist, like Channel access and Direct messages. Off is the default and is not stored. Open answers any bot that @mentions the Agent; Allowlist answers only Allowed bots, and an empty list answers none. A filled list under Off or Open is kept but not used, and the form shows Allowed bots only under Allowlist.
 - Changed: Open counts as letting anyone talk to the Agent, so it stops [chat grants](../chat-grants.md#only-chosen-people) for the Agent's pod, like Open channels.
 - Changed: Hermes Agents answer bots according to the policy. Under Open, a sender is a bot when its message carries a `bot_id` or Hermes' Slack lookup says so. See [Mention gating](../../architecture/runtime-and-deployment.md#mention-gating). Restart an affected Agent to apply it.
 - Migration: `b7e4c19a2d58` turns a filled list into Allowlist and leaves the rest Off, so no Agent's behaviour changes on deploy. Slack `schema_version` is 3. See [operations](../../guidelines/operations.md#database-migrations).
@@ -27,6 +27,7 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 - Changed: on OpenClaw, a bot's message never joins a running turn, so it can't act as the person who started it. One that arrives while its thread has a turn running is dropped, because holding it would hold up the whole channel. A bot can still answer a question its own turn asked.
 - Changed: Hermes Bots can use Bot access and Allowed bots too, so the API and form offer both everywhere. Each Bot profile's copy of `agentbarn-slack-access` reads its own policy and ingest identity from its profile's `.env` and acts only on its own Slack adapter; the Parent Agent's copy no longer is the only one that handles bots.
 - Changed: OpenClaw Bots can use Bot access and Allowed bots. Each Bot answers other bots by its own policy, and checks, pauses and looks up senders with its own keys, apart from its Parent Agent.
+- Changed: on OpenClaw, a failed Slack lookup of a sender isn't repeated for a minute, so a slow or rate-limited Slack doesn't hold up each of that sender's messages for up to 5 seconds.
 - Changed: OpenClaw Agents run the bot conversation check and pause like Hermes Agents, and the next turn in a thread gets the bot messages the Agent didn't answer there. While a check runs, for up to 15 seconds, the channel's other Slack messages wait, because OpenClaw handles a channel's messages one at a time.
 
 ### 2026-12-17 — Allowed bots for Slack — [PR #558](https://github.com/aai-labs/agent-barn/pull/558)

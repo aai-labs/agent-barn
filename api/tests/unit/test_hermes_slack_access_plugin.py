@@ -417,19 +417,20 @@ def test_an_adapter_belongs_to_the_profile_hermes_gave_it(plugin, owner, profile
 
 def test_a_bot_reads_its_own_env_and_never_the_parents(tmp_path, plugin, monkeypatch) -> None:
     monkeypatch.setenv("AGENTBARN_SLACK_BOT_POLICY", "open")
+    installed = tmp_path / "plugins" / "agentbarn-slack-access" / "__init__.py"
     (tmp_path / ".env").write_text(
         'AGENTBARN_SLACK_BOT_POLICY=allowlist\nAGENTBARN_SLACK_ALLOWED_BOTS="U0BOT1,U0BOT2"\nAGENT_ID=bot-a\n'
     )
 
-    own = plugin._own_env("bot-a", tmp_path)
+    own = plugin._own_env("bot-a", installed)
 
     assert own == {
         "AGENTBARN_SLACK_BOT_POLICY": "allowlist",
         "AGENTBARN_SLACK_ALLOWED_BOTS": "U0BOT1,U0BOT2",
         "AGENT_ID": "bot-a",
     }
-    assert plugin._own_env("bot-b", tmp_path / "missing") == {}
-    assert plugin._own_env(None, tmp_path)["AGENTBARN_SLACK_BOT_POLICY"] == "open"
+    assert plugin._own_env("bot-b", tmp_path / "missing" / "plugins" / "x" / "__init__.py") == {}
+    assert plugin._own_env(None, Path("/slack-access/__init__.py"))["AGENTBARN_SLACK_BOT_POLICY"] == "open"
 
 
 def test_a_profile_without_an_ingest_identity_fails_its_checks(plugin) -> None:

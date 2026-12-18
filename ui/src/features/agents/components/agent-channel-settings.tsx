@@ -577,7 +577,11 @@ function SchemaFields({
         )
       : [],
   );
-  return schemaProperties(schema).map(([key, property]) => {
+  const properties = schemaProperties(schema);
+  const botPolicy =
+    values.botPolicy ?? properties.find(([key]) => key === "botPolicy")?.[1].default;
+  return properties.map(([key, property]) => {
+    if (key === "allowedBotIds" && botPolicy !== "allowlist") return null;
     const label = property.title ?? titleCase(key);
     const value =
       values[key] ??

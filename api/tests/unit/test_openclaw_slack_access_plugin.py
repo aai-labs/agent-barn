@@ -26,6 +26,7 @@ def _run(
     *,
     agents: dict | None = None,
     env: dict | None = None,
+    logger_throws: bool = False,
 ) -> dict:
     node = shutil.which("node")
     assert node is not None, "node is required to exercise the OpenClaw plugin"
@@ -41,6 +42,7 @@ def _run(
         "pluginConfig": {"agents": {"main": policy, **(agents or {})}},
         "slack": slack or {},
         "ingest": checks or [],
+        "loggerThrows": logger_throws,
     }
     (tmp_path / "setup.json").write_text(json.dumps(setup))
     done = subprocess.run(
@@ -179,7 +181,28 @@ def test_a_person_or_a_failed_lookup_is_answered_and_looked_up_once(slack: dict,
     output = _run(steps, tmp_path, _OFF, slack)
 
     assert_that(output["results"], equal_to([None, None, None]))
-    assert_that(output["requests"], has_length(1 if slack is _IS_PERSON else 2))
+    assert_that(output["requests"], has_length(1))
+
+
+def test_a_failed_lookup_is_tried_again_after_a_minute(tmp_path: Path) -> None:
+    steps = [
+        _dispatch("U0PAT", "hello"),
+        {"advanceMs": 59_000},
+        _dispatch("U0PAT", "still there?"),
+        {"advanceMs": 2_000},
+        _dispatch("U0PAT", "anyone?"),
+    ]
+
+    output = _run(steps, tmp_path, _OFF, {"users.info": {"throw": "timeout"}})
+
+    assert_that([step for step in output["results"] if step is not None], equal_to([]))
+    assert_that(output["requests"], has_length(2))
+
+
+def test_the_room_check_refuses_a_bot_when_deciding_fails(tmp_path: Path) -> None:
+    output = _run([_room_check("U0BOT2")], tmp_path, _OFF, logger_throws=True)
+
+    assert_that(output["results"], equal_to([False]))
 
 
 @pytest.mark.parametrize(("policy", "refused"), [(_OFF, True), (_ALLOWLIST, False), (_OPEN, False)])

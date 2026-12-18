@@ -309,12 +309,12 @@ def _profile_of(path: Path) -> str | None:
     return None
 
 
-def _own_env(profile: str | None, home: Path) -> dict[str, str]:
+def _own_env(profile: str | None, plugin_path: Path) -> dict[str, str]:
     """This profile's settings: the process environment is the Parent Agent's, so a Bot reads its own .env."""
     if profile is None:
         return dict(os.environ)
     try:
-        lines = (home / ".env").read_text(encoding="utf-8").splitlines()
+        lines = (plugin_path.parents[2] / ".env").read_text(encoding="utf-8").splitlines()
     except OSError:
         return {}
     values = {}
@@ -425,7 +425,7 @@ def _apply_rules(ctx, slack):
 
     here = Path(__file__).resolve()
     profile = _profile_of(here)
-    env = _own_env(profile, here.parents[2])
+    env = _own_env(profile, here)
     bot_policy = env.get("AGENTBARN_SLACK_BOT_POLICY", "off")
     allowed_bots = frozenset(filter(None, env.get("AGENTBARN_SLACK_ALLOWED_BOTS", "").split(",")))
     check = partial(_check_with_api, {name: env.get(name, "") for name in IDENTITY_NAMES})
