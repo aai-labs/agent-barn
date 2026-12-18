@@ -345,7 +345,7 @@ Resolved in DM with Kalkidan Betre:
 
 ### What the UI decision implies
 
-The platform view is a sibling of an existing surface, not new ground. [`api/domains/events/routes.py`](api/domains/events/routes.py) already implements the pattern: prefix `/platform/event-deliveries`, every route gated by `require_platform_admin()`, `PaginatedItems[T]` with `page`/`page_size`, and a filter model resolved through a dependency. The UI lives at [`ui/src/app/dashboard/platform/event-deliveries`](ui/src/app/dashboard/platform/event-deliveries) with the feature split into `hooks/` and `components/`. A `/platform/costs` surface reuses all of it; `require_platform_admin` already exists in `api/domains/auth/utils.py`, so no new RBAC concept is needed.
+The platform view is a sibling of an existing surface, not new ground. [`api/domains/events/routes.py`](../../api/domains/events/routes.py) already implements the pattern: prefix `/platform/event-deliveries`, every route gated by `require_platform_admin()`, `PaginatedItems[T]` with `page`/`page_size`, and a filter model resolved through a dependency. The UI lives at [`ui/src/app/dashboard/platform/event-deliveries`](../../ui/src/app/dashboard/platform/event-deliveries) with the feature split into `hooks/` and `components/`. A `/platform/costs` surface reuses all of it; `require_platform_admin` already exists in `api/domains/auth/utils.py`, so no new RBAC concept is needed.
 
 **This makes the table we own a hard requirement rather than a recommendation.** Server-side filtering and pagination need `WHERE`/`LIMIT`/`OFFSET` over indexed columns. LiteLLM's `/user/daily/activity/aggregated` is explicitly non-paginated and returns the whole window in one payload — nothing in the requested mockup can be built on it. It also raises the weight of denormalizing `organization_id` at write time: that is the column the platform view groups by.
 
@@ -462,7 +462,7 @@ Land it in a table we own instead (see below), tagged by source.
 
 The Costs domain currently persists nothing; it queries LiteLLM at read time. That is why a LiteLLM outage renders as $0.00, and why there is nowhere to put backfilled figures. A table we own fixes both.
 
-**Hook — pull, on a schedule.** The repository already has this pattern: [`api/domains/events/reconciliation.py`](api/domains/events/reconciliation.py) with [`event-delivery-reconciliation-cronjob.yaml`](helm/agentbarn-api/templates/event-delivery-reconciliation-cronjob.yaml), including batching, a thread pool, and a max-runtime guard. The cost job is the same shape, paginating `/spend/logs/v2` since a watermark and upserting per-request rows. Healing is phase 2 of that same job — see below.
+**Hook — pull, on a schedule.** The repository already has this pattern: [`api/domains/events/reconciliation.py`](../../api/domains/events/reconciliation.py) with [`event-delivery-reconciliation-cronjob.yaml`](../../helm/agentbarn-api/templates/event-delivery-reconciliation-cronjob.yaml), including batching, a thread pool, and a max-runtime guard. The cost job is the same shape, paginating `/spend/logs/v2` since a watermark and upserting per-request rows. Healing is phase 2 of that same job — see below.
 
 - No LiteLLM configuration change, no new ingress, no new failure mode.
 - Idempotent — re-running a window overwrites identical rows, so a missed run self-heals.
