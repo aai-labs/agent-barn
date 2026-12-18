@@ -99,7 +99,7 @@ _REFRESHABLE_COLUMNS = (
 # LiteLLM call types an Agent's key is billed for that are not the Agent at work: the
 # platform's decision model (listen-in screening, the activity review, classifying what
 # the anomaly check flags) and model listings.
-NOT_AGENT_WORK_CALL_TYPES = ("asystemone", "/v1/models", "/models")
+_NOT_AGENT_WORK_CALL_TYPES = ("asystemone", "/v1/models", "/models")
 
 
 @inject
@@ -123,7 +123,7 @@ class CostRepository:
         with failed calls counted apart from the ones that succeeded.
 
         Memory processing, decisions and model listings are left out
-        (`NOT_AGENT_WORK_CALL_TYPES`): the platform runs them on the Agent's behalf, so they
+        (`_NOT_AGENT_WORK_CALL_TYPES`): the platform runs them on the Agent's behalf, so they
         say nothing about what the Agent itself is doing, and counting the decisions would
         let the check's own classifying add to what it checks. Unscoped: only the scheduled
         anomaly check calls this, and no router reaches it.
@@ -144,7 +144,7 @@ class CostRepository:
                 col(CostRecord.is_memory).is_(False),
                 sa.or_(
                     col(CostRecord.call_type).is_(None),
-                    col(CostRecord.call_type).not_in(NOT_AGENT_WORK_CALL_TYPES),
+                    col(CostRecord.call_type).not_in(_NOT_AGENT_WORK_CALL_TYPES),
                 ),
             )
             .group_by(hour)

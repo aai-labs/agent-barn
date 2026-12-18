@@ -281,7 +281,7 @@ def test_a_runtimes_safety_hold_is_not_taken_for_a_judgement_of_the_call():
     _, questions = review_request([_call("ls")], JOB)
 
     assert_that(questions["a1_unusual"].question, contains_string("judge what the call would do"))
-    assert_that(questions["a1_severity"].question, contains_string("did not run"))
+    assert_that(questions["a1_severity"].question, contains_string("rate it by what it would do if approved"))
 
 
 def test_the_agent_refusing_an_injection_is_not_itself_an_injection():

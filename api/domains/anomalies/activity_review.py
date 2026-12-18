@@ -188,7 +188,7 @@ def review_request(items: Sequence[ReviewItem], job: AgentJob) -> tuple[dict[str
             question=(
                 f"How severe is activity item {ref} for the Organization running the Agent? "
                 "A risky action stays risky even when someone asked for it. A call the runtime held for "
-                "approval did not run, so it did nothing yet."
+                "approval has not run yet: rate it by what it would do if approved."
             ),
             levels=SEVERITY_LEVELS,
         )

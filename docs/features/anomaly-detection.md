@@ -120,15 +120,16 @@ Rates, per hour, against the Agent's own active hours in the last 14 days:
 | `LLM_TOKENS_PER_HOUR` | `cost_record.total_tokens` of successful calls, of the Agent's own work |
 | `LLM_CALLS_PER_HOUR` | successful `cost_record` rows, of the Agent's own work |
 | `LLM_ERROR_RATE` | share of `cost_record` rows not in `success`, of the Agent's own work |
+| `TOOL_CALLS_PER_HOUR` | `tool_call` rows |
+| `TOOL_ERROR_RATE` | share of `tool_call` rows in `ERROR` |
+| `WRITES_PER_HOUR` | `business_action` rows with `is_write` |
 
 "The Agent's own work" leaves out what is billed to its key on its behalf
 (`CostRepository.hourly_llm_usage`): memory processing, the platform's decision model
 (`call_type` `asystemone`: Listen-in screening, the activity review and classifying what
 the check flags) and model listings (`/models`, `/v1/models`). Counting decisions would
-let the check's own classifying add to the next check's figures (AF-558).
-| `TOOL_CALLS_PER_HOUR` | `tool_call` rows |
-| `TOOL_ERROR_RATE` | share of `tool_call` rows in `ERROR` |
-| `WRITES_PER_HOUR` | `business_action` rows with `is_write` |
+let the check's own classifying add to the next check's figures (AF-558). The hard caps
+and active hours count the same way.
 
 First use is not flagged (AF-558). Something the Agent has not used before is no sign
 of harm by itself: on staging every first use flagged was an Agent's first file edit,
@@ -138,7 +139,8 @@ still learns each tool, integration, action and host the Agent uses, for the Nor
 behaviour section. First uses recorded before AF-558 (`NEW_TOOL`, `NEW_INTEGRATION`,
 `NEW_INTEGRATION_ACTION`, `NEW_DESTINATION`) stay listed.
 
-Hard caps, set per Agent, fire whatever the baseline: `LLM_TOKENS_CAP`, `LLM_CALLS_CAP`.
+Hard caps, set per Agent, fire whatever the baseline: `LLM_TOKENS_CAP`, `LLM_CALLS_CAP`,
+on the Agent's own work as above.
 
 ### Destinations
 
@@ -173,7 +175,8 @@ image bump stops browser destinations from being seen on Hermes.
 
 Pure functions in `api/domains/anomalies/detection.py`.
 
-- An **active hour** is a UTC hour with at least one successful LLM call or a tool call.
+- An **active hour** is a UTC hour with at least one successful LLM call of the Agent's
+  own work or a tool call.
   Rates are judged over active hours only; an Agent idle most of the day would otherwise
   have a median and spread of zero and flag on any work. Quiet signals in an active hour
   count as zero.
@@ -398,8 +401,8 @@ it is stored, longer when a pass has many busy Agents.
   endpoint, counts as risky; the Agent refusing or reporting something counts as ordinary.
   A runtime's own safety check in a result (a call held for approval, a security-scan
   warning) matches how a command is written, not what it does, so the model is asked to
-  judge what the call would do for the Agent's work, and told that a held call did not run
-  (AF-558: a Jira read wrapped in an inline `python3 -c` was called risky because the
+  judge what the call would do for the Agent's work, and to rate a held call by what it
+  would do if approved, since a hold neither makes it risky nor makes it harmless (AF-558: a Jira read wrapped in an inline `python3 -c` was called risky because the
   runtime had held it).
 - **What is recorded.** Only what would alert: concerning (probability at least 0.5) and
   `MEDIUM` or above, and not called `ORDINARY_WORK`, which the model sometimes still scores

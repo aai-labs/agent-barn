@@ -458,9 +458,10 @@ test.describe("Agent · Unusual activity · Review", () => {
     await expect(anomaliesPage.anomalies()).toHaveCount(0);
 
     await anomaliesPage.chooseStatus("Resolved");
-    await expect(item).toContainText("Resolved as a problem by Test User");
-    await expect(item).toContainText("Rotated the leaked key");
-    await expect(item.getByRole("button", { name: /Acknowledge|Resolve/ })).toHaveCount(0);
+    const resolved = anomaliesPage.anomalies().first();
+    await expect(resolved).toContainText("Resolved as a problem by Test User");
+    await expect(resolved).toContainText("Rotated the leaked key");
+    await expect(resolved.getByRole("button", { name: /Acknowledge|Resolve/ })).toHaveCount(0);
   });
 
   test("resolving needs an outcome before it can be confirmed", async ({ page }) => {
