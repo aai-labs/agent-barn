@@ -157,6 +157,7 @@ from api.domains.agents.models import (
     GmailContent,
     GoogleWorkspaceContent,
     ManagedUpdateOutcome,
+    RestartReason,
     RestorePointStatus,
     SecretProvider,
     SharePointContent,
@@ -1061,6 +1062,7 @@ class AgentService:
         shared_credential_names: Mapping[UUID, str] | None = None,
         size_catalog: AgentSizeCatalog | None = None,
         storage_size_catalog: AgentStorageSizeCatalog | None = None,
+        pending_mcp_servers: bool = False,
     ) -> AgentRead:
         shared_ids = [s.shared_credential_id for s in (secrets or []) if s.shared_credential_id is not None]
         credential_names = shared_credential_names if shared_credential_names is not None else {}
@@ -1119,6 +1121,22 @@ class AgentService:
             if storage_size_catalog is not None
             else self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
         )
+        model = _model_fields(agent, effective_default_model)
+        browser = _browser_fields(agent, size, storage_size)
+        listen_in = _listen_in_tools_fields(agent)
+        pending_size = agent.parent_agent_id is None and size_is_pending(agent.running_resources, size)
+        reasons: list[RestartReason] = []
+        if agent.status == AgentStatus.RUNNING:
+            if model["pending_model"]:
+                reasons.append("model")
+            if pending_size:
+                reasons.append("size")
+            if browser["pending_browser"]:
+                reasons.append("browser")
+            if listen_in["pending_listen_in_tools"]:
+                reasons.append("listen_in_tools")
+            if pending_mcp_servers:
+                reasons.append("mcp_servers")
         return AgentRead(
             id=agent.id,
             name=agent.name,
@@ -1131,13 +1149,15 @@ class AgentService:
             template_pin_type=template_pin_type,
             override_version=override_version,
             model=agent.model,
-            **_model_fields(agent, effective_default_model),
+            **model,
             agent_size_id=agent.agent_size_id,
             agent_size=to_option(size),
-            pending_size=agent.parent_agent_id is None and size_is_pending(agent.running_resources, size),
+            pending_size=pending_size,
             agent_size_set_by_platform=agent.agent_size_set_by_platform,
-            **_browser_fields(agent, size, storage_size),
-            **_listen_in_tools_fields(agent),
+            **browser,
+            **listen_in,
+            restart_required=bool(reasons),
+            restart_reasons=reasons,
             agent_storage_size_id=agent.agent_storage_size_id,
             agent_storage_size=to_storage_option(storage_size),
             agent_storage_size_set_by_platform=agent.agent_storage_size_set_by_platform,
@@ -1324,6 +1344,10 @@ class AgentService:
             last_call_at=call_times.get(agent.id),
             template_key=template_key,
             template_version=template.version if template else 0,
+            pending_mcp_servers=(
+                agent.status == AgentStatus.RUNNING
+                and agent.id in self.mcp_servers.pending_restart_ids([agent.id], read_scope)
+            ),
             template_pin_type=pin_type,
             override_version=template.version if isinstance(template, AgentTemplateOverrideVersion) else None,
         )
@@ -2775,6 +2799,9 @@ class AgentService:
         size_catalog = self.agent_sizes.catalog()
         storage_size_catalog = self.agent_storage_sizes.catalog()
 
+        pending_mcp = self.mcp_servers.pending_restart_ids(
+            [a.id for a in agents if a.status == AgentStatus.RUNNING], read_scope
+        )
         return [
             self._build_agent_read(
                 agent,
@@ -2800,6 +2827,7 @@ class AgentService:
                 shared_credential_names=shared_credential_names,
                 size_catalog=size_catalog,
                 storage_size_catalog=storage_size_catalog,
+                pending_mcp_servers=agent.id in pending_mcp,
             )
             for agent in agents
         ]

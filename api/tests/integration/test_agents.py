@@ -1482,6 +1482,23 @@ def test_agent_read_reports_update_available_for_a_legacy_pod():
             assert_that(response.json()["update_available"], equal_to(True))
 
 
+def test_agent_restart_reasons_and_platform_update_are_independent():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        agent = context.agent
+        agent.running_model = "old-model"
+        agent.running_listen_in_tools = {"allowed_tools": ["web_search"]}
+        context.injector.get(AgentRepository).save(agent)
+
+        with when("a pod predates version recording and two settings have changed"):
+            response = context.client.get(f"{_BASE}/{agent.id}", headers=_auth(context))
+
+        with then("the update and both pending changes are reported together"):
+            assert response.status_code == 200
+            assert response.json()["update_available"]
+            assert response.json()["restart_required"]
+            assert response.json()["restart_reasons"] == ["model", "listen_in_tools"]
+
+
 def test_stopped_agent_reports_no_update_available():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.STOPPED)]) as context:
         client: TestClient = context.client

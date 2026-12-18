@@ -2138,6 +2138,9 @@ class AgentCreatorRead(PydanticBaseModel):
     email: str
 
 
+RestartReason = Literal["model", "size", "browser", "listen_in_tools", "mcp_servers"]
+
+
 class AgentRead(PydanticBaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -2204,6 +2207,8 @@ class AgentRead(PydanticBaseModel):
     #: When: for a stopped Agent, the last figure it reported before it stopped.
     volume_measured_at: datetime | None = None
     volume_not_measured: str | None = None
+    restart_required: bool = False
+    restart_reasons: list[RestartReason] = Field(default_factory=list)
     update_available: bool = False
     #: A managed update is running. Lifecycle and restore point actions are
     #: refused until it ends; a client polls until this goes back to false.
