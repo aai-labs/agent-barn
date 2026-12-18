@@ -1716,3 +1716,92 @@ def test_a_failed_report_is_only_logged(plugin, monkeypatch, caplog) -> None:
     plugin._report_shadow(_INGEST_ENV, {})
 
     assert "shadow screen failed" in caplog.text
+
+
+def _gateway(plugin):
+    """A platform adapter shaped like Hermes': ingress spawns processing, which starts the typing loop."""
+
+    class Base:
+        tasks: list[asyncio.Task]
+        typing: list[str]
+
+        async def handle_message(self, event):
+            self.tasks.append(asyncio.create_task(self._process_message_background(event, _KEY)))
+
+        async def _process_message_background(self, event, session_key):
+            await asyncio.create_task(self._keep_typing(event.source.chat_id))
+            await self.send_typing(event.source.chat_id, metadata={"thread_id": "t"})
+
+        async def _keep_typing(self, chat_id):
+            await self.send_typing(chat_id)
+
+        async def send_typing(self, chat_id, metadata=None):
+            raise AssertionError("the platform's own send_typing is used")
+
+    class Adapter(Base):
+        async def send_typing(self, chat_id, metadata=None):
+            self.typing.append(chat_id)
+
+    plugin._patch_ingress(Base)
+    plugin._patch_processing(Base)
+    adapter: Any = Adapter()
+    adapter.tasks, adapter.typing = [], []
+    adapter.mentioned = False
+    adapter._self_is_explicitly_mentioned = lambda _raw: adapter.mentioned
+    return adapter
+
+
+def _deliver(adapter, *events) -> None:
+    async def run():
+        for event in events:
+            await adapter.handle_message(event)
+        tasks, adapter.tasks = adapter.tasks, []
+        await asyncio.gather(*tasks)
+
+    asyncio.run(run())
+
+
+def test_a_listening_turn_shows_no_typing(plugin) -> None:
+    adapter = _gateway(plugin)
+
+    _deliver(adapter, _event())
+
+    assert adapter.typing == []
+
+
+def test_an_addressed_turn_keeps_its_typing(plugin) -> None:
+    adapter = _gateway(plugin)
+    adapter.mentioned = True
+
+    _deliver(adapter, _event())
+
+    assert adapter.typing == [_DISCORD_ROOM, _DISCORD_ROOM]
+
+
+def test_a_chat_outside_the_rooms_keeps_its_typing(plugin) -> None:
+    adapter = _gateway(plugin)
+
+    _deliver(adapter, _event(chat_id="elsewhere"))
+
+    assert adapter.typing == ["elsewhere", "elsewhere"]
+
+
+def test_a_mention_merged_with_chatter_keeps_its_typing(plugin) -> None:
+    adapter = _gateway(plugin)
+    plugin._queues[_KEY] = plugin.deque([plugin._Inbound(True, plugin._RoomMessage("Ann", "hi"))])
+    adapter.mentioned = True
+
+    _deliver(adapter, _event(text="@agent what changed?"))
+
+    assert adapter.typing == [_DISCORD_ROOM, _DISCORD_ROOM]
+
+
+def test_typing_is_wrapped_once_per_adapter_class(plugin) -> None:
+    adapter = _gateway(plugin)
+    _deliver(adapter, _event())
+    wrapped = type(adapter).send_typing
+
+    _deliver(adapter, _event())
+
+    assert type(adapter).send_typing is wrapped
+    assert adapter.typing == []
