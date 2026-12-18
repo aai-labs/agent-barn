@@ -168,7 +168,7 @@ failed or inconclusive lookups deny access. Confirmed private-channel identities
 are cached for the runtime process.
 
 A Connection's **Bot access** (`bot_policy`) decides which other Slack bots reach
-the Agent, on Agents that aren't Bots:
+the Agent, on every Agent and on OpenClaw Bots, but not yet on Hermes Bots:
 
 - **Off**, the default and not stored, ignores every bot.
 - **Open** lets in any bot.
@@ -245,9 +245,10 @@ theirs are left out.
   no message text.
 
 On OpenClaw, an Agent with Slack loads the `agentbarn-slack-access` plugin, with the
-policy in `agents.main` (`policy`, and `allowed` under Allowlist only). Unless the
-policy is Off, the builder sets `channels.slack.allowBots` to `mentions`, so a bot needs
-an @mention. OpenClaw's own room check for bots, `authorizeSlackBotRoomMessage` in
+policy in `agents.main` (`policy`, and `allowed` under Allowlist only). With Bots, the
+gateway loads the plugin once when the Parent Agent or any Bot has Slack, with each
+Bot's own policy under `agents.<bot-id>`. Unless the policy is Off, the builder sets
+`allowBots` to `mentions` on that agent's Slack account, so a bot needs an @mention. OpenClaw's own room check for bots, `authorizeSlackBotRoomMessage` in
 `@openclaw/slack`, lets in a bot listed in the room's `users`, or any bot when an owner
 from the DM allowlist is in the room. `start.sh` installs `@openclaw/slack` from npm at
 start, then `patch_slack_bot_rooms` (`plugins.sh`) makes that function return only the
@@ -257,8 +258,13 @@ the function isn't found exactly once, `start.sh` logs it and removes `allowBots
 `openclaw.json`, so no bot gets in until the next start. The plugin:
 
 - Answers the room check from the policy of the message's account (`default` is the
-  Agent's own), records each bot it lets in, and logs a refused bot at most once an hour
-  per channel, without the text, which the check never sees.
+  Agent's own, a Bot's is its ID), records each bot it lets in, and logs a refused bot at
+  most once an hour per channel, without the text, which the check never sees.
+- Keeps every record, turn, count, pause and missed message per agent, taken from the
+  account or the session key (`agent:<id>:slack:`), so a bot one agent admits or pauses
+  never changes another's. A Bot's lookups use its own `SLACK_BOT_TOKEN`, and its checks
+  its own `AGENT_ID` and `INGEST_API_KEY`, from `BOT_SECRET_ROOT/<bot-id>/`. When that
+  Secret's `AGENT_ID` isn't the Bot's, the Bot looks nobody up and its checks fail.
 - Looks up other senders with Slack's `users.info` in `before_dispatch`, cached, because
   OpenClaw treats a bot message without `bot_id` as a person's. A bot found this way is
   held to the policy, under Off too. A failed lookup counts as a person.

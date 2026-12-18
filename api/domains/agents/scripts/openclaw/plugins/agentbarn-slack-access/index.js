@@ -1,6 +1,10 @@
+import fs from "node:fs";
+import { join as joinPath } from "node:path";
 import { isAbortRequestText } from "openclaw/plugin-sdk/command-primitives-runtime";
 
 const MAIN_AGENT = "main";
+const SECRET_ROOT = process.env.BOT_SECRET_ROOT || "/run/agentbarn/bots";
+const AGENT_NAME = /^[A-Za-z0-9-]+$/;
 const DEFAULT_ACCOUNT = "default";
 const ROOM_GATE = Symbol.for("agentbarn.slackBotRoomAccess");
 const STATE = Symbol.for("agentbarn.slackAccessState");
@@ -69,12 +73,26 @@ function missedBlock(lines) {
   return [MISSED_HEADER, ...lines.map(({ sender, text }) => `<@${sender}>: ${text}`), MISSED_FOOTER].join("\n");
 }
 
+function secretValue(agent, name) {
+  try {
+    return fs.readFileSync(joinPath(SECRET_ROOT, agent, name), "utf8");
+  } catch {
+    return "";
+  }
+}
+
+function isOwnBot(agent) {
+  return AGENT_NAME.test(agent) && secretValue(agent, "AGENT_ID") === agent;
+}
+
 function slackToken(agent) {
-  return agent === MAIN_AGENT ? process.env.SLACK_BOT_TOKEN : undefined;
+  if (agent === MAIN_AGENT) return process.env.SLACK_BOT_TOKEN;
+  return (isOwnBot(agent) && secretValue(agent, "SLACK_BOT_TOKEN")) || undefined;
 }
 
 function ingestIdentity(agent) {
-  return agent === MAIN_AGENT ? { agentId: process.env.AGENT_ID, key: process.env.INGEST_API_KEY } : undefined;
+  if (agent === MAIN_AGENT) return { agentId: process.env.AGENT_ID, key: process.env.INGEST_API_KEY };
+  return isOwnBot(agent) ? { agentId: agent, key: secretValue(agent, "INGEST_API_KEY") } : undefined;
 }
 
 async function isBotUser(userId, token) {

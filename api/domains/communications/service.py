@@ -67,7 +67,7 @@ MAX_DIAGNOSTICS_WINDOW_DAYS = 90
 # OpenClaw has one rule per Agent for untagged messages, so it can't answer them in
 # some channels while only listening in others.
 _CUSTOM_SLACK_UNSUPPORTED = "A Custom Slack server is available only for Hermes Agents, not OpenClaw Agents or Bots"
-_ALLOWED_BOTS_UNSUPPORTED = "Bot access and Allowed bots are not available for Bots"
+_ALLOWED_BOTS_UNSUPPORTED = "Bot access and Allowed bots are not available for Hermes Bots"
 _OPENCLAW_MENTION_CONFLICT = (
     "On OpenClaw, Require @mention can't be off while the Agent has listen-in channels. "
     "Turn it on, or remove the listen-in channels."
@@ -704,7 +704,7 @@ class CommunicationsService:
             not settings.get("allowed_bot_ids") and settings.get("bot_policy", "off") == "off"
         ):
             return
-        if agent.parent_agent_id is not None:
+        if agent.parent_agent_id is not None and agent.agent_type == AgentType.HERMES:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_ALLOWED_BOTS_UNSUPPORTED)
 
     def _require_openclaw_mention_rule(

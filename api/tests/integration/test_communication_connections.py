@@ -2129,17 +2129,18 @@ def test_custom_slack_server_is_accepted_only_on_a_hermes_agent() -> None:
             assert_that(openclaw_slack.status_code, equal_to(status.HTTP_201_CREATED))
 
 
-def test_allowed_slack_bots_are_accepted_on_both_runtimes_but_not_on_a_bot() -> None:
+def test_allowed_slack_bots_are_accepted_everywhere_but_on_a_hermes_bot() -> None:
     allowed = {**_slack_payload(), "settings": {"bot_policy": "allowlist", "allowed_bot_ids": ["U0BOT1"]}}
     with given(_GIVEN_WITH_HERMES_AGENT) as context:
         client: TestClient = context.client
         hermes_id = context.agent.id
 
-        with when("I allow a Slack bot on a Hermes Agent, a Bot, and an OpenClaw Agent, then open the last one"):
+        with when("I allow a Slack bot on a Hermes Agent, its Bot, an OpenClaw Agent and its Bot, then open one"):
             hermes = client.post(_base(context), json=allowed, headers=_auth(context))
             there_is_an_agent(name="Bot", agent_type=AgentType.HERMES, parent_agent_id=hermes_id, bot_slot=1)(context)
             bot = client.post(_base(context), json=allowed, headers=_auth(context))
             there_is_an_agent(name="OpenClaw Agent", agent_type=AgentType.OPENCLAW)(context)
+            openclaw_id = context.agent.id
             own_tokens = {"bot_token": "xoxb-openclaw-own", "app_token": "xapp-openclaw-own"}
             openclaw = client.post(_base(context), json={**allowed, "credentials": own_tokens}, headers=_auth(context))
             opened = client.patch(
@@ -2147,9 +2148,16 @@ def test_allowed_slack_bots_are_accepted_on_both_runtimes_but_not_on_a_bot() -> 
                 json={"settings": {"bot_policy": "open"}, "revision": openclaw.json()["revision"]},
                 headers=_auth(context),
             )
+            there_is_an_agent(
+                name="OpenClaw Bot", agent_type=AgentType.OPENCLAW, parent_agent_id=openclaw_id, bot_slot=1
+            )(context)
+            bot_tokens = {"bot_token": "xoxb-openclaw-bot", "app_token": "xapp-openclaw-bot"}
+            openclaw_bot = client.post(
+                _base(context), json={**allowed, "credentials": bot_tokens}, headers=_auth(context)
+            )
 
-        with then("both Agents keep it; the Bot is refused"):
-            for created in (hermes, openclaw):
+        with then("every one keeps it but the Hermes Bot, which is refused"):
+            for created in (hermes, openclaw, openclaw_bot):
                 assert_that(created.status_code, equal_to(status.HTTP_201_CREATED))
                 assert_that(created.json()["settings"]["allowed_bot_ids"], equal_to(["U0BOT1"]))
             assert_that(opened.status_code, equal_to(status.HTTP_200_OK))

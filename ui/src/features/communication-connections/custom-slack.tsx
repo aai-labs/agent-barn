@@ -15,9 +15,9 @@ export function offersCustomSlack(agent: { agentType: string; parentAgentId: str
   return agent.agentType === "hermes" && !agent.parentAgentId;
 }
 
-/** Bot access is offered to an Agent's own runtime, not to its Bots; the API refuses those. */
-export function offersAllowedBots(agent: { parentAgentId: string | null }): boolean {
-  return !agent.parentAgentId;
+/** Bot access is offered to every Agent and Bot except Hermes Bots; the API refuses those. */
+export function offersAllowedBots(agent: { agentType: string; parentAgentId: string | null }): boolean {
+  return agent.agentType !== "hermes" || !agent.parentAgentId;
 }
 
 export function isCustomSlack(connection: { platformKey: string; settings: Record<string, unknown> }): boolean {

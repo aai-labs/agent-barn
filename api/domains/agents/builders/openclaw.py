@@ -345,21 +345,30 @@ def build_openclaw_gateway_config(
             plugins["entries"][key] = {"enabled": True}
         plugins["entries"]["agentbarn-observer"] = {"enabled": True, "hooks": {"allowConversationAccess": True}}
     if "slack" in channels:
-        plugins = config["plugins"]
-        plugins["allow"].append("agentbarn-slack-access")
-        plugins["load"]["paths"].append(_SLACK_ACCESS_PLUGIN_PATH)
-        access = slack_bot_access or {"policy": "off", "allowed": []}
-        plugins["entries"]["agentbarn-slack-access"] = {
-            "enabled": True,
-            "hooks": {"allowConversationAccess": True},
-            "config": {"agents": {MAIN_AGENT_ID: access}},
-        }
+        _load_slack_access(config["plugins"], {MAIN_AGENT_ID: slack_bot_access or {"policy": "off", "allowed": []}})
     if unmentioned == "room_event":
         guard_config: dict = {"slackRooms": _listen_in_rooms(channels)["slack"]}
         if listen_in_allowed_tools is not None:
             guard_config["allowedTools"] = {MAIN_AGENT_ID: list(listen_in_allowed_tools)}
         _load_listen_in(config["plugins"], guard_config)
     return config
+
+
+def _load_slack_access(plugins: dict, access: dict[str, dict]) -> None:
+    if "agentbarn-slack-access" not in plugins["allow"]:
+        plugins["allow"].append("agentbarn-slack-access")
+    if _SLACK_ACCESS_PLUGIN_PATH not in plugins["load"]["paths"]:
+        plugins["load"]["paths"].append(_SLACK_ACCESS_PLUGIN_PATH)
+    plugins["entries"]["agentbarn-slack-access"] = {
+        "enabled": True,
+        "hooks": {"allowConversationAccess": True},
+        "config": {"agents": access},
+    }
+
+
+def _slack_access_of(overlay: dict) -> dict | None:
+    entry = overlay["plugins"]["entries"].get("agentbarn-slack-access")
+    return copy.deepcopy(entry["config"]["agents"][MAIN_AGENT_ID]) if entry else None
 
 
 def _load_listen_in(plugins: dict, guard_config: dict) -> None:
@@ -491,6 +500,9 @@ def multi_agent_gateway_config(parent: dict, bots: Sequence[OpenClawBot], parent
         if MAIN_AGENT_ID in parent_guard.get("allowedTools", {}):
             guard_config["allowedTools"] = {MAIN_AGENT_ID: parent_guard["allowedTools"][MAIN_AGENT_ID]}
         _load_listen_in(plugins, guard_config)
+    overlays = [(MAIN_AGENT_ID, parent), *((str(bot.id), bot.overlay) for bot in bots)]
+    if slack_access := {agent: access for agent, overlay in overlays if (access := _slack_access_of(overlay))}:
+        _load_slack_access(plugins, slack_access)
     if config["channels"]:
         for key in [*config["channels"], "agentbarn-observer"]:
             if key not in plugins["allow"]:

@@ -18,7 +18,14 @@ _SDK_STOP_WORDS = 'export const isAbortRequestText = (text) => ["stop", "please 
 
 
 def _run(
-    steps: list[dict], tmp_path: Path, policy: dict, slack: dict | None = None, checks: list[dict] | None = None
+    steps: list[dict],
+    tmp_path: Path,
+    policy: dict,
+    slack: dict | None = None,
+    checks: list[dict] | None = None,
+    *,
+    agents: dict | None = None,
+    env: dict | None = None,
 ) -> dict:
     node = shutil.which("node")
     assert node is not None, "node is required to exercise the OpenClaw plugin"
@@ -30,7 +37,11 @@ def _run(
     (sdk / "package.json").write_text(json.dumps({"name": "openclaw", "type": "module", "exports": exports}))
     (sdk / "stop-words.js").write_text(_SDK_STOP_WORDS)
     (tmp_path / "steps.json").write_text(json.dumps(steps))
-    setup = {"pluginConfig": {"agents": {"main": policy}}, "slack": slack or {}, "ingest": checks or []}
+    setup = {
+        "pluginConfig": {"agents": {"main": policy, **(agents or {})}},
+        "slack": slack or {},
+        "ingest": checks or [],
+    }
     (tmp_path / "setup.json").write_text(json.dumps(setup))
     done = subprocess.run(
         [node, str(_DRIVER), str(plugin / "index.js"), str(tmp_path / "steps.json"), str(tmp_path / "setup.json")],
@@ -44,6 +55,7 @@ def _run(
             "INGEST_URL": "https://ingest.test/ingest/v1/",
             "AGENT_ID": "agent-1",
             "INGEST_API_KEY": "ingest-key",
+            **(env or {}),
         },
     )
     assert done.returncode == 0, done.stderr
@@ -54,13 +66,15 @@ def _room_check(sender: str, account: str = "default") -> dict:
     return {"global": _ROOM_GATE, "event": {"accountId": account, "channelId": "C0ROOM", "senderId": sender}}
 
 
-def _dispatch(sender: str, text: str, *, group: bool = True, session: str | None = None) -> dict:
+def _dispatch(
+    sender: str, text: str, *, group: bool = True, session: str | None = None, account: str = "default"
+) -> dict:
     session = session or (_ROOM if group else _DM)
     event = {"channel": "slack", "senderId": sender, "content": text, "isGroup": group, "sessionKey": session}
     return {
         "hook": "before_dispatch",
         "event": event,
-        "ctx": {"accountId": "default", "conversationId": "C0ROOM" if group else "D0BOT1"},
+        "ctx": {"accountId": account, "conversationId": "C0ROOM" if group else "D0BOT1"},
     }
 
 
@@ -423,3 +437,77 @@ def test_the_next_turn_in_a_thread_gets_the_bot_messages_the_agent_did_not_answe
     assert_that(output["results"][3], equal_to(_DROPPED))
     assert_that(output["results"][6], equal_to(_DROPPED))
     assert_that(output["results"][7:], equal_to([{"prependContext": missed}, {"prependContext": missed}, None, None]))
+
+
+_BOT = "0000000a-0000-4000-8000-00000000000a"
+
+
+def _bot_thread(number: int) -> str:
+    return f"agent:{_BOT}:slack:channel:c0room:thread:{number}.0"
+
+
+def _bot_secrets(tmp_path: Path, agent_id: str = _BOT) -> dict:
+    secrets = tmp_path / "bots" / _BOT
+    secrets.mkdir(parents=True)
+    for name, value in {
+        "AGENT_ID": agent_id,
+        "SLACK_BOT_TOKEN": "xoxb-bot",
+        "INGEST_API_KEY": "bot-ingest-key",
+    }.items():
+        (secrets / name).write_text(value)
+    return {"BOT_SECRET_ROOT": str(tmp_path / "bots")}
+
+
+def test_a_bot_answers_other_bots_by_its_own_policy_not_its_agents(tmp_path: Path) -> None:
+    steps = [_room_check("U0BOT1", _BOT), _room_check("U0BOT1"), _room_check("U0BOT2", _BOT)]
+
+    output = _run(steps, tmp_path, _OFF, agents={_BOT: _ALLOWLIST})
+
+    assert_that(output["results"], equal_to([True, False, False]))
+
+
+def test_a_bot_looks_up_senders_and_checks_conversations_with_its_own_keys(tmp_path: Path) -> None:
+    steps = [
+        _room_check("U0BOT1", _BOT),
+        _dispatch("U0PAT", "hi", session=_bot_thread(9), account=_BOT),
+        *(_dispatch("U0BOT1", f"update {n}", session=_bot_thread(n), account=_BOT) for n in range(3)),
+        _room_check("U0BOT1"),
+        _dispatch("U0BOT1", "update for the agent", session=_thread(5)),
+    ]
+
+    output = _run(
+        steps,
+        tmp_path,
+        _OPEN,
+        _IS_PERSON,
+        [{"verdict": "stuck"}],
+        agents={_BOT: _ALLOWLIST},
+        env=_bot_secrets(tmp_path),
+    )
+
+    assert_that(output["results"], equal_to([True, None, None, _PAUSE, _DROPPED, True, None]))
+    [lookup] = [request for request in output["requests"] if request.get("method") == "users.info"]
+    assert_that(lookup["authorization"], equal_to("Bearer xoxb-bot"))
+    [check] = _checks(output)
+    assert_that(check["url"], equal_to(f"https://ingest.test/ingest/v1/agents/{_BOT}/bot-conversation/check"))
+    assert_that(check["authorization"], equal_to("Bearer bot-ingest-key"))
+
+
+def test_a_bot_without_its_own_secrets_looks_nobody_up_and_checks_nothing(tmp_path: Path) -> None:
+    steps = [
+        _room_check("U0BOT1", _BOT),
+        _dispatch("U0PAT", "hi", session=_bot_thread(9), account=_BOT),
+        *(_dispatch("U0BOT1", f"update {n}", session=_bot_thread(n), account=_BOT) for n in range(2)),
+    ]
+
+    output = _run(
+        steps,
+        tmp_path,
+        _OFF,
+        _IS_PERSON,
+        agents={_BOT: _ALLOWLIST},
+        env=_bot_secrets(tmp_path, agent_id="another-agent"),
+    )
+
+    assert_that(output["results"], equal_to([True, None, None, None]))
+    assert_that(output["requests"], equal_to([]))

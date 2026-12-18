@@ -15,6 +15,7 @@ from api.domains.agents.builders import (
     build_openclaw_gateway_config,
     container_resources,
     native_discord_channel,
+    native_slack_bot_access,
     native_slack_channel,
     native_telegram_channel,
     runtime_teams_channel,
@@ -453,3 +454,73 @@ def test_startup_installs_the_bot_env_plugin_only_for_a_parent_with_bots():
     install = START_SH.index('cp /app/config/agentbarn-bot-env-index.js "$BOT_ENV_DIR/index.js"')
 
     assert guard < install < START_SH.index("exec openclaw gateway")
+
+
+_ALLOWLIST_SLACK = {"bot_policy": "allowlist", "allowed_bot_ids": ["U0THEO"]}
+_OPEN_SLACK = {"bot_policy": "open"}
+
+
+def _slack_access(config):
+    return config["plugins"]["entries"].get("agentbarn-slack-access")
+
+
+def _with_bot_access(settings):
+    return {"slack": native_slack_channel({**BOT_SLACK, **settings})}
+
+
+def _bot_with_access(bot_id, slot, settings):
+    channels = _with_bot_access(settings)
+    overlay = build_openclaw_gateway_config(
+        "litellm/gpt-5-mini", PROXY, channels, slack_bot_access=native_slack_bot_access(settings)
+    )
+    return OpenClawBot(id=bot_id, slot=slot, overlay=overlay)
+
+
+def test_each_agent_and_bot_keeps_its_own_slack_bot_access():
+    parent = build_openclaw_gateway_config(
+        "litellm/gpt-5",
+        PROXY,
+        {"slack": native_slack_channel({**PARENT_SLACK, **_OPEN_SLACK})},
+        slack_bot_access=native_slack_bot_access(_OPEN_SLACK),
+    )
+    bots = [_bot_with_access(BOT_A, 1, _ALLOWLIST_SLACK), _bot(BOT_B, 2, {"slack": native_slack_channel(BOT_SLACK)})]
+
+    config = multi_agent_gateway_config(parent, bots)
+
+    assert config["plugins"]["allow"].count("agentbarn-slack-access") == 1
+    assert config["plugins"]["load"]["paths"].count(f"{STATE}/local-plugins/agentbarn-slack-access") == 1
+    assert _slack_access(config) == {
+        "enabled": True,
+        "hooks": {"allowConversationAccess": True},
+        "config": {
+            "agents": {
+                "main": {"policy": "open", "allowed": []},
+                str(BOT_A): {"policy": "allowlist", "allowed": ["U0THEO"]},
+                str(BOT_B): {"policy": "off", "allowed": []},
+            }
+        },
+    }
+    accounts = config["channels"]["slack"]["accounts"]
+    assert accounts["default"]["allowBots"] == "mentions"
+    assert accounts[str(BOT_A)]["allowBots"] == "mentions"
+    assert "allowBots" not in accounts[str(BOT_B)]
+
+
+def test_a_bots_slack_bot_access_loads_the_plugin_when_the_parent_has_no_slack():
+    parent = _parent({"telegram": native_telegram_channel(PARENT_TELEGRAM)})
+
+    config = multi_agent_gateway_config(parent, [_bot_with_access(BOT_A, 1, _ALLOWLIST_SLACK)])
+
+    assert "agentbarn-slack-access" in config["plugins"]["allow"]
+    assert f"{STATE}/local-plugins/agentbarn-slack-access" in config["plugins"]["load"]["paths"]
+    assert _slack_access(config)["config"] == {"agents": {str(BOT_A): {"policy": "allowlist", "allowed": ["U0THEO"]}}}
+
+
+def test_no_agent_with_slack_loads_no_slack_access_plugin():
+    config = multi_agent_gateway_config(
+        _parent({"telegram": native_telegram_channel(PARENT_TELEGRAM)}),
+        [_bot(BOT_B, 2, {"discord": native_discord_channel({})})],
+    )
+
+    assert _slack_access(config) is None
+    assert "agentbarn-slack-access" not in config["plugins"]["allow"]
