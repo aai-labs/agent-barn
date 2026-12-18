@@ -10,7 +10,7 @@ const SETUP_HINT =
 
 type Schema = Record<string, unknown>;
 
-/** Only a Hermes Agent's own runtime supports a Custom Slack server and Allowed bots; the API refuses the rest. */
+/** Only a Hermes Agent's own runtime supports a Custom Slack server and Bot access; the API refuses the rest. */
 export function offersCustomSlack(agent: { agentType: string; parentAgentId: string | null }): boolean {
   return agent.agentType === "hermes" && !agent.parentAgentId;
 }
@@ -75,7 +75,9 @@ export function connectionForm(
   { custom, manifest, allowedBots }: { custom: boolean; manifest: object | null; allowedBots: boolean },
 ): ConnectionForm {
   const slackSchema = withoutServerAddress(platform.settingsSchema);
-  const settingsSchema = allowedBots ? slackSchema : withoutProperty(slackSchema, "allowedBotIds");
+  const settingsSchema = allowedBots
+    ? slackSchema
+    : withoutProperty(withoutProperty(slackSchema, "botPolicy"), "allowedBotIds");
   if (!custom) {
     return {
       custom,

@@ -52,8 +52,10 @@ class _BotChat:
 class BotGate:
     """Which Slack bots reach the Agent, and how long they can talk in a channel without a person."""
 
-    def __init__(self, allowed: frozenset[str], mention_text, inline_text, check):
-        self._allowed = allowed
+    def __init__(self, policy: str, allowed: frozenset[str], mention_text, inline_text, check):
+        self._open = policy == "open"
+        self._allowed = allowed if policy == "allowlist" else frozenset()
+        self._admitted: set[str] = set()
         self._mention_text = mention_text
         self._inline_text = inline_text
         self._check = check
@@ -61,10 +63,13 @@ class BotGate:
         self._people: set[tuple[str | None, str]] = set()
 
     def is_from_bot(self, event) -> bool:
-        return event.source.user_id in self._allowed
+        return self.is_bot_user(event.source.user_id)
+
+    def is_bot_user(self, user_id) -> bool:
+        return user_id in self._allowed or user_id in self._admitted
 
     async def admits(self, adapter, event, payload) -> bool:
-        """Whether a raw Slack message may come in: it is from a person, or an allowed bot in a channel."""
+        """Whether a raw Slack message may come in: it is from a person, or a bot Bot access lets in, in a channel."""
         message = event.get("message") if event.get("subtype") == "message_changed" else event
         if not isinstance(message, dict):
             return True
@@ -79,11 +84,17 @@ class BotGate:
                 return False
             return True
         is_bot = adapter._event_declares_bot_sender(message)
-        if not is_bot and self._allowed and user_id:
+        if not is_bot and (self._allowed or self._open) and user_id:
             is_bot = await adapter._resolve_user_is_bot(user_id, chat_id=channel_id, team_id=team_id)
+        if is_bot and self._open and user_id:
+            if channel_id.startswith("D"):
+                logger.info("agentbarn-slack-access ignored a direct message from bot %s", user_id)
+                return False
+            self._admitted.add(user_id)
+            return True
         if is_bot and agent_id and f"<@{agent_id}>" in self._mention_text(message):
             logger.info(
-                "agentbarn-slack-access ignored bot %s in %s: not in Allowed bots",
+                "agentbarn-slack-access ignored bot %s in %s: Bot access doesn't let it in",
                 user_id or message.get("bot_id"),
                 channel_id,
             )
@@ -283,7 +294,7 @@ class BotTurns:
 
 
 def _is_bot_profile(path: Path) -> bool:
-    """Whether this copy is installed in a Bot's profile. Bots can't have Allowed bots."""
+    """Whether this copy is installed in a Bot's profile. Bots can't have Bot access."""
     return len(path.parents) > 3 and path.parents[3].name == "profiles"
 
 
@@ -381,9 +392,12 @@ def _apply_rules(ctx, slack):
     GatewayAuthorizationMixin._is_user_authorized = authorize
 
     is_parent = not _is_bot_profile(Path(__file__).resolve())
-    bot_ids = os.environ.get("AGENTBARN_SLACK_ALLOWED_BOTS", "") if is_parent else ""
+    bot_policy = os.environ.get("AGENTBARN_SLACK_BOT_POLICY", "off") if is_parent else "off"
+    bot_ids = os.environ.get("AGENTBARN_SLACK_ALLOWED_BOTS", "")
     allowed_bots = frozenset(filter(None, bot_ids.split(",")))
-    gate = BotGate(allowed_bots, slack._slack_mention_detection_text, neutralize_untrusted_inline_text, _check_with_api)
+    gate = BotGate(
+        bot_policy, allowed_bots, slack._slack_mention_detection_text, neutralize_untrusted_inline_text, _check_with_api
+    )
 
     def handles_bots(adapter):
         return is_parent and adapter._owner_profile is None
@@ -405,7 +419,7 @@ def _apply_rules(ctx, slack):
     @wraps(mark_read)
     def mark_read_except_bots(adapter, channel_id, thread_ts, user_id, watermark_ts, team_id=""):
         """Hermes marks a thread as read during intake, before the gate has decided on a bot's message."""
-        if user_id not in allowed_bots or not handles_bots(adapter):
+        if not gate.is_bot_user(user_id) or not handles_bots(adapter):
             mark_read(adapter, channel_id, thread_ts, user_id, watermark_ts, team_id)
 
     def mark_bot_message(adapter, event, *, read):
@@ -449,7 +463,7 @@ def _apply_rules(ctx, slack):
                 assistant_response,
             )
 
-    if allowed_bots:
+    if bot_policy in ("open", "allowlist"):
         SlackAdapter.handle_message = handle_message
         SlackAdapter._set_thread_watermark = mark_read_except_bots
         ctx.register_hook("post_llm_call", remember_reply)

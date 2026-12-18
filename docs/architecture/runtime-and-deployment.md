@@ -167,16 +167,25 @@ button handling. Only a confirmed private channel may use the channel policy;
 failed or inconclusive lookups deny access. Confirmed private-channel identities
 are cached for the runtime process.
 
-By default Native Hermes Slack ignores every other Slack bot. A Connection's
-**Allowed bots** (`allowed_bot_ids`, user IDs) lets chosen bots in, on Hermes
-Agents that aren't Bots. The builder then sets Hermes'
-`platforms.slack.extra.allow_bots` to `mentions`, so a bot needs an @mention in
-every message, and passes the list as `AGENTBARN_SLACK_ALLOWED_BOTS`. It doesn't
-use `SLACK_ALLOW_BOTS`, which is process-wide and would reach the pod's Bots. The
-`agentbarn-slack-access` plugin enforces the list:
+A Connection's **Bot access** (`bot_policy`) decides which other Slack bots reach
+the Agent, on Hermes Agents that aren't Bots:
 
-- Before files are downloaded, it drops bots that aren't listed and every bot's
-  direct messages. A refused bot that mentioned the Agent is logged without its text.
+- **Off**, the default and not stored, ignores every bot.
+- **Open** lets in any bot.
+- **Allowlist** lets in only the **Allowed bots** (`allowed_bot_ids`, user IDs). An
+  empty list lets in none.
+
+When the policy can let a bot in, the builder sets Hermes'
+`platforms.slack.extra.allow_bots` to `mentions`, so a bot needs an @mention in every
+message. It passes the policy as `AGENTBARN_SLACK_BOT_POLICY`, and the list, under
+Allowlist only, as `AGENTBARN_SLACK_ALLOWED_BOTS`. It doesn't use `SLACK_ALLOW_BOTS`,
+which is process-wide and would reach the pod's Bots. The `agentbarn-slack-access`
+plugin enforces the policy:
+
+- Before files are downloaded, it drops bots the policy doesn't let in and every
+  bot's direct messages. A refused bot that mentioned the Agent is logged without its
+  text. A sender counts as a bot when its message carries a `bot_id` or Hermes' cached
+  Slack lookup says so. A failed lookup counts as a person.
 - A bot's message can't run commands or answer approvals.
 - It follows bot messages per channel, across bots and threads, in a wrapper on
   `SlackAdapter.handle_message`, after Hermes removes duplicate events and before

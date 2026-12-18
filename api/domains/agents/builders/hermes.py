@@ -434,6 +434,14 @@ def bot_gateway_config(
     return profile
 
 
+def slack_bot_policy(settings: dict) -> str:
+    """Which Slack bots the Agent answers: off, open, or allowlist when it lists any."""
+    policy = settings.get("bot_policy", "off")
+    if policy == "allowlist" and not settings.get("allowed_bot_ids"):
+        return "off"
+    return policy
+
+
 def native_slack_env(
     settings: dict,
     credentials: dict,
@@ -462,8 +470,9 @@ def native_slack_env(
     }
     if settings.get("group_policy", "allowlist") == "allowlist":
         env["SLACK_ALLOWED_CHANNELS"] = ",".join(settings.get("channel_ids") or [])
-    if allowed_bots := settings.get("allowed_bot_ids"):
-        env["AGENTBARN_SLACK_ALLOWED_BOTS"] = ",".join(allowed_bots)
+    env["AGENTBARN_SLACK_BOT_POLICY"] = slack_bot_policy(settings)
+    if env["AGENTBARN_SLACK_BOT_POLICY"] == "allowlist":
+        env["AGENTBARN_SLACK_ALLOWED_BOTS"] = ",".join(settings["allowed_bot_ids"])
     if api_url := settings.get("api_url"):
         # Read by agentbarn-slack-compat, which routes only calls carrying these tokens.
         env["AGENTBARN_SLACK_COMPAT_API_URL"] = api_url

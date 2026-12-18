@@ -209,7 +209,7 @@ def test_platform_catalog_lists_the_shipped_plugins() -> None:
                 assert_that("agent_initiated_delivery" in native["capabilities"], equal_to(False))
                 assert_that("interactive_components" in native["capabilities"], equal_to(False))
             slack = next(item for item in catalogue if item["key"] == "slack")
-            assert_that(slack["schema_version"], equal_to(2))
+            assert_that(slack["schema_version"], equal_to(3))
             assert_that(slack["settings_schema"]["properties"], not_(has_key("verbose_mode")))
             discord = next(item for item in catalogue if item["key"] == "discord")
             assert_that(discord["schema_version"], equal_to(2))
@@ -2152,13 +2152,18 @@ def test_allowed_slack_bots_are_accepted_only_on_a_hermes_agent() -> None:
                 json={"settings": allowed["settings"], "revision": openclaw_slack.json()["revision"]},
                 headers=_auth(context),
             )
+            opened = client.patch(
+                f"{_base(context)}/{openclaw_slack.json()['id']}",
+                json={"settings": {"bot_policy": "open"}, "revision": openclaw_slack.json()["revision"]},
+                headers=_auth(context),
+            )
 
         with then("only the Hermes Agent keeps it; an empty list works everywhere"):
             assert_that(hermes.status_code, equal_to(status.HTTP_201_CREATED))
             assert_that(hermes.json()["settings"]["allowed_bot_ids"], equal_to(["U0BOT1"]))
-            for refused in (bot, openclaw, updated):
+            for refused in (bot, openclaw, updated, opened):
                 assert_that(refused.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-                assert_that(refused.json()["detail"], contains_string("Allowed bots"))
+                assert_that(refused.json()["detail"], contains_string("Bot access and Allowed bots"))
             assert_that(openclaw_slack.status_code, equal_to(status.HTTP_201_CREATED))
 
 

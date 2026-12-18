@@ -5,6 +5,7 @@ from typing import Any
 from unittest.mock import MagicMock
 from uuid import UUID
 
+import pytest
 import yaml
 from kubernetes import client
 
@@ -27,6 +28,7 @@ from api.domains.agents.builders import (
     native_telegram_env,
     native_whatsapp_env,
     runtime_teams_env,
+    slack_bot_policy,
 )
 from api.domains.agents.builders.artifacts import (
     ARTIFACT_INSTRUCTIONS,
@@ -1341,21 +1343,37 @@ def test_slack_itself_gets_no_compat_plugin() -> None:
 def test_allowed_slack_bots_must_mention_the_agent() -> None:
     credentials = {"bot_token": "xoxb-1", "app_token": "xapp-1"}
 
-    env = native_slack_env({"allowed_bot_ids": ["U0BOT1", "U0BOT2"]}, credentials)
+    env = native_slack_env({"bot_policy": "allowlist", "allowed_bot_ids": ["U0BOT1", "U0BOT2"]}, credentials)
     config = build_hermes_gateway_config(
         "litellm/gpt-5", "http://litellm:4000", native_slack=True, slack_allowed_bots=True
     )
 
+    assert env["AGENTBARN_SLACK_BOT_POLICY"] == "allowlist"
     assert env["AGENTBARN_SLACK_ALLOWED_BOTS"] == "U0BOT1,U0BOT2"
     assert "SLACK_ALLOW_BOTS" not in env
     assert config["platforms"]["slack"]["extra"]["allow_bots"] == "mentions"
 
 
-def test_without_allowed_slack_bots_hermes_ignores_every_bot() -> None:
-    env = native_slack_env({"allowed_bot_ids": []}, {"bot_token": "xoxb-1", "app_token": "xapp-1"})
+@pytest.mark.parametrize(
+    ("settings", "policy"),
+    [
+        ({"bot_policy": "open", "allowed_bot_ids": ["U0BOT1"]}, "open"),
+        ({"bot_policy": "off", "allowed_bot_ids": ["U0BOT1"]}, "off"),
+        ({"allowed_bot_ids": ["U0BOT1"]}, "off"),
+        ({"bot_policy": "allowlist", "allowed_bot_ids": []}, "off"),
+    ],
+)
+def test_the_bot_list_reaches_hermes_only_under_allowlist(settings: dict, policy: str) -> None:
+    env = native_slack_env(settings, {"bot_token": "xoxb-1", "app_token": "xapp-1"})
+
+    assert slack_bot_policy(settings) == policy
+    assert env["AGENTBARN_SLACK_BOT_POLICY"] == policy
+    assert "AGENTBARN_SLACK_ALLOWED_BOTS" not in env
+
+
+def test_without_bot_access_hermes_ignores_every_bot() -> None:
     config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000", native_slack=True)
 
-    assert "AGENTBARN_SLACK_ALLOWED_BOTS" not in env
     assert "allow_bots" not in config["platforms"]["slack"]["extra"]
 
 

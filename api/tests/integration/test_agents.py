@@ -3131,7 +3131,7 @@ def test_start_hermes_agent_lets_allowed_slack_bots_mention_it() -> None:
                 agent_id=context.agent.id,
                 platform_key="slack",
                 display_name="Native slack",
-                settings={"group_policy": "open", "allowed_bot_ids": ["U0BOT1"]},
+                settings={"group_policy": "open", "bot_policy": "allowlist", "allowed_bot_ids": ["U0BOT1"]},
                 credentials_encrypted=encrypt_token(json.dumps(credentials), TEST_ENCRYPTION_KEY),
             )
         )

@@ -50,6 +50,15 @@ unchanged. Downgrade retains created Organizations and Memberships to preserve u
 work. It makes no external calls; existing reconciliation and first-Agent-key
 provisioning apply. See [Identity and Organizations](../features/identity-and-organizations.md#organization-creation-and-membership-flows).
 
+Migration `b7e4c19a2d58` gives every Slack Connection with a filled **Allowed bots** list
+the Bot access policy Allowlist, so those Agents keep answering the same bots. Every other
+Slack Connection stays Off, which is not stored, and keeps ignoring bots. All Slack
+Connections move to `schema_version` 3. API replicas still on the previous image can't read a
+Connection the migration changed until they are replaced. Downgrade removes the policy, and
+keeps a list only under Allowlist on a Hermes Agent that isn't a Bot, the only place the
+previous release enforces one. See
+[Mention gating](../architecture/runtime-and-deployment.md#mention-gating).
+
 Migration `e7a3c9b1d5f2` requests artifact storage for every live Agent that has no
 `artifact_bucket` row, which is every Agent created before Agent creation requested it.
 It is a one-time data backfill: it writes PENDING rows only, makes no Garage calls, and

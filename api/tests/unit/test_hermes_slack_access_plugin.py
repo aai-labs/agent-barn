@@ -50,7 +50,12 @@ def check():
 
 @pytest.fixture
 def gate(plugin, check):
-    return plugin.BotGate(frozenset({_ALLOWED, _ALLOWED_TOO}), lambda message: message.get("text", ""), _inline, check)
+    return _gate(plugin, "allowlist", check)
+
+
+def _gate(plugin, policy, check=None):
+    allowed = frozenset({_ALLOWED, _ALLOWED_TOO})
+    return plugin.BotGate(policy, allowed, lambda message: message.get("text", ""), _inline, check)
 
 
 def _inline(text, max_chars=240):
@@ -142,13 +147,41 @@ def test_a_refused_bot_is_logged_only_when_it_addressed_the_agent(gate, caplog) 
     assert "U0OTHER" in caplog.text and "C1" in caplog.text and "scan" not in caplog.text
 
 
-def test_without_allowed_bots_people_cost_no_extra_lookup(plugin) -> None:
-    gate = plugin.BotGate(frozenset(), lambda message: message.get("text", ""), _inline, None)
+def test_with_bot_access_off_no_bot_comes_in_and_people_cost_no_extra_lookup(plugin) -> None:
+    gate = _gate(plugin, "off")
     adapter = _adapter()
 
     assert _admits(gate, adapter, _slack("U1")) is True
+    assert _admits(gate, adapter, _slack(_ALLOWED, bot_id="B1")) is False
     assert _admits(gate, adapter, _slack("U0OTHER", bot_id="B2")) is False
     adapter._resolve_user_is_bot.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("event", "admitted"),
+    [
+        (_slack("U0OTHER", bot_id="B2"), True),
+        (_slack("U0UNMARKED"), True),
+        (_slack("U1"), True),
+        (_slack("", bot_id="B3"), False),
+        (_slack("U0OTHER", channel="D1", bot_id="B2"), False),
+        ({"subtype": "message_changed", "channel": "C1", "message": _slack("U0OTHER", bot_id="B2")}, True),
+    ],
+)
+def test_open_bot_access_lets_any_bot_into_a_channel(plugin, event, admitted) -> None:
+    assert _admits(_gate(plugin, "open"), _adapter(bots=("U0UNMARKED",)), event) is admitted
+
+
+def test_a_bot_open_bot_access_let_in_is_checked_like_an_allowed_one(plugin, check) -> None:
+    gate, adapter = _gate(plugin, "open", check), _adapter(bots=("U0UNMARKED",))
+    bot, person = _event("U0UNMARKED"), _event("U1")
+
+    assert _admits(gate, adapter, _slack("U0UNMARKED")) and _admits(gate, adapter, _slack("U1"))
+    assert _answers(gate, adapter, bot) and _answers(gate, adapter, _event("U0UNMARKED"))
+    assert _answers(gate, adapter, person)
+    assert gate.is_from_bot(bot) and not gate.is_from_bot(person)
+    assert bot.allow_gateway_control is False and person.allow_gateway_control is True
+    assert len(check.asked) == 1
 
 
 def test_bots_lose_commands_and_approvals_and_people_keep_them(gate) -> None:

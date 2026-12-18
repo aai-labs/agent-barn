@@ -2442,16 +2442,21 @@ test.describe("Agent Detail Page — Channels tab", () => {
     await expect(agentDetailPage.selectPlatformButton("Custom Slack")).toHaveCount(0);
   });
 
-  test("saves Allowed bots on a Hermes Agent's Slack Connection", async ({ page }) => {
+  test("saves Bot access and Allowed bots on a Hermes Agent's Slack Connection", async ({ page }) => {
     await dataSupportPage.agents.interceptGetAgentRequest({ body: { ...mockAgent, agent_type: "hermes", status: "STOPPED" } });
     await serveSavedSlackConnection(page);
 
     await agentDetailPage.editConnectionButton("Team Slack").click();
+    await expect(page.getByRole("combobox", { name: "Bot access" })).toContainText("Off");
+    await page.getByRole("combobox", { name: "Bot access" }).click();
+    await page.getByRole("option", { name: "Allowlist", exact: true }).click();
     await agentDetailPage.connectionSettingsInput("Allowed bots").fill("U0BOT1");
     await agentDetailPage.connectionSettingsInput("Allowed bots").press("Enter");
     const update = agentDetailPage.waitForConnectionMutation("PATCH");
     await agentDetailPage.saveConnectionButton().click();
-    expect((await update).postDataJSON()).toMatchObject({ settings: { allowed_bot_ids: ["U0BOT1"] } });
+    expect((await update).postDataJSON()).toMatchObject({
+      settings: { bot_policy: "allowlist", allowed_bot_ids: ["U0BOT1"] },
+    });
   });
 
   async function pickTheOnlyBot(page: Page) {
@@ -2487,7 +2492,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
     expect((await create).postDataJSON()).toMatchObject({ settings: { allowed_bot_ids: ["U0BOT1"] } });
   });
 
-  test("offers Allowed bots only to a Hermes Agent's own runtime", async () => {
+  test("offers Bot access and Allowed bots only to a Hermes Agent's own runtime", async ({ page }) => {
     for (const [agent, fields] of [
       [{ agent_type: "hermes" }, 1],
       [{ agent_type: "openclaw" }, 0],
@@ -2497,6 +2502,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
       await agentDetailPage.selectPlatformButton("Slack").click();
       await expect(agentDetailPage.connectionSettingsInput("Allowed channels")).toBeVisible();
       await expect(agentDetailPage.connectionSettingsInput("Allowed bots")).toHaveCount(fields);
+      await expect(page.getByRole("combobox", { name: "Bot access" })).toHaveCount(fields);
     }
   });
 

@@ -30,10 +30,11 @@ def _run(image: str, settings: dict, expected: list[str], mode: str) -> None:
         build_hermes_config_map,
         build_hermes_gateway_config,
         native_slack_env,
+        slack_bot_policy,
     )
 
     config = build_hermes_gateway_config(
-        "m/m", "http://x", native_slack=True, slack_allowed_bots=bool(settings.get("allowed_bot_ids"))
+        "m/m", "http://x", native_slack=True, slack_allowed_bots=slack_bot_policy(settings) != "off"
     )
     data = build_hermes_config_map(UUID(int=1), UUID(int=2), "test", "", "", "", "", "", "", "", config).data
     env = native_slack_env(settings, {"bot_token": "xoxb-test", "app_token": "xapp-test"})
@@ -76,9 +77,12 @@ def host(image: str) -> None:
             elif channels:
                 expected.add("channel mention")
             _run(image, settings, sorted(expected), "--check")
+    listed = {"bot_policy": "allowlist", "allowed_bot_ids": ["UALLOWED"]}
+    _run(image, {"group_policy": "open", **listed}, [], "--check-bots")
+    _run(image, {"group_policy": "allowlist", **listed}, [], "--check-bots")
+    _run(image, {"group_policy": "open", "bot_policy": "open"}, [], "--check-bots")
     _run(image, {"group_policy": "open", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-bots")
-    _run(image, {"group_policy": "allowlist", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-bots")
-    _run(image, {"group_policy": "open", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-unread")
+    _run(image, {"group_policy": "open", **listed}, [], "--check-unread")
     for group_policy in ("open", "allowlist"):
         _run(image, {"group_policy": group_policy}, [], "--check-guard")
     print("hermes slack access contract ok")
@@ -471,8 +475,27 @@ def check_bots() -> None:
             assert not refused, "a closed channel let a bot in"
         adapter.send.assert_not_awaited()
 
+    async def open_to_bots():
+        marked = {"bot_id": "B2", "app_id": "A2", "channel": "C5"}
+        (bot,) = await post("UOTHER", **marked)
+        assert not bot.allow_gateway_control, "a bot Open let in can run commands"
+        (unmarked,) = await post("UUNMARKED", channel="C5")
+        assert not unmarked.allow_gateway_control, "an unmarked bot came in as a person"
+        assert not await post("UOTHER", "hello", **marked), "a bot came in without a mention"
+        assert not await post("UOTHER", channel="D1", channel_type="im", bot_id="B2"), "a bot's DM came in"
+        assert len(asked) == 1, "the second bot message was not checked"
+
+    async def off():
+        assert not await post("UALLOWED", bot_id="B1", app_id="A1"), "Bot access Off let a listed bot in"
+        adapter.send.assert_not_awaited()
+
     async def everything():
-        if json.loads(os.environ["SLACK_CASE"])["settings"]["group_policy"] == "allowlist":
+        settings = json.loads(os.environ["SLACK_CASE"])["settings"]
+        if settings.get("bot_policy", "off") == "off":
+            return await off()
+        if settings["bot_policy"] == "open":
+            return await open_to_bots()
+        if settings["group_policy"] == "allowlist":
             return await closed()
         await scenario()
         await waiting()

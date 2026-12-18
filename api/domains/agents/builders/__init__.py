@@ -19,6 +19,7 @@ from .hermes import (
     native_telegram_env,
     native_whatsapp_env,
     runtime_teams_env,
+    slack_bot_policy,
     with_passthrough_placeholders,
 )
 from .openclaw import (
@@ -81,6 +82,7 @@ __all__ = [  # noqa: RUF022 - grouped by runtime (common/openclaw/hermes), not a
     "build_hermes_gateway_config",
     "native_discord_env",
     "native_slack_env",
+    "slack_bot_policy",
     "native_telegram_env",
     "native_whatsapp_env",
     "agentbarn_telegram_env",
