@@ -22,6 +22,13 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 
 ## Changes
 
+### 2026-12-18 — AF-558 (fewer false flags)
+
+- Fixed: the model-rate signals count only the Agent's own work. Decision-model calls (Listen-in screening, the activity review, classification) and model listings billed to its key are left out like memory processing; on staging they were up to 40% of a flagged Agent's model calls.
+- Changed: the token rate's floor is 200,000 tokens an hour, not 50,000. Every turn carries about 23,000 tokens, so three turns flagged an Agent that usually takes one.
+- Changed: the activity review judges what a call would do, not the runtime's safety hold on it, and is told a held call did not run.
+- Changed: an Agent's Unusual activity tab opens on Needs review with a Status filter, as the Organization page does, and its list endpoint takes `status`.
+
 ### 2026-12-16 — the activity review every 15 minutes
 
 - Changed: the review runs every 15 minutes as the `activity-review` job, not every minute as its own Deployment ([platform jobs](../platform-jobs/CHANGELOG.md)). Activity is judged, and a critical one quarantined, up to about 16 minutes after it is stored.

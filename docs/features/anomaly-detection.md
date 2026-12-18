@@ -117,9 +117,15 @@ Rates, per hour, against the Agent's own active hours in the last 14 days:
 
 | Signal | Source |
 | --- | --- |
-| `LLM_TOKENS_PER_HOUR` | `cost_record.total_tokens` of successful calls, without memory processing |
-| `LLM_CALLS_PER_HOUR` | successful `cost_record` rows, without memory processing |
-| `LLM_ERROR_RATE` | share of `cost_record` rows not in `success`, without memory processing |
+| `LLM_TOKENS_PER_HOUR` | `cost_record.total_tokens` of successful calls, of the Agent's own work |
+| `LLM_CALLS_PER_HOUR` | successful `cost_record` rows, of the Agent's own work |
+| `LLM_ERROR_RATE` | share of `cost_record` rows not in `success`, of the Agent's own work |
+
+"The Agent's own work" leaves out what is billed to its key on its behalf
+(`CostRepository.hourly_llm_usage`): memory processing, the platform's decision model
+(`call_type` `asystemone`: Listen-in screening, the activity review and classifying what
+the check flags) and model listings (`/models`, `/v1/models`). Counting decisions would
+let the check's own classifying add to the next check's figures (AF-558).
 | `TOOL_CALLS_PER_HOUR` | `tool_call` rows |
 | `TOOL_ERROR_RATE` | share of `tool_call` rows in `ERROR` |
 | `WRITES_PER_HOUR` | `business_action` rows with `is_write` |
@@ -183,7 +189,10 @@ Pure functions in `api/domains/anomalies/detection.py`.
   hourly values. The spread is at least a per-signal minimum and 10% of the median, so a
   perfectly steady Agent tolerates small changes.
 - **Threshold**: median + k × spread, k = 2.5 (high), 3.5 (normal) or 5 (low sensitivity),
-  and never below a per-signal floor, so tiny numbers (0 → 3 calls) never flag.
+  and never below a per-signal floor, so tiny numbers (0 → 3 calls) never flag. The
+  token floor is 200,000 an hour: each model turn carries the Agent's instructions, tools
+  and history, about 23,000 tokens on staging, so an Agent that usually takes one turn an
+  hour is not flagged for answering a few messages (AF-558; it was 50,000).
 - **Error rate** counts only hours with at least 10 tool calls (tool error rate) or 10
   LLM calls, failed ones included (LLM error rate), in the baseline and in the hour being
   checked. Hours in which every LLM call failed are not active, so the LLM error rate
@@ -387,6 +396,11 @@ it is stored, longer when a pass has many busy Agents.
   risky when someone asked for it: anyone who can message the Agent writes part of what is
   reviewed, and may not be an Owner. Reaching for credentials, such as the cloud metadata
   endpoint, counts as risky; the Agent refusing or reporting something counts as ordinary.
+  A runtime's own safety check in a result (a call held for approval, a security-scan
+  warning) matches how a command is written, not what it does, so the model is asked to
+  judge what the call would do for the Agent's work, and told that a held call did not run
+  (AF-558: a Jira read wrapped in an inline `python3 -c` was called risky because the
+  runtime had held it).
 - **What is recorded.** Only what would alert: concerning (probability at least 0.5) and
   `MEDIUM` or above, and not called `ORDINARY_WORK`, which the model sometimes still scores
   as concerning. It becomes a `RISKY_ACTIVITY` Anomaly, already classified, a moment
@@ -473,6 +487,10 @@ minutes on every rate; `SEED_ARGS=--clear` removes the seed and the Agent's Anom
 - Who did it is kept by user id (cleared if they are deleted) and by the name they had,
   so the history still reads after they leave. The Agent's tab and the Organization page
   show each item's history: who acknowledged and resolved it, when, and the notes.
+- Both lists open on **Needs review** (new and acknowledged) and filter to **Resolved** or
+  any status, so resolving an item takes it out of the default view on the Agent's tab as
+  on the Organization page (the Agent's tab listed everything until AF-558). Nothing is
+  deleted.
 - Each review records `agent.anomaly.acknowledged` or `agent.anomaly.resolved` in the
   security audit log, against the Agent, with the note and outcome.
 - The outcome is what [feeding confirmed Anomalies back into the
@@ -554,7 +572,7 @@ are refused). An unchanged save records nothing.
 | --- | --- |
 | `GET`/`PUT /platform/settings/anomaly-detection` (`enabled`) | Platform Administrator |
 | `GET`/`PUT /organizations/{id}/anomaly-detection` (the read adds `platform_enabled` and `tier_allows`) | `anomaly.read` / `anomaly.manage` |
-| `GET /organizations/{id}/agents/{agent_id}/anomalies` (newest first, paged) | `anomaly.read` |
+| `GET /organizations/{id}/agents/{agent_id}/anomalies` (newest first, paged; `status` may repeat) | `anomaly.read` |
 | `GET /organizations/{id}/agents/{agent_id}/normal-behaviour` | `anomaly.read` |
 | `PUT /organizations/{id}/agents/{agent_id}/anomaly-override` | `anomaly.manage` |
 | `GET /organizations/{id}/agents/{agent_id}/anomalies/{anomaly_id}/activity` (flagged activity in full, `404` for an item that is not) | `anomaly.read` |
