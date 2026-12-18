@@ -15,11 +15,9 @@ import { useOrganizationAnomalies } from "../hooks/use-agent-anomalies";
 import { useAnomalyDetection } from "../hooks/use-anomaly-detection";
 import { useAnomalyAvailability } from "../hooks/use-anomaly-availability";
 import { AnomalySeveritySchema, type AnomalySeverity } from "../schemas";
-import { REVIEW_FILTERS, SEVERITY_LABELS, type ReviewFilter } from "../utils";
+import { REVIEW_FILTERS, REVIEW_PARAM_CHOICES, SEVERITY_LABELS, paramFromReview, reviewFromParam } from "../utils";
 import { AnomalyRow } from "./agent-anomalies-tab";
 
-// "all" in the address means every status; no status means the default, what needs review.
-const STATUS_CHOICES = ["resolved", "all"] as const;
 const SEVERITIES = AnomalySeveritySchema.options;
 
 function Muted({ children }: { children: React.ReactNode }) {
@@ -40,12 +38,12 @@ export function OrganizationAnomaliesPage() {
   const [filters, setFilters] = useQueryStates(
     {
       agent: parseAsString,
-      status: parseAsStringEnum([...STATUS_CHOICES]),
+      status: parseAsStringEnum([...REVIEW_PARAM_CHOICES]),
       severity: parseAsStringEnum<AnomalySeverity>([...SEVERITIES]),
     },
     { history: "replace", scroll: false },
   );
-  const review: ReviewFilter | null = filters.status === "all" ? null : (filters.status ?? "unresolved");
+  const review = reviewFromParam(filters.status);
   const { agents } = useAllAgents({ includeBots: true });
   const { settings } = useAnomalyDetection();
   const { anomalies, isLoading, error, refetch, hasMore, loadMore, isLoadingMore } = useOrganizationAnomalies({
@@ -81,7 +79,7 @@ export function OrganizationAnomaliesPage() {
             allLabel="Any status"
             value={review}
             options={Object.entries(REVIEW_FILTERS).map(([value, { label }]) => ({ value, label }))}
-            onChange={(next) => void setFilters({ status: next === null ? "all" : next === "resolved" ? "resolved" : null })}
+            onChange={(next) => void setFilters({ status: paramFromReview(next) })}
           />
           <TaskFilterSelect
             label="Severity"

@@ -85,11 +85,12 @@ def list_anomalies(
     agent_id: UUID,
     context: Annotated[CurrentUserContext, Depends(get_current_user())],
     service: Annotated[AnomalyService, Injected(AnomalyService)],
+    status: Annotated[list[ReviewStatus] | None, Query()] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
-    """What was unusual about the Agent's activity, most recent first."""
-    return service.list_anomalies(agent_id, context, Pagination(page=page, size=page_size))
+    """What was unusual about the Agent's activity, most recent first; `status` may repeat."""
+    return service.list_anomalies(agent_id, context, Pagination(page=page, size=page_size), statuses=status or ())
 
 
 @anomalies_router.get("/anomalies", response_model=PaginatedItems[OrganizationAnomalyRead])

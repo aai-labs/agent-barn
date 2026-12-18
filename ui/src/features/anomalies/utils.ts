@@ -14,8 +14,8 @@ export const anomaliesKey = {
   platform: () => ["platform-anomaly-settings"] as const,
   detection: (organizationId: string) => ["anomalies", "detection", organizationId] as const,
   agent: (organizationId: string, agentId: string) => ["anomalies", "agent", organizationId, agentId] as const,
-  list: (organizationId: string, agentId: string) =>
-    ["anomalies", "agent", organizationId, agentId, "list"] as const,
+  list: (organizationId: string, agentId: string, statuses: readonly string[] = []) =>
+    ["anomalies", "agent", organizationId, agentId, "list", statuses] as const,
   normal: (organizationId: string, agentId: string) =>
     ["anomalies", "agent", organizationId, agentId, "normal"] as const,
   activity: (organizationId: string, agentId: string, anomalyId: string) =>
@@ -23,12 +23,24 @@ export const anomaliesKey = {
   organization: (organizationId: string, filters: object) => ["anomalies", "organization", organizationId, filters] as const,
 };
 
-/** The Organization page's status choices, and the review statuses each one lists. */
+/** The status choices on the Organization page and an Agent's tab, and the review statuses each one lists. */
 export const REVIEW_FILTERS = {
   unresolved: { label: "Needs review", statuses: ["NEW", "ACKNOWLEDGED"] },
   resolved: { label: "Resolved", statuses: ["RESOLVED"] },
 } as const;
 export type ReviewFilter = keyof typeof REVIEW_FILTERS;
+
+/** How the status filter is kept in the address: no value is what needs review, "all" is every status. */
+export const REVIEW_PARAM_CHOICES = ["resolved", "all"] as const;
+export type ReviewParam = (typeof REVIEW_PARAM_CHOICES)[number];
+
+export function reviewFromParam(param: ReviewParam | null): ReviewFilter | null {
+  return param === "all" ? null : (param ?? "unresolved");
+}
+
+export function paramFromReview(review: string | null): ReviewParam | null {
+  return review === null ? "all" : review === "resolved" ? "resolved" : null;
+}
 
 /** Agents need activity on this many different days before anything is flagged. */
 export const MIN_ACTIVE_DAYS = 3;
