@@ -96,9 +96,12 @@ _REFRESHABLE_COLUMNS = (
 )
 
 
-# LiteLLM call types an Agent's key is billed for that are not the Agent at work: the
-# platform's decision model (listen-in screening, the activity review, classifying what
-# the anomaly check flags) and model listings.
+# LiteLLM call types an Agent's key is billed for that are not the Agent at work: every
+# call to the platform's decision model (`DecisionService`, such as Listen-in screening,
+# bot-conversation checks, a Task's turn-end hold and schedule intent, the activity review
+# and classifying what the anomaly check flags) and model listings.
+# `test_decision_call_type_litellm_contract.py` checks the decision call type against the
+# pinned LiteLLM.
 _NOT_AGENT_WORK_CALL_TYPES = ("asystemone", "/v1/models", "/models")
 
 
