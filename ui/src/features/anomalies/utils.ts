@@ -30,6 +30,18 @@ export const REVIEW_FILTERS = {
 } as const;
 export type ReviewFilter = keyof typeof REVIEW_FILTERS;
 
+/** How the status filter is kept in the address: no value is what needs review, "all" is every status. */
+export const REVIEW_PARAM_CHOICES = ["resolved", "all"] as const;
+export type ReviewParam = (typeof REVIEW_PARAM_CHOICES)[number];
+
+export function reviewFromParam(param: ReviewParam | null): ReviewFilter | null {
+  return param === "all" ? null : (param ?? "unresolved");
+}
+
+export function paramFromReview(review: string | null): ReviewParam | null {
+  return review === null ? "all" : review === "resolved" ? "resolved" : null;
+}
+
 /** Agents need activity on this many different days before anything is flagged. */
 export const MIN_ACTIVE_DAYS = 3;
 export const BASELINE_DAYS = 14;

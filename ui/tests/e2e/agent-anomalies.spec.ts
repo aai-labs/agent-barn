@@ -362,6 +362,12 @@ test.describe("Agent · Unusual activity", () => {
     await anomaliesPage.chooseStatus("Resolved");
     await expect(anomaliesPage.anomalies()).toHaveCount(1);
     await expect(anomaliesPage.anomalies().first()).toContainText("done.example");
+    await expect(page).toHaveURL(/anomalyStatus=resolved/);
+
+    // The filter is kept in the address, so a reload or a shared link keeps it.
+    await page.reload();
+    await expect(anomaliesPage.anomalies()).toHaveCount(1);
+    await expect(anomaliesPage.anomalies().first()).toContainText("done.example");
 
     await anomaliesPage.chooseStatus("Any status");
     await expect(anomaliesPage.anomalies()).toHaveCount(2);

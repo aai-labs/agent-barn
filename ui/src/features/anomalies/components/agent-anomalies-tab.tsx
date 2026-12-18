@@ -3,6 +3,7 @@
 import { useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
+import { parseAsStringEnum, useQueryState } from "nuqs";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { Badge } from "@/components/badge";
@@ -28,6 +29,7 @@ import {
   CATEGORY_LABELS,
   MIN_ACTIVE_DAYS,
   REVIEW_FILTERS,
+  REVIEW_PARAM_CHOICES,
   SENSITIVITY_HINTS,
   SENSITIVITY_LABELS,
   SEVERITY_BADGES,
@@ -37,8 +39,9 @@ import {
   formatSignalValue,
   isFirstUse,
   isProbablyFine,
+  paramFromReview,
   parseCap,
-  type ReviewFilter,
+  reviewFromParam,
 } from "../utils";
 import { ActivityDetails } from "./activity-details";
 import { AnomalyAlert, errorMessage } from "./anomaly-alert";
@@ -190,8 +193,13 @@ function FlaggedActivity({
   canReview: boolean;
 }) {
   // Opens on what still needs review, as the Organization's page does, so resolved
-  // items stop crowding the list without being deleted.
-  const [review, setReview] = useState<ReviewFilter | null>("unresolved");
+  // items stop crowding the list without being deleted. Kept in the address like that
+  // page's filter, so a reload or a shared link keeps it.
+  const [status, setStatus] = useQueryState(
+    "anomalyStatus",
+    parseAsStringEnum([...REVIEW_PARAM_CHOICES]).withOptions({ history: "replace", scroll: false }),
+  );
+  const review = reviewFromParam(status);
   const { anomalies, isLoading, error, refetch, hasMore, loadMore, isLoadingMore } = useAgentAnomalies(
     agent.id,
     review ? REVIEW_FILTERS[review].statuses : [],
@@ -221,7 +229,7 @@ function FlaggedActivity({
           allLabel="Any status"
           value={review}
           options={Object.entries(REVIEW_FILTERS).map(([value, { label }]) => ({ value, label }))}
-          onChange={(next) => setReview(next as ReviewFilter | null)}
+          onChange={(next) => void setStatus(paramFromReview(next))}
         />
       </header>
       <ChecksOffNotice agent={agent} detectionEnabled={detectionEnabled} />
