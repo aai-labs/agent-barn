@@ -6,6 +6,7 @@ from typing import Annotated
 import anyio.to_thread
 from fastapi import FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi_injector import Injected, attach_injector
 from injector import Injector
 from prometheus_client import REGISTRY
@@ -329,5 +330,9 @@ def create_app(injector: Injector | None = None):
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["*"],
     )
+    # Event streams are left alone by the middleware itself, and a response that sets its own
+    # Content-Encoding (the artifact download) is too. Level 5 costs far less CPU than the
+    # default 9 for nearly the same size.
+    app_v1.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 
     return app_v1
