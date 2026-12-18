@@ -57,7 +57,7 @@ from sqlmodel import Session
 from api.domains.agents.models import Agent, AgentRestorePoint, AgentStatus, RestorePointOrigin, RestorePointStatus
 from api.domains.agents.repository import AgentRepository
 from api.domains.conversations.models import MessageDirection
-from api.domains.environment_health import cluster
+from api.domains.environment_health import cluster, history
 from api.domains.environment_health.models import VolumeUsageLevel, VolumeUsageSource
 from api.domains.environment_health.service import EnvironmentHealthService
 from api.domains.restore_points.repository import RestorePointRepository
@@ -473,6 +473,94 @@ def test_peaks_that_cannot_be_read_leave_the_current_figures():
         assert_that(response.status_code, equal_to(status.HTTP_200_OK))
         lines = {line["resource"]: line for line in response.json()["capacity"]}
         assert_that(lines["limits.cpu"], has_entries(used=10.0, peak=none(), level="ok"))
+
+
+def test_both_peaks_are_read_at_once():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-peaks-together@example.com")]) as context:
+        _quiet_cluster(context)
+        # Each peak query answers only once the other has started: one after the other, the
+        # first waits out the barrier and both peaks are lost.
+        barrier = threading.Barrier(2, timeout=5)
+
+        def answer(promql: str, at):
+            if not promql.startswith("max_over_time("):
+                return []
+            barrier.wait()
+            if promql.startswith("max_over_time(count("):
+                return [PrometheusSample({}, 21.0)]
+            return [PrometheusSample({"kind": "limits", "resource": "cpu"}, 39.6)]
+
+        _prometheus(context).query.side_effect = answer
+
+        lines = {line["resource"]: line for line in _get(context).json()["capacity"]}
+
+        assert_that(lines["pods"], has_entries(peak=21))
+        assert_that(lines["limits.cpu"], has_entries(peak=39.6))
+
+
+def _is_history(promql: str) -> bool:
+    return promql.startswith("max_over_time(") or "kube_pod_container_status_restarts_total" in promql
+
+
+def test_peaks_and_restart_history_are_reused_for_five_minutes_while_the_rest_stays_live(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(history, "monotonic", lambda: clock["now"])
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-history@example.com")]) as context:
+        _quiet_cluster(context)
+        asked: list[str] = []
+        peak = {"pods": 21.0}
+
+        def answer(promql: str, at):
+            asked.append(promql)
+            return [PrometheusSample({}, peak["pods"])] if promql.startswith("max_over_time(count(") else []
+
+        _prometheus(context).query.side_effect = answer
+
+        def load() -> tuple[int, int, float]:
+            asked.clear()
+            lines = {line["resource"]: line for line in _get(context).json()["capacity"]}
+            slow = sum(_is_history(promql) for promql in asked)
+            return slow, len(asked) - slow, lines["pods"]["peak"]
+
+        with when("the page is loaded, and again inside five minutes"):
+            first_slow, first_live, _ = load()
+            peak["pods"] = 30.0
+            clock["now"] += 299
+            second = load()
+
+        with then("only the live queries run again"):
+            assert_that(first_slow, equal_to(3))
+            assert_that(second, equal_to((0, first_live, 21.0)))
+
+        with when("five minutes have passed"):
+            clock["now"] += 2
+            third = load()
+
+        with then("the history is read again"):
+            assert_that(third, equal_to((3, first_live, 30.0)))
+
+
+def test_history_that_could_not_be_read_is_asked_for_again_on_the_next_load():
+    with given([*_BASE_GIVEN, *_platform_admin("env-admin-history-down@example.com")]) as context:
+        _quiet_cluster(context)
+
+        def down(promql: str, at):
+            if _is_history(promql):
+                raise PrometheusError("Prometheus request failed: ReadTimeout")
+            return []
+
+        _prometheus(context).query.side_effect = down
+        assert_that(_sources(_get(context).json())["prometheus"], equal_to("unavailable"))
+
+        _prometheus(context).query.side_effect = lambda promql, at: (
+            [PrometheusSample({}, 21.0)] if promql.startswith("max_over_time(count(") else []
+        )
+        body = _get(context).json()
+
+        assert_that(_sources(body)["prometheus"], equal_to("available"))
+        assert_that({line["resource"]: line["peak"] for line in body["capacity"]}["pods"], equal_to(21))
 
 
 def test_a_pod_oom_killed_through_the_week_is_listed_from_its_restart_history():

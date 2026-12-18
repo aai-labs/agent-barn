@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 from uuid import UUID
@@ -17,6 +17,7 @@ from api.domains.agents.models import PlatformAgentIdentity
 from api.domains.agents.repository import AgentRepository
 from api.domains.conversations.service import ConversationService
 from api.domains.environment_health import cluster, volume_usage
+from api.domains.environment_health.history import RecentRead
 from api.domains.environment_health.models import (
     CapacityLevel,
     CapacityLineRead,
@@ -204,6 +205,12 @@ class EnvironmentHealthService:
     conversation_service: ConversationService
     activity_service: ActivityService
     config: Config
+    # Peaks with no figure at all are a failed read, which the next load asks for again.
+    _peaks: RecentRead[NamespacePeaksRead] = field(
+        init=False,
+        default_factory=lambda: RecentRead(lambda peaks: peaks != NamespacePeaksRead(window_hours=PEAK_WINDOW_HOURS)),
+    )
+    _restarts: RecentRead[list[PrometheusSample]] = field(init=False, default_factory=RecentRead)
 
     def get_health(self) -> EnvironmentHealthRead:
         now = datetime.now(UTC)
@@ -251,11 +258,16 @@ class EnvironmentHealthService:
             if prometheus:
                 alerts_read = pool.submit(repository.firing_alerts, at=now)
                 runtime_read = pool.submit(repository.runtime_health, at=now)
-                restarts_read = pool.submit(repository.restart_history, at=now, window_days=RESTART_WINDOW_DAYS)
+                restarts_read = pool.submit(
+                    self._restarts.get, lambda: repository.restart_history(at=now, window_days=RESTART_WINDOW_DAYS)
+                )
                 agent_volumes_read = pool.submit(repository.agent_volumes, at=now)
                 last_agent_volumes_read = pool.submit(repository.last_agent_volumes, at=now)
                 platform_volumes_read = pool.submit(repository.platform_volumes, at=now)
-            peaks_read = pool.submit(self.platform_usage_service.namespace_peaks, now, window_hours=PEAK_WINDOW_HOURS)
+            peaks_read = pool.submit(
+                self._peaks.get,
+                lambda: self.platform_usage_service.namespace_peaks(now, window_hours=PEAK_WINDOW_HOURS),
+            )
             usage_read = pool.submit(self.platform_usage_service.namespace_capacity, now)
 
             pods = settle(EnvironmentSource.PODS, pods_read)
