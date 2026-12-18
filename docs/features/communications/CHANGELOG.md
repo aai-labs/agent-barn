@@ -23,6 +23,7 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 - Changed: OpenClaw Agents and Bots can't use either setting yet. The API refuses Open or Allowlist there, and the form leaves both fields out.
 - Changed: Hermes Agents answer bots according to the policy. Under Open, a sender is a bot when its message carries a `bot_id` or Hermes' Slack lookup says so. See [Mention gating](../../architecture/runtime-and-deployment.md#mention-gating). Restart an affected Agent to apply it.
 - Migration: `b7e4c19a2d58` turns a filled list into Allowlist and leaves the rest Off, so no Agent's behaviour changes on deploy. Slack `schema_version` is 3. See [operations](../../guidelines/operations.md#database-migrations).
+- Changed: `openclaw-base` 0.7.11. On OpenClaw, a bot's "stop" no longer cuts off the running turn in its thread, and a bot's `/approve` no longer reaches approval: both go on to the plugin hooks like any other message. A person's are unchanged. OpenClaw still lets no bot in until Bot access reaches OpenClaw Agents.
 
 ### 2026-12-17 — Allowed bots for Slack — [PR #558](https://github.com/aai-labs/agent-barn/pull/558)
 
