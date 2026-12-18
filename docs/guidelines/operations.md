@@ -16,6 +16,12 @@ as in the README setup; native transport dependencies belong to the runtime imag
 
 ## Database migrations
 
+Apply `c936d6bf47a1` before deploying explicit runtime versions. It adds nullable
+`agent.running_runtime_image` and `agent.running_config_version`. Existing fingerprints
+cannot be decoded. Older writers can still populate `running_config_digest` during
+rollout, so a nonempty legacy value signals an unknown version until a new start
+clears it. Downgrade removes the two new columns.
+
 Revision `921deb774e01` joins staging's file-sync and workflow re-run histories
 (`63c0e8364607` and `c7d4e2a91b58`) into one head. It has no schema or data
 operations, and preserves both parent histories on upgrade and downgrade.
@@ -1081,7 +1087,7 @@ That editorial process does not change tag, image, or deployment rules.
   `.github/workflows/monitoring.yml` for `helm/monitoring/**` changes.
 - Agents that were already running before the monitoring deploy are invisible to Prometheus until stopped and started once: the `/metrics` sidecar script and the Service labels the agent scrape config relies on (`agentbarn.io/component`, `agent-name`, `org-name`) only apply when the API rebuilds the agent's resources in the start flow. When only the scrape label is missing (e.g. agents predating the agentfarm→agentbarn rebrand), no restart is needed — patch the Service labels in place, which does not disturb running pods: `kubectl -n NAMESPACE label svc -l agentfarm.io/component=agent agentbarn.io/component=agent --overwrite`.
 - The product API also queries this Prometheus, for Agent CPU and memory ([`resource-usage.md`](../features/resource-usage.md)). helmfile passes `MONITORING_WEB_PASSWORD` straight to the `agentbarn-api` release (`prometheus.password`), so the API and the monitoring release always share one password, and rotating it rolls the API pods too. It is passed directly, not read from the `monitoring-web-auth` Secret, because the monitoring release deploys after the API. With the password unset, or Prometheus unreachable, the Resource usage views say so and everything else keeps working.
-- Agents report CPU and memory from their healthz script, which ships in the Agent's ConfigMap. After a deploy that changes it, a running Agent shows "Update this agent to start reporting CPU and memory" (and "update available") until it is updated once, which restarts it. Bump `hermes-base/VERSION` and `openclaw-base/VERSION` in the same change when agents must pick it up: the image tags are part of the digest, so the banner shows however the update check is later made. The bump may then be only a signal, with the image contents unchanged.
+- Agents report CPU and memory from their healthz script, which ships in the Agent's ConfigMap. After a deploy that changes it, a running Agent shows "Update this agent to start reporting CPU and memory" (and "update available") until it is updated once, which restarts it. Bump the affected [runtime configuration versions](../architecture/runtime-and-deployment.md#runtime-versions) when Agents must pick it up.
 
 ## Operational safety
 

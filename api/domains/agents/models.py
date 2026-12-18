@@ -718,6 +718,10 @@ class Agent(BaseModel, table=True):
         default="",
         sa_column=Column(sa.String(), nullable=False, server_default=""),
     )
+    # Null for stopped Agents and pods started before explicit runtime versions.
+    running_runtime_image: str | None = SqlField(default=None, sa_column=Column(sa.String(), nullable=True))
+    running_config_version: int | None = SqlField(default=None, nullable=True)
+    # Older writers still stamp this column during a rolling deploy.
     running_config_digest: str = SqlField(
         default="",
         sa_column=Column(sa.String(64), nullable=False, server_default=""),

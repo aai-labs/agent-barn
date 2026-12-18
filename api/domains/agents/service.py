@@ -195,8 +195,8 @@ from api.domains.agents.repository import (
     AgentStorageSizeUnavailable,
     AgentStorageTooSmallForBrowser,
 )
-from api.domains.agents.runtime_digest import agent_runtime_config_digest
 from api.domains.agents.runtime_policy import build_platform_policy_md
+from api.domains.agents.runtime_versions import CONFIG_VERSIONS
 from api.domains.agents.selection import (
     SelectionValidator,
     ensure_approval_mode_supported,
@@ -360,6 +360,8 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     agent.running_browser = None
     agent.running_listen_in_tools = None
     agent.running_agents_md_chars = None
+    agent.running_runtime_image = None
+    agent.running_config_version = None
     agent.running_config_digest = ""
     if failure is None:
         agent.status = AgentStatus.STOPPED
@@ -1144,13 +1146,15 @@ class AgentService:
             volume_available_bytes=agent.volume_available_bytes,
             volume_measured_at=agent.volume_measured_at,
             volume_not_measured=agent.volume_not_measured,
-            # The recorded digest names the image the pod actually started on, so an
-            # Agent pinned behind the platform pin (rolled back) reports an update too.
+            # Compare with the platform target even when a rollback pin survived a restart.
             update_available=(
                 agent.parent_agent_id is None
                 and agent.status == AgentStatus.RUNNING
-                and agent.running_config_digest
-                != agent_runtime_config_digest(self.config.openclaw_image, self.config.hermes_image)
+                and (
+                    bool(agent.running_config_digest)  # Last started by a legacy writer.
+                    or agent.running_runtime_image != self._platform_pin_for(agent)
+                    or agent.running_config_version != CONFIG_VERSIONS[agent.agent_type]
+                )
             ),
             update_in_progress=managed_update_in_flight(agent),
             last_managed_update=(
@@ -3592,16 +3596,9 @@ class AgentService:
         # And the listen-in tools, so a change made while it runs reads as pending.
         agent.running_listen_in_tools = running_listen_in_tools(assembled.listen_in_allowed_tools)
         agent.running_agents_md_chars = len(assembled.config_map.data["AGENTS.md"])
-        if agent.agent_type == AgentType.HERMES:
-            agent.running_config_digest = agent_runtime_config_digest(
-                self.config.openclaw_image,
-                self._effective_runtime_image(agent),
-            )
-        else:
-            agent.running_config_digest = agent_runtime_config_digest(
-                self._effective_runtime_image(agent),
-                self.config.hermes_image,
-            )
+        agent.running_runtime_image = self._effective_runtime_image(agent)
+        agent.running_config_version = CONFIG_VERSIONS[agent.agent_type]
+        agent.running_config_digest = ""
         agent.ingest_key_encrypted = encrypt_token(assembled.ingest_key, self.config.agent_token_encryption_key)
         agent.memory_key_hash = (
             hashlib.sha256(assembled.memory_key.encode()).hexdigest() if assembled.memory_key else None

@@ -1054,7 +1054,7 @@ def test_a_running_bot_reports_no_update_or_pending_size():
     with given([*_GIVEN, _parent_with_bots(1)]) as context:
         _start(context)
         stored = _stored(context, context.bot.id)
-        stored.running_config_digest = "stale"
+        stored.running_runtime_image = "runtime:old"
         context.injector.get(AgentRepository).save(stored)
 
         body = _call(context, "get", f"{BASE}/{context.bot.id}").json()
