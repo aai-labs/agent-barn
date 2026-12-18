@@ -3,8 +3,9 @@ from __future__ import annotations
 import ast
 import hashlib
 from collections.abc import Iterable
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
+from threading import Lock
 
 _API_ROOT = Path(__file__).resolve().parents[2]
 _REPO_ROOT = _API_ROOT.parent
@@ -23,6 +24,7 @@ _FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 _DOCSTRING_OWNERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 _parse_cache: dict[Path, ast.Module] = {}
+_digest_lock = Lock()
 
 
 def _module_path(module: str) -> Path | None:
@@ -58,6 +60,7 @@ def _import_target(node: ast.ImportFrom, module: str) -> str:
     return f"{base}.{node.module}" if node.module else base
 
 
+@cache
 def _imported_names(tree: ast.Module, module: str) -> dict[str, str]:
     targets: dict[str, str] = {}
     for node in ast.walk(tree):
@@ -289,15 +292,22 @@ def _static_digest() -> str:
     return digest.hexdigest()
 
 
-_STATIC_DIGEST = _static_digest()
-_parse_cache.clear()
+@cache
+def _cached_static_digest() -> str:
+    try:
+        return _static_digest()
+    finally:
+        _imported_names.cache_clear()
+        _parse_cache.clear()
 
 
 @lru_cache(maxsize=8)
 def agent_runtime_config_digest(openclaw_image: str, hermes_image: str) -> str:
     """Identify the code and images an Agent pod would be built from right now."""
     digest = hashlib.sha256()
-    digest.update(_STATIC_DIGEST.encode())
+    # Concurrent cache misses must not walk and mutate the same syntax trees.
+    with _digest_lock:
+        digest.update(_cached_static_digest().encode())
     digest.update(b"\0")
     digest.update(openclaw_image.encode())
     digest.update(b"\0")

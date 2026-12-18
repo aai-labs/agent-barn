@@ -1,3 +1,8 @@
+import ast
+import runpy
+from unittest.mock import patch
+
+from api.domains.agents import runtime_digest
 from api.domains.agents.runtime_digest import (
     agent_runtime_config_digest,
     asset_files,
@@ -48,6 +53,18 @@ def _service_methods(closure):
         for module, symbol in closure
         if module == "api.domains.agents.service" and symbol.startswith("AgentService.")
     }
+
+
+def test_import_skips_source_parsing_and_image_changes_reuse_the_static_digest():
+    with patch.object(ast, "parse", wraps=ast.parse) as parse:
+        digest = runpy.run_path(runtime_digest.__file__)["agent_runtime_config_digest"]
+        assert parse.call_count == 0
+
+        first = digest("openclaw:1", "hermes:1")
+        assert parse.called
+        parse.reset_mock()
+        assert digest("openclaw:2", "hermes:1") != first
+        assert parse.call_count == 0
 
 
 def test_digest_is_stable_across_calls():
