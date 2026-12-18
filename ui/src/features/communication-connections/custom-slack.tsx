@@ -15,11 +15,6 @@ export function offersCustomSlack(agent: { agentType: string; parentAgentId: str
   return agent.agentType === "hermes" && !agent.parentAgentId;
 }
 
-/** Bot access is offered to every Agent and Bot except Hermes Bots; the API refuses those. */
-export function offersAllowedBots(agent: { agentType: string; parentAgentId: string | null }): boolean {
-  return agent.agentType !== "hermes" || !agent.parentAgentId;
-}
-
 export function isCustomSlack(connection: { platformKey: string; settings: Record<string, unknown> }): boolean {
   return connection.platformKey === "slack" && Boolean(connection.settings.apiUrl);
 }
@@ -77,12 +72,9 @@ export type ConnectionForm = {
 
 export function connectionForm(
   platform: CommunicationPlatform,
-  { custom, manifest, allowedBots }: { custom: boolean; manifest: object | null; allowedBots: boolean },
+  { custom, manifest }: { custom: boolean; manifest: object | null },
 ): ConnectionForm {
-  const slackSchema = withoutServerAddress(platform.settingsSchema);
-  const settingsSchema = allowedBots
-    ? slackSchema
-    : withoutProperty(withoutProperty(slackSchema, "botPolicy"), "allowedBotIds");
+  const settingsSchema = withoutServerAddress(platform.settingsSchema);
   if (!custom) {
     return {
       custom,

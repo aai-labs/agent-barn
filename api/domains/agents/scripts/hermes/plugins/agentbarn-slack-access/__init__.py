@@ -15,11 +15,17 @@ import time
 import urllib.request
 from collections import deque
 from dataclasses import dataclass, field
-from functools import wraps
+from functools import partial, wraps
 from pathlib import Path
 from weakref import WeakKeyDictionary
 
-logger = logging.getLogger(__name__)
+
+class _ProfileLogger(logging.LoggerAdapter):
+    def process(self, msg, kwargs):
+        return f"{msg} [profile {_profile_of(Path(__file__).resolve()) or 'main'}]", kwargs
+
+
+logger = _ProfileLogger(logging.getLogger(__name__), {})
 
 BOT_MESSAGE_LIMIT = 100
 QUIET_SECONDS = 3600
@@ -32,6 +38,7 @@ CHECK_SENDER_CHARS = 200
 VERDICTS = {"progress", "finished", "stuck"}
 REVIEW_THREAD = "bg-review"
 PAUSE_NOTE = "I'm pausing my chat with other bots in this channel. @mention me in this thread to carry on."
+IDENTITY_NAMES = ("AGENT_ID", "INGEST_URL", "INGEST_API_KEY")
 
 
 @dataclass
@@ -216,11 +223,13 @@ class BotGate:
         return True
 
 
-def _check_with_api(messages) -> str | None:
+def _check_with_api(identity, messages) -> str | None:
+    if not all(identity.get(name) for name in IDENTITY_NAMES):
+        raise RuntimeError("this profile has no ingest identity")
     request = urllib.request.Request(
-        f"{os.environ['INGEST_URL'].rstrip('/')}/agents/{os.environ['AGENT_ID']}/bot-conversation/check",
+        f"{identity['INGEST_URL'].rstrip('/')}/agents/{identity['AGENT_ID']}/bot-conversation/check",
         data=json.dumps({"messages": messages}).encode(),
-        headers={"Authorization": f"Bearer {os.environ['INGEST_API_KEY']}", "Content-Type": "application/json"},
+        headers={"Authorization": f"Bearer {identity['INGEST_API_KEY']}", "Content-Type": "application/json"},
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=CHECK_SECONDS) as response:
@@ -293,9 +302,32 @@ class BotTurns:
         return True
 
 
-def _is_bot_profile(path: Path) -> bool:
-    """Whether this copy is installed in a Bot's profile. Bots can't have Bot access."""
-    return len(path.parents) > 3 and path.parents[3].name == "profiles"
+def _profile_of(path: Path) -> str | None:
+    """The Bot profile this copy is installed in, or None for the Parent Agent's."""
+    if len(path.parents) > 3 and path.parents[3].name == "profiles":
+        return path.parents[2].name
+    return None
+
+
+def _own_env(profile: str | None, home: Path) -> dict[str, str]:
+    """This profile's settings: the process environment is the Parent Agent's, so a Bot reads its own .env."""
+    if profile is None:
+        return dict(os.environ)
+    try:
+        lines = (home / ".env").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    values = {}
+    for line in lines:
+        name, separator, value = line.partition("=")
+        if separator:
+            values[name] = value[1:-1].replace('\\"', '"').replace("\\\\", "\\") if value.startswith('"') else value
+    return values
+
+
+def _owner(adapter) -> str | None:
+    owner = getattr(adapter, "_owner_profile", None)
+    return owner if isinstance(owner, str) and owner.strip() and owner != "default" else None
 
 
 # The pinned-image hermes_slack_access_driver.py contract guards these private
@@ -391,16 +423,18 @@ def _apply_rules(ctx, slack):
     authorize.private_channels = private_channels  # ty: ignore[unresolved-attribute]
     GatewayAuthorizationMixin._is_user_authorized = authorize
 
-    is_parent = not _is_bot_profile(Path(__file__).resolve())
-    bot_policy = os.environ.get("AGENTBARN_SLACK_BOT_POLICY", "off") if is_parent else "off"
-    bot_ids = os.environ.get("AGENTBARN_SLACK_ALLOWED_BOTS", "")
-    allowed_bots = frozenset(filter(None, bot_ids.split(",")))
+    here = Path(__file__).resolve()
+    profile = _profile_of(here)
+    env = _own_env(profile, here.parents[2])
+    bot_policy = env.get("AGENTBARN_SLACK_BOT_POLICY", "off")
+    allowed_bots = frozenset(filter(None, env.get("AGENTBARN_SLACK_ALLOWED_BOTS", "").split(",")))
+    check = partial(_check_with_api, {name: env.get(name, "") for name in IDENTITY_NAMES})
     gate = BotGate(
-        bot_policy, allowed_bots, slack._slack_mention_detection_text, neutralize_untrusted_inline_text, _check_with_api
+        bot_policy, allowed_bots, slack._slack_mention_detection_text, neutralize_untrusted_inline_text, check
     )
 
     def handles_bots(adapter):
-        return is_parent and adapter._owner_profile is None
+        return _owner(adapter) == profile
 
     def session_key(adapter, source):
         return build_session_key(
@@ -453,7 +487,7 @@ def _apply_rules(ctx, slack):
     def remember_reply(assistant_response=None, platform=None, **_):
         if platform != "slack" or threading.current_thread().name == REVIEW_THREAD:
             return
-        if not get_session_env("HERMES_SESSION_KEY").startswith("agent:main:"):
+        if not get_session_env("HERMES_SESSION_KEY").startswith(f"agent:{profile or 'main'}:"):
             return
         if not is_intentional_silence_response(assistant_response):
             gate.heard_agent(

@@ -57,7 +57,7 @@ class SlackSettings(NativeHomeDeliverySettings, PlatformSettings):
         description=(
             "Off ignores other Slack bots. Open answers any bot that @mentions this Agent in a channel it may use, "
             "and turns chat grants off for this Agent's pod. Allowlist answers only Allowed bots. A bot it answers "
-            "can ask this Agent for anything a channel member can. Not available for Hermes Bots."
+            "can ask this Agent for anything a channel member can."
         ),
     )
     allowed_bot_ids: list[str] = Field(

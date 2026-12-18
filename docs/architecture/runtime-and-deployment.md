@@ -168,7 +168,7 @@ failed or inconclusive lookups deny access. Confirmed private-channel identities
 are cached for the runtime process.
 
 A Connection's **Bot access** (`bot_policy`) decides which other Slack bots reach
-the Agent, on every Agent and on OpenClaw Bots, but not yet on Hermes Bots:
+the Agent or Bot, set on each one's own Slack Connection:
 
 - **Off**, the default and not stored, ignores every bot.
 - **Open** lets in any bot.
@@ -215,8 +215,13 @@ A person's message still joins a running turn as Hermes normally does, so one th
 joins a bot's turn runs under the bot's identity.
 
 Counts, pauses and bot messages waiting for a busy thread live in memory, so a restart
-clears them. Only the Parent Agent's copy of the plugin does this, and only for its own
-Slack adapter.
+clears them. Every profile loads its own copy of the plugin, and each copy does this only
+on its own profile's Slack adapter, the one Hermes marks with that profile's name. A
+Bot's copy reads its policy, list and ingest identity (`AGENT_ID`, `INGEST_URL`,
+`INGEST_API_KEY`) from its profile's `.env`, never from the process environment, which is
+the Parent Agent's, so a Bot without them lets no bot in and its checks fail. Each copy
+keeps only the replies from its own profile's sessions (`agent:<profile>:`) and names its
+profile in its log lines.
 
 The check is `POST /ingest/v1/agents/{agent_id}/bot-conversation/check`
 (`../../api/domains/communications/bot_conversation.py`), which says whether such a

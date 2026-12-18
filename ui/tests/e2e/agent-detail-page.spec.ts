@@ -2492,11 +2492,11 @@ test.describe("Agent Detail Page — Channels tab", () => {
     expect((await create).postDataJSON()).toMatchObject({ settings: { allowed_bot_ids: ["U0BOT1"] } });
   });
 
-  test("offers Bot access and Allowed bots to every Agent and Bot except Hermes Bots", async ({ page }) => {
+  test("offers Bot access and Allowed bots to every Agent and Bot", async ({ page }) => {
     for (const [agent, fields] of [
       [{ agent_type: "hermes" }, 1],
       [{ agent_type: "openclaw" }, 1],
-      [{ agent_type: "hermes", parent_agent_id: "00000000-0000-4000-8000-0000000000b1" }, 0],
+      [{ agent_type: "hermes", parent_agent_id: "00000000-0000-4000-8000-0000000000b1" }, 1],
       [{ agent_type: "openclaw", parent_agent_id: "00000000-0000-4000-8000-0000000000b1" }, 1],
     ] as const) {
       await openAddConnection(agent);

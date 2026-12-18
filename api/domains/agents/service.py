@@ -3728,9 +3728,7 @@ class AgentService:
                 discord_listen_in=native_discord.settings.get("listen_in_channel_ids") if native_discord else None,
                 listen_in_allowed_tools=listen_in_allowed_tools,
                 custom_slack=bool(native_slack and native_slack[0].get("api_url")),
-                slack_allowed_bots=bool(
-                    native_slack and agent.parent_agent_id is None and slack_bot_policy(native_slack[0]) != "off"
-                ),
+                slack_allowed_bots=bool(native_slack and slack_bot_policy(native_slack[0]) != "off"),
                 whatsapp_settings=native_whatsapp.settings if native_whatsapp else None,
             )
             if agent.parent_agent_id is not None:

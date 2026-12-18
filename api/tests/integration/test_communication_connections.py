@@ -2129,7 +2129,7 @@ def test_custom_slack_server_is_accepted_only_on_a_hermes_agent() -> None:
             assert_that(openclaw_slack.status_code, equal_to(status.HTTP_201_CREATED))
 
 
-def test_allowed_slack_bots_are_accepted_everywhere_but_on_a_hermes_bot() -> None:
+def test_allowed_slack_bots_are_accepted_on_every_agent_and_bot() -> None:
     allowed = {**_slack_payload(), "settings": {"bot_policy": "allowlist", "allowed_bot_ids": ["U0BOT1"]}}
     with given(_GIVEN_WITH_HERMES_AGENT) as context:
         client: TestClient = context.client
@@ -2138,7 +2138,10 @@ def test_allowed_slack_bots_are_accepted_everywhere_but_on_a_hermes_bot() -> Non
         with when("I allow a Slack bot on a Hermes Agent, its Bot, an OpenClaw Agent and its Bot, then open one"):
             hermes = client.post(_base(context), json=allowed, headers=_auth(context))
             there_is_an_agent(name="Bot", agent_type=AgentType.HERMES, parent_agent_id=hermes_id, bot_slot=1)(context)
-            bot = client.post(_base(context), json=allowed, headers=_auth(context))
+            hermes_bot_tokens = {"bot_token": "xoxb-hermes-bot", "app_token": "xapp-hermes-bot"}
+            bot = client.post(
+                _base(context), json={**allowed, "credentials": hermes_bot_tokens}, headers=_auth(context)
+            )
             there_is_an_agent(name="OpenClaw Agent", agent_type=AgentType.OPENCLAW)(context)
             openclaw_id = context.agent.id
             own_tokens = {"bot_token": "xoxb-openclaw-own", "app_token": "xapp-openclaw-own"}
@@ -2156,14 +2159,12 @@ def test_allowed_slack_bots_are_accepted_everywhere_but_on_a_hermes_bot() -> Non
                 _base(context), json={**allowed, "credentials": bot_tokens}, headers=_auth(context)
             )
 
-        with then("every one keeps it but the Hermes Bot, which is refused"):
-            for created in (hermes, openclaw, openclaw_bot):
+        with then("every one keeps it"):
+            for created in (hermes, bot, openclaw, openclaw_bot):
                 assert_that(created.status_code, equal_to(status.HTTP_201_CREATED))
                 assert_that(created.json()["settings"]["allowed_bot_ids"], equal_to(["U0BOT1"]))
             assert_that(opened.status_code, equal_to(status.HTTP_200_OK))
             assert_that(opened.json()["settings"]["bot_policy"], equal_to("open"))
-            assert_that(bot.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-            assert_that(bot.json()["detail"], contains_string("Bot access and Allowed bots"))
 
 
 def _whatsapp_payload() -> dict:

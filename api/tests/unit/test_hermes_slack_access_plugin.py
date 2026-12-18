@@ -404,10 +404,45 @@ def test_direct_messages_and_internal_events_pass_untouched(gate) -> None:
     assert internal.allow_gateway_control is True
 
 
-def test_only_the_parent_agents_copy_handles_bots(tmp_path, plugin) -> None:
-    assert plugin._is_bot_profile(tmp_path / "profiles" / "bot-a" / "plugins" / "slack" / "__init__.py") is True
-    assert plugin._is_bot_profile(tmp_path / "data" / "plugins" / "slack" / "__init__.py") is False
-    assert plugin._is_bot_profile(Path("/slack-access/__init__.py")) is False
+def test_each_copy_knows_the_profile_it_is_installed_in(tmp_path, plugin) -> None:
+    assert plugin._profile_of(tmp_path / "profiles" / "bot-a" / "plugins" / "slack" / "__init__.py") == "bot-a"
+    assert plugin._profile_of(tmp_path / "data" / "plugins" / "slack" / "__init__.py") is None
+    assert plugin._profile_of(Path("/slack-access/__init__.py")) is None
+
+
+@pytest.mark.parametrize(("owner", "profile"), [(None, None), ("default", None), ("bot-a", "bot-a"), ("", None)])
+def test_an_adapter_belongs_to_the_profile_hermes_gave_it(plugin, owner, profile) -> None:
+    assert plugin._owner(SimpleNamespace(_owner_profile=owner)) == profile
+
+
+def test_a_bot_reads_its_own_env_and_never_the_parents(tmp_path, plugin, monkeypatch) -> None:
+    monkeypatch.setenv("AGENTBARN_SLACK_BOT_POLICY", "open")
+    (tmp_path / ".env").write_text(
+        'AGENTBARN_SLACK_BOT_POLICY=allowlist\nAGENTBARN_SLACK_ALLOWED_BOTS="U0BOT1,U0BOT2"\nAGENT_ID=bot-a\n'
+    )
+
+    own = plugin._own_env("bot-a", tmp_path)
+
+    assert own == {
+        "AGENTBARN_SLACK_BOT_POLICY": "allowlist",
+        "AGENTBARN_SLACK_ALLOWED_BOTS": "U0BOT1,U0BOT2",
+        "AGENT_ID": "bot-a",
+    }
+    assert plugin._own_env("bot-b", tmp_path / "missing") == {}
+    assert plugin._own_env(None, tmp_path)["AGENTBARN_SLACK_BOT_POLICY"] == "open"
+
+
+def test_a_profile_without_an_ingest_identity_fails_its_checks(plugin) -> None:
+    with pytest.raises(RuntimeError):
+        plugin._check_with_api({"AGENT_ID": "bot-a", "INGEST_URL": "", "INGEST_API_KEY": "k"}, [])
+
+
+def test_log_lines_name_the_profile(plugin, caplog) -> None:
+    caplog.set_level(logging.INFO)
+
+    plugin.logger.info("agentbarn-slack-access hello")
+
+    assert "agentbarn-slack-access hello [profile main]" in caplog.text
 
 
 class _Task:

@@ -23,6 +23,12 @@ MESSAGES = [
     ("private channel mention", "group", "GPRIVATE", "U2", "<@UBOT> hello"),
     ("channel without mention", "channel", "C1", "U2", "hello"),
 ]
+BOT_ENV = {
+    "AGENTBARN_SLACK_BOT_POLICY": "allowlist",
+    "AGENTBARN_SLACK_ALLOWED_BOTS": "UBOTLISTED",
+    "AGENT_ID": "bot-1",
+    "INGEST_API_KEY": "bot-key",
+}
 
 
 def _run(image: str, settings: dict, expected: list[str], mode: str) -> None:
@@ -134,11 +140,14 @@ def _runtime():
     bot.mkdir(parents=True)
     shutil.copy(home / "config.yaml", bot)
     shutil.copytree(home / "plugins", bot / "plugins")
+    bot_env = {**BOT_ENV, "INGEST_URL": os.environ.get("INGEST_URL", "")}
+    (bot / ".env").write_text("".join(f"{name}={value}\n" for name, value in bot_env.items()))
     token = set_hermes_home_override(str(bot))
     discover_plugins()
     bot_adapter = runner._create_adapter(Platform.SLACK, config.platforms[Platform.SLACK])
     reset_hermes_home_override(token)
     assert bot_adapter and type(bot_adapter) is not type(adapter), "the Bot has no protected adapter of its own"
+    bot_adapter.set_owner_profile("bot")
 
     client = AsyncMock()
     for each in (adapter, bot_adapter):
@@ -331,14 +340,15 @@ def check_bots() -> None:
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
-    adapter, runner, received = _runtime()
     asked = _check_api()
+    adapter, runner, received = _runtime()
     from gateway.session_context import clear_session_vars, set_session_vars  # ty: ignore[unresolved-import]
     from hermes_cli.plugins import invoke_hook  # ty: ignore[unresolved-import]
     from tools import clarify_gateway  # ty: ignore[unresolved-import]
 
-    bots = {"UALLOWED", "UOTHER", "UUNMARKED"}
+    bots = {"UALLOWED", "UOTHER", "UUNMARKED", "UBOTLISTED"}
     adapter.send = AsyncMock(return_value=SimpleNamespace(success=True, error=None))
+    runner.bot_adapter.send = AsyncMock(return_value=SimpleNamespace(success=True, error=None))
     adapter._client.users_info.side_effect = lambda *, user: {"user": {"name": user, "is_bot": user in bots}}
     adapter._client.conversations_replies.return_value = {"ok": True, "messages": []}
     clock = itertools.count(1)
@@ -461,13 +471,27 @@ def check_bots() -> None:
             await settled(lambda: "2" in received[-1].text and not adapter._active_sessions)
 
     async def bot_profiles():
+        bot = runner.bot_adapter
+        marked = {"to": bot, "channel": "C4", "bot_id": "B1", "app_id": "A1"}
         before = len(asked)
+        assert not await post("UALLOWED", **marked), "a Bot let in a bot only its Parent Agent allows"
+        for number in range(3):
+            answered = await post("UBOTLISTED", "<@UBOT> again", thread_ts=f"40{number}.0", **marked)
+            assert len(answered) == (1 if number == 0 else 0), f"the Bot's own bot rules failed at {number}"
+        assert len(asked) == before + 1, "the Bot did not check its own conversation once before its pause"
+        path, key, _ = asked[-1]
+        assert (path, key) == ("/ingest/v1/agents/bot-1/bot-conversation/check", "Bearer bot-key")
+        bot.send.assert_awaited_once()
+        sent = adapter.send.await_count
+        assert len(await post("UALLOWED", channel="C4", bot_id="B1", app_id="A1")) == 1, (
+            "the Bot's pause reached its Parent"
+        )
+        assert adapter.send.await_count == sent and len(asked) == before + 1
         adapter.set_owner_profile("bot")
-        for each in (adapter, runner.bot_adapter):
-            for _ in range(2):
-                assert await post("UALLOWED", "<@UBOT> again", to=each, channel="C4", bot_id="B1", app_id="A1")
+        for _ in range(2):
+            await post("UALLOWED", "<@UBOT> again", channel="C6", bot_id="B1", app_id="A1")
         adapter.set_owner_profile(None)
-        assert len(asked) == before, "the Parent Agent's bot rules reached a Bot"
+        assert len(asked) == before + 1, "a copy applied its bot rules to another profile's adapter"
 
     async def closed():
         for _ in range(12):
@@ -514,8 +538,8 @@ def check_unread() -> None:
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, patch
 
-    adapter, runner, received = _runtime()
     _check_api()
+    adapter, runner, received = _runtime()
     from gateway.session import SessionStore  # ty: ignore[unresolved-import]
     from tools import clarify_gateway  # ty: ignore[unresolved-import]
 
