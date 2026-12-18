@@ -1,0 +1,24 @@
+"use client";
+
+import { useStorageHealth } from "../hooks/use-environment-health";
+import { HealthFrame, SourcesNotice } from "./health-frame";
+import { VolumesPanel } from "./volumes-panel";
+
+/** What the volume claims ask for, by owner, and how full each volume is. */
+export function StorageHealthPage() {
+  return (
+    <HealthFrame part="storage" query={useStorageHealth()}>
+      {(health, states) => (
+        <>
+          <SourcesNotice sources={health.sources} />
+          <VolumesPanel
+            volumes={health.volumes}
+            attentionTotal={health.totals.volumeClaims}
+            usageTotal={health.totals.volumeUsage}
+            state={states.volume_claims}
+          />
+        </>
+      )}
+    </HealthFrame>
+  );
+}
