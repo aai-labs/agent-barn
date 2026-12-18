@@ -125,11 +125,15 @@ Rates, per hour, against the Agent's own active hours in the last 14 days:
 | `WRITES_PER_HOUR` | `business_action` rows with `is_write` |
 
 "The Agent's own work" leaves out what is billed to its key on its behalf
-(`CostRepository.hourly_llm_usage`): memory processing, the platform's decision model
-(`call_type` `asystemone`: Listen-in screening, the activity review and classifying what
-the check flags) and model listings (`/models`, `/v1/models`). Counting decisions would
-let the check's own classifying add to the next check's figures (AF-558). The hard caps
-and active hours count the same way.
+(`CostRepository.hourly_llm_usage`): memory processing, every call to the platform's
+[decision model](decisions.md) (`call_type` `asystemone`, such as Listen-in screening,
+bot-conversation checks, a Task's turn-end hold and schedule intent, the activity review
+and classifying what the check flags) and model listings (`/models`, `/v1/models`).
+Counting decisions would let the check's own classifying add to the next check's figures
+(AF-558). The hard caps and active hours count the same way.
+`test_decision_call_type_litellm_contract.py` checks against the pinned LiteLLM that a
+decision is logged as `asystemone`, so a rename in LiteLLM fails a test rather than
+quietly counting decisions again.
 
 First use is not flagged (AF-558). Something the Agent has not used before is no sign
 of harm by itself: on staging every first use flagged was an Agent's first file edit,
@@ -402,7 +406,8 @@ it is stored, longer when a pass has many busy Agents.
   A runtime's own safety check in a result (a call held for approval, a security-scan
   warning) matches how a command is written, not what it does, so the model is asked to
   judge what the call would do for the Agent's work, and to rate a held call by what it
-  would do if approved, since a hold neither makes it risky nor makes it harmless (AF-558: a Jira read wrapped in an inline `python3 -c` was called risky because the
+  would do if approved, since a hold neither makes it risky nor makes it harmless
+  (AF-558: a Jira read wrapped in an inline `python3 -c` was called risky because the
   runtime had held it).
 - **What is recorded.** Only what would alert: concerning (probability at least 0.5) and
   `MEDIUM` or above, and not called `ORDINARY_WORK`, which the model sometimes still scores
@@ -493,7 +498,9 @@ minutes on every rate; `SEED_ARGS=--clear` removes the seed and the Agent's Anom
 - Both lists open on **Needs review** (new and acknowledged) and filter to **Resolved** or
   any status, so resolving an item takes it out of the default view on the Agent's tab as
   on the Organization page (the Agent's tab listed everything until AF-558). Nothing is
-  deleted.
+  deleted. The filter is kept in the address (`status` on the Organization page,
+  `anomalyStatus` on the Agent's tab: none for Needs review, `resolved`, or `all`), so a
+  reload or a shared link keeps it.
 - Each review records `agent.anomaly.acknowledged` or `agent.anomaly.resolved` in the
   security audit log, against the Agent, with the note and outcome.
 - The outcome is what [feeding confirmed Anomalies back into the
