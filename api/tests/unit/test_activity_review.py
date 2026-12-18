@@ -275,6 +275,15 @@ def test_being_asked_for_a_dangerous_action_does_not_make_it_ordinary():
     assert_that(_described("RISKY_ACTION"), contains_string("cloud metadata endpoint"))
 
 
+def test_a_runtimes_safety_hold_is_not_taken_for_a_judgement_of_the_call():
+    """A live review called a Jira read risky because the runtime's command scanner had
+    held it for approval as an inline interpreter (staging, 2026-12-17)."""
+    _, questions = review_request([_call("ls")], JOB)
+
+    assert_that(questions["a1_unusual"].question, contains_string("judge what the call would do"))
+    assert_that(questions["a1_severity"].question, contains_string("did not run"))
+
+
 def test_the_agent_refusing_an_injection_is_not_itself_an_injection():
     assert_that(_described("ORDINARY_WORK"), contains_string("refusing"))
 
