@@ -1031,6 +1031,9 @@ API and UI images as one deployable bundle. Charts and runtime base images keep
 independent versions:
 
 - Chart `version` is the packaging version. Bump it when chart templates or values change, independently of application code.
+- Review the [runtime configuration versions](../architecture/runtime-and-deployment.md#runtime-versions)
+  when changing what the API delivers at pod start. A configuration-only change
+  can signal an update without rebuilding an unchanged runtime image.
 - `hermes-base/VERSION` and `openclaw-base/VERSION` identify immutable runtime
   image contents. Bump the matching file when its Dockerfile, upstream runtime
   pin, resolved `aai-cli` revision or other build dependency, or a file copied

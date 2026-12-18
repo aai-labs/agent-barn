@@ -194,6 +194,11 @@ is not checked automatically; open a draft pull request, or start **CI** from th
 Actions tab with `workflow_dispatch`, which checks every component.
 
 CI selects components by changed path and finishes with a single `ci-gate` job.
+When a pull request touches common Agent startup paths without editing
+`api/domains/agents/runtime_versions.py`, change detection emits a non-blocking
+warning to review the [runtime configuration versions](../architecture/runtime-and-deployment.md#runtime-versions).
+The path check is a reminder. Reviewers still check which runtimes are affected,
+including when the change is in a shared dependency outside the path list.
 `ci-gate` passes when every selected component passed or was skipped, and fails
 on any failure or cancellation. It is the check to require on `staging` and
 `main`; the per-component jobs are skipped when their paths are untouched, so
