@@ -55,7 +55,7 @@ class PlatformVolumeEmailHandler:
 
     def handle(self, event: DomainEventEnvelope, context: EventDeliveryContext) -> None:
         headline, body = self._message(event.payload)
-        link = f"{self.config.web_app_url}/dashboard/platform/environment-health"
+        link = f"{self.config.web_app_url}/dashboard/platform/environment-health/storage"
         reason = "You received this because you're a Platform Administrator."
 
         # A retry re-runs the handler from scratch; skip anyone already emailed for this

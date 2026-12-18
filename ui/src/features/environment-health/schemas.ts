@@ -238,61 +238,63 @@ export const WarningEventSchema = z.object({
 });
 export type WarningEvent = z.infer<typeof WarningEventSchema>;
 
-export const EnvironmentHealthSchema = z.object({
+export const HealthSectionSchema = z.enum(["agents", "workloads", "storage"]);
+export type HealthSection = z.infer<typeof HealthSectionSchema>;
+
+/** What every part of the page says about itself. `sources` lists only what that part read. */
+const SectionHeadSchema = z.object({
   observedAt: z.string(),
   namespace: z.string(),
-  level: HealthLevelSchema,
-  peakWindowHours: z.number().int().default(24),
-  restartWindowDays: z.number().int().default(7),
   sources: z.array(z.object({ source: EnvironmentSourceSchema, state: SourceStateSchema })).default([]),
+});
+export type SectionHead = z.infer<typeof SectionHeadSchema>;
+
+export const EnvironmentHealthSchema = SectionHeadSchema.extend({
+  level: HealthLevelSchema,
+  /** The other parts that hold something behind the level. */
+  attention: z.array(HealthSectionSchema).default([]),
+  peakWindowHours: z.number().int().default(24),
   deployed: DeployedVersionSchema.nullable().default(null),
   ceilings: ResourceLimitsSchema,
   services: z.array(CoreServiceSchema).default([]),
-  cronJobs: z.array(CronJobSchema).default([]),
-  backups: ScheduledBackupsSchema.default({
-    enabled: false,
-    intervalMinutes: 0,
-    failureWindowHours: 24,
-    runningAgents: 0,
-    failedTotal: 0,
-    overdueTotal: 0,
-    failed: [],
-    overdue: [],
-  }),
   alerts: z.array(FiringAlertSchema).default([]),
   capacity: z.array(CapacityLineSchema).default([]),
-  volumes: VolumeAllocationSchema,
+});
+export type EnvironmentHealth = z.infer<typeof EnvironmentHealthSchema>;
+
+// The lists below carry at most a hundred rows, worst first; `totals` says how many there are.
+
+export const AgentsHealthSchema = SectionHeadSchema.extend({
+  unhealthyRuntimes: z.array(UnhealthyRuntimeSchema).default([]),
+  failedAgents: z.array(FailedAgentSchema).default([]),
+  backups: ScheduledBackupsSchema,
+  idleAgents: z.array(IdleAgentSchema).default([]),
+  idleAfterDays: z.number().int().default(14),
+  totals: z.object({
+    failedAgents: z.number().int().default(0),
+    unhealthyRuntimes: z.number().int().default(0),
+    idleAgents: z.number().int().default(0),
+  }),
+});
+export type AgentsHealth = z.infer<typeof AgentsHealthSchema>;
+
+export const WorkloadsHealthSchema = SectionHeadSchema.extend({
+  restartWindowDays: z.number().int().default(7),
   workloads: z.object({
     podsTotal: z.number().int().default(0),
     podsReady: z.number().int().default(0),
     issues: z.array(PodIssueSchema).default([]),
   }),
-  unhealthyRuntimes: z.array(UnhealthyRuntimeSchema).default([]),
-  failedAgents: z.array(FailedAgentSchema).default([]),
-  idleAgents: z.array(IdleAgentSchema).default([]),
-  idleAfterDays: z.number().int().default(14),
+  cronJobs: z.array(CronJobSchema).default([]),
   /** The job engine's own dashboard, where the platform's jobs and runs are; null where the environment gives it no address. */
   jobEngineDashboardUrl: z.string().nullable().default(null),
-  /** How many rows each list has; a list carries at most a hundred of them, worst first. */
-  totals: z
-    .object({
-      failedAgents: z.number().int().default(0),
-      unhealthyRuntimes: z.number().int().default(0),
-      podIssues: z.number().int().default(0),
-      idleAgents: z.number().int().default(0),
-      volumeClaims: z.number().int().default(0),
-      volumeUsage: z.number().int().default(0),
-      events: z.number().int().default(0),
-    })
-    .default({
-      failedAgents: 0,
-      unhealthyRuntimes: 0,
-      podIssues: 0,
-      idleAgents: 0,
-      volumeClaims: 0,
-      volumeUsage: 0,
-      events: 0,
-    }),
   events: z.array(WarningEventSchema).default([]),
+  totals: z.object({ podIssues: z.number().int().default(0), events: z.number().int().default(0) }),
 });
-export type EnvironmentHealth = z.infer<typeof EnvironmentHealthSchema>;
+export type WorkloadsHealth = z.infer<typeof WorkloadsHealthSchema>;
+
+export const StorageHealthSchema = SectionHeadSchema.extend({
+  volumes: VolumeAllocationSchema,
+  totals: z.object({ volumeClaims: z.number().int().default(0), volumeUsage: z.number().int().default(0) }),
+});
+export type StorageHealth = z.infer<typeof StorageHealthSchema>;

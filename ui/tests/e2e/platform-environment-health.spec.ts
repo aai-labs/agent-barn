@@ -42,15 +42,60 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(healthPage.capacityLine("persistentvolumeclaims")).toContainText("100% of 60");
     await expect(healthPage.capacityLine("services")).toContainText("No quota entered");
 
+    await healthPage.goto("agents");
+    await expect(healthPage.failedAgents().first()).toBeVisible();
     const [failed] = await healthPage.failedAgents().all();
     await expect(failed).toContainText("Cy");
     await expect(failed).toContainText("requests.storage: requested 1Gi, used 30Gi, limit 30Gi");
   });
 
+  test("each part has its own address and asks only for itself", async ({ page }) => {
+    const asked = await data.environmentHealth.interceptEnvironmentHealth();
+
+    await healthPage.goto();
+    await expect(healthPage.level()).toBeVisible();
+    await expect(healthPage.parts().getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+    expect(new Set(asked)).toEqual(new Set(["overview"]));
+
+    await healthPage.parts().getByRole("link", { name: "Storage" }).click();
+    await expect(page).toHaveURL(/\/environment-health\/storage$/);
+    await expect(healthPage.section("volumes")).toBeVisible();
+    await expect(healthPage.level()).toHaveCount(0);
+    expect(new Set(asked)).toEqual(new Set(["overview", "storage"]));
+  });
+
+  test("the overview points to the parts that need a look", async ({ page }) => {
+    await data.environmentHealth.interceptEnvironmentHealth({
+      body: mockEnvironmentHealth({ attention: ["agents", "storage"] }),
+    });
+
+    await healthPage.goto();
+
+    await expect(healthPage.attention()).toHaveText("Look at Agents, Storage.");
+    await healthPage.attention().getByRole("link", { name: "Agents" }).click();
+    await expect(page).toHaveURL(/\/environment-health\/agents$/);
+    await expect(healthPage.failedAgents()).toHaveCount(1);
+  });
+
+  test("asks nothing about the administrator's own organization", async ({ page }) => {
+    await data.environmentHealth.interceptEnvironmentHealth();
+    const organizationReads: string[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith("/api/v1/organizations/")) organizationReads.push(pathname);
+    });
+
+    await healthPage.goto();
+    await expect(healthPage.level()).toBeVisible();
+    await page.waitForLoadState("networkidle");
+
+    expect(organizationReads).toEqual([]);
+  });
+
   test("names agents with their organization and links only to Platform pages", async ({ page }) => {
     await data.environmentHealth.interceptEnvironmentHealth();
 
-    await healthPage.goto();
+    await healthPage.goto("workloads");
 
     const issue = healthPage.podIssues().first();
     await expect(issue).toContainText("CrashLoopBackOff · restarted 6 times · last stopped: OOMKilled");
@@ -59,6 +104,9 @@ test.describe("Platform environment health (platform_admin)", () => {
       "href",
       `/dashboard/platform/organizations/${ENV_ACME_ID}`,
     );
+    await expect(page.locator('a[href*="/agents/"]')).toHaveCount(0);
+
+    await healthPage.goto("agents");
     await expect(healthPage.unhealthyRuntimes()).toContainText("never connected");
     await expect(healthPage.unhealthyRuntimes()).toContainText("The pod itself looks ready");
     // No link anywhere on the page leads into an Organization's own agent pages.
@@ -92,7 +140,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       }),
     });
 
-    await healthPage.goto();
+    await healthPage.goto("workloads");
 
     await expect(healthPage.podIssues().first()).toContainText(
       "Running · restarted 15 times in the last 7 days · ran out of memory",
@@ -178,7 +226,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       }),
     });
 
-    await healthPage.goto();
+    await healthPage.goto("workloads");
 
     const failing = healthPage.cronJob("agentbarn-restore-point-schedule");
     await expect(failing).toHaveAttribute("data-state", "failing");
@@ -215,7 +263,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       }),
     });
 
-    await healthPage.goto();
+    await healthPage.goto("agents");
 
     const backups = healthPage.backups();
     await expect(backups).toContainText("Every 6 hours");
@@ -266,7 +314,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       }),
     });
 
-    await healthPage.goto();
+    await healthPage.goto("agents");
 
     await expect(healthPage.section("idle")).toContainText("no message from anyone in 14 days");
     const [cy, adaRow] = await healthPage.idleAgents().all();
@@ -304,7 +352,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       }),
     });
 
-    await healthPage.goto();
+    await healthPage.goto("agents");
 
     const idle = healthPage.section("idle");
     await expect(healthPage.idleAgents()).toHaveCount(5);
@@ -321,7 +369,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       body: mockEnvironmentHealth({ job_engine_dashboard_url: "https://jobs.example.com" }),
     });
 
-    await healthPage.goto();
+    await healthPage.goto("workloads");
 
     const link = healthPage.jobEngineLink();
     await expect(link).toHaveAttribute("href", "https://jobs.example.com");
@@ -337,7 +385,7 @@ test.describe("Platform environment health (platform_admin)", () => {
   test("shows no job engine link where the environment gives it no address", async () => {
     await data.environmentHealth.interceptEnvironmentHealth({ body: mockEnvironmentHealth() });
 
-    await healthPage.goto();
+    await healthPage.goto("workloads");
 
     await expect(healthPage.section("scheduled")).toContainText("which has no address in this environment");
     await expect(healthPage.jobEngineLink()).toHaveCount(0);
@@ -348,7 +396,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       body: mockEnvironmentHealth({ backups: { enabled: false, interval_minutes: 0, failed: [], overdue: [] } }),
     });
 
-    await healthPage.goto();
+    await healthPage.goto("agents");
 
     await expect(healthPage.backups()).toContainText("Scheduled backups are switched off");
   });
@@ -364,7 +412,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       }),
     });
 
-    await healthPage.goto();
+    await healthPage.goto("workloads");
 
     await expect(healthPage.section("scheduled")).toContainText("not permitted for the service account");
   });
@@ -392,7 +440,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       }),
     });
 
-    await healthPage.goto();
+    await healthPage.goto("workloads");
 
     await expect(healthPage.section("scheduled")).toContainText(
       "Whether each job's latest run worked could not be read",
@@ -402,7 +450,7 @@ test.describe("Platform environment health (platform_admin)", () => {
   test("breaks storage down by owner and lists the orphaned claim", async () => {
     await data.environmentHealth.interceptEnvironmentHealth();
 
-    await healthPage.goto();
+    await healthPage.goto("storage");
 
     await expect(healthPage.volumeGroup("infrastructure")).toContainText("10 GiB");
     await expect(healthPage.volumeGroup("orphaned")).toContainText("1 claim");
@@ -428,7 +476,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       },
     });
 
-    await healthPage.goto();
+    await healthPage.goto("storage");
 
     const rows = healthPage.volumeUsage();
     await expect(rows).toHaveCount(3);
@@ -475,7 +523,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       },
     });
 
-    await healthPage.goto();
+    await healthPage.goto("storage");
     await healthPage.section("volumes").getByRole("button", { name: "Show all 6" }).click();
 
     const rows = healthPage.volumeUsage();
@@ -514,7 +562,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       },
     });
 
-    await healthPage.goto();
+    await healthPage.goto("storage");
 
     const row = healthPage.volumeUsage().first();
     await expect(row).toHaveAttribute("data-level", "warning");
@@ -535,7 +583,7 @@ test.describe("Platform environment health (platform_admin)", () => {
       },
     });
 
-    await healthPage.goto();
+    await healthPage.goto("storage");
 
     await expect(healthPage.sourcesNotice()).toContainText("Platform volume usage not permitted for the service account");
   });
@@ -546,8 +594,10 @@ test.describe("Platform environment health (platform_admin)", () => {
     await healthPage.goto();
 
     await expect(healthPage.sourcesNotice()).toContainText("Resource quota not permitted for the service account");
-    await expect(healthPage.section("events")).toContainText("not permitted for the service account");
     await expect(healthPage.section("capacity")).toContainText("can't read the namespace's ResourceQuota");
+
+    await healthPage.goto("workloads");
+    await expect(healthPage.section("events")).toContainText("not permitted for the service account");
   });
 
   test("a readable quota is shown as the cluster's own figures", async () => {
@@ -579,6 +629,8 @@ test.describe("Platform environment health (platform_admin)", () => {
     await expect(healthPage.section("capacity")).toContainText("Read from the namespace's ResourceQuota");
     await expect(healthPage.capacityLine("requests.storage")).toContainText("40% of 30 GiB");
     await expect(healthPage.capacityWarning()).toHaveCount(0);
+
+    await healthPage.goto("workloads");
     await expect(healthPage.section("workloads")).toContainText("Every pod is running normally");
   });
 
@@ -706,14 +758,16 @@ test.describe("Platform environment health (platform_admin)", () => {
         },
       });
 
+      const overflow = () =>
+        page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
       await healthPage.goto();
       await expect(healthPage.capacityLine("requests.storage")).toBeVisible();
-      await expect(healthPage.volumeUsage()).toBeVisible();
+      expect(await overflow()).toBe(0);
 
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
-      expect(overflow).toBe(0);
+      await healthPage.goto("storage");
+      await expect(healthPage.volumeUsage()).toBeVisible();
+      expect(await overflow()).toBe(0);
     });
   });
 });

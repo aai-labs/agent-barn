@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import type { ReactNode } from "react";
 
 import { LlmBudgetBanner } from "@/features/organizations/components/llm-budget-banner";
+import { usePlatformView } from "@/features/organizations/hooks/use-platform-view";
 import { cn } from "@/lib/utils";
 
 import { PAGE_FRAME_CLASS, usePageFrame, type PageFrame } from "../hooks/use-page-frame";
@@ -53,6 +54,7 @@ function FramedPageColumn({ children }: { children: ReactNode }) {
  * holds this column to it on desktop, so the page inside can fill it.
  */
 function PageColumn({ frame, children }: { frame: PageFrame; children: ReactNode }) {
+  const isPlatformView = usePlatformView();
   return (
     <div
       className={cn(
@@ -64,8 +66,9 @@ function PageColumn({ frame, children }: { frame: PageFrame; children: ReactNode
         <MobileTopBar />
       </Suspense>
       {/* Exhausted only — the approaching-limit warning lives on the Costs page,
-          where someone is already thinking about spend. */}
-      <LlmBudgetBanner show="exhausted" />
+          where someone is already thinking about spend. It is about one Organization, so
+          Platform View neither shows it nor asks for what it needs. */}
+      {!isPlatformView && <LlmBudgetBanner show="exhausted" />}
       {/* w-full: .af-page centres itself with auto margins, which in a flex column would
           otherwise shrink it to its content. */}
       <main className={cn("w-full flex-1", PAGE_FRAME_CLASS[frame])}>{children}</main>
