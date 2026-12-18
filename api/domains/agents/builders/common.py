@@ -26,6 +26,14 @@ INIT_CONTAINER_RESOURCES = client.V1ResourceRequirements(
 )
 
 
+def slack_bot_policy(settings: dict) -> str:
+    """Which Slack bots the Agent answers: off, open, or allowlist when it lists any."""
+    policy = settings.get("bot_policy", "off")
+    if policy == "allowlist" and not settings.get("allowed_bot_ids"):
+        return "off"
+    return policy
+
+
 def _memory_quantity(value: int) -> str:
     """Bytes the way the manifests have always written them: Gi or Mi when whole."""
     if value % _GIB == 0:

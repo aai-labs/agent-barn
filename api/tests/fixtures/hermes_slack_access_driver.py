@@ -23,6 +23,12 @@ MESSAGES = [
     ("private channel mention", "group", "GPRIVATE", "U2", "<@UBOT> hello"),
     ("channel without mention", "channel", "C1", "U2", "hello"),
 ]
+BOT_ENV = {
+    "AGENTBARN_SLACK_BOT_POLICY": "allowlist",
+    "AGENTBARN_SLACK_ALLOWED_BOTS": "UBOTLISTED",
+    "AGENT_ID": "bot-1",
+    "INGEST_API_KEY": "bot-key",
+}
 
 
 def _run(image: str, settings: dict, expected: list[str], mode: str) -> None:
@@ -30,10 +36,11 @@ def _run(image: str, settings: dict, expected: list[str], mode: str) -> None:
         build_hermes_config_map,
         build_hermes_gateway_config,
         native_slack_env,
+        slack_bot_policy,
     )
 
     config = build_hermes_gateway_config(
-        "m/m", "http://x", native_slack=True, slack_allowed_bots=bool(settings.get("allowed_bot_ids"))
+        "m/m", "http://x", native_slack=True, slack_allowed_bots=slack_bot_policy(settings) != "off"
     )
     data = build_hermes_config_map(UUID(int=1), UUID(int=2), "test", "", "", "", "", "", "", "", config).data
     env = native_slack_env(settings, {"bot_token": "xoxb-test", "app_token": "xapp-test"})
@@ -76,9 +83,12 @@ def host(image: str) -> None:
             elif channels:
                 expected.add("channel mention")
             _run(image, settings, sorted(expected), "--check")
+    listed = {"bot_policy": "allowlist", "allowed_bot_ids": ["UALLOWED"]}
+    _run(image, {"group_policy": "open", **listed}, [], "--check-bots")
+    _run(image, {"group_policy": "allowlist", **listed}, [], "--check-bots")
+    _run(image, {"group_policy": "open", "bot_policy": "open"}, [], "--check-bots")
     _run(image, {"group_policy": "open", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-bots")
-    _run(image, {"group_policy": "allowlist", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-bots")
-    _run(image, {"group_policy": "open", "allowed_bot_ids": ["UALLOWED"]}, [], "--check-unread")
+    _run(image, {"group_policy": "open", **listed}, [], "--check-unread")
     for group_policy in ("open", "allowlist"):
         _run(image, {"group_policy": group_policy}, [], "--check-guard")
     print("hermes slack access contract ok")
@@ -130,11 +140,14 @@ def _runtime():
     bot.mkdir(parents=True)
     shutil.copy(home / "config.yaml", bot)
     shutil.copytree(home / "plugins", bot / "plugins")
+    bot_env = {**BOT_ENV, "INGEST_URL": os.environ.get("INGEST_URL", "")}
+    (bot / ".env").write_text("".join(f"{name}={value}\n" for name, value in bot_env.items()))
     token = set_hermes_home_override(str(bot))
     discover_plugins()
     bot_adapter = runner._create_adapter(Platform.SLACK, config.platforms[Platform.SLACK])
     reset_hermes_home_override(token)
     assert bot_adapter and type(bot_adapter) is not type(adapter), "the Bot has no protected adapter of its own"
+    bot_adapter.set_owner_profile("bot")
 
     client = AsyncMock()
     for each in (adapter, bot_adapter):
@@ -327,14 +340,15 @@ def check_bots() -> None:
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
-    adapter, runner, received = _runtime()
     asked = _check_api()
+    adapter, runner, received = _runtime()
     from gateway.session_context import clear_session_vars, set_session_vars  # ty: ignore[unresolved-import]
     from hermes_cli.plugins import invoke_hook  # ty: ignore[unresolved-import]
     from tools import clarify_gateway  # ty: ignore[unresolved-import]
 
-    bots = {"UALLOWED", "UOTHER", "UUNMARKED"}
+    bots = {"UALLOWED", "UOTHER", "UUNMARKED", "UBOTLISTED"}
     adapter.send = AsyncMock(return_value=SimpleNamespace(success=True, error=None))
+    runner.bot_adapter.send = AsyncMock(return_value=SimpleNamespace(success=True, error=None))
     adapter._client.users_info.side_effect = lambda *, user: {"user": {"name": user, "is_bot": user in bots}}
     adapter._client.conversations_replies.return_value = {"ok": True, "messages": []}
     clock = itertools.count(1)
@@ -457,13 +471,27 @@ def check_bots() -> None:
             await settled(lambda: "2" in received[-1].text and not adapter._active_sessions)
 
     async def bot_profiles():
+        bot = runner.bot_adapter
+        marked = {"to": bot, "channel": "C4", "bot_id": "B1", "app_id": "A1"}
         before = len(asked)
+        assert not await post("UALLOWED", **marked), "a Bot let in a bot only its Parent Agent allows"
+        for number in range(3):
+            answered = await post("UBOTLISTED", "<@UBOT> again", thread_ts=f"40{number}.0", **marked)
+            assert len(answered) == (1 if number == 0 else 0), f"the Bot's own bot rules failed at {number}"
+        assert len(asked) == before + 1, "the Bot did not check its own conversation once before its pause"
+        path, key, _ = asked[-1]
+        assert (path, key) == ("/ingest/v1/agents/bot-1/bot-conversation/check", "Bearer bot-key")
+        bot.send.assert_awaited_once()
+        sent = adapter.send.await_count
+        assert len(await post("UALLOWED", channel="C4", bot_id="B1", app_id="A1")) == 1, (
+            "the Bot's pause reached its Parent"
+        )
+        assert adapter.send.await_count == sent and len(asked) == before + 1
         adapter.set_owner_profile("bot")
-        for each in (adapter, runner.bot_adapter):
-            for _ in range(2):
-                assert await post("UALLOWED", "<@UBOT> again", to=each, channel="C4", bot_id="B1", app_id="A1")
+        for _ in range(2):
+            await post("UALLOWED", "<@UBOT> again", channel="C6", bot_id="B1", app_id="A1")
         adapter.set_owner_profile(None)
-        assert len(asked) == before, "the Parent Agent's bot rules reached a Bot"
+        assert len(asked) == before + 1, "a copy applied its bot rules to another profile's adapter"
 
     async def closed():
         for _ in range(12):
@@ -471,8 +499,27 @@ def check_bots() -> None:
             assert not refused, "a closed channel let a bot in"
         adapter.send.assert_not_awaited()
 
+    async def open_to_bots():
+        marked = {"bot_id": "B2", "app_id": "A2", "channel": "C5"}
+        (bot,) = await post("UOTHER", **marked)
+        assert not bot.allow_gateway_control, "a bot Open let in can run commands"
+        (unmarked,) = await post("UUNMARKED", channel="C5")
+        assert not unmarked.allow_gateway_control, "an unmarked bot came in as a person"
+        assert not await post("UOTHER", "hello", **marked), "a bot came in without a mention"
+        assert not await post("UOTHER", channel="D1", channel_type="im", bot_id="B2"), "a bot's DM came in"
+        assert len(asked) == 1, "the second bot message was not checked"
+
+    async def off():
+        assert not await post("UALLOWED", bot_id="B1", app_id="A1"), "Bot access Off let a listed bot in"
+        adapter.send.assert_not_awaited()
+
     async def everything():
-        if json.loads(os.environ["SLACK_CASE"])["settings"]["group_policy"] == "allowlist":
+        settings = json.loads(os.environ["SLACK_CASE"])["settings"]
+        if settings.get("bot_policy", "off") == "off":
+            return await off()
+        if settings["bot_policy"] == "open":
+            return await open_to_bots()
+        if settings["group_policy"] == "allowlist":
             return await closed()
         await scenario()
         await waiting()
@@ -491,8 +538,8 @@ def check_unread() -> None:
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, patch
 
-    adapter, runner, received = _runtime()
     _check_api()
+    adapter, runner, received = _runtime()
     from gateway.session import SessionStore  # ty: ignore[unresolved-import]
     from tools import clarify_gateway  # ty: ignore[unresolved-import]
 

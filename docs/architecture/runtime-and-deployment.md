@@ -167,16 +167,26 @@ button handling. Only a confirmed private channel may use the channel policy;
 failed or inconclusive lookups deny access. Confirmed private-channel identities
 are cached for the runtime process.
 
-By default Native Hermes Slack ignores every other Slack bot. A Connection's
-**Allowed bots** (`allowed_bot_ids`, user IDs) lets chosen bots in, on Hermes
-Agents that aren't Bots. The builder then sets Hermes'
-`platforms.slack.extra.allow_bots` to `mentions`, so a bot needs an @mention in
-every message, and passes the list as `AGENTBARN_SLACK_ALLOWED_BOTS`. It doesn't
-use `SLACK_ALLOW_BOTS`, which is process-wide and would reach the pod's Bots. The
-`agentbarn-slack-access` plugin enforces the list:
+A Connection's **Bot access** (`bot_policy`) decides which other Slack bots reach
+the Agent or Bot, set on each one's own Slack Connection:
 
-- Before files are downloaded, it drops bots that aren't listed and every bot's
-  direct messages. A refused bot that mentioned the Agent is logged without its text.
+- **Off**, the default and not stored, ignores every bot.
+- **Open** lets in any bot.
+- **Allowlist** lets in only the **Allowed bots** (`allowed_bot_ids`, user IDs). An
+  empty list lets in none. The form shows Allowed bots only under Allowlist; a list
+  saved under another policy is kept and shows again when Allowlist is picked.
+
+On Hermes, when the policy can let a bot in, the builder sets Hermes'
+`platforms.slack.extra.allow_bots` to `mentions`, so a bot needs an @mention in every
+message. It passes the policy as `AGENTBARN_SLACK_BOT_POLICY`, and the list, under
+Allowlist only, as `AGENTBARN_SLACK_ALLOWED_BOTS`. It doesn't use `SLACK_ALLOW_BOTS`,
+which is process-wide and would reach the pod's Bots. The `agentbarn-slack-access`
+plugin enforces the policy:
+
+- Before files are downloaded, it drops bots the policy doesn't let in and every
+  bot's direct messages. A refused bot that mentioned the Agent is logged without its
+  text. A sender counts as a bot when its message carries a `bot_id` or Hermes' cached
+  Slack lookup says so. A failed lookup counts as a person.
 - A bot's message can't run commands or answer approvals.
 - It follows bot messages per channel, across bots and threads, in a wrapper on
   `SlackAdapter.handle_message`, after Hermes removes duplicate events and before
@@ -206,8 +216,13 @@ A person's message still joins a running turn as Hermes normally does, so one th
 joins a bot's turn runs under the bot's identity.
 
 Counts, pauses and bot messages waiting for a busy thread live in memory, so a restart
-clears them. Only the Parent Agent's copy of the plugin does this, and only for its own
-Slack adapter.
+clears them. Every profile loads its own copy of the plugin, and each copy does this only
+on its own profile's Slack adapter, the one Hermes marks with that profile's name. A
+Bot's copy reads its policy, list and ingest identity (`AGENT_ID`, `INGEST_URL`,
+`INGEST_API_KEY`) from its profile's `.env`, never from the process environment, which is
+the Parent Agent's, so a Bot without them lets no bot in and its checks fail. Each copy
+keeps only the replies from its own profile's sessions (`agent:<profile>:`) and names its
+profile in its log lines.
 
 The check is `POST /ingest/v1/agents/{agent_id}/bot-conversation/check`
 (`../../api/domains/communications/bot_conversation.py`), which says whether such a
@@ -234,6 +249,69 @@ theirs are left out.
   Agent's name, with threads only numbered; see
   [Data retention](../features/decisions.md#data-retention). The logs carry the answer but
   no message text.
+
+On OpenClaw, an Agent with Slack loads the `agentbarn-slack-access` plugin, with the
+policy in `agents.main` (`policy`, and `allowed` under Allowlist only). With Bots, the
+gateway loads the plugin once when the Parent Agent or any Bot has Slack, with each
+Bot's own policy under `agents.<bot-id>`. Unless the policy is Off, the builder sets
+`allowBots` to `mentions` on that agent's Slack account, so a bot needs an @mention. OpenClaw's own room check for bots, `authorizeSlackBotRoomMessage` in
+`@openclaw/slack`, lets in a bot listed in the room's `users`, or any bot when an owner
+from the DM allowlist is in the room. `start.sh` installs `@openclaw/slack` from npm at
+start, then `patch_slack_bot_rooms` (`plugins.sh`) makes that function return only the
+plugin's answer: a function the plugin puts on `globalThis` under
+`Symbol.for("agentbarn.slackBotRoomAccess")`. Without the plugin the answer is no. When
+the function isn't found exactly once, `start.sh` logs it and removes `allowBots` from
+`openclaw.json`, so no bot gets in until the next start. The plugin:
+
+- Answers the room check from the policy of the message's account (`default` is the
+  Agent's own, a Bot's is its ID), records each bot it lets in, and logs a refused bot at
+  most once an hour per channel, without the text, which the check never sees.
+- Keeps every record, turn, count, pause and missed message per agent, taken from the
+  account or the session key (`agent:<id>:slack:`), so a bot one agent admits or pauses
+  never changes another's. A Bot's lookups use its own `SLACK_BOT_TOKEN`, and its checks
+  its own `AGENT_ID` and `INGEST_API_KEY`, from `BOT_SECRET_ROOT/<bot-id>/`. When that
+  Secret's `AGENT_ID` isn't the Bot's, the Bot looks nobody up and its checks fail.
+- Looks up other senders with Slack's `users.info` in `before_dispatch`, cached, because
+  OpenClaw treats a bot message without `bot_id` as a person's. A bot found this way is
+  held to the policy, under Off too. A failed lookup counts as a person, and that sender
+  isn't looked up again for a minute, so a slow or rate-limited Slack doesn't hold up
+  each of its messages.
+- Drops a bot's commands (`/…`), stop words and direct messages in `before_dispatch`,
+  and again in `reply_dispatch`, which also drops a bot the policy refuses.
+- Drops a bot's message while its thread has a turn running or starting, so it never
+  joins a turn someone else started and runs under their identity. OpenClaw handles a
+  channel's Slack messages one at a time, so holding it until the turn ends would hold up
+  everyone in that channel. The plugin follows each Slack session's run with
+  `before_agent_run` and `agent_end`, so its entry needs `hooks.allowConversationAccess`.
+  A message counts as starting a turn for 10 seconds, until its run begins. The one
+  exception: while a bot's own turn waits on `ask_user`, and no person has written into
+  that turn, the bot's next message goes in and answers it.
+- Runs the conversation check above with Hermes' rules, in `before_dispatch`, one message
+  at a time per channel. A message dropped while its thread is busy isn't counted or
+  checked, and a bot's answer to its own turn's question is counted but not checked.
+  Because OpenClaw handles a channel's messages one at a time, the channel's other
+  messages wait while a check runs, for up to 15 seconds. The pause note is the hook's
+  reply in the bot's thread. A person restarts the bots only when Slack's `users.info`
+  says they aren't a bot. The Agent's replies come from `message_sent`: its successful
+  sends from a Slack session to that session's channel, in a thread the bots used or
+  where the person started the conversation over.
+- Keeps the bot messages the Agent didn't answer, per thread and up to the newest 30:
+  those dropped while the thread was busy, and those the check ended or a pause stopped.
+  The next turn in that thread gets them through `before_prompt_build`, as background the
+  model is told not to treat as instructions. Like counts and pauses, they live in memory,
+  so a restart clears them.
+
+A bot's direct message skips the room check, so when direct messages are Open or
+Allowlist it reaches OpenClaw's message log, and its files are downloaded, before it is
+dropped. A bot's message dropped while its thread was busy gets no answer of its own; the
+Agent sees it only with the next turn in that thread. A person's message still joins a
+running turn, so one that joins a bot's turn runs under the bot's identity, as on Hermes.
+
+OpenClaw acts on "stop" and `/approve` before any plugin hook runs. The OpenClaw base
+image carries `openclaw-base/patch-bot-fast-commands.mjs`, so a message whose sender is a
+bot (`SenderIsBot`) skips both fast paths and reaches the hooks. The build fails when
+either function isn't found exactly once. A bot found only by lookup isn't marked as a
+bot there, so its "stop" or `/approve` still reaches OpenClaw's fast path before the hooks.
 
 Shared-room admission is a Platform Plugin concern. Plugin settings define provider-specific restrictions. Discord exposes Hermes' native user, role, and channel gates plus an explicit Allow all users switch. A user allowlist applies in DMs and server messages; channel and role gates apply in server messages. There are no separate guild or DM policy switches. Discord's **Require @mention** setting (on by default) decides whether server messages need a mention of the bot, in parent channels and on Hermes in threads too. Listen-in channels ignore it. Native Hermes receives those gates directly and owns Discord admission; native OpenClaw receives them as a wildcard `guilds["*"]` entry (users, roles, channels) plus a DM `allowFrom`. The Agent Barn observer is telemetry-only on both. Native Telegram keeps the DM and group policies and requires a mention or reply to the bot in groups, never in DMs, except in listen-in groups, where privacy mode must be off so the bot sees every message. Runtime-owned Teams keeps policy enforcement at the authenticated public relay because the runtimes must accept the activity unchanged for Bot Framework lifecycle and Adaptive Card handling. Slack channel messages require a direct bot mention and expose a schema-driven thread policy: `every_message` requires a mention on every thread reply, while `start_only` admits unmentioned replies only after a matching Connection-scoped thread has persisted Agent state. Slack admission runs in the native gateway using the projected Connection restrictions; observers remain telemetry-only. Updating a native Connection restarts a running Agent because its credentials and policy are projected only at boot; Web Chat and Email changes keep their Communications configuration path.
 

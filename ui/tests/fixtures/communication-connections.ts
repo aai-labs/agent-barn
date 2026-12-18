@@ -48,6 +48,7 @@ export const mockCommunicationPlatforms = [
         default_delivery_target: { title: "Default delivery target", type: "object" },
         channel_ids: { title: "Allowed channels", type: "array", items: { type: "string" } },
         dm_user_ids: { title: "Allowed DM senders", type: "array", items: { type: "string" } },
+        bot_policy: { title: "Bot access", type: "string", pattern: "^(off|open|allowlist)$", default: "off" },
         allowed_bot_ids: { title: "Allowed bots", type: "array", items: { type: "string" } },
         listen_in_channel_ids: { title: "Listen-in channels", type: "array", items: { type: "string" } },
         api_url: { title: "Custom Slack server", anyOf: [{ type: "string" }, { type: "null" }], default: null },

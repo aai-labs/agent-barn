@@ -68,3 +68,40 @@ install_plugin() {
   openclaw plugins install "$1@$OPENCLAW_VERSION" --accept-capabilities $flag 2>&1 \
     || echo "[start] $1 plugin install failed"
 }
+
+patch_slack_bot_rooms() {
+  found=0
+  for dist in "$PLUGIN_PROJECTS"/openclaw-*/node_modules/@openclaw/slack/dist; do
+    [ -d "$dist" ] || continue
+    node --input-type=module - "$dist" <<'EOF' || return 1
+import fs from "node:fs";
+import path from "node:path";
+
+const dist = process.argv[2];
+const ENTRY = "async function authorizeSlackBotRoomMessage(params) {\n";
+const GATE =
+  '\treturn (await globalThis[Symbol.for("agentbarn.slackBotRoomAccess")]?.({ accountId: params.ctx.accountId, ' +
+  "channelId: params.channelId, senderId: params.senderId })) === true;\n";
+
+const matches = fs
+  .readdirSync(dist)
+  .filter((name) => name.endsWith(".js"))
+  .filter((name) => fs.readFileSync(path.join(dist, name), "utf8").includes(ENTRY));
+if (matches.length !== 1) throw new Error(`found authorizeSlackBotRoomMessage in ${matches.length} files`);
+const target = path.join(dist, matches[0]);
+const source = fs.readFileSync(target, "utf8");
+if (!source.includes(ENTRY + GATE)) {
+  if (source.split(ENTRY).length !== 2) throw new Error("authorizeSlackBotRoomMessage is defined more than once");
+  fs.writeFileSync(target, source.replace(ENTRY, ENTRY + GATE));
+}
+EOF
+    found=1
+  done
+  [ "$found" = 1 ]
+}
+
+drop_slack_bots() {
+  config="$HOME/.openclaw/openclaw.json"
+  jq 'if .channels.slack then del(.channels.slack.allowBots) | del(.channels.slack.accounts[]?.allowBots) else . end' \
+    "$config" > "$config.tmp" && mv "$config.tmp" "$config"
+}
