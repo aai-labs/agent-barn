@@ -272,11 +272,25 @@ the function isn't found exactly once, `start.sh` logs it and removes `allowBots
   A message counts as starting a turn for 10 seconds, until its run begins. The one
   exception: while a bot's own turn waits on `ask_user`, and no person has written into
   that turn, the bot's next message goes in and answers it.
+- Runs the conversation check above with Hermes' rules, in `before_dispatch`, one message
+  at a time per channel. A message dropped while its thread is busy isn't counted or
+  checked, and a bot's answer to its own turn's question is counted but not checked.
+  Because OpenClaw handles a channel's messages one at a time, the channel's other
+  messages wait while a check runs, for up to 15 seconds. The pause note is the hook's
+  reply in the bot's thread. A person restarts the bots only when Slack's `users.info`
+  says they aren't a bot. The Agent's replies come from `message_sent`: its successful
+  sends from a Slack session to that session's channel, in a thread the bots used or
+  where the person started the conversation over.
+- Keeps the bot messages the Agent didn't answer, per thread and up to the newest 30:
+  those dropped while the thread was busy, and those the check ended or a pause stopped.
+  The next turn in that thread gets them through `before_prompt_build`, as background the
+  model is told not to treat as instructions. Like counts and pauses, they live in memory,
+  so a restart clears them.
 
 A bot's direct message skips the room check, so when direct messages are Open or
 Allowlist it reaches OpenClaw's message log, and its files are downloaded, before it is
-dropped. OpenClaw Agents don't yet run the conversation check above, and a bot's message
-dropped while its thread was busy gets no answer. A person's message still joins a
+dropped. A bot's message dropped while its thread was busy gets no answer of its own; the
+Agent sees it only with the next turn in that thread. A person's message still joins a
 running turn, so one that joins a bot's turn runs under the bot's identity, as on Hermes.
 
 OpenClaw acts on "stop" and `/approve` before any plugin hook runs. The OpenClaw base

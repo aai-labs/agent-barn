@@ -7,7 +7,8 @@
 // Symbol.for(global), with the step's event. A step with "advanceMs" moves Date.now on.
 // An optional third file gives { "pluginConfig": {...}, "slack": {...} }. "slack"
 // maps a Slack API method to its reply, or to { "throw": message }. "ingest" is the
-// HTTP status every other request gets, or { "throw": message }. Requests are
+// HTTP status every other request gets, or { "throw": message }, or a list of JSON
+// bodies, or { "throw": message }, that the other requests get in turn. Requests are
 // printed with the results, as { "results": [...], "requests": [...] }.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -15,11 +16,17 @@ import { pathToFileURL } from "node:url";
 const [, , pluginPath, stepsPath, setupPath] = process.argv;
 const setup = setupPath ? JSON.parse(readFileSync(setupPath, "utf8")) : {};
 const requests = [];
+const ingestReplies = Array.isArray(setup.ingest) ? [...setup.ingest] : undefined;
 if (setup.slack || setup.ingest) {
   globalThis.fetch = async (url, options) => {
     const parsed = new URL(url);
     if (parsed.hostname !== "slack.com") {
       requests.push({ url, authorization: options?.headers?.Authorization, body: JSON.parse(options?.body ?? "null") });
+      if (ingestReplies) {
+        const reply = ingestReplies.shift() ?? {};
+        if (reply.throw) throw new Error(reply.throw);
+        return { ok: true, status: 200, json: async () => reply };
+      }
       if (setup.ingest?.throw) throw new Error(setup.ingest.throw);
       const status = setup.ingest ?? 200;
       return { ok: status < 400, status, json: async () => ({}) };
