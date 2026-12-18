@@ -55,13 +55,15 @@ BOT_TELEGRAM = {"dm_policy": "off", "allowed_chat_ids": ["-200"]}
 POLICY_KEYS = {"dmPolicy", "groupPolicy", "allowFrom", "channels", "groups", "guilds", "groupAllowFrom"}
 
 
-def _parent(channels=None, *, memory_enabled=False):
+def _parent(channels=None, *, memory_enabled=False, listen_in_allowed_tools=None):
     channels = (
         {"slack": native_slack_channel(PARENT_SLACK), "telegram": native_telegram_channel(PARENT_TELEGRAM)}
         if channels is None
         else channels
     )
-    return build_openclaw_gateway_config("litellm/gpt-5", PROXY, channels, memory_enabled=memory_enabled)
+    return build_openclaw_gateway_config(
+        "litellm/gpt-5", PROXY, channels, memory_enabled=memory_enabled, listen_in_allowed_tools=listen_in_allowed_tools
+    )
 
 
 def _bot(bot_id, slot, channels, *, model="litellm/gpt-5-mini", memory_enabled=False):
@@ -297,6 +299,23 @@ def test_the_guard_keeps_the_parents_and_each_bots_slack_rooms_apart():
     assert config["plugins"]["allow"].count("agentbarn-listen-in") == 1
     assert config["plugins"]["load"]["paths"].count(f"{STATE}/local-plugins/agentbarn-listen-in") == 1
     assert _guard(config)["config"] == {"slackRooms": ["C1"], "agentSlackRooms": {str(BOT_A): ["C2"], str(BOT_B): []}}
+
+
+def test_the_parents_listen_in_tool_limit_survives_adding_bots_and_never_limits_a_bot():
+    parent = _parent({"slack": _slack_listening("C1")}, listen_in_allowed_tools=["web_search"])
+    bots = [_bot(BOT_A, 1, {"slack": _slack_listening("C2")})]
+
+    config = multi_agent_gateway_config(parent, bots)
+
+    assert _guard(config)["config"]["allowedTools"] == {"main": ["web_search"]}
+
+
+def test_a_parent_without_a_limit_gives_the_guard_none_with_bots():
+    parent = _parent({"slack": _slack_listening("C1")})
+
+    config = multi_agent_gateway_config(parent, [_bot(BOT_A, 1, {"slack": _slack_listening("C2")})])
+
+    assert "allowedTools" not in _guard(config)["config"]
 
 
 def test_a_pod_with_bots_and_no_listen_in_rooms_loads_no_guard():

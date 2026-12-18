@@ -71,10 +71,28 @@ class _Pod:
         self.jobs_by_port = jobs_by_port
         self.change_status = 204
         self.calls: list[tuple[int, str, str]] = []
+        self.bodies: list[bytes] = []
+        # What the trigger server answers for the skills a job can attach: OpenClaw has none (an empty list).
+        self.skills: tuple[int, list[dict]] = (
+            200,
+            [{"name": "himalaya", "description": "Email.", "category": "email"}],
+        )
 
     def __call__(self, service, namespace, port, path, method, body, headers):
         assert headers["Authorization"] == f"Bearer {_TRIGGER_KEY}"
         self.calls.append((port, path, method))
+        self.bodies.append(body)
+        if method == "GET" and path.endswith("/skills"):
+            code, skills = self.skills
+            return code, json.dumps({"skills": skills}).encode(), {}
+        if method == "GET" and path.endswith("/tools"):
+            return (
+                200,
+                json.dumps(
+                    {"tools": [{"name": "web_search", "description": "Search the web", "group": "Web"}]}
+                ).encode(),
+                {},
+            )
         if method == "GET":
             return 200, json.dumps({"schedules": self.jobs_by_port.get(port, [])}).encode(), {}
         return self.change_status, b"", {}
@@ -278,6 +296,143 @@ def test_the_pods_refusal_is_passed_on(pod_status, expected):
         assert_that(_change(context, "job-1", "pause").status_code, equal_to(expected))
 
 
+def _edit(context, schedule_id: str, body: dict, agent_id=None):
+    return context.client.patch(_url(context, agent_id, f"/{schedule_id}"), json=body, headers=_auth(context))
+
+
+def test_a_listing_carries_each_jobs_prompt():
+    with given(
+        agent_memory_api_setup(_running(), the_pod_answers({8082: [_job(prompt="List blocked tickets.")]}))
+    ) as context:
+        assert_that(_list(context).json()["schedules"][0]["prompt"], equal_to("List blocked tickets."))
+
+
+def test_an_edit_goes_to_the_pod_and_refreshes_the_snapshot():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        _list(context)
+        context.pod.jobs_by_port[8082] = [_job(schedule="every 2h", prompt="List blocked tickets and owners.")]
+
+        response = _edit(context, "job-1", {"schedule": "every 2h", "prompt": "  List blocked tickets and owners. "})
+
+        assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT), response.text)
+        assert_that(context.pod.calls[1], equal_to((8082, "/agent-triggers/v1/schedules/job-1", "PATCH")))
+        assert_that(
+            json.loads(context.pod.bodies[1]),
+            equal_to({"schedule": "every 2h", "prompt": "List blocked tickets and owners."}),
+        )
+        assert_that(_list(context).json()["schedules"][0]["schedule"], equal_to("every 2h"))
+
+
+def test_an_edit_sends_only_what_changes():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        assert_that(_edit(context, "job-1", {"schedule": "*/15 8-18 * * 1-5"}).status_code, equal_to(204))
+        assert_that(json.loads(context.pod.bodies[0]), equal_to({"schedule": "*/15 8-18 * * 1-5"}))
+
+
+@pytest.mark.parametrize("zone", ["Asia/Tokyo", "Asia/Calcutta", "Etc/GMT+5", "UTC"])
+def test_an_edit_passes_the_timezone_a_cron_schedule_runs_in(zone):
+    # Browsers report some zones by their older names (Asia/Calcutta), which a slim image's zone
+    # database lacks; the runtime, which keeps the zone, is the one to judge it.
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        response = _edit(context, "job-1", {"schedule": "0 9 * * 1-5", "timezone": zone})
+
+        assert_that(response.status_code, equal_to(204), response.text)
+        assert_that(json.loads(context.pod.bodies[0]), equal_to({"schedule": "0 9 * * 1-5", "timezone": zone}))
+
+
+def test_a_bots_schedule_is_edited_through_the_bots_own_trigger_server():
+    with given(
+        agent_memory_api_setup(_running(name="Parent"), the_pod_answers({8101: [_job("job-b")]}), _parent_with_bot)
+    ) as context:
+        response = _edit(context, "job-b", {"schedule": "every 1h"}, agent_id=context.bot.id)
+
+        assert_that(response.status_code, equal_to(status.HTTP_204_NO_CONTENT), response.text)
+        assert_that(context.pod.calls[0], equal_to((8101, "/agent-triggers/v1/schedules/job-b", "PATCH")))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"schedule": None, "prompt": None},
+        {"schedule": ""},
+        {"schedule": "every 0m"},
+        {"schedule": "every 2 weeks"},
+        {"schedule": "* * *"},
+        {"schedule": "60 * * * *"},
+        {"schedule": "0 24 * * *"},
+        {"schedule": "0 9 0 * *"},
+        {"schedule": "0 9 * 13 *"},
+        {"schedule": "0 9 * * 8"},
+        {"schedule": "*/0 * * * *"},
+        {"schedule": "5-1 * * * *"},
+        {"prompt": "   "},
+        {"prompt": "x" * 5_001},
+        {"schedule": "every 1h", "name": "renamed"},
+        {"schedule": "0 9 * * *", "timezone": "../etc/passwd"},
+        {"schedule": "every 1h", "timezone": "Asia/Tokyo"},
+        {"prompt": "Check email.", "timezone": "Asia/Tokyo"},
+        {"skills": "himalaya"},
+        {"skills": ["not a skill name!"]},
+        {"skills": [f"skill-{index}" for index in range(51)]},
+        {"tools": []},
+        {"tools": ["not a tool name!"]},
+        {"tools": [f"tool_{index}" for index in range(201)]},
+        {"tools": "some"},
+    ],
+)
+def test_an_edit_that_could_not_be_a_schedule_is_refused_before_the_pod(body):
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        response = _edit(context, "job-1", body)
+
+        assert_that(response.status_code, equal_to(status.HTTP_422_UNPROCESSABLE_CONTENT), response.text)
+        assert_that(context.pod.calls, has_length(0))
+
+
+@pytest.mark.parametrize(
+    "pod_status, expected",
+    [(404, 404), (409, 409), (422, 400), (400, 400), (503, 503)],
+)
+def test_the_pods_answer_to_an_edit_is_passed_on(pod_status, expected):
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        context.pod.change_status = pod_status
+
+        assert_that(_edit(context, "job-1", {"prompt": "Check again."}).status_code, equal_to(expected))
+
+
+@pytest.mark.parametrize(
+    "pod_status, says",
+    [
+        (400, "This agent's skills or tools have changed. Cancel and edit the schedule again."),
+        (422, "The agent refused this change. Try different wording."),
+    ],
+)
+def test_an_edit_the_pod_refuses_says_why(pod_status, says):
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        context.pod.change_status = pod_status
+
+        assert_that(_edit(context, "job-1", {"skills": ["gone"]}).json()["detail"], equal_to(says))
+
+
+def test_a_stopped_agents_schedule_cannot_be_edited():
+    with given(agent_memory_api_setup(there_is_an_agent(status=AgentStatus.STOPPED), the_pod_answers())) as context:
+        assert_that(_edit(context, "job-1", {"schedule": "every 1h"}).status_code, equal_to(status.HTTP_409_CONFLICT))
+        assert_that(context.pod.calls, has_length(0))
+
+
+def test_a_viewer_cannot_edit_a_schedule():
+    with given(
+        agent_memory_api_setup(
+            _running(),
+            the_pod_answers(),
+            signed_in_as(OrganizationRole.MEMBER),
+            there_is_agent_access(access_role_id=AGENT_VIEWER_ROLE_ID),
+        )
+    ) as context:
+        assert_that(_edit(context, "job-1", {"schedule": "every 1h"}).status_code, equal_to(status.HTTP_403_FORBIDDEN))
+        assert_that(context.pod.calls, has_length(0))
+
+
 def test_a_schedule_id_the_runtime_could_not_have_made_is_refused_before_the_pod():
     with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
         response = _change(context, "a.b", "pause")
@@ -451,3 +606,105 @@ def test_spend_is_withheld_from_a_reader_without_cost_read():
 
         assert_that(schedule["background_wakes"], equal_to(6))
         assert_that(schedule["background_spend"], none())
+
+
+def test_a_listing_carries_a_jobs_skills_and_tool_limit():
+    with given(
+        agent_memory_api_setup(
+            _running(),
+            the_pod_answers({8082: [_job(skills=["himalaya"]), _job("job-2", "inbox", tools=["web_search"])]}),
+        )
+    ) as context:
+        schedules = {entry["id"]: entry for entry in _list(context).json()["schedules"]}
+
+        assert_that((schedules["job-1"]["skills"], schedules["job-1"]["tools"]), equal_to((["himalaya"], None)))
+        assert_that((schedules["job-2"]["skills"], schedules["job-2"]["tools"]), equal_to((None, ["web_search"])))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"skills": ["himalaya", "github-auth"]},
+        {"skills": []},
+        {"tools": ["web_search", "agentbarn_task"]},
+        {"tools": "all"},
+    ],
+)
+def test_an_edit_passes_skills_and_tools_to_the_pod(body):
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        response = _edit(context, "job-1", body)
+
+        assert_that(response.status_code, equal_to(204), response.text)
+        assert_that(json.loads(context.pod.bodies[0]), equal_to(body))
+
+
+def _skills(context, agent_id=None):
+    return context.client.get(_url(context, agent_id, "/skills"), headers=_auth(context))
+
+
+def test_the_skills_a_job_can_attach_are_read_from_the_pod():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        response = _skills(context)
+
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(
+            response.json(), equal_to({"skills": [{"name": "himalaya", "description": "Email.", "category": "email"}]})
+        )
+        assert_that(context.pod.calls, equal_to([(8082, "/agent-triggers/v1/skills", "GET")]))
+
+
+def test_an_agent_without_skills_to_attach_lists_none():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        context.pod.skills = (200, [])
+
+        assert_that(_skills(context).json(), equal_to({"skills": []}))
+
+
+def test_an_agent_whose_trigger_server_predates_the_lists_is_asked_to_restart():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        context.pod.skills = (404, [])
+
+        response = _skills(context)
+
+        assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+        assert_that(
+            response.json()["detail"], equal_to("Restart the agent to choose skills or tools for its schedules.")
+        )
+
+
+def test_an_unreachable_agent_cannot_list_skills():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        context.pod.skills = (503, [])
+
+        assert_that(_skills(context).status_code, equal_to(status.HTTP_503_SERVICE_UNAVAILABLE))
+
+
+def test_a_stopped_agent_lists_no_skills_to_attach():
+    with given(agent_memory_api_setup(there_is_an_agent(status=AgentStatus.STOPPED), the_pod_answers())) as context:
+        assert_that(_skills(context).status_code, equal_to(status.HTTP_409_CONFLICT))
+        assert_that(context.pod.calls, has_length(0))
+
+
+def test_a_viewer_cannot_list_skills_to_attach():
+    with given(
+        agent_memory_api_setup(
+            _running(),
+            the_pod_answers(),
+            signed_in_as(OrganizationRole.MEMBER),
+            there_is_agent_access(access_role_id=AGENT_VIEWER_ROLE_ID),
+        )
+    ) as context:
+        assert_that(_skills(context).status_code, equal_to(status.HTTP_403_FORBIDDEN))
+        assert_that(context.pod.calls, has_length(0))
+
+
+def test_the_tools_a_job_can_be_limited_to_are_read_from_the_pod():
+    with given(agent_memory_api_setup(_running(), the_pod_answers())) as context:
+        response = context.client.get(_url(context, None, "/tools"), headers=_auth(context))
+
+        assert_that(response.status_code, equal_to(200), response.text)
+        assert_that(
+            response.json(),
+            equal_to({"tools": [{"name": "web_search", "description": "Search the web", "group": "Web"}]}),
+        )
+        assert_that(context.pod.calls, equal_to([(8082, "/agent-triggers/v1/tools", "GET")]))

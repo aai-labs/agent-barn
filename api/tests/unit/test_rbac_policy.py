@@ -72,6 +72,8 @@ def test_organization_role_permission_matrix_is_exact():
         PermissionKey.AGENT_SIZE_MANAGE,
         # Turning Browser on for an Agent, which needs a bigger size.
         PermissionKey.AGENT_BROWSER_MANAGE,
+        # Limiting the tools an Agent uses on listen-in turns.
+        PermissionKey.AGENT_LISTEN_IN_MANAGE,
         # Buying credit spends the Owner's money.
         PermissionKey.BILLING_MANAGE,
         # Changing or archiving any workflow of the Organization.

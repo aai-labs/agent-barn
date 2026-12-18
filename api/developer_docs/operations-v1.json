@@ -606,6 +606,16 @@
   ],
   [
     "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/skills",
+    "list_agent_schedule_skills_organizations__organization_id__agents__agent_id__schedules_skills_get"
+  ],
+  [
+    "GET",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/tools",
+    "list_agent_schedule_tools_organizations__organization_id__agents__agent_id__schedules_tools_get"
+  ],
+  [
+    "GET",
     "/organizations/{organization_id}/agents/{agent_id}/share",
     "get_agent_share_settings_organizations__organization_id__agents__agent_id__share_get"
   ],
@@ -1318,6 +1328,11 @@
     "PATCH",
     "/organizations/{organization_id}/agents/{agent_id}/mcp-servers/{server_id}",
     "update_agent_own_mcp_server_organizations__organization_id__agents__agent_id__mcp_servers__server_id__patch"
+  ],
+  [
+    "PATCH",
+    "/organizations/{organization_id}/agents/{agent_id}/schedules/{schedule_id}",
+    "edit_agent_schedule_organizations__organization_id__agents__agent_id__schedules__schedule_id__patch"
   ],
   [
     "PATCH",
@@ -2128,6 +2143,11 @@
     "PUT",
     "/organizations/{organization_id}/agents/{agent_id}/integrations/{provider}/isolation",
     "apply_integration_isolation_organizations__organization_id__agents__agent_id__integrations__provider__isolation_put"
+  ],
+  [
+    "PUT",
+    "/organizations/{organization_id}/agents/{agent_id}/listen-in-tools",
+    "set_agent_listen_in_tools_organizations__organization_id__agents__agent_id__listen_in_tools_put"
   ],
   [
     "PUT",

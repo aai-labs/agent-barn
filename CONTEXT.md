@@ -299,6 +299,10 @@ _Avoid_: native Connection
 A shared room, listed on a Communication Connection, where the Agent reads every message without being mentioned and posts only when it has something useful to add. Mentions are still required in every other room.
 _Avoid_: ambient room, free-response channel, lurking
 
+**Listen-in tools**:
+The tools an Agent may use on a turn started by a message in a Listen-in channel that doesn't mention it. Every tool by default; an Organization Owner or Admin can limit an Agent to a list. Posting always works.
+_Avoid_: listening tools, room tools
+
 **Runtime Webhook Relay**:
 The product API boundary that authenticates and policy-checks a provider webhook, then forwards the accepted request to a private Agent Runtime listener and returns that listener's HTTP response to the provider.
 _Avoid_: native webhook, native service
@@ -631,7 +635,7 @@ _Avoid_: webhook
 - The API field `agent_type` represents the **Runtime**, while product documentation uses “runtime.” Treat Runtime as the domain term; changing the API field requires a compatibility decision.
 - The persisted field `openclaw_msg_id` stores the runtime-external message identifier for both OpenClaw and Hermes messages. Its name is narrower than its current meaning.
 - “Integration” is sometimes used for both the external service and its credential. Use **Integration** for the service and **Agent Secret** for the stored credential payload.
-- “Bot” names both a **Bot** (an Agent inside a Parent Agent) and the bot account or app installed on a Platform for a Communication Connection. Use **Bot** for the Agent and "bot install" for the Platform account.
+- “Bot” names both a **Bot** (an Agent inside a Parent Agent) and the bot account or app installed on a Platform for a Communication Connection. Use **Bot** for the Agent and "bot install" for the Platform account. The Slack setting "Allowed bots" lists Slack bot accounts, never Bots.
 - “Owner” names both an Organization Role and a default Agent Access Role. Use **Organization Owner** for tenant governance and **Agent Owner** for full authority over one Agent.
 - “Restore” names two unrelated actions. **Template Restore** seeds a Draft Template Version from an earlier published version and is additive — it never destroys anything. Restoring an **Agent Restore Point** replaces an Agent's volume contents in place and is destructive. Always qualify which one is meant; never write “restore” unqualified.
 

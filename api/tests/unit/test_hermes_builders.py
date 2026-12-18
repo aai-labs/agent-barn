@@ -1081,6 +1081,32 @@ def test_slack_listen_in_channels_enable_the_guard() -> None:
     _assert_guarded(config)
 
 
+def test_listen_in_turns_may_use_every_tool_unless_the_agent_lists_them() -> None:
+    every_tool = build_hermes_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", native_slack=True, slack_listen_in=["C1"]
+    )
+    limited = build_hermes_gateway_config(
+        "litellm/gpt-5",
+        "http://litellm:4000",
+        native_slack=True,
+        slack_listen_in=["C1"],
+        listen_in_allowed_tools=["web_search"],
+    )
+
+    assert "_agentbarn_listen_in" not in every_tool
+    assert limited["_agentbarn_listen_in"] == {"allowed_tools": ["web_search"]}
+    del limited["_agentbarn_listen_in"]
+    assert limited == every_tool
+
+
+def test_a_tool_list_without_listen_in_rooms_writes_nothing() -> None:
+    config = build_hermes_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", native_slack=True, listen_in_allowed_tools=["web_search"]
+    )
+
+    assert "_agentbarn_listen_in" not in config
+
+
 def test_discord_listen_in_channels_enable_the_guard() -> None:
     config = build_hermes_gateway_config(
         "litellm/gpt-5", "http://litellm:4000", native_discord=True, discord_listen_in=["channel-1"]
@@ -1310,6 +1336,27 @@ def test_slack_itself_gets_no_compat_plugin() -> None:
 
     assert not [name for name in env if name.startswith("AGENTBARN_SLACK_COMPAT_")]
     assert "agentbarn-slack-compat" not in config["plugins"]["enabled"]
+
+
+def test_allowed_slack_bots_must_mention_the_agent() -> None:
+    credentials = {"bot_token": "xoxb-1", "app_token": "xapp-1"}
+
+    env = native_slack_env({"allowed_bot_ids": ["U0BOT1", "U0BOT2"]}, credentials)
+    config = build_hermes_gateway_config(
+        "litellm/gpt-5", "http://litellm:4000", native_slack=True, slack_allowed_bots=True
+    )
+
+    assert env["AGENTBARN_SLACK_ALLOWED_BOTS"] == "U0BOT1,U0BOT2"
+    assert "SLACK_ALLOW_BOTS" not in env
+    assert config["platforms"]["slack"]["extra"]["allow_bots"] == "mentions"
+
+
+def test_without_allowed_slack_bots_hermes_ignores_every_bot() -> None:
+    env = native_slack_env({"allowed_bot_ids": []}, {"bot_token": "xoxb-1", "app_token": "xapp-1"})
+    config = build_hermes_gateway_config("litellm/gpt-5", "http://litellm:4000", native_slack=True)
+
+    assert "AGENTBARN_SLACK_ALLOWED_BOTS" not in env
+    assert "allow_bots" not in config["platforms"]["slack"]["extra"]
 
 
 def test_config_map_installs_the_slack_compat_plugin() -> None:

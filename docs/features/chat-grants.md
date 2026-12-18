@@ -106,6 +106,7 @@ message's timestamp), so a route can read what that message said, as
   - everyone in an allowlisted Slack or Teams channel, or Telegram or WhatsApp group, including
     Slack guests and Slack Connect users in a shared channel, since those allowlists choose
     channels, not people;
+  - a Slack bot listed in the Connection's Allowed bots, and whoever can steer that bot;
   - everyone on a direct-message or sender allowlist, and in a Bot's conversations.
 
   Nothing ties a grant to the turn it answers. Creating a workflow or starting a run, though,

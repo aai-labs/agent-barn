@@ -9,6 +9,7 @@ from uuid import UUID, uuid7
 import httpx
 import httpx2
 import pytest
+import yaml
 from fastapi import HTTPException, status
 from hamcrest import (
     assert_that,
@@ -3119,6 +3120,37 @@ def test_start_hermes_agent_listens_in_chosen_rooms() -> None:
             assert_that(cfg["slack"]["free_response_channels"], equal_to(["C1"]))
             assert_that(cfg["telegram"]["free_response_chats"], equal_to(["-1001"]))
             assert_that(cfg["plugins"]["enabled"], has_item("agentbarn-listen-in"))
+
+
+def test_start_hermes_agent_lets_allowed_slack_bots_mention_it() -> None:
+    def _connection(context) -> None:
+        credentials = {"bot_token": "xoxb-token", "app_token": "xapp-token"}
+        context.injector.get(PostgresRepositoryDelegate).save(
+            CommunicationConnection(
+                organization_id=context.agent.organization_id,
+                agent_id=context.agent.id,
+                platform_key="slack",
+                display_name="Native slack",
+                settings={"group_policy": "open", "allowed_bot_ids": ["U0BOT1"]},
+                credentials_encrypted=encrypt_token(json.dumps(credentials), TEST_ENCRYPTION_KEY),
+            )
+        )
+
+    with given([*_GIVEN_WITH_HERMES_IMAGE, there_is_an_agent(agent_type=AgentType.HERMES), _connection]) as context:
+        client: TestClient = context.client
+        k8s: MagicMock = context.injector.get(KubernetesClient)
+
+        with when("I start a Hermes Agent whose Slack Connection allows a bot"):
+            response = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+
+        with then("Hermes accepts mentions from bots and the plugin gets the list"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            cfg = yaml.safe_load(k8s.create_config_map.call_args.args[1].data["hermes-config.yaml"])
+            assert_that(cfg["platforms"]["slack"]["extra"]["allow_bots"], equal_to("mentions"))
+            secrets = [call.args[1].string_data or {} for call in k8s.create_secret.call_args_list]
+            assert_that(
+                [s["AGENTBARN_SLACK_ALLOWED_BOTS"] for s in secrets if "SLACK_BOT_TOKEN" in s], equal_to(["U0BOT1"])
+            )
 
 
 def test_start_hermes_agent_with_require_mention_off_still_listens_in() -> None:

@@ -115,6 +115,7 @@ AGENT_AGENT_SIZE_CHANGED = "agent.agent_size.changed"
 ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED = "organization.agent_storage_sizes.changed"
 AGENT_AGENT_STORAGE_SIZE_CHANGED = "agent.agent_storage_size.changed"
 AGENT_BROWSER_CHANGED = "agent.browser.changed"
+AGENT_LISTEN_IN_TOOLS_CHANGED = "agent.listen_in_tools.changed"
 ORGANIZATION_TRIAL_EXPIRED = "organization.trial.expired"
 ORGANIZATION_AGENT_LIMIT_CHANGED = "organization.agent_limit.changed"
 ORGANIZATION_BOT_LIMIT_CHANGED = "organization.bot_limit.changed"
@@ -801,6 +802,20 @@ class AgentBrowserChangedPayload(BaseModel):
     agent_id: UUID
     browser_enabled: bool
     previous_browser_enabled: bool
+    actor_display: str
+    subject_display: str
+
+
+class AgentListenInToolsChangedPayload(BaseModel):
+    """The tools an Agent's listen-in turns may use, before and after. None means all of the
+    Agent's tools. It applies at the Agent's next start."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: UUID
+    agent_id: UUID
+    allowed_tools: list[str] | None
+    previous_allowed_tools: list[str] | None
     actor_display: str
     subject_display: str
 
@@ -1532,6 +1547,7 @@ def build_default_event_registry() -> DomainEventRegistry:
         (ORGANIZATION_AGENT_STORAGE_SIZES_CHANGED, OrganizationAgentStorageSizesChangedPayload),
         (AGENT_AGENT_STORAGE_SIZE_CHANGED, AgentAgentStorageSizeChangedPayload),
         (AGENT_BROWSER_CHANGED, AgentBrowserChangedPayload),
+        (AGENT_LISTEN_IN_TOOLS_CHANGED, AgentListenInToolsChangedPayload),
         (ORGANIZATION_AGENT_LIMIT_CHANGED, OrganizationAgentLimitChangedPayload),
         (ORGANIZATION_BOT_LIMIT_CHANGED, OrganizationBotLimitChangedPayload),
         (ORGANIZATION_TIER_CHANGED, OrganizationTierChangedPayload),

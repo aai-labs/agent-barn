@@ -81,6 +81,8 @@ export const AgentPermissionKeySchema = z.enum([
   "agent.size.manage",
   // Held by Organization Owners and Admins through their role, like the size.
   "agent.browser.manage",
+  // Held by Organization Owners and Admins through their role, like Browser.
+  "agent.listen_in.manage",
   "task.read",
 ]);
 
@@ -169,6 +171,13 @@ export const AgentSchema = z.object({
   browserSizeTooSmall: z.boolean().default(false),
   /** Browser is on, but the Agent's storage size has too little room, so it starts without one. */
   browserStorageTooSmall: z.boolean().default(false),
+  /**
+   * The tools the Agent may use on listen-in turns (unmentioned messages in listen-in
+   * channels), besides posting; null for every tool, the default.
+   */
+  listenInAllowedTools: z.array(z.string()).nullable().default(null),
+  /** True when a restart would change the tools a running Agent's listen-in turns may use. */
+  pendingListenInTools: z.boolean().default(false),
   /** The stored storage choice; null follows the platform default. */
   agentStorageSizeId: z.string().uuid().nullable().default(null),
   /** The storage size it gets now: its chosen one, else the default. */
@@ -825,6 +834,12 @@ export const AgentScheduleSchema = z.object({
   nextRunAt: z.string().nullable(),
   lastOutput: z.string().nullable(),
   lastOutputAt: z.string().nullable(),
+  // What the job asks the agent to do; null for a job that runs no prompt.
+  prompt: z.string().nullable(),
+  // Skills attached to the job (Hermes); null where the runtime keeps none per job.
+  skills: z.array(z.string()).nullable(),
+  // The tools the job is limited to (OpenClaw); null when it may use every tool.
+  tools: z.array(z.string()).nullable(),
   // Over the past 7 days. Spend is null for someone without cost access.
   recentRuns: z.number().int(),
   // Runs that failed are counted apart: they are neither useful nor silent.
@@ -852,3 +867,21 @@ export const AgentSchedulesSchema = z.object({
 });
 
 export type AgentSchedules = z.infer<typeof AgentSchedulesSchema>;
+
+// A skill installed for the Agent, which one of its jobs can attach.
+export const AgentSkillSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  category: z.string(),
+});
+export const AgentSkillsSchema = z.object({ skills: z.array(AgentSkillSchema) });
+export type AgentSkill = z.infer<typeof AgentSkillSchema>;
+
+// A tool the Agent has, which one of its jobs can be limited to; a plugin's tools have no group.
+export const AgentToolSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  group: z.string(),
+});
+export const AgentToolsSchema = z.object({ tools: z.array(AgentToolSchema) });
+export type AgentTool = z.infer<typeof AgentToolSchema>;
