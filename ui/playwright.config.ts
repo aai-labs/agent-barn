@@ -20,7 +20,7 @@ export default defineConfig({
     baseURL,
     actionTimeout: 15 * 1000,
     navigationTimeout: 30 * 1000,
-    trace: "retain-on-failure",
+    trace: isCI ? "retain-on-failure" : "off",
     screenshot: "only-on-failure",
     video: "off",
   },
