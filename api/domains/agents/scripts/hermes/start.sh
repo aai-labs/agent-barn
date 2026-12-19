@@ -1,4 +1,5 @@
 #!/bin/sh
+# Temporary AF-589 check for runtime changelog enforcement.
 set -e
 export AGENT_RUNTIME_SETUP_READY_FILE=/tmp/agentbarn-runtime-setup-ready
 rm -f "$AGENT_RUNTIME_SETUP_READY_FILE"
