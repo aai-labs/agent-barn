@@ -66,8 +66,7 @@ async function openHire(page: Page, dataSupport: DataSupport, dashboardPage: Das
   await dataSupport.syncProviders.interceptProviders({
     providers: [withProvider ? oneDriveEntry({ connection: activeOneDriveConnection() }) : oneDriveEntry()],
   });
-  await dashboardPage.goto();
-  await dashboardPage.openHireCard();
+  await dashboardPage.gotoHireDialog();
   await expect(dashboardPage.agentNameInput()).toHaveValue("Brandon the Assistant");
 }
 
@@ -98,9 +97,6 @@ test.describe("Hire Dialog", () => {
     await dataSupport.agents.interceptGetTemplatesRequest();
     await dataSupport.agents.interceptGetModelsRequest();
     await dataSupport.agents.interceptNameSuggestionRequest();
-
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
   });
 
   test("hires a headless Agent without communication credentials", async ({ page }) => {
@@ -109,6 +105,7 @@ test.describe("Hire Dialog", () => {
     });
     await dataSupport.agents.interceptStartAgentRequest();
 
+    await dashboardPage.gotoHireDialog();
     await expect(page.getByRole("heading", { name: "Build your own agent" })).toBeVisible();
     await expect(
       page.getByText("Communication connections and integration credentials are configured independently after hiring."),
@@ -147,8 +144,7 @@ test.describe("Hire Dialog", () => {
         { value: "litellm/openrouter/openai/gpt-5-mini", label: "GPT-5 mini" },
       ],
     });
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
     await page.getByRole("radio", { name: "Choose a specific model" }).check();
     await page.getByRole("button", { name: "Model", exact: true }).click();
     await page.getByPlaceholder("Search models…").fill("mini");
@@ -169,8 +165,7 @@ test.describe("Hire Dialog", () => {
 
   test("groups the model menu by connection, OpenRouter first, and searches across groups", async ({ page }) => {
     await dataSupport.agents.interceptGetModelsRequest({ body: POOL_MODELS });
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
     await page.getByRole("radio", { name: "Choose a specific model" }).check();
     await page.getByRole("button", { name: "Model", exact: true }).click();
 
@@ -212,6 +207,7 @@ test.describe("Hire Dialog", () => {
   });
 
   test("offers no models when the Organization has none", async ({ page }) => {
+    await dashboardPage.gotoHireDialog();
     await page.getByRole("radio", { name: "Choose a specific model" }).click();
 
     await expect(page.getByRole("radio", { name: /use organization default/i })).toBeChecked();
@@ -224,8 +220,7 @@ test.describe("Hire Dialog", () => {
     await dataSupport.syncProviders.interceptProviders({
       providers: [oneDriveEntry({ connection: activeOneDriveConnection() })],
     });
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
 
     await expect(syncFilesCheckbox(page)).toBeChecked();
     expect(await hirePayload(page, dataSupport)).toEqual({
@@ -241,8 +236,7 @@ test.describe("Hire Dialog", () => {
     await dataSupport.syncProviders.interceptProviders({
       providers: [oneDriveEntry({ connection: activeOneDriveConnection() })],
     });
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
 
     await syncFilesCheckbox(page).click();
 
@@ -260,8 +254,7 @@ test.describe("Hire Dialog", () => {
     await dataSupport.syncProviders.interceptProviders({
       providers: [oneDriveEntry(), otherDriveEntry({ connection: activeOtherDriveConnection() })],
     });
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
 
     await expect(dashboardPage.agentNameInput()).toHaveValue("Brandon the Assistant");
     await expect(page.getByRole("switch", { name: /^Sync files with/ })).toHaveCount(0);
@@ -312,6 +305,7 @@ test.describe("Hire Dialog", () => {
   });
 
   test("preserves manual edits when selecting a template", async ({ page }) => {
+    await dashboardPage.gotoHireDialog();
     await expect(dashboardPage.agentNameInput()).toHaveValue("Brandon the Assistant");
     await dashboardPage.agentNameInput().fill("My teammate");
     await dashboardPage.chooseHireTemplate("General Purpose · v1");
@@ -325,8 +319,7 @@ test.describe("Hire Dialog", () => {
       page: 1, page_size: 50, total: 2,
       items: [mockTemplates[0], { ...mockTemplates[0], template_key: "reviewer", template_name: "PR Reviewer" }],
     } });
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
     await expect(dashboardPage.agentNameInput()).toHaveValue("Brandon the Assistant");
     await dashboardPage.chooseHireTemplate("PR Reviewer · v1");
     await expect(dashboardPage.agentNameInput()).toHaveValue("Brandon the PR Reviewer");
@@ -336,8 +329,7 @@ test.describe("Hire Dialog", () => {
 
   test("allows manual naming when suggestion retrieval fails", async ({ page }) => {
     await dataSupport.agents.interceptNameSuggestionRequest({ status: 503 });
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
     await expect(dashboardPage.nameSuggestionError()).toBeVisible();
     await dashboardPage.agentNameInput().fill("My assistant");
     await dashboardPage.chooseHireTemplate("General Purpose · v1");
@@ -349,6 +341,7 @@ test.describe("Hire Dialog", () => {
   });
 
   test("keeps an open suggestion stable and fetches a fresh one after cancellation", async () => {
+    await dashboardPage.gotoHireDialog();
     await expect(dashboardPage.agentNameInput()).toHaveValue("Brandon the Assistant");
     await dataSupport.agents.interceptNameSuggestionRequest({ firstName: "Benny" });
     await dashboardPage.chooseHireTemplate("General Purpose · v1");
@@ -384,10 +377,7 @@ test.describe("Hire Dialog", () => {
     });
     await dataSupport.agents.interceptStartAgentRequest();
 
-    // The dialog's initial template query is already cached by the dashboard;
-    // reload so this test-specific template response is consumed.
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
     await chooseTemplate(page);
     await expect(page.getByText("Template skills and credentials")).toBeVisible();
     await expect(page.getByText("jira", { exact: true })).toBeVisible();
@@ -423,8 +413,7 @@ test.describe("Hire Dialog", () => {
       body: { page: 1, page_size: 50, total: 1, items: [{ ...mockTemplates[0], description }] },
     });
 
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
     await chooseTemplate(page);
 
     await expect(page.getByText(description, { exact: true })).toBeVisible();
@@ -488,8 +477,7 @@ test.describe("Hire Dialog", () => {
         body: { page: 1, page_size: 50, total: 1, items: [{ ...mockTemplates[0], required_skills: [googleSkill] }] },
       });
       await dataSupport.skills.interceptGetSkillsRequest({ body: [mockCustomSkill] });
-      await dashboardPage.goto();
-      await dashboardPage.openHireCard();
+      await dashboardPage.gotoHireDialog();
       await chooseTemplate(page);
       await page.getByRole("checkbox", { name: "Gmail" }).check();
       await page.getByRole("radio", { name: "Read-only" }).check();
@@ -502,6 +490,7 @@ test.describe("Hire Dialog", () => {
     }
 
     test("keeps waiting when Google cuts the popup link, then connects", async ({ page }) => {
+      await openGoogleForm(page);
       const origin = new URL(page.url()).origin;
       const tokenCodes = await mockGoogle(page, FAKE_GOOGLE_URL);
       await mockGoogleCuttingThePopupLink(page, `${origin}${CALLBACK_PATH}?code=the-code&state=the-state`);
@@ -509,7 +498,6 @@ test.describe("Hire Dialog", () => {
         page,
         `new BroadcastChannel("google-oauth").postMessage({ type: "google-oauth", provider: "google_workspace", code: "the-code", state: "the-state" }); window.close();`,
       );
-      await openGoogleForm(page);
 
       await authenticateButton(page).click();
 
@@ -521,6 +509,7 @@ test.describe("Hire Dialog", () => {
     });
 
     test("shows a Google denial that arrives after the popup link was cut", async ({ page }) => {
+      await openGoogleForm(page);
       const origin = new URL(page.url()).origin;
       const tokenCodes = await mockGoogle(page, FAKE_GOOGLE_URL);
       await mockGoogleCuttingThePopupLink(page, `${origin}${CALLBACK_PATH}?error=access_denied&state=the-state`);
@@ -528,7 +517,6 @@ test.describe("Hire Dialog", () => {
         page,
         `new BroadcastChannel("google-oauth").postMessage({ type: "google-oauth", provider: "google_workspace", error: "Google authorization was denied or failed (access_denied).", state: "the-state" }); window.close();`,
       );
-      await openGoogleForm(page);
 
       await authenticateButton(page).click();
 
@@ -574,13 +562,13 @@ test.describe("Hire Dialog", () => {
     });
 
     test("connects through the popup link when it stays intact", async ({ page }) => {
+      await openGoogleForm(page);
       const origin = new URL(page.url()).origin;
       const tokenCodes = await mockGoogle(page, `${origin}${CALLBACK_PATH}?code=the-code&state=the-state`);
       await mockCallback(
         page,
         `window.opener.postMessage({ type: "google-oauth", provider: "google_workspace", code: "the-code", state: "the-state" }, window.location.origin); window.close();`,
       );
-      await openGoogleForm(page);
 
       await authenticateButton(page).click();
 
@@ -614,8 +602,7 @@ test.describe("Hire Dialog", () => {
       body: [mockJiraSkill, mockCustomSkill],
     });
 
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
     await chooseTemplate(page);
 
     const requiredSection = page.getByRole("region", { name: "Required by template" });
@@ -643,8 +630,7 @@ test.describe("Hire Dialog", () => {
     });
     await dataSupport.skills.interceptGetSkillsRequest({ body: [mockJiraSkill, mockCustomSkill, mockGmailSkill] });
 
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
     await chooseTemplate(page);
 
     await expect(page.getByRole("heading", { name: "Additional skills" })).toBeVisible();
@@ -674,8 +660,7 @@ test.describe("Hire Dialog", () => {
     });
     await dataSupport.skills.interceptGetSkillsRequest({ body: [mockSharePointSkill] });
 
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
     await chooseTemplate(page);
 
     await expect(page.getByText("needs the agent to exist first", { exact: false })).toBeVisible();
@@ -709,8 +694,7 @@ test.describe("Hire Dialog", () => {
       detail: "Invalid email or API token",
     });
 
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
     await chooseTemplate(page);
     await expect(page.getByText("Template skills and credentials")).toBeVisible();
 
@@ -731,6 +715,7 @@ test.describe("Hire Dialog", () => {
     });
     await dataSupport.agents.interceptStartAgentRequest();
 
+    await dashboardPage.gotoHireDialog();
     // Pick a non-default approval mode while still on Hermes, then switch to
     // OpenClaw, to prove the stale value is dropped rather than sent along.
     await page.getByRole("combobox", { name: "Command approval", exact: true }).click();
@@ -763,6 +748,7 @@ test.describe("Hire Dialog", () => {
   });
 
   test("shows Command approval only for the Hermes runtime", async ({ page }) => {
+    await dashboardPage.gotoHireDialog();
     await expect(page.getByText("Command approval", { exact: true })).toBeVisible();
     await expect(page.getByRole("combobox")).toHaveCount(2);
 
@@ -773,6 +759,7 @@ test.describe("Hire Dialog", () => {
   });
 
   test("keeps hire disabled until a template is selected", async ({ page }) => {
+    await dashboardPage.gotoHireDialog();
     await expect(page.getByRole("button", { name: "Hire Agent", exact: true })).toBeDisabled();
     await chooseTemplate(page);
     await expect(page.getByRole("button", { name: "Hire Agent", exact: true })).toBeEnabled();
@@ -789,6 +776,7 @@ test.describe("Hire Dialog", () => {
       await route.abort();
     });
 
+    await dashboardPage.gotoHireDialog();
     await chooseTemplate(page);
     await page.getByRole("button", { name: "Hire Agent", exact: true }).click();
 
@@ -807,6 +795,7 @@ test.describe("Hire Dialog", () => {
       detail: mockProvisioningError,
     });
 
+    await dashboardPage.gotoHireDialog();
     await chooseTemplate(page);
     await page.getByRole("button", { name: "Hire Agent", exact: true }).click();
 
@@ -841,6 +830,7 @@ test.describe("Hire Dialog", () => {
       detail: mockProvisioningError,
     });
 
+    await dashboardPage.gotoHireDialog();
     await chooseTemplate(page);
     await page.getByRole("button", { name: "Hire Agent", exact: true }).click();
     await expect(page.getByTestId("hire-provisioning-error")).toBeVisible();
@@ -867,6 +857,7 @@ test.describe("Hire Dialog", () => {
       detail: mockProvisioningError,
     });
 
+    await dashboardPage.gotoHireDialog();
     await chooseTemplate(page);
     await page.getByRole("button", { name: "Hire Agent", exact: true }).click();
     await expect(page.getByTestId("hire-provisioning-error")).toBeVisible();
@@ -909,10 +900,7 @@ test.describe("Hire Dialog", () => {
       });
       await dataSupport.agents.interceptStartAgentRequest(scenario.response);
 
-      // The dialog's initial template query is already cached by the dashboard;
-      // reload so this test-specific template response is consumed.
-      await dashboardPage.goto();
-      await dashboardPage.openHireCard();
+      await dashboardPage.gotoHireDialog();
       await chooseTemplate(page);
       await expect(page.getByText("Template skills and credentials")).toBeVisible();
       await expect(page.getByText("jira", { exact: true })).toBeVisible();
@@ -961,8 +949,7 @@ test.describe("An organization at its Agent limit", () => {
     await dataSupport.agents.interceptGetAgentsRequest();
     await dataSupport.agents.interceptGetAgentHealthRequest();
 
-    await dashboardPage.goto();
-    await dashboardPage.openHireCard();
+    await dashboardPage.gotoHireDialog();
 
     await expect(page.getByRole("heading", { name: "Your organization has all its agents" })).toBeVisible();
     await expect(page.getByText("This organization can have 1 agent.")).toBeVisible();
