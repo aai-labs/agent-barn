@@ -1,0 +1,6 @@
+{
+  "runtimes": ["hermes"],
+  "category": "improvement",
+  "priority": "passive",
+  "summary": "Verify Hermes startup change tracking in a temporary CI experiment."
+}
