@@ -28,17 +28,17 @@ def test_runtime_versions_preserve_legacy_records_across_upgrade_and_downgrade(m
                         " 'RUNNING', 'legacy', 'runtime:previous' FROM org"
                     )
                 )
-            command.upgrade(config, "c936d6bf47a1")
+            command.upgrade(config, "e7193a28bf04")
             with engine.connect() as connection:
                 row = connection.execute(
                     text(
-                        "SELECT running_runtime_image, running_config_version, running_config_digest, pinned_runtime_image FROM agent"
+                        "SELECT running_runtime_image, running_runtime_manifest, running_config_digest, pinned_runtime_image FROM agent"
                     )
                 ).one()
                 assert tuple(row) == (None, None, "legacy", "runtime:previous")
             command.downgrade(config, "b7e4c19a2d58")
             columns = {column["name"] for column in inspect(engine).get_columns("agent")}
-            assert columns.isdisjoint({"running_runtime_image", "running_config_version"})
+            assert columns.isdisjoint({"running_runtime_image", "running_runtime_manifest"})
             assert "running_config_digest" in columns
         finally:
             engine.dispose()

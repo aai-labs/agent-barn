@@ -212,8 +212,8 @@ _Avoid_: quota (the cluster's own object), usage limit, budget
 The implementation that executes an agent. Agent Barn currently supports Hermes and OpenClaw.
 _Avoid_: platform
 
-**Runtime Configuration Version**:
-The revision of the platform-supplied configuration a Runtime loads at start. OpenClaw and Hermes advance independently of each other and of their images.
+**Runtime Manifest**:
+The set of platform change IDs included when a Runtime starts. OpenClaw and Hermes have independent manifests. A shared change belongs to both.
 
 **Agent Restore Point**:
 A captured, restorable copy of one Agent's persistent volume contents, together with a record of the Agent's configuration pins at capture time. Capture and restore both require a stopped Agent, and restore replaces the volume contents in place. The archive deliberately excludes credential material and any state the Agent's start script regenerates, so it holds the Agent's own work rather than a byte-exact image of the volume.

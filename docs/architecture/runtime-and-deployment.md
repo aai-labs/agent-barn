@@ -80,13 +80,26 @@ Hermes uses `/workspace` as its terminal working directory while its managed sta
 
 Opted-in Agent Memory configures each runtime's pinned Hindsight provider alongside native memory during assembly. Startup replaces stale provider settings and keeps the per-start credential in environment variables; a bounded authenticated health wait lets the API persist that credential before provider initialization. See [Agent Memory runtime integration](../features/agent-memory.md#runtime-integration) for plugin versions and behavior.
 
-Both runtimes ship `scripts/file-sync.py` and a `file-sync-rules.json` rendered from `api/domains/file_sync/rules.py`. As the last setup step before the ready file, `start.sh` runs `file-sync.py --once`, which always exits within 60 s and is never fatal, then starts it in the background. Changes to either file require reviewing both runtime configuration versions. See [Agent file sync](../features/sync-provider/README.md#agent-file-sync).
+Both runtimes ship `scripts/file-sync.py` and a `file-sync-rules.json` rendered from `api/domains/file_sync/rules.py`. As the last setup step before the ready file, `start.sh` runs `file-sync.py --once`, which always exits within 60 s and is never fatal, then starts it in the background. Changes to either file affect both runtime manifests. See [Agent file sync](../features/sync-provider/README.md#agent-file-sync).
 
 ### Runtime versions
 
-On successful start, Agent Barn records the effective image reference and the configuration version for the Agent's runtime. A rollback pin overrides the platform image at start. The update check always compares against the platform target for that runtime, so restarting a pinned Agent preserves the pin and the update offer. Stop clears both recorded values. See [Agent lifecycle](../features/agents.md) for the user-facing contract.
+On successful start, Agent Barn records the effective image reference and the manifest fingerprint and applied IDs for the Agent's runtime. A rollback pin overrides the platform image at start. The update check always compares against the platform target for that runtime, so restarting a pinned Agent preserves the pin and the update offer. Stop clears both recorded values. See [Agent lifecycle](../features/agents.md) for the user-facing contract.
 
-OpenClaw and Hermes have independent integer versions in [runtime_versions.py](../../api/domains/agents/runtime_versions.py). Increment the affected entry when an existing pod needs a restart to pick up new platform-authored configuration, including builders, startup scripts, bundled Skills, policies and integration wiring. Increment both for shared changes. A refactor with identical pod behavior needs no bump. Review the actual effect on each runtime, including changes outside those directories. Missing a bump means an unchanged image will give no update signal.
+The API image build compiles [immutable changes](../../api/runtime-changes/) into a manifest per runtime. A source checkout without the generated file compiles once at process startup. Restart local API processes after adding entries. The fingerprint covers sorted IDs. A match avoids comparing individual IDs. Otherwise only IDs present in the target and absent at start contribute to the offer. This works for concurrent additions in either merge order and ignores changes absent from an older target during rollback. Legacy snapshots get a generic offer because their missing IDs are unknown.
+
+Add one JSON file per change, named with a unique lowercase slug such as `2026-12-19-af-123-file-sync.json`. Use a ticket or another distinguishing suffix so parallel branches never reuse a name. Never edit, rename or remove a published entry. Add a new one for a correction that changes startup behavior.
+
+```json
+{
+  "runtimes": ["openclaw", "hermes"],
+  "category": "fix",
+  "priority": "recommended",
+  "summary": "Retry interrupted file transfers."
+}
+```
+
+Select one runtime for a specific change and both for a shared change. Categories are `feature`, `fix`, `performance`, `security` and `improvement`. Summaries are user-visible plain text up to 240 characters. Use `required` for critical changes, `recommended` for ordinary updates and `passive` for changes that can wait for the next start. [CI checks](../guidelines/testing.md) enforce coverage on common startup paths.
 
 Changing a platform image reference already signals an update for that runtime. Publish immutable references because replacing an image under the same tag cannot be detected. Keep per-Agent settings out of the platform version. Reads compare recorded values directly, without inspecting source files or querying a registry.
 

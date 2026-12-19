@@ -1788,6 +1788,7 @@ class AgentRepository:
         persisted.provisioned_storage_bytes = agent.provisioned_storage_bytes
         persisted.running_agents_md_chars = agent.running_agents_md_chars
         persisted.running_runtime_image = agent.running_runtime_image
+        persisted.running_runtime_manifest = agent.running_runtime_manifest
         persisted.running_config_version = agent.running_config_version
         persisted.running_config_digest = agent.running_config_digest
         persisted.communication_key_encrypted = agent.communication_key_encrypted

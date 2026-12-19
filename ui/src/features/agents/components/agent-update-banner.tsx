@@ -14,10 +14,25 @@ import { PendingChanges } from "./pending-model-note";
 const RELEASES_URL = "https://github.com/aai-labs/agent-barn/releases";
 
 /** What updating does, in the banner and in the top bar's notice alike. */
-function UpdateExplanation({ agentName }: { agentName: string }) {
+function requiresUpdate(agent: Agent) {
+  return agent.runtimeChanges?.some((change) => change.priority === "required");
+}
+
+function UpdateExplanation({ agent }: { agent: Agent }) {
   return (
     <>
-      A new version of {agentName} is available. Updating stops the Agent, saves a restore point of
+      {requiresUpdate(agent) ? (
+        <strong className="block" style={{ color: "var(--warn)" }}>Update required</strong>
+      ) : (
+        <>A new version of {agent.name} is available. </>
+      )}
+      {agent.runtimeChanges?.map((change) => (
+        <span key={change.id} className="my-1 block break-words">
+          {change.priority === "required" ? <strong>Required: </strong> : "• "}
+          {change.summary}
+        </span>
+      ))}
+      Updating stops the Agent, saves a restore point of
       its current state, then starts the new version. If the new version does not come up healthy,
       it is rolled back automatically.
     </>
@@ -61,7 +76,7 @@ export function AgentUpdateBanner({ agent, className }: { agent: Agent; classNam
               <PendingChanges agent={agent} updating />
             </span>
           )}
-          <UpdateExplanation agentName={agent.name} />{" "}
+          <UpdateExplanation agent={agent} />{" "}
           <a
             href={RELEASES_URL}
             target="_blank"
@@ -124,12 +139,12 @@ export function AgentUpdateNotice({ agent }: { agent: Agent }) {
             border: "1px solid color-mix(in srgb, var(--accent-color) 25%, transparent)",
           }}
         >
-          <Sparkles size={13} aria-hidden /> Update available
+          <Sparkles size={13} aria-hidden /> {requiresUpdate(agent) ? "Update required" : "Update available"}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80">
+      <PopoverContent align="end" className="max-h-[75vh] w-80 overflow-y-auto">
         <p className="m-0 text-[0.844rem] leading-relaxed" style={{ color: "var(--ink-2)" }}>
-          <UpdateExplanation agentName={agent.name} />
+          <UpdateExplanation agent={agent} />
         </p>
         <div className="mt-3 flex items-center justify-between gap-3">
           <a

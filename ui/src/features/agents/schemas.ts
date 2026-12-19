@@ -197,7 +197,12 @@ export const AgentSchema = z.object({
   storageMove: AgentStorageMoveSchema.nullish(),
   restartRequired: z.boolean().default(false),
   restartReasons: z.array(z.enum(["model", "size", "browser", "listen_in_tools", "mcp_servers"])).default([]),
-  /** True when the running image or configuration version differs from the platform target. */
+  runtimeChanges: z.array(z.object({
+    id: z.string(),
+    priority: z.enum(["required", "recommended"]),
+    category: z.string(),
+    summary: z.string(),
+  })).optional(),
   updateAvailable: z.boolean().default(false),
   /** A managed update is running; lifecycle actions are refused until it ends. */
   updateInProgress: z.boolean().default(false),

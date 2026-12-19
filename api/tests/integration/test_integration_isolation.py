@@ -389,7 +389,7 @@ def test_platform_firecrawl_is_source_bound_and_never_inherited_by_a_stored_toke
 
 def test_creation_defaults_direct_without_claiming_an_applied_runtime_mode():
     with given(_GIVEN) as context:
-        before = (context.agent.running_runtime_image, context.agent.running_config_version)
+        before = (context.agent.running_runtime_image, context.agent.running_runtime_manifest)
         with when("I configure GitHub"):
             body = _patch(context, {"secrets": [{"provider": "github", "content": _GITHUB}]})
         with then("intent is persisted but no switch or applied mode is advertised"):
@@ -406,7 +406,7 @@ def test_creation_defaults_direct_without_claiming_an_applied_runtime_mode():
             assert_that(response.json()["secrets"][0]["isolation"], equal_to(metadata))
             agent = context.postgres_delegate.find_one(Agent, id=context.agent.id)
             assert_that(bool(agent is not None), is_(True))
-            assert_that((agent.running_runtime_image, agent.running_config_version), equal_to(before))
+            assert_that((agent.running_runtime_image, agent.running_runtime_manifest), equal_to(before))
 
 
 def test_replacement_and_shared_attachment_preserve_policy_then_removal_deletes_it():

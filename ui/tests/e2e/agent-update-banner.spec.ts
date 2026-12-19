@@ -57,6 +57,10 @@ test.describe("Agent update banner", () => {
         ...mockAgent,
         status: "RUNNING",
         update_available: true,
+        runtime_changes: [
+          { id: "auth", priority: "required", category: "security", summary: "Refresh channel permissions." },
+          { id: "sync", priority: "recommended", category: "fix", summary: "Retry interrupted file transfers." },
+        ],
         restart_required: true,
         restart_reasons: ["size", "mcp_servers"],
       };
@@ -66,6 +70,8 @@ test.describe("Agent update banner", () => {
       );
       await agentDetailPage.goto(MOCK_AGENT_ID);
       await expect(agentDetailPage.updateBanner()).toContainText("Agent size and MCP servers");
+      await expect(agentDetailPage.updateBanner()).toContainText("Update required");
+      await expect(agentDetailPage.updateBanner()).toContainText("Retry interrupted file transfers.");
       await expect(agentDetailPage.updateButton()).toHaveText("Update and apply changes");
       await expect(agentDetailPage.pendingModelRestartButton()).toHaveCount(0);
       await expect(agentDetailPage.updateNotice()).toHaveCount(0);
@@ -77,6 +83,24 @@ test.describe("Agent update banner", () => {
       await expect(agentDetailPage.updateButton()).toBeDisabled();
     });
   }
+
+  test("shows recommended changes in the desktop notice", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await dataSupport.agents.interceptGetAgentRequest({
+      body: {
+        ...mockAgent,
+        status: "RUNNING",
+        update_available: true,
+        runtime_changes: [
+          { id: "sync", priority: "recommended", category: "fix", summary: "Retry interrupted file transfers." },
+        ],
+      },
+    });
+    await agentDetailPage.goto(MOCK_AGENT_ID);
+    await expect(agentDetailPage.updateNotice()).toHaveText("Update available");
+    await agentDetailPage.updateNotice().click();
+    await expect(agentDetailPage.updateNoticeDetails()).toContainText("Retry interrupted file transfers.");
+  });
 
   test("appears in the update banner when an update is available", async () => {
     await dataSupport.agents.interceptGetAgentRequest({

@@ -197,7 +197,8 @@ from api.domains.agents.repository import (
     AgentStorageTooSmallForBrowser,
 )
 from api.domains.agents.runtime_policy import build_platform_policy_md
-from api.domains.agents.runtime_versions import CONFIG_VERSIONS
+from api.domains.agents.runtime_versions import pending_changes
+from api.domains.agents.runtime_versions import snapshot as runtime_snapshot
 from api.domains.agents.selection import (
     SelectionValidator,
     ensure_approval_mode_supported,
@@ -363,6 +364,7 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     agent.running_agents_md_chars = None
     agent.running_runtime_image = None
     agent.running_config_version = None
+    agent.running_runtime_manifest = None
     agent.running_config_digest = ""
     if failure is None:
         agent.status = AgentStatus.STOPPED
@@ -1137,7 +1139,15 @@ class AgentService:
                 reasons.append("listen_in_tools")
             if pending_mcp_servers:
                 reasons.append("mcp_servers")
+        running_parent = agent.parent_agent_id is None and agent.status == AgentStatus.RUNNING
+        manifest = (
+            None
+            if agent.running_config_digest or agent.running_config_version is not None
+            else agent.running_runtime_manifest
+        )
+        changes = pending_changes(agent.agent_type, manifest) if running_parent else []
         return AgentRead(
+            runtime_changes=changes,
             id=agent.id,
             name=agent.name,
             status=agent.status,
@@ -1168,13 +1178,8 @@ class AgentService:
             volume_not_measured=agent.volume_not_measured,
             # Compare with the platform target even when a rollback pin survived a restart.
             update_available=(
-                agent.parent_agent_id is None
-                and agent.status == AgentStatus.RUNNING
-                and (
-                    bool(agent.running_config_digest)  # Last started by a legacy writer.
-                    or agent.running_runtime_image != self._platform_pin_for(agent)
-                    or agent.running_config_version != CONFIG_VERSIONS[agent.agent_type]
-                )
+                running_parent
+                and (manifest is None or bool(changes) or agent.running_runtime_image != self._platform_pin_for(agent))
             ),
             update_in_progress=managed_update_in_flight(agent),
             last_managed_update=(
@@ -3625,7 +3630,8 @@ class AgentService:
         agent.running_listen_in_tools = running_listen_in_tools(assembled.listen_in_allowed_tools)
         agent.running_agents_md_chars = len(assembled.config_map.data["AGENTS.md"])
         agent.running_runtime_image = self._effective_runtime_image(agent)
-        agent.running_config_version = CONFIG_VERSIONS[agent.agent_type]
+        agent.running_runtime_manifest = runtime_snapshot(agent.agent_type)
+        agent.running_config_version = None
         agent.running_config_digest = ""
         agent.ingest_key_encrypted = encrypt_token(assembled.ingest_key, self.config.agent_token_encryption_key)
         agent.memory_key_hash = (

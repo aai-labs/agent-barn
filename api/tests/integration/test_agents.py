@@ -46,7 +46,7 @@ from api.domains.agents.models import (
 )
 from api.domains.agents.override_repository import AgentOverrideRepository
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.runtime_versions import CONFIG_VERSIONS
+from api.domains.agents.runtime_versions import MANIFESTS, snapshot
 from api.domains.agents.service import AgentService
 from api.domains.communications.models import CommunicationConnection
 from api.domains.conversations.models import MessageDirection
@@ -1420,20 +1420,26 @@ def test_start_agent_records_only_its_runtime_version(runtime):
             persisted = context.injector.get(AgentRepository).get_by_id(context.agent.id)
             assert persisted is not None
             assert persisted.running_runtime_image == getattr(config, image)
-            assert persisted.running_config_version == CONFIG_VERSIONS[runtime]
+            assert persisted.running_runtime_manifest == snapshot(runtime)
 
+        change = {"priority": "required", "category": "fix", "summary": "Fix startup."}
+        updated = {"fingerprint": "new", "entries": {**MANIFESTS[runtime]["entries"], "fix": change}}
         with then("another runtime's image and configuration can move independently"):
             with (
                 patch.object(config, f"{other.value}_image", "other:new"),
-                patch.dict(CONFIG_VERSIONS, {other: CONFIG_VERSIONS[other] + 1}),
+                patch.dict(MANIFESTS, {other: updated}),
             ):
                 assert client.get(base, headers=_auth(context)).json()["update_available"] is False
 
         with then("either a new image or a configuration bump for this runtime offers an update"):
             with patch.object(config, image, "runtime:new"):
                 assert client.get(base, headers=_auth(context)).json()["update_available"] is True
-            with patch.dict(CONFIG_VERSIONS, {runtime: CONFIG_VERSIONS[runtime] + 1}):
-                assert client.get(base, headers=_auth(context)).json()["update_available"] is True
+            with patch.dict(MANIFESTS, {runtime: updated}):
+                result = client.get(base, headers=_auth(context)).json()
+                assert result["update_available"] is True
+                assert result["runtime_changes"] == [{"id": "fix", **change}]
+                change["priority"] = "passive"
+                assert client.get(base, headers=_auth(context)).json()["update_available"] is False
 
 
 def test_failed_start_records_no_runtime_version():
@@ -1451,7 +1457,7 @@ def test_failed_start_records_no_runtime_version():
             assert persisted is not None
             assert_that(persisted.status, equal_to(AgentStatus.ERROR))
             assert persisted.running_runtime_image is None
-            assert persisted.running_config_version is None
+            assert persisted.running_runtime_manifest is None
 
 
 def test_agent_read_reports_no_update_available_after_a_start():
@@ -1818,7 +1824,7 @@ def test_stop_agent_clears_the_runtime_version():
         client: TestClient = context.client
         repository: AgentRepository = context.injector.get(AgentRepository)
         context.agent.running_runtime_image = "runtime:old"
-        context.agent.running_config_version = 1
+        context.agent.running_runtime_manifest = snapshot(context.agent.agent_type)
         repository.save(context.agent)
 
         with when("I stop the agent"):
@@ -1829,7 +1835,7 @@ def test_stop_agent_clears_the_runtime_version():
             persisted = repository.get_by_id(context.agent.id)
             assert persisted is not None
             assert persisted.running_runtime_image is None
-            assert persisted.running_config_version is None
+            assert persisted.running_runtime_manifest is None
 
 
 def test_a_restart_under_a_members_name_is_not_a_requested_stop():
