@@ -54,23 +54,31 @@ always rendered, since 0 (schedule off) is a value an `if` would drop.
 {{- end }}
 
 {{/*
-The API's own environment: what serving requests needs, and what starting an Agent needs, since
-that builds the Agent's workload from these settings. The API deployment and the storage move
-resume CronJob, which starts Agents again, both take it.
+What starting an Agent needs, since that builds the Agent's workload from these settings. The
+event worker takes only this: its handlers restart Agents (a Bot's quarantine restarts its Parent
+Agent) but hold no Garage management token and no memory settings key.
 */}}
-{{- define "agentbarn-api.apiEnvFrom" -}}
+{{- define "agentbarn-api.agentStartEnvFrom" -}}
 - secretRef:
     name: {{ .Values.secretName }}
 {{- if .Values.artifacts.existingSecret }}
 - secretRef:
     name: {{ .Values.artifacts.existingSecret }}
 {{- end }}
+- secretRef:
+    name: {{ .Values.litellmApiKeySecretName }}
+{{- end }}
+
+{{/*
+The API's own environment: the Agent start settings, plus the Garage management token and the
+memory settings key. The API deployment and the jobs worker, which starts Agents again, take it.
+*/}}
+{{- define "agentbarn-api.apiEnvFrom" -}}
+{{ include "agentbarn-api.agentStartEnvFrom" . }}
 {{- if .Values.artifacts.existingSecret }}
 - secretRef:
     name: {{ .Values.artifacts.provisionerSecret | required "artifacts.provisionerSecret is required for API provisioning" }}
 {{- end }}
-- secretRef:
-    name: {{ .Values.litellmApiKeySecretName }}
 {{- end }}
 
 {{- define "agentbarn-api.apiEnv" -}}
@@ -81,6 +89,10 @@ resume CronJob, which starts Agents again, both take it.
       name: {{ .Values.memory.hindsightSecretName }}
       key: AGENTBARN_MEMORY_SETTINGS_KEY
 {{- end }}
+{{ include "agentbarn-api.agentStartEnv" . }}
+{{- end }}
+
+{{- define "agentbarn-api.agentStartEnv" -}}
 # The namespace this release runs in — the API creates agent
 # workloads (Deployments/Services/PVCs/Secrets) here. Without it the
 # app falls back to its hardcoded "agent-farm" default, so a staging

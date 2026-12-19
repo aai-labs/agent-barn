@@ -1264,6 +1264,14 @@ and sets `K8S_NAMESPACE` to the release namespace and `K8S_KUBECONFIG_PATH` to
 `/etc/kubeconfig/kubeconfig`. `kubeconfigSecretName` selects the Secret, defaulting
 to `<release>-kubeconfig`. Compose mounts the local k3d kubeconfig. Run
 `make check-workflows` to verify the rendered cluster-access wiring.
+The event worker's handlers also start and stop Agents: quarantining a Bot restarts
+its Parent Agent. A start builds the Agent's workload from the API's settings, so
+Helm gives the worker what a start needs (`agentbarn-api.agentStartEnv` and
+`agentbarn-api.agentStartEnvFrom`): the runtime images, namespace, kubeconfig and
+artifact endpoint. Without them the runtime image is empty and the cluster rejects
+the Agent's Deployment. The API's helpers add the memory settings key and the Garage
+management token to these, which the worker does not hold.
+`make check-restore-points` fails if the worker's environment drifts from the API's.
 `WORKFLOW_RUNTIME_BASE_URL` is the callback endpoint Agent pods use for step
 handoff and outcome reports. Helm defaults it to the release's API Service on port
 8000; `workflows.runtimeBaseUrl` can override it and Helmfile maps the environment
