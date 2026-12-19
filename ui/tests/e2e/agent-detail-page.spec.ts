@@ -52,11 +52,10 @@ test.describe("Agent Detail Page", () => {
     await dataSupportPage.agents.interceptGetTemplatesRequest();
     await dataSupportPage.agents.interceptGetAgentConfigurationRequest();
     await dataSupportPage.agents.interceptGetModelsRequest();
-
-    await agentDetailPage.goto(MOCK_AGENT_ID);
   });
 
   test("should load agent detail page on its Overview, with Chat a section away", async ({ page }) => {
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await expect(agentDetailPage.agentName("Maya")).toBeVisible();
     await expect(page.getByTestId("agent-about-overview")).toBeVisible();
 
@@ -1424,6 +1423,7 @@ test.describe("Agent Detail Page", () => {
   });
 
   test("opens the canonical configuration page", async ({ page }) => {
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.configureButton().click();
 
     await expect(agentDetailPage.configDrawerHeading()).toBeVisible();
@@ -1431,6 +1431,7 @@ test.describe("Agent Detail Page", () => {
   });
 
   test("shows Pause button when agent is RUNNING", async ({ page }) => {
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await expect(page.getByRole("button", { name: /pause/i })).toBeVisible();
   });
 
@@ -1446,6 +1447,7 @@ test.describe("Agent Detail Page", () => {
 
   test("Pause button stops agent and updates status", async ({ page }) => {
     await dataSupportPage.agents.interceptStopAgentRequest();
+    await agentDetailPage.goto(MOCK_AGENT_ID);
 
     await page.getByRole("button", { name: /pause/i }).click();
     await expect(page.getByRole("button", { name: /start/i })).toBeVisible();
@@ -1483,11 +1485,10 @@ test.describe("Agent Detail Page — Tool calls tab", () => {
     await dataSupportPage.agents.interceptGetToolCallsRequest();
     await dataSupportPage.agents.interceptGetAgentHealthRequest();
     await dataSupportPage.agents.interceptGetConversationChannelsRequest();
-
-    await agentDetailPage.goto(MOCK_AGENT_ID);
   });
 
   test("clicking the tab switches to tool calls view", async ({ page }) => {
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.toolCallsTab().click();
 
     await expect(page).toHaveURL(/tab=tool-calls/);
@@ -1495,6 +1496,7 @@ test.describe("Agent Detail Page — Tool calls tab", () => {
   });
 
   test("renders tool calls returned by the API", async () => {
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.toolCallsTab().click();
 
     const row = agentDetailPage.toolCallRow("read");
@@ -1515,6 +1517,7 @@ test.describe("Agent Detail Page — Tool calls tab", () => {
   });
 
   test("expanding a row reveals arguments JSON", async ({ page }) => {
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.toolCallsTab().click();
 
     await agentDetailPage.toolCallRow("read").click();
@@ -1524,6 +1527,7 @@ test.describe("Agent Detail Page — Tool calls tab", () => {
   });
 
   test("filtering by tool name shows only matching calls", async ({ page }) => {
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await dataSupportPage.agents.interceptGetToolCallsRequest({
       body: { page: 1, page_size: 20, total: 0, items: [] },
     });
@@ -1648,13 +1652,16 @@ test.describe("Agent Detail Page — Template tab (re-pin)", () => {
     await dataSupportPage.agents.interceptSelectAgentTemplateRequest();
     await dataSupportPage.agents.interceptGetConversationChannelsRequest();
     await dataSupportPage.agents.interceptGetModelsRequest();
-
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await page.getByRole("complementary").getByRole("link", { name: "Template selection", exact: true }).click();
   });
 
+  async function openTemplateSelection() {
+    await agentDetailPage.goto(MOCK_AGENT_ID);
+    await agentDetailPage.configureButton().click();
+    await agentDetailPage.openSection("Template selection");
+  }
+
   test("re-pins the agent to a browsed template + version", async ({ page }) => {
+    await openTemplateSelection();
     // Pick a different lineage/version from the searchable selector.
     await page.getByRole("combobox", { name: "Template version" }).click();
     await page.getByRole("option", { name: /Scrum Master.*v1/ }).click();
@@ -1725,8 +1732,7 @@ test.describe("Agent Detail Page — Template tab (re-pin)", () => {
       body: [platformTemplate, organizationFork],
     });
 
-    await page.reload();
-    await page.getByRole("complementary").getByRole("link", { name: "Template selection", exact: true }).click();
+    await openTemplateSelection();
     await page.getByRole("combobox", { name: "Template version" }).click();
     await page.getByRole("option", { name: /General Purpose.*v1.*Built-in platform/ }).click();
 
@@ -1751,8 +1757,7 @@ test.describe("Agent Detail Page — Template tab (re-pin)", () => {
       })),
     });
 
-    await page.reload();
-    await page.getByRole("complementary").getByRole("link", { name: "Template selection", exact: true }).click();
+    await openTemplateSelection();
     await page.getByRole("combobox", { name: "Template version" }).click();
     await page.getByRole("option", { name: /Scrum Master.*v2/ }).click();
 
@@ -1778,8 +1783,7 @@ test.describe("Agent Detail Page — Template tab (re-pin)", () => {
       })),
     });
 
-    await page.reload();
-    await page.getByRole("complementary").getByRole("link", { name: "Template selection", exact: true }).click();
+    await openTemplateSelection();
     await page.getByRole("combobox", { name: "Template version" }).click();
     await page.getByRole("option", { name: /Scrum Master.*v2/ }).click();
 
@@ -1803,8 +1807,7 @@ test.describe("Agent Detail Page — Template tab (re-pin)", () => {
       })),
     });
 
-    await page.reload();
-    await page.getByRole("complementary").getByRole("link", { name: "Template selection", exact: true }).click();
+    await openTemplateSelection();
     await page.getByRole("combobox", { name: "Template version" }).click();
     await page.getByRole("option", { name: /Scrum Master.*v2/ }).click();
 
@@ -1837,10 +1840,13 @@ test.describe("Agent Detail Page — Channels tab", () => {
     await dataSupportPage.agents.interceptGetAgentConfigurationRequest();
     await dataSupportPage.agents.interceptGetModelsRequest();
     await dataSupportPage.communicationConnections.interceptChannelsRequests({ agentId: MOCK_AGENT_ID });
+  });
+
+  async function openMessaging() {
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.configureButton().click();
     await agentDetailPage.openConfigurationSection("Messaging");
-  });
+  }
 
   for (const existing of ["none", "agentbarn_telegram", "telegram", "disabled-telegram"] as const) {
     test(`Telegram picker respects ${existing} and reserves Agent Barn Telegram for ready-made setup`, async ({ page }) => {
@@ -1853,7 +1859,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
         platform_key: existing === "disabled-telegram" ? "telegram" : existing,
         enabled: existing !== "disabled-telegram",
       }] }));
-      await page.reload();
+      await openMessaging();
       await agentDetailPage.addConnectionButton().click();
       await expect(agentDetailPage.selectPlatformButton("Slack")).toBeVisible();
       await expect(agentDetailPage.selectPlatformButton("Agent Barn Telegram")).toHaveCount(0);
@@ -1863,6 +1869,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
   }
 
   test("lists Connection identity and health independently of the Agent runtime", async () => {
+    await openMessaging();
     await expect(agentDetailPage.connectionIdentity("validation-skipped")).toBeVisible();
     await expect(agentDetailPage.connectionProviderStatus("Connected")).toBeVisible();
   });
@@ -1885,9 +1892,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
         ]),
       });
     });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Messaging");
+    await openMessaging();
 
     const webhookInput = page.getByRole("textbox", { name: "Webhook URL" });
     await expect(webhookInput).toHaveValue(webhookUrl);
@@ -1899,6 +1904,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
   });
 
   test("builds the recommended install link on demand for a Discord Connection", async ({ page }) => {
+    await openMessaging();
     const installUrl =
       "https://discord.com/oauth2/authorize?client_id=123456789012345678&scope=bot%20applications.commands&permissions=274878286912";
     await page.route(
@@ -1923,6 +1929,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
   });
 
   test("shows a redacted provider error at full width", async () => {
+    await openMessaging();
     const providerError = agentDetailPage.providerErrorAlert();
     const errorMessage = agentDetailPage.providerErrorMessage();
     await expect(errorMessage).toHaveText(SAFE_PROVIDER_ERROR);
@@ -1936,6 +1943,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
   });
 
   test("shows native delivery history and lets an operator copy an error", async ({ context }) => {
+    await openMessaging();
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     // Delivery transitions are the primary activity surface. Connection
     // failures are explained inline from the diagnostics read model.
@@ -2035,6 +2043,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
   }
 
   test("drills down into a Delivery's full lifecycle from a transition row", async () => {
+    await openMessaging();
     await agentDetailPage.connectionDetailsLink().click();
     await connectionDetailPage.deliveryTransitionRow(/provider delivered/i).click();
 
@@ -2051,6 +2060,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
   });
 
   test("edits Connection name and plugin settings without resending credentials", async () => {
+    await openMessaging();
     await agentDetailPage.editConnectionButton("Customer Discord").click();
     await agentDetailPage.connectionNameInput().fill("Renamed Discord");
     // Array settings are chip inputs: clear the existing channel, then add the new ID.
@@ -2083,9 +2093,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
       if (route.request().method() !== "GET") return route.fallback();
       await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
     });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Messaging");
+    await openMessaging();
     await agentDetailPage.addConnectionButton().click();
     await agentDetailPage.selectPlatformButton("Slack").click();
 
@@ -2141,9 +2149,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
       if (route.request().method() !== "GET") return route.fallback();
       await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
     });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Messaging");
+    await openMessaging();
     await agentDetailPage.addConnectionButton().click();
     await agentDetailPage.selectPlatformButton("Slack").click();
 
@@ -2173,9 +2179,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
       if (route.request().method() !== "GET") return route.fallback();
       await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
     });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Messaging");
+    await openMessaging();
     await agentDetailPage.addConnectionButton().click();
     await agentDetailPage.selectPlatformButton("Slack").click();
 
@@ -2209,10 +2213,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
         body: JSON.stringify([{ ...savedSlackConnection, ...overrides }]),
       });
     });
-    // Re-run the beforeEach navigation so the list refetches through the new route.
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Messaging");
+    await openMessaging();
   }
 
   test("hides platforms that already have a Connection from the chooser", async ({ page }) => {
@@ -2333,6 +2334,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
   });
 
   test("browses the Slack workspace to fill channel IDs from names", async ({ page }) => {
+    await openMessaging();
     await agentDetailPage.addConnectionButton().click();
     await agentDetailPage.selectPlatformButton("Slack").click();
 
@@ -2373,9 +2375,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
 
   async function openAddConnection(agent: Record<string, unknown>) {
     await dataSupportPage.agents.interceptGetAgentRequest({ body: { ...mockAgent, ...agent } });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Messaging");
+    await openMessaging();
     await agentDetailPage.addConnectionButton().click();
   }
 
@@ -2562,6 +2562,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
   });
 
   test("puts credentials above the Connection name in the add form", async ({ page }) => {
+    await openMessaging();
     await agentDetailPage.addConnectionButton().click();
     await agentDetailPage.selectPlatformButton("Slack").click();
 
@@ -2782,13 +2783,16 @@ test.describe("Agent Detail Page — Skills tab", () => {
     await dataSupportPage.agents.interceptGetAgentConfigurationRequest();
     await dataSupportPage.agents.interceptGetModelsRequest();
     await dataSupportPage.agents.interceptStartAgentRequest();
+  });
 
+  async function openSkills() {
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.configureButton().click();
     await agentDetailPage.openConfigurationSection("Skills");
-  });
+  }
 
   test("Skills tab is clickable and shows the tab panel", async () => {
+    await openSkills();
     await expect(agentDetailPage.skillsSearchInput()).toBeVisible();
   });
 
@@ -2796,9 +2800,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
     await dataSupportPage.agents.interceptGetAgentRequest({
       body: { ...mockAgent, status: "STOPPED", skills: [mockAssignedSkill] },
     });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Skills");
+    await openSkills();
 
     const assignedSkillLink = page.locator(
       `a[href="/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/skills/${mockAssignedSkill.id}"]`,
@@ -2830,9 +2832,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
       agentId: MOCK_AGENT_ID,
     });
 
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Skills");
+    await openSkills();
 
     const assignedSkillLink = page.locator(
       `a[href="/dashboard/${TEST_ORG_ID}/agents/${MOCK_AGENT_ID}/skills/${mockAssignedSkill.id}"]`,
@@ -2853,6 +2853,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
   });
 
   test("shows available skills with source badges", async ({ page }) => {
+    await openSkills();
     await expect(agentDetailPage.skillsSearchInput()).toBeVisible();
     const platformSkillCard = page.getByRole("link", { name: /github/ }).first();
     await expect(platformSkillCard).toBeVisible();
@@ -2866,6 +2867,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
   });
 
   test("opens an available skill detail page and returns to Agent skills", async ({ page }) => {
+    await openSkills();
     await page.route(
       `**/api/v1/organizations/*/agents/${MOCK_AGENT_ID}/skills/${MOCK_PLATFORM_SKILL_ID}/files`,
       async (route) => {
@@ -2925,12 +2927,14 @@ test.describe("Agent Detail Page — Skills tab", () => {
   });
 
   test("search filters available skills", async ({ page }) => {
+    await openSkills();
     await agentDetailPage.skillsSearchInput().fill(mockCustomSkill.name);
     await expect(page.getByRole("link", { name: /my-tool/ })).toBeVisible();
     await expect(page.getByRole("link", { name: /github/ })).not.toBeVisible();
   });
 
   test("adding a skill marks its card In use while pending", async ({ page }) => {
+    await openSkills();
     await agentDetailPage.addSkillButton().first().click();
 
     const pendingCard = page.locator("article").filter({ hasText: "· Adding" });
@@ -2941,6 +2945,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
   });
 
   test("cancelling a pending add removes it from the list", async ({ page }) => {
+    await openSkills();
     await agentDetailPage.addSkillButton().first().click();
     await expect(page.getByText("· Adding")).toBeVisible();
 
@@ -2954,9 +2959,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
     await dataSupportPage.agents.interceptGetAgentRequest({
       body: { ...mockAgent, status: "STOPPED", skills: [mockAssignedSkill] },
     });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Skills");
+    await openSkills();
 
     await agentDetailPage.removeSkillButton().click();
     await expect(page.getByRole("dialog")).toBeVisible();
@@ -2971,9 +2974,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
     await dataSupportPage.agents.interceptGetAgentRequest({
       body: { ...mockAgent, status: "STOPPED", skills: [mockAssignedSkill] },
     });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Skills");
+    await openSkills();
 
     await agentDetailPage.removeSkillButton().click();
     await agentDetailPage.confirmRemoveSkillButton().click();
@@ -2984,6 +2985,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
   });
 
   test("adding a skill with required providers shows credentials section", async ({ page }) => {
+    await openSkills();
     // github skill requires "github" provider — click Add for it
     await agentDetailPage.addSkillButton().first().click();
 
@@ -2994,6 +2996,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
   });
 
   test("save button is disabled when required credentials are incomplete", async () => {
+    await openSkills();
     await agentDetailPage.addSkillButton().first().click();
 
     await expect(agentDetailPage.saveSkillsButton()).toBeDisabled();
@@ -3004,9 +3007,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
     await dataSupportPage.skills.interceptGetSkillsRequest({ body: [mockCustomSkill] });
     await dataSupportPage.skills.interceptGetAgentSkillsRequest({ body: [mockCustomSkill] });
 
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Skills");
+    await openSkills();
 
     await agentDetailPage.addSkillButton().last().click(); // custom skill — no required providers
 
@@ -3024,9 +3025,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
     await dataSupportPage.agents.interceptGetAgentRequest({
       body: { ...mockAgent, status: "STOPPED", skills: [{ ...mockAssignedSkill, required: true }] },
     });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Skills");
+    await openSkills();
 
     await expect(page.getByText("Required", { exact: true })).toBeVisible();
     await expect(agentDetailPage.removeSkillButton()).toBeDisabled();
@@ -3036,9 +3035,7 @@ test.describe("Agent Detail Page — Skills tab", () => {
     await dataSupportPage.agents.interceptGetAgentRequest({
       body: { ...mockAgent, status: "STOPPED", skills: [{ ...mockAssignedSkill, required: true }] },
     });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Skills");
+    await openSkills();
 
     await agentDetailPage.removeSkillButton().hover();
 
@@ -3069,18 +3066,22 @@ test.describe("Agent Detail Page — Keys tab", () => {
     await dataSupportPage.agents.interceptGetAgentConfigurationRequest();
     await dataSupportPage.agents.interceptGetModelsRequest();
     await dataSupportPage.agents.interceptStartAgentRequest();
+  });
 
+  async function editIntegrations() {
     await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.configureButton().click();
     await agentDetailPage.openConfigurationSection("Integrations");
     await agentDetailPage.editButton().click();
-  });
+  }
 
   test("shows Integrations section", async ({ page }) => {
+    await editIntegrations();
     await expect(page.getByText("Add an integration", { exact: true })).toBeVisible();
   });
 
   test("Save integrations is disabled when nothing is staged", async () => {
+    await editIntegrations();
     await expect(agentDetailPage.saveIntegrationsButton()).toBeDisabled();
   });
 
@@ -3089,10 +3090,7 @@ test.describe("Agent Detail Page — Keys tab", () => {
       body: { ...mockAgent, status: "STOPPED", secrets: [mockSecret] },
     });
     await dataSupportPage.agents.interceptValidateIntegrationRequest();
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Integrations");
-    await agentDetailPage.editButton().click();
+    await editIntegrations();
 
     await page.locator("summary").filter({ hasText: "GitHub" }).click();
     await expect(page.getByText("Credential configured · value hidden", { exact: true })).toBeVisible();
@@ -3103,10 +3101,7 @@ test.describe("Agent Detail Page — Keys tab", () => {
     await dataSupportPage.agents.interceptGetAgentRequest({
       body: { ...mockAgent, status: "STOPPED", secrets: [mockSecret] },
     });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Integrations");
-    await agentDetailPage.editButton().click();
+    await editIntegrations();
 
     await agentDetailPage.removeCredentialButton().click();
 
@@ -3119,10 +3114,7 @@ test.describe("Agent Detail Page — Keys tab", () => {
       body: { ...mockAgent, status: "STOPPED", secrets: [mockSecret] },
     });
     await dataSupportPage.agents.interceptValidateIntegrationRequest();
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Integrations");
-    await agentDetailPage.editButton().click();
+    await editIntegrations();
 
     await agentDetailPage.removeCredentialButton().click();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -3148,10 +3140,7 @@ test.describe("Agent Detail Page — Keys tab", () => {
     await dataSupportPage.agents.interceptStartAgentRequest({
       body: { ...mockAgent, status: "RUNNING", secrets: [mockSecret] },
     });
-    await agentDetailPage.goto(MOCK_AGENT_ID);
-    await agentDetailPage.configureButton().click();
-    await agentDetailPage.openConfigurationSection("Integrations");
-    await agentDetailPage.editButton().click();
+    await editIntegrations();
 
     await agentDetailPage.removeCredentialButton().click();
     await agentDetailPage.saveIntegrationsButton().click();

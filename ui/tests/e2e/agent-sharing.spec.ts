@@ -80,11 +80,10 @@ test.describe("Agent sharing", () => {
     await data.agents.interceptGetAgentHealthRequest();
     await data.agents.interceptGetConversationChannelsRequest();
     await data.organizations.interceptGetMembers({ members: [] });
-
-    await agentDetailPage.goto(MOCK_AGENT_ID);
   });
 
   test("Share button is visible with agent.access.manage, opens the dialog, and loads one share snapshot", async () => {
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await expect(agentDetailPage.shareButton()).toBeVisible();
 
     await agentDetailPage.shareButton().click();
@@ -128,6 +127,7 @@ test.describe("Agent sharing", () => {
       });
     });
 
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
     await agentDetailPage.shareSearchInput().fill("grace");
     await expect(
@@ -157,6 +157,7 @@ test.describe("Agent sharing", () => {
       members: [PENDING_MEMBER, ORG_OWNER_MEMBER],
     });
 
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
     await agentDetailPage.shareSearchInput().fill("e");
 
@@ -187,6 +188,7 @@ test.describe("Agent sharing", () => {
       ],
     });
 
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
     await agentDetailPage.shareSearchInput().fill("ada");
 
@@ -224,6 +226,7 @@ test.describe("Agent sharing", () => {
       });
     });
 
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
     await agentDetailPage.shareSearchInput().fill("member");
 
@@ -253,6 +256,7 @@ test.describe("Agent sharing", () => {
       ],
     });
 
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
     await agentDetailPage.removeMember(mockAssignedMember.email);
     await expect(
@@ -275,6 +279,7 @@ test.describe("Agent sharing", () => {
   }) => {
     await data.agents.interceptPutAgentShareRequest();
 
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
 
     // The role catalogue's capability breakdown (incl. the sensitive-permission
@@ -299,6 +304,7 @@ test.describe("Agent sharing", () => {
     await data.agents.interceptGetAgentShareRequest({ body: mockShareSettingsAll });
     await data.agents.interceptPutAgentShareRequest();
 
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
     await expect(agentDetailPage.generalAccessSelect()).toHaveValue("all");
 
@@ -322,6 +328,7 @@ test.describe("Agent sharing", () => {
   }) => {
     await data.agents.interceptPutAgentShareRequest({ body: mockShareSettingsAll });
 
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
     await agentDetailPage.generalAccessSelect().selectOption("all");
 
@@ -344,6 +351,7 @@ test.describe("Agent sharing", () => {
       detail: "Agent share settings were updated by someone else — reload and retry",
     });
 
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
     await agentDetailPage.shareSearchInput().fill("grace");
     await agentDetailPage.addCandidateButton(GRACE_MEMBER.email).click();
@@ -363,6 +371,7 @@ test.describe("Agent sharing", () => {
       detail: "Agent not found",
     });
 
+    await agentDetailPage.goto(MOCK_AGENT_ID);
     await agentDetailPage.shareButton().click();
 
     await expect(
