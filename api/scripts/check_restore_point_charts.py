@@ -134,6 +134,34 @@ def main() -> None:
     ):
         assert name in env, f"the jobs worker has no {name}"
     print("API jobs worker chart checks passed")
+    check_event_worker_environment(documents)
+    print("API event worker chart checks passed")
+
+
+def check_event_worker_environment(documents: list[dict[str, Any]]) -> None:
+    """Event handlers restart Agents (a Bot's quarantine restarts its Parent Agent), and a
+    start builds the Agent's workload from the API's settings: without them the runtime
+    image is empty and the cluster rejects the Deployment. The worker takes all of them
+    but the memory settings key and the Garage management token, which only the API and
+    the jobs worker hold."""
+    containers = {
+        d["metadata"]["name"]: d["spec"]["template"]["spec"]["containers"][0]
+        for d in documents
+        if d["kind"] == "Deployment"
+    }
+    api, worker = containers["restore-points-test"], containers["restore-points-test-worker"]
+    api_only_env = {"MEMORY_RUNTIME_SERVICE_KEY"}
+    assert any(entry["name"] in api_only_env for entry in api["env"]), "render with memory on"
+    assert worker["env"] == [entry for entry in api["env"] if entry["name"] not in api_only_env], (
+        "the event worker does not take the API's Agent start environment"
+    )
+    provisioner = yaml.safe_load((CHART / "values.yaml").read_text())["artifacts"]["provisionerSecret"]
+    api_secrets = [ref["secretRef"]["name"] for ref in api["envFrom"]]
+    worker_secrets = [ref["secretRef"]["name"] for ref in worker["envFrom"]]
+    assert provisioner in api_secrets, "render with artifacts on"
+    assert worker_secrets == [name for name in api_secrets if name != provisioner], (
+        "the event worker does not load the API's Agent start Secrets, or holds the Garage management token"
+    )
 
 
 if __name__ == "__main__":
