@@ -23,7 +23,15 @@ from .artifacts import (
     artifact_command_volume,
     artifact_instructions,
 )
-from .common import INIT_CONTAINER_RESOURCES, _labels, _resource_name, _setting_ids, bot_mounts, bot_volumes
+from .common import (
+    INIT_CONTAINER_RESOURCES,
+    _labels,
+    _resource_name,
+    _setting_ids,
+    bot_mounts,
+    bot_volumes,
+    slack_bot_policy,
+)
 from .memory import (
     MEMORY_COMMAND,
     MEMORY_TOOL_INSTRUCTIONS,
@@ -462,8 +470,9 @@ def native_slack_env(
     }
     if settings.get("group_policy", "allowlist") == "allowlist":
         env["SLACK_ALLOWED_CHANNELS"] = ",".join(settings.get("channel_ids") or [])
-    if allowed_bots := settings.get("allowed_bot_ids"):
-        env["AGENTBARN_SLACK_ALLOWED_BOTS"] = ",".join(allowed_bots)
+    env["AGENTBARN_SLACK_BOT_POLICY"] = slack_bot_policy(settings)
+    if env["AGENTBARN_SLACK_BOT_POLICY"] == "allowlist":
+        env["AGENTBARN_SLACK_ALLOWED_BOTS"] = ",".join(settings["allowed_bot_ids"])
     if api_url := settings.get("api_url"):
         # Read by agentbarn-slack-compat, which routes only calls carrying these tokens.
         env["AGENTBARN_SLACK_COMPAT_API_URL"] = api_url

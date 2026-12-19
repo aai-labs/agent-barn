@@ -29,20 +29,21 @@ import { anomaliesKey } from "../utils";
 
 export const ANOMALY_PAGE_SIZE = 50;
 
-/** The Agent's Anomalies, most recent first, a page at a time. */
-export function useAgentAnomalies(agentId: string) {
+/** The Agent's Anomalies, most recent first, a page at a time; any of `statuses`, or every item when empty. */
+export function useAgentAnomalies(agentId: string, statuses: readonly ReviewStatus[] = []) {
   const orgApiBase = useOrganizationApiBase();
   const { selectedOrganization } = useOrganizationContext();
   const organizationId = selectedOrganization?.id ?? "";
 
   const query = useInfiniteQuery({
-    queryKey: anomaliesKey.list(organizationId, agentId),
+    queryKey: anomaliesKey.list(organizationId, agentId, statuses),
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
-      const response = await api.get<AnomalyPage>(
-        `${orgApiBase}/agents/${agentId}/anomalies?page=${pageParam}&page_size=${ANOMALY_PAGE_SIZE}`,
-        { schema: AnomalyPageSchema },
-      );
+      const params = new URLSearchParams({ page: String(pageParam), page_size: String(ANOMALY_PAGE_SIZE) });
+      for (const status of statuses) params.append("status", status);
+      const response = await api.get<AnomalyPage>(`${orgApiBase}/agents/${agentId}/anomalies?${params}`, {
+        schema: AnomalyPageSchema,
+      });
       return response.data;
     },
     getNextPageParam: (lastPage) =>

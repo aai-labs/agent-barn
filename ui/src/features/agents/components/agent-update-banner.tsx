@@ -8,14 +8,31 @@ import { toastError } from "@/shared/toast";
 
 import { useManagedUpdate } from "../hooks/use-managed-update";
 import type { Agent } from "../schemas";
+import { volumeHeld } from "../utils";
+import { PendingChanges } from "./pending-model-note";
 
 const RELEASES_URL = "https://github.com/aai-labs/agent-barn/releases";
 
 /** What updating does, in the banner and in the top bar's notice alike. */
-function UpdateExplanation({ agentName }: { agentName: string }) {
+function requiresUpdate(agent: Agent) {
+  return agent.runtimeChanges?.some((change) => change.priority === "required");
+}
+
+function UpdateExplanation({ agent }: { agent: Agent }) {
   return (
     <>
-      A new version of {agentName} is available. Updating stops the Agent, saves a restore point of
+      {requiresUpdate(agent) ? (
+        <strong className="block" style={{ color: "var(--warn)" }}>Update required</strong>
+      ) : (
+        <>A new version of {agent.name} is available. </>
+      )}
+      {agent.runtimeChanges?.map((change) => (
+        <span key={change.id} className="my-1 block break-words">
+          {change.priority === "required" ? <strong>Required: </strong> : "• "}
+          {change.summary}
+        </span>
+      ))}
+      Updating stops the Agent, saves a restore point of
       its current state, then starts the new version. If the new version does not come up healthy,
       it is rolled back automatically.
     </>
@@ -37,7 +54,7 @@ export function AgentUpdateBanner({ agent, className }: { agent: Agent; classNam
   return (
     <div
       data-testid="agent-update-banner"
-      className={`mb-6 flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 ${className ?? ""}`}
+      className={`mb-6 flex flex-col items-start justify-between gap-3 rounded-2xl px-4 py-3.5 sm:flex-row sm:items-center ${className ?? ""}`}
       style={{
         background: "var(--accent-soft)",
         border: "1px solid color-mix(in srgb, var(--accent-color) 25%, transparent)",
@@ -54,7 +71,12 @@ export function AgentUpdateBanner({ agent, className }: { agent: Agent; classNam
           <Sparkles size={16} />
         </span>
         <p className="m-0 text-[0.844rem] leading-relaxed" style={{ color: "var(--accent-ink)" }}>
-          <UpdateExplanation agentName={agent.name} />{" "}
+          {agent.restartRequired && (
+            <span className="mb-1 block font-medium">
+              <PendingChanges agent={agent} updating />
+            </span>
+          )}
+          <UpdateExplanation agent={agent} />{" "}
           <a
             href={RELEASES_URL}
             target="_blank"
@@ -69,10 +91,10 @@ export function AgentUpdateBanner({ agent, className }: { agent: Agent; classNam
       <button
         className="af-btn af-btn-primary af-btn-sm flex-shrink-0"
         data-testid="agent-update-button"
-        disabled={updating}
+        disabled={updating || volumeHeld(agent)}
         onClick={update}
       >
-        <RotateCcw size={14} /> {updating ? "Updating…" : "Update"}
+        <RotateCcw size={14} /> {updating ? "Updating…" : agent.restartRequired ? "Update and apply changes" : "Update"}
       </button>
     </div>
   );
@@ -117,12 +139,12 @@ export function AgentUpdateNotice({ agent }: { agent: Agent }) {
             border: "1px solid color-mix(in srgb, var(--accent-color) 25%, transparent)",
           }}
         >
-          <Sparkles size={13} aria-hidden /> Update available
+          <Sparkles size={13} aria-hidden /> {requiresUpdate(agent) ? "Update required" : "Update available"}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80">
+      <PopoverContent align="end" className="max-h-[75vh] w-80 overflow-y-auto">
         <p className="m-0 text-[0.844rem] leading-relaxed" style={{ color: "var(--ink-2)" }}>
-          <UpdateExplanation agentName={agent.name} />
+          <UpdateExplanation agent={agent} />
         </p>
         <div className="mt-3 flex items-center justify-between gap-3">
           <a
@@ -134,7 +156,7 @@ export function AgentUpdateNotice({ agent }: { agent: Agent }) {
           >
             Release notes
           </a>
-          <button className="af-btn af-btn-primary af-btn-sm" onClick={update}>
+          <button className="af-btn af-btn-primary af-btn-sm" disabled={volumeHeld(agent)} onClick={update}>
             <RotateCcw size={14} /> Update
           </button>
         </div>

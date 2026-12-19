@@ -3,6 +3,7 @@
 import { useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
+import { parseAsStringEnum, useQueryState } from "nuqs";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { Badge } from "@/components/badge";
@@ -12,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Agent } from "@/features/agents/schemas";
 import { Fact } from "@/features/spend-limits/components/fact";
+import { TaskFilterSelect } from "@/features/tasks/components/task-filter-select";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 import { formatDate } from "@/shared/date";
 
@@ -26,6 +28,8 @@ import {
   BASELINE_DAYS,
   CATEGORY_LABELS,
   MIN_ACTIVE_DAYS,
+  REVIEW_FILTERS,
+  REVIEW_PARAM_CHOICES,
   SENSITIVITY_HINTS,
   SENSITIVITY_LABELS,
   SEVERITY_BADGES,
@@ -35,7 +39,9 @@ import {
   formatSignalValue,
   isFirstUse,
   isProbablyFine,
+  paramFromReview,
   parseCap,
+  reviewFromParam,
 } from "../utils";
 import { ActivityDetails } from "./activity-details";
 import { AnomalyAlert, errorMessage } from "./anomaly-alert";
@@ -186,16 +192,45 @@ function FlaggedActivity({
   detectionEnabled: boolean | undefined;
   canReview: boolean;
 }) {
-  const { anomalies, isLoading, error, refetch, hasMore, loadMore, isLoadingMore } = useAgentAnomalies(agent.id);
+  // Opens on what still needs review, as the Organization's page does, so resolved
+  // items stop crowding the list without being deleted. Kept in the address like that
+  // page's filter, so a reload or a shared link keeps it.
+  const [status, setStatus] = useQueryState(
+    "anomalyStatus",
+    parseAsStringEnum([...REVIEW_PARAM_CHOICES]).withOptions({ history: "replace", scroll: false }),
+  );
+  const review = reviewFromParam(status);
+  const { anomalies, isLoading, error, refetch, hasMore, loadMore, isLoadingMore } = useAgentAnomalies(
+    agent.id,
+    review ? REVIEW_FILTERS[review].statuses : [],
+  );
+  const empty =
+    review === "unresolved"
+      ? `Nothing flagged for ${agent.name} needs review.`
+      : review === "resolved"
+        ? `Nothing flagged for ${agent.name} has been resolved.`
+        : `Nothing unusual has been flagged for ${agent.name}.`;
   return (
     <section className="af-card overflow-hidden" aria-label="Flagged activity">
-      <header className="border-b px-5 py-3.5" style={{ borderColor: "var(--line)" }}>
-        <h3 className="m-0 text-[0.98rem] font-semibold" style={{ color: "var(--ink)" }}>
-          Flagged activity
-        </h3>
-        <Muted>
-          What {agent.name} did that was unusual for it, most recent first.
-        </Muted>
+      <header
+        className="flex flex-wrap items-end justify-between gap-3 border-b px-5 py-3.5"
+        style={{ borderColor: "var(--line)" }}
+      >
+        <div>
+          <h3 className="m-0 text-[0.98rem] font-semibold" style={{ color: "var(--ink)" }}>
+            Flagged activity
+          </h3>
+          <Muted>
+            What {agent.name} did that was unusual for it, most recent first.
+          </Muted>
+        </div>
+        <TaskFilterSelect
+          label="Status"
+          allLabel="Any status"
+          value={review}
+          options={Object.entries(REVIEW_FILTERS).map(([value, { label }]) => ({ value, label }))}
+          onChange={(next) => void setStatus(paramFromReview(next))}
+        />
       </header>
       <ChecksOffNotice agent={agent} detectionEnabled={detectionEnabled} />
       {isLoading ? (
@@ -206,7 +241,7 @@ function FlaggedActivity({
         <AppErrorState error={error} title="We couldn't load flagged activity" onRetry={() => void refetch()} />
       ) : anomalies.length === 0 ? (
         <div className="px-5 py-4">
-          <Muted>Nothing unusual has been flagged for {agent.name}.</Muted>
+          <Muted>{empty}</Muted>
         </div>
       ) : (
         <>

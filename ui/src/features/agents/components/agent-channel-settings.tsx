@@ -577,7 +577,11 @@ function SchemaFields({
         )
       : [],
   );
-  return schemaProperties(schema).map(([key, property]) => {
+  const properties = schemaProperties(schema);
+  const botPolicy =
+    values.botPolicy ?? properties.find(([key]) => key === "botPolicy")?.[1].default;
+  return properties.map(([key, property]) => {
+    if (key === "allowedBotIds" && botPolicy !== "allowlist") return null;
     const label = property.title ?? titleCase(key);
     const value =
       values[key] ??
@@ -744,7 +748,7 @@ export function AgentChannelSettings({
   const [discordGuildId, setDiscordGuildId] = useState("");
   const slackChannels = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "channels", "", editingSlack);
   const slackUsers = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "users", "", editingSlack);
-  const slackBots = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "bots", "", editingSlack && customSlackOffered);
+  const slackBots = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "bots", "", editingSlack);
   const discordGuilds = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "guilds", "", editingDiscord);
   const discordChannels = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "channels", "", editingDiscord && Boolean(discordGuildId), discordGuildId);
   const discordUsers = useCommunicationConnectionDirectory(agent.id, editingConnection?.id ?? "", "users", "", editingDiscord && Boolean(discordGuildId), discordGuildId);
@@ -755,7 +759,7 @@ export function AgentChannelSettings({
     [platformKey, platforms.data],
   );
   const addForm = selectedPlatform
-    ? connectionForm(selectedPlatform, { custom: customSlack, manifest: setupManifest(selectedPlatform.key), allowedBots: customSlackOffered })
+    ? connectionForm(selectedPlatform, { custom: customSlack, manifest: setupManifest(selectedPlatform.key) })
     : null;
 
   /** Wraps a directory query as a browse source for an array field. */
@@ -1341,7 +1345,7 @@ export function AgentChannelSettings({
                   (candidate) => candidate.key === connection.platformKey,
                 );
                 const form = platform
-                  ? connectionForm(platform, { custom: isCustomSlack(connection), manifest: setupManifest(platform.key), allowedBots: customSlackOffered })
+                  ? connectionForm(platform, { custom: isCustomSlack(connection), manifest: setupManifest(platform.key) })
                   : null;
                 return (
                   <div

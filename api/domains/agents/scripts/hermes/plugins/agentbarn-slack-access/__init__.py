@@ -15,11 +15,17 @@ import time
 import urllib.request
 from collections import deque
 from dataclasses import dataclass, field
-from functools import wraps
+from functools import partial, wraps
 from pathlib import Path
 from weakref import WeakKeyDictionary
 
-logger = logging.getLogger(__name__)
+
+class _ProfileLogger(logging.LoggerAdapter):
+    def process(self, msg, kwargs):
+        return f"{msg} [profile {_profile_of(Path(__file__).resolve()) or 'main'}]", kwargs
+
+
+logger = _ProfileLogger(logging.getLogger(__name__), {})
 
 BOT_MESSAGE_LIMIT = 100
 QUIET_SECONDS = 3600
@@ -32,6 +38,7 @@ CHECK_SENDER_CHARS = 200
 VERDICTS = {"progress", "finished", "stuck"}
 REVIEW_THREAD = "bg-review"
 PAUSE_NOTE = "I'm pausing my chat with other bots in this channel. @mention me in this thread to carry on."
+IDENTITY_NAMES = ("AGENT_ID", "INGEST_URL", "INGEST_API_KEY")
 
 
 @dataclass
@@ -52,8 +59,10 @@ class _BotChat:
 class BotGate:
     """Which Slack bots reach the Agent, and how long they can talk in a channel without a person."""
 
-    def __init__(self, allowed: frozenset[str], mention_text, inline_text, check):
-        self._allowed = allowed
+    def __init__(self, policy: str, allowed: frozenset[str], mention_text, inline_text, check):
+        self._open = policy == "open"
+        self._allowed = allowed if policy == "allowlist" else frozenset()
+        self._admitted: set[str] = set()
         self._mention_text = mention_text
         self._inline_text = inline_text
         self._check = check
@@ -61,10 +70,13 @@ class BotGate:
         self._people: set[tuple[str | None, str]] = set()
 
     def is_from_bot(self, event) -> bool:
-        return event.source.user_id in self._allowed
+        return self.is_bot_user(event.source.user_id)
+
+    def is_bot_user(self, user_id) -> bool:
+        return user_id in self._allowed or user_id in self._admitted
 
     async def admits(self, adapter, event, payload) -> bool:
-        """Whether a raw Slack message may come in: it is from a person, or an allowed bot in a channel."""
+        """Whether a raw Slack message may come in: it is from a person, or a bot Bot access lets in, in a channel."""
         message = event.get("message") if event.get("subtype") == "message_changed" else event
         if not isinstance(message, dict):
             return True
@@ -79,11 +91,17 @@ class BotGate:
                 return False
             return True
         is_bot = adapter._event_declares_bot_sender(message)
-        if not is_bot and self._allowed and user_id:
+        if not is_bot and (self._allowed or self._open) and user_id:
             is_bot = await adapter._resolve_user_is_bot(user_id, chat_id=channel_id, team_id=team_id)
+        if is_bot and self._open and user_id:
+            if channel_id.startswith("D"):
+                logger.info("agentbarn-slack-access ignored a direct message from bot %s", user_id)
+                return False
+            self._admitted.add(user_id)
+            return True
         if is_bot and agent_id and f"<@{agent_id}>" in self._mention_text(message):
             logger.info(
-                "agentbarn-slack-access ignored bot %s in %s: not in Allowed bots",
+                "agentbarn-slack-access ignored bot %s in %s: Bot access doesn't let it in",
                 user_id or message.get("bot_id"),
                 channel_id,
             )
@@ -205,11 +223,13 @@ class BotGate:
         return True
 
 
-def _check_with_api(messages) -> str | None:
+def _check_with_api(identity, messages) -> str | None:
+    if not all(identity.get(name) for name in IDENTITY_NAMES):
+        raise RuntimeError("this profile has no ingest identity")
     request = urllib.request.Request(
-        f"{os.environ['INGEST_URL'].rstrip('/')}/agents/{os.environ['AGENT_ID']}/bot-conversation/check",
+        f"{identity['INGEST_URL'].rstrip('/')}/agents/{identity['AGENT_ID']}/bot-conversation/check",
         data=json.dumps({"messages": messages}).encode(),
-        headers={"Authorization": f"Bearer {os.environ['INGEST_API_KEY']}", "Content-Type": "application/json"},
+        headers={"Authorization": f"Bearer {identity['INGEST_API_KEY']}", "Content-Type": "application/json"},
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=CHECK_SECONDS) as response:
@@ -282,9 +302,32 @@ class BotTurns:
         return True
 
 
-def _is_bot_profile(path: Path) -> bool:
-    """Whether this copy is installed in a Bot's profile. Bots can't have Allowed bots."""
-    return len(path.parents) > 3 and path.parents[3].name == "profiles"
+def _profile_of(path: Path) -> str | None:
+    """The Bot profile this copy is installed in, or None for the Parent Agent's."""
+    if len(path.parents) > 3 and path.parents[3].name == "profiles":
+        return path.parents[2].name
+    return None
+
+
+def _own_env(profile: str | None, plugin_path: Path) -> dict[str, str]:
+    """This profile's settings: the process environment is the Parent Agent's, so a Bot reads its own .env."""
+    if profile is None:
+        return dict(os.environ)
+    try:
+        lines = (plugin_path.parents[2] / ".env").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    values = {}
+    for line in lines:
+        name, separator, value = line.partition("=")
+        if separator:
+            values[name] = value[1:-1].replace('\\"', '"').replace("\\\\", "\\") if value.startswith('"') else value
+    return values
+
+
+def _owner(adapter) -> str | None:
+    owner = getattr(adapter, "_owner_profile", None)
+    return owner if isinstance(owner, str) and owner.strip() and owner != "default" else None
 
 
 # The pinned-image hermes_slack_access_driver.py contract guards these private
@@ -380,13 +423,18 @@ def _apply_rules(ctx, slack):
     authorize.private_channels = private_channels  # ty: ignore[unresolved-attribute]
     GatewayAuthorizationMixin._is_user_authorized = authorize
 
-    is_parent = not _is_bot_profile(Path(__file__).resolve())
-    bot_ids = os.environ.get("AGENTBARN_SLACK_ALLOWED_BOTS", "") if is_parent else ""
-    allowed_bots = frozenset(filter(None, bot_ids.split(",")))
-    gate = BotGate(allowed_bots, slack._slack_mention_detection_text, neutralize_untrusted_inline_text, _check_with_api)
+    here = Path(__file__).resolve()
+    profile = _profile_of(here)
+    env = _own_env(profile, here)
+    bot_policy = env.get("AGENTBARN_SLACK_BOT_POLICY", "off")
+    allowed_bots = frozenset(filter(None, env.get("AGENTBARN_SLACK_ALLOWED_BOTS", "").split(",")))
+    check = partial(_check_with_api, {name: env.get(name, "") for name in IDENTITY_NAMES})
+    gate = BotGate(
+        bot_policy, allowed_bots, slack._slack_mention_detection_text, neutralize_untrusted_inline_text, check
+    )
 
     def handles_bots(adapter):
-        return is_parent and adapter._owner_profile is None
+        return _owner(adapter) == profile
 
     def session_key(adapter, source):
         return build_session_key(
@@ -405,7 +453,7 @@ def _apply_rules(ctx, slack):
     @wraps(mark_read)
     def mark_read_except_bots(adapter, channel_id, thread_ts, user_id, watermark_ts, team_id=""):
         """Hermes marks a thread as read during intake, before the gate has decided on a bot's message."""
-        if user_id not in allowed_bots or not handles_bots(adapter):
+        if not gate.is_bot_user(user_id) or not handles_bots(adapter):
             mark_read(adapter, channel_id, thread_ts, user_id, watermark_ts, team_id)
 
     def mark_bot_message(adapter, event, *, read):
@@ -439,7 +487,7 @@ def _apply_rules(ctx, slack):
     def remember_reply(assistant_response=None, platform=None, **_):
         if platform != "slack" or threading.current_thread().name == REVIEW_THREAD:
             return
-        if not get_session_env("HERMES_SESSION_KEY").startswith("agent:main:"):
+        if not get_session_env("HERMES_SESSION_KEY").startswith(f"agent:{profile or 'main'}:"):
             return
         if not is_intentional_silence_response(assistant_response):
             gate.heard_agent(
@@ -449,7 +497,7 @@ def _apply_rules(ctx, slack):
                 assistant_response,
             )
 
-    if allowed_bots:
+    if bot_policy in ("open", "allowlist"):
         SlackAdapter.handle_message = handle_message
         SlackAdapter._set_thread_watermark = mark_read_except_bots
         ctx.register_hook("post_llm_call", remember_reply)

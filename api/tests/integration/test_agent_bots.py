@@ -1054,7 +1054,7 @@ def test_a_running_bot_reports_no_update_or_pending_size():
     with given([*_GIVEN, _parent_with_bots(1)]) as context:
         _start(context)
         stored = _stored(context, context.bot.id)
-        stored.running_config_digest = "stale"
+        stored.running_runtime_image = "runtime:old"
         context.injector.get(AgentRepository).save(stored)
 
         body = _call(context, "get", f"{BASE}/{context.bot.id}").json()
@@ -1432,6 +1432,35 @@ def test_a_bots_discord_connection_reaches_its_secret_and_config():
             config["platforms"]["discord"]["extra"],
             equal_to({"require_mention": False, "thread_require_mention": False, "free_response_channels": []}),
         )
+
+
+def test_a_bots_slack_bot_access_reaches_its_own_secret_and_config():
+    with given([*_GIVEN, _parent_with_bots(1)]) as context:
+        context.postgres_delegate.save(
+            CommunicationConnection(
+                organization_id=context.bot.organization_id,
+                agent_id=context.bot.id,
+                platform_key="slack",
+                display_name="Bot Slack",
+                enabled=True,
+                schema_version=3,
+                settings={"group_policy": "open", "bot_policy": "allowlist", "allowed_bot_ids": ["U0THEO"]},
+                credentials_encrypted=encrypt_token(
+                    json.dumps({"bot_token": "xoxb-bot", "app_token": "xapp-bot"}), TEST_ENCRYPTION_KEY
+                ),
+            )
+        )
+
+        _start(context)
+
+        secrets = _created(_k8s(context).create_secret)
+        bot_secret = secrets[f"agent-{context.bot.id}"].string_data
+        assert_that(bot_secret["AGENTBARN_SLACK_BOT_POLICY"], equal_to("allowlist"))
+        assert_that(bot_secret["AGENTBARN_SLACK_ALLOWED_BOTS"], equal_to("U0THEO"))
+        assert_that("AGENTBARN_SLACK_BOT_POLICY" in secrets[f"agent-{context.parent.id}"].string_data, equal_to(False))
+        data = _created(_k8s(context).create_config_map)[f"agent-{context.bot.id}"].data
+        config = yaml.safe_load(data["hermes-config.yaml"])
+        assert_that(config["platforms"]["slack"]["extra"]["allow_bots"], equal_to("mentions"))
 
 
 def test_a_bot_can_connect_a_platform_its_parent_is_not_on():

@@ -104,7 +104,7 @@ def pytest_collection_modifyitems(config, items):
 
 
 def pytest_xdist_auto_num_workers(config):
-    """`-n auto` uses every core up to four, and half of them on a larger machine.
+    """Cap local `-n auto` at four workers to limit sustained CPU use.
 
     One worker per core starves the containers the suite runs beside the workers, and
     the developer's machine with them. PYTEST_XDIST_AUTO_NUM_WORKERS, which xdist reads
@@ -113,6 +113,8 @@ def pytest_xdist_auto_num_workers(config):
     if os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS"):
         return None
     cores = os.process_cpu_count() or 4
+    if not os.environ.get("CI"):
+        return min(cores, 4)
     return min(cores, max(4, cores // 2))
 
 

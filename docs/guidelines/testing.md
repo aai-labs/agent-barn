@@ -90,7 +90,7 @@ deployment limits cannot change their expected budget contracts.
 | `make fix-api` | Ruff autofix and formatting; modifies files | None |
 | `make check-migrations` | Exactly one Alembic head | None |
 | `make check-memory` | Rendered gateway/backend isolation and authentication contracts | Helm 3.19.0 |
-| `make test-api` | API unit and integration tests, excluding the Kubernetes client test; runs pytest-xdist workers (one per core up to four, half the cores on a larger machine) against a single PostgreSQL container, migrated once into a template database that each worker clones into a database of its own; the workers also share one Garage, and the pinned LiteLLM contracts keep LiteLLM's tables in a scratch database on that PostgreSQL server; the Prometheus contract file is its own `xdist_group`, so one worker starts its Prometheus once; the PgBouncer pooler contract file is its own `xdist_group` too, so one PgBouncer starts per run; tests marked `xdist_group("heavy_containers")` (pinned LiteLLM/Hindsight contracts) share one worker so those containers never start concurrently; `SHARD=K/N` runs only every Nth test (CI runs four shards in parallel); `WORKERS=N` or `PYTEST_XDIST_AUTO_NUM_WORKERS=N` sets the worker count | Docker for Testcontainers PostgreSQL and the pinned Prometheus and PgBouncer images (the [pooler contract](../architecture/connection-pooling.md) runs the locks through a real PgBouncer), plus Node.js for the OpenClaw plugin and healthz metrics tests |
+| `make test-api` | API unit and integration tests, excluding the Kubernetes client test; uses up to four pytest-xdist workers locally, limited by available cores. CI uses the same count or half the available cores rounded down, whichever is higher. Workers run against a single PostgreSQL container, migrated once into a template database that each worker clones into a database of its own; the workers also share one Garage, and the pinned LiteLLM contracts keep LiteLLM's tables in a scratch database on that PostgreSQL server; the Prometheus contract file is its own `xdist_group`, so one worker starts its Prometheus once; the PgBouncer pooler contract file is its own `xdist_group` too, so one PgBouncer starts per run; tests marked `xdist_group("heavy_containers")` (pinned LiteLLM/Hindsight contracts) share one worker so those containers never start concurrently; `SHARD=K/N` runs only every Nth test (CI runs four shards in parallel); `WORKERS=N` or `PYTEST_XDIST_AUTO_NUM_WORKERS=N` sets the worker count | Docker for Testcontainers PostgreSQL and the pinned Prometheus and PgBouncer images (the [pooler contract](../architecture/connection-pooling.md) runs the locks through a real PgBouncer), plus Node.js for the OpenClaw plugin and healthz metrics tests |
 | `make test-api-k8s` | Kubernetes client integration test | Docker plus a configured, disposable Kubernetes cluster whose target namespace already exists |
 | `make test-integration-isolation RUNTIME=both` | Opt-in Secrets/PVC transition contracts in a new disposable k3d cluster | Docker, k3d, kubectl, locally built `HERMES_TEST_IMAGE` and `OPENCLAW_TEST_IMAGE`; no provider accounts |
 | `make test-api-runtime` | Runtime contract tests against an explicitly selected built image | Docker and the image variable required by the selected test, such as `HERMES_TEST_IMAGE` |
@@ -101,7 +101,7 @@ deployment limits cannot change their expected budget contracts.
 | `make coverage` | All API tests with terminal and XML coverage, including the Kubernetes client test | Docker, Node.js, and the Kubernetes prerequisites above |
 | `make lint-ui` | ESLint | None |
 | `make check-ui` | TypeScript type check | None |
-| `make test-ui` | Playwright end-to-end suite (CI splits it into four `--shard` jobs) | Installed Chromium browser |
+| `make test-ui` | Playwright end-to-end suite with two workers per run. CI splits it into eight shards. To override locally, run `pnpm exec playwright test --workers=N` from `ui/` | Installed Chromium browser |
 | `(cd workers/email-inbound && pnpm test)` | Email inbound Worker: the payload `buildPayload` makes of the contract message, that every part outside the body is forwarded as a file, the bounce-or-retry answer for each API response, and an 8 MiB attachment inside a 128 MB heap. Plain `node --test`; the Worker workflow runs it before bundling. `UPDATE_CONTRACT=1 pnpm test` regenerates `contract/inbound-payload.json` | Node.js 24 and `pnpm install` in `workers/email-inbound` |
 | `make check-monitoring` | Prometheus rule tests and dashboard PromQL parsing | uv, Helm, Docker, and built chart dependencies |
 
@@ -185,7 +185,7 @@ unknown agent's command is refused, and a message is pinned to the agent's own a
 and refused on another platform or account. `../../api/tests/unit/test_openclaw_bot_env_plugin.py`
 covers the plugin's rules under Node. The contract also proves that a Bot's own listen-in rooms, with per-agent room events and
 the guard's per-Bot Slack rooms, keep the config valid. Its check scripts install every Agent Barn
-plugin the config loads, including `agentbarn-tasks` and `agentbarn-listen-in`.
+plugin the config loads, including `agentbarn-tasks`, `agentbarn-listen-in` and `agentbarn-slack-access`.
 
 `../../.github/workflows/ci.yml` runs once per pull request, on the
 `pull_request` event, against the merge result. It does not listen to `push`:
@@ -194,6 +194,7 @@ is not checked automatically; open a draft pull request, or start **CI** from th
 Actions tab with `workflow_dispatch`, which checks every component.
 
 CI selects components by changed path and finishes with a single `ci-gate` job.
+The [runtime change check](../../api/check_runtime_changes.py) compares the proposed merge with its base. Edits under runtime-specific scripts or builders need a new [change entry](../architecture/runtime-and-deployment.md#runtime-versions) covering that runtime. Shared startup paths need both runtimes covered. The gate rejects modifications and deletions of existing entries. For a behavior-preserving change with no entries, put a justified `Runtime-Unchanged: <reason>` trailer on the PR head commit. Reviewers check exemptions and dependencies outside the path list. Run `python3 -m api.check_runtime_changes BASE HEAD` on a committed tree with BASE set to its base revision.
 `ci-gate` passes when every selected component passed or was skipped, and fails
 on any failure or cancellation. It is the check to require on `staging` and
 `main`; the per-component jobs are skipped when their paths are untouched, so
@@ -413,7 +414,10 @@ hooks directly. Shared setup lives in
 - `../../openclaw-base/test-startup.sh` proves OpenClaw startup behavior in the
   pinned image: a legacy workspace PVC migrates with `doctor --fix` and a clean
   one never runs doctor, and a stale PVC heartbeat is replaced and stays
-  disabled through validation and doctor.
+  disabled through validation and doctor. It checks the Slack bot gate patch only
+  on a stand-in file, because the image has no `@openclaw/slack` and runs offline:
+  after every OpenClaw upgrade, start an Agent with Slack and check its log has no
+  "Slack bot gate was not found" line.
 - `../../hermes-base/test-image.sh` is the single entrypoint for Hermes image
   verification. It runs the image smoke test, builds the real Deployment spec
   and exercises its init container against a fresh root-owned Docker volume,

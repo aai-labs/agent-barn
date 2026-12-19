@@ -16,6 +16,8 @@ as in the README setup; native transport dependencies belong to the runtime imag
 
 ## Database migrations
 
+Apply `c936d6bf47a1` then `e7193a28bf04` before deploying manifest-aware API processes. They add nullable image, legacy integer version and JSONB manifest columns. A legacy digest, integer version or missing manifest identifies an unknown snapshot until the next start. Downgrading both revisions drops these three columns and preserves the original digest column.
+
 Revision `921deb774e01` joins staging's file-sync and workflow re-run histories
 (`63c0e8364607` and `c7d4e2a91b58`) into one head. It has no schema or data
 operations, and preserves both parent histories on upgrade and downgrade.
@@ -49,6 +51,15 @@ data backfill; it leaves invitations, existing Memberships and self-signup accou
 unchanged. Downgrade retains created Organizations and Memberships to preserve user
 work. It makes no external calls; existing reconciliation and first-Agent-key
 provisioning apply. See [Identity and Organizations](../features/identity-and-organizations.md#organization-creation-and-membership-flows).
+
+Migration `b7e4c19a2d58` gives every Slack Connection with a filled **Allowed bots** list
+the Bot access policy Allowlist, so those Agents keep answering the same bots. Every other
+Slack Connection stays Off, which is not stored, and keeps ignoring bots. All Slack
+Connections move to `schema_version` 3. API replicas still on the previous image can't read a
+Connection the migration changed until they are replaced. Downgrade removes the policy, and
+keeps a list only under Allowlist on a Hermes Agent that isn't a Bot, the only place the
+previous release enforces one. See
+[Mention gating](../architecture/runtime-and-deployment.md#mention-gating).
 
 Migration `e7a3c9b1d5f2` requests artifact storage for every live Agent that has no
 `artifact_bucket` row, which is every Agent created before Agent creation requested it.
@@ -1016,6 +1027,9 @@ API and UI images as one deployable bundle. Charts and runtime base images keep
 independent versions:
 
 - Chart `version` is the packaging version. Bump it when chart templates or values change, independently of application code.
+- Add a [runtime change](../architecture/runtime-and-deployment.md#runtime-versions)
+  when changing what the API delivers at pod start. A configuration-only change
+  can signal an update without rebuilding an unchanged runtime image.
 - `hermes-base/VERSION` and `openclaw-base/VERSION` identify immutable runtime
   image contents. Bump the matching file when its Dockerfile, upstream runtime
   pin, resolved `aai-cli` revision or other build dependency, or a file copied
@@ -1072,7 +1086,7 @@ That editorial process does not change tag, image, or deployment rules.
   `.github/workflows/monitoring.yml` for `helm/monitoring/**` changes.
 - Agents that were already running before the monitoring deploy are invisible to Prometheus until stopped and started once: the `/metrics` sidecar script and the Service labels the agent scrape config relies on (`agentbarn.io/component`, `agent-name`, `org-name`) only apply when the API rebuilds the agent's resources in the start flow. When only the scrape label is missing (e.g. agents predating the agentfarm→agentbarn rebrand), no restart is needed — patch the Service labels in place, which does not disturb running pods: `kubectl -n NAMESPACE label svc -l agentfarm.io/component=agent agentbarn.io/component=agent --overwrite`.
 - The product API also queries this Prometheus, for Agent CPU and memory ([`resource-usage.md`](../features/resource-usage.md)). helmfile passes `MONITORING_WEB_PASSWORD` straight to the `agentbarn-api` release (`prometheus.password`), so the API and the monitoring release always share one password, and rotating it rolls the API pods too. It is passed directly, not read from the `monitoring-web-auth` Secret, because the monitoring release deploys after the API. With the password unset, or Prometheus unreachable, the Resource usage views say so and everything else keeps working.
-- Agents report CPU and memory from their healthz script, which ships in the Agent's ConfigMap. After a deploy that changes it, a running Agent shows "Update this agent to start reporting CPU and memory" (and "update available") until it is updated once, which restarts it. Bump `hermes-base/VERSION` and `openclaw-base/VERSION` in the same change when agents must pick it up: the image tags are part of the digest, so the banner shows however the update check is later made. The bump may then be only a signal, with the image contents unchanged.
+- Agents report CPU and memory from their healthz script, which ships in the Agent's ConfigMap. After a deploy that changes it, a running Agent shows "Update this agent to start reporting CPU and memory" (and "update available") until it is updated once, which restarts it. Add a [runtime change](../architecture/runtime-and-deployment.md#runtime-versions) when Agents must pick it up.
 
 ## Operational safety
 

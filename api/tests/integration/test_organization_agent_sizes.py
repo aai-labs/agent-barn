@@ -518,7 +518,12 @@ def test_a_running_agent_keeps_its_resources_until_it_restarts_on_the_new_size()
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             assert_that(
                 response.json(),
-                has_entries(status=AgentStatus.RUNNING.value, pending_size=True, agent_size_id=str(large.id)),
+                has_entries(
+                    status=AgentStatus.RUNNING.value,
+                    pending_size=True,
+                    agent_size_id=str(large.id),
+                    restart_reasons=["size"],
+                ),
             )
             k8s = context.injector.get(KubernetesClient)
             assert_that(k8s.delete_deployment.called or k8s.create_deployment.called, equal_to(False))

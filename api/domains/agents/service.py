@@ -71,6 +71,7 @@ from api.domains.agents.builders import (
     native_channel_env,
     native_discord_channel,
     native_discord_env,
+    native_slack_bot_access,
     native_slack_channel,
     native_slack_env,
     native_telegram_channel,
@@ -79,6 +80,7 @@ from api.domains.agents.builders import (
     native_whatsapp_env,
     runtime_teams_channel,
     runtime_teams_env,
+    slack_bot_policy,
     with_passthrough_placeholders,
 )
 from api.domains.agents.builders.openclaw import (
@@ -155,6 +157,7 @@ from api.domains.agents.models import (
     GmailContent,
     GoogleWorkspaceContent,
     ManagedUpdateOutcome,
+    RestartReason,
     RestorePointStatus,
     SecretProvider,
     SharePointContent,
@@ -193,8 +196,9 @@ from api.domains.agents.repository import (
     AgentStorageSizeUnavailable,
     AgentStorageTooSmallForBrowser,
 )
-from api.domains.agents.runtime_digest import agent_runtime_config_digest
 from api.domains.agents.runtime_policy import build_platform_policy_md
+from api.domains.agents.runtime_versions import pending_changes
+from api.domains.agents.runtime_versions import snapshot as runtime_snapshot
 from api.domains.agents.selection import (
     SelectionValidator,
     ensure_approval_mode_supported,
@@ -358,6 +362,9 @@ def record_stop(agent: Agent, failure: NormalizedAgentProvisioningError | None) 
     agent.running_browser = None
     agent.running_listen_in_tools = None
     agent.running_agents_md_chars = None
+    agent.running_runtime_image = None
+    agent.running_config_version = None
+    agent.running_runtime_manifest = None
     agent.running_config_digest = ""
     if failure is None:
         agent.status = AgentStatus.STOPPED
@@ -1057,6 +1064,7 @@ class AgentService:
         shared_credential_names: Mapping[UUID, str] | None = None,
         size_catalog: AgentSizeCatalog | None = None,
         storage_size_catalog: AgentStorageSizeCatalog | None = None,
+        pending_mcp_servers: bool = False,
     ) -> AgentRead:
         shared_ids = [s.shared_credential_id for s in (secrets or []) if s.shared_credential_id is not None]
         credential_names = shared_credential_names if shared_credential_names is not None else {}
@@ -1115,7 +1123,31 @@ class AgentService:
             if storage_size_catalog is not None
             else self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
         )
+        model = _model_fields(agent, effective_default_model)
+        browser = _browser_fields(agent, size, storage_size)
+        listen_in = _listen_in_tools_fields(agent)
+        pending_size = agent.parent_agent_id is None and size_is_pending(agent.running_resources, size)
+        reasons: list[RestartReason] = []
+        if agent.status == AgentStatus.RUNNING:
+            if model["pending_model"]:
+                reasons.append("model")
+            if pending_size:
+                reasons.append("size")
+            if browser["pending_browser"]:
+                reasons.append("browser")
+            if listen_in["pending_listen_in_tools"]:
+                reasons.append("listen_in_tools")
+            if pending_mcp_servers:
+                reasons.append("mcp_servers")
+        running_parent = agent.parent_agent_id is None and agent.status == AgentStatus.RUNNING
+        manifest = (
+            None
+            if agent.running_config_digest or agent.running_config_version is not None
+            else agent.running_runtime_manifest
+        )
+        changes = pending_changes(agent.agent_type, manifest) if running_parent else []
         return AgentRead(
+            runtime_changes=changes,
             id=agent.id,
             name=agent.name,
             status=agent.status,
@@ -1127,13 +1159,15 @@ class AgentService:
             template_pin_type=template_pin_type,
             override_version=override_version,
             model=agent.model,
-            **_model_fields(agent, effective_default_model),
+            **model,
             agent_size_id=agent.agent_size_id,
             agent_size=to_option(size),
-            pending_size=agent.parent_agent_id is None and size_is_pending(agent.running_resources, size),
+            pending_size=pending_size,
             agent_size_set_by_platform=agent.agent_size_set_by_platform,
-            **_browser_fields(agent, size, storage_size),
-            **_listen_in_tools_fields(agent),
+            **browser,
+            **listen_in,
+            restart_required=bool(reasons),
+            restart_reasons=reasons,
             agent_storage_size_id=agent.agent_storage_size_id,
             agent_storage_size=to_storage_option(storage_size),
             agent_storage_size_set_by_platform=agent.agent_storage_size_set_by_platform,
@@ -1142,13 +1176,10 @@ class AgentService:
             volume_available_bytes=agent.volume_available_bytes,
             volume_measured_at=agent.volume_measured_at,
             volume_not_measured=agent.volume_not_measured,
-            # The recorded digest names the image the pod actually started on, so an
-            # Agent pinned behind the platform pin (rolled back) reports an update too.
+            # Compare with the platform target even when a rollback pin survived a restart.
             update_available=(
-                agent.parent_agent_id is None
-                and agent.status == AgentStatus.RUNNING
-                and agent.running_config_digest
-                != agent_runtime_config_digest(self.config.openclaw_image, self.config.hermes_image)
+                running_parent
+                and (manifest is None or bool(changes) or agent.running_runtime_image != self._platform_pin_for(agent))
             ),
             update_in_progress=managed_update_in_flight(agent),
             last_managed_update=(
@@ -1318,6 +1349,10 @@ class AgentService:
             last_call_at=call_times.get(agent.id),
             template_key=template_key,
             template_version=template.version if template else 0,
+            pending_mcp_servers=(
+                agent.status == AgentStatus.RUNNING
+                and agent.id in self.mcp_servers.pending_restart_ids([agent.id], read_scope)
+            ),
             template_pin_type=pin_type,
             override_version=template.version if isinstance(template, AgentTemplateOverrideVersion) else None,
         )
@@ -2769,6 +2804,9 @@ class AgentService:
         size_catalog = self.agent_sizes.catalog()
         storage_size_catalog = self.agent_storage_sizes.catalog()
 
+        pending_mcp = self.mcp_servers.pending_restart_ids(
+            [a.id for a in agents if a.status == AgentStatus.RUNNING], read_scope
+        )
         return [
             self._build_agent_read(
                 agent,
@@ -2794,6 +2832,7 @@ class AgentService:
                 shared_credential_names=shared_credential_names,
                 size_catalog=size_catalog,
                 storage_size_catalog=storage_size_catalog,
+                pending_mcp_servers=agent.id in pending_mcp,
             )
             for agent in agents
         ]
@@ -3590,16 +3629,10 @@ class AgentService:
         # And the listen-in tools, so a change made while it runs reads as pending.
         agent.running_listen_in_tools = running_listen_in_tools(assembled.listen_in_allowed_tools)
         agent.running_agents_md_chars = len(assembled.config_map.data["AGENTS.md"])
-        if agent.agent_type == AgentType.HERMES:
-            agent.running_config_digest = agent_runtime_config_digest(
-                self.config.openclaw_image,
-                self._effective_runtime_image(agent),
-            )
-        else:
-            agent.running_config_digest = agent_runtime_config_digest(
-                self._effective_runtime_image(agent),
-                self.config.hermes_image,
-            )
+        agent.running_runtime_image = self._effective_runtime_image(agent)
+        agent.running_runtime_manifest = runtime_snapshot(agent.agent_type)
+        agent.running_config_version = None
+        agent.running_config_digest = ""
         agent.ingest_key_encrypted = encrypt_token(assembled.ingest_key, self.config.agent_token_encryption_key)
         agent.memory_key_hash = (
             hashlib.sha256(assembled.memory_key.encode()).hexdigest() if assembled.memory_key else None
@@ -3726,7 +3759,7 @@ class AgentService:
                 discord_listen_in=native_discord.settings.get("listen_in_channel_ids") if native_discord else None,
                 listen_in_allowed_tools=listen_in_allowed_tools,
                 custom_slack=bool(native_slack and native_slack[0].get("api_url")),
-                slack_allowed_bots=bool(native_slack and native_slack[0].get("allowed_bot_ids")),
+                slack_allowed_bots=bool(native_slack and slack_bot_policy(native_slack[0]) != "off"),
                 whatsapp_settings=native_whatsapp.settings if native_whatsapp else None,
             )
             if agent.parent_agent_id is not None:
@@ -3771,9 +3804,11 @@ class AgentService:
         else:
             native_channels: dict[str, dict] = {}
             native_credentials: dict[str, dict] = {}
+            slack_bot_access = None
             if native_slack := self._native_slack_connection(agent.id):
                 slack_settings, native_credentials["slack"], home_channel = native_slack
                 native_channels["slack"] = native_slack_channel(slack_settings, home_channel)
+                slack_bot_access = native_slack_bot_access(slack_settings)
             if native_discord := self._native_connection_configuration(agent.id, "discord"):
                 native_credentials["discord"] = native_discord.credentials
                 native_channels["discord"] = native_discord_channel(native_discord.settings)
@@ -3797,6 +3832,7 @@ class AgentService:
                 native_channels,
                 memory_enabled=agent.memory_enabled,
                 listen_in_allowed_tools=listen_in_allowed_tools,
+                slack_bot_access=slack_bot_access,
             )
             hermes_cfg = None
             secret = build_secret_runtime(
