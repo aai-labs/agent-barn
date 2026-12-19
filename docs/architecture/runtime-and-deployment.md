@@ -50,7 +50,7 @@ Starting an agent is an API-orchestrated deployment flow:
 8. Generate fresh Ingest and Communications protocol credentials, and an Agent Memory credential when opted in.
 9. Build ConfigMap, Secret, PVC, Service, and Deployment resources, including the runtime-neutral communications adapter and any enabled native gateway configuration. The agent container's CPU and memory come from the Agent's [Agent Size](../features/agent-sizes.md), resolved at this start. An OpenClaw Agent with [Browser](../features/agent-browser.md) on and a size that holds one also gets `browser-setup.sh`, which `start.sh` runs in the background to install agent-browser and Chrome onto its volume, and a Browser section in `AGENTS.md`.
 10. Apply resources through the Kubernetes client and mark the Agent running.
-11. Record the runtime configuration digest the pod was built from.
+11. Record the effective runtime image and configuration version.
 
 Runtime behaviour policies are appended to `AGENTS.md` rather than stored in a template, because both runtimes auto-load `AGENTS.md` into the startup system prompt. `build_platform_policy_md` in `api/domains/agents/runtime_policy.py` returns them in a fixed order: platform rules (which text wins), file delivery (only with a native chat Connection), chat commands, working with people, Role Scope and scheduled runs. They carry no role-specific wording, so custom and forked templates inherit them, the role-scope policy defers to whatever role the agent's own template defines, and the platform-rules block says the sections Agent Barn adds win over the template's text, except on what the agent's job is and how to use a custom API. The working-with-people block also says it wins over every other section on its points. Hermes drops a whole `AGENTS.md` that its injection scanner flags, so `../../api/runtime_tests/test_hermes_platform_policy.py` runs the image's scanner over these sections and the integrations block.
 
@@ -80,36 +80,28 @@ Hermes uses `/workspace` as its terminal working directory while its managed sta
 
 Opted-in Agent Memory configures each runtime's pinned Hindsight provider alongside native memory during assembly. Startup replaces stale provider settings and keeps the per-start credential in environment variables; a bounded authenticated health wait lets the API persist that credential before provider initialization. See [Agent Memory runtime integration](../features/agent-memory.md#runtime-integration) for plugin versions and behavior.
 
-Both runtimes ship `scripts/file-sync.py` and a `file-sync-rules.json` rendered from `api/domains/file_sync/rules.py`. As the last setup step before the ready file, `start.sh` runs `file-sync.py --once`, which always exits within 60 s and is never fatal, then starts it in the background. Because both files are part of the runtime configuration digest, running Agents show an update until they restart. See [Agent file sync](../features/sync-provider/README.md#agent-file-sync).
+Both runtimes ship `scripts/file-sync.py` and a `file-sync-rules.json` rendered from `api/domains/file_sync/rules.py`. As the last setup step before the ready file, `start.sh` runs `file-sync.py --once`, which always exits within 60 s and is never fatal, then starts it in the background. Changes to either file affect both runtime manifests. See [Agent file sync](../features/sync-provider/README.md#agent-file-sync).
 
-### Runtime configuration digest
+### Runtime versions
 
-Both runtimes read their configuration once, at container start, so a pod keeps serving the code and images it was assembled from until someone restarts it. Step 11 records that fact. `Agent.running_config_digest` identifies the platform code and runtime images the pod was built from, and `AgentRead.update_available` reports when a running Agent's recorded digest differs from what the API would build now. Stop clears the digest, because a stopped Agent has no pod to describe. The digest is computed from the image the pod actually starts on, which is the platform pin unless the Agent has its own `pinned_runtime_image`. Only a managed-update rollback sets that pin, so a rolled-back Agent keeps starting on its previous image, through restarts and operator fleet rebuilds alike, and keeps reporting `update_available` until a managed update succeeds. The signal is advisory: it blocks no operation, changes no Agent behaviour, and for every Agent without its own pin it clears on the next start. See [`../features/agents.md`](../features/agents.md) for the read contract.
+On successful start, Agent Barn records the effective image reference and the manifest fingerprint and applied IDs for the Agent's runtime. A rollback pin overrides the platform image at start. The update check always compares against the platform target for that runtime, so restarting a pinned Agent preserves the pin and the update offer. Stop clears both recorded values. See [Agent lifecycle](../features/agents.md) for the user-facing contract.
 
-The watched set is computed, never curated. `runtime_digest.py` walks the static closure of `AgentService._provision_and_start` with `ast`, following three kinds of edge: `self._method()` calls within `AgentService`, `self.<collaborator>.<method>()` resolved through the class-level annotations that declare each injected collaborator, and every free name to its defining module. It collects individual definitions rather than whole files, so editing an unrelated DTO in a shared module registers nothing while editing a reachable one does. A hand-written list was measured against this closure before the design settled and covered roughly a third of it, silently omitting `skills.models.derive_tools_pointer`, `agent_settings.lookup.resolve_default_model`, `google_workspace_scopes.required_service_scopes` and the credential content schemas among others — which is why nothing here is maintained by hand and no version constant exists to bump.
+The API image build compiles [immutable changes](../../api/runtime-changes/) into a manifest per runtime. A source checkout without the generated file compiles once at process startup. Restart local API processes after adding entries. The fingerprint covers sorted IDs. A match avoids comparing individual IDs. Otherwise only IDs present in the target and absent at start contribute to the offer. This works for concurrent additions in either merge order and ignores changes absent from an older target during rollback. Legacy snapshots get a generic offer because their missing IDs are unknown.
 
-Resolution must follow re-export barrels and relative imports. `build_config_map` resolves to the `builders` package rather than to `builders/openclaw.py`, and that package re-exports with `from .openclaw import ...`. Skipping either step silently drops the runtime builders — the largest single source of agent configuration — out of the closure, so the unit test asserts their presence rather than trusting the walk.
+Add one JSON file per change, named with a unique lowercase slug such as `2026-12-19-af-123-file-sync.json`. Use a ticket or another distinguishing suffix so parallel branches never reuse a name. Never edit, rename or remove a published entry. Add a new one for a correction that changes startup behavior.
 
-Python is normalised through `ast.dump` with docstrings stripped, so comments, blank lines, `ruff format` output, and CRLF checkouts leave the digest unchanged while string literals — the policy text itself — move it. Two asset roots are hashed as bytes instead, because the builders read them from disk into module-level constants where AST analysis cannot see their content: `domains/agents/scripts/` and `domains/agents/aai_cli_skills/bundled/`. Runtime image identity comes from `Config.openclaw_image` and `Config.hermes_image`, which are environment rather than files; the API image copies only `api/`, so the base-image `VERSION` files do not exist at runtime. The digest is computed once at import and cached, because the Agent read that consumes it runs per Agent in list responses.
+```json
+{
+  "runtimes": ["openclaw", "hermes"],
+  "category": "fix",
+  "priority": "recommended",
+  "summary": "Retry interrupted file transfers."
+}
+```
 
-Known limits fall in both directions, and which is which matters.
+Select one runtime for a specific change and both for a shared change. Categories are `feature`, `fix`, `performance`, `security` and `improvement`. Summaries are user-visible plain text up to 240 characters. Use `required` for critical changes, `recommended` for ordinary updates and `passive` for changes that can wait for the next start. [CI checks](../guidelines/testing.md) enforce coverage on common startup paths.
 
-These **under-report** — a real change that the digest does not move:
-
-- **Mutable image tags.** The digest folds in the image *reference*, not its content, so rebuilding and pushing the same tag (`:dev`, `:latest`) leaves it unchanged. Immutable or digest-pinned tags do not have this problem.
-- **Deployment environment beyond the two image references.** `ingest_base_url`, `communications_base_url`, and the Firecrawl settings are read at start but excluded, because a curated `Config` subset would reintroduce exactly the hand-maintained list this design exists to avoid.
-- **Agent Size values.** A size is data, read at start, so choosing another one, editing one, or changing the default reaches each Agent on it at its next start without moving the digest or offering an update. `AgentRead.pending_size` is the restart-needed signal for this instead, comparing `running_resources` with the size's values now.
-- **Dynamic dispatch and runtime registration** are invisible to static analysis. The assembly path uses neither today, and introducing one edits a call site that is itself inside the closure, so it registers once.
-
-These **over-report** — the digest moves without a behavioural change:
-
-- The two asset roots are compared byte for byte, so a comment-only edit to `start.sh` or `init-openclaw.js` moves the digest. Shell and JavaScript cannot be normalised the way Python can.
-- `Agent` is inside the closure, so adding any column to that table moves the digest once. Agent Sizes PR 2 (`agent_size_id`, `running_resources`) did, together with its provisioning change, and PR 3 (`agent_size_set_by_platform`) did again.
-- A Python minor-version upgrade can change `ast.dump` output, moving the digest once across the fleet.
-
-Over-reporting is the safe direction: the prompt is advisory, and a restart preserves the PVC, conversation history, Communication Connections, and Hermes `always` grants, rebuilding only the ConfigMap, Secret, and per-start credentials. The under-reporting cases are the ones to watch, because an Agent silently keeps serving older behaviour.
-
-The collaborator walk is transitive in both dimensions: it follows `self._method()` calls *within* each injected collaborator, not only the methods the assembly path calls directly. Without that, helpers such as `KubernetesClient._create_or_get` — which decides whether a 409 reuses an existing resource — would change provisioning without moving the digest.
+Changing a platform image reference already signals an update for that runtime. Publish immutable references because replacing an image under the same tag cannot be detected. Keep per-Agent settings out of the platform version. Reads compare recorded values directly, without inspecting source files or querying a registry.
 
 Integration credential setup is a startup gate on both runtimes: failures in aai-cli/gog setup terminate startup. Corrupt/missing key-store pairs must be repaired or the affected sign-in reconnected; an Agent never starts with unproven credential cleanup. This deliberately replaces degraded-tool startup. Explicit isolation changes preflight before interruption and retain failed intent for recovery. The [restart, source-generation and SharePoint handoff contracts](../features/integrations.md#restart-and-recovery) own the state/order rules. SharePoint boot import runs after old-pod termination and before the Agent process starts; repeated container boots use the completed generation idempotently. No pod-exec RBAC is required.
 
@@ -577,7 +569,7 @@ Kubernetes `stream()` and `portforward()` temporarily monkey-patch `ApiClient.re
 | ------------------------------- | ------------------------------------------------------------------------------- |
 | Runtime orchestration           | `../../api/domains/agents/service.py`                                                 |
 | Credential gateway process      | `../../api/gateway_app.py`, `../../api/gateway_main.py`, `../../api/domains/credential_gateway/`, `../../helm/agentbarn-api/templates/gateway-deployment.yaml` |
-| Runtime configuration digest    | `../../api/domains/agents/runtime_digest.py`                                          |
+| Runtime versions                | `../../api/domains/agents/runtime_versions.py`                                          |
 | Ingest process and routing      | `../../api/ingest_app.py`, `../../api/ingest_main.py`, `../../api/start.sh`                       |
 | Communications process and routing | `../../api/communications_app.py`, `../../api/communications_main.py`, `../../api/domains/communications/` |
 | Domain Event delivery, Playbook Extraction and Template Check workers | `../../api/worker_app.py`, `../../api/domains/events/worker.py`, `../../api/domains/playbooks/worker.py`, `../../api/domains/template_checks/worker.py`, `../../api/domains/events/reconciliation.py`, `../../helm/agentbarn-api/templates/worker-deployment.yaml`, `../../api/jobs_app.py` (schedule and time limit) |

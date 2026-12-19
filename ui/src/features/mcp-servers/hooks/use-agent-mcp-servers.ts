@@ -31,10 +31,10 @@ export function useAgentMcpServers(agentId: string) {
           timeout: 180_000,
         })
       ).data,
-    onSuccess: (data, body) => {
+    onSuccess: (data) => {
       queryClient.setQueryData(queryKey, data);
       void queryClient.invalidateQueries({ queryKey: mcpServersKey.all });
-      if (body.restart) void queryClient.invalidateQueries({ queryKey: agentsKey.all });
+      void queryClient.invalidateQueries({ queryKey: agentsKey.all });
     },
   });
   const setCredential = useMutation({

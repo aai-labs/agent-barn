@@ -194,6 +194,7 @@ is not checked automatically; open a draft pull request, or start **CI** from th
 Actions tab with `workflow_dispatch`, which checks every component.
 
 CI selects components by changed path and finishes with a single `ci-gate` job.
+The [runtime change check](../../api/check_runtime_changes.py) compares the proposed merge with its base. Edits under runtime-specific scripts or builders need a new [change entry](../architecture/runtime-and-deployment.md#runtime-versions) covering that runtime. Shared startup paths need both runtimes covered. The gate rejects modifications and deletions of existing entries. For a behavior-preserving change with no entries, put a justified `Runtime-Unchanged: <reason>` trailer on the PR head commit. Reviewers check exemptions and dependencies outside the path list. Run `python3 -m api.check_runtime_changes BASE HEAD` on a committed tree with BASE set to its base revision.
 `ci-gate` passes when every selected component passed or was skipped, and fails
 on any failure or cancellation. It is the check to require on `staging` and
 `main`; the per-component jobs are skipped when their paths are untouched, so

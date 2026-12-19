@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
+import { agentsKey } from "@/features/agents/utils";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { api } from "@/shared/api";
@@ -44,7 +45,10 @@ function serversPath(base: string, agentId?: string): string {
 
 function useInvalidateMcpServers() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: mcpServersKey.all });
+  return () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: mcpServersKey.all }),
+    queryClient.invalidateQueries({ queryKey: agentsKey.all }),
+  ]);
 }
 
 export function useSaveMcpServer(agentId?: string) {

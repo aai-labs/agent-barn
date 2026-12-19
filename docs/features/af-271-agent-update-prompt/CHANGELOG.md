@@ -8,33 +8,7 @@ Related context: [`../agents.md`](../agents.md),
 
 ## Current state
 
-- Delivered: the advisory update signal, end to end. A runtime configuration
-  digest derived from the static closure of the Agent assembly code plus the
-  runtime image references, `Agent.running_config_digest` recording what a
-  running pod started on, `AgentRead.update_available` reporting when the two
-  disagree, and a black Update control on the Agent page that runs the existing
-  stop/start, explains itself on hover, and links to the release notes. Durable
-  facts now live in [`../agents.md`](../agents.md) and
-  [`../../architecture/runtime-and-deployment.md`](../../architecture/runtime-and-deployment.md).
-- In transition: **on the deploy that carries this epic, every already-running
-  Agent reports an available update at once.** Those pods predate the record, so
-  the report is accurate rather than a defect, and it clears per Agent on the
-  next start. An operator fleet rebuild
-  (`rebuild_running_agents_for_maintenance`) clears it for every Agent except
-  one a managed-update rollback pinned to its previous image (AF-201): that
-  Agent restarts on the pinned image and keeps reporting the update until a
-  managed update succeeds.
-- Next: nothing. The epic is complete.
-- Blockers: none.
-
-## Why this log is retained
-
-Per [`../../guidelines/epics.md`](../../guidelines/epics.md), a completed log is
-kept only when its migration or compatibility history stays useful. The one-time
-fleet-wide prompt above is a live deployment concern, and the closure
-measurement in AF-271-01 is the evidence for why the watched set must stay
-computed — a future change proposing a hand-maintained list should read it
-first. Delete this log once the fleet has turned over.
+The original source digest described below was replaced by [per-runtime versions](../../architecture/runtime-and-deployment.md#runtime-versions). The [Agent read and managed update contract](../agents.md) owns the current behavior. This log preserves the original rollout and the trade-offs of automatic source discovery.
 
 ## Changes
 

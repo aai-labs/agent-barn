@@ -26,10 +26,37 @@ export function PendingModelNote({ pendingModel }: { pendingModel: string }) {
   );
 }
 
-/** The Agent detail page's version of {@link PendingModelNote}, with a restart action for lifecycle managers. */
-export function PendingModelBanner({ agent, canRestart }: { agent: Agent; canRestart: boolean }) {
+const settingNames = {
+  size: "Agent size",
+  browser: "browser settings",
+  listen_in_tools: "listen-in tools",
+  mcp_servers: "MCP servers",
+};
+
+export function PendingChanges({ agent, updating = false }: { agent: Agent; updating?: boolean }) {
+  const settings = agent.restartReasons
+    .filter((reason) => reason !== "model")
+    .map((reason) => settingNames[reason]);
+  return (
+    <>
+      {agent.pendingModel && (
+        <>
+          {agent.name} is still running on{" "}
+          <span className="font-mono">{formatModelName(currentModelOf(agent))}</span>.{" "}
+          {updating ? "Updating switches it to" : "Restart it to switch to"}{" "}
+          <span className="font-mono">{formatModelName(agent.pendingModel)}</span>.{" "}
+        </>
+      )}
+      {settings.length > 0 && (
+        <>Changes to {new Intl.ListFormat("en").format(settings)} take effect on restart.</>
+      )}
+    </>
+  );
+}
+
+export function PendingChangesBanner({ agent, canRestart }: { agent: Agent; canRestart: boolean }) {
   const restartAgent = useRestartAgent();
-  if (!agent.pendingModel) return null;
+  if (agent.status !== "RUNNING" || (!agent.restartRequired && !agent.pendingModel)) return null;
 
   const restart = () => void restartAgent.restart(podIdOf(agent)).catch(toastError);
   const busy = restartAgent.isPending || volumeHeld(agent);
@@ -37,7 +64,7 @@ export function PendingModelBanner({ agent, canRestart }: { agent: Agent; canRes
   return (
     <div
       data-testid="agent-pending-model-banner"
-      className="mb-6 flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5"
+      className="mb-6 flex flex-col items-start justify-between gap-3 rounded-2xl px-4 py-3.5 sm:flex-row sm:items-center"
       style={{
         background: "var(--warn-soft)",
         border: "1px solid color-mix(in srgb, var(--warn) 25%, transparent)",
@@ -51,9 +78,7 @@ export function PendingModelBanner({ agent, canRestart }: { agent: Agent; canRes
           <RefreshCw size={16} />
         </span>
         <p className="m-0 text-[0.844rem] leading-relaxed" style={{ color: "var(--warn)" }}>
-          {agent.name} is still running on{" "}
-          <span className="font-mono">{formatModelName(currentModelOf(agent))}</span>. Restart it to switch
-          to <span className="font-mono">{formatModelName(agent.pendingModel)}</span>.
+          <PendingChanges agent={agent} />
         </p>
       </div>
       {canRestart && (

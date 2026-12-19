@@ -46,7 +46,7 @@ from api.domains.agents.models import (
 )
 from api.domains.agents.override_repository import AgentOverrideRepository
 from api.domains.agents.repository import AgentRepository
-from api.domains.agents.runtime_digest import agent_runtime_config_digest
+from api.domains.agents.runtime_versions import MANIFESTS, snapshot
 from api.domains.agents.service import AgentService
 from api.domains.communications.models import CommunicationConnection
 from api.domains.conversations.models import MessageDirection
@@ -1403,25 +1403,46 @@ def test_a_preflight_does_not_set_the_keys_models():
         context.injector.get(LiteLLMClient).set_key_models.assert_not_called()
 
 
-def test_start_agent_records_the_runtime_config_digest():
-    with given([*_GIVEN, there_is_an_agent()]) as context:
+@pytest.mark.parametrize("runtime", [AgentType.OPENCLAW, AgentType.HERMES])
+def test_start_agent_records_only_its_runtime_version(runtime):
+    with given([*_GIVEN_WITH_HERMES_IMAGE, there_is_an_agent(agent_type=runtime)]) as context:
         client: TestClient = context.client
         config: Config = context.injector.get(Config)
+        base = f"{_BASE}/{context.agent.id}"
+        image = f"{runtime.value}_image"
+        other = AgentType.HERMES if runtime == AgentType.OPENCLAW else AgentType.OPENCLAW
 
-        with when("I start the agent"):
-            response = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
+        with when("the Agent starts"):
+            response = client.post(f"{base}/start", headers=_auth(context))
 
-        with then("the Agent records the digest of the code and images its pod was built from"):
+        with then("its actual image and its runtime's configuration version are recorded"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             persisted = context.injector.get(AgentRepository).get_by_id(context.agent.id)
             assert persisted is not None
-            assert_that(
-                persisted.running_config_digest,
-                equal_to(agent_runtime_config_digest(config.openclaw_image, config.hermes_image)),
-            )
+            assert persisted.running_runtime_image == getattr(config, image)
+            assert persisted.running_runtime_manifest == snapshot(runtime)
+
+        change = {"priority": "required", "category": "fix", "summary": "Fix startup."}
+        updated = {"fingerprint": "new", "entries": {**MANIFESTS[runtime]["entries"], "fix": change}}
+        with then("another runtime's image and configuration can move independently"):
+            with (
+                patch.object(config, f"{other.value}_image", "other:new"),
+                patch.dict(MANIFESTS, {other: updated}),
+            ):
+                assert client.get(base, headers=_auth(context)).json()["update_available"] is False
+
+        with then("either a new image or a configuration bump for this runtime offers an update"):
+            with patch.object(config, image, "runtime:new"):
+                assert client.get(base, headers=_auth(context)).json()["update_available"] is True
+            with patch.dict(MANIFESTS, {runtime: updated}):
+                result = client.get(base, headers=_auth(context)).json()
+                assert result["update_available"] is True
+                assert result["runtime_changes"] == [{"id": "fix", **change}]
+                change["priority"] = "passive"
+                assert client.get(base, headers=_auth(context)).json()["update_available"] is False
 
 
-def test_failed_start_records_no_runtime_config_digest():
+def test_failed_start_records_no_runtime_version():
     with given([*_GIVEN, there_is_an_agent()]) as context:
         client: TestClient = context.client
         k8s: MagicMock = context.injector.get(KubernetesClient)
@@ -1430,12 +1451,13 @@ def test_failed_start_records_no_runtime_config_digest():
         with when("provisioning fails before the runtime is created"):
             response = client.post(f"{_BASE}/{context.agent.id}/start", headers=_auth(context))
 
-        with then("no digest is recorded because no pod was built"):
+        with then("no version is recorded because no pod was built"):
             assert_that(response.status_code, equal_to(status.HTTP_500_INTERNAL_SERVER_ERROR))
             persisted = context.injector.get(AgentRepository).get_by_id(context.agent.id)
             assert persisted is not None
             assert_that(persisted.status, equal_to(AgentStatus.ERROR))
-            assert_that(persisted.running_config_digest, equal_to(""))
+            assert persisted.running_runtime_image is None
+            assert persisted.running_runtime_manifest is None
 
 
 def test_agent_read_reports_no_update_available_after_a_start():
@@ -1451,7 +1473,7 @@ def test_agent_read_reports_no_update_available_after_a_start():
             assert_that(response.json()["update_available"], equal_to(False))
 
 
-def test_agent_read_reports_update_available_when_the_recorded_digest_differs():
+def test_agent_read_reports_update_available_for_a_legacy_pod():
     with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
         client: TestClient = context.client
         repository: AgentRepository = context.injector.get(AgentRepository)
@@ -1464,6 +1486,23 @@ def test_agent_read_reports_update_available_when_the_recorded_digest_differs():
         with then("it reports an available update"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             assert_that(response.json()["update_available"], equal_to(True))
+
+
+def test_agent_restart_reasons_and_platform_update_are_independent():
+    with given([*_GIVEN, there_is_an_agent(status=AgentStatus.RUNNING)]) as context:
+        agent = context.agent
+        agent.running_model = "old-model"
+        agent.running_listen_in_tools = {"allowed_tools": ["web_search"]}
+        context.injector.get(AgentRepository).save(agent)
+
+        with when("a pod predates version recording and two settings have changed"):
+            response = context.client.get(f"{_BASE}/{agent.id}", headers=_auth(context))
+
+        with then("the update and both pending changes are reported together"):
+            assert response.status_code == 200
+            assert response.json()["update_available"]
+            assert response.json()["restart_required"]
+            assert response.json()["restart_reasons"] == ["model", "listen_in_tools"]
 
 
 def test_stopped_agent_reports_no_update_available():
@@ -1488,7 +1527,7 @@ def test_errored_agent_reports_no_update_available():
         with when("I read an Agent whose last start failed"):
             response = client.get(f"{_BASE}/{context.agent.id}", headers=_auth(context))
 
-        with then("it reports no available update whatever digest is recorded"):
+        with then("it reports no available update whatever version is recorded"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             assert_that(response.json()["update_available"], equal_to(False))
 
@@ -1775,7 +1814,7 @@ def test_stop_agent_sets_status_stopped():
             k8s.delete_deployment.assert_called_once()
 
 
-def test_stop_agent_clears_the_runtime_config_digest():
+def test_stop_agent_clears_the_runtime_version():
     with given(
         [
             *_GIVEN,
@@ -1784,17 +1823,19 @@ def test_stop_agent_clears_the_runtime_config_digest():
     ) as context:
         client: TestClient = context.client
         repository: AgentRepository = context.injector.get(AgentRepository)
-        context.agent.running_config_digest = "a" * 64
+        context.agent.running_runtime_image = "runtime:old"
+        context.agent.running_runtime_manifest = snapshot(context.agent.agent_type)
         repository.save(context.agent)
 
         with when("I stop the agent"):
             response = client.post(f"{_BASE}/{context.agent.id}/stop", headers=_auth(context))
 
-        with then("the recorded digest is cleared because no pod is running"):
+        with then("the recorded version is cleared because no pod is running"):
             assert_that(response.status_code, equal_to(status.HTTP_200_OK))
             persisted = repository.get_by_id(context.agent.id)
             assert persisted is not None
-            assert_that(persisted.running_config_digest, equal_to(""))
+            assert persisted.running_runtime_image is None
+            assert persisted.running_runtime_manifest is None
 
 
 def test_a_restart_under_a_members_name_is_not_a_requested_stop():

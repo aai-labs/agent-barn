@@ -303,6 +303,8 @@ function AgentActionButtons({ agent, pod }: { agent: Agent; pod: Agent | undefin
   const [shareOpen, setShareOpen] = useState(false);
   const managedPod = canAgent(pod, "agent.lifecycle.manage") ? pod : undefined;
   const canManageAccess = canAgent(agent, "agent.access.manage");
+  // A Bot can still offer its parent's update. The combined banner lives on the parent page.
+  const combinedBanner = !agent.parentAgentId && agent.restartRequired && !agent.updateInProgress;
 
   return (
     <div className="flex flex-shrink-0 items-center gap-2">
@@ -312,7 +314,9 @@ function AgentActionButtons({ agent, pod }: { agent: Agent; pod: Agent | undefin
           className="flex items-center gap-2"
           title={agent.parentAgentId ? `Acts on ${managedPod.name} and every bot in it` : undefined}
         >
-          <AgentUpdateNotice agent={managedPod} />
+          {canAgent(managedPod, "agent.update") && !combinedBanner && (
+            <AgentUpdateNotice agent={managedPod} />
+          )}
           <AgentLifecycleMenu agent={managedPod} />
         </div>
       )}
