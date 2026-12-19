@@ -22,6 +22,13 @@ Related context: [`../anomaly-detection.md`](../anomaly-detection.md), [`../rbac
 
 ## Changes
 
+### 2026-12-18 — AF-558 (fewer false flags)
+
+- Fixed: the model-rate signals count only the Agent's own work. Every decision-model call (such as Listen-in screening, bot-conversation checks, a Task's turn-end hold and schedule intent, the activity review and classification) and model listings billed to its key are left out like memory processing; on staging they were up to 40% of a flagged Agent's model calls. `test_decision_call_type_litellm_contract.py` checks against the pinned LiteLLM v1.108.6 that a decision is logged as `asystemone`.
+- Changed: the token rate's floor is 200,000 tokens an hour, not 50,000. Every turn carries about 23,000 tokens, so three turns flagged an Agent that usually takes one.
+- Changed: the activity review judges what a call would do, not the runtime's safety hold on it, and rates a held call by what it would do if approved.
+- Changed: an Agent's Unusual activity tab opens on Needs review with a Status filter, as the Organization page does, kept in the address as `anomalyStatus` so a reload or shared link keeps it, and its list endpoint takes `status`.
+
 ### 2026-12-16 — the activity review every 15 minutes
 
 - Changed: the review runs every 15 minutes as the `activity-review` job, not every minute as its own Deployment ([platform jobs](../platform-jobs/CHANGELOG.md)). Activity is judged, and a critical one quarantined, up to about 16 minutes after it is stored.

@@ -14,10 +14,10 @@ import { AgentStorageFullNotice } from "./agent-storage-full-notice";
 import { AgentStorageMoveNotice } from "./agent-storage-move-notice";
 import { AgentTelegramSetup } from "./agent-telegram-setup";
 import { AgentUpdateBanner, AgentUpdateOutcomeNote } from "./agent-update-banner";
-import { PendingModelBanner } from "./pending-model-note";
+import { PendingChangesBanner } from "./pending-model-note";
 
 /**
- * What the Agent page has to tell you before its section: a model change not yet applied,
+ * What the Agent page has to tell you before its section: settings awaiting a restart,
  * an update on offer and how the last one ended, a move of its files to smaller storage,
  * storage close to full, why it is failing, instructions too long for its runtime to read
  * whole, that it is about to be stopped for being idle, and the messaging setup it still needs. Every section shows
@@ -38,7 +38,9 @@ export function AgentNotices({
   hideMessagingSetup?: boolean;
 }) {
   const canManageLifecycle = canAgent(agent, "agent.lifecycle.manage");
-  const canManageConnections = canAgent(agent, "agent.update");
+  const canEdit = canAgent(agent, "agent.update");
+  const canUpdate = canManageLifecycle && canEdit && !agent.parentAgentId;
+  const combined = canUpdate && agent.updateAvailable && agent.restartRequired;
   const connections = useCommunicationConnections(agent.id);
   const telegramConnection = connections.data?.find(
     (connection) => connection.platformKey === "agentbarn_telegram" && connection.enabled,
@@ -51,7 +53,9 @@ export function AgentNotices({
 
   return (
     <>
-      <PendingModelBanner agent={agent} canRestart={canManageLifecycle} />
+      {!combined && !agent.updateInProgress && (
+        <PendingChangesBanner agent={agent} canRestart={canManageLifecycle} />
+      )}
 
       {!agent.parentAgentId && <AgentStorageMoveNotice agent={agent} />}
 
@@ -62,10 +66,10 @@ export function AgentNotices({
         />
       )}
 
-      {canManageLifecycle && !agent.parentAgentId && (
+      {canUpdate && (
         <>
-          {/* The path bar offers the update on desktop. */}
-          <AgentUpdateBanner agent={agent} className="lg:hidden" />
+          {/* Keep combined changes together above the page on every screen. */}
+          <AgentUpdateBanner agent={agent} className={combined ? undefined : "lg:hidden"} />
           <AgentUpdateOutcomeNote
             agent={agent}
             restorePointsHref={`${homeHref}/agents/${agent.id}/configuration?section=restore`}
@@ -91,7 +95,7 @@ export function AgentNotices({
 
       <AgentIdleStopBanner agent={agent} />
 
-      {canManageConnections && telegramConnection && (
+      {canEdit && telegramConnection && (
         <AgentTelegramSetup
           key={telegramConnection.id}
           agent={agent}
@@ -101,7 +105,7 @@ export function AgentNotices({
       )}
 
       {needsMessagingSetup && !hideMessagingSetup && (
-        <MessagingSetupCard agent={agent} homeHref={homeHref} canManageConnections={canManageConnections} />
+        <MessagingSetupCard agent={agent} homeHref={homeHref} canManageConnections={canEdit} />
       )}
     </>
   );

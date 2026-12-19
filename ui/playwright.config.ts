@@ -10,7 +10,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: true,
   retries: isCI ? 2 : 0,
-  workers: isCI ? 2 : 4,
+  workers: 2,
   timeout: 90 * 1000,
   expect: {
     timeout: 15 * 1000,
@@ -20,7 +20,7 @@ export default defineConfig({
     baseURL,
     actionTimeout: 15 * 1000,
     navigationTimeout: 30 * 1000,
-    trace: "retain-on-failure",
+    trace: isCI ? "retain-on-failure" : "off",
     screenshot: "only-on-failure",
     video: "off",
   },

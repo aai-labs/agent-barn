@@ -58,6 +58,27 @@ def test_tiny_numbers_never_flag_even_when_the_baseline_is_zero():
     assert_that(verdict.flagged, is_(False))
 
 
+# Every model turn carries the Agent's instructions, tools and history: about 23,000
+# tokens each on staging (2026-12-18).
+TURN_TOKENS = 23_000
+
+
+def test_a_few_more_model_turns_than_usual_do_not_flag_tokens():
+    baseline = _baseline([TURN_TOKENS] * 20)
+
+    verdict = evaluate_rate(RateSignal.LLM_TOKENS_PER_HOUR, 6 * TURN_TOKENS, baseline, Sensitivity.HIGH)
+
+    assert_that(verdict.flagged, is_(False))
+
+
+def test_a_flood_of_model_turns_still_flags_tokens():
+    baseline = _baseline([TURN_TOKENS] * 20)
+
+    verdict = evaluate_rate(RateSignal.LLM_TOKENS_PER_HOUR, 36 * TURN_TOKENS, baseline, Sensitivity.NORMAL)
+
+    assert_that(verdict.flagged, is_(True))
+
+
 def test_a_perfectly_steady_agent_still_tolerates_small_changes():
     baseline = _baseline([200] * 20)
 

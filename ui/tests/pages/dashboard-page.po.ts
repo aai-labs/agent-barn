@@ -45,6 +45,11 @@ export class DashboardPage {
     return this.page.getByRole("button", { name: "Hire a teammate", exact: true });
   }
 
+  async gotoHireDialog() {
+    await this.goto();
+    await this.openHireCard();
+  }
+
   async openHireCard(keyboard = false) {
     await this.openHireChoices(keyboard);
   }

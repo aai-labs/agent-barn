@@ -718,6 +718,11 @@ class Agent(BaseModel, table=True):
         default="",
         sa_column=Column(sa.String(), nullable=False, server_default=""),
     )
+    # Null for stopped Agents and pods started before explicit runtime versions.
+    running_runtime_image: str | None = SqlField(default=None, sa_column=Column(sa.String(), nullable=True))
+    running_runtime_manifest: dict | None = SqlField(default=None, sa_column=Column(JSONB, nullable=True))
+    running_config_version: int | None = SqlField(default=None, nullable=True)
+    # Older writers still stamp this column during a rolling deploy.
     running_config_digest: str = SqlField(
         default="",
         sa_column=Column(sa.String(64), nullable=False, server_default=""),
@@ -2134,6 +2139,16 @@ class AgentCreatorRead(PydanticBaseModel):
     email: str
 
 
+RestartReason = Literal["model", "size", "browser", "listen_in_tools", "mcp_servers"]
+
+
+class RuntimeChangeRead(PydanticBaseModel):
+    id: str
+    summary: str
+    category: str
+    priority: Literal["required", "recommended"]
+
+
 class AgentRead(PydanticBaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -2200,6 +2215,9 @@ class AgentRead(PydanticBaseModel):
     #: When: for a stopped Agent, the last figure it reported before it stopped.
     volume_measured_at: datetime | None = None
     volume_not_measured: str | None = None
+    runtime_changes: list[RuntimeChangeRead] = Field(default_factory=list)
+    restart_required: bool = False
+    restart_reasons: list[RestartReason] = Field(default_factory=list)
     update_available: bool = False
     #: A managed update is running. Lifecycle and restore point actions are
     #: refused until it ends; a client polls until this goes back to false.

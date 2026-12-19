@@ -49,14 +49,24 @@ class SlackSettings(NativeHomeDeliverySettings, PlatformSettings):
         title="Channel access",
         description="Open responds in any channel it's added to. Allowlist restricts it to Allowed channels.",
     )
+    bot_policy: str = Field(
+        default="off",
+        pattern="^(off|open|allowlist)$",
+        exclude_if=lambda value: value == "off",
+        title="Bot access",
+        description=(
+            "Off ignores other Slack bots. Open answers any bot that @mentions this Agent in a channel it may use, "
+            "and turns chat grants off for this Agent's pod. Allowlist answers only Allowed bots. A bot it answers "
+            "can ask this Agent for anything a channel member can."
+        ),
+    )
     allowed_bot_ids: list[str] = Field(
         default_factory=list,
         exclude_if=lambda value: not value,
         title="Allowed bots",
         description=(
             "User IDs of other Slack bots this Agent may answer when they @mention it in a channel it may use. "
-            "Leave empty to ignore all bots. An allowed bot can ask this Agent for anything a channel member can, so "
-            "add only bots you trust. Hermes Agents only; not available for Bots."
+            "Used when Bot access is Allowlist. Add only bots you trust."
         ),
     )
     dm_policy: str = Field(
@@ -167,7 +177,7 @@ def _resolve_unique_name(entries: list[dict], recipient: str, *, fields: tuple[s
 class SlackPlatformPlugin(PlatformPlugin):
     key = "slack"
     display_name = "Slack"
-    schema_version = 2
+    schema_version = 3
     setup_hint = (
         "## Create a Slack app\n\n"
         "1. Open [Slack app management](https://api.slack.com/apps).\n"
@@ -200,7 +210,11 @@ class SlackPlatformPlugin(PlatformPlugin):
 
     def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
         settings = SlackSettings.model_validate(raw_settings)
-        return settings.group_policy == "allowlist" and settings.dm_policy in ("off", "allowlist")
+        return (
+            settings.group_policy == "allowlist"
+            and settings.dm_policy in ("off", "allowlist")
+            and settings.bot_policy != "open"
+        )
 
     def __init__(self, config: SlackValidationConfig) -> None:
         self._skip_validation = config.skip_slack_token_validation

@@ -29,6 +29,9 @@ _START_SCRIPT = _ROOT / "helm/pgbouncer/files/start.sh"
 # Fewer server connections than the clients a test opens, so a lock that did not keep
 # its server connection would meet another client on it.
 _SERVER_CONNECTIONS = 2
+# One worker runs this file, so a run starts one PgBouncer instead of one for each
+# worker its tests are dealt to.
+pytestmark = pytest.mark.xdist_group("pgbouncer")
 
 
 @pytest.fixture(scope="module")

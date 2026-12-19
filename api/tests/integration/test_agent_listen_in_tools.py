@@ -370,6 +370,7 @@ def test_a_running_openclaw_agent_gets_its_list_at_its_next_start():
                     status=AgentStatus.RUNNING.value,
                     listen_in_allowed_tools=["web_search"],
                     pending_listen_in_tools=True,
+                    restart_reasons=["listen_in_tools"],
                 ),
             )
             k8s = context.injector.get(KubernetesClient)

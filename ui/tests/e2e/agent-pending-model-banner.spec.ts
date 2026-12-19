@@ -49,6 +49,40 @@ test.describe("Agent pending-model banner", () => {
     await expect(agentDetailPage.pendingModelRestartButton()).toBeEnabled();
   });
 
+  test("lists all restart reasons and offers one restart", async () => {
+    await dataSupport.agents.interceptGetAgentRequest({
+      body: {
+        ...pendingAgent,
+        restart_required: true,
+        restart_reasons: ["model", "size", "browser", "listen_in_tools", "mcp_servers"],
+      },
+    });
+    await agentDetailPage.goto(MOCK_AGENT_ID);
+    await expect(agentDetailPage.pendingModelBanner()).toContainText("gpt-5-mini");
+    await expect(agentDetailPage.pendingModelBanner()).toContainText(
+      "Agent size, browser settings, listen-in tools, and MCP servers",
+    );
+    await expect(agentDetailPage.pendingModelRestartButton()).toBeEnabled();
+  });
+
+  test("lifecycle permission alone offers restart without managed update", async () => {
+    await dataSupport.agents.interceptGetAgentRequest({
+      body: {
+        ...mockAgent,
+        status: "RUNNING",
+        restart_required: true,
+        restart_reasons: ["browser"],
+        update_available: true,
+        allowed_actions: mockAgentAllowedActions.filter((a) => a !== "agent.update"),
+      },
+    });
+    await agentDetailPage.goto(MOCK_AGENT_ID);
+    await expect(agentDetailPage.pendingModelBanner()).toContainText("browser settings");
+    await expect(agentDetailPage.pendingModelRestartButton()).toBeEnabled();
+    await expect(agentDetailPage.updateNotice()).toHaveCount(0);
+    await expect(agentDetailPage.updateButton()).toHaveCount(0);
+  });
+
   test("hides the restart action without lifecycle permission", async () => {
     await dataSupport.agents.interceptGetAgentRequest({
       body: { ...pendingAgent, allowed_actions: mockAgentAllowedActions.filter((a) => a !== "agent.lifecycle.manage") },

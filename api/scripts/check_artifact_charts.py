@@ -56,10 +56,13 @@ def main() -> None:
                 names = [ref["secretRef"]["name"] for ref in container.get("envFrom", []) if "secretRef" in ref]
                 # The jobs worker runs artifact-purge, and storage-move-resume, which starts
                 # Agents and so reads the API's artifact settings: it takes the API's
-                # environment whole.
-                expected = item["metadata"]["name"] in {"artifact-test", "artifact-test-jobs"}
-                assert ("private-artifact-storage" in names) == expected, item["metadata"]["name"]
-                assert ("private-artifact-provisioner" in names) == expected, item["metadata"]["name"]
+                # environment whole. The event worker's handlers restart Agents, so it reads
+                # the artifact endpoint too, but holds no Garage management token.
+                name = item["metadata"]["name"]
+                manages = name in {"artifact-test", "artifact-test-jobs"}
+                starts_agents = manages or name == "artifact-test-worker"
+                assert ("private-artifact-storage" in names) == starts_agents, name
+                assert ("private-artifact-provisioner" in names) == manages, name
         config = next(
             item
             for item in items

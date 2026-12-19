@@ -722,11 +722,42 @@ def test_slack_allowed_bots_refuse_a_bot_id_and_ask_for_the_user_id() -> None:
         _validated_allowed_bots(["U0BOT1", "B0CJ9F29S7J"])
 
 
-def test_slack_form_lists_allowed_bots_between_channel_access_and_direct_messages() -> None:
+def test_slack_form_lists_bot_access_between_channel_access_and_direct_messages() -> None:
     fields = list(SlackPlatformPlugin.settings_model.model_json_schema()["properties"])
-    position = fields.index("allowed_bot_ids")
+    position = fields.index("bot_policy")
 
-    assert fields[position - 1 : position + 2] == ["group_policy", "allowed_bot_ids", "dm_policy"]
+    assert fields[position - 1 : position + 3] == ["group_policy", "bot_policy", "allowed_bot_ids", "dm_policy"]
+
+
+def _validated_bot_policy(settings: dict) -> dict:
+    return (
+        SlackPlatformPlugin(ValidationConfig())
+        .validate_configuration(
+            settings,
+            {"bot_token": "xoxb-one", "app_token": "xapp-one"},
+            organization_id=uuid4(),
+            agent_id=uuid4(),
+        )
+        .settings
+    )
+
+
+@pytest.mark.parametrize(("policy", "stored"), [("open", "open"), ("allowlist", "allowlist")])
+def test_slack_bot_access_is_stored_unless_off(policy: str, stored: str) -> None:
+    assert _validated_bot_policy({"bot_policy": policy})["bot_policy"] == stored
+    assert "bot_policy" not in _validated_bot_policy({"bot_policy": "off"})
+    assert "bot_policy" not in _validated_bot_policy({})
+
+
+def test_slack_bot_access_refuses_an_unknown_policy() -> None:
+    with pytest.raises(ValueError, match="bot_policy"):
+        _validated_bot_policy({"bot_policy": "all"})
+
+
+@pytest.mark.parametrize(("policy", "chosen"), [("off", True), ("allowlist", True), ("open", False)])
+def test_slack_open_bot_access_lets_anyone_steer_the_agent(policy: str, chosen: bool) -> None:
+    settings = {"group_policy": "allowlist", "dm_policy": "off", "bot_policy": policy}
+    assert SlackPlatformPlugin(ValidationConfig()).admits_only_chosen_people(settings) is chosen
 
 
 def test_whatsapp_plugin_needs_no_credentials_and_normalizes_numbers() -> None:

@@ -311,7 +311,7 @@ Refusals are logged with Agent, Organization and server identifier; no audit row
 ## Change impact
 
 - **Server schema**: a change affects the migration, DTOs, the encrypted credential shape (also read by the gateway), the audit payload, the UI schemas in `../../ui/src/features/mcp-servers/schemas.ts`, and `../../api/developer_docs/operations-v1.json` for route changes.
-- **Runtime configuration**: changing the MCP blocks or `init-openclaw.js` moves the runtime configuration digest, so running Agents report `update_available`. Rerun `make test-api-runtime` for both runtimes, and after a Hermes or OpenClaw upgrade.
+- **Runtime configuration**: when changing the MCP blocks or `init-openclaw.js`, add a [runtime change](../architecture/runtime-and-deployment.md#runtime-versions) so running Agents report `update_available`. Rerun `make test-api-runtime` for both runtimes, and after a Hermes or OpenClaw upgrade.
 - **Gateway route**: it serves every Organization's Agents. Its limits and refusal texts are part of the Agent-facing contract.
 - **OAuth**: changing `WEB_APP_URL` changes the redirect URI every registered client carries. Existing registrations then stop working until each OAuth server is saved again with a new client and signed in again.
 - **Credential schemes**: a new authentication type must be added to both `McpAuthInput` and the Custom API `credential_headers` it reuses.
