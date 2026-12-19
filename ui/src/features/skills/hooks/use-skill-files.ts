@@ -27,6 +27,7 @@ export function useSkillFiles(skillId: string | null, scope: SkillScopeRef) {
     detail: query.data ?? null,
     files: query.data?.files ?? [],
     isLoading: query.isPending,
+    isFetching: query.isFetching,
     error: query.error,
     refetch: query.refetch,
   };
