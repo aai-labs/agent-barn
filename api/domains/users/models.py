@@ -117,7 +117,12 @@ class PlatformPrivilegeUpdate(PydanticBaseModel):
 
 
 class UserUpdate(PydanticBaseModel):
-    full_name: str | None = None
+    model_config = {"extra": "forbid"}
+
+    full_name: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    ]
 
 
 class UserPasswordChange(PydanticBaseModel):

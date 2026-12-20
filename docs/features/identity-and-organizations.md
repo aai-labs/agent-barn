@@ -32,6 +32,8 @@ A signed-in page whose session ended sends the browser to `/login?next={path}`. 
 
 Connected App access tokens (`abo_…`, credential class `CONNECTED_APP`) are accepted only by the Agent Barn MCP Endpoint of the Organization they were granted for; REST routes reject them. Like keys, they stop working when the User's security stamp changes. See [Connected Apps](connected-apps.md#tokens).
 
+A signed-in User changes their own name from the Account page's Profile section (`POST /auth/me` with `full_name`; trimmed, 1–200 characters, and the only field accepted). Email is not editable there. Google sign-in fills an empty name from the Google profile but never overwrites a name already set.
+
 Password change/reset updates the security stamp so existing refresh tokens fail later validation. Logout clears the browser cookie but does not revoke a separately held persisted refresh token.
 
 Accounts enter through Google sign-in (self-signup), Platform Administrator provisioning, or organization invitation. Password self-registration (`POST /auth/signup`) stays disabled. Platform provisioning atomically creates a pending User, their initial Organization, their Owner Membership, and a one-time set-password token; the invitation email is sent only after commit. The Platform Administrator never chooses or learns the user's password. Reset/invite tokens are stored as hashes, expire, and are marked used after successful enrollment/reset. Resending an invitation rotates the token so prior links stop working.

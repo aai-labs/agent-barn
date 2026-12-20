@@ -332,6 +332,53 @@ export class UserDataSupport {
     });
   }
 
+  /**
+   * Answers `POST /auth/me` and, once a name is saved, `GET /auth/me` with it, as the
+   * API would. Returns the request bodies sent.
+   */
+  async interceptUpdateProfileRequest({
+    status = 200,
+    detail = "Unable to update profile",
+  }: {
+    status?: number;
+    detail?: string;
+  } = {}) {
+    const requests: unknown[] = [];
+    let savedName: string | null = null;
+
+    await this.page.route("**/api/v1/auth/me", async (route) => {
+      const method = route.request().method();
+      if (method === "GET" && savedName !== null) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ...UserContext, full_name: savedName }),
+        });
+        return;
+      }
+      if (method !== "POST") {
+        await route.fallback();
+        return;
+      }
+
+      const body = route.request().postDataJSON() as { full_name: string };
+      requests.push(body);
+      if (status >= 400) {
+        await route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ detail }) });
+        return;
+      }
+
+      savedName = body.full_name;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ...UserContext, full_name: savedName }),
+      });
+    });
+
+    return requests;
+  }
+
   async interceptGetOrganizationsRequest({
     status = 200,
     detail = "Unable to load organizations",
