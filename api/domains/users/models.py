@@ -4,7 +4,7 @@ from uuid import UUID, uuid7
 
 from fastapi import Query
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import EmailStr, StringConstraints
+from pydantic import ConfigDict, EmailStr, StringConstraints
 from sqlalchemy import Column, DateTime, Index
 from sqlmodel import Field
 
@@ -117,7 +117,7 @@ class PlatformPrivilegeUpdate(PydanticBaseModel):
 
 
 class UserUpdate(PydanticBaseModel):
-    model_config = {"extra": "forbid"}
+    model_config = ConfigDict(extra="forbid")
 
     full_name: Annotated[
         str,

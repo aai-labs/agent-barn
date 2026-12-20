@@ -34,6 +34,20 @@ test.describe("Account profile", () => {
     await expect(name).toHaveValue("Ada Lovelace");
   });
 
+  test("Saving the same name with spaces around it leaves nothing to save", async ({ page }) => {
+    const requests = await data.users.interceptUpdateProfileRequest();
+    await page.goto("/dashboard/account");
+
+    const name = profile(page).getByLabel(/^name$/i);
+    await name.fill("Grace Hopper  ");
+    await profile(page).getByRole("button", { name: /save name/i }).click();
+
+    await expect(page.getByText(/name updated/i)).toBeVisible();
+    expect(requests).toEqual([{ full_name: "Grace Hopper" }]);
+    await expect(name).toHaveValue("Grace Hopper");
+    await expect(profile(page).getByRole("button", { name: /save name/i })).toBeDisabled();
+  });
+
   test("A blank name is not sent", async ({ page }) => {
     const requests = await data.users.interceptUpdateProfileRequest();
     await page.goto("/dashboard/account");

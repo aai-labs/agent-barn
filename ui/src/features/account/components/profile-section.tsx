@@ -10,6 +10,7 @@ import { CurrentUserSchema } from "@/auth/schemas";
 import { currentUserContextKey } from "@/auth/utils";
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { agentsKey } from "@/features/agents/utils";
+import { organizationMembersKey } from "@/features/organizations/utils";
 import { api } from "@/shared/api";
 
 const ProfileSchema = z.object({
@@ -36,8 +37,7 @@ export function ProfileSection() {
         Your name is shown to your teammates and on the Agents you create.
       </p>
 
-      {/* Keyed by the saved name so the form starts from it again once it changes. */}
-      <ProfileForm key={user.fullName ?? ""} email={user.email} fullName={user.fullName ?? ""} />
+      <ProfileForm email={user.email} fullName={user.fullName ?? ""} />
     </section>
   );
 }
@@ -47,6 +47,7 @@ function ProfileForm({ email, fullName }: { email: string; fullName: string }) {
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors, isDirty },
   } = useForm<ProfileData>({
     resolver: zodResolver(ProfileSchema),
@@ -56,11 +57,14 @@ function ProfileForm({ email, fullName }: { email: string; fullName: string }) {
   const mutation = useMutation({
     mutationFn: (values: ProfileData) =>
       api.post("/api/v1/auth/me", { full_name: values.fullName }, { schema: UpdatedUserSchema }),
-    onSuccess: () => {
+    onSuccess: (response) => {
+      // Start again from the name the server kept (trimmed), so Save is off until it changes.
+      reset({ fullName: response.data.fullName ?? "" });
       toast.success("Name updated");
       void queryClient.invalidateQueries({ queryKey: currentUserContextKey.all });
-      // Agent lists show each Agent's creator by name.
-      void queryClient.invalidateQueries({ queryKey: agentsKey.lists() });
+      // Agents show their creator by name, and member lists show each member's name.
+      void queryClient.invalidateQueries({ queryKey: agentsKey.all });
+      void queryClient.invalidateQueries({ queryKey: organizationMembersKey.all });
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "Failed to update name");
@@ -90,14 +94,14 @@ function ProfileForm({ email, fullName }: { email: string; fullName: string }) {
         )}
       </div>
 
-      <div>
-        <span className="block font-medium text-[13.5px] mb-1.5" style={{ color: "var(--ink)" }}>
+      <dl className="m-0">
+        <dt className="block font-medium text-[13.5px] mb-1.5" style={{ color: "var(--ink)" }}>
           Email
-        </span>
-        <p className="text-[14px] m-0" style={{ color: "var(--ink-2)" }}>
+        </dt>
+        <dd className="text-[14px] m-0" style={{ color: "var(--ink-2)" }}>
           {email}
-        </p>
-      </div>
+        </dd>
+      </dl>
 
       <div className="flex justify-end mt-1">
         <button type="submit" className="af-btn af-btn-primary" disabled={!isDirty || mutation.isPending}>
