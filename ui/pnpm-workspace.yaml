@@ -13,9 +13,6 @@ overrides:
   source-map-js: 1.2.2
   systeminformation: 5.33.16
   undici: 7.30.1
-  # @modelcontextprotocol/sdk 1.32.0 and zod-to-json-schema 3.25.2 both accept zod ^4;
-  # leaving the SDK's ^3.25 branch resolved pulled in the vulnerable zod 3.25.76.
-  zod: 4.6.7
 
 allowBuilds:
   msw: true
