@@ -10,14 +10,14 @@ dependencies = [
     "alembic-postgresql-enum>=1.10.0",
     "bcrypt>=5.0.0",
     "boto3>=1.42.0",
-    "cryptography>=49.0.0",
+    "cryptography>=50.0.0",
     "fastapi-injector>=0.9.0",
     "fastapi[standard]>=0.141.1",
     "jinja2>=3.1.6",
     "mjml>=0.12.0",
     "psycopg2-binary>=2.9.12",
     "pydantic-settings>=2.14.2",
-    "pyjwt>=2.14.0",
+    "pyjwt>=2.15.0",
     "python-dotenv>=1.2.2",
     "pyhamcrest>=2.1.0",
     "pytest>=9.1.1",
@@ -124,4 +124,15 @@ dev = [
 constraint-dependencies = [
     # GHSA-6q48-6c7w-9gw2 — certifi <2026.10.18
     "certifi>=2026.10.18",
+    # GHSA-24c4-3p7v-29cm, GHSA-28qf-cpwq-vmc2, GHSA-3rp8-rxj8-mvjw, GHSA-h4cc-hm5h-fmm9,
+    # PYSEC-2026-4366/4368/4389/4391/4393/4397/4400 — aiohttp <3.14.4
+    "aiohttp>=3.14.4",
+    # GHSA-45c3-73f7-pv4m, GHSA-vvf4-9x63-8xvv — dnspython <2.9.2
+    "dnspython>=2.9.2",
+    # GHSA-7984-qgvg-3j9c, GHSA-3jp2-3mrg-2vxc — oauthlib <4.0.1
+    "oauthlib>=4.0.1",
+    # GHSA-6655-6qjp-jx7x, GHSA-mmhr-3c5m-f64f — soupsieve <4.0.0
+    "soupsieve>=4.0.0",
+    # GHSA-8988-9cw3-xx77, GHSA-vxq7-64xx-v4gw — urllib3 <2.8.0
+    "urllib3>=2.8.0",
 ]
