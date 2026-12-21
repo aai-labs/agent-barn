@@ -55,13 +55,97 @@ test.describe("Platform environment health (platform_admin)", () => {
     await healthPage.goto();
     await expect(healthPage.level()).toBeVisible();
     await expect(healthPage.parts().getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
-    expect(new Set(asked)).toEqual(new Set(["overview"]));
+    // The overview's own figures, and its level beside them.
+    expect(new Set(asked)).toEqual(new Set(["overview", "status"]));
 
     await healthPage.parts().getByRole("link", { name: "Storage" }).click();
     await expect(page).toHaveURL(/\/environment-health\/storage$/);
     await expect(healthPage.section("volumes")).toBeVisible();
     await expect(healthPage.level()).toHaveCount(0);
-    expect(new Set(asked)).toEqual(new Set(["overview", "storage"]));
+    expect(new Set(asked)).toEqual(new Set(["overview", "status", "storage"]));
+  });
+
+  test("opened at a part, the page asks for that part alone", async ({ page }) => {
+    const asked = await data.environmentHealth.interceptEnvironmentHealth();
+
+    await healthPage.goto("workloads");
+    await expect(healthPage.section("workloads")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+
+    expect(asked).toEqual(["workloads"]);
+  });
+
+  test("capacity and services show while the level is still being worked out", async ({ page }) => {
+    await data.environmentHealth.interceptEnvironmentHealth();
+    let answer: () => void = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(/\/api\/v1\/platform\/environment-health\/status$/, async (route) => {
+      await answered;
+      await route.fulfill({ json: mockEnvironmentHealth() });
+    });
+
+    await healthPage.goto();
+
+    await expect(healthPage.capacityLine("requests.storage")).toBeVisible();
+    await expect(page.getByTestId("environment-level-loading")).toContainText("Checking every part of the environment…");
+    await expect(healthPage.level()).toHaveCount(0);
+
+    answer();
+    await expect(healthPage.level()).toHaveAttribute("data-level", "critical");
+    await expect(page.getByTestId("environment-level-loading")).toHaveCount(0);
+  });
+
+  test("a level that can't be worked out leaves capacity and services, and can be asked again", async ({ page }) => {
+    await data.environmentHealth.interceptEnvironmentHealth();
+    let failing = true;
+    await page.route(/\/api\/v1\/platform\/environment-health\/status$/, (route) =>
+      failing
+        ? route.fulfill({ status: 500, json: { detail: "Environment health is unavailable" } })
+        : route.fulfill({ json: mockEnvironmentHealth() }),
+    );
+
+    await healthPage.goto();
+
+    await expect(page.getByTestId("environment-level-error")).toContainText("We couldn't work out the overall level");
+    await expect(healthPage.capacityLine("requests.storage")).toBeVisible();
+    await expect(healthPage.section("services")).toBeVisible();
+
+    failing = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(healthPage.level()).toHaveAttribute("data-level", "critical");
+  });
+
+  test("a part that takes long to load says it is still reading", async ({ page }) => {
+    let answer: () => void = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(/\/api\/v1\/platform\/environment-health\/agents$/, async (route) => {
+      await answered;
+      await route.fulfill({ json: mockEnvironmentHealth() });
+    });
+
+    await healthPage.goto("agents");
+
+    // The title and the links between parts show at once, the part's own place beneath them.
+    await expect(healthPage.heading()).toBeVisible();
+    await expect(healthPage.parts().getByRole("link", { name: "Agents" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("environment-loading")).toHaveAttribute("aria-busy", "true");
+    await expect(page.getByTestId("environment-loading")).toContainText("Still reading the cluster", { timeout: 8_000 });
+
+    answer();
+    await expect(healthPage.failedAgents().first()).toBeVisible();
+    await expect(page.getByTestId("environment-loading")).toHaveCount(0);
+  });
+
+  test("refresh asks again for every part on screen, the level included", async () => {
+    const asked = await data.environmentHealth.interceptEnvironmentHealth();
+
+    await healthPage.goto();
+    await expect(healthPage.level()).toBeVisible();
+    await expect.poll(() => asked.length).toBe(2);
+
+    await healthPage.refreshButton().click();
+
+    await expect.poll(() => [...asked].sort()).toEqual(["overview", "overview", "status", "status"]);
   });
 
   test("the overview points to the parts that need a look", async ({ page }) => {

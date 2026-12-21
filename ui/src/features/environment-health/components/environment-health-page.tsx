@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { CircleAlert, CircleCheck, CircleHelp, TriangleAlert } from "lucide-react";
 
-import { useEnvironmentHealth } from "../hooks/use-environment-health";
-import type { EnvironmentHealth } from "../schemas";
+import { Skeleton } from "@/components/ui/skeleton";
+
+import { useEnvironmentHealth, useEnvironmentStatus } from "../hooks/use-environment-health";
+import type { EnvironmentStatus } from "../schemas";
 import { ENVIRONMENT_HEALTH_PATH, healthTone, SECTION_LABELS, TONE_COLOR } from "../utils";
 import { CapacityPanel } from "./capacity-panel";
 import { HealthFrame, SourcesNotice } from "./health-frame";
+import { OverviewSkeleton } from "./health-skeletons";
 import { ServicesPanel } from "./services-panel";
 
-const LEVEL_COPY: Record<EnvironmentHealth["level"], { title: string; body: string }> = {
+const LEVEL_COPY: Record<EnvironmentStatus["level"], { title: string; body: string }> = {
   ok: { title: "Everything is running", body: "Platform services are up and the namespace has room for new agents." },
   warning: { title: "Something needs a look", body: "The platform is running, but some parts need attention." },
   critical: {
@@ -32,13 +35,20 @@ const LEVEL_ICON = { ok: CircleCheck, warning: TriangleAlert, critical: CircleAl
  * Read-only. It reads the Platform's own endpoint, which reads the cluster with the API's
  * service account and carries no cluster text; see the ADR on environment health as Platform
  * Oversight Data. A part the account may not read says so instead of disappearing.
+ *
+ * The level needs every part, the slow ones included, so it arrives on its own: capacity and
+ * services show as soon as they are read, and the banner fills in when the level is known.
  */
 export function EnvironmentHealthPage() {
   return (
-    <HealthFrame part="overview" query={useEnvironmentHealth()}>
+    <HealthFrame
+      part="overview"
+      query={useEnvironmentHealth()}
+      skeleton={<OverviewSkeleton />}
+      lead={<LevelStatus />}
+    >
       {(health, states) => (
         <>
-          <LevelBanner level={health.level} attention={health.attention} />
           <SourcesNotice sources={health.sources} />
           <CapacityPanel
             lines={health.capacity}
@@ -60,7 +70,50 @@ export function EnvironmentHealthPage() {
   );
 }
 
-function LevelBanner({ level, attention }: Pick<EnvironmentHealth, "level" | "attention">) {
+/** The level banner, with its own loading and failure, so it never holds the rest of the overview. */
+function LevelStatus() {
+  const { health: status, isLoadingHealth, error, refetch } = useEnvironmentStatus();
+  if (status) return <LevelBanner level={status.level} attention={status.attention} />;
+  if (error && !isLoadingHealth) {
+    return (
+      <div
+        className="af-card mb-4 flex flex-wrap items-center justify-between gap-3 p-4"
+        role="alert"
+        data-testid="environment-level-error"
+      >
+        <div className="min-w-0">
+          <p className="m-0 text-[15px] font-semibold" style={{ color: "var(--ink)" }}>
+            We couldn&apos;t work out the overall level
+          </p>
+          <p className="m-0 mt-1 text-[13px]" style={{ color: "var(--ink-3)" }}>
+            Capacity and services below are still current. Agents, Workloads and Storage show their own parts.
+          </p>
+        </div>
+        <button className="af-btn flex-shrink-0" onClick={() => void refetch()}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div
+      className="af-card mb-4 flex items-start gap-3 p-4"
+      role="status"
+      aria-busy="true"
+      data-testid="environment-level-loading"
+    >
+      <Skeleton className="mt-0.5 h-5 w-5 flex-shrink-0 rounded-full" />
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-[15px] font-semibold" style={{ color: "var(--ink-3)" }}>
+          Checking every part of the environment…
+        </p>
+        <Skeleton className="mt-2 h-3 w-full max-w-sm" />
+      </div>
+    </div>
+  );
+}
+
+function LevelBanner({ level, attention }: Pick<EnvironmentStatus, "level" | "attention">) {
   const tone = healthTone(level);
   const Icon = LEVEL_ICON[level];
   const copy = LEVEL_COPY[level];

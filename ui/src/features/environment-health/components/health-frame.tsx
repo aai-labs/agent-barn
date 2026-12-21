@@ -3,19 +3,28 @@ import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+
+import { useRefreshEnvironmentHealth } from "../hooks/use-environment-health";
 
 import {
   HealthSectionSchema,
   type EnvironmentSource,
-  type HealthSection,
   type SectionHead,
   type SourceState,
 } from "../schemas";
-import { ENVIRONMENT_HEALTH_PATH, formatTime, SECTION_LABELS, SOURCE_LABELS, SOURCE_STATE_TEXT } from "../utils";
+import {
+  ENVIRONMENT_HEALTH_PATH,
+  formatTime,
+  SECTION_LABELS,
+  SOURCE_LABELS,
+  SOURCE_STATE_TEXT,
+  type HealthPart,
+} from "../utils";
 
-const PARTS: { part: HealthSection | "overview"; label: string; href: string }[] = [
+type PagePart = Exclude<HealthPart, "status">;
+
+const PARTS: { part: PagePart; label: string; href: string }[] = [
   { part: "overview", label: "Overview", href: ENVIRONMENT_HEALTH_PATH },
   ...HealthSectionSchema.options.map((part) => ({
     part,
@@ -26,22 +35,30 @@ const PARTS: { part: HealthSection | "overview"; label: string; href: string }[]
 
 export type SourceStates = Partial<Record<EnvironmentSource, SourceState>>;
 
-/** What every part of the page shares: the title, the links between parts, refreshing, loading and errors. */
+/**
+ * What every part of the page shares: the title, the links between parts, refreshing, loading
+ * and errors. The title and links show at once; `skeleton` holds the part's place while it loads,
+ * and `lead` (the overview's level) loads on its own above it.
+ */
 export function HealthFrame<T extends SectionHead>({
   part,
-  query: { health, isLoadingHealth, isFetching, error, refetch },
+  query: { health, isLoadingHealth, error, refetch },
+  skeleton,
+  lead,
   children,
 }: {
-  part: HealthSection | "overview";
+  part: PagePart;
   query: {
     health: T | null;
     isLoadingHealth: boolean;
-    isFetching: boolean;
     error: Error | null;
     refetch: () => Promise<unknown>;
   };
+  skeleton: ReactNode;
+  lead?: ReactNode;
   children: (health: T, states: SourceStates) => ReactNode;
 }) {
+  const { isFetching, refresh } = useRefreshEnvironmentHealth();
   return (
     <div data-testid="environment-health-page">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
@@ -66,7 +83,7 @@ export function HealthFrame<T extends SectionHead>({
               Updated {formatTime(health.observedAt)}
             </span>
           )}
-          <button className="af-btn flex-shrink-0" onClick={() => void refetch()} disabled={isFetching}>
+          <button className="af-btn flex-shrink-0" onClick={() => void refresh()} disabled={isFetching}>
             <RefreshCw size={14} className={isFetching ? "animate-spin" : undefined} /> Refresh
           </button>
         </div>
@@ -92,6 +109,8 @@ export function HealthFrame<T extends SectionHead>({
         ))}
       </nav>
 
+      {lead}
+
       {error ? (
         <AppErrorState
           error={error}
@@ -104,7 +123,7 @@ export function HealthFrame<T extends SectionHead>({
           className="min-h-[15rem] p-0"
         />
       ) : isLoadingHealth ? (
-        <HealthSkeleton />
+        skeleton
       ) : (
         health && (
           <>
@@ -133,20 +152,6 @@ export function SourcesNotice({ sources }: { sources: SectionHead["sources"] }) 
         </span>
       ))}
       .
-    </div>
-  );
-}
-
-function HealthSkeleton() {
-  return (
-    <div className="flex flex-col gap-4" aria-busy="true">
-      <Skeleton className="h-[76px] w-full rounded-xl" />
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {Array.from({ length: 8 }, (_, index) => (
-          <Skeleton key={index} className="h-[98px] rounded-xl" />
-        ))}
-      </div>
-      <Skeleton className="h-[220px] w-full rounded-xl" />
     </div>
   );
 }

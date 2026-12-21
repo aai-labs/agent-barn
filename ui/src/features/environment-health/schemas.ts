@@ -249,10 +249,15 @@ const SectionHeadSchema = z.object({
 });
 export type SectionHead = z.infer<typeof SectionHeadSchema>;
 
-export const EnvironmentHealthSchema = SectionHeadSchema.extend({
+/** Whether the environment is healthy: the worst of every part, so it has its own, slower request. */
+export const EnvironmentStatusSchema = SectionHeadSchema.extend({
   level: HealthLevelSchema,
   /** The other parts that hold something behind the level. */
   attention: z.array(HealthSectionSchema).default([]),
+});
+export type EnvironmentStatus = z.infer<typeof EnvironmentStatusSchema>;
+
+export const EnvironmentHealthSchema = SectionHeadSchema.extend({
   peakWindowHours: z.number().int().default(24),
   deployed: DeployedVersionSchema.nullable().default(null),
   ceilings: ResourceLimitsSchema,
