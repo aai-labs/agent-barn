@@ -411,7 +411,7 @@ Every model call goes through a small proxy in the Agent's pod (`healthz-server.
 
 - The reply names its model `agentbarn-notice`, and its ID starts with `chatcmpl-agentbarn-notice-`.
 - The proxy's record in the container (`/tmp/agentbarn-llm-terminal-error.json`, one per model key when the pod has Bots) keeps each notice it gave as a reply, with its code and time, besides the last error. A later error doesn't remove them.
-- A turn failed when its final text is a notice given since the turn started, or ends with one as its last paragraph, because OpenClaw puts what the Agent wrote earlier in the turn in front of it. Web Chat, Email and Workflow steps use this rule, also when turns overlap.
+- A turn failed when its final text is a notice given since the turn started, or ends with one as its last paragraph, because OpenClaw puts what the Agent wrote earlier in the turn in front of it. Web Chat, Email and Workflow steps use this rule, also when turns overlap. The Tasks plugins use the model name and the reply ID instead ([Agent Tasks](../features/agent-tasks.md)).
 
 ### Progress messages
 

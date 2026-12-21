@@ -23,7 +23,8 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   failed with the reason.
 - In transition: S3b, progress and failure replies in chat apps. Delivered so far: a tool that
   posts progress in the requester's thread, with its limits, reminders to use it, and a
-  General Purpose Template that matches. A spent limit counts as a failed turn.
+  General Purpose Template that matches. A spent limit counts as a failed turn
+  and reopens its Task.
 - Next: S2 follow-ups (OpenClaw approvals, approval tuning).
 - Later: the rest of S3b; S4 see schedules; S5 control schedules.
 - Blockers: none.
@@ -42,6 +43,14 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-21 — AF-570 — S3b, Tasks after a refused model call
+
+- Fixed: a Task whose turn ended with a spent-limit reply goes back to `open` instead of `done`,
+  and nothing is recorded automatically for that turn ([Agent Tasks](../agent-tasks.md)).
+- Fixed: OpenClaw's reminder to record a Task reaches the model during the turn. Before, it was
+  only saved to the session history.
+- Follow-up: plain replies in chat apps for the other model failures.
 
 ### 2026-12-21 — AF-570 — S3b, spent limits count as failures
 

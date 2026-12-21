@@ -21,6 +21,9 @@ plugin.register({
   on(name, handler) {
     hooks.set(name, handler);
   },
+  registerAgentToolResultMiddleware(handler) {
+    hooks.set("agent_tool_result", handler);
+  },
   registerTool(tool, options) {
     tools.set(options?.name ?? tool.name, typeof tool === "function" ? tool : () => tool);
   },
