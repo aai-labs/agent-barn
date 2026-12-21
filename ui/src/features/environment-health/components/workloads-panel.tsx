@@ -1,4 +1,4 @@
-import type { EnvironmentHealth, PodIssue, SourceState } from "../schemas";
+import type { WorkloadsHealth, PodIssue, SourceState } from "../schemas";
 import { formatAgo } from "../utils";
 import { AgentLabel, EmptyRow, Section, StatusDot, ExpandableList } from "./section";
 
@@ -47,7 +47,7 @@ export function WorkloadsPanel({
   podsState,
   restartWindowDays,
 }: {
-  workloads: EnvironmentHealth["workloads"];
+  workloads: WorkloadsHealth["workloads"];
   issuesTotal: number;
   podsState: SourceState | undefined;
   restartWindowDays: number;

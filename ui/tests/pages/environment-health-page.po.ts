@@ -4,8 +4,18 @@ import { Locator, Page } from "@playwright/test";
 export class EnvironmentHealthPage {
   constructor(private page: Page) {}
 
-  async goto() {
-    await this.page.goto("/dashboard/platform/environment-health");
+  async goto(part: "overview" | "agents" | "workloads" | "storage" = "overview") {
+    const base = "/dashboard/platform/environment-health";
+    await this.page.goto(part === "overview" ? base : `${base}/${part}`);
+  }
+
+  /** The links between the page's parts. */
+  parts(): Locator {
+    return this.page.getByRole("navigation", { name: "Environment health" });
+  }
+
+  attention(): Locator {
+    return this.page.getByTestId("environment-attention");
   }
 
   heading(): Locator {

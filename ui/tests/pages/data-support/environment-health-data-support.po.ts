@@ -171,6 +171,9 @@ export function mockEnvironmentHealth(overrides: Record<string, unknown> = {}): 
       },
     ],
     events: [],
+    attention: ["agents", "workloads", "storage"],
+    backups: { enabled: false, interval_minutes: 0 },
+    totals: {},
     ...overrides,
   };
 }
@@ -178,20 +181,23 @@ export function mockEnvironmentHealth(overrides: Record<string, unknown> = {}): 
 export class EnvironmentHealthDataSupport {
   constructor(private page: Page) {}
 
-  /** Answers the page's one request. Returns how many times it was asked. */
+  /**
+   * Answers every part of the page from one body: each part reads only its own fields.
+   * Returns the parts asked for, in order.
+   */
   async interceptEnvironmentHealth({
     body = mockEnvironmentHealth(),
     status = 200,
-  }: { body?: Record<string, unknown>; status?: number } = {}): Promise<{ count: number }> {
-    const calls = { count: 0 };
-    await this.page.route("**/api/v1/platform/environment-health", async (route) => {
-      calls.count += 1;
+  }: { body?: Record<string, unknown>; status?: number } = {}): Promise<string[]> {
+    const asked: string[] = [];
+    await this.page.route(/\/api\/v1\/platform\/environment-health(\/\w+)?$/, async (route) => {
+      asked.push(new URL(route.request().url()).pathname.split("/environment-health/")[1] ?? "overview");
       await route.fulfill({
         status,
         contentType: "application/json",
         body: JSON.stringify(status >= 400 ? { detail: "Environment health is unavailable" } : body),
       });
     });
-    return calls;
+    return asked;
   }
 }

@@ -1,6 +1,6 @@
 import type { CoreService, DeployedVersion, FiringAlert, SourceState } from "../schemas";
 import { formatAge, healthTone, shortSha, TONE_COLOR, type Tone } from "../utils";
-import { AgentLabel, EmptyRow, Section, StatusDot } from "./section";
+import { AgentLabel, EmptyRow, ExpandableList, Section, StatusDot } from "./section";
 
 const SEVERITY_TONE: Record<string, Tone> = { critical: "err", warning: "warn", info: "muted" };
 
@@ -58,7 +58,7 @@ export function ServicesPanel({
       {services.length === 0 ? (
         <EmptyRow state={workloadsState}>No platform services found.</EmptyRow>
       ) : (
-        <ul className="af-card m-0 list-none divide-y p-0" style={{ borderColor: "var(--line)" }}>
+        <ExpandableList total={services.length}>
           {services.map((service) => (
             <li
               key={`${service.kind}/${service.name}`}
@@ -88,7 +88,7 @@ export function ServicesPanel({
               </span>
             </li>
           ))}
-        </ul>
+        </ExpandableList>
       )}
 
       <h3 className="mb-2 mt-4 text-[13px] font-semibold" style={{ color: "var(--ink-2)" }}>
