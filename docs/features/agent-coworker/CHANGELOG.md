@@ -21,9 +21,10 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   new Agents. From S3a, emails to the people responsible when an Agent fails or crashes,
   Web Chat saying when the Agent stopped before answering, and a Task whose run died
   failed with the reason.
-- In transition: none.
+- In transition: S3b, progress and failure replies in chat apps. Delivered so far: a tool that
+  posts progress in the requester's thread, with its limits.
 - Next: S2 follow-ups (OpenClaw approvals, approval tuning).
-- Later: S3b progress and failure replies in chat apps; S4 see schedules; S5 control schedules.
+- Later: the rest of S3b; S4 see schedules; S5 control schedules.
 - Blockers: none.
 
 ## Results
@@ -40,6 +41,16 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-21 — AF-570 — S3b, progress tool
+
+- Delivered: Agents and Bots can post a start message and progress updates in the chat they are
+  answering, with the `agentbarn_progress` tool on both runtimes
+  ([progress messages](../../architecture/runtime-and-deployment.md#progress-messages)).
+- Limits, enforced by the plugin: one start message, then at most one update every 10 minutes
+  and 5 in total for each turn. Refused in Web Chat, Email, Workflow steps, scheduled runs,
+  subagents and listening turns, and on Hermes when Verbose mode is on.
+- Follow-up: reminding Agents to use it, and turning off Hermes' own "Working" line.
 
 ### 2026-12-16 — AF-511 — S3a, crash scenario
 

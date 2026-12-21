@@ -69,7 +69,7 @@ _SEND_TIMEOUT = 30
 _SUBAGENT_PLATFORM = "subagent"
 _POSTING_TOOL = "post_to_room"
 # A listening turn speaks only through post_to_room, whatever else it may use.
-_SPEAKING_TOOLS = {"send_message", "clarify", "text_to_speech"}
+_SPEAKING_TOOLS = {"send_message", "clarify", "text_to_speech", "agentbarn_progress"}
 _REVIEW_BLOCKED_TOOLS = {"memory", "skill_manage"}
 _GUARD_CONFIG_KEY = "_agentbarn_listen_in"
 

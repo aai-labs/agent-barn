@@ -23,6 +23,7 @@ const MAIN_AGENT = "main";
 const SECRET_ROOT = process.env.BOT_SECRET_ROOT || "/run/agentbarn/bots";
 const AGENT_NAME = /^[A-Za-z0-9-]+$/;
 const POSTING_TOOL = "message";
+const PROGRESS_TOOL = "agentbarn_progress";
 const BLOCK_REASON = "Not available in a listen-in room. Use message to post, or stay silent.";
 const ROOM_EVENT_MARKER = "[OpenClaw room event]";
 const SLACK_SESSION = /:slack:channel:([^:]+):thread:([^:]+)$/;
@@ -270,9 +271,11 @@ export default {
 
     api.on("before_tool_call", (event, ctx) => {
       const run = roomRuns.get(ctx.runId ?? event.runId);
+      const blocked = { block: true, blockReason: BLOCK_REASON };
+      if (run && event.toolName === PROGRESS_TOOL) return blocked;
       const allowed = run && allowedTools.get(run.agent);
       if (!allowed || event.toolName === POSTING_TOOL || allowed.has(event.toolName)) return undefined;
-      return { block: true, blockReason: BLOCK_REASON };
+      return blocked;
     });
 
     api.on("after_tool_call", (event, ctx) => {
