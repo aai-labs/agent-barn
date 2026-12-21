@@ -2368,7 +2368,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
       platform_key: "slack",
       display_name: "Slack",
       enabled: true,
-      settings: { channel_ids: ["C1"], bot_policy: "off" },
+      settings: { channel_ids: ["C1"], bot_policy: "open" },
       credentials: { bot_token: "xoxb-token", app_token: "xapp-token" },
     });
   });
@@ -2419,7 +2419,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
       platform_key: "slack",
       display_name: "Custom Slack",
       enabled: true,
-      settings: { api_url: "https://chat.example.com/slack/api/", channel_ids: ["C1"], bot_policy: "off" },
+      settings: { api_url: "https://chat.example.com/slack/api/", channel_ids: ["C1"], bot_policy: "open" },
       credentials: { bot_token: "xoxb-custom", app_token: "xapp-custom" },
     });
   });
@@ -2447,7 +2447,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
     await serveSavedSlackConnection(page);
 
     await agentDetailPage.editConnectionButton("Team Slack").click();
-    await expect(page.getByRole("combobox", { name: "Bot access" })).toContainText("Off");
+    await expect(page.getByRole("combobox", { name: "Bot access" })).toContainText("Open");
     await page.getByRole("combobox", { name: "Bot access" }).click();
     await page.getByRole("option", { name: "Allowlist", exact: true }).click();
     await agentDetailPage.connectionSettingsInput("Allowed bots").fill("U0BOT1");
@@ -2509,7 +2509,7 @@ test.describe("Agent Detail Page — Channels tab", () => {
     await serveSavedSlackConnection(page, { settings });
 
     await agentDetailPage.editConnectionButton("Team Slack").click();
-    await expect(page.getByRole("combobox", { name: "Bot access" })).toContainText("Off");
+    await expect(page.getByRole("combobox", { name: "Bot access" })).toContainText("Open");
     await expect(agentDetailPage.connectionSettingsInput("Allowed bots")).toHaveCount(0);
     await chooseBotAccess(page, "Allowlist");
     await expect(agentDetailPage.connectionSettingsInput("Allowed bots")).toBeVisible();

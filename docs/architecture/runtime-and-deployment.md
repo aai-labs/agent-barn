@@ -162,8 +162,8 @@ are cached for the runtime process.
 A Connection's **Bot access** (`bot_policy`) decides which other Slack bots reach
 the Agent or Bot, set on each one's own Slack Connection:
 
-- **Off**, the default and not stored, ignores every bot.
-- **Open** lets in any bot.
+- **Off** ignores every bot.
+- **Open**, the default, lets in any bot.
 - **Allowlist** lets in only the **Allowed bots** (`allowed_bot_ids`, user IDs). An
   empty list lets in none. The form shows Allowed bots only under Allowlist; a list
   saved under another policy is kept and shows again when Allowlist is picked.

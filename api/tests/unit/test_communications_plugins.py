@@ -742,11 +742,17 @@ def _validated_bot_policy(settings: dict) -> dict:
     )
 
 
-@pytest.mark.parametrize(("policy", "stored"), [("open", "open"), ("allowlist", "allowlist")])
-def test_slack_bot_access_is_stored_unless_off(policy: str, stored: str) -> None:
-    assert _validated_bot_policy({"bot_policy": policy})["bot_policy"] == stored
-    assert "bot_policy" not in _validated_bot_policy({"bot_policy": "off"})
-    assert "bot_policy" not in _validated_bot_policy({})
+@pytest.mark.parametrize(
+    ("settings", "stored"),
+    [
+        ({}, "open"),
+        ({"bot_policy": "off"}, "off"),
+        ({"bot_policy": "open"}, "open"),
+        ({"bot_policy": "allowlist"}, "allowlist"),
+    ],
+)
+def test_slack_bot_access_is_open_by_default_and_always_stored(settings: dict, stored: str) -> None:
+    assert _validated_bot_policy(settings)["bot_policy"] == stored
 
 
 def test_slack_bot_access_refuses_an_unknown_policy() -> None:
@@ -754,9 +760,10 @@ def test_slack_bot_access_refuses_an_unknown_policy() -> None:
         _validated_bot_policy({"bot_policy": "all"})
 
 
-@pytest.mark.parametrize(("policy", "chosen"), [("off", True), ("allowlist", True), ("open", False)])
-def test_slack_open_bot_access_lets_anyone_steer_the_agent(policy: str, chosen: bool) -> None:
-    settings = {"group_policy": "allowlist", "dm_policy": "off", "bot_policy": policy}
+@pytest.mark.parametrize("policy", ["off", "allowlist", "open"])
+@pytest.mark.parametrize(("group_policy", "chosen"), [("allowlist", True), ("open", False)])
+def test_slack_bot_access_does_not_decide_who_may_steer_the_agent(policy: str, group_policy: str, chosen: bool) -> None:
+    settings = {"group_policy": group_policy, "dm_policy": "off", "bot_policy": policy}
     assert SlackPlatformPlugin(ValidationConfig()).admits_only_chosen_people(settings) is chosen
 
 

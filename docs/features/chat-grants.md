@@ -21,7 +21,7 @@ lets anyone talk to it. Each platform decides (`PlatformPlugin.admits_only_chose
 
 | Platform | Admits only chosen people when |
 | --- | --- |
-| Slack | channel access is Allowlist, direct messages are Allowlist or Off, and Bot access is Allowlist or Off |
+| Slack | channel access is Allowlist, and direct messages are Allowlist or Off. Bot access does not count (see [Limits](#limits)) |
 | Microsoft Teams, Telegram | channel or group access is Allowlist, and direct messages are Allowlist or Off |
 | WhatsApp | groups and direct messages are each Off or Allowlist |
 | Discord | Allow all users is off |
@@ -107,7 +107,7 @@ message's timestamp), so a route can read what that message said, as
   - everyone in an allowlisted Slack or Teams channel, or Telegram or WhatsApp group, including
     Slack guests and Slack Connect users in a shared channel, since those allowlists choose
     channels, not people;
-  - a Slack bot in the Connection's Allowed bots, under Bot access Allowlist, and whoever can steer that bot;
+  - a Slack bot that Bot access lets in, which under Open is any bot in a channel the Agent may use, and whoever can steer that bot;
   - everyone on a direct-message or sender allowlist, and in a Bot's conversations.
 
   Nothing ties a grant to the turn it answers. Creating a workflow or starting a run, though,
