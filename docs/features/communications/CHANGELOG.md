@@ -19,7 +19,7 @@ Related context: [Agents](../agents.md), [Activity and Ingest](../activity-and-i
 ### 2026-12-21 — Slack Bot access open by default — PR pending
 
 - Changed: Open is the default Bot access for a Slack Connection, and the policy is always stored, Off included. An Agent answers any Slack bot that @mentions it in a channel it may use, unless its Connection says Off or Allowlist.
-- Changed: a new Slack Connection stops [chat grants](../chat-grants.md#only-chosen-people) for its Agent's pod until Bot access is Off or Allowlist.
+- Changed: Open Bot access no longer stops [chat grants](../chat-grants.md#only-chosen-people). A linked person can use workflows from chat on an Agent open to bots; a bot still gets no grant. Open channels and direct messages still stop them.
 - Migration: `f4a61c8e27d3` gives a Connection with no stored policy Allowlist when it has Allowed bots, else Open. Restart an affected Agent to apply it. See [operations](../../guidelines/operations.md#database-migrations).
 
 ### 2026-12-18 — Slack Bot access — PR pending

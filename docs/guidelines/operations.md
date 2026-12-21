@@ -64,10 +64,10 @@ previous release enforces one. See
 Migration `f4a61c8e27d3` turns Bot access on for every Slack Connection with no stored
 policy: Allowlist when it has Allowed bots, else Open. Off wasn't stored before, so a
 Connection someone had set to Off opens too. A stored Open or Allowlist is unchanged. The
-policy is now always stored. Open stops new
-[chat grants](../features/chat-grants.md#only-chosen-people) for the Agent's pod as soon
-as the migration runs; a running Agent answers bots only after a restart. Downgrade turns
-Open back to Off, one someone chose included, and keeps Allowlist.
+policy is now always stored. A running Agent answers bots only after a restart. Until every
+API replica runs this release, the previous one refuses
+[chat grants](../features/chat-grants.md#only-chosen-people) for a Connection on Open.
+Downgrade turns Open back to Off, one someone chose included, and keeps Allowlist.
 
 Migration `e7a3c9b1d5f2` requests artifact storage for every live Agent that has no
 `artifact_bucket` row, which is every Agent created before Agent creation requested it.

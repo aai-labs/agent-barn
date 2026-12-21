@@ -760,9 +760,10 @@ def test_slack_bot_access_refuses_an_unknown_policy() -> None:
         _validated_bot_policy({"bot_policy": "all"})
 
 
-@pytest.mark.parametrize(("policy", "chosen"), [("off", True), ("allowlist", True), ("open", False)])
-def test_slack_open_bot_access_lets_anyone_steer_the_agent(policy: str, chosen: bool) -> None:
-    settings = {"group_policy": "allowlist", "dm_policy": "off", "bot_policy": policy}
+@pytest.mark.parametrize("policy", ["off", "allowlist", "open"])
+@pytest.mark.parametrize(("group_policy", "chosen"), [("allowlist", True), ("open", False)])
+def test_slack_bot_access_does_not_decide_who_may_steer_the_agent(policy: str, group_policy: str, chosen: bool) -> None:
+    settings = {"group_policy": group_policy, "dm_policy": "off", "bot_policy": policy}
     assert SlackPlatformPlugin(ValidationConfig()).admits_only_chosen_people(settings) is chosen
 
 

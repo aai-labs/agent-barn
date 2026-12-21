@@ -54,9 +54,9 @@ class SlackSettings(NativeHomeDeliverySettings, PlatformSettings):
         pattern="^(off|open|allowlist)$",
         title="Bot access",
         description=(
-            "Off ignores other Slack bots. Open answers any bot that @mentions this Agent in a channel it may use, "
-            "and turns chat grants off for this Agent's pod. Allowlist answers only Allowed bots. A bot it answers "
-            "can ask this Agent for anything a channel member can."
+            "Off ignores other Slack bots. Open answers any bot that @mentions this Agent in a channel it may use. "
+            "Allowlist answers only Allowed bots. A bot it answers can ask this Agent for anything a channel member "
+            "can, except workflows, which need a linked person."
         ),
     )
     allowed_bot_ids: list[str] = Field(
@@ -209,11 +209,7 @@ class SlackPlatformPlugin(PlatformPlugin):
 
     def admits_only_chosen_people(self, raw_settings: dict[str, Any]) -> bool:
         settings = SlackSettings.model_validate(raw_settings)
-        return (
-            settings.group_policy == "allowlist"
-            and settings.dm_policy in ("off", "allowlist")
-            and settings.bot_policy != "open"
-        )
+        return settings.group_policy == "allowlist" and settings.dm_policy in ("off", "allowlist")
 
     def __init__(self, config: SlackValidationConfig) -> None:
         self._skip_validation = config.skip_slack_token_validation
