@@ -1,5 +1,6 @@
 """Overlapping turns share one failure record per model key, and the record does not say
-which turn made the call, so it must decide a turn's outcome only when no other turn ran."""
+which turn made the call, so its last error decides a turn's outcome only when no other turn
+ran. A sentence the relay gave as a reply is recognised by its text, so it always does."""
 
 import json
 
@@ -86,7 +87,22 @@ def test_a_turn_alone_reports_a_spent_limit_instead_of_the_notice(proxy_and_adap
     proxy, adapter = proxy_and_adapter
 
     def turn():
-        proxy._record_terminal_llm_error("SPEND_LIMIT_REACHED", "key")
+        proxy._record_terminal_llm_error("SPEND_LIMIT_REACHED", "key", "spend limit notice")
+        return {"choices": [{"message": {"content": "spend limit notice"}}]}
+
+    replies, completions = _run_turn(monkeypatch, adapter, turn)
+
+    assert_that(replies, equal_to([]))
+    assert_that(completions, contains_exactly(has_entries(succeeded=False, error_code="SPEND_LIMIT_REACHED")))
+
+
+def test_a_turn_that_overlapped_another_still_fails_when_it_ends_with_the_notice(proxy_and_adapter, monkeypatch):
+    proxy, adapter = proxy_and_adapter
+    adapter._mark_turn_started("other")
+
+    def turn():
+        proxy._record_terminal_llm_error("SPEND_LIMIT_REACHED", "key", "spend limit notice")
+        _record(proxy, 401)
         return {"choices": [{"message": {"content": "spend limit notice"}}]}
 
     replies, completions = _run_turn(monkeypatch, adapter, turn)

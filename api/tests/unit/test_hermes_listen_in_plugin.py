@@ -878,7 +878,7 @@ def test_a_listening_turn_may_use_every_tool_by_default(plugin, tool) -> None:
     assert plugin._on_pre_tool_call(tool_name=tool) is None
 
 
-@pytest.mark.parametrize("tool", ["send_message", "clarify", "text_to_speech"])
+@pytest.mark.parametrize("tool", ["send_message", "clarify", "text_to_speech", "agentbarn_progress"])
 def test_a_listening_turn_speaks_only_through_post_to_room(plugin, tool) -> None:
     _listening_turn(plugin)
 

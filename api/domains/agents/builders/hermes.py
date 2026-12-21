@@ -383,6 +383,8 @@ def build_hermes_gateway_config(
             "tool_progress_grouping": "accumulate",
             "interim_assistant_messages": verbose_mode,
         }
+    for display in config["display"]["platforms"].values():
+        display["long_running_notifications"] = False
     listen_in = {
         "slack": slack_listen_in if native_slack else None,
         "discord": discord_listen_in if native_discord else None,

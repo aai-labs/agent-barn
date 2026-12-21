@@ -95,15 +95,19 @@ Member it chats with is covered in [Chat grants](chat-grants.md).
 When a model call fails during a turn, the Agent's in-pod model proxy records why, the
 same way it records a spent limit ([costs](costs.md)), and the failed turn's
 `error_message` says so in plain words: `MODEL_KEY_REJECTED` when the model service
-answers `401`, `MODEL_ACCESS_DENIED` for `403`, and `MODEL_UNAVAILABLE` for a `408`, a
-`5xx`, or when the service cannot be reached. Only `MODEL_UNAVAILABLE` is retried. Only
+answers `401`, `MODEL_CREDIT_EXHAUSTED` for `402`, `MODEL_ACCESS_DENIED` for `403`,
+`MODEL_NOT_FOUND` for `404`, `MODEL_BUSY` for `429`, and `MODEL_UNAVAILABLE` for a `408`, a
+`5xx`, or when the service cannot be reached. The proxy retries the last two itself before
+it gives up, and only those two make the turn retryable. Only
 failed chat completions are recorded, and the record is read only when the turn has
 already failed, so a call that failed and then succeeded on retry inside a successful
 turn changes nothing. The record holds the latest failure for each model key, and the
 runtimes give the proxy no way to tell which turn made the call. So it is used only for
 a turn during which no other Web Chat or email turn of the Agent ran; a turn that
 overlapped another keeps its own reply or error, and that error is classified as any
-other failure. Email turns get the same codes; native chat channels are unchanged.
+other failure. A turn that ends with a notice the proxy gave as a reply fails with that
+notice's code, overlapped or not
+([model proxy notices](../architecture/runtime-and-deployment.md#model-proxy-notices)). Email turns get the same codes, and native chat channels post the same words as a reply.
 
 ### When the Agent stops
 

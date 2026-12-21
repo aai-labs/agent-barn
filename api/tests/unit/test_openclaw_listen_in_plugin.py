@@ -79,6 +79,20 @@ def test_a_limited_room_event_run_cannot_use_tools_it_does_not_list(tool: str, t
     assert_that(results[1], has_entries(block=True))
 
 
+@pytest.mark.parametrize("session", [_SESSION, "agent:01a0bot:discord:channel:c1"])
+@pytest.mark.parametrize("config", [None, _LIMITED, {"allowedTools": {"main": ["agentbarn_progress"]}}])
+def test_a_room_event_run_never_posts_progress(session: str, config: dict | None, tmp_path: Path) -> None:
+    results = _run([_room_event_run("r1", session), _tool("agentbarn_progress", "r1", session)], tmp_path, config)
+
+    assert_that(results[1], has_entries(block=True))
+
+
+def test_a_mention_run_may_post_progress(tmp_path: Path) -> None:
+    results = _run([_mention_run("r1"), _tool("agentbarn_progress", "r1")], tmp_path)
+
+    assert_that(results[1], equal_to(None))
+
+
 @pytest.mark.parametrize("tool", ["message", "web_search"])
 def test_a_limited_room_event_run_can_post_and_use_its_listed_tools(tool: str, tmp_path: Path) -> None:
     results = _run([_room_event_run("r1"), _tool(tool, "r1")], tmp_path, _LIMITED)
