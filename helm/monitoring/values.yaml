@@ -726,11 +726,17 @@ prometheus:
         routes:
           # The 75% volume warning stays firing until someone frees space or
           # grows the volume, so it repeats every 12h, not 4h. Each Agent has
-          # its own alert, so a second volume filling still notifies at once,
-          # and one that keeps filling escalates to the critical rule, which
-          # keeps the 4h repeat. AgentsInErrorState stays at 4h: it is one
-          # count with no agent label, so a newly failed Agent only shows up
-          # at the next repeat.
+          # its own alert, so a second volume filling still notifies at the
+          # next group_interval (5m), and one that keeps filling escalates to
+          # the critical rule, which keeps the 4h repeat. AgentsInErrorState
+          # stays at 4h: it is one count with no agent label, so a newly
+          # failed Agent only shows up at the next repeat.
+          # Being on separate routes, the warning and the critical are
+          # separate Slack messages: crossing 90% posts the critical alone,
+          # falling back under 90% posts its resolve, and freeing the volume
+          # from above 90% posts two resolves. Inhibiting the warning while
+          # the critical fires would not merge them (tested on v0.33.1).
+          # tests/alertmanager_routes.txt pins which alert takes which route.
           - matchers:
               - alertname="AgentVolumeNearlyFull"
               - severity="warning"

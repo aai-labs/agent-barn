@@ -1,0 +1,16 @@
+# Which Alertmanager route each alert reaches, checked with
+# `amtool config routes test` against the rendered config.
+# <expected route> | <labels>
+# The route is the last line of amtool's --tree output without its receiver:
+# "default-route" for the root, or the child route's matchers as amtool
+# prints them. The route sets the repeat (values.yaml, alertmanager.config).
+
+# The 75% volume warning repeats every 12h.
+{alertname="AgentVolumeNearlyFull",severity="warning"} | alertname=AgentVolumeNearlyFull severity=warning org_name=org1 app=agent-x
+# The 90% critical keeps the root's 4h.
+default-route | alertname=AgentVolumeNearlyFull severity=critical org_name=org1 app=agent-x
+# One count with no agent label: a newly failed Agent only shows at the next
+# repeat, so it keeps 4h.
+default-route | alertname=AgentsInErrorState severity=warning
+default-route | alertname=PlatformVolumeNearlyFull severity=warning
+default-route | alertname=LiteLLMDown severity=critical
