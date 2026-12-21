@@ -70,5 +70,5 @@ Measured on staging. Every Hermes Agent had a browser tool set to use Firecrawl,
 - Whether an Agent with Browser off downloading a browser by itself is acceptable, or should later be prevented.
 - Until the Agent egress policy is on, whether Browser may be turned on beyond the trusted dashboard case. _Not decided._
 - Whether the public cluster's network plugin enforces NetworkPolicies; Talos's default does not. _Not checked._
-- Whether production allows unprivileged user namespaces, which Chrome's sandbox needs. _Checked on one staging node only._
+- Whether production allows unprivileged user namespaces, which Chrome's sandbox needs, and whether its pods show agent-browser signs of a container, which make it turn the sandbox off by itself ([Security](../features/agent-browser.md#security)). _Checked on staging only._
 - Whether the npm package and Chrome should be pinned by hash rather than by version and by Chrome for Testing's Stable. _Raised in review; not decided._
