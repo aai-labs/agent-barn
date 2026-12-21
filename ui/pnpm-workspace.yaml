@@ -1,6 +1,21 @@
 overrides:
   cross-spawn: 7.1.2
   proxy-addr: 2.0.8
+  # Security floors for transitive dependencies (2026-12-21 CVE scan).
+  "@modelcontextprotocol/sdk": 1.32.0
+  body-parser: 2.4.0
+  "brace-expansion@1": 1.1.20
+  "brace-expansion@5": 5.0.11
+  fast-uri: 3.1.7
+  follow-redirects: 1.16.2
+  js-yaml: 4.3.2
+  nanoid: 3.3.18
+  source-map-js: 1.2.2
+  systeminformation: 5.33.16
+  undici: 7.30.1
+  # @modelcontextprotocol/sdk 1.32.0 and zod-to-json-schema 3.25.2 both accept zod ^4;
+  # leaving the SDK's ^3.25 branch resolved pulled in the vulnerable zod 3.25.76.
+  zod: 4.6.7
 
 allowBuilds:
   msw: true
