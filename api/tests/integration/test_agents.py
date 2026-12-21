@@ -5093,7 +5093,8 @@ def test_start_hermes_agent_with_platform_firecrawl():
             config_map = k8s.create_config_map.call_args.args[1]
             cfg = _yaml.safe_load(config_map.data["hermes-config.yaml"])
             assert_that(cfg["web"], equal_to({"backend": "firecrawl"}))
-            assert_that(cfg["browser"], equal_to({"cloud_provider": "firecrawl"}))
+            # Our Firecrawl serves no browsers; the browser is the pod's own, or none.
+            assert_that(cfg["browser"], equal_to({"backend": "off", "cloud_provider": "local"}))
             secret = k8s.create_secret.call_args.args[1]
             assert_that(secret.string_data["FIRECRAWL_API_KEY"], equal_to("fc-platform-key"))
             assert_that(

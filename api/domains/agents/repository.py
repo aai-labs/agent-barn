@@ -2103,7 +2103,7 @@ class AgentRepository:
                     if persisted.agent_storage_size_id is not None
                     else self._lock_default_storage_size(session)
                 )
-                if storage_size is None or not storage_holds_browser(storage_size):
+                if storage_size is None or not storage_holds_browser(persisted.agent_type, storage_size):
                     raise AgentStorageTooSmallForBrowser(
                         storage_size.name if storage_size is not None else "its storage size",
                         set_by_platform=persisted.agent_storage_size_set_by_platform,
@@ -2413,7 +2413,7 @@ class AgentRepository:
                 persisted.browser_enabled
                 and not by_platform
                 and not chosen_earlier
-                and not storage_holds_browser(resulting)
+                and not storage_holds_browser(persisted.agent_type, resulting)
             ):
                 raise AgentStorageTooSmallForBrowser(resulting.name)
             provisioned = persisted.provisioned_storage_bytes

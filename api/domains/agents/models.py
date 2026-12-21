@@ -791,9 +791,9 @@ class Agent(BaseModel, table=True):
         default=None,
         sa_column=Column(JSONB, nullable=True),
     )
-    # The Organization turned Browser on: at its next start an OpenClaw Agent on a size with
-    # enough memory gets agent-browser and Chrome installed onto its volume and is told how to
-    # use them. See docs/features/agent-browser.md.
+    # The Organization turned Browser on: at its next start an Agent on a size with enough
+    # memory gets a headless Chrome, installed onto its volume (OpenClaw) or carried by its
+    # image (Hermes). See docs/features/agent-browser.md.
     browser_enabled: bool = SqlField(
         default=False,
         sa_column=Column(sa.Boolean(), nullable=False, server_default=sa.false()),
@@ -2191,8 +2191,8 @@ class AgentRead(PydanticBaseModel):
     #: Browser is on, but the Agent's size has less memory than a browser needs, so its next
     #: start gives it no browser.
     browser_size_too_small: bool = False
-    #: Browser is on, but the Agent's storage size has less room than a browser needs, so its
-    #: next start gives it no browser.
+    #: Browser is on, but the OpenClaw Agent's storage size has less room than a browser needs,
+    #: so its next start gives it no browser.
     browser_storage_too_small: bool = False
     #: The tools a listen-in turn may use: null means all of the Agent's tools, a list only
     #: those, plus the tool the Agent posts with.

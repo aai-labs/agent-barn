@@ -4,13 +4,13 @@ The contract under test (docs/features/agent-browser.md):
 
 - only Organization Owners and Admins (`agent.browser.manage`) turn it on or off, never Agent
   Owners or Editors; an Agent the caller cannot see is not found;
-- turning it on needs an OpenClaw Agent (400) on a size with at least a 2Gi memory limit and a
+- turning it on needs a size with at least a 2Gi memory limit and, for an OpenClaw Agent, a
   storage size of at least 2Gi (409, naming the smallest the Organization can choose that has it);
 - while it is on, the Organization cannot choose a size or storage size under that (409); a
   Platform Administrator's override can, and the Agent then starts without a browser;
 - a change never stops the Agent: it applies at the next start, and `pending_browser` says so;
-- a start with it gives the pod the install script and the AGENTS.md section, a start
-  without it neither;
+- a start with it gives an OpenClaw pod the install script and the AGENTS.md section, and points
+  a Hermes pod at its image's Chrome; a start without it does none of that;
 - every change leaves one audit Event, and an unchanged save none.
 """
 
@@ -18,11 +18,13 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
 import pytest
+import yaml
 from fastapi import status
 from hamcrest import assert_that, contains_string, equal_to, has_entries, has_item, has_key, has_length, is_not, not_
 
 from api.domains.agent_sizes.models import GIB, MIB, AgentSize, OrganizationAgentSize
 from api.domains.agent_storage_sizes.models import AgentStorageSize, OrganizationAgentStorageSize
+from api.domains.agents.builders import HERMES_BROWSER_ENV
 from api.domains.agents.models import Agent, AgentStatus, AgentType
 from api.domains.agents.repository import (
     AgentRepository,
@@ -340,14 +342,65 @@ def test_turning_it_on_needs_a_size_with_enough_memory_and_names_it():
             assert_that(response.json(), has_entries(browser_enabled=True, browser_size_too_small=False))
 
 
-def test_a_hermes_agent_cannot_turn_it_on():
+def test_a_hermes_agent_needs_the_memory_but_not_the_storage():
     with given([*_GIVEN, there_is_an_agent(agent_type=AgentType.HERMES)]) as context:
+        owner = context.access_token
+        medium = _size(context, "Medium")
+        roomy = _storage(context, "Roomy")
+        _allow(context, medium)
+        _allow_storage(context, roomy)
+
+        with when("the Hermes Agent is on the default size, with a 1Gi limit"):
+            response = _set_browser(context, owner, True)
+
+        with then("it is refused, naming a size that holds a browser"):
+            assert_that(response.status_code, equal_to(status.HTTP_409_CONFLICT))
+            assert_that(response.json()["detail"], contains_string("Choose Medium or bigger"))
+
+        with when("it is on Medium, still with the default 1Gi storage"):
+            assert_that(_set_size(context, owner, medium.id).status_code, equal_to(status.HTTP_200_OK))
+            response = _set_browser(context, owner, True)
+
+        with then("Browser is on, and nothing says its storage is too small"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+            assert_that(response.json(), has_entries(browser_enabled=True, browser_storage_too_small=False))
+
+        with when("the Owner picks a bigger storage size and goes back to the default"):
+            assert_that(_set_storage(context, owner, roomy.id).status_code, equal_to(status.HTTP_200_OK))
+            response = _set_storage(context, owner, None)
+
+        with then("Browser does not stand in the way"):
+            assert_that(response.status_code, equal_to(status.HTTP_200_OK))
+
+
+def test_a_hermes_agent_is_pointed_at_its_images_chrome_only_with_browser_on():
+    with given([*_GIVEN, there_is_an_agent(agent_type=AgentType.HERMES)]) as context:
+        owner = context.access_token
         _on_size(context, _size(context, "Medium"))
+        agent_url = f"{_AGENTS}/{context.agent.id}"
+        k8s = context.injector.get(KubernetesClient)
 
-        response = _set_browser(context, context.access_token, True)
+        with when("it starts with Browser off"):
+            context.client.post(f"{agent_url}/start", headers=_auth(owner))
 
-        assert_that(response.status_code, equal_to(status.HTTP_400_BAD_REQUEST))
-        assert_that(response.json()["detail"], contains_string("OpenClaw"))
+        with then("Hermes is told of no Chrome, and to use neither Browser Use mode nor a cloud browser"):
+            config = yaml.safe_load(_started_config_map(context)["hermes-config.yaml"])
+            assert_that(config["browser"], equal_to({"backend": "off", "cloud_provider": "local"}))
+            secret = k8s.create_secret.call_args.args[1].string_data
+            assert_that(secret, not_(has_key("AGENT_BROWSER_EXECUTABLE_PATH")))
+            assert_that(_stored_agent(context).running_browser, equal_to(False))
+
+        with when("Browser is turned on and it restarts"):
+            assert_that(_set_browser(context, owner, True).json(), has_entries(pending_browser=True))
+            context.client.post(f"{agent_url}/stop", headers=_auth(owner))
+            context.client.post(f"{agent_url}/start", headers=_auth(owner))
+
+        with then("it is pointed at the image's Chrome, with nothing to install"):
+            secret = k8s.create_secret.call_args.args[1].string_data
+            assert_that(secret, has_entries(HERMES_BROWSER_ENV))
+            assert_that(secret["AGENT_BROWSER_ARGS"], not_(contains_string("--no-sandbox")))
+            assert_that(_started_config_map(context), not_(has_key("browser-setup.sh")))
+            assert_that(_stored_agent(context).running_browser, equal_to(True))
 
 
 def test_while_it_is_on_the_organization_cannot_choose_a_smaller_size_but_the_platform_can():
