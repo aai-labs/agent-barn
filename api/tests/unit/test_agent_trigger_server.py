@@ -7,6 +7,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -366,7 +367,7 @@ def _step_reports(monkeypatch, trigger_server, reply=None, error=None, runtime="
     def run(*args, **kwargs):
         if error:
             raise error
-        return reply
+        return next(reply) if isinstance(reply, Iterator) else reply
 
     monkeypatch.setattr(trigger_server, "_post_json", post)
     monkeypatch.setattr(trigger_server, "_hermes_step", run)
@@ -449,6 +450,19 @@ def test_malformed_result_is_corrected_without_repeating_work(monkeypatch, trigg
     trigger_server._run_workflow_step("a", "token", "http://api/attempts/a")
     assert len(prompts) == 2 and "Do not use tools or repeat any work" in prompts[1]
     assert reports == [("failure", {"reason": "Not done", "retryable": False})]
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_a_correction_the_model_refuses_fails_with_that_reason(monkeypatch, trigger_server, tmp_path, runtime) -> None:
+    marker = tmp_path / "marker.json"
+    given = {"code": "SPEND_LIMIT_REACHED", "text": _NOTICE, "at": time.time() + 1}
+    marker.write_text(json.dumps({**given, "replies": [given]}))
+    monkeypatch.setattr(trigger_server, "_LLM_ERROR_MARKER", str(marker))
+    replies = iter(['{"summary": "Done", "criteria_met": false', _NOTICE])
+
+    reports = _step_reports(monkeypatch, trigger_server, reply=replies, runtime=runtime)
+
+    assert reports == [("failure", {"reason": _NOTICE, "needs_attention": False})]
 
 
 def test_uncorrectable_result_fails_without_another_attempt(monkeypatch, trigger_server) -> None:

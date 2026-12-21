@@ -5,6 +5,7 @@ A budget rejection arrives as a 400 whose error type is `budget_exceeded`, and i
 upstream text names an internal team id — replacing it is the point.
 """
 
+import http.client
 import itertools
 import json
 import os
@@ -20,7 +21,7 @@ import urllib.request
 from collections.abc import Callable
 from contextlib import contextmanager
 from enum import StrEnum
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -69,9 +70,19 @@ PROVIDER_OUT_OF_CREDIT_MESSAGE = (
     "The model provider's account has run out of credit. Ask a Platform Administrator to add credit."
 )
 PROVIDER_OUT_OF_CREDIT_BODY = {"error": {"message": "Insufficient credits", "type": "insufficient_quota"}}
-_RETRY_DELAYS = {
-    "hermes": {"(2, 5)": "(0.1, 0.1)", "(5, 10, 15)": "(0.1, 0.1, 0.1)"},
-    "openclaw": {"[2_000, 5_000]": "[100, 100]", "[5_000, 10_000, 15_000]": "[100, 100, 100]"},
+_SHORT_DELAYS = {
+    "hermes": {
+        "(2, 5)": "(0.1, 0.1)",
+        "(5, 10, 15)": "(0.1, 0.1, 0.1)",
+        "_SILENCE_SECONDS = 120": "_SILENCE_SECONDS = 1",
+        "_ANSWER_WITHIN_SECONDS = 280": "_ANSWER_WITHIN_SECONDS = 2.9",
+    },
+    "openclaw": {
+        "[2_000, 5_000]": "[100, 100]",
+        "[5_000, 10_000, 15_000]": "[100, 100, 100]",
+        "SILENCE_MS = 120_000": "SILENCE_MS = 1_000",
+        "ANSWER_WITHIN_MS = 280_000": "ANSWER_WITHIN_MS = 2_900",
+    },
 }
 UPSTREAM_BODY = {"error": {"message": "upstream text", "type": "upstream"}}
 WITH_TOOLS = {"model": "litellm/m", "tools": [{"type": "function"}], "messages": [{"role": "user", "content": "hi"}]}
@@ -163,6 +174,65 @@ def _upstream(status: int, payload: dict, *later: tuple[int, dict], calls: list[
         server.shutdown()
 
 
+@contextmanager
+def _faulty_upstream(answer: Callable[[BaseHTTPRequestHandler, threading.Event], None], calls: list[bytes]):
+    over = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            calls.append(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            answer(self, over)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        over.set()
+        server.shutdown()
+        server.server_close()
+
+
+def _begin(handler: BaseHTTPRequestHandler, status: int, length: int, text: bytes) -> None:
+    handler.send_response(status)
+    handler.send_header("Content-Type", "text/event-stream")
+    handler.send_header("Content-Length", str(length))
+    handler.end_headers()
+    handler.wfile.write(text)
+    handler.wfile.flush()
+
+
+def _silent(_handler: BaseHTTPRequestHandler, over: threading.Event) -> None:
+    over.wait(20)
+
+
+def _error_cut_off(handler: BaseHTTPRequestHandler, _over: threading.Event) -> None:
+    _begin(handler, 503, 100, b"part")
+
+
+def _error_stalled(handler: BaseHTTPRequestHandler, over: threading.Event) -> None:
+    _begin(handler, 503, 100, b"part")
+    over.wait(20)
+
+
+def _stream_cut_off(handler: BaseHTTPRequestHandler, _over: threading.Event) -> None:
+    _begin(handler, 200, 100, b"data: a\n\n")
+
+
+def _stream_paused(handler: BaseHTTPRequestHandler, over: threading.Event) -> None:
+    _begin(handler, 200, 18, b"data: a\n\n")
+    over.wait(1.6)
+    handler.wfile.write(b"data: b\n\n")
+
+
+def _slow_answer(handler: BaseHTTPRequestHandler, over: threading.Event) -> None:
+    over.wait(1.6)
+    _begin(handler, 200, 2, b"{}")
+
+
 class _Start(StrEnum):
     READY = "ready"
     PORT_IN_USE = "port in use"
@@ -233,7 +303,7 @@ def _launch(command: list[str], env_for: Callable[[], tuple[dict[str, str], int]
 def _with_short_delays(runtime: str, folder: Path) -> Path:
     source = _HERMES if runtime == "hermes" else _OPENCLAW
     text = source.read_text(encoding="utf-8")
-    for delay, short in _RETRY_DELAYS[runtime].items():
+    for delay, short in _SHORT_DELAYS[runtime].items():
         assert_that(text.count(delay), equal_to(1), delay)
         text = text.replace(delay, short)
     script = folder / source.name
@@ -538,6 +608,53 @@ def test_an_unreachable_model_service_is_answered_in_plain_words(runtime, tmp_pa
         status, _, events = _post_stream(proxy, tools=WITH_TOOLS["tools"])
     text = "".join(json.loads(event)["choices"][0]["delta"].get("content") or "" for event in events[:-1])
     assert_that((status, text), equal_to((200, _notice("MODEL_UNAVAILABLE"))))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+@pytest.mark.parametrize(("fault", "model_calls"), [(_silent, 2), (_error_cut_off, 3), (_error_stalled, 2)])
+def test_a_model_service_that_stops_talking_is_answered_in_plain_words(runtime, fault, model_calls, tmp_path):
+    calls: list[bytes] = []
+    payload = json.dumps(WITH_TOOLS).encode()
+    with (
+        _faulty_upstream(fault, calls) as target,
+        _proxy(runtime, target, script=_with_short_delays(runtime, tmp_path)) as proxy,
+    ):
+        status, body = _post(proxy, payload=payload)
+    assert_that((status, body["model"]), equal_to((200, "agentbarn-notice")))
+    assert_that(body["choices"][0]["message"]["content"], equal_to(_notice("MODEL_UNAVAILABLE")))
+    assert_that(calls, equal_to([payload] * model_calls))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_the_runtime_is_told_when_a_streamed_answer_is_cut_off(runtime, tmp_path):
+    calls: list[bytes] = []
+    with (
+        _faulty_upstream(_stream_cut_off, calls) as target,
+        _proxy(runtime, target, script=_with_short_delays(runtime, tmp_path)) as proxy,
+        pytest.raises((http.client.IncompleteRead, ConnectionError)),
+    ):
+        _post_stream(proxy, tools=WITH_TOOLS["tools"])
+    assert_that(len(calls), equal_to(1))
+
+
+def test_openclaws_streamed_answer_may_pause(tmp_path):
+    calls: list[bytes] = []
+    with (
+        _faulty_upstream(_stream_paused, calls) as target,
+        _proxy("openclaw", target, script=_with_short_delays("openclaw", tmp_path)) as proxy,
+    ):
+        status, _, events = _post_stream(proxy, tools=WITH_TOOLS["tools"])
+    assert_that((status, events, len(calls)), equal_to((200, ["a", "b"], 1)))
+
+
+def test_a_slow_helper_call_is_left_to_openclaw(tmp_path):
+    calls: list[bytes] = []
+    with (
+        _faulty_upstream(_slow_answer, calls) as target,
+        _proxy("openclaw", target, script=_with_short_delays("openclaw", tmp_path)) as proxy,
+    ):
+        status, body = _post(proxy, payload=json.dumps({**WITH_TOOLS, "tools": []}).encode())
+    assert_that((status, body, len(calls)), equal_to((200, {}, 1)))
 
 
 @pytest.mark.parametrize("runtime", ["hermes", "openclaw"])

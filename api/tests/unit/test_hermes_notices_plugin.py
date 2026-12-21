@@ -163,6 +163,13 @@ def test_a_new_turn_starts_again_and_the_same_turn_does_not(plugin) -> None:
     assert_that(_post(plugin), has_entries(success=True))
 
 
+def test_a_background_review_leaves_the_turn_alone(plugin) -> None:
+    _post(plugin)
+    plugin._on_pre_llm_call(session_id=_SESSION, turn_id="r1", platform="slack", parent_session_id=_SESSION)
+
+    assert_that(_post(plugin), has_key("error"))
+
+
 @pytest.mark.parametrize("outcome", ["not_in_channel", RuntimeError("down")])
 def test_a_failed_post_does_not_count(plugin, ledger, outcome) -> None:
     plugin.outcomes = [outcome]
@@ -252,6 +259,15 @@ def test_ten_minutes_after_a_post_the_agent_is_reminded_to_post_an_update(plugin
     assert_that(_result(plugin), ends_with(plugin._UPDATE_REMINDER))
     _post(plugin)
     assert_that(_reminded(plugin), equal_to([False]))
+
+
+def test_an_agent_that_needed_both_start_reminders_is_still_reminded_to_post_an_update(plugin) -> None:
+    plugin.now += _MINUTE
+    assert_that(_reminded(plugin, 2), equal_to([True, True]))
+    _post(plugin)
+    plugin.now += 10 * _MINUTE
+
+    assert_that(_result(plugin), ends_with(plugin._UPDATE_REMINDER))
 
 
 def test_no_reminder_follows_the_last_update(plugin) -> None:

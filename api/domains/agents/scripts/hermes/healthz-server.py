@@ -50,6 +50,8 @@ _MODEL_NOTICES = {
     _MODEL_BUSY: "The model service is busy right now, so this agent could not reply. Try again in a few minutes.",
 }
 _RETRY_DELAYS_SECONDS = {_MODEL_UNAVAILABLE: (2, 5), _MODEL_BUSY: (5, 10, 15)}
+_SILENCE_SECONDS = 120
+_ANSWER_WITHIN_SECONDS = 280
 _SCHEDULED_RUN = "You are running as a scheduled cron job"
 _TERMINAL_LLM_ERRORS: dict[int, str] = {
     401: "LLM API key is invalid or expired. Check your API key configuration.",
@@ -457,7 +459,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         host = target.hostname or "localhost"
         port = target.port or (443 if use_ssl else 80)
         connection = http.client.HTTPSConnection if use_ssl else http.client.HTTPConnection
-        conn = connection(host, port, timeout=120)
+        conn = connection(host, port, timeout=_SILENCE_SECONDS)
         headers = {key: self.headers[key] for key in self.headers if key.lower() not in ("host", "transfer-encoding")}
         try:
             conn.request(self.command, self.path, body=body, headers=headers)
@@ -492,6 +494,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             content_length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(content_length) if content_length > 0 else None
 
+            started = time.monotonic()
             attempt = 0
             while True:
                 buffered: bytes | None = None
@@ -511,7 +514,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 if notice_code is None or (status is not None and _budget_message(buffered or b"")):
                     break
                 delays = _RETRY_DELAYS_SECONDS.get(notice_code, ())
-                if attempt == len(delays):
+                delay = delays[attempt] if attempt < len(delays) else None
+                waited = time.monotonic() - started
+                if delay is None or waited + delay + _SILENCE_SECONDS > _ANSWER_WITHIN_SECONDS:
                     notice = _MODEL_NOTICES[notice_code]
                     _record_terminal_llm_error(notice_code, _api_key(self.headers), notice)
                     headers_sent = True
@@ -521,7 +526,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     return
                 if conn:
                     conn.close()
-                if self._runtime_hung_up_within(delays[attempt]):
+                if self._runtime_hung_up_within(delay):
                     return
                 attempt += 1
 

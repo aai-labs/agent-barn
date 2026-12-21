@@ -45,6 +45,15 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 
 ## Changes
 
+### 2026-12-21 — AF-570 — S3b, silent model service
+
+- Fixed: on OpenClaw, a model service that accepted the call and then went silent, or whose
+  error response was cut off, never got a plain reply. It now does
+  ([model proxy notices](../../architecture/runtime-and-deployment.md#model-proxy-notices)).
+- Fixed: OpenClaw is now told when the connection drops in the middle of a streamed reply.
+- Changed: on both runtimes, the reply about a silent service comes after about 4 minutes.
+  On Hermes it took about 6.
+
 ### 2026-12-21 — AF-570 — S3b, plain failure replies in chat apps
 
 - Added: when a model call fails, the Agent replies in the same chat in plain words, on both

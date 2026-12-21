@@ -45,6 +45,8 @@ const MODEL_NOTICES = {
     'The model service is busy right now, so this agent could not reply. Try again in a few minutes.',
 };
 const RETRY_DELAYS_MS = { [MODEL_UNAVAILABLE]: [2_000, 5_000], [MODEL_BUSY]: [5_000, 10_000, 15_000] };
+const SILENCE_MS = 120_000;
+const ANSWER_WITHIN_MS = 280_000;
 const SCHEDULED_RUN = /^\[cron:\S+ /m;
 const TERMINAL_LLM_ERRORS = {
   401: 'LLM API key is invalid or expired. Check your API key configuration.',
@@ -488,7 +490,7 @@ if (LITELLM_PROXY_TARGET) {
       path: clientReq.url,
       method: clientReq.method,
       headers: { ...clientReq.headers, host: targetUrl.host },
-      timeout: 120_000,
+      timeout: SILENCE_MS,
     };
 
     const whenRequestRead = (next) => {
@@ -505,13 +507,15 @@ if (LITELLM_PROXY_TARGET) {
       clientRes.end(completion.body);
     };
 
+    const startedAt = Date.now();
     let retryTimer = null;
     clientRes.on('close', () => clearTimeout(retryTimer));
 
     const retryOrAnswer = (code, attempt) => {
       if (clientRes.destroyed) return;
       const delay = RETRY_DELAYS_MS[code]?.[attempt];
-      if (delay !== undefined) {
+      const inTime = Date.now() - startedAt + delay + SILENCE_MS <= ANSWER_WITHIN_MS;
+      if (delay !== undefined && inTime) {
         retryTimer = setTimeout(() => callUpstream(attempt + 1).end(requestBody()), delay);
         return;
       }
@@ -521,7 +525,34 @@ if (LITELLM_PROXY_TARGET) {
     };
 
     const callUpstream = (attempt) => {
+      let answering = false;
+      let streaming = false;
+      let failed = false;
+      const fail = () => whenRequestRead(() => {
+        if (failed) return;
+        failed = true;
+        if (!clientRes.headersSent && !clientRes.destroyed) {
+          const failureCode = modelFailureCode(clientReq.url, null);
+          if (failureCode) recordTerminalLlmError(failureCode, clientReq.headers.authorization);
+          if (failureCode && isAnswerable(requestBody())) {
+            retryOrAnswer(failureCode, attempt);
+            return;
+          }
+          const body = JSON.stringify({
+            error: { message: 'LLM proxy upstream unreachable', type: null, param: null, code: '502' }
+          });
+          clientRes.writeHead(502, {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(body),
+          });
+          clientRes.end(body);
+        } else {
+          clientRes.destroy();
+        }
+      });
       const upstreamReq = targetModule.request(opts, (upstreamRes) => {
+        answering = true;
+        upstreamRes.on('error', fail);
         const failureCode = modelFailureCode(clientReq.url, upstreamRes.statusCode);
         if (failureCode) recordTerminalLlmError(failureCode, clientReq.headers.authorization);
         const mapped = TERMINAL_LLM_ERRORS[upstreamRes.statusCode];
@@ -567,31 +598,17 @@ if (LITELLM_PROXY_TARGET) {
             clientRes.end(body);
           }));
         } else {
+          streaming = true;
           clientRes.writeHead(upstreamRes.statusCode, upstreamRes.headers);
           upstreamRes.pipe(clientRes);
         }
       });
 
-      upstreamReq.on('error', () => whenRequestRead(() => {
-        if (!clientRes.headersSent && !clientRes.destroyed) {
-          const failureCode = modelFailureCode(clientReq.url, null);
-          if (failureCode) recordTerminalLlmError(failureCode, clientReq.headers.authorization);
-          if (failureCode && isAnswerable(requestBody())) {
-            retryOrAnswer(failureCode, attempt);
-            return;
-          }
-          const body = JSON.stringify({
-            error: { message: 'LLM proxy upstream unreachable', type: null, param: null, code: '502' }
-          });
-          clientRes.writeHead(502, {
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(body),
-          });
-          clientRes.end(body);
-        } else {
-          clientRes.destroy();
-        }
-      }));
+      upstreamReq.on('error', fail);
+      upstreamReq.on('timeout', () => {
+        if (streaming || !(answering || isAnswerable(requestBody()))) return;
+        upstreamReq.destroy(new Error('model service silent'));
+      });
       return upstreamReq;
     };
 

@@ -416,11 +416,14 @@ Every model call goes through a small proxy in the Agent's pod (`healthz-server.
 | `402` | Answers at once | `MODEL_CREDIT_EXHAUSTED` |
 | `403` | Answers at once | `MODEL_ACCESS_DENIED` |
 | `404` | Answers at once | `MODEL_NOT_FOUND` |
-| `408`, `5xx`, no connection | Retries after 2 and 5 seconds, then answers | `MODEL_UNAVAILABLE` |
+| `408`, `5xx`, no connection, an error response that is cut off | Retries after 2 and 5 seconds, then answers | `MODEL_UNAVAILABLE` |
+| No response for 120 seconds, or an error response that stalls that long | Retries once, then answers after about 4 minutes | `MODEL_UNAVAILABLE` |
 | `429` | Retries after 5, 10 and 15 seconds, then answers | `MODEL_BUSY` |
 | `400`, `422` | Passes the error on, because the runtimes use it to repair a request, such as one that is too long | None |
 
-Each notice has the same words as the code's text in `api/domains/communications/error_details.py`; `test_agent_llm_error_proxy.py` keeps them identical. The proxy stops retrying when the runtime hangs up.
+Each notice has the same words as the code's text in `api/domains/communications/error_details.py`; `test_agent_llm_error_proxy.py` keeps them identical. The proxy stops retrying when the runtime hangs up, or when another try could end more than 280 seconds after the first began: OpenClaw stops waiting for a first response after 5 minutes.
+
+The proxy can't answer once a reply has started streaming. If the connection drops then, it closes the runtime's connection too, and the runtime handles the error.
 
 Except for a spent limit, the proxy only answers a request that offers tools and isn't a scheduled run. Helper calls, such as chat titles, offer no tools and keep their error, and so do scheduled runs. It recognises a scheduled run by the runtime's own opening line: "You are running as a scheduled cron job" on Hermes, `[cron:<id> <name>]` on OpenClaw. On OpenClaw a request over 8 MB also keeps its error.
 
