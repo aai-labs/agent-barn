@@ -1086,6 +1086,11 @@
   ],
   [
     "GET",
+    "/platform/environment-health/status",
+    "get_environment_status_platform_environment_health_status_get"
+  ],
+  [
+    "GET",
     "/platform/environment-health/storage",
     "get_storage_health_platform_environment_health_storage_get"
   ],

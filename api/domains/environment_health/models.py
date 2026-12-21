@@ -424,12 +424,21 @@ class SectionRead(PydanticBaseModel):
     sources: list[EnvironmentSourceRead] = Field(default_factory=list)
 
 
-class EnvironmentHealthRead(SectionRead):
-    """The overview: whether the environment is healthy, and where to look when it is not."""
+class EnvironmentStatusRead(SectionRead):
+    """Whether the environment is healthy, and where to look when it is not.
+
+    The worst of every part, so it reads what they all read; it has its own request so the
+    overview never waits for it.
+    """
 
     level: HealthLevel
     # The other parts that hold something behind the level.
     attention: list[HealthSection] = Field(default_factory=list)
+
+
+class EnvironmentHealthRead(SectionRead):
+    """The overview: the namespace's capacity, the platform's services and the alerts firing."""
+
     # The window each capacity line's `peak` covers.
     peak_window_hours: int
     # The build the platform's services run, when their Deployments carry one.

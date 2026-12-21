@@ -8,6 +8,7 @@ from api.domains.auth.utils import require_platform_admin
 from api.domains.environment_health.models import (
     AgentsHealthRead,
     EnvironmentHealthRead,
+    EnvironmentStatusRead,
     StorageHealthRead,
     WorkloadsHealthRead,
 )
@@ -27,6 +28,11 @@ Service = Annotated[EnvironmentHealthService, Injected(EnvironmentHealthService)
 @platform_environment_health_router.get("", response_model=EnvironmentHealthRead)
 def get_environment_health(context: PlatformAdmin, service: Service):
     return service.get_overview()
+
+
+@platform_environment_health_router.get("/status", response_model=EnvironmentStatusRead)
+def get_environment_status(context: PlatformAdmin, service: Service):
+    return service.get_status()
 
 
 @platform_environment_health_router.get("/agents", response_model=AgentsHealthRead)

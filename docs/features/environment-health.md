@@ -12,12 +12,13 @@ The page has four parts, each with its own route behind `require_platform_admin`
 
 | Route | Read model | Gives |
 | --- | --- | --- |
-| `GET /api/v1/platform/environment-health` | `EnvironmentHealthRead` | The level and which other parts need a look (`attention`), capacity, platform services with the deployed build, firing alerts |
+| `GET /api/v1/platform/environment-health` | `EnvironmentHealthRead` | Capacity, platform services with the deployed build, firing alerts |
+| `GET …/environment-health/status` | `EnvironmentStatusRead` | The level and which other parts need a look (`attention`) |
 | `GET …/environment-health/agents` | `AgentsHealthRead` | Failed Agents, unhealthy runtimes, scheduled backups, idle Agents |
 | `GET …/environment-health/workloads` | `WorkloadsHealthRead` | Pods, scheduled jobs, Warning Events |
 | `GET …/environment-health/storage` | `StorageHealthRead` | Volume claims by owner, how full each volume is |
 
-The level is the worst of every part, so the overview reads what all of them read except what never decides it: the idle Agents and a stopped Agent's last volume figure. The data is classed as Platform Oversight Data in [`2026-10-20-environment-health-as-platform-oversight-data.md`](../adr/2026-10-20-environment-health-as-platform-oversight-data.md), which also lists what the read model may and may not carry; [`2026-11-12-environment-health-history-schedules-and-idle-agents.md`](../adr/2026-11-12-environment-health-history-schedules-and-idle-agents.md) classifies the peaks, restart history, builds, scheduled jobs, backups and idle Agents.
+The level is the worst of every part, so `status` reads what all of them read except what never decides it: the idle Agents and a stopped Agent's last volume figure. The data is classed as Platform Oversight Data in [`2026-10-20-environment-health-as-platform-oversight-data.md`](../adr/2026-10-20-environment-health-as-platform-oversight-data.md), which also lists what the read model may and may not carry; [`2026-11-12-environment-health-history-schedules-and-idle-agents.md`](../adr/2026-11-12-environment-health-history-schedules-and-idle-agents.md) classifies the peaks, restart history, builds, scheduled jobs, backups and idle Agents.
 
 ## Sources
 
@@ -95,7 +96,8 @@ AF-544. The API's `volume-alerts` job (every 10 minutes) runs the Agents' pass (
 ## Speed
 
 - A part's cluster lists and Prometheus queries run at once (`ConcurrentReads` in `reads.py`), so it loads in about the time of its slowest read plus the database reads after it.
-- The 24-hour peaks and the 7-day restart history are the most expensive queries, and slow each other down on a small Prometheus. Each process reuses its last answer for five minutes (`history.py`), so a new restart problem, or a past peak, can take that long to show. Current capacity, services, alerts and pods' own state are read on every load. A failed read is not reused.
+- The overview shows capacity, services and alerts from its own request and the level from `status`, each with its own loading state. The overview never reads the kubelets, the restart history or volume usage, so a node that does not answer, or the history being read afresh, holds only the level banner.
+- The 24-hour peaks and the 7-day restart history are the most expensive queries, and slow each other down on a small Prometheus. Each process reuses its last answer for five minutes (`history.py`), so a new restart problem, or a past peak, can take that long to show. With several API replicas each keeps its own, so the first load on each replica in a window reads afresh, and two replicas can briefly show different peaks. Current capacity, services, alerts and pods' own state are read on every load. A failed read is not reused.
 - `agentbarn_environment_health_read_seconds` on the API's `/metrics` times every read by name (`read`), failed ones included and reused answers left out. Find the slowest with `histogram_quantile(0.95, sum by (read, le) (rate(agentbarn_environment_health_read_seconds_bucket[1h])))`.
 
 ## Known gaps
