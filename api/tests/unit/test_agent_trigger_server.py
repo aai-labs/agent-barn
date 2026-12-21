@@ -1,8 +1,10 @@
 import ast
+import hashlib
 import importlib.util
 import json
 import runpy
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -10,6 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+_NOTICE = "A model spend limit has been reached, so this agent cannot reply right now."
 _SCRIPT = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "agent-trigger-server.py"
 
 
@@ -379,6 +382,43 @@ def test_a_completed_step_reports_the_agents_summary(monkeypatch, trigger_server
     reports = _step_reports(monkeypatch, trigger_server, reply=reply, runtime=runtime)
     assert reports == [("result", {"summary": "Found 3 leads", "criteria_met": True})]
     assert "a" not in trigger_server._STEPS
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+@pytest.mark.parametrize(
+    ("reply", "refused_ago", "refused"),
+    [
+        (_NOTICE, 0, True),
+        (f"Looking at the leads.\n\n{_NOTICE}", 0, True),
+        ("Found 3 leads.", 0, False),
+        (_NOTICE, 3600, False),
+    ],
+)
+def test_a_step_that_ends_with_the_relays_sentence_fails_with_it_as_the_reason(
+    monkeypatch, trigger_server, tmp_path, runtime, reply, refused_ago, refused
+) -> None:
+    marker = tmp_path / "marker.json"
+    given = {"code": "SPEND_LIMIT_REACHED", "text": _NOTICE, "at": time.time() + 1 - refused_ago}
+    marker.write_text(json.dumps({**given, "replies": [given]}))
+    monkeypatch.setattr(trigger_server, "_LLM_ERROR_MARKER", str(marker))
+
+    reports = _step_reports(monkeypatch, trigger_server, reply=reply, runtime=runtime)
+
+    if refused:
+        assert reports == [("failure", {"reason": _NOTICE, "needs_attention": False})]
+    else:
+        assert reports == [("result", {"summary": reply, "criteria_met": True})]
+
+
+@pytest.mark.parametrize("env", [{"GATEWAY_MULTIPLEX_PROFILES": "1"}, {"RUNTIME_SESSION_PREFIX": "agent:main:"}])
+def test_a_bots_trigger_server_reads_the_record_of_its_own_key(monkeypatch, env) -> None:
+    keys = {"OPENAI_API_KEY": "sk-bot", "LITELLM_API_KEY": "sk-bot"}
+    for name, value in {**keys, **env, "AGENTBARN_LLM_ERROR_MARKER": "/tmp/marker.json"}.items():
+        monkeypatch.setenv(name, value)
+
+    module = runpy.run_path(str(_SCRIPT))
+
+    assert module["_LLM_ERROR_MARKER"] == f"/tmp/marker.json.{hashlib.sha256(b'sk-bot').hexdigest()[:16]}"
 
 
 def test_plain_prose_still_counts_as_the_step_summary(monkeypatch, trigger_server) -> None:

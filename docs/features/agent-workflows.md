@@ -656,7 +656,7 @@ rejected rather than silently truncated.
 The trigger server starts a new runtime session (`workflow-<attempt id>`): Hermes
 through `/v1/runs` with its event stream, OpenClaw through
 `/v1/chat/completions`. The Agent replies with a JSON summary; plain prose is
-accepted as the summary. Malformed result envelopes receive one correction turn in the same session, instructing the Agent not to repeat work or use tools. If correction fails, the attempt reports a non-retryable failure rather than recording malformed output as successful prose. Machine routes at `/workflow-runtime/v1/attempts/{id}`
+accepted as the summary. A step whose reply is a [model proxy notice](../architecture/runtime-and-deployment.md#model-proxy-notices), such as a spent limit, fails with that notice as the reason. Malformed result envelopes receive one correction turn in the same session, instructing the Agent not to repeat work or use tools. If correction fails, the attempt reports a non-retryable failure rather than recording malformed output as successful prose. Machine routes at `/workflow-runtime/v1/attempts/{id}`
 (`handoff`, `result`, `failure`) are outside the product API and public discovery.
 A derived capability binds one attempt/generation. Handoff and outcome admission
 check current initiator authority, Agent lifecycle, generation, attempt state and

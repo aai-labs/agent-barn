@@ -126,16 +126,18 @@ def _free_port() -> int:
 
 
 @contextmanager
-def _upstream(status: int, payload: dict):
+def _upstream(status: int, payload: dict, *later: tuple[int, dict]):
     """Stands in for the proxy that would answer the Agent's model call."""
+    answers = [(status, payload), *later]
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
             pass
 
         def do_POST(self) -> None:
-            body = json.dumps(payload).encode()
-            self.send_response(status)
+            answer_status, answer = answers.pop(0) if len(answers) > 1 else answers[0]
+            body = json.dumps(answer).encode()
+            self.send_response(answer_status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -290,6 +292,8 @@ def test_a_budget_rejection_is_rewritten_for_the_user(runtime, upstream_status):
     message = body["choices"][0]["message"]["content"]
     assert_that(message, equal_to(SPEND_LIMIT_MESSAGE))
     assert_that(body["choices"][0]["finish_reason"], equal_to("stop"))
+    assert_that(body["model"], equal_to("agentbarn-notice"))
+    assert_that(body["id"], starts_with("chatcmpl-agentbarn-notice-"))
     # The upstream text names the Organization's internal team id; it must not reach
     # whoever is talking to the Agent.
     assert_that(message, not_(contains_string("01a0a4cc")))
@@ -319,6 +323,33 @@ def test_a_spent_limit_is_recorded_as_such_off_credit(runtime, tmp_path):
         _post(proxy)
         recorded = json.loads(marker.read_text())
     assert_that(recorded["code"], equal_to("SPEND_LIMIT_REACHED"))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_a_later_error_keeps_the_sentence_the_relay_gave_as_a_reply(runtime, tmp_path):
+    marker = tmp_path / "marker.json"
+    extra = {"AGENTBARN_LLM_ERROR_MARKER": str(marker)}
+    with (
+        _upstream(400, BUDGET_BODY, (401, {"error": {"message": "upstream text"}})) as target,
+        _proxy(runtime, target, extra) as proxy,
+    ):
+        _post(proxy)
+        _post(proxy)
+        recorded = json.loads(marker.read_text())
+    assert_that(recorded["code"], equal_to("MODEL_KEY_REJECTED"))
+    (reply,) = recorded["replies"]
+    assert_that((reply["code"], reply["text"]), equal_to(("SPEND_LIMIT_REACHED", SPEND_LIMIT_MESSAGE)))
+    assert_that(reply["at"] <= recorded["at"], equal_to(True))
+
+
+@pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
+def test_a_refusal_outside_chat_completions_records_no_reply(runtime, tmp_path):
+    marker = tmp_path / "marker.json"
+    extra = {"AGENTBARN_LLM_ERROR_MARKER": str(marker)}
+    with _upstream(400, BUDGET_BODY) as target, _proxy(runtime, target, extra) as proxy:
+        _post(proxy, "/embeddings")
+        recorded = json.loads(marker.read_text())
+    assert_that(recorded["replies"], equal_to([]))
 
 
 @pytest.mark.parametrize("runtime", ["hermes", "openclaw"])
@@ -390,7 +421,8 @@ def test_a_streamed_completion_gets_the_notice_as_a_stream(runtime):
     text = "".join(chunk["choices"][0]["delta"].get("content") or "" for chunk in chunks)
     assert_that(text, equal_to(SPEND_LIMIT_MESSAGE))
     assert_that(chunks[-1]["choices"][0]["finish_reason"], equal_to("stop"))
-    assert_that(chunks[0]["model"], equal_to("litellm/m"))
+    assert_that(chunks[0]["model"], equal_to("agentbarn-notice"))
+    assert_that(chunks[0]["id"], starts_with("chatcmpl-agentbarn-notice-"))
 
 
 @pytest.mark.parametrize("runtime", ["hermes", "openclaw"])

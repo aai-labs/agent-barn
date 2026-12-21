@@ -282,10 +282,12 @@ reply, including from scheduled runs. Any other refused endpoint, or a request t
 proxy cannot read back, still gets a terminal `402` with the same message.
 
 The proxy also records the refusal in the container
-(`/tmp/agentbarn-llm-terminal-error.json`). The Communications adapter in the same
-container reports a Web Chat or Email turn during which the refusal was recorded as
-`SPEND_LIMIT_REACHED`, whether the runtime failed the turn or ended it with the
-notice, and does not post the notice as an Agent reply. Communications turns that code
+([model proxy notices](../architecture/runtime-and-deployment.md#model-proxy-notices)). The
+Communications adapter in the same container reports a Web Chat or Email turn that ended
+with the notice, or that the runtime failed after the refusal, as `SPEND_LIMIT_REACHED`, and
+does not post the notice as an Agent reply. A turn that recovered and ended with another
+reply succeeds. A [Workflow step](agent-workflows.md) that ends with the notice fails with
+it as the reason. Communications turns that code
 into a terminal, non-retried failure shown under the message in Web Chat. The wording
 deliberately does not say whose limit it was: the rejection is the same whether the
 Agent's or its Organization's ran out. The notice reply is kept in the runtime's

@@ -47,6 +47,11 @@ RUNTIME_MODEL = os.environ.get("RUNTIME_MODEL", "")
 RUNTIME_SESSION_PREFIX = os.environ.get("RUNTIME_SESSION_PREFIX", "")
 RECEIPT_PATH = Path(os.environ.get("AGENT_TRIGGER_RECEIPT_PATH", "/tmp/agent-trigger-receipts.sqlite3"))
 MAX_BODY_BYTES = 128 * 1024
+_LLM_ERROR_MARKER = os.environ.get("AGENTBARN_LLM_ERROR_MARKER", "/tmp/agentbarn-llm-terminal-error.json")
+if os.environ.get("GATEWAY_MULTIPLEX_PROFILES") == "1":
+    _LLM_ERROR_MARKER += "." + hashlib.sha256(os.environ.get("OPENAI_API_KEY", "").encode()).hexdigest()[:16]
+elif RUNTIME_SESSION_PREFIX:
+    _LLM_ERROR_MARKER += "." + hashlib.sha256(os.environ.get("LITELLM_API_KEY", "").encode()).hexdigest()[:16]
 PLATFORMS = {"slack", "discord", "telegram", "teams"}
 # The commands someone answered "Always" for. Hermes keeps them in each home's config.yaml,
 # and in a sidecar while manual mode keeps them out of it (see config-merge.py).
@@ -539,6 +544,17 @@ def _openclaw_step(session_id: str, prompt: str) -> str:
         return str(json.loads(response.read())["choices"][0]["message"]["content"] or "")
 
 
+def _raise_if_model_refused(reply: str, started: float) -> None:
+    try:
+        given = json.loads(Path(_LLM_ERROR_MARKER).read_text(encoding="utf-8"))["replies"]
+        texts = [str(entry["text"]) for entry in given if float(entry["at"]) >= started]
+    except (OSError, ValueError, TypeError, KeyError):
+        return
+    for text in texts:
+        if reply == text or reply.endswith(f"\n\n{text}"):
+            raise RuntimeError(text)
+
+
 def _parse_step_reply(text: str, *, require_envelope: bool = False) -> tuple[bool, str]:
     """The Agent is asked for {"summary", "criteria_met"}; plain prose still counts as the summary."""
     if not text.strip():
@@ -623,12 +639,14 @@ def _run_workflow_step(attempt_id: str, token: str, callback_url: str) -> None:
                 return
         if len(prompt.encode()) > 64000:
             raise RuntimeError("Workflow context exceeds the context limit")
+        started = time.time()
         if RUNTIME_KIND == "hermes":
             text = _hermes_step(attempt_id, session_id, prompt, resume=resume, callback=(token, callback_url))
         elif RUNTIME_KIND == "openclaw":
             text = _openclaw_step(session_id, prompt)
         else:
             raise RuntimeError("Unsupported Agent runtime")
+        _raise_if_model_refused(text, started)
         try:
             met, summary = _parse_step_reply(text)
         except InvalidWorkflowResult:
@@ -647,6 +665,7 @@ def _run_workflow_step(attempt_id: str, token: str, callback_url: str) -> None:
                 corrected = _hermes_step(attempt_id, session_id, correction, callback=(token, callback_url))
             else:
                 corrected = _openclaw_step(session_id, correction)
+            _raise_if_model_refused(corrected, started)
             met, summary = _parse_step_reply(corrected, require_envelope=True)
         if met:
             _post_json(f"{callback_url}/result", token, {"summary": summary, "criteria_met": True})

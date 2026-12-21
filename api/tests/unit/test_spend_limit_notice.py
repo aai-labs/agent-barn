@@ -32,8 +32,9 @@ def marker(tmp_path, monkeypatch):
     return path
 
 
-def write_marker(path, *, at: float, code: str = "SPEND_LIMIT_REACHED") -> None:
-    path.write_text(json.dumps({"code": code, "at": at}))
+def write_marker(path, *, at: float, code: str = "SPEND_LIMIT_REACHED", reply: str | None = None) -> None:
+    replies = [] if reply is None else [{"code": code, "text": reply, "at": at}]
+    path.write_text(json.dumps({"code": code, "at": at, "replies": replies}))
 
 
 # On credit the proxies record CREDIT_EXHAUSTED instead (AF-381); Web Chat treats both alike.
@@ -108,7 +109,7 @@ def test_an_openclaw_turn_answered_with_the_notice_is_still_a_spend_limit_failur
     def fake_http_request(method, url, *, headers, payload=None, timeout=None):
         calls.append((url, payload))
         if url.endswith("/v1/chat/completions"):
-            write_marker(marker, at=time.time(), code=code)
+            write_marker(marker, at=time.time(), code=code, reply=SPEND_LIMIT_NOTICE)
             return {"choices": [{"message": {"content": SPEND_LIMIT_NOTICE}}]}
         return None
 
@@ -127,7 +128,7 @@ def test_a_hermes_run_completed_with_the_notice_is_still_a_spend_limit_failure(m
     def fake_http_request(method, url, *, headers, payload=None, timeout=None):
         calls.append((url, payload))
         if url.endswith("/v1/runs"):
-            write_marker(marker, at=time.time(), code=code)
+            write_marker(marker, at=time.time(), code=code, reply=SPEND_LIMIT_NOTICE)
             return {"run_id": "run-1"}
         return None
 
@@ -139,6 +140,37 @@ def test_a_hermes_run_completed_with_the_notice_is_still_a_spend_limit_failure(m
 
     assert_that(replies(calls), equal_to([]))
     assert_that(completions(calls), contains_exactly(has_entries(succeeded=False, error_code=code)))
+
+
+@pytest.mark.parametrize(
+    ("answer", "refused_ago", "code"),
+    [
+        (f"Let me check that first.\n\n{SPEND_LIMIT_NOTICE}", 0, "SPEND_LIMIT_REACHED"),
+        ("The report is ready.", 0, None),
+        (f'The channel says "{SPEND_LIMIT_NOTICE}"', 0, None),
+        (SPEND_LIMIT_NOTICE, 3600, None),
+    ],
+    ids=["after other text", "recovered", "quoted", "from an earlier turn"],
+)
+def test_only_a_turn_that_ends_with_the_sentence_the_relay_gave_it_fails(
+    monkeypatch, marker, answer, refused_ago, code
+):
+    adapter = _load_adapter(monkeypatch, runtime_kind="openclaw")
+    calls = []
+
+    def fake_http_request(method, url, *, headers, payload=None, timeout=None):
+        calls.append((url, payload))
+        if url.endswith("/v1/chat/completions"):
+            write_marker(marker, at=time.time() - refused_ago, reply=SPEND_LIMIT_NOTICE)
+            return {"choices": [{"message": {"content": answer}}]}
+        return None
+
+    stub_openclaw_turn(monkeypatch, adapter, fake_http_request)
+    adapter.run_delivery_chat_completions(_DELIVERY)
+
+    assert_that([reply["text"] for reply in replies(calls)], equal_to([] if code else [answer]))
+    (completion,) = completions(calls)
+    assert_that((completion["succeeded"], completion.get("error_code")), equal_to((code is None, code)))
 
 
 def test_an_ordinary_successful_turn_still_posts_its_reply(monkeypatch, marker):
@@ -345,3 +377,21 @@ def test_a_malformed_record_is_ignored_rather_than_breaking_the_turn(monkeypatch
     adapter.run_delivery_chat_completions(_DELIVERY)
 
     assert_that(completions(calls), contains_exactly(has_entries(succeeded=False, error_code="RuntimeError")))
+
+
+@pytest.mark.parametrize("given", ["text", [1], [{"code": "X", "text": "hello", "at": "soon"}], [{"text": "hello"}]])
+def test_malformed_replies_in_the_record_leave_the_turn_successful(monkeypatch, marker, given):
+    adapter = _load_adapter(monkeypatch, runtime_kind="openclaw")
+    calls = []
+
+    def fake_http_request(method, url, *, headers, payload=None, timeout=None):
+        calls.append((url, payload))
+        if url.endswith("/v1/chat/completions"):
+            marker.write_text(json.dumps({"code": "X", "at": time.time(), "replies": given}))
+            return {"choices": [{"message": {"content": "hello"}}]}
+        return None
+
+    stub_openclaw_turn(monkeypatch, adapter, fake_http_request)
+    adapter.run_delivery_chat_completions(_DELIVERY)
+
+    assert_that(completions(calls), contains_exactly({"succeeded": True}))

@@ -23,7 +23,7 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   failed with the reason.
 - In transition: S3b, progress and failure replies in chat apps. Delivered so far: a tool that
   posts progress in the requester's thread, with its limits, reminders to use it, and a
-  General Purpose Template that matches.
+  General Purpose Template that matches. A spent limit counts as a failed turn.
 - Next: S2 follow-ups (OpenClaw approvals, approval tuning).
 - Later: the rest of S3b; S4 see schedules; S5 control schedules.
 - Blockers: none.
@@ -42,6 +42,16 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-21 — AF-570 — S3b, spent limits count as failures
+
+- Fixed: a Workflow step whose model call was refused for a spent limit fails with that reason.
+  Before, the notice became the step's result and the run went on.
+- Changed: Web Chat and Email decide by the turn's final text, not by whether a refusal happened
+  during the turn. A turn that recovered keeps its reply, and turns that overlap are told apart
+  ([model proxy notices](../../architecture/runtime-and-deployment.md#model-proxy-notices)).
+- Follow-up: Tasks still count such a turn as completed. Other model failures get plain replies
+  in chat apps later.
 
 ### 2026-12-21 — AF-570 — S3b, General Purpose Template
 

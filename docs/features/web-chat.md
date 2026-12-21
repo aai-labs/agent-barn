@@ -103,7 +103,9 @@ turn changes nothing. The record holds the latest failure for each model key, an
 runtimes give the proxy no way to tell which turn made the call. So it is used only for
 a turn during which no other Web Chat or email turn of the Agent ran; a turn that
 overlapped another keeps its own reply or error, and that error is classified as any
-other failure. Email turns get the same codes; native chat channels are unchanged.
+other failure. A turn that ends with a notice the proxy gave as a reply fails with that
+notice's code, overlapped or not
+([model proxy notices](../architecture/runtime-and-deployment.md#model-proxy-notices)). Email turns get the same codes; native chat channels are unchanged.
 
 ### When the Agent stops
 

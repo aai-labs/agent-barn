@@ -405,6 +405,14 @@ this flag does not widen the Connection policy or another Platform's access.
 
 Native chat feedback belongs to the selected runtime. Communications has no provider feedback lifecycle hook, failure-notice sender, or feedback-only context/status lookup. Web Chat exposes durable safe error summaries and status wakeups in its read model; Email keeps its inbound/reply-only path without separate progress or failure messages. A normalized runtime failure marked non-retryable, including HTTP 402 provider credit or billing failures, transitions directly to `DEAD_LETTERED`; other failures retain bounded retry behavior. Reply sending, claim renewal, cancellation, approvals, and retry/idempotency are independent of the removed hooks. Historical gateway outbound envelopes with a non-reply origin remain parseable for diagnostics but are rejected as non-retryable authorization failures before provider sending.
 
+### Model proxy notices
+
+Every model call goes through a small proxy in the Agent's pod (`healthz-server.py` on Hermes, `healthz-server.js` on OpenClaw). When a spent limit refuses a chat completion, the proxy answers with a notice as an ordinary reply, so native chat posts it ([costs](../features/costs.md)). The runtime then sees a success, so whatever reads a turn's result must recognise the notice:
+
+- The reply names its model `agentbarn-notice`, and its ID starts with `chatcmpl-agentbarn-notice-`.
+- The proxy's record in the container (`/tmp/agentbarn-llm-terminal-error.json`, one per model key when the pod has Bots) keeps each notice it gave as a reply, with its code and time, besides the last error. A later error doesn't remove them.
+- A turn failed when its final text is a notice given since the turn started, or ends with one as its last paragraph, because OpenClaw puts what the Agent wrote earlier in the turn in front of it. Web Chat, Email and Workflow steps use this rule, also when turns overlap.
+
 ### Progress messages
 
 The `agentbarn-notices` plugin gives every Agent and Bot an `agentbarn_progress` tool that posts a short message in the chat and thread the Agent is answering. The plugin enforces the limits for each turn: the first post is the start message, later posts are refused within 10 minutes of the last one, and a turn has at most 5 of them. A post the chat app rejects doesn't count. On Hermes a send with no answer after 30 seconds does count, because the message may have arrived.

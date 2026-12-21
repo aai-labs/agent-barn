@@ -60,6 +60,9 @@ _BUDGET_EXHAUSTED_STATUS = 402
 _LLM_ERROR_MARKER = os.environ.get("AGENTBARN_LLM_ERROR_MARKER", "/tmp/agentbarn-llm-terminal-error.json")
 _MODEL_FAILURE_CODES = {401: "MODEL_KEY_REJECTED", 403: "MODEL_ACCESS_DENIED"}
 _MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
+_NOTICE_MODEL = "agentbarn-notice"
+_marker_lock = threading.Lock()
+_given_replies: dict[str, dict[str, dict]] = {}
 _UPSTREAM_TIMEOUT = 408
 _ACTIVE_BOTS = os.path.join(os.environ.get("BOT_ENV_DIR", "/run/agentbarn/env"), "active-bots.json")
 
@@ -74,17 +77,22 @@ def _api_key(headers) -> str:
     return headers.get("Authorization", "").removeprefix("Bearer ").strip()
 
 
-def _record_terminal_llm_error(code: str, api_key: str) -> None:
+def _record_terminal_llm_error(code: str, api_key: str, reply: str | None = None) -> None:
     """Best effort: a failed write costs the person chatting a precise reason, never
     the response itself."""
-    try:
-        marker = _llm_error_marker(api_key)
-        tmp = f"{marker}.tmp"
-        with open(tmp, "w") as handle:
-            json.dump({"code": code, "at": time.time()}, handle)
-        os.replace(tmp, marker)
-    except OSError:
-        pass
+    marker = _llm_error_marker(api_key)
+    tmp = f"{marker}.tmp"
+    with _marker_lock:
+        now = time.time()
+        given = _given_replies.setdefault(marker, {})
+        if reply is not None:
+            given[reply] = {"code": code, "text": reply, "at": now}
+        try:
+            with open(tmp, "w") as handle:
+                json.dump({"code": code, "at": now, "replies": list(given.values())}, handle)
+            os.replace(tmp, marker)
+        except OSError:
+            pass
 
 
 def _model_failure_code(path: str, status: int | None) -> str | None:
@@ -115,7 +123,7 @@ def _spend_limit_completion(path: str, request_body: bytes | None) -> tuple[str,
 
     Native chat posts whatever the runtime answers, so a refused chat completion answered
     as an error reaches the channel as the runtime's own billing text, or not at all. The
-    marker still lets the Web Chat adapter report the turn as SPEND_LIMIT_REACHED (or CREDIT_EXHAUSTED on credit).
+    marker keeps the notice, so the Web Chat adapter and Workflow steps still count the turn as failed.
     Requests that are not chat completions, or that cannot be read back, keep the 402.
     """
     if not path.split("?", 1)[0].endswith("/chat/completions") or not request_body:
@@ -126,12 +134,11 @@ def _spend_limit_completion(path: str, request_body: bytes | None) -> tuple[str,
         return None
     if not isinstance(request, dict):
         return None
-    completion_id = f"chatcmpl-agentbarn-spend-limit-{int(time.time() * 1000)}"
+    completion_id = f"chatcmpl-{_NOTICE_MODEL}-{int(time.time() * 1000)}"
     created = int(time.time())
-    model = request.get("model") if isinstance(request.get("model"), str) else "agentbarn-spend-limit"
     usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     if request.get("stream") is True:
-        base = {"id": completion_id, "object": "chat.completion.chunk", "created": created, "model": model}
+        base = {"id": completion_id, "object": "chat.completion.chunk", "created": created, "model": _NOTICE_MODEL}
         chunks = [
             {
                 **base,
@@ -147,7 +154,7 @@ def _spend_limit_completion(path: str, request_body: bytes | None) -> tuple[str,
         "id": completion_id,
         "object": "chat.completion",
         "created": created,
-        "model": model,
+        "model": _NOTICE_MODEL,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": _SPENT_MESSAGE}, "finish_reason": "stop"}],
         "usage": usage,
     }
@@ -442,8 +449,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     # usually says 429, which the runtime retries as a rate limit
                     # indefinitely, so the person chatting would never hear back.
                     status = _BUDGET_EXHAUSTED_STATUS
-                    _record_terminal_llm_error(_SPENT_CODE, _api_key(self.headers))
                     completion = _spend_limit_completion(self.path, body)
+                    given = None if completion is None else _SPENT_MESSAGE
+                    _record_terminal_llm_error(_SPENT_CODE, _api_key(self.headers), given)
                     if completion is not None:
                         content_type, completion_body = completion
                         self.send_response(200)

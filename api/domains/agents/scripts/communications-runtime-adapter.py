@@ -109,6 +109,12 @@ class _EmptyReplyError(RuntimeError):
     pass
 
 
+class _ModelRefusedError(RuntimeError):
+    def __init__(self, code: str, notice: str) -> None:
+        super().__init__(notice)
+        self.code = code
+
+
 class _NotSentError(RuntimeError):
     pass
 
@@ -397,36 +403,45 @@ def _terminal_llm_error(delivery_id: str) -> str | None:
         started = _TURN_STARTED.get(delivery_id)
         if started is None or delivery_id in _OVERLAPPED_TURNS:
             return None
+    return _code_since(_llm_error_record(), started)
+
+
+def _llm_error_record() -> dict:
     try:
         with open(_LLM_ERROR_MARKER) as handle:
             recorded = json.load(handle)
     except (OSError, ValueError):
-        return None
-    if not isinstance(recorded, dict):
-        return None
+        return {}
+    return recorded if isinstance(recorded, dict) else {}
+
+
+def _code_since(entry: dict, started: float) -> str | None:
     try:
-        recorded_at = float(recorded.get("at") or 0)
+        recorded_at = float(entry.get("at") or 0)
     except (TypeError, ValueError):
         # Anything the file can hold must leave the turn's own error standing.
         return None
-    if recorded_at < started:
-        return None
-    code = recorded.get("code")
-    return code if isinstance(code, str) and code else None
+    code = entry.get("code")
+    return code if recorded_at >= started and isinstance(code, str) and code else None
 
 
-_SPENT_CODES = frozenset({"SPEND_LIMIT_REACHED", "CREDIT_EXHAUSTED"})
-
-
-def _spend_limit_reached(delivery_id: str) -> bool:
-    """The proxy answers a refused chat completion with the notice as an ordinary reply,
+def _raise_if_model_refused(delivery_id: str, reply: str) -> None:
+    """The proxy answers a refused chat completion with a notice as an ordinary reply,
     so native chat can post it. Web Chat keeps it as a terminal failure instead, shown
-    under the person's message rather than as something the Agent said. On credit the
-    proxy records CREDIT_EXHAUSTED instead."""
-    return _terminal_llm_error(delivery_id) in _SPENT_CODES
-
-
-_SPEND_LIMIT_ERROR = RuntimeError("Model spend limit reached")
+    under the person's message rather than as something the Agent said. OpenClaw joins
+    what the Agent wrote earlier in the turn in front of it."""
+    with _TURNS_LOCK:
+        started = _TURN_STARTED.get(delivery_id)
+    given = _llm_error_record().get("replies")
+    if started is None or not isinstance(given, list):
+        return
+    for entry in given:
+        text = entry.get("text") if isinstance(entry, dict) else None
+        if not isinstance(text, str) or not (reply == text or reply.endswith(f"\n\n{text}")):
+            continue
+        code = _code_since(entry, started)
+        if code is not None:
+            raise _ModelRefusedError(code, text)
 
 
 def _send_while_claimed(delivery_id: str, send: Callable[[], object]) -> None:
@@ -447,6 +462,8 @@ def _send_while_claimed(delivery_id: str, send: Callable[[], object]) -> None:
 def _failure_code(delivery_id: str, error: Exception) -> str:
     if isinstance(error, _AgentInterruptedError):
         return _INTERRUPTED_CODE
+    if isinstance(error, _ModelRefusedError):
+        return error.code
     fallback = _EMPTY_REPLY_CODE if isinstance(error, _EmptyReplyError) else type(error).__name__
     return _terminal_llm_error(delivery_id) or fallback
 
@@ -691,12 +708,11 @@ def run_delivery_chat_completions(delivery: dict) -> None:
                 live_events().close(session_key, live)
         if IN_FLIGHT.is_cancel_requested(delivery_id):
             completion = _CANCELLED_COMPLETION
-        elif _spend_limit_reached(delivery_id):
-            completion = _failure(delivery_id, _SPEND_LIMIT_ERROR)
         else:
             reply = result["choices"][0]["message"]["content"]
             if not (reply or "").strip() or reply == _OPENCLAW_EMPTY_REPLY:
                 raise _EmptyReplyError("The turn ended without a reply")
+            _raise_if_model_refused(delivery_id, reply)
             post_reply(delivery_id, reply)
             completion = {"succeeded": True}
     except Exception as exc:
@@ -1028,12 +1044,10 @@ def _drain_run(
                     _PENDING_APPROVALS.pop(session_key, None)
                 if _take_interrupted_turn(session_key):
                     raise _AgentInterruptedError("The runtime stopped during the turn")
-                if _spend_limit_reached(delivery_id):
-                    complete_delivery(delivery_id, succeeded=False, error=_SPEND_LIMIT_ERROR)
-                    return
                 reply = payload.get("text") or payload.get("output") or ""
                 if not reply.strip():
                     raise _EmptyReplyError("The turn ended without a reply")
+                _raise_if_model_refused(delivery_id, reply)
                 _send_while_claimed(
                     delivery_id, functools.partial(post_reply, delivery_id, reply, suffix=str(sequence))
                 )

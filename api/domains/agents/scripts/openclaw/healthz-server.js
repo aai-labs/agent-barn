@@ -61,6 +61,8 @@ const LLM_ERROR_MARKER = process.env.AGENTBARN_LLM_ERROR_MARKER || '/tmp/agentba
 const MODEL_FAILURE_CODES = { 401: 'MODEL_KEY_REJECTED', 403: 'MODEL_ACCESS_DENIED' };
 const MODEL_UNAVAILABLE = 'MODEL_UNAVAILABLE';
 const UPSTREAM_TIMEOUT = 408;
+const NOTICE_MODEL = 'agentbarn-notice';
+const givenReplies = new Map();
 
 // Best effort: a failed write costs the person chatting a precise reason, never the
 // response itself.
@@ -70,11 +72,15 @@ function llmErrorMarker(authorization) {
   return `${LLM_ERROR_MARKER}.${crypto.createHash('sha256').update(key).digest('hex').slice(0, 16)}`;
 }
 
-function recordTerminalLlmError(code, authorization) {
+function recordTerminalLlmError(code, authorization, reply = null) {
+  const marker = llmErrorMarker(authorization);
+  const at = Date.now() / 1000;
+  const given = givenReplies.get(marker) ?? new Map();
+  givenReplies.set(marker, given);
+  if (reply !== null) given.set(reply, { code, text: reply, at });
   try {
-    const marker = llmErrorMarker(authorization);
     const tmp = `${marker}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ code, at: Date.now() / 1000 }));
+    fs.writeFileSync(tmp, JSON.stringify({ code, at, replies: [...given.values()] }));
     fs.renameSync(tmp, marker);
   } catch {
     // Ignored on purpose; see above.
@@ -98,8 +104,8 @@ function budgetMessage(body) {
 // Native chat posts whatever the runtime answers, and OpenClaw answers any 402 with its
 // own "top up your API key" billing text. So a chat completion refused for a spent limit
 // is answered as an ordinary assistant reply carrying the notice instead; the marker
-// above still lets the Web Chat adapter report the turn as SPEND_LIMIT_REACHED, or
-// CREDIT_EXHAUSTED on credit.
+// above keeps the notice, so the Web Chat adapter and Workflow steps still count the
+// turn as failed.
 // Requests the proxy cannot read back fall through to the 402.
 const MAX_INSPECTED_REQUEST_BYTES = 8 * 1024 * 1024;
 
@@ -112,9 +118,9 @@ function spendLimitCompletion(path, requestBody) {
     return null;
   }
   if (!request || typeof request !== 'object') return null;
-  const id = `chatcmpl-agentbarn-spend-limit-${Date.now()}`;
+  const id = `chatcmpl-${NOTICE_MODEL}-${Date.now()}`;
   const created = Math.floor(Date.now() / 1000);
-  const model = typeof request.model === 'string' ? request.model : 'agentbarn-spend-limit';
+  const model = NOTICE_MODEL;
   const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
   if (request.stream === true) {
     const chunk = (choice, extra = {}) =>
@@ -463,8 +469,8 @@ if (LITELLM_PROXY_TARGET) {
           // chatting would never hear back at all.
           const status = budget ? BUDGET_EXHAUSTED_STATUS : upstreamRes.statusCode;
           if (budget) {
-            recordTerminalLlmError(SPENT_CODE, clientReq.headers.authorization);
             const completion = spendLimitCompletion(clientReq.url, requestBody());
+            recordTerminalLlmError(SPENT_CODE, clientReq.headers.authorization, completion ? cleanMsg : null);
             if (completion) {
               clientRes.writeHead(200, {
                 'Content-Type': completion.contentType,
