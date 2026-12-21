@@ -407,7 +407,24 @@ Native chat feedback belongs to the selected runtime. Communications has no prov
 
 ### Model proxy notices
 
-Every model call goes through a small proxy in the Agent's pod (`healthz-server.py` on Hermes, `healthz-server.js` on OpenClaw). When a spent limit refuses a chat completion, the proxy answers with a notice as an ordinary reply, so native chat posts it ([costs](../features/costs.md)). The runtime then sees a success, so whatever reads a turn's result must recognise the notice:
+Every model call goes through a small proxy in the Agent's pod (`healthz-server.py` on Hermes, `healthz-server.js` on OpenClaw). When a chat completion fails, the proxy answers with a notice as an ordinary reply, so native chat posts it in the thread the Agent is answering:
+
+| Failure | The proxy does | Code |
+|---|---|---|
+| Spent limit | Answers at once ([costs](../features/costs.md)) | `SPEND_LIMIT_REACHED` or `CREDIT_EXHAUSTED` |
+| `401` | Answers at once | `MODEL_KEY_REJECTED` |
+| `402` | Answers at once | `MODEL_CREDIT_EXHAUSTED` |
+| `403` | Answers at once | `MODEL_ACCESS_DENIED` |
+| `404` | Answers at once | `MODEL_NOT_FOUND` |
+| `408`, `5xx`, no connection | Retries after 2 and 5 seconds, then answers | `MODEL_UNAVAILABLE` |
+| `429` | Retries after 5, 10 and 15 seconds, then answers | `MODEL_BUSY` |
+| `400`, `422` | Passes the error on, because the runtimes use it to repair a request, such as one that is too long | None |
+
+Each notice has the same words as the code's text in `api/domains/communications/error_details.py`; `test_agent_llm_error_proxy.py` keeps them identical. The proxy stops retrying when the runtime hangs up.
+
+Except for a spent limit, the proxy only answers a request that offers tools and isn't a scheduled run. Helper calls, such as chat titles, offer no tools and keep their error, and so do scheduled runs. It recognises a scheduled run by the runtime's own opening line: "You are running as a scheduled cron job" on Hermes, `[cron:<id> <name>]` on OpenClaw. On OpenClaw a request over 8 MB also keeps its error.
+
+The runtime then sees a success, so whatever reads a turn's result must recognise the notice:
 
 - The reply names its model `agentbarn-notice`, and its ID starts with `chatcmpl-agentbarn-notice-`.
 - The proxy's record in the container (`/tmp/agentbarn-llm-terminal-error.json`, one per model key when the pod has Bots) keeps each notice it gave as a reply, with its code and time, besides the last error. A later error doesn't remove them.

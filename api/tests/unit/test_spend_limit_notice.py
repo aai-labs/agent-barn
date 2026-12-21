@@ -305,9 +305,27 @@ def test_running_out_of_credit_becomes_the_add_credit_notice_and_is_not_retried(
             "The model service is not responding, so this agent could not reply. Try again in a few minutes.",
             True,
         ),
+        (
+            "MODEL_CREDIT_EXHAUSTED",
+            "The model provider's account has run out of credit. Ask a Platform Administrator to add credit.",
+            False,
+        ),
+        (
+            "MODEL_NOT_FOUND",
+            (
+                "The model this agent uses isn't available, so it cannot reply right now. "
+                "Ask your administrator to check the agent's model setup."
+            ),
+            False,
+        ),
+        (
+            "MODEL_BUSY",
+            "The model service is busy right now, so this agent could not reply. Try again in a few minutes.",
+            True,
+        ),
     ],
 )
-def test_a_failed_model_call_becomes_plain_words_and_only_an_outage_is_retried(code, summary, retryable):
+def test_a_failed_model_call_becomes_plain_words_and_only_a_passing_failure_is_retried(code, summary, retryable):
     normalized = normalize_communication_error(
         error_code=code, error_message="HTTP 502: upstream unreachable", operation="runtime_processing"
     )

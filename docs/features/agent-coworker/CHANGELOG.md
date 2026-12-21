@@ -23,10 +23,11 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   failed with the reason.
 - In transition: S3b, progress and failure replies in chat apps. Delivered so far: a tool that
   posts progress in the requester's thread, with its limits, reminders to use it, and a
-  General Purpose Template that matches. A spent limit counts as a failed turn
-  and reopens its Task.
+  General Purpose Template that matches. When a model call fails, the Agent says so in plain
+  words in the chat, and the turn counts as failed and reopens its Task. Not yet run in real
+  Slack.
 - Next: S2 follow-ups (OpenClaw approvals, approval tuning).
-- Later: the rest of S3b; S4 see schedules; S5 control schedules.
+- Later: S4 see schedules; S5 control schedules.
 - Blockers: none.
 
 ## Results
@@ -43,6 +44,18 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-21 — AF-570 — S3b, plain failure replies in chat apps
+
+- Added: when a model call fails, the Agent replies in the same chat in plain words, on both
+  runtimes, for a rejected key, denied access, a missing model, a provider out of credit, a busy
+  service and one that doesn't respond. The pod's model proxy retries the last two first
+  ([model proxy notices](../../architecture/runtime-and-deployment.md#model-proxy-notices)).
+- Changed: Web Chat and Email use the same words, with three new codes: `MODEL_CREDIT_EXHAUSTED`,
+  `MODEL_NOT_FOUND` and `MODEL_BUSY`.
+- Decision: failure replies cover model calls only. Refused requests (`400`, `422`) and failed
+  scheduled runs are still left to the runtime.
+- Follow-up: scenario 7 in real Slack.
 
 ### 2026-12-21 — AF-570 — S3b, Tasks after a refused model call
 
