@@ -30,6 +30,9 @@ function stringifySearch(search: Record<string, unknown>): string {
   return query ? `?${query}` : "";
 }
 
+/** The routes that render a page: those with no routes beneath them. Filled once the router exists. */
+const pageRouteIds = new Set<string>();
+
 export const router = createRouter({
   routeTree,
   parseSearch,
@@ -40,10 +43,14 @@ export const router = createRouter({
   defaultPreloadStaleTime: 0,
   scrollRestoration: true,
   // A page starts fresh when its address names another thing (another Agent, another
-  // skill): pages keep per-thing state in component state. Pages are the index routes;
-  // layouts above them, such as the dashboard shell, stay mounted.
-  defaultRemountDeps: ({ routeId, params }) => (routeId.endsWith("/") ? params : undefined),
+  // skill): pages keep per-thing state in component state. Layouts, such as the
+  // dashboard shell, stay mounted.
+  defaultRemountDeps: ({ routeId, params }) => (pageRouteIds.has(routeId) ? params : undefined),
 });
+
+for (const route of Object.values(router.routesById)) {
+  if (!route.children) pageRouteIds.add(route.id);
+}
 
 declare module "@tanstack/react-router" {
   interface Register {

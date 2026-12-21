@@ -12,62 +12,62 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthRouteImport } from './routes/_auth'
 import { Route as DashboardRouteRouteImport } from './routes/dashboard/route'
+import { Route as NoOrganizationRouteImport } from './routes/no-organization'
+import { Route as OnboardingRouteImport } from './routes/onboarding'
+import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
+import { Route as AuthLoginRouteImport } from './routes/_auth/login'
+import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
+import { Route as AuthSetPasswordRouteImport } from './routes/_auth/set-password'
+import { Route as AuthSignupRouteImport } from './routes/_auth/signup'
 import { Route as DashboardIndexRouteImport } from './routes/dashboard/index'
-import { Route as NoOrganizationIndexRouteImport } from './routes/no-organization/index'
-import { Route as OnboardingIndexRouteImport } from './routes/onboarding/index'
-import { Route as AuthForgotPasswordIndexRouteImport } from './routes/_auth/forgot-password/index'
-import { Route as AuthLoginIndexRouteImport } from './routes/_auth/login/index'
-import { Route as AuthResetPasswordIndexRouteImport } from './routes/_auth/reset-password/index'
-import { Route as AuthSetPasswordIndexRouteImport } from './routes/_auth/set-password/index'
-import { Route as AuthSignupIndexRouteImport } from './routes/_auth/signup/index'
+import { Route as DashboardAccountRouteImport } from './routes/dashboard/account'
+import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
+import { Route as STokenRouteImport } from './routes/s/$token'
+import { Route as ConnectOrgIdAgentIdRouteImport } from './routes/connect/$orgId/$agentId'
 import { Route as DashboardOrgIdIndexRouteImport } from './routes/dashboard/$orgId/index'
-import { Route as DashboardAccountIndexRouteImport } from './routes/dashboard/account/index'
+import { Route as DashboardOrgIdActivityRouteImport } from './routes/dashboard/$orgId/activity'
+import { Route as DashboardOrgIdBillingRouteImport } from './routes/dashboard/$orgId/billing'
+import { Route as DashboardOrgIdCostsRouteImport } from './routes/dashboard/$orgId/costs'
+import { Route as DashboardOrgIdKpisRouteImport } from './routes/dashboard/$orgId/kpis'
+import { Route as DashboardOrgIdMembersRouteImport } from './routes/dashboard/$orgId/members'
+import { Route as DashboardOrgIdSlackLinkRouteImport } from './routes/dashboard/$orgId/slack-link'
+import { Route as DashboardOrgIdTasksRouteImport } from './routes/dashboard/$orgId/tasks'
+import { Route as DashboardOrgIdUnusualActivityRouteImport } from './routes/dashboard/$orgId/unusual-activity'
+import { Route as DashboardOrgIdWorkflowsRouteImport } from './routes/dashboard/$orgId/workflows'
 import { Route as DashboardPlatformIndexRouteImport } from './routes/dashboard/platform/index'
-import { Route as OauthConsentIndexRouteImport } from './routes/oauth/consent/index'
-import { Route as STokenIndexRouteImport } from './routes/s/$token/index'
-import { Route as ConnectOrgIdAgentIdIndexRouteImport } from './routes/connect/$orgId/$agentId/index'
-import { Route as DashboardOrgIdActivityIndexRouteImport } from './routes/dashboard/$orgId/activity/index'
+import { Route as DashboardPlatformBillingRouteImport } from './routes/dashboard/platform/billing'
+import { Route as DashboardPlatformCostsRouteImport } from './routes/dashboard/platform/costs'
+import { Route as DashboardPlatformEventDeliveriesRouteImport } from './routes/dashboard/platform/event-deliveries'
+import { Route as DashboardPlatformResourceUsageRouteImport } from './routes/dashboard/platform/resource-usage'
+import { Route as DashboardPlatformSettingsRouteImport } from './routes/dashboard/platform/settings'
 import { Route as DashboardOrgIdAgentsIndexRouteImport } from './routes/dashboard/$orgId/agents/index'
-import { Route as DashboardOrgIdBillingIndexRouteImport } from './routes/dashboard/$orgId/billing/index'
-import { Route as DashboardOrgIdCostsIndexRouteImport } from './routes/dashboard/$orgId/costs/index'
-import { Route as DashboardOrgIdKpisIndexRouteImport } from './routes/dashboard/$orgId/kpis/index'
-import { Route as DashboardOrgIdMembersIndexRouteImport } from './routes/dashboard/$orgId/members/index'
 import { Route as DashboardOrgIdSettingsIndexRouteImport } from './routes/dashboard/$orgId/settings/index'
-import { Route as DashboardOrgIdSlackLinkIndexRouteImport } from './routes/dashboard/$orgId/slack-link/index'
-import { Route as DashboardOrgIdTasksIndexRouteImport } from './routes/dashboard/$orgId/tasks/index'
-import { Route as DashboardOrgIdUnusualActivityIndexRouteImport } from './routes/dashboard/$orgId/unusual-activity/index'
-import { Route as DashboardOrgIdWorkflowsIndexRouteImport } from './routes/dashboard/$orgId/workflows/index'
 import { Route as DashboardPlatformAgentsIndexRouteImport } from './routes/dashboard/platform/agents/index'
-import { Route as DashboardPlatformBillingIndexRouteImport } from './routes/dashboard/platform/billing/index'
-import { Route as DashboardPlatformCostsIndexRouteImport } from './routes/dashboard/platform/costs/index'
+import { Route as DashboardPlatformAgentsResourceUsageRouteImport } from './routes/dashboard/platform/agents/resource-usage'
 import { Route as DashboardPlatformEnvironmentHealthIndexRouteImport } from './routes/dashboard/platform/environment-health/index'
-import { Route as DashboardPlatformEventDeliveriesIndexRouteImport } from './routes/dashboard/platform/event-deliveries/index'
+import { Route as DashboardPlatformEnvironmentHealthAgentsRouteImport } from './routes/dashboard/platform/environment-health/agents'
+import { Route as DashboardPlatformEnvironmentHealthStorageRouteImport } from './routes/dashboard/platform/environment-health/storage'
+import { Route as DashboardPlatformEnvironmentHealthWorkloadsRouteImport } from './routes/dashboard/platform/environment-health/workloads'
 import { Route as DashboardPlatformOrganizationsIndexRouteImport } from './routes/dashboard/platform/organizations/index'
-import { Route as DashboardPlatformResourceUsageIndexRouteImport } from './routes/dashboard/platform/resource-usage/index'
-import { Route as DashboardPlatformSettingsIndexRouteImport } from './routes/dashboard/platform/settings/index'
+import { Route as DashboardPlatformOrganizationsIdRouteImport } from './routes/dashboard/platform/organizations/$id'
 import { Route as DashboardPlatformSkillsIndexRouteImport } from './routes/dashboard/platform/skills/index'
+import { Route as DashboardPlatformSkillsSkillIdRouteImport } from './routes/dashboard/platform/skills/$skillId'
+import { Route as DashboardPlatformSkillsNewRouteImport } from './routes/dashboard/platform/skills/new'
 import { Route as DashboardPlatformTemplatesIndexRouteImport } from './routes/dashboard/platform/templates/index'
+import { Route as DashboardPlatformTemplatesTemplateKeyRouteImport } from './routes/dashboard/platform/templates/$templateKey'
+import { Route as DashboardPlatformTemplatesNewRouteImport } from './routes/dashboard/platform/templates/new'
 import { Route as DashboardPlatformUsersIndexRouteImport } from './routes/dashboard/platform/users/index'
+import { Route as DashboardPlatformUsersIdRouteImport } from './routes/dashboard/platform/users/$id'
 import { Route as DashboardOrgIdAgentsIdIndexRouteImport } from './routes/dashboard/$orgId/agents/$id/index'
-import { Route as DashboardPlatformAgentsResourceUsageIndexRouteImport } from './routes/dashboard/platform/agents/resource-usage/index'
-import { Route as DashboardPlatformEnvironmentHealthAgentsIndexRouteImport } from './routes/dashboard/platform/environment-health/agents/index'
-import { Route as DashboardPlatformEnvironmentHealthStorageIndexRouteImport } from './routes/dashboard/platform/environment-health/storage/index'
-import { Route as DashboardPlatformEnvironmentHealthWorkloadsIndexRouteImport } from './routes/dashboard/platform/environment-health/workloads/index'
-import { Route as DashboardPlatformOrganizationsIdIndexRouteImport } from './routes/dashboard/platform/organizations/$id/index'
-import { Route as DashboardPlatformSkillsSkillIdIndexRouteImport } from './routes/dashboard/platform/skills/$skillId/index'
-import { Route as DashboardPlatformSkillsNewIndexRouteImport } from './routes/dashboard/platform/skills/new/index'
-import { Route as DashboardPlatformTemplatesTemplateKeyIndexRouteImport } from './routes/dashboard/platform/templates/$templateKey/index'
-import { Route as DashboardPlatformTemplatesNewIndexRouteImport } from './routes/dashboard/platform/templates/new/index'
-import { Route as DashboardPlatformUsersIdIndexRouteImport } from './routes/dashboard/platform/users/$id/index'
-import { Route as DashboardOrgIdAgentsIdConfigurationIndexRouteImport } from './routes/dashboard/$orgId/agents/$id/configuration/index'
-import { Route as DashboardOrgIdAgentsIdWorkflowsIndexRouteImport } from './routes/dashboard/$orgId/agents/$id/workflows/index'
-import { Route as DashboardOrgIdSettingsSkillsSkillIdIndexRouteImport } from './routes/dashboard/$orgId/settings/skills/$skillId/index'
-import { Route as DashboardOrgIdSettingsSkillsNewIndexRouteImport } from './routes/dashboard/$orgId/settings/skills/new/index'
-import { Route as DashboardOrgIdSettingsTemplatesTemplateKeyIndexRouteImport } from './routes/dashboard/$orgId/settings/templates/$templateKey/index'
-import { Route as DashboardOrgIdSettingsTemplatesNewIndexRouteImport } from './routes/dashboard/$orgId/settings/templates/new/index'
-import { Route as DashboardOrgIdAgentsIdConnectionsConnectionIdIndexRouteImport } from './routes/dashboard/$orgId/agents/$id/connections/$connectionId/index'
-import { Route as DashboardOrgIdAgentsIdSkillsSkillIdIndexRouteImport } from './routes/dashboard/$orgId/agents/$id/skills/$skillId/index'
-import { Route as DashboardOrgIdAgentsIdSkillsNewIndexRouteImport } from './routes/dashboard/$orgId/agents/$id/skills/new/index'
+import { Route as DashboardOrgIdAgentsIdConfigurationRouteImport } from './routes/dashboard/$orgId/agents/$id/configuration'
+import { Route as DashboardOrgIdAgentsIdWorkflowsRouteImport } from './routes/dashboard/$orgId/agents/$id/workflows'
+import { Route as DashboardOrgIdSettingsSkillsSkillIdRouteImport } from './routes/dashboard/$orgId/settings/skills/$skillId'
+import { Route as DashboardOrgIdSettingsSkillsNewRouteImport } from './routes/dashboard/$orgId/settings/skills/new'
+import { Route as DashboardOrgIdSettingsTemplatesTemplateKeyRouteImport } from './routes/dashboard/$orgId/settings/templates/$templateKey'
+import { Route as DashboardOrgIdSettingsTemplatesNewRouteImport } from './routes/dashboard/$orgId/settings/templates/new'
+import { Route as DashboardOrgIdAgentsIdConnectionsConnectionIdRouteImport } from './routes/dashboard/$orgId/agents/$id/connections/$connectionId'
+import { Route as DashboardOrgIdAgentsIdSkillsSkillIdRouteImport } from './routes/dashboard/$orgId/agents/$id/skills/$skillId'
+import { Route as DashboardOrgIdAgentsIdSkillsNewRouteImport } from './routes/dashboard/$orgId/agents/$id/skills/new'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -83,54 +83,115 @@ const DashboardRouteRoute = DashboardRouteRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
+const NoOrganizationRoute = NoOrganizationRouteImport.update({
+  id: '/no-organization',
+  path: '/no-organization',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OnboardingRoute = OnboardingRouteImport.update({
+  id: '/onboarding',
+  path: '/onboarding',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthForgotPasswordRoute = AuthForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => AuthRoute,
+} as any)
+const AuthLoginRoute = AuthLoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => AuthRoute,
+} as any)
+const AuthResetPasswordRoute = AuthResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => AuthRoute,
+} as any)
+const AuthSetPasswordRoute = AuthSetPasswordRouteImport.update({
+  id: '/set-password',
+  path: '/set-password',
+  getParentRoute: () => AuthRoute,
+} as any)
+const AuthSignupRoute = AuthSignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
+  getParentRoute: () => AuthRoute,
+} as any)
 const DashboardIndexRoute = DashboardIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => DashboardRouteRoute,
 } as any)
-const NoOrganizationIndexRoute = NoOrganizationIndexRouteImport.update({
-  id: '/no-organization/',
-  path: '/no-organization/',
+const DashboardAccountRoute = DashboardAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => DashboardRouteRoute,
+} as any)
+const OauthConsentRoute = OauthConsentRouteImport.update({
+  id: '/oauth/consent',
+  path: '/oauth/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
-const OnboardingIndexRoute = OnboardingIndexRouteImport.update({
-  id: '/onboarding/',
-  path: '/onboarding/',
+const STokenRoute = STokenRouteImport.update({
+  id: '/s/$token',
+  path: '/s/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthForgotPasswordIndexRoute = AuthForgotPasswordIndexRouteImport.update({
-  id: '/forgot-password/',
-  path: '/forgot-password/',
-  getParentRoute: () => AuthRoute,
-} as any)
-const AuthLoginIndexRoute = AuthLoginIndexRouteImport.update({
-  id: '/login/',
-  path: '/login/',
-  getParentRoute: () => AuthRoute,
-} as any)
-const AuthResetPasswordIndexRoute = AuthResetPasswordIndexRouteImport.update({
-  id: '/reset-password/',
-  path: '/reset-password/',
-  getParentRoute: () => AuthRoute,
-} as any)
-const AuthSetPasswordIndexRoute = AuthSetPasswordIndexRouteImport.update({
-  id: '/set-password/',
-  path: '/set-password/',
-  getParentRoute: () => AuthRoute,
-} as any)
-const AuthSignupIndexRoute = AuthSignupIndexRouteImport.update({
-  id: '/signup/',
-  path: '/signup/',
-  getParentRoute: () => AuthRoute,
+const ConnectOrgIdAgentIdRoute = ConnectOrgIdAgentIdRouteImport.update({
+  id: '/connect/$orgId/$agentId',
+  path: '/connect/$orgId/$agentId',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const DashboardOrgIdIndexRoute = DashboardOrgIdIndexRouteImport.update({
   id: '/$orgId/',
   path: '/$orgId/',
   getParentRoute: () => DashboardRouteRoute,
 } as any)
-const DashboardAccountIndexRoute = DashboardAccountIndexRouteImport.update({
-  id: '/account/',
-  path: '/account/',
+const DashboardOrgIdActivityRoute = DashboardOrgIdActivityRouteImport.update({
+  id: '/$orgId/activity',
+  path: '/$orgId/activity',
+  getParentRoute: () => DashboardRouteRoute,
+} as any)
+const DashboardOrgIdBillingRoute = DashboardOrgIdBillingRouteImport.update({
+  id: '/$orgId/billing',
+  path: '/$orgId/billing',
+  getParentRoute: () => DashboardRouteRoute,
+} as any)
+const DashboardOrgIdCostsRoute = DashboardOrgIdCostsRouteImport.update({
+  id: '/$orgId/costs',
+  path: '/$orgId/costs',
+  getParentRoute: () => DashboardRouteRoute,
+} as any)
+const DashboardOrgIdKpisRoute = DashboardOrgIdKpisRouteImport.update({
+  id: '/$orgId/kpis',
+  path: '/$orgId/kpis',
+  getParentRoute: () => DashboardRouteRoute,
+} as any)
+const DashboardOrgIdMembersRoute = DashboardOrgIdMembersRouteImport.update({
+  id: '/$orgId/members',
+  path: '/$orgId/members',
+  getParentRoute: () => DashboardRouteRoute,
+} as any)
+const DashboardOrgIdSlackLinkRoute = DashboardOrgIdSlackLinkRouteImport.update({
+  id: '/$orgId/slack-link',
+  path: '/$orgId/slack-link',
+  getParentRoute: () => DashboardRouteRoute,
+} as any)
+const DashboardOrgIdTasksRoute = DashboardOrgIdTasksRouteImport.update({
+  id: '/$orgId/tasks',
+  path: '/$orgId/tasks',
+  getParentRoute: () => DashboardRouteRoute,
+} as any)
+const DashboardOrgIdUnusualActivityRoute =
+  DashboardOrgIdUnusualActivityRouteImport.update({
+    id: '/$orgId/unusual-activity',
+    path: '/$orgId/unusual-activity',
+    getParentRoute: () => DashboardRouteRoute,
+  } as any)
+const DashboardOrgIdWorkflowsRoute = DashboardOrgIdWorkflowsRouteImport.update({
+  id: '/$orgId/workflows',
+  path: '/$orgId/workflows',
   getParentRoute: () => DashboardRouteRoute,
 } as any)
 const DashboardPlatformIndexRoute = DashboardPlatformIndexRouteImport.update({
@@ -138,26 +199,33 @@ const DashboardPlatformIndexRoute = DashboardPlatformIndexRouteImport.update({
   path: '/platform/',
   getParentRoute: () => DashboardRouteRoute,
 } as any)
-const OauthConsentIndexRoute = OauthConsentIndexRouteImport.update({
-  id: '/oauth/consent/',
-  path: '/oauth/consent/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const STokenIndexRoute = STokenIndexRouteImport.update({
-  id: '/s/$token/',
-  path: '/s/$token/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConnectOrgIdAgentIdIndexRoute =
-  ConnectOrgIdAgentIdIndexRouteImport.update({
-    id: '/connect/$orgId/$agentId/',
-    path: '/connect/$orgId/$agentId/',
-    getParentRoute: () => rootRouteImport,
+const DashboardPlatformBillingRoute =
+  DashboardPlatformBillingRouteImport.update({
+    id: '/platform/billing',
+    path: '/platform/billing',
+    getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardOrgIdActivityIndexRoute =
-  DashboardOrgIdActivityIndexRouteImport.update({
-    id: '/$orgId/activity/',
-    path: '/$orgId/activity/',
+const DashboardPlatformCostsRoute = DashboardPlatformCostsRouteImport.update({
+  id: '/platform/costs',
+  path: '/platform/costs',
+  getParentRoute: () => DashboardRouteRoute,
+} as any)
+const DashboardPlatformEventDeliveriesRoute =
+  DashboardPlatformEventDeliveriesRouteImport.update({
+    id: '/platform/event-deliveries',
+    path: '/platform/event-deliveries',
+    getParentRoute: () => DashboardRouteRoute,
+  } as any)
+const DashboardPlatformResourceUsageRoute =
+  DashboardPlatformResourceUsageRouteImport.update({
+    id: '/platform/resource-usage',
+    path: '/platform/resource-usage',
+    getParentRoute: () => DashboardRouteRoute,
+  } as any)
+const DashboardPlatformSettingsRoute =
+  DashboardPlatformSettingsRouteImport.update({
+    id: '/platform/settings',
+    path: '/platform/settings',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
 const DashboardOrgIdAgentsIndexRoute =
@@ -166,57 +234,10 @@ const DashboardOrgIdAgentsIndexRoute =
     path: '/$orgId/agents/',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardOrgIdBillingIndexRoute =
-  DashboardOrgIdBillingIndexRouteImport.update({
-    id: '/$orgId/billing/',
-    path: '/$orgId/billing/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdCostsIndexRoute =
-  DashboardOrgIdCostsIndexRouteImport.update({
-    id: '/$orgId/costs/',
-    path: '/$orgId/costs/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdKpisIndexRoute = DashboardOrgIdKpisIndexRouteImport.update({
-  id: '/$orgId/kpis/',
-  path: '/$orgId/kpis/',
-  getParentRoute: () => DashboardRouteRoute,
-} as any)
-const DashboardOrgIdMembersIndexRoute =
-  DashboardOrgIdMembersIndexRouteImport.update({
-    id: '/$orgId/members/',
-    path: '/$orgId/members/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
 const DashboardOrgIdSettingsIndexRoute =
   DashboardOrgIdSettingsIndexRouteImport.update({
     id: '/$orgId/settings/',
     path: '/$orgId/settings/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdSlackLinkIndexRoute =
-  DashboardOrgIdSlackLinkIndexRouteImport.update({
-    id: '/$orgId/slack-link/',
-    path: '/$orgId/slack-link/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdTasksIndexRoute =
-  DashboardOrgIdTasksIndexRouteImport.update({
-    id: '/$orgId/tasks/',
-    path: '/$orgId/tasks/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdUnusualActivityIndexRoute =
-  DashboardOrgIdUnusualActivityIndexRouteImport.update({
-    id: '/$orgId/unusual-activity/',
-    path: '/$orgId/unusual-activity/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdWorkflowsIndexRoute =
-  DashboardOrgIdWorkflowsIndexRouteImport.update({
-    id: '/$orgId/workflows/',
-    path: '/$orgId/workflows/',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
 const DashboardPlatformAgentsIndexRoute =
@@ -225,16 +246,10 @@ const DashboardPlatformAgentsIndexRoute =
     path: '/platform/agents/',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformBillingIndexRoute =
-  DashboardPlatformBillingIndexRouteImport.update({
-    id: '/platform/billing/',
-    path: '/platform/billing/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardPlatformCostsIndexRoute =
-  DashboardPlatformCostsIndexRouteImport.update({
-    id: '/platform/costs/',
-    path: '/platform/costs/',
+const DashboardPlatformAgentsResourceUsageRoute =
+  DashboardPlatformAgentsResourceUsageRouteImport.update({
+    id: '/platform/agents/resource-usage',
+    path: '/platform/agents/resource-usage',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
 const DashboardPlatformEnvironmentHealthIndexRoute =
@@ -243,10 +258,22 @@ const DashboardPlatformEnvironmentHealthIndexRoute =
     path: '/platform/environment-health/',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformEventDeliveriesIndexRoute =
-  DashboardPlatformEventDeliveriesIndexRouteImport.update({
-    id: '/platform/event-deliveries/',
-    path: '/platform/event-deliveries/',
+const DashboardPlatformEnvironmentHealthAgentsRoute =
+  DashboardPlatformEnvironmentHealthAgentsRouteImport.update({
+    id: '/platform/environment-health/agents',
+    path: '/platform/environment-health/agents',
+    getParentRoute: () => DashboardRouteRoute,
+  } as any)
+const DashboardPlatformEnvironmentHealthStorageRoute =
+  DashboardPlatformEnvironmentHealthStorageRouteImport.update({
+    id: '/platform/environment-health/storage',
+    path: '/platform/environment-health/storage',
+    getParentRoute: () => DashboardRouteRoute,
+  } as any)
+const DashboardPlatformEnvironmentHealthWorkloadsRoute =
+  DashboardPlatformEnvironmentHealthWorkloadsRouteImport.update({
+    id: '/platform/environment-health/workloads',
+    path: '/platform/environment-health/workloads',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
 const DashboardPlatformOrganizationsIndexRoute =
@@ -255,16 +282,10 @@ const DashboardPlatformOrganizationsIndexRoute =
     path: '/platform/organizations/',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformResourceUsageIndexRoute =
-  DashboardPlatformResourceUsageIndexRouteImport.update({
-    id: '/platform/resource-usage/',
-    path: '/platform/resource-usage/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardPlatformSettingsIndexRoute =
-  DashboardPlatformSettingsIndexRouteImport.update({
-    id: '/platform/settings/',
-    path: '/platform/settings/',
+const DashboardPlatformOrganizationsIdRoute =
+  DashboardPlatformOrganizationsIdRouteImport.update({
+    id: '/platform/organizations/$id',
+    path: '/platform/organizations/$id',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
 const DashboardPlatformSkillsIndexRoute =
@@ -273,10 +294,34 @@ const DashboardPlatformSkillsIndexRoute =
     path: '/platform/skills/',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
+const DashboardPlatformSkillsSkillIdRoute =
+  DashboardPlatformSkillsSkillIdRouteImport.update({
+    id: '/platform/skills/$skillId',
+    path: '/platform/skills/$skillId',
+    getParentRoute: () => DashboardRouteRoute,
+  } as any)
+const DashboardPlatformSkillsNewRoute =
+  DashboardPlatformSkillsNewRouteImport.update({
+    id: '/platform/skills/new',
+    path: '/platform/skills/new',
+    getParentRoute: () => DashboardRouteRoute,
+  } as any)
 const DashboardPlatformTemplatesIndexRoute =
   DashboardPlatformTemplatesIndexRouteImport.update({
     id: '/platform/templates/',
     path: '/platform/templates/',
+    getParentRoute: () => DashboardRouteRoute,
+  } as any)
+const DashboardPlatformTemplatesTemplateKeyRoute =
+  DashboardPlatformTemplatesTemplateKeyRouteImport.update({
+    id: '/platform/templates/$templateKey',
+    path: '/platform/templates/$templateKey',
+    getParentRoute: () => DashboardRouteRoute,
+  } as any)
+const DashboardPlatformTemplatesNewRoute =
+  DashboardPlatformTemplatesNewRouteImport.update({
+    id: '/platform/templates/new',
+    path: '/platform/templates/new',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
 const DashboardPlatformUsersIndexRoute =
@@ -285,371 +330,257 @@ const DashboardPlatformUsersIndexRoute =
     path: '/platform/users/',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
+const DashboardPlatformUsersIdRoute =
+  DashboardPlatformUsersIdRouteImport.update({
+    id: '/platform/users/$id',
+    path: '/platform/users/$id',
+    getParentRoute: () => DashboardRouteRoute,
+  } as any)
 const DashboardOrgIdAgentsIdIndexRoute =
   DashboardOrgIdAgentsIdIndexRouteImport.update({
     id: '/$orgId/agents/$id/',
     path: '/$orgId/agents/$id/',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformAgentsResourceUsageIndexRoute =
-  DashboardPlatformAgentsResourceUsageIndexRouteImport.update({
-    id: '/platform/agents/resource-usage/',
-    path: '/platform/agents/resource-usage/',
+const DashboardOrgIdAgentsIdConfigurationRoute =
+  DashboardOrgIdAgentsIdConfigurationRouteImport.update({
+    id: '/$orgId/agents/$id/configuration',
+    path: '/$orgId/agents/$id/configuration',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformEnvironmentHealthAgentsIndexRoute =
-  DashboardPlatformEnvironmentHealthAgentsIndexRouteImport.update({
-    id: '/platform/environment-health/agents/',
-    path: '/platform/environment-health/agents/',
+const DashboardOrgIdAgentsIdWorkflowsRoute =
+  DashboardOrgIdAgentsIdWorkflowsRouteImport.update({
+    id: '/$orgId/agents/$id/workflows',
+    path: '/$orgId/agents/$id/workflows',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformEnvironmentHealthStorageIndexRoute =
-  DashboardPlatformEnvironmentHealthStorageIndexRouteImport.update({
-    id: '/platform/environment-health/storage/',
-    path: '/platform/environment-health/storage/',
+const DashboardOrgIdSettingsSkillsSkillIdRoute =
+  DashboardOrgIdSettingsSkillsSkillIdRouteImport.update({
+    id: '/$orgId/settings/skills/$skillId',
+    path: '/$orgId/settings/skills/$skillId',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformEnvironmentHealthWorkloadsIndexRoute =
-  DashboardPlatformEnvironmentHealthWorkloadsIndexRouteImport.update({
-    id: '/platform/environment-health/workloads/',
-    path: '/platform/environment-health/workloads/',
+const DashboardOrgIdSettingsSkillsNewRoute =
+  DashboardOrgIdSettingsSkillsNewRouteImport.update({
+    id: '/$orgId/settings/skills/new',
+    path: '/$orgId/settings/skills/new',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformOrganizationsIdIndexRoute =
-  DashboardPlatformOrganizationsIdIndexRouteImport.update({
-    id: '/platform/organizations/$id/',
-    path: '/platform/organizations/$id/',
+const DashboardOrgIdSettingsTemplatesTemplateKeyRoute =
+  DashboardOrgIdSettingsTemplatesTemplateKeyRouteImport.update({
+    id: '/$orgId/settings/templates/$templateKey',
+    path: '/$orgId/settings/templates/$templateKey',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformSkillsSkillIdIndexRoute =
-  DashboardPlatformSkillsSkillIdIndexRouteImport.update({
-    id: '/platform/skills/$skillId/',
-    path: '/platform/skills/$skillId/',
+const DashboardOrgIdSettingsTemplatesNewRoute =
+  DashboardOrgIdSettingsTemplatesNewRouteImport.update({
+    id: '/$orgId/settings/templates/new',
+    path: '/$orgId/settings/templates/new',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformSkillsNewIndexRoute =
-  DashboardPlatformSkillsNewIndexRouteImport.update({
-    id: '/platform/skills/new/',
-    path: '/platform/skills/new/',
+const DashboardOrgIdAgentsIdConnectionsConnectionIdRoute =
+  DashboardOrgIdAgentsIdConnectionsConnectionIdRouteImport.update({
+    id: '/$orgId/agents/$id/connections/$connectionId',
+    path: '/$orgId/agents/$id/connections/$connectionId',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformTemplatesTemplateKeyIndexRoute =
-  DashboardPlatformTemplatesTemplateKeyIndexRouteImport.update({
-    id: '/platform/templates/$templateKey/',
-    path: '/platform/templates/$templateKey/',
+const DashboardOrgIdAgentsIdSkillsSkillIdRoute =
+  DashboardOrgIdAgentsIdSkillsSkillIdRouteImport.update({
+    id: '/$orgId/agents/$id/skills/$skillId',
+    path: '/$orgId/agents/$id/skills/$skillId',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
-const DashboardPlatformTemplatesNewIndexRoute =
-  DashboardPlatformTemplatesNewIndexRouteImport.update({
-    id: '/platform/templates/new/',
-    path: '/platform/templates/new/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardPlatformUsersIdIndexRoute =
-  DashboardPlatformUsersIdIndexRouteImport.update({
-    id: '/platform/users/$id/',
-    path: '/platform/users/$id/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdAgentsIdConfigurationIndexRoute =
-  DashboardOrgIdAgentsIdConfigurationIndexRouteImport.update({
-    id: '/$orgId/agents/$id/configuration/',
-    path: '/$orgId/agents/$id/configuration/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdAgentsIdWorkflowsIndexRoute =
-  DashboardOrgIdAgentsIdWorkflowsIndexRouteImport.update({
-    id: '/$orgId/agents/$id/workflows/',
-    path: '/$orgId/agents/$id/workflows/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdSettingsSkillsSkillIdIndexRoute =
-  DashboardOrgIdSettingsSkillsSkillIdIndexRouteImport.update({
-    id: '/$orgId/settings/skills/$skillId/',
-    path: '/$orgId/settings/skills/$skillId/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdSettingsSkillsNewIndexRoute =
-  DashboardOrgIdSettingsSkillsNewIndexRouteImport.update({
-    id: '/$orgId/settings/skills/new/',
-    path: '/$orgId/settings/skills/new/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdSettingsTemplatesTemplateKeyIndexRoute =
-  DashboardOrgIdSettingsTemplatesTemplateKeyIndexRouteImport.update({
-    id: '/$orgId/settings/templates/$templateKey/',
-    path: '/$orgId/settings/templates/$templateKey/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdSettingsTemplatesNewIndexRoute =
-  DashboardOrgIdSettingsTemplatesNewIndexRouteImport.update({
-    id: '/$orgId/settings/templates/new/',
-    path: '/$orgId/settings/templates/new/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdAgentsIdConnectionsConnectionIdIndexRoute =
-  DashboardOrgIdAgentsIdConnectionsConnectionIdIndexRouteImport.update({
-    id: '/$orgId/agents/$id/connections/$connectionId/',
-    path: '/$orgId/agents/$id/connections/$connectionId/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdAgentsIdSkillsSkillIdIndexRoute =
-  DashboardOrgIdAgentsIdSkillsSkillIdIndexRouteImport.update({
-    id: '/$orgId/agents/$id/skills/$skillId/',
-    path: '/$orgId/agents/$id/skills/$skillId/',
-    getParentRoute: () => DashboardRouteRoute,
-  } as any)
-const DashboardOrgIdAgentsIdSkillsNewIndexRoute =
-  DashboardOrgIdAgentsIdSkillsNewIndexRouteImport.update({
-    id: '/$orgId/agents/$id/skills/new/',
-    path: '/$orgId/agents/$id/skills/new/',
+const DashboardOrgIdAgentsIdSkillsNewRoute =
+  DashboardOrgIdAgentsIdSkillsNewRouteImport.update({
+    id: '/$orgId/agents/$id/skills/new',
+    path: '/$orgId/agents/$id/skills/new',
     getParentRoute: () => DashboardRouteRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/dashboard': typeof DashboardRouteRouteWithChildren
+  '/no-organization': typeof NoOrganizationRoute
+  '/onboarding': typeof OnboardingRoute
+  '/forgot-password': typeof AuthForgotPasswordRoute
+  '/login': typeof AuthLoginRoute
+  '/reset-password': typeof AuthResetPasswordRoute
+  '/set-password': typeof AuthSetPasswordRoute
+  '/signup': typeof AuthSignupRoute
+  '/dashboard/account': typeof DashboardAccountRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/s/$token': typeof STokenRoute
   '/dashboard/': typeof DashboardIndexRoute
-  '/no-organization/': typeof NoOrganizationIndexRoute
-  '/onboarding/': typeof OnboardingIndexRoute
-  '/forgot-password/': typeof AuthForgotPasswordIndexRoute
-  '/login/': typeof AuthLoginIndexRoute
-  '/reset-password/': typeof AuthResetPasswordIndexRoute
-  '/set-password/': typeof AuthSetPasswordIndexRoute
-  '/signup/': typeof AuthSignupIndexRoute
+  '/connect/$orgId/$agentId': typeof ConnectOrgIdAgentIdRoute
+  '/dashboard/$orgId/activity': typeof DashboardOrgIdActivityRoute
+  '/dashboard/$orgId/billing': typeof DashboardOrgIdBillingRoute
+  '/dashboard/$orgId/costs': typeof DashboardOrgIdCostsRoute
+  '/dashboard/$orgId/kpis': typeof DashboardOrgIdKpisRoute
+  '/dashboard/$orgId/members': typeof DashboardOrgIdMembersRoute
+  '/dashboard/$orgId/slack-link': typeof DashboardOrgIdSlackLinkRoute
+  '/dashboard/$orgId/tasks': typeof DashboardOrgIdTasksRoute
+  '/dashboard/$orgId/unusual-activity': typeof DashboardOrgIdUnusualActivityRoute
+  '/dashboard/$orgId/workflows': typeof DashboardOrgIdWorkflowsRoute
+  '/dashboard/platform/billing': typeof DashboardPlatformBillingRoute
+  '/dashboard/platform/costs': typeof DashboardPlatformCostsRoute
+  '/dashboard/platform/event-deliveries': typeof DashboardPlatformEventDeliveriesRoute
+  '/dashboard/platform/resource-usage': typeof DashboardPlatformResourceUsageRoute
+  '/dashboard/platform/settings': typeof DashboardPlatformSettingsRoute
   '/dashboard/$orgId/': typeof DashboardOrgIdIndexRoute
-  '/dashboard/account/': typeof DashboardAccountIndexRoute
   '/dashboard/platform/': typeof DashboardPlatformIndexRoute
-  '/oauth/consent/': typeof OauthConsentIndexRoute
-  '/s/$token/': typeof STokenIndexRoute
-  '/connect/$orgId/$agentId/': typeof ConnectOrgIdAgentIdIndexRoute
-  '/dashboard/$orgId/activity/': typeof DashboardOrgIdActivityIndexRoute
+  '/dashboard/platform/agents/resource-usage': typeof DashboardPlatformAgentsResourceUsageRoute
+  '/dashboard/platform/environment-health/agents': typeof DashboardPlatformEnvironmentHealthAgentsRoute
+  '/dashboard/platform/environment-health/storage': typeof DashboardPlatformEnvironmentHealthStorageRoute
+  '/dashboard/platform/environment-health/workloads': typeof DashboardPlatformEnvironmentHealthWorkloadsRoute
+  '/dashboard/platform/organizations/$id': typeof DashboardPlatformOrganizationsIdRoute
+  '/dashboard/platform/skills/$skillId': typeof DashboardPlatformSkillsSkillIdRoute
+  '/dashboard/platform/skills/new': typeof DashboardPlatformSkillsNewRoute
+  '/dashboard/platform/templates/$templateKey': typeof DashboardPlatformTemplatesTemplateKeyRoute
+  '/dashboard/platform/templates/new': typeof DashboardPlatformTemplatesNewRoute
+  '/dashboard/platform/users/$id': typeof DashboardPlatformUsersIdRoute
   '/dashboard/$orgId/agents/': typeof DashboardOrgIdAgentsIndexRoute
-  '/dashboard/$orgId/billing/': typeof DashboardOrgIdBillingIndexRoute
-  '/dashboard/$orgId/costs/': typeof DashboardOrgIdCostsIndexRoute
-  '/dashboard/$orgId/kpis/': typeof DashboardOrgIdKpisIndexRoute
-  '/dashboard/$orgId/members/': typeof DashboardOrgIdMembersIndexRoute
   '/dashboard/$orgId/settings/': typeof DashboardOrgIdSettingsIndexRoute
-  '/dashboard/$orgId/slack-link/': typeof DashboardOrgIdSlackLinkIndexRoute
-  '/dashboard/$orgId/tasks/': typeof DashboardOrgIdTasksIndexRoute
-  '/dashboard/$orgId/unusual-activity/': typeof DashboardOrgIdUnusualActivityIndexRoute
-  '/dashboard/$orgId/workflows/': typeof DashboardOrgIdWorkflowsIndexRoute
   '/dashboard/platform/agents/': typeof DashboardPlatformAgentsIndexRoute
-  '/dashboard/platform/billing/': typeof DashboardPlatformBillingIndexRoute
-  '/dashboard/platform/costs/': typeof DashboardPlatformCostsIndexRoute
   '/dashboard/platform/environment-health/': typeof DashboardPlatformEnvironmentHealthIndexRoute
-  '/dashboard/platform/event-deliveries/': typeof DashboardPlatformEventDeliveriesIndexRoute
   '/dashboard/platform/organizations/': typeof DashboardPlatformOrganizationsIndexRoute
-  '/dashboard/platform/resource-usage/': typeof DashboardPlatformResourceUsageIndexRoute
-  '/dashboard/platform/settings/': typeof DashboardPlatformSettingsIndexRoute
   '/dashboard/platform/skills/': typeof DashboardPlatformSkillsIndexRoute
   '/dashboard/platform/templates/': typeof DashboardPlatformTemplatesIndexRoute
   '/dashboard/platform/users/': typeof DashboardPlatformUsersIndexRoute
+  '/dashboard/$orgId/agents/$id/configuration': typeof DashboardOrgIdAgentsIdConfigurationRoute
+  '/dashboard/$orgId/agents/$id/workflows': typeof DashboardOrgIdAgentsIdWorkflowsRoute
+  '/dashboard/$orgId/settings/skills/$skillId': typeof DashboardOrgIdSettingsSkillsSkillIdRoute
+  '/dashboard/$orgId/settings/skills/new': typeof DashboardOrgIdSettingsSkillsNewRoute
+  '/dashboard/$orgId/settings/templates/$templateKey': typeof DashboardOrgIdSettingsTemplatesTemplateKeyRoute
+  '/dashboard/$orgId/settings/templates/new': typeof DashboardOrgIdSettingsTemplatesNewRoute
   '/dashboard/$orgId/agents/$id/': typeof DashboardOrgIdAgentsIdIndexRoute
-  '/dashboard/platform/agents/resource-usage/': typeof DashboardPlatformAgentsResourceUsageIndexRoute
-  '/dashboard/platform/environment-health/agents/': typeof DashboardPlatformEnvironmentHealthAgentsIndexRoute
-  '/dashboard/platform/environment-health/storage/': typeof DashboardPlatformEnvironmentHealthStorageIndexRoute
-  '/dashboard/platform/environment-health/workloads/': typeof DashboardPlatformEnvironmentHealthWorkloadsIndexRoute
-  '/dashboard/platform/organizations/$id/': typeof DashboardPlatformOrganizationsIdIndexRoute
-  '/dashboard/platform/skills/$skillId/': typeof DashboardPlatformSkillsSkillIdIndexRoute
-  '/dashboard/platform/skills/new/': typeof DashboardPlatformSkillsNewIndexRoute
-  '/dashboard/platform/templates/$templateKey/': typeof DashboardPlatformTemplatesTemplateKeyIndexRoute
-  '/dashboard/platform/templates/new/': typeof DashboardPlatformTemplatesNewIndexRoute
-  '/dashboard/platform/users/$id/': typeof DashboardPlatformUsersIdIndexRoute
-  '/dashboard/$orgId/agents/$id/configuration/': typeof DashboardOrgIdAgentsIdConfigurationIndexRoute
-  '/dashboard/$orgId/agents/$id/workflows/': typeof DashboardOrgIdAgentsIdWorkflowsIndexRoute
-  '/dashboard/$orgId/settings/skills/$skillId/': typeof DashboardOrgIdSettingsSkillsSkillIdIndexRoute
-  '/dashboard/$orgId/settings/skills/new/': typeof DashboardOrgIdSettingsSkillsNewIndexRoute
-  '/dashboard/$orgId/settings/templates/$templateKey/': typeof DashboardOrgIdSettingsTemplatesTemplateKeyIndexRoute
-  '/dashboard/$orgId/settings/templates/new/': typeof DashboardOrgIdSettingsTemplatesNewIndexRoute
-  '/dashboard/$orgId/agents/$id/connections/$connectionId/': typeof DashboardOrgIdAgentsIdConnectionsConnectionIdIndexRoute
-  '/dashboard/$orgId/agents/$id/skills/$skillId/': typeof DashboardOrgIdAgentsIdSkillsSkillIdIndexRoute
-  '/dashboard/$orgId/agents/$id/skills/new/': typeof DashboardOrgIdAgentsIdSkillsNewIndexRoute
+  '/dashboard/$orgId/agents/$id/connections/$connectionId': typeof DashboardOrgIdAgentsIdConnectionsConnectionIdRoute
+  '/dashboard/$orgId/agents/$id/skills/$skillId': typeof DashboardOrgIdAgentsIdSkillsSkillIdRoute
+  '/dashboard/$orgId/agents/$id/skills/new': typeof DashboardOrgIdAgentsIdSkillsNewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/no-organization': typeof NoOrganizationRoute
+  '/onboarding': typeof OnboardingRoute
+  '/forgot-password': typeof AuthForgotPasswordRoute
+  '/login': typeof AuthLoginRoute
+  '/reset-password': typeof AuthResetPasswordRoute
+  '/set-password': typeof AuthSetPasswordRoute
+  '/signup': typeof AuthSignupRoute
+  '/dashboard/account': typeof DashboardAccountRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/s/$token': typeof STokenRoute
   '/dashboard': typeof DashboardIndexRoute
-  '/no-organization': typeof NoOrganizationIndexRoute
-  '/onboarding': typeof OnboardingIndexRoute
-  '/forgot-password': typeof AuthForgotPasswordIndexRoute
-  '/login': typeof AuthLoginIndexRoute
-  '/reset-password': typeof AuthResetPasswordIndexRoute
-  '/set-password': typeof AuthSetPasswordIndexRoute
-  '/signup': typeof AuthSignupIndexRoute
+  '/connect/$orgId/$agentId': typeof ConnectOrgIdAgentIdRoute
+  '/dashboard/$orgId/activity': typeof DashboardOrgIdActivityRoute
+  '/dashboard/$orgId/billing': typeof DashboardOrgIdBillingRoute
+  '/dashboard/$orgId/costs': typeof DashboardOrgIdCostsRoute
+  '/dashboard/$orgId/kpis': typeof DashboardOrgIdKpisRoute
+  '/dashboard/$orgId/members': typeof DashboardOrgIdMembersRoute
+  '/dashboard/$orgId/slack-link': typeof DashboardOrgIdSlackLinkRoute
+  '/dashboard/$orgId/tasks': typeof DashboardOrgIdTasksRoute
+  '/dashboard/$orgId/unusual-activity': typeof DashboardOrgIdUnusualActivityRoute
+  '/dashboard/$orgId/workflows': typeof DashboardOrgIdWorkflowsRoute
+  '/dashboard/platform/billing': typeof DashboardPlatformBillingRoute
+  '/dashboard/platform/costs': typeof DashboardPlatformCostsRoute
+  '/dashboard/platform/event-deliveries': typeof DashboardPlatformEventDeliveriesRoute
+  '/dashboard/platform/resource-usage': typeof DashboardPlatformResourceUsageRoute
+  '/dashboard/platform/settings': typeof DashboardPlatformSettingsRoute
   '/dashboard/$orgId': typeof DashboardOrgIdIndexRoute
-  '/dashboard/account': typeof DashboardAccountIndexRoute
   '/dashboard/platform': typeof DashboardPlatformIndexRoute
-  '/oauth/consent': typeof OauthConsentIndexRoute
-  '/s/$token': typeof STokenIndexRoute
-  '/connect/$orgId/$agentId': typeof ConnectOrgIdAgentIdIndexRoute
-  '/dashboard/$orgId/activity': typeof DashboardOrgIdActivityIndexRoute
+  '/dashboard/platform/agents/resource-usage': typeof DashboardPlatformAgentsResourceUsageRoute
+  '/dashboard/platform/environment-health/agents': typeof DashboardPlatformEnvironmentHealthAgentsRoute
+  '/dashboard/platform/environment-health/storage': typeof DashboardPlatformEnvironmentHealthStorageRoute
+  '/dashboard/platform/environment-health/workloads': typeof DashboardPlatformEnvironmentHealthWorkloadsRoute
+  '/dashboard/platform/organizations/$id': typeof DashboardPlatformOrganizationsIdRoute
+  '/dashboard/platform/skills/$skillId': typeof DashboardPlatformSkillsSkillIdRoute
+  '/dashboard/platform/skills/new': typeof DashboardPlatformSkillsNewRoute
+  '/dashboard/platform/templates/$templateKey': typeof DashboardPlatformTemplatesTemplateKeyRoute
+  '/dashboard/platform/templates/new': typeof DashboardPlatformTemplatesNewRoute
+  '/dashboard/platform/users/$id': typeof DashboardPlatformUsersIdRoute
   '/dashboard/$orgId/agents': typeof DashboardOrgIdAgentsIndexRoute
-  '/dashboard/$orgId/billing': typeof DashboardOrgIdBillingIndexRoute
-  '/dashboard/$orgId/costs': typeof DashboardOrgIdCostsIndexRoute
-  '/dashboard/$orgId/kpis': typeof DashboardOrgIdKpisIndexRoute
-  '/dashboard/$orgId/members': typeof DashboardOrgIdMembersIndexRoute
   '/dashboard/$orgId/settings': typeof DashboardOrgIdSettingsIndexRoute
-  '/dashboard/$orgId/slack-link': typeof DashboardOrgIdSlackLinkIndexRoute
-  '/dashboard/$orgId/tasks': typeof DashboardOrgIdTasksIndexRoute
-  '/dashboard/$orgId/unusual-activity': typeof DashboardOrgIdUnusualActivityIndexRoute
-  '/dashboard/$orgId/workflows': typeof DashboardOrgIdWorkflowsIndexRoute
   '/dashboard/platform/agents': typeof DashboardPlatformAgentsIndexRoute
-  '/dashboard/platform/billing': typeof DashboardPlatformBillingIndexRoute
-  '/dashboard/platform/costs': typeof DashboardPlatformCostsIndexRoute
   '/dashboard/platform/environment-health': typeof DashboardPlatformEnvironmentHealthIndexRoute
-  '/dashboard/platform/event-deliveries': typeof DashboardPlatformEventDeliveriesIndexRoute
   '/dashboard/platform/organizations': typeof DashboardPlatformOrganizationsIndexRoute
-  '/dashboard/platform/resource-usage': typeof DashboardPlatformResourceUsageIndexRoute
-  '/dashboard/platform/settings': typeof DashboardPlatformSettingsIndexRoute
   '/dashboard/platform/skills': typeof DashboardPlatformSkillsIndexRoute
   '/dashboard/platform/templates': typeof DashboardPlatformTemplatesIndexRoute
   '/dashboard/platform/users': typeof DashboardPlatformUsersIndexRoute
+  '/dashboard/$orgId/agents/$id/configuration': typeof DashboardOrgIdAgentsIdConfigurationRoute
+  '/dashboard/$orgId/agents/$id/workflows': typeof DashboardOrgIdAgentsIdWorkflowsRoute
+  '/dashboard/$orgId/settings/skills/$skillId': typeof DashboardOrgIdSettingsSkillsSkillIdRoute
+  '/dashboard/$orgId/settings/skills/new': typeof DashboardOrgIdSettingsSkillsNewRoute
+  '/dashboard/$orgId/settings/templates/$templateKey': typeof DashboardOrgIdSettingsTemplatesTemplateKeyRoute
+  '/dashboard/$orgId/settings/templates/new': typeof DashboardOrgIdSettingsTemplatesNewRoute
   '/dashboard/$orgId/agents/$id': typeof DashboardOrgIdAgentsIdIndexRoute
-  '/dashboard/platform/agents/resource-usage': typeof DashboardPlatformAgentsResourceUsageIndexRoute
-  '/dashboard/platform/environment-health/agents': typeof DashboardPlatformEnvironmentHealthAgentsIndexRoute
-  '/dashboard/platform/environment-health/storage': typeof DashboardPlatformEnvironmentHealthStorageIndexRoute
-  '/dashboard/platform/environment-health/workloads': typeof DashboardPlatformEnvironmentHealthWorkloadsIndexRoute
-  '/dashboard/platform/organizations/$id': typeof DashboardPlatformOrganizationsIdIndexRoute
-  '/dashboard/platform/skills/$skillId': typeof DashboardPlatformSkillsSkillIdIndexRoute
-  '/dashboard/platform/skills/new': typeof DashboardPlatformSkillsNewIndexRoute
-  '/dashboard/platform/templates/$templateKey': typeof DashboardPlatformTemplatesTemplateKeyIndexRoute
-  '/dashboard/platform/templates/new': typeof DashboardPlatformTemplatesNewIndexRoute
-  '/dashboard/platform/users/$id': typeof DashboardPlatformUsersIdIndexRoute
-  '/dashboard/$orgId/agents/$id/configuration': typeof DashboardOrgIdAgentsIdConfigurationIndexRoute
-  '/dashboard/$orgId/agents/$id/workflows': typeof DashboardOrgIdAgentsIdWorkflowsIndexRoute
-  '/dashboard/$orgId/settings/skills/$skillId': typeof DashboardOrgIdSettingsSkillsSkillIdIndexRoute
-  '/dashboard/$orgId/settings/skills/new': typeof DashboardOrgIdSettingsSkillsNewIndexRoute
-  '/dashboard/$orgId/settings/templates/$templateKey': typeof DashboardOrgIdSettingsTemplatesTemplateKeyIndexRoute
-  '/dashboard/$orgId/settings/templates/new': typeof DashboardOrgIdSettingsTemplatesNewIndexRoute
-  '/dashboard/$orgId/agents/$id/connections/$connectionId': typeof DashboardOrgIdAgentsIdConnectionsConnectionIdIndexRoute
-  '/dashboard/$orgId/agents/$id/skills/$skillId': typeof DashboardOrgIdAgentsIdSkillsSkillIdIndexRoute
-  '/dashboard/$orgId/agents/$id/skills/new': typeof DashboardOrgIdAgentsIdSkillsNewIndexRoute
+  '/dashboard/$orgId/agents/$id/connections/$connectionId': typeof DashboardOrgIdAgentsIdConnectionsConnectionIdRoute
+  '/dashboard/$orgId/agents/$id/skills/$skillId': typeof DashboardOrgIdAgentsIdSkillsSkillIdRoute
+  '/dashboard/$orgId/agents/$id/skills/new': typeof DashboardOrgIdAgentsIdSkillsNewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/dashboard': typeof DashboardRouteRouteWithChildren
   '/_auth': typeof AuthRouteWithChildren
+  '/no-organization': typeof NoOrganizationRoute
+  '/onboarding': typeof OnboardingRoute
+  '/_auth/forgot-password': typeof AuthForgotPasswordRoute
+  '/_auth/login': typeof AuthLoginRoute
+  '/_auth/reset-password': typeof AuthResetPasswordRoute
+  '/_auth/set-password': typeof AuthSetPasswordRoute
+  '/_auth/signup': typeof AuthSignupRoute
+  '/dashboard/account': typeof DashboardAccountRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/s/$token': typeof STokenRoute
   '/dashboard/': typeof DashboardIndexRoute
-  '/no-organization/': typeof NoOrganizationIndexRoute
-  '/onboarding/': typeof OnboardingIndexRoute
-  '/_auth/forgot-password/': typeof AuthForgotPasswordIndexRoute
-  '/_auth/login/': typeof AuthLoginIndexRoute
-  '/_auth/reset-password/': typeof AuthResetPasswordIndexRoute
-  '/_auth/set-password/': typeof AuthSetPasswordIndexRoute
-  '/_auth/signup/': typeof AuthSignupIndexRoute
+  '/connect/$orgId/$agentId': typeof ConnectOrgIdAgentIdRoute
+  '/dashboard/$orgId/activity': typeof DashboardOrgIdActivityRoute
+  '/dashboard/$orgId/billing': typeof DashboardOrgIdBillingRoute
+  '/dashboard/$orgId/costs': typeof DashboardOrgIdCostsRoute
+  '/dashboard/$orgId/kpis': typeof DashboardOrgIdKpisRoute
+  '/dashboard/$orgId/members': typeof DashboardOrgIdMembersRoute
+  '/dashboard/$orgId/slack-link': typeof DashboardOrgIdSlackLinkRoute
+  '/dashboard/$orgId/tasks': typeof DashboardOrgIdTasksRoute
+  '/dashboard/$orgId/unusual-activity': typeof DashboardOrgIdUnusualActivityRoute
+  '/dashboard/$orgId/workflows': typeof DashboardOrgIdWorkflowsRoute
+  '/dashboard/platform/billing': typeof DashboardPlatformBillingRoute
+  '/dashboard/platform/costs': typeof DashboardPlatformCostsRoute
+  '/dashboard/platform/event-deliveries': typeof DashboardPlatformEventDeliveriesRoute
+  '/dashboard/platform/resource-usage': typeof DashboardPlatformResourceUsageRoute
+  '/dashboard/platform/settings': typeof DashboardPlatformSettingsRoute
   '/dashboard/$orgId/': typeof DashboardOrgIdIndexRoute
-  '/dashboard/account/': typeof DashboardAccountIndexRoute
   '/dashboard/platform/': typeof DashboardPlatformIndexRoute
-  '/oauth/consent/': typeof OauthConsentIndexRoute
-  '/s/$token/': typeof STokenIndexRoute
-  '/connect/$orgId/$agentId/': typeof ConnectOrgIdAgentIdIndexRoute
-  '/dashboard/$orgId/activity/': typeof DashboardOrgIdActivityIndexRoute
+  '/dashboard/platform/agents/resource-usage': typeof DashboardPlatformAgentsResourceUsageRoute
+  '/dashboard/platform/environment-health/agents': typeof DashboardPlatformEnvironmentHealthAgentsRoute
+  '/dashboard/platform/environment-health/storage': typeof DashboardPlatformEnvironmentHealthStorageRoute
+  '/dashboard/platform/environment-health/workloads': typeof DashboardPlatformEnvironmentHealthWorkloadsRoute
+  '/dashboard/platform/organizations/$id': typeof DashboardPlatformOrganizationsIdRoute
+  '/dashboard/platform/skills/$skillId': typeof DashboardPlatformSkillsSkillIdRoute
+  '/dashboard/platform/skills/new': typeof DashboardPlatformSkillsNewRoute
+  '/dashboard/platform/templates/$templateKey': typeof DashboardPlatformTemplatesTemplateKeyRoute
+  '/dashboard/platform/templates/new': typeof DashboardPlatformTemplatesNewRoute
+  '/dashboard/platform/users/$id': typeof DashboardPlatformUsersIdRoute
   '/dashboard/$orgId/agents/': typeof DashboardOrgIdAgentsIndexRoute
-  '/dashboard/$orgId/billing/': typeof DashboardOrgIdBillingIndexRoute
-  '/dashboard/$orgId/costs/': typeof DashboardOrgIdCostsIndexRoute
-  '/dashboard/$orgId/kpis/': typeof DashboardOrgIdKpisIndexRoute
-  '/dashboard/$orgId/members/': typeof DashboardOrgIdMembersIndexRoute
   '/dashboard/$orgId/settings/': typeof DashboardOrgIdSettingsIndexRoute
-  '/dashboard/$orgId/slack-link/': typeof DashboardOrgIdSlackLinkIndexRoute
-  '/dashboard/$orgId/tasks/': typeof DashboardOrgIdTasksIndexRoute
-  '/dashboard/$orgId/unusual-activity/': typeof DashboardOrgIdUnusualActivityIndexRoute
-  '/dashboard/$orgId/workflows/': typeof DashboardOrgIdWorkflowsIndexRoute
   '/dashboard/platform/agents/': typeof DashboardPlatformAgentsIndexRoute
-  '/dashboard/platform/billing/': typeof DashboardPlatformBillingIndexRoute
-  '/dashboard/platform/costs/': typeof DashboardPlatformCostsIndexRoute
   '/dashboard/platform/environment-health/': typeof DashboardPlatformEnvironmentHealthIndexRoute
-  '/dashboard/platform/event-deliveries/': typeof DashboardPlatformEventDeliveriesIndexRoute
   '/dashboard/platform/organizations/': typeof DashboardPlatformOrganizationsIndexRoute
-  '/dashboard/platform/resource-usage/': typeof DashboardPlatformResourceUsageIndexRoute
-  '/dashboard/platform/settings/': typeof DashboardPlatformSettingsIndexRoute
   '/dashboard/platform/skills/': typeof DashboardPlatformSkillsIndexRoute
   '/dashboard/platform/templates/': typeof DashboardPlatformTemplatesIndexRoute
   '/dashboard/platform/users/': typeof DashboardPlatformUsersIndexRoute
+  '/dashboard/$orgId/agents/$id/configuration': typeof DashboardOrgIdAgentsIdConfigurationRoute
+  '/dashboard/$orgId/agents/$id/workflows': typeof DashboardOrgIdAgentsIdWorkflowsRoute
+  '/dashboard/$orgId/settings/skills/$skillId': typeof DashboardOrgIdSettingsSkillsSkillIdRoute
+  '/dashboard/$orgId/settings/skills/new': typeof DashboardOrgIdSettingsSkillsNewRoute
+  '/dashboard/$orgId/settings/templates/$templateKey': typeof DashboardOrgIdSettingsTemplatesTemplateKeyRoute
+  '/dashboard/$orgId/settings/templates/new': typeof DashboardOrgIdSettingsTemplatesNewRoute
   '/dashboard/$orgId/agents/$id/': typeof DashboardOrgIdAgentsIdIndexRoute
-  '/dashboard/platform/agents/resource-usage/': typeof DashboardPlatformAgentsResourceUsageIndexRoute
-  '/dashboard/platform/environment-health/agents/': typeof DashboardPlatformEnvironmentHealthAgentsIndexRoute
-  '/dashboard/platform/environment-health/storage/': typeof DashboardPlatformEnvironmentHealthStorageIndexRoute
-  '/dashboard/platform/environment-health/workloads/': typeof DashboardPlatformEnvironmentHealthWorkloadsIndexRoute
-  '/dashboard/platform/organizations/$id/': typeof DashboardPlatformOrganizationsIdIndexRoute
-  '/dashboard/platform/skills/$skillId/': typeof DashboardPlatformSkillsSkillIdIndexRoute
-  '/dashboard/platform/skills/new/': typeof DashboardPlatformSkillsNewIndexRoute
-  '/dashboard/platform/templates/$templateKey/': typeof DashboardPlatformTemplatesTemplateKeyIndexRoute
-  '/dashboard/platform/templates/new/': typeof DashboardPlatformTemplatesNewIndexRoute
-  '/dashboard/platform/users/$id/': typeof DashboardPlatformUsersIdIndexRoute
-  '/dashboard/$orgId/agents/$id/configuration/': typeof DashboardOrgIdAgentsIdConfigurationIndexRoute
-  '/dashboard/$orgId/agents/$id/workflows/': typeof DashboardOrgIdAgentsIdWorkflowsIndexRoute
-  '/dashboard/$orgId/settings/skills/$skillId/': typeof DashboardOrgIdSettingsSkillsSkillIdIndexRoute
-  '/dashboard/$orgId/settings/skills/new/': typeof DashboardOrgIdSettingsSkillsNewIndexRoute
-  '/dashboard/$orgId/settings/templates/$templateKey/': typeof DashboardOrgIdSettingsTemplatesTemplateKeyIndexRoute
-  '/dashboard/$orgId/settings/templates/new/': typeof DashboardOrgIdSettingsTemplatesNewIndexRoute
-  '/dashboard/$orgId/agents/$id/connections/$connectionId/': typeof DashboardOrgIdAgentsIdConnectionsConnectionIdIndexRoute
-  '/dashboard/$orgId/agents/$id/skills/$skillId/': typeof DashboardOrgIdAgentsIdSkillsSkillIdIndexRoute
-  '/dashboard/$orgId/agents/$id/skills/new/': typeof DashboardOrgIdAgentsIdSkillsNewIndexRoute
+  '/dashboard/$orgId/agents/$id/connections/$connectionId': typeof DashboardOrgIdAgentsIdConnectionsConnectionIdRoute
+  '/dashboard/$orgId/agents/$id/skills/$skillId': typeof DashboardOrgIdAgentsIdSkillsSkillIdRoute
+  '/dashboard/$orgId/agents/$id/skills/new': typeof DashboardOrgIdAgentsIdSkillsNewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    | '/'
-    | '/dashboard'
-    | '/dashboard/'
-    | '/no-organization/'
-    | '/onboarding/'
-    | '/forgot-password/'
-    | '/login/'
-    | '/reset-password/'
-    | '/set-password/'
-    | '/signup/'
-    | '/dashboard/$orgId/'
-    | '/dashboard/account/'
-    | '/dashboard/platform/'
-    | '/oauth/consent/'
-    | '/s/$token/'
-    | '/connect/$orgId/$agentId/'
-    | '/dashboard/$orgId/activity/'
-    | '/dashboard/$orgId/agents/'
-    | '/dashboard/$orgId/billing/'
-    | '/dashboard/$orgId/costs/'
-    | '/dashboard/$orgId/kpis/'
-    | '/dashboard/$orgId/members/'
-    | '/dashboard/$orgId/settings/'
-    | '/dashboard/$orgId/slack-link/'
-    | '/dashboard/$orgId/tasks/'
-    | '/dashboard/$orgId/unusual-activity/'
-    | '/dashboard/$orgId/workflows/'
-    | '/dashboard/platform/agents/'
-    | '/dashboard/platform/billing/'
-    | '/dashboard/platform/costs/'
-    | '/dashboard/platform/environment-health/'
-    | '/dashboard/platform/event-deliveries/'
-    | '/dashboard/platform/organizations/'
-    | '/dashboard/platform/resource-usage/'
-    | '/dashboard/platform/settings/'
-    | '/dashboard/platform/skills/'
-    | '/dashboard/platform/templates/'
-    | '/dashboard/platform/users/'
-    | '/dashboard/$orgId/agents/$id/'
-    | '/dashboard/platform/agents/resource-usage/'
-    | '/dashboard/platform/environment-health/agents/'
-    | '/dashboard/platform/environment-health/storage/'
-    | '/dashboard/platform/environment-health/workloads/'
-    | '/dashboard/platform/organizations/$id/'
-    | '/dashboard/platform/skills/$skillId/'
-    | '/dashboard/platform/skills/new/'
-    | '/dashboard/platform/templates/$templateKey/'
-    | '/dashboard/platform/templates/new/'
-    | '/dashboard/platform/users/$id/'
-    | '/dashboard/$orgId/agents/$id/configuration/'
-    | '/dashboard/$orgId/agents/$id/workflows/'
-    | '/dashboard/$orgId/settings/skills/$skillId/'
-    | '/dashboard/$orgId/settings/skills/new/'
-    | '/dashboard/$orgId/settings/templates/$templateKey/'
-    | '/dashboard/$orgId/settings/templates/new/'
-    | '/dashboard/$orgId/agents/$id/connections/$connectionId/'
-    | '/dashboard/$orgId/agents/$id/skills/$skillId/'
-    | '/dashboard/$orgId/agents/$id/skills/new/'
-  fileRoutesByTo: FileRoutesByTo
-  to:
     | '/'
     | '/dashboard'
     | '/no-organization'
@@ -659,35 +590,27 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/set-password'
     | '/signup'
-    | '/dashboard/$orgId'
     | '/dashboard/account'
-    | '/dashboard/platform'
     | '/oauth/consent'
     | '/s/$token'
+    | '/dashboard/'
     | '/connect/$orgId/$agentId'
     | '/dashboard/$orgId/activity'
-    | '/dashboard/$orgId/agents'
     | '/dashboard/$orgId/billing'
     | '/dashboard/$orgId/costs'
     | '/dashboard/$orgId/kpis'
     | '/dashboard/$orgId/members'
-    | '/dashboard/$orgId/settings'
     | '/dashboard/$orgId/slack-link'
     | '/dashboard/$orgId/tasks'
     | '/dashboard/$orgId/unusual-activity'
     | '/dashboard/$orgId/workflows'
-    | '/dashboard/platform/agents'
     | '/dashboard/platform/billing'
     | '/dashboard/platform/costs'
-    | '/dashboard/platform/environment-health'
     | '/dashboard/platform/event-deliveries'
-    | '/dashboard/platform/organizations'
     | '/dashboard/platform/resource-usage'
     | '/dashboard/platform/settings'
-    | '/dashboard/platform/skills'
-    | '/dashboard/platform/templates'
-    | '/dashboard/platform/users'
-    | '/dashboard/$orgId/agents/$id'
+    | '/dashboard/$orgId/'
+    | '/dashboard/platform/'
     | '/dashboard/platform/agents/resource-usage'
     | '/dashboard/platform/environment-health/agents'
     | '/dashboard/platform/environment-health/storage'
@@ -698,12 +621,80 @@ export interface FileRouteTypes {
     | '/dashboard/platform/templates/$templateKey'
     | '/dashboard/platform/templates/new'
     | '/dashboard/platform/users/$id'
+    | '/dashboard/$orgId/agents/'
+    | '/dashboard/$orgId/settings/'
+    | '/dashboard/platform/agents/'
+    | '/dashboard/platform/environment-health/'
+    | '/dashboard/platform/organizations/'
+    | '/dashboard/platform/skills/'
+    | '/dashboard/platform/templates/'
+    | '/dashboard/platform/users/'
     | '/dashboard/$orgId/agents/$id/configuration'
     | '/dashboard/$orgId/agents/$id/workflows'
     | '/dashboard/$orgId/settings/skills/$skillId'
     | '/dashboard/$orgId/settings/skills/new'
     | '/dashboard/$orgId/settings/templates/$templateKey'
     | '/dashboard/$orgId/settings/templates/new'
+    | '/dashboard/$orgId/agents/$id/'
+    | '/dashboard/$orgId/agents/$id/connections/$connectionId'
+    | '/dashboard/$orgId/agents/$id/skills/$skillId'
+    | '/dashboard/$orgId/agents/$id/skills/new'
+  fileRoutesByTo: FileRoutesByTo
+  to:
+    | '/'
+    | '/no-organization'
+    | '/onboarding'
+    | '/forgot-password'
+    | '/login'
+    | '/reset-password'
+    | '/set-password'
+    | '/signup'
+    | '/dashboard/account'
+    | '/oauth/consent'
+    | '/s/$token'
+    | '/dashboard'
+    | '/connect/$orgId/$agentId'
+    | '/dashboard/$orgId/activity'
+    | '/dashboard/$orgId/billing'
+    | '/dashboard/$orgId/costs'
+    | '/dashboard/$orgId/kpis'
+    | '/dashboard/$orgId/members'
+    | '/dashboard/$orgId/slack-link'
+    | '/dashboard/$orgId/tasks'
+    | '/dashboard/$orgId/unusual-activity'
+    | '/dashboard/$orgId/workflows'
+    | '/dashboard/platform/billing'
+    | '/dashboard/platform/costs'
+    | '/dashboard/platform/event-deliveries'
+    | '/dashboard/platform/resource-usage'
+    | '/dashboard/platform/settings'
+    | '/dashboard/$orgId'
+    | '/dashboard/platform'
+    | '/dashboard/platform/agents/resource-usage'
+    | '/dashboard/platform/environment-health/agents'
+    | '/dashboard/platform/environment-health/storage'
+    | '/dashboard/platform/environment-health/workloads'
+    | '/dashboard/platform/organizations/$id'
+    | '/dashboard/platform/skills/$skillId'
+    | '/dashboard/platform/skills/new'
+    | '/dashboard/platform/templates/$templateKey'
+    | '/dashboard/platform/templates/new'
+    | '/dashboard/platform/users/$id'
+    | '/dashboard/$orgId/agents'
+    | '/dashboard/$orgId/settings'
+    | '/dashboard/platform/agents'
+    | '/dashboard/platform/environment-health'
+    | '/dashboard/platform/organizations'
+    | '/dashboard/platform/skills'
+    | '/dashboard/platform/templates'
+    | '/dashboard/platform/users'
+    | '/dashboard/$orgId/agents/$id/configuration'
+    | '/dashboard/$orgId/agents/$id/workflows'
+    | '/dashboard/$orgId/settings/skills/$skillId'
+    | '/dashboard/$orgId/settings/skills/new'
+    | '/dashboard/$orgId/settings/templates/$templateKey'
+    | '/dashboard/$orgId/settings/templates/new'
+    | '/dashboard/$orgId/agents/$id'
     | '/dashboard/$orgId/agents/$id/connections/$connectionId'
     | '/dashboard/$orgId/agents/$id/skills/$skillId'
     | '/dashboard/$orgId/agents/$id/skills/new'
@@ -712,73 +703,73 @@ export interface FileRouteTypes {
     | '/'
     | '/dashboard'
     | '/_auth'
+    | '/no-organization'
+    | '/onboarding'
+    | '/_auth/forgot-password'
+    | '/_auth/login'
+    | '/_auth/reset-password'
+    | '/_auth/set-password'
+    | '/_auth/signup'
+    | '/dashboard/account'
+    | '/oauth/consent'
+    | '/s/$token'
     | '/dashboard/'
-    | '/no-organization/'
-    | '/onboarding/'
-    | '/_auth/forgot-password/'
-    | '/_auth/login/'
-    | '/_auth/reset-password/'
-    | '/_auth/set-password/'
-    | '/_auth/signup/'
+    | '/connect/$orgId/$agentId'
+    | '/dashboard/$orgId/activity'
+    | '/dashboard/$orgId/billing'
+    | '/dashboard/$orgId/costs'
+    | '/dashboard/$orgId/kpis'
+    | '/dashboard/$orgId/members'
+    | '/dashboard/$orgId/slack-link'
+    | '/dashboard/$orgId/tasks'
+    | '/dashboard/$orgId/unusual-activity'
+    | '/dashboard/$orgId/workflows'
+    | '/dashboard/platform/billing'
+    | '/dashboard/platform/costs'
+    | '/dashboard/platform/event-deliveries'
+    | '/dashboard/platform/resource-usage'
+    | '/dashboard/platform/settings'
     | '/dashboard/$orgId/'
-    | '/dashboard/account/'
     | '/dashboard/platform/'
-    | '/oauth/consent/'
-    | '/s/$token/'
-    | '/connect/$orgId/$agentId/'
-    | '/dashboard/$orgId/activity/'
+    | '/dashboard/platform/agents/resource-usage'
+    | '/dashboard/platform/environment-health/agents'
+    | '/dashboard/platform/environment-health/storage'
+    | '/dashboard/platform/environment-health/workloads'
+    | '/dashboard/platform/organizations/$id'
+    | '/dashboard/platform/skills/$skillId'
+    | '/dashboard/platform/skills/new'
+    | '/dashboard/platform/templates/$templateKey'
+    | '/dashboard/platform/templates/new'
+    | '/dashboard/platform/users/$id'
     | '/dashboard/$orgId/agents/'
-    | '/dashboard/$orgId/billing/'
-    | '/dashboard/$orgId/costs/'
-    | '/dashboard/$orgId/kpis/'
-    | '/dashboard/$orgId/members/'
     | '/dashboard/$orgId/settings/'
-    | '/dashboard/$orgId/slack-link/'
-    | '/dashboard/$orgId/tasks/'
-    | '/dashboard/$orgId/unusual-activity/'
-    | '/dashboard/$orgId/workflows/'
     | '/dashboard/platform/agents/'
-    | '/dashboard/platform/billing/'
-    | '/dashboard/platform/costs/'
     | '/dashboard/platform/environment-health/'
-    | '/dashboard/platform/event-deliveries/'
     | '/dashboard/platform/organizations/'
-    | '/dashboard/platform/resource-usage/'
-    | '/dashboard/platform/settings/'
     | '/dashboard/platform/skills/'
     | '/dashboard/platform/templates/'
     | '/dashboard/platform/users/'
+    | '/dashboard/$orgId/agents/$id/configuration'
+    | '/dashboard/$orgId/agents/$id/workflows'
+    | '/dashboard/$orgId/settings/skills/$skillId'
+    | '/dashboard/$orgId/settings/skills/new'
+    | '/dashboard/$orgId/settings/templates/$templateKey'
+    | '/dashboard/$orgId/settings/templates/new'
     | '/dashboard/$orgId/agents/$id/'
-    | '/dashboard/platform/agents/resource-usage/'
-    | '/dashboard/platform/environment-health/agents/'
-    | '/dashboard/platform/environment-health/storage/'
-    | '/dashboard/platform/environment-health/workloads/'
-    | '/dashboard/platform/organizations/$id/'
-    | '/dashboard/platform/skills/$skillId/'
-    | '/dashboard/platform/skills/new/'
-    | '/dashboard/platform/templates/$templateKey/'
-    | '/dashboard/platform/templates/new/'
-    | '/dashboard/platform/users/$id/'
-    | '/dashboard/$orgId/agents/$id/configuration/'
-    | '/dashboard/$orgId/agents/$id/workflows/'
-    | '/dashboard/$orgId/settings/skills/$skillId/'
-    | '/dashboard/$orgId/settings/skills/new/'
-    | '/dashboard/$orgId/settings/templates/$templateKey/'
-    | '/dashboard/$orgId/settings/templates/new/'
-    | '/dashboard/$orgId/agents/$id/connections/$connectionId/'
-    | '/dashboard/$orgId/agents/$id/skills/$skillId/'
-    | '/dashboard/$orgId/agents/$id/skills/new/'
+    | '/dashboard/$orgId/agents/$id/connections/$connectionId'
+    | '/dashboard/$orgId/agents/$id/skills/$skillId'
+    | '/dashboard/$orgId/agents/$id/skills/new'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DashboardRouteRoute: typeof DashboardRouteRouteWithChildren
   AuthRoute: typeof AuthRouteWithChildren
-  NoOrganizationIndexRoute: typeof NoOrganizationIndexRoute
-  OnboardingIndexRoute: typeof OnboardingIndexRoute
-  OauthConsentIndexRoute: typeof OauthConsentIndexRoute
-  STokenIndexRoute: typeof STokenIndexRoute
-  ConnectOrgIdAgentIdIndexRoute: typeof ConnectOrgIdAgentIdIndexRoute
+  NoOrganizationRoute: typeof NoOrganizationRoute
+  OnboardingRoute: typeof OnboardingRoute
+  OauthConsentRoute: typeof OauthConsentRoute
+  STokenRoute: typeof STokenRoute
+  ConnectOrgIdAgentIdRoute: typeof ConnectOrgIdAgentIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -804,6 +795,55 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/no-organization': {
+      id: '/no-organization'
+      path: '/no-organization'
+      fullPath: '/no-organization'
+      preLoaderRoute: typeof NoOrganizationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/onboarding': {
+      id: '/onboarding'
+      path: '/onboarding'
+      fullPath: '/onboarding'
+      preLoaderRoute: typeof OnboardingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_auth/forgot-password': {
+      id: '/_auth/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof AuthForgotPasswordRouteImport
+      parentRoute: typeof AuthRoute
+    }
+    '/_auth/login': {
+      id: '/_auth/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof AuthLoginRouteImport
+      parentRoute: typeof AuthRoute
+    }
+    '/_auth/reset-password': {
+      id: '/_auth/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof AuthResetPasswordRouteImport
+      parentRoute: typeof AuthRoute
+    }
+    '/_auth/set-password': {
+      id: '/_auth/set-password'
+      path: '/set-password'
+      fullPath: '/set-password'
+      preLoaderRoute: typeof AuthSetPasswordRouteImport
+      parentRoute: typeof AuthRoute
+    }
+    '/_auth/signup': {
+      id: '/_auth/signup'
+      path: '/signup'
+      fullPath: '/signup'
+      preLoaderRoute: typeof AuthSignupRouteImport
+      parentRoute: typeof AuthRoute
+    }
     '/dashboard/': {
       id: '/dashboard/'
       path: '/'
@@ -811,54 +851,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardIndexRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/no-organization/': {
-      id: '/no-organization/'
-      path: '/no-organization'
-      fullPath: '/no-organization/'
-      preLoaderRoute: typeof NoOrganizationIndexRouteImport
+    '/dashboard/account': {
+      id: '/dashboard/account'
+      path: '/account'
+      fullPath: '/dashboard/account'
+      preLoaderRoute: typeof DashboardAccountRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/oauth/consent': {
+      id: '/oauth/consent'
+      path: '/oauth/consent'
+      fullPath: '/oauth/consent'
+      preLoaderRoute: typeof OauthConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/onboarding/': {
-      id: '/onboarding/'
-      path: '/onboarding'
-      fullPath: '/onboarding/'
-      preLoaderRoute: typeof OnboardingIndexRouteImport
+    '/s/$token': {
+      id: '/s/$token'
+      path: '/s/$token'
+      fullPath: '/s/$token'
+      preLoaderRoute: typeof STokenRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_auth/forgot-password/': {
-      id: '/_auth/forgot-password/'
-      path: '/forgot-password'
-      fullPath: '/forgot-password/'
-      preLoaderRoute: typeof AuthForgotPasswordIndexRouteImport
-      parentRoute: typeof AuthRoute
-    }
-    '/_auth/login/': {
-      id: '/_auth/login/'
-      path: '/login'
-      fullPath: '/login/'
-      preLoaderRoute: typeof AuthLoginIndexRouteImport
-      parentRoute: typeof AuthRoute
-    }
-    '/_auth/reset-password/': {
-      id: '/_auth/reset-password/'
-      path: '/reset-password'
-      fullPath: '/reset-password/'
-      preLoaderRoute: typeof AuthResetPasswordIndexRouteImport
-      parentRoute: typeof AuthRoute
-    }
-    '/_auth/set-password/': {
-      id: '/_auth/set-password/'
-      path: '/set-password'
-      fullPath: '/set-password/'
-      preLoaderRoute: typeof AuthSetPasswordIndexRouteImport
-      parentRoute: typeof AuthRoute
-    }
-    '/_auth/signup/': {
-      id: '/_auth/signup/'
-      path: '/signup'
-      fullPath: '/signup/'
-      preLoaderRoute: typeof AuthSignupIndexRouteImport
-      parentRoute: typeof AuthRoute
+    '/connect/$orgId/$agentId': {
+      id: '/connect/$orgId/$agentId'
+      path: '/connect/$orgId/$agentId'
+      fullPath: '/connect/$orgId/$agentId'
+      preLoaderRoute: typeof ConnectOrgIdAgentIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/dashboard/$orgId/': {
       id: '/dashboard/$orgId/'
@@ -867,11 +886,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardOrgIdIndexRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/account/': {
-      id: '/dashboard/account/'
-      path: '/account'
-      fullPath: '/dashboard/account/'
-      preLoaderRoute: typeof DashboardAccountIndexRouteImport
+    '/dashboard/$orgId/activity': {
+      id: '/dashboard/$orgId/activity'
+      path: '/$orgId/activity'
+      fullPath: '/dashboard/$orgId/activity'
+      preLoaderRoute: typeof DashboardOrgIdActivityRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/$orgId/billing': {
+      id: '/dashboard/$orgId/billing'
+      path: '/$orgId/billing'
+      fullPath: '/dashboard/$orgId/billing'
+      preLoaderRoute: typeof DashboardOrgIdBillingRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/$orgId/costs': {
+      id: '/dashboard/$orgId/costs'
+      path: '/$orgId/costs'
+      fullPath: '/dashboard/$orgId/costs'
+      preLoaderRoute: typeof DashboardOrgIdCostsRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/$orgId/kpis': {
+      id: '/dashboard/$orgId/kpis'
+      path: '/$orgId/kpis'
+      fullPath: '/dashboard/$orgId/kpis'
+      preLoaderRoute: typeof DashboardOrgIdKpisRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/$orgId/members': {
+      id: '/dashboard/$orgId/members'
+      path: '/$orgId/members'
+      fullPath: '/dashboard/$orgId/members'
+      preLoaderRoute: typeof DashboardOrgIdMembersRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/$orgId/slack-link': {
+      id: '/dashboard/$orgId/slack-link'
+      path: '/$orgId/slack-link'
+      fullPath: '/dashboard/$orgId/slack-link'
+      preLoaderRoute: typeof DashboardOrgIdSlackLinkRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/$orgId/tasks': {
+      id: '/dashboard/$orgId/tasks'
+      path: '/$orgId/tasks'
+      fullPath: '/dashboard/$orgId/tasks'
+      preLoaderRoute: typeof DashboardOrgIdTasksRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/$orgId/unusual-activity': {
+      id: '/dashboard/$orgId/unusual-activity'
+      path: '/$orgId/unusual-activity'
+      fullPath: '/dashboard/$orgId/unusual-activity'
+      preLoaderRoute: typeof DashboardOrgIdUnusualActivityRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/$orgId/workflows': {
+      id: '/dashboard/$orgId/workflows'
+      path: '/$orgId/workflows'
+      fullPath: '/dashboard/$orgId/workflows'
+      preLoaderRoute: typeof DashboardOrgIdWorkflowsRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
     '/dashboard/platform/': {
@@ -881,32 +956,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardPlatformIndexRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/oauth/consent/': {
-      id: '/oauth/consent/'
-      path: '/oauth/consent'
-      fullPath: '/oauth/consent/'
-      preLoaderRoute: typeof OauthConsentIndexRouteImport
-      parentRoute: typeof rootRouteImport
+    '/dashboard/platform/billing': {
+      id: '/dashboard/platform/billing'
+      path: '/platform/billing'
+      fullPath: '/dashboard/platform/billing'
+      preLoaderRoute: typeof DashboardPlatformBillingRouteImport
+      parentRoute: typeof DashboardRouteRoute
     }
-    '/s/$token/': {
-      id: '/s/$token/'
-      path: '/s/$token'
-      fullPath: '/s/$token/'
-      preLoaderRoute: typeof STokenIndexRouteImport
-      parentRoute: typeof rootRouteImport
+    '/dashboard/platform/costs': {
+      id: '/dashboard/platform/costs'
+      path: '/platform/costs'
+      fullPath: '/dashboard/platform/costs'
+      preLoaderRoute: typeof DashboardPlatformCostsRouteImport
+      parentRoute: typeof DashboardRouteRoute
     }
-    '/connect/$orgId/$agentId/': {
-      id: '/connect/$orgId/$agentId/'
-      path: '/connect/$orgId/$agentId'
-      fullPath: '/connect/$orgId/$agentId/'
-      preLoaderRoute: typeof ConnectOrgIdAgentIdIndexRouteImport
-      parentRoute: typeof rootRouteImport
+    '/dashboard/platform/event-deliveries': {
+      id: '/dashboard/platform/event-deliveries'
+      path: '/platform/event-deliveries'
+      fullPath: '/dashboard/platform/event-deliveries'
+      preLoaderRoute: typeof DashboardPlatformEventDeliveriesRouteImport
+      parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/$orgId/activity/': {
-      id: '/dashboard/$orgId/activity/'
-      path: '/$orgId/activity'
-      fullPath: '/dashboard/$orgId/activity/'
-      preLoaderRoute: typeof DashboardOrgIdActivityIndexRouteImport
+    '/dashboard/platform/resource-usage': {
+      id: '/dashboard/platform/resource-usage'
+      path: '/platform/resource-usage'
+      fullPath: '/dashboard/platform/resource-usage'
+      preLoaderRoute: typeof DashboardPlatformResourceUsageRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/platform/settings': {
+      id: '/dashboard/platform/settings'
+      path: '/platform/settings'
+      fullPath: '/dashboard/platform/settings'
+      preLoaderRoute: typeof DashboardPlatformSettingsRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
     '/dashboard/$orgId/agents/': {
@@ -916,67 +998,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardOrgIdAgentsIndexRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/$orgId/billing/': {
-      id: '/dashboard/$orgId/billing/'
-      path: '/$orgId/billing'
-      fullPath: '/dashboard/$orgId/billing/'
-      preLoaderRoute: typeof DashboardOrgIdBillingIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/$orgId/costs/': {
-      id: '/dashboard/$orgId/costs/'
-      path: '/$orgId/costs'
-      fullPath: '/dashboard/$orgId/costs/'
-      preLoaderRoute: typeof DashboardOrgIdCostsIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/$orgId/kpis/': {
-      id: '/dashboard/$orgId/kpis/'
-      path: '/$orgId/kpis'
-      fullPath: '/dashboard/$orgId/kpis/'
-      preLoaderRoute: typeof DashboardOrgIdKpisIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/$orgId/members/': {
-      id: '/dashboard/$orgId/members/'
-      path: '/$orgId/members'
-      fullPath: '/dashboard/$orgId/members/'
-      preLoaderRoute: typeof DashboardOrgIdMembersIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
     '/dashboard/$orgId/settings/': {
       id: '/dashboard/$orgId/settings/'
       path: '/$orgId/settings'
       fullPath: '/dashboard/$orgId/settings/'
       preLoaderRoute: typeof DashboardOrgIdSettingsIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/$orgId/slack-link/': {
-      id: '/dashboard/$orgId/slack-link/'
-      path: '/$orgId/slack-link'
-      fullPath: '/dashboard/$orgId/slack-link/'
-      preLoaderRoute: typeof DashboardOrgIdSlackLinkIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/$orgId/tasks/': {
-      id: '/dashboard/$orgId/tasks/'
-      path: '/$orgId/tasks'
-      fullPath: '/dashboard/$orgId/tasks/'
-      preLoaderRoute: typeof DashboardOrgIdTasksIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/$orgId/unusual-activity/': {
-      id: '/dashboard/$orgId/unusual-activity/'
-      path: '/$orgId/unusual-activity'
-      fullPath: '/dashboard/$orgId/unusual-activity/'
-      preLoaderRoute: typeof DashboardOrgIdUnusualActivityIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/$orgId/workflows/': {
-      id: '/dashboard/$orgId/workflows/'
-      path: '/$orgId/workflows'
-      fullPath: '/dashboard/$orgId/workflows/'
-      preLoaderRoute: typeof DashboardOrgIdWorkflowsIndexRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
     '/dashboard/platform/agents/': {
@@ -986,18 +1012,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardPlatformAgentsIndexRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/platform/billing/': {
-      id: '/dashboard/platform/billing/'
-      path: '/platform/billing'
-      fullPath: '/dashboard/platform/billing/'
-      preLoaderRoute: typeof DashboardPlatformBillingIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/platform/costs/': {
-      id: '/dashboard/platform/costs/'
-      path: '/platform/costs'
-      fullPath: '/dashboard/platform/costs/'
-      preLoaderRoute: typeof DashboardPlatformCostsIndexRouteImport
+    '/dashboard/platform/agents/resource-usage': {
+      id: '/dashboard/platform/agents/resource-usage'
+      path: '/platform/agents/resource-usage'
+      fullPath: '/dashboard/platform/agents/resource-usage'
+      preLoaderRoute: typeof DashboardPlatformAgentsResourceUsageRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
     '/dashboard/platform/environment-health/': {
@@ -1007,11 +1026,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardPlatformEnvironmentHealthIndexRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/platform/event-deliveries/': {
-      id: '/dashboard/platform/event-deliveries/'
-      path: '/platform/event-deliveries'
-      fullPath: '/dashboard/platform/event-deliveries/'
-      preLoaderRoute: typeof DashboardPlatformEventDeliveriesIndexRouteImport
+    '/dashboard/platform/environment-health/agents': {
+      id: '/dashboard/platform/environment-health/agents'
+      path: '/platform/environment-health/agents'
+      fullPath: '/dashboard/platform/environment-health/agents'
+      preLoaderRoute: typeof DashboardPlatformEnvironmentHealthAgentsRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/platform/environment-health/storage': {
+      id: '/dashboard/platform/environment-health/storage'
+      path: '/platform/environment-health/storage'
+      fullPath: '/dashboard/platform/environment-health/storage'
+      preLoaderRoute: typeof DashboardPlatformEnvironmentHealthStorageRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/platform/environment-health/workloads': {
+      id: '/dashboard/platform/environment-health/workloads'
+      path: '/platform/environment-health/workloads'
+      fullPath: '/dashboard/platform/environment-health/workloads'
+      preLoaderRoute: typeof DashboardPlatformEnvironmentHealthWorkloadsRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
     '/dashboard/platform/organizations/': {
@@ -1021,18 +1054,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardPlatformOrganizationsIndexRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/platform/resource-usage/': {
-      id: '/dashboard/platform/resource-usage/'
-      path: '/platform/resource-usage'
-      fullPath: '/dashboard/platform/resource-usage/'
-      preLoaderRoute: typeof DashboardPlatformResourceUsageIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/platform/settings/': {
-      id: '/dashboard/platform/settings/'
-      path: '/platform/settings'
-      fullPath: '/dashboard/platform/settings/'
-      preLoaderRoute: typeof DashboardPlatformSettingsIndexRouteImport
+    '/dashboard/platform/organizations/$id': {
+      id: '/dashboard/platform/organizations/$id'
+      path: '/platform/organizations/$id'
+      fullPath: '/dashboard/platform/organizations/$id'
+      preLoaderRoute: typeof DashboardPlatformOrganizationsIdRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
     '/dashboard/platform/skills/': {
@@ -1042,11 +1068,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardPlatformSkillsIndexRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
+    '/dashboard/platform/skills/$skillId': {
+      id: '/dashboard/platform/skills/$skillId'
+      path: '/platform/skills/$skillId'
+      fullPath: '/dashboard/platform/skills/$skillId'
+      preLoaderRoute: typeof DashboardPlatformSkillsSkillIdRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/platform/skills/new': {
+      id: '/dashboard/platform/skills/new'
+      path: '/platform/skills/new'
+      fullPath: '/dashboard/platform/skills/new'
+      preLoaderRoute: typeof DashboardPlatformSkillsNewRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
     '/dashboard/platform/templates/': {
       id: '/dashboard/platform/templates/'
       path: '/platform/templates'
       fullPath: '/dashboard/platform/templates/'
       preLoaderRoute: typeof DashboardPlatformTemplatesIndexRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/platform/templates/$templateKey': {
+      id: '/dashboard/platform/templates/$templateKey'
+      path: '/platform/templates/$templateKey'
+      fullPath: '/dashboard/platform/templates/$templateKey'
+      preLoaderRoute: typeof DashboardPlatformTemplatesTemplateKeyRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
+    '/dashboard/platform/templates/new': {
+      id: '/dashboard/platform/templates/new'
+      path: '/platform/templates/new'
+      fullPath: '/dashboard/platform/templates/new'
+      preLoaderRoute: typeof DashboardPlatformTemplatesNewRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
     '/dashboard/platform/users/': {
@@ -1056,6 +1110,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardPlatformUsersIndexRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
+    '/dashboard/platform/users/$id': {
+      id: '/dashboard/platform/users/$id'
+      path: '/platform/users/$id'
+      fullPath: '/dashboard/platform/users/$id'
+      preLoaderRoute: typeof DashboardPlatformUsersIdRouteImport
+      parentRoute: typeof DashboardRouteRoute
+    }
     '/dashboard/$orgId/agents/$id/': {
       id: '/dashboard/$orgId/agents/$id/'
       path: '/$orgId/agents/$id'
@@ -1063,260 +1124,181 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardOrgIdAgentsIdIndexRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/platform/agents/resource-usage/': {
-      id: '/dashboard/platform/agents/resource-usage/'
-      path: '/platform/agents/resource-usage'
-      fullPath: '/dashboard/platform/agents/resource-usage/'
-      preLoaderRoute: typeof DashboardPlatformAgentsResourceUsageIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/platform/environment-health/agents/': {
-      id: '/dashboard/platform/environment-health/agents/'
-      path: '/platform/environment-health/agents'
-      fullPath: '/dashboard/platform/environment-health/agents/'
-      preLoaderRoute: typeof DashboardPlatformEnvironmentHealthAgentsIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/platform/environment-health/storage/': {
-      id: '/dashboard/platform/environment-health/storage/'
-      path: '/platform/environment-health/storage'
-      fullPath: '/dashboard/platform/environment-health/storage/'
-      preLoaderRoute: typeof DashboardPlatformEnvironmentHealthStorageIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/platform/environment-health/workloads/': {
-      id: '/dashboard/platform/environment-health/workloads/'
-      path: '/platform/environment-health/workloads'
-      fullPath: '/dashboard/platform/environment-health/workloads/'
-      preLoaderRoute: typeof DashboardPlatformEnvironmentHealthWorkloadsIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/platform/organizations/$id/': {
-      id: '/dashboard/platform/organizations/$id/'
-      path: '/platform/organizations/$id'
-      fullPath: '/dashboard/platform/organizations/$id/'
-      preLoaderRoute: typeof DashboardPlatformOrganizationsIdIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/platform/skills/$skillId/': {
-      id: '/dashboard/platform/skills/$skillId/'
-      path: '/platform/skills/$skillId'
-      fullPath: '/dashboard/platform/skills/$skillId/'
-      preLoaderRoute: typeof DashboardPlatformSkillsSkillIdIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/platform/skills/new/': {
-      id: '/dashboard/platform/skills/new/'
-      path: '/platform/skills/new'
-      fullPath: '/dashboard/platform/skills/new/'
-      preLoaderRoute: typeof DashboardPlatformSkillsNewIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/platform/templates/$templateKey/': {
-      id: '/dashboard/platform/templates/$templateKey/'
-      path: '/platform/templates/$templateKey'
-      fullPath: '/dashboard/platform/templates/$templateKey/'
-      preLoaderRoute: typeof DashboardPlatformTemplatesTemplateKeyIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/platform/templates/new/': {
-      id: '/dashboard/platform/templates/new/'
-      path: '/platform/templates/new'
-      fullPath: '/dashboard/platform/templates/new/'
-      preLoaderRoute: typeof DashboardPlatformTemplatesNewIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/platform/users/$id/': {
-      id: '/dashboard/platform/users/$id/'
-      path: '/platform/users/$id'
-      fullPath: '/dashboard/platform/users/$id/'
-      preLoaderRoute: typeof DashboardPlatformUsersIdIndexRouteImport
-      parentRoute: typeof DashboardRouteRoute
-    }
-    '/dashboard/$orgId/agents/$id/configuration/': {
-      id: '/dashboard/$orgId/agents/$id/configuration/'
+    '/dashboard/$orgId/agents/$id/configuration': {
+      id: '/dashboard/$orgId/agents/$id/configuration'
       path: '/$orgId/agents/$id/configuration'
-      fullPath: '/dashboard/$orgId/agents/$id/configuration/'
-      preLoaderRoute: typeof DashboardOrgIdAgentsIdConfigurationIndexRouteImport
+      fullPath: '/dashboard/$orgId/agents/$id/configuration'
+      preLoaderRoute: typeof DashboardOrgIdAgentsIdConfigurationRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/$orgId/agents/$id/workflows/': {
-      id: '/dashboard/$orgId/agents/$id/workflows/'
+    '/dashboard/$orgId/agents/$id/workflows': {
+      id: '/dashboard/$orgId/agents/$id/workflows'
       path: '/$orgId/agents/$id/workflows'
-      fullPath: '/dashboard/$orgId/agents/$id/workflows/'
-      preLoaderRoute: typeof DashboardOrgIdAgentsIdWorkflowsIndexRouteImport
+      fullPath: '/dashboard/$orgId/agents/$id/workflows'
+      preLoaderRoute: typeof DashboardOrgIdAgentsIdWorkflowsRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/$orgId/settings/skills/$skillId/': {
-      id: '/dashboard/$orgId/settings/skills/$skillId/'
+    '/dashboard/$orgId/settings/skills/$skillId': {
+      id: '/dashboard/$orgId/settings/skills/$skillId'
       path: '/$orgId/settings/skills/$skillId'
-      fullPath: '/dashboard/$orgId/settings/skills/$skillId/'
-      preLoaderRoute: typeof DashboardOrgIdSettingsSkillsSkillIdIndexRouteImport
+      fullPath: '/dashboard/$orgId/settings/skills/$skillId'
+      preLoaderRoute: typeof DashboardOrgIdSettingsSkillsSkillIdRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/$orgId/settings/skills/new/': {
-      id: '/dashboard/$orgId/settings/skills/new/'
+    '/dashboard/$orgId/settings/skills/new': {
+      id: '/dashboard/$orgId/settings/skills/new'
       path: '/$orgId/settings/skills/new'
-      fullPath: '/dashboard/$orgId/settings/skills/new/'
-      preLoaderRoute: typeof DashboardOrgIdSettingsSkillsNewIndexRouteImport
+      fullPath: '/dashboard/$orgId/settings/skills/new'
+      preLoaderRoute: typeof DashboardOrgIdSettingsSkillsNewRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/$orgId/settings/templates/$templateKey/': {
-      id: '/dashboard/$orgId/settings/templates/$templateKey/'
+    '/dashboard/$orgId/settings/templates/$templateKey': {
+      id: '/dashboard/$orgId/settings/templates/$templateKey'
       path: '/$orgId/settings/templates/$templateKey'
-      fullPath: '/dashboard/$orgId/settings/templates/$templateKey/'
-      preLoaderRoute: typeof DashboardOrgIdSettingsTemplatesTemplateKeyIndexRouteImport
+      fullPath: '/dashboard/$orgId/settings/templates/$templateKey'
+      preLoaderRoute: typeof DashboardOrgIdSettingsTemplatesTemplateKeyRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/$orgId/settings/templates/new/': {
-      id: '/dashboard/$orgId/settings/templates/new/'
+    '/dashboard/$orgId/settings/templates/new': {
+      id: '/dashboard/$orgId/settings/templates/new'
       path: '/$orgId/settings/templates/new'
-      fullPath: '/dashboard/$orgId/settings/templates/new/'
-      preLoaderRoute: typeof DashboardOrgIdSettingsTemplatesNewIndexRouteImport
+      fullPath: '/dashboard/$orgId/settings/templates/new'
+      preLoaderRoute: typeof DashboardOrgIdSettingsTemplatesNewRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/$orgId/agents/$id/connections/$connectionId/': {
-      id: '/dashboard/$orgId/agents/$id/connections/$connectionId/'
+    '/dashboard/$orgId/agents/$id/connections/$connectionId': {
+      id: '/dashboard/$orgId/agents/$id/connections/$connectionId'
       path: '/$orgId/agents/$id/connections/$connectionId'
-      fullPath: '/dashboard/$orgId/agents/$id/connections/$connectionId/'
-      preLoaderRoute: typeof DashboardOrgIdAgentsIdConnectionsConnectionIdIndexRouteImport
+      fullPath: '/dashboard/$orgId/agents/$id/connections/$connectionId'
+      preLoaderRoute: typeof DashboardOrgIdAgentsIdConnectionsConnectionIdRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/$orgId/agents/$id/skills/$skillId/': {
-      id: '/dashboard/$orgId/agents/$id/skills/$skillId/'
+    '/dashboard/$orgId/agents/$id/skills/$skillId': {
+      id: '/dashboard/$orgId/agents/$id/skills/$skillId'
       path: '/$orgId/agents/$id/skills/$skillId'
-      fullPath: '/dashboard/$orgId/agents/$id/skills/$skillId/'
-      preLoaderRoute: typeof DashboardOrgIdAgentsIdSkillsSkillIdIndexRouteImport
+      fullPath: '/dashboard/$orgId/agents/$id/skills/$skillId'
+      preLoaderRoute: typeof DashboardOrgIdAgentsIdSkillsSkillIdRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
-    '/dashboard/$orgId/agents/$id/skills/new/': {
-      id: '/dashboard/$orgId/agents/$id/skills/new/'
+    '/dashboard/$orgId/agents/$id/skills/new': {
+      id: '/dashboard/$orgId/agents/$id/skills/new'
       path: '/$orgId/agents/$id/skills/new'
-      fullPath: '/dashboard/$orgId/agents/$id/skills/new/'
-      preLoaderRoute: typeof DashboardOrgIdAgentsIdSkillsNewIndexRouteImport
+      fullPath: '/dashboard/$orgId/agents/$id/skills/new'
+      preLoaderRoute: typeof DashboardOrgIdAgentsIdSkillsNewRouteImport
       parentRoute: typeof DashboardRouteRoute
     }
   }
 }
 
 interface DashboardRouteRouteChildren {
+  DashboardAccountRoute: typeof DashboardAccountRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
+  DashboardOrgIdActivityRoute: typeof DashboardOrgIdActivityRoute
+  DashboardOrgIdBillingRoute: typeof DashboardOrgIdBillingRoute
+  DashboardOrgIdCostsRoute: typeof DashboardOrgIdCostsRoute
+  DashboardOrgIdKpisRoute: typeof DashboardOrgIdKpisRoute
+  DashboardOrgIdMembersRoute: typeof DashboardOrgIdMembersRoute
+  DashboardOrgIdSlackLinkRoute: typeof DashboardOrgIdSlackLinkRoute
+  DashboardOrgIdTasksRoute: typeof DashboardOrgIdTasksRoute
+  DashboardOrgIdUnusualActivityRoute: typeof DashboardOrgIdUnusualActivityRoute
+  DashboardOrgIdWorkflowsRoute: typeof DashboardOrgIdWorkflowsRoute
+  DashboardPlatformBillingRoute: typeof DashboardPlatformBillingRoute
+  DashboardPlatformCostsRoute: typeof DashboardPlatformCostsRoute
+  DashboardPlatformEventDeliveriesRoute: typeof DashboardPlatformEventDeliveriesRoute
+  DashboardPlatformResourceUsageRoute: typeof DashboardPlatformResourceUsageRoute
+  DashboardPlatformSettingsRoute: typeof DashboardPlatformSettingsRoute
   DashboardOrgIdIndexRoute: typeof DashboardOrgIdIndexRoute
-  DashboardAccountIndexRoute: typeof DashboardAccountIndexRoute
   DashboardPlatformIndexRoute: typeof DashboardPlatformIndexRoute
-  DashboardOrgIdActivityIndexRoute: typeof DashboardOrgIdActivityIndexRoute
+  DashboardPlatformAgentsResourceUsageRoute: typeof DashboardPlatformAgentsResourceUsageRoute
+  DashboardPlatformEnvironmentHealthAgentsRoute: typeof DashboardPlatformEnvironmentHealthAgentsRoute
+  DashboardPlatformEnvironmentHealthStorageRoute: typeof DashboardPlatformEnvironmentHealthStorageRoute
+  DashboardPlatformEnvironmentHealthWorkloadsRoute: typeof DashboardPlatformEnvironmentHealthWorkloadsRoute
+  DashboardPlatformOrganizationsIdRoute: typeof DashboardPlatformOrganizationsIdRoute
+  DashboardPlatformSkillsSkillIdRoute: typeof DashboardPlatformSkillsSkillIdRoute
+  DashboardPlatformSkillsNewRoute: typeof DashboardPlatformSkillsNewRoute
+  DashboardPlatformTemplatesTemplateKeyRoute: typeof DashboardPlatformTemplatesTemplateKeyRoute
+  DashboardPlatformTemplatesNewRoute: typeof DashboardPlatformTemplatesNewRoute
+  DashboardPlatformUsersIdRoute: typeof DashboardPlatformUsersIdRoute
   DashboardOrgIdAgentsIndexRoute: typeof DashboardOrgIdAgentsIndexRoute
-  DashboardOrgIdBillingIndexRoute: typeof DashboardOrgIdBillingIndexRoute
-  DashboardOrgIdCostsIndexRoute: typeof DashboardOrgIdCostsIndexRoute
-  DashboardOrgIdKpisIndexRoute: typeof DashboardOrgIdKpisIndexRoute
-  DashboardOrgIdMembersIndexRoute: typeof DashboardOrgIdMembersIndexRoute
   DashboardOrgIdSettingsIndexRoute: typeof DashboardOrgIdSettingsIndexRoute
-  DashboardOrgIdSlackLinkIndexRoute: typeof DashboardOrgIdSlackLinkIndexRoute
-  DashboardOrgIdTasksIndexRoute: typeof DashboardOrgIdTasksIndexRoute
-  DashboardOrgIdUnusualActivityIndexRoute: typeof DashboardOrgIdUnusualActivityIndexRoute
-  DashboardOrgIdWorkflowsIndexRoute: typeof DashboardOrgIdWorkflowsIndexRoute
   DashboardPlatformAgentsIndexRoute: typeof DashboardPlatformAgentsIndexRoute
-  DashboardPlatformBillingIndexRoute: typeof DashboardPlatformBillingIndexRoute
-  DashboardPlatformCostsIndexRoute: typeof DashboardPlatformCostsIndexRoute
   DashboardPlatformEnvironmentHealthIndexRoute: typeof DashboardPlatformEnvironmentHealthIndexRoute
-  DashboardPlatformEventDeliveriesIndexRoute: typeof DashboardPlatformEventDeliveriesIndexRoute
   DashboardPlatformOrganizationsIndexRoute: typeof DashboardPlatformOrganizationsIndexRoute
-  DashboardPlatformResourceUsageIndexRoute: typeof DashboardPlatformResourceUsageIndexRoute
-  DashboardPlatformSettingsIndexRoute: typeof DashboardPlatformSettingsIndexRoute
   DashboardPlatformSkillsIndexRoute: typeof DashboardPlatformSkillsIndexRoute
   DashboardPlatformTemplatesIndexRoute: typeof DashboardPlatformTemplatesIndexRoute
   DashboardPlatformUsersIndexRoute: typeof DashboardPlatformUsersIndexRoute
+  DashboardOrgIdAgentsIdConfigurationRoute: typeof DashboardOrgIdAgentsIdConfigurationRoute
+  DashboardOrgIdAgentsIdWorkflowsRoute: typeof DashboardOrgIdAgentsIdWorkflowsRoute
+  DashboardOrgIdSettingsSkillsSkillIdRoute: typeof DashboardOrgIdSettingsSkillsSkillIdRoute
+  DashboardOrgIdSettingsSkillsNewRoute: typeof DashboardOrgIdSettingsSkillsNewRoute
+  DashboardOrgIdSettingsTemplatesTemplateKeyRoute: typeof DashboardOrgIdSettingsTemplatesTemplateKeyRoute
+  DashboardOrgIdSettingsTemplatesNewRoute: typeof DashboardOrgIdSettingsTemplatesNewRoute
   DashboardOrgIdAgentsIdIndexRoute: typeof DashboardOrgIdAgentsIdIndexRoute
-  DashboardPlatformAgentsResourceUsageIndexRoute: typeof DashboardPlatformAgentsResourceUsageIndexRoute
-  DashboardPlatformEnvironmentHealthAgentsIndexRoute: typeof DashboardPlatformEnvironmentHealthAgentsIndexRoute
-  DashboardPlatformEnvironmentHealthStorageIndexRoute: typeof DashboardPlatformEnvironmentHealthStorageIndexRoute
-  DashboardPlatformEnvironmentHealthWorkloadsIndexRoute: typeof DashboardPlatformEnvironmentHealthWorkloadsIndexRoute
-  DashboardPlatformOrganizationsIdIndexRoute: typeof DashboardPlatformOrganizationsIdIndexRoute
-  DashboardPlatformSkillsSkillIdIndexRoute: typeof DashboardPlatformSkillsSkillIdIndexRoute
-  DashboardPlatformSkillsNewIndexRoute: typeof DashboardPlatformSkillsNewIndexRoute
-  DashboardPlatformTemplatesTemplateKeyIndexRoute: typeof DashboardPlatformTemplatesTemplateKeyIndexRoute
-  DashboardPlatformTemplatesNewIndexRoute: typeof DashboardPlatformTemplatesNewIndexRoute
-  DashboardPlatformUsersIdIndexRoute: typeof DashboardPlatformUsersIdIndexRoute
-  DashboardOrgIdAgentsIdConfigurationIndexRoute: typeof DashboardOrgIdAgentsIdConfigurationIndexRoute
-  DashboardOrgIdAgentsIdWorkflowsIndexRoute: typeof DashboardOrgIdAgentsIdWorkflowsIndexRoute
-  DashboardOrgIdSettingsSkillsSkillIdIndexRoute: typeof DashboardOrgIdSettingsSkillsSkillIdIndexRoute
-  DashboardOrgIdSettingsSkillsNewIndexRoute: typeof DashboardOrgIdSettingsSkillsNewIndexRoute
-  DashboardOrgIdSettingsTemplatesTemplateKeyIndexRoute: typeof DashboardOrgIdSettingsTemplatesTemplateKeyIndexRoute
-  DashboardOrgIdSettingsTemplatesNewIndexRoute: typeof DashboardOrgIdSettingsTemplatesNewIndexRoute
-  DashboardOrgIdAgentsIdConnectionsConnectionIdIndexRoute: typeof DashboardOrgIdAgentsIdConnectionsConnectionIdIndexRoute
-  DashboardOrgIdAgentsIdSkillsSkillIdIndexRoute: typeof DashboardOrgIdAgentsIdSkillsSkillIdIndexRoute
-  DashboardOrgIdAgentsIdSkillsNewIndexRoute: typeof DashboardOrgIdAgentsIdSkillsNewIndexRoute
+  DashboardOrgIdAgentsIdConnectionsConnectionIdRoute: typeof DashboardOrgIdAgentsIdConnectionsConnectionIdRoute
+  DashboardOrgIdAgentsIdSkillsSkillIdRoute: typeof DashboardOrgIdAgentsIdSkillsSkillIdRoute
+  DashboardOrgIdAgentsIdSkillsNewRoute: typeof DashboardOrgIdAgentsIdSkillsNewRoute
 }
 
 const DashboardRouteRouteChildren: DashboardRouteRouteChildren = {
+  DashboardAccountRoute: DashboardAccountRoute,
   DashboardIndexRoute: DashboardIndexRoute,
+  DashboardOrgIdActivityRoute: DashboardOrgIdActivityRoute,
+  DashboardOrgIdBillingRoute: DashboardOrgIdBillingRoute,
+  DashboardOrgIdCostsRoute: DashboardOrgIdCostsRoute,
+  DashboardOrgIdKpisRoute: DashboardOrgIdKpisRoute,
+  DashboardOrgIdMembersRoute: DashboardOrgIdMembersRoute,
+  DashboardOrgIdSlackLinkRoute: DashboardOrgIdSlackLinkRoute,
+  DashboardOrgIdTasksRoute: DashboardOrgIdTasksRoute,
+  DashboardOrgIdUnusualActivityRoute: DashboardOrgIdUnusualActivityRoute,
+  DashboardOrgIdWorkflowsRoute: DashboardOrgIdWorkflowsRoute,
+  DashboardPlatformBillingRoute: DashboardPlatformBillingRoute,
+  DashboardPlatformCostsRoute: DashboardPlatformCostsRoute,
+  DashboardPlatformEventDeliveriesRoute: DashboardPlatformEventDeliveriesRoute,
+  DashboardPlatformResourceUsageRoute: DashboardPlatformResourceUsageRoute,
+  DashboardPlatformSettingsRoute: DashboardPlatformSettingsRoute,
   DashboardOrgIdIndexRoute: DashboardOrgIdIndexRoute,
-  DashboardAccountIndexRoute: DashboardAccountIndexRoute,
   DashboardPlatformIndexRoute: DashboardPlatformIndexRoute,
-  DashboardOrgIdActivityIndexRoute: DashboardOrgIdActivityIndexRoute,
+  DashboardPlatformAgentsResourceUsageRoute:
+    DashboardPlatformAgentsResourceUsageRoute,
+  DashboardPlatformEnvironmentHealthAgentsRoute:
+    DashboardPlatformEnvironmentHealthAgentsRoute,
+  DashboardPlatformEnvironmentHealthStorageRoute:
+    DashboardPlatformEnvironmentHealthStorageRoute,
+  DashboardPlatformEnvironmentHealthWorkloadsRoute:
+    DashboardPlatformEnvironmentHealthWorkloadsRoute,
+  DashboardPlatformOrganizationsIdRoute: DashboardPlatformOrganizationsIdRoute,
+  DashboardPlatformSkillsSkillIdRoute: DashboardPlatformSkillsSkillIdRoute,
+  DashboardPlatformSkillsNewRoute: DashboardPlatformSkillsNewRoute,
+  DashboardPlatformTemplatesTemplateKeyRoute:
+    DashboardPlatformTemplatesTemplateKeyRoute,
+  DashboardPlatformTemplatesNewRoute: DashboardPlatformTemplatesNewRoute,
+  DashboardPlatformUsersIdRoute: DashboardPlatformUsersIdRoute,
   DashboardOrgIdAgentsIndexRoute: DashboardOrgIdAgentsIndexRoute,
-  DashboardOrgIdBillingIndexRoute: DashboardOrgIdBillingIndexRoute,
-  DashboardOrgIdCostsIndexRoute: DashboardOrgIdCostsIndexRoute,
-  DashboardOrgIdKpisIndexRoute: DashboardOrgIdKpisIndexRoute,
-  DashboardOrgIdMembersIndexRoute: DashboardOrgIdMembersIndexRoute,
   DashboardOrgIdSettingsIndexRoute: DashboardOrgIdSettingsIndexRoute,
-  DashboardOrgIdSlackLinkIndexRoute: DashboardOrgIdSlackLinkIndexRoute,
-  DashboardOrgIdTasksIndexRoute: DashboardOrgIdTasksIndexRoute,
-  DashboardOrgIdUnusualActivityIndexRoute:
-    DashboardOrgIdUnusualActivityIndexRoute,
-  DashboardOrgIdWorkflowsIndexRoute: DashboardOrgIdWorkflowsIndexRoute,
   DashboardPlatformAgentsIndexRoute: DashboardPlatformAgentsIndexRoute,
-  DashboardPlatformBillingIndexRoute: DashboardPlatformBillingIndexRoute,
-  DashboardPlatformCostsIndexRoute: DashboardPlatformCostsIndexRoute,
   DashboardPlatformEnvironmentHealthIndexRoute:
     DashboardPlatformEnvironmentHealthIndexRoute,
-  DashboardPlatformEventDeliveriesIndexRoute:
-    DashboardPlatformEventDeliveriesIndexRoute,
   DashboardPlatformOrganizationsIndexRoute:
     DashboardPlatformOrganizationsIndexRoute,
-  DashboardPlatformResourceUsageIndexRoute:
-    DashboardPlatformResourceUsageIndexRoute,
-  DashboardPlatformSettingsIndexRoute: DashboardPlatformSettingsIndexRoute,
   DashboardPlatformSkillsIndexRoute: DashboardPlatformSkillsIndexRoute,
   DashboardPlatformTemplatesIndexRoute: DashboardPlatformTemplatesIndexRoute,
   DashboardPlatformUsersIndexRoute: DashboardPlatformUsersIndexRoute,
+  DashboardOrgIdAgentsIdConfigurationRoute:
+    DashboardOrgIdAgentsIdConfigurationRoute,
+  DashboardOrgIdAgentsIdWorkflowsRoute: DashboardOrgIdAgentsIdWorkflowsRoute,
+  DashboardOrgIdSettingsSkillsSkillIdRoute:
+    DashboardOrgIdSettingsSkillsSkillIdRoute,
+  DashboardOrgIdSettingsSkillsNewRoute: DashboardOrgIdSettingsSkillsNewRoute,
+  DashboardOrgIdSettingsTemplatesTemplateKeyRoute:
+    DashboardOrgIdSettingsTemplatesTemplateKeyRoute,
+  DashboardOrgIdSettingsTemplatesNewRoute:
+    DashboardOrgIdSettingsTemplatesNewRoute,
   DashboardOrgIdAgentsIdIndexRoute: DashboardOrgIdAgentsIdIndexRoute,
-  DashboardPlatformAgentsResourceUsageIndexRoute:
-    DashboardPlatformAgentsResourceUsageIndexRoute,
-  DashboardPlatformEnvironmentHealthAgentsIndexRoute:
-    DashboardPlatformEnvironmentHealthAgentsIndexRoute,
-  DashboardPlatformEnvironmentHealthStorageIndexRoute:
-    DashboardPlatformEnvironmentHealthStorageIndexRoute,
-  DashboardPlatformEnvironmentHealthWorkloadsIndexRoute:
-    DashboardPlatformEnvironmentHealthWorkloadsIndexRoute,
-  DashboardPlatformOrganizationsIdIndexRoute:
-    DashboardPlatformOrganizationsIdIndexRoute,
-  DashboardPlatformSkillsSkillIdIndexRoute:
-    DashboardPlatformSkillsSkillIdIndexRoute,
-  DashboardPlatformSkillsNewIndexRoute: DashboardPlatformSkillsNewIndexRoute,
-  DashboardPlatformTemplatesTemplateKeyIndexRoute:
-    DashboardPlatformTemplatesTemplateKeyIndexRoute,
-  DashboardPlatformTemplatesNewIndexRoute:
-    DashboardPlatformTemplatesNewIndexRoute,
-  DashboardPlatformUsersIdIndexRoute: DashboardPlatformUsersIdIndexRoute,
-  DashboardOrgIdAgentsIdConfigurationIndexRoute:
-    DashboardOrgIdAgentsIdConfigurationIndexRoute,
-  DashboardOrgIdAgentsIdWorkflowsIndexRoute:
-    DashboardOrgIdAgentsIdWorkflowsIndexRoute,
-  DashboardOrgIdSettingsSkillsSkillIdIndexRoute:
-    DashboardOrgIdSettingsSkillsSkillIdIndexRoute,
-  DashboardOrgIdSettingsSkillsNewIndexRoute:
-    DashboardOrgIdSettingsSkillsNewIndexRoute,
-  DashboardOrgIdSettingsTemplatesTemplateKeyIndexRoute:
-    DashboardOrgIdSettingsTemplatesTemplateKeyIndexRoute,
-  DashboardOrgIdSettingsTemplatesNewIndexRoute:
-    DashboardOrgIdSettingsTemplatesNewIndexRoute,
-  DashboardOrgIdAgentsIdConnectionsConnectionIdIndexRoute:
-    DashboardOrgIdAgentsIdConnectionsConnectionIdIndexRoute,
-  DashboardOrgIdAgentsIdSkillsSkillIdIndexRoute:
-    DashboardOrgIdAgentsIdSkillsSkillIdIndexRoute,
-  DashboardOrgIdAgentsIdSkillsNewIndexRoute:
-    DashboardOrgIdAgentsIdSkillsNewIndexRoute,
+  DashboardOrgIdAgentsIdConnectionsConnectionIdRoute:
+    DashboardOrgIdAgentsIdConnectionsConnectionIdRoute,
+  DashboardOrgIdAgentsIdSkillsSkillIdRoute:
+    DashboardOrgIdAgentsIdSkillsSkillIdRoute,
+  DashboardOrgIdAgentsIdSkillsNewRoute: DashboardOrgIdAgentsIdSkillsNewRoute,
 }
 
 const DashboardRouteRouteWithChildren = DashboardRouteRoute._addFileChildren(
@@ -1324,19 +1306,19 @@ const DashboardRouteRouteWithChildren = DashboardRouteRoute._addFileChildren(
 )
 
 interface AuthRouteChildren {
-  AuthForgotPasswordIndexRoute: typeof AuthForgotPasswordIndexRoute
-  AuthLoginIndexRoute: typeof AuthLoginIndexRoute
-  AuthResetPasswordIndexRoute: typeof AuthResetPasswordIndexRoute
-  AuthSetPasswordIndexRoute: typeof AuthSetPasswordIndexRoute
-  AuthSignupIndexRoute: typeof AuthSignupIndexRoute
+  AuthForgotPasswordRoute: typeof AuthForgotPasswordRoute
+  AuthLoginRoute: typeof AuthLoginRoute
+  AuthResetPasswordRoute: typeof AuthResetPasswordRoute
+  AuthSetPasswordRoute: typeof AuthSetPasswordRoute
+  AuthSignupRoute: typeof AuthSignupRoute
 }
 
 const AuthRouteChildren: AuthRouteChildren = {
-  AuthForgotPasswordIndexRoute: AuthForgotPasswordIndexRoute,
-  AuthLoginIndexRoute: AuthLoginIndexRoute,
-  AuthResetPasswordIndexRoute: AuthResetPasswordIndexRoute,
-  AuthSetPasswordIndexRoute: AuthSetPasswordIndexRoute,
-  AuthSignupIndexRoute: AuthSignupIndexRoute,
+  AuthForgotPasswordRoute: AuthForgotPasswordRoute,
+  AuthLoginRoute: AuthLoginRoute,
+  AuthResetPasswordRoute: AuthResetPasswordRoute,
+  AuthSetPasswordRoute: AuthSetPasswordRoute,
+  AuthSignupRoute: AuthSignupRoute,
 }
 
 const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
@@ -1345,11 +1327,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DashboardRouteRoute: DashboardRouteRouteWithChildren,
   AuthRoute: AuthRouteWithChildren,
-  NoOrganizationIndexRoute: NoOrganizationIndexRoute,
-  OnboardingIndexRoute: OnboardingIndexRoute,
-  OauthConsentIndexRoute: OauthConsentIndexRoute,
-  STokenIndexRoute: STokenIndexRoute,
-  ConnectOrgIdAgentIdIndexRoute: ConnectOrgIdAgentIdIndexRoute,
+  NoOrganizationRoute: NoOrganizationRoute,
+  OnboardingRoute: OnboardingRoute,
+  OauthConsentRoute: OauthConsentRoute,
+  STokenRoute: STokenRoute,
+  ConnectOrgIdAgentIdRoute: ConnectOrgIdAgentIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -97,7 +97,7 @@ For a typical UI feature:
 2. Add or update centralized query keys.
 3. Add query and mutation hooks through the shared API client.
 4. Build feature components.
-5. Compose them from a route file under `../../ui/src/routes/` (a page is `<path>/index.tsx`; `$name` is a path parameter).
+5. Compose them from a route file under `../../ui/src/routes/` (a page is a file named for its last path segment, such as `dashboard/$orgId/tasks.tsx`; `$name` is a path parameter; only a path that also has pages beneath it uses a folder with `index.tsx`).
 6. Add or update Playwright coverage using the guidance in
    [`testing.md`](testing.md#ui-and-browser-tests).
 7. Run the applicable UI checks listed in
