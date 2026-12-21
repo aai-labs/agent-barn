@@ -16,7 +16,7 @@ Origin: the Agent Browser epic ([change log](../features/agent-browser/CHANGELOG
 
 - Only Organization Owners and Admins turn it on, through a new Organization Permission, `agent.browser.manage`; no Agent Access Role carries it.
 - Turning it on below a 2Gi memory limit is refused, naming the size needed, rather than changing the Agent's size.
-- OpenClaw only for now; Hermes is unchanged.
+- OpenClaw only for now; Hermes is unchanged. Superseded on 2026-12-21, below.
 - No per-Organization switch for Platform Administrators in the first version.
 
 ## Decisions confirmed on 2026-12-14, after review
@@ -44,10 +44,21 @@ Decided:
 - It does not contain an Agent on its own: Agents stay allowed to call Firecrawl, which fetches whatever URL it is given, so an Agent can have Firecrawl fetch in-cluster addresses until Firecrawl's own egress is narrowed. That, and only Prometheus reaching kube-state-metrics and Grafana, is part of removing `allow-all-egress` so each workload declares its own egress (AF-566).
 - Separately ticketed: a password on Redis (AF-567), which the API and Firecrawl share and still reach after AF-566; seccomp off on Agent pods (AF-569).
 
+## Decisions confirmed on 2026-12-21: Hermes
+
+Measured on staging. Every Hermes Agent had a browser tool set to use Firecrawl, which our self-hosted Firecrawl cannot serve. The upstream Hermes image already carries a headless Chrome (267MB), so the reason OpenClaw Agents install their own, image size, does not apply. Hermes's own browser tools run on agent-browser, and worked with that Chrome in a throwaway pod.
+
+- Hermes Agents get Browser through Hermes's own `browser_*` tools, not through agent-browser in the shell with instructions, as OpenClaw does, and not through Hermes's Browser Use mode, which downloaded 340MB onto the volume at first use and then could not use the image's Chrome.
+- agent-browser goes into `hermes-base`, pinned to the version Hermes's tool is written against (0.26.0) rather than to OpenClaw's. Nothing installs at start.
+- Hermes needs the 2Gi memory rule, not the storage rule, since nothing is installed onto the volume.
+- With Browser off a Hermes Agent has no browser tool.
+- A Hermes Agent's Bots get the browser tools with it.
+
 ## Consequences
 
 - The setting is not a permission: with the libraries in every image, any OpenClaw Agent can download a browser by itself. Browser decides the memory check, the install at start and the instructions.
-- Each Agent with Browser on spends about 440MB of its volume, hence the 2Gi storage rule.
+- Each OpenClaw Agent with Browser on spends about 440MB of its volume, hence the 2Gi storage rule.
+- A Hermes Agent's Chrome is as old as its image, since it comes from upstream Hermes.
 - Restore points leave the browser out, and it is reinstalled at the next start.
 - Chrome follows Chrome for Testing's Stable at each start rather than a pinned build, so an Agent's Chrome is as old as its last start; Chrome for Testing publishes no checksums to pin against.
 - Until the Agent egress policy is on, a page the Agent opens can reach whatever the pod can, which on staging is every Service in the namespace, other Agents, the Kubernetes API and the nodes. A NetworkPolicy cannot reach the pod's own loopback in any case. Chrome's sandbox was confirmed on in a pod shaped like an Agent's in k3d; on staging its prerequisites were confirmed on one node ([Security](../features/agent-browser.md#security)).
