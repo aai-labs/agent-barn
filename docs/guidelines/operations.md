@@ -61,6 +61,14 @@ keeps a list only under Allowlist on a Hermes Agent that isn't a Bot, the only p
 previous release enforces one. See
 [Mention gating](../architecture/runtime-and-deployment.md#mention-gating).
 
+Migration `f4a61c8e27d3` turns Bot access on for every Slack Connection with no stored
+policy: Allowlist when it has Allowed bots, else Open. Off wasn't stored before, so a
+Connection someone had set to Off opens too. A stored Open or Allowlist is unchanged. The
+policy is now always stored. A running Agent answers bots only after a restart. Until every
+API replica runs this release, the previous one refuses
+[chat grants](../features/chat-grants.md#only-chosen-people) for a Connection on Open.
+Downgrade turns Open back to Off, one someone chose included, and keeps Allowlist.
+
 Migration `e7a3c9b1d5f2` requests artifact storage for every live Agent that has no
 `artifact_bucket` row, which is every Agent created before Agent creation requested it.
 It is a one-time data backfill: it writes PENDING rows only, makes no Garage calls, and
@@ -830,7 +838,8 @@ run.
     `deploy.yml` sets it in its `resolve-env` job, beside each environment's namespace:
     staging `hatchet.agent-farm-staging.k8s.aai-labs.com`, production
     `hatchet.agentbarn.k8s.aai-labs.com`. Changing either is a change to that file, not a
-    GitHub variable. The public deploy (`deploy-public.yml`) passes none. The release adds an Ingress for the
+    GitHub variable. The public deploy (`deploy-public.yml`) takes it from the optional
+    `PUBLIC_HATCHET_HOST` variable ([below](#public-github-variables)). The release adds an Ingress for the
     whole host, Traefik on `websecure` with a `letsencrypt-http01` certificate in the
     `hatchet-tls` Secret, the engine's URL and session cookie follow the host, and
     Platform → Environment health shows a **Job engine dashboard** button under
@@ -980,6 +989,7 @@ git push origin "$RELEASE_TAG"
 | `PUBLIC_UI_HOST` | `cloud.agentbarn.dev` |
 | `PUBLIC_WEB_APP_URL` | `https://cloud.agentbarn.dev` |
 | `PUBLIC_GRAFANA_HOST` | `grafana-app.agentbarn.dev` |
+| `PUBLIC_HATCHET_HOST` | `jobs-cloud.agentbarn.dev`, the job engine dashboard's host. Unset keeps the dashboard on `kubectl port-forward` |
 | `PUBLIC_SENDER_EMAIL` | `noreply@mail.agentbarn.dev` |
 | `PUBLIC_AGENT_EMAIL_DOMAIN` | `agents.agentbarn.dev`. Unset leaves agent email inert and skips the Worker publish |
 | `PUBLIC_AGENTBARN_TELEGRAM_BOT_USERNAME` | The public deployment's own bot, without `@`. Unset hides Agent Barn Telegram |

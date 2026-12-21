@@ -4,6 +4,7 @@ import { ConnectedAppsSection } from "@/features/connected-apps/components/conne
 import { SlackLinksSection } from "@/features/slack-links/components/slack-links-section";
 
 import { ChangePasswordSection } from "./change-password-section";
+import { ProfileSection } from "./profile-section";
 import { ApiKeysSection } from "./api-keys-section";
 
 export function AccountPage() {
@@ -20,6 +21,7 @@ export function AccountPage() {
       </p>
 
       <div className="flex flex-col gap-6">
+        <ProfileSection />
         <ChangePasswordSection />
         <ConnectedAppsSection />
         <ApiKeysSection />

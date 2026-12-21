@@ -141,6 +141,7 @@ def a_slack_agent(context) -> None:
             "dm_user_ids": ["U1", "U2", "U3", "U5", "U7"],
             "group_policy": "allowlist",
             "channel_ids": ["C1"],
+            "bot_policy": "open",
         },
     )
     context.injector.get(PostgresRepositoryDelegate).save(connection)
@@ -637,6 +638,20 @@ def test_the_agent_s_own_replies_do_not_move_the_conversation_on() -> None:
         context.slack.says("U1", "start the weekly report", at=now - timedelta(minutes=2))
         context.slack.says("UBOT", "Working on it", at=now - timedelta(minutes=1), bot_id="B1")
         assert_that(grant_for(context, "D1", "U1").status_code, equal_to(200))
+
+
+@pytest.mark.parametrize("marked", [{"bot_id": "B2"}, {}], ids=["marked as a bot", "found by lookup"])
+def test_open_bot_access_grants_the_linked_person_and_refuses_the_bot(marked: dict) -> None:
+    with given(GIVEN) as context:
+        _link(context)
+        now = datetime.now(UTC)
+        context.slack.person("U0BOT", is_bot=True)
+        context.slack.says("U1", "start the weekly report", channel="C1", at=now - timedelta(minutes=2))
+        assert_that(grant_for(context, "C1", "U1").status_code, equal_to(200))
+        with when("another Slack bot asks in the same channel"):
+            context.slack.says("U0BOT", "start the weekly report", channel="C1", at=now, **marked)
+        with then("it gets no grant"):
+            assert_that(grant_for(context, "C1", "U0BOT").status_code, equal_to(403))
 
 
 def test_an_old_thread_parent_does_not_count_as_a_recent_message() -> None:

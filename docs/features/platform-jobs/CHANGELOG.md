@@ -6,11 +6,16 @@ Related context: [ADR: run the platform's periodic jobs on a Hatchet engine](../
 
 ## Current state
 
-- Delivered: the engine-neutral job registry and worker (`api/jobs_app.py`), the child-process runner and engine seam (`api/core/jobs.py`), its one Hatchet adapter (`api/infrastructure/hatchet.py`), a local engine and worker that `./run.sh` starts (`make jobs-up`), and in clusters the `hatchet` release and the jobs worker, which run every periodic job, the activity review included. The engine's dashboard has its own host on staging and production (none on the public instance), linked from Platform → Environment health. The chart has no CronJobs and no way back to them. The registry is the only place a schedule, time limit or retry count is set.
-- In production since 2026-12-16; the public instance gets it at its next release. Locally, too, only the engine runs the jobs: there are no Compose loop services and no `--watch` loops.
+- Delivered: the engine-neutral job registry and worker (`api/jobs_app.py`), the child-process runner and engine seam (`api/core/jobs.py`), its one Hatchet adapter (`api/infrastructure/hatchet.py`), a local engine and worker that `./run.sh` starts (`make jobs-up`), and in clusters the `hatchet` release and the jobs worker, which run every periodic job, the activity review included. The engine's dashboard has its own host on staging and production, and on the public instance when `PUBLIC_HATCHET_HOST` is set, linked from Platform → Environment health. The chart has no CronJobs and no way back to them. The registry is the only place a schedule, time limit or retry count is set.
+- In production since 2026-12-16, and on the public instance and gggroup since v0.31.1 (2026-12-20). Locally, too, only the engine runs the jobs: there are no Compose loop services and no `--watch` loops.
 - Next: an alert when the worker or engine is down.
 - Blockers: none. Decided by the maintainer on 2026-12-16: one worker, not two split by privilege; and the CronJob templates and `JOBS_ON_ENGINE` removed the day production moved.
 - Follow-up: an engine-neutral interface for the Jobs page to list, pause, run and cancel, and the platform Jobs page; restricting who can reach the engine dashboards (an IP allowlist or the platform's own sign-in in front, through the chart's `ingress.annotations`); the environment health page's scheduled jobs section, which no longer shows the platform's jobs; dropping the removal of retired loop containers from `docker/hatchet/jobs-up.sh` once no local stack predates it.
+
+### 2026-12-21 — a dashboard host for the public instance
+
+- Added: `deploy-public.yml` passes the optional `PUBLIC_HATCHET_HOST` variable to Helmfile as `HATCHET_HOST`; unset renders as before. The intended value is `jobs-cloud.agentbarn.dev`, a Cloudflare-proxied record. A proxied host must sit one level under `agentbarn.dev`: Cloudflare's edge certificate does not cover a deeper name, and `hatchet.cloud.agentbarn.dev` under the proxied `*.cloud` wildcard failed its TLS handshake at the edge. The certificate behind the proxy still comes from `letsencrypt-http01`, whose challenge path Cloudflare passes through to the cluster.
+- Not yet observed: the public instance on a host. Its first deploy with one re-mints the worker token and rolls the jobs worker, as on staging.
 
 ### 2026-12-16 — AF-575 — local jobs on the engine only
 

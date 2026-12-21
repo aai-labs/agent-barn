@@ -4,7 +4,7 @@ from uuid import UUID, uuid7
 
 from fastapi import Query
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import EmailStr, StringConstraints
+from pydantic import ConfigDict, EmailStr, StringConstraints
 from sqlalchemy import Column, DateTime, Index
 from sqlmodel import Field
 
@@ -117,7 +117,12 @@ class PlatformPrivilegeUpdate(PydanticBaseModel):
 
 
 class UserUpdate(PydanticBaseModel):
-    full_name: str | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    ]
 
 
 class UserPasswordChange(PydanticBaseModel):
