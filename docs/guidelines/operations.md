@@ -838,7 +838,8 @@ run.
     `deploy.yml` sets it in its `resolve-env` job, beside each environment's namespace:
     staging `hatchet.agent-farm-staging.k8s.aai-labs.com`, production
     `hatchet.agentbarn.k8s.aai-labs.com`. Changing either is a change to that file, not a
-    GitHub variable. The public deploy (`deploy-public.yml`) passes none. The release adds an Ingress for the
+    GitHub variable. The public deploy (`deploy-public.yml`) takes it from the optional
+    `PUBLIC_HATCHET_HOST` variable ([below](#public-github-variables)). The release adds an Ingress for the
     whole host, Traefik on `websecure` with a `letsencrypt-http01` certificate in the
     `hatchet-tls` Secret, the engine's URL and session cookie follow the host, and
     Platform → Environment health shows a **Job engine dashboard** button under
@@ -988,6 +989,7 @@ git push origin "$RELEASE_TAG"
 | `PUBLIC_UI_HOST` | `cloud.agentbarn.dev` |
 | `PUBLIC_WEB_APP_URL` | `https://cloud.agentbarn.dev` |
 | `PUBLIC_GRAFANA_HOST` | `grafana-app.agentbarn.dev` |
+| `PUBLIC_HATCHET_HOST` | `jobs-cloud.agentbarn.dev`, the job engine dashboard's host. Unset keeps the dashboard on `kubectl port-forward` |
 | `PUBLIC_SENDER_EMAIL` | `noreply@mail.agentbarn.dev` |
 | `PUBLIC_AGENT_EMAIL_DOMAIN` | `agents.agentbarn.dev`. Unset leaves agent email inert and skips the Worker publish |
 | `PUBLIC_AGENTBARN_TELEGRAM_BOT_USERNAME` | The public deployment's own bot, without `@`. Unset hides Agent Barn Telegram |
