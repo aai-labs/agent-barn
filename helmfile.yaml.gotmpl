@@ -49,17 +49,20 @@ releases:
           name: hindsight
           password: {{ env "HINDSIGHT_DB_PASSWORD" | required "HINDSIGHT_DB_PASSWORD is required" | quote }}
         # The chart's 512Mi left ~380Mi past shared_buffers (128MB). A recall
-        # joins memory_links (2.4M rows for one Organization on public), and an
-        # Agent's crons firing together on the hour ran four at once, each with
-        # two parallel workers: the kernel killed postgres 76 times in the 7
-        # days to 2026-12-21, every hour or two. Without parallel workers each
-        # recall is one backend, which bounds memory by the number of recalls;
-        # recalls are capped at 10s by hindsight anyway.
+        # joins memory_links (2.4M rows for one Organization on public) and may
+        # hold up to four connections (hindsight's recall connection budget),
+        # and an Agent's crons firing together on the hour ran four recalls at
+        # once, each query with two parallel workers on top: the kernel killed
+        # postgres 76 times in the 7 days to 2026-12-21, every hour or two.
+        # Without parallel workers each query is one backend, so memory grows
+        # with the recalls' connections, not three times that. 1.5Gi is the
+        # namespace LimitRange's default limit; check public's restarts after
+        # the rollout before calling it enough.
         resources:
           requests:
             memory: 512Mi
           limits:
-            memory: 1Gi
+            memory: 1536Mi
         args:
           - "-c"
           - "max_parallel_workers_per_gather=0"
