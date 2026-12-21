@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect } from "react";
-import { usePathname } from "@/shared/navigation";
+import { useRenderedPathname } from "@/shared/navigation";
 
 import { PUBLIC_PATHS } from "@/auth/constants";
 import { SessionExpirationHandler } from "@/auth/providers/session-expiration-handler";
@@ -9,7 +9,9 @@ import { OrganizationProvider } from "@/features/organizations/providers/organiz
 import { initStoreSync } from "@/features/organizations/stores/init-store-sync";
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const pathname = usePathname() ?? "";
+  // The page on screen, not the address: the two differ while a navigation loads, and the
+  // signed-out pages must never be mounted inside the signed-in providers or the reverse.
+  const pathname = useRenderedPathname();
   const isSessionExpired = useAuthStore((state) => state.isSessionExpired);
   const isPublicPage = PUBLIC_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`),

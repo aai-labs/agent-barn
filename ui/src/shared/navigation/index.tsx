@@ -3,6 +3,7 @@ import {
   useLocation,
   useParams as useRouteParams,
   useRouter as useTanStackRouter,
+  useRouterState,
 } from "@tanstack/react-router";
 
 /**
@@ -151,8 +152,26 @@ export function useRouter(): AppRouter {
   }, [router]);
 }
 
+/** The address's path. It changes as soon as a navigation starts, before the new page renders. */
 export function usePathname(): string {
   return useLocation({ select: (location) => location.pathname });
+}
+
+/**
+ * The path of the page on screen. During a navigation the router knows the new address
+ * before the new page renders, so `usePathname` runs ahead of what is mounted. Anything
+ * that decides what to mount around the page reads this one, or the old page would be
+ * mounted again inside the new page's surroundings.
+ */
+export function useRenderedPathname(): string {
+  return useRouterState({
+    select: (state) => {
+      const page = state.matches[state.matches.length - 1];
+      // Only the root matched: nothing more specific is on screen (a not-found page).
+      const pathname = !page || state.matches.length === 1 ? state.location.pathname : page.pathname;
+      return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+    },
+  });
 }
 
 /** The address's query, read-only. A new object only when the query changes. */

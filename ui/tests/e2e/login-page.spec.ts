@@ -46,6 +46,20 @@ test.describe("Login Page", () => {
     ).toBeVisible();
   });
 
+  test("does not sign out again on the way into the dashboard", async ({ page }) => {
+    // The signed-out pages end the old session when they mount. Mounted a second time
+    // while the dashboard loads, they would end the session that signing in just began.
+    let signOuts = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/api/v1/auth/logout")) signOuts += 1;
+    });
+
+    await loginPage.login(authFixture.validUser.email, authFixture.validUser.password);
+
+    await expect(page.getByRole("heading", { name: /your team/i })).toBeVisible();
+    expect(signOuts).toBe(0);
+  });
+
   test("should submit on Enter key", async ({ page }) => {
     await loginPage.loginWithEnter(
       authFixture.validUser.email,
