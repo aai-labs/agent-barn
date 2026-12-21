@@ -1,4 +1,4 @@
-"""The migration that gives Slack Connections Bot access, run against a database of its own."""
+"""The migrations that give Slack Connections Bot access, run against a database of its own."""
 
 import json
 import os
@@ -15,6 +15,8 @@ from sqlalchemy.engine import make_url
 
 PRE_MIGRATION_REVISION = "3022bd9fb384"
 BOT_ACCESS_REVISION = "b7e4c19a2d58"
+BEFORE_OPEN_REVISION = "e7193a28bf04"
+OPEN_BY_DEFAULT_REVISION = "f4a61c8e27d3"
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 LISTED = {"group_policy": "open", "allowed_bot_ids": ["U0BOT1"]}
 
@@ -136,3 +138,55 @@ def test_the_downgrade_keeps_a_list_only_where_the_previous_release_gates_it(dat
     assert_that(settings[agents["listed"]], equal_to((2, LISTED)))
     assert_that(settings[agents["unlisted"]], equal_to((2, {"group_policy": "open"})))
     assert_that(settings[agents["bot"]], equal_to((2, {"group_policy": "open"})))
+
+
+def _given_every_policy(database) -> dict[str, object]:
+    agents = _given_connections(database)
+    command.upgrade(database.config, BEFORE_OPEN_REVISION)
+    with database.engine.begin() as connection:
+        organization_id = connection.execute(text("SELECT id FROM organization")).scalar_one()
+        for name, settings in (
+            ("listed_without_policy", LISTED),
+            ("off", {"bot_policy": "off"}),
+            ("open", {"bot_policy": "open", "allowed_bot_ids": ["U0BOT3"]}),
+            ("empty_allowlist", {"bot_policy": "allowlist"}),
+        ):
+            agents[name] = _agent(connection, organization_id)
+            _slack(connection, organization_id, agents[name], settings)
+        agents["discord"] = _agent(connection, organization_id)
+        _slack(connection, organization_id, agents["discord"], {})
+        connection.execute(
+            text("UPDATE communication_connection SET platform_key = 'discord' WHERE agent_id = :id"),
+            {"id": agents["discord"]},
+        )
+    return agents
+
+
+def test_bot_access_opens_by_default_and_keeps_every_list_and_chosen_policy(database_before_bot_access):
+    database = database_before_bot_access
+    agents = _given_every_policy(database)
+
+    command.upgrade(database.config, OPEN_BY_DEFAULT_REVISION)
+
+    settings = {agent_id: value for agent_id, (_, value) in _settings(database).items()}
+    assert_that(settings[agents["unlisted"]], equal_to({"group_policy": "open", "bot_policy": "open"}))
+    assert_that(settings[agents["bot"]], equal_to({"group_policy": "open", "bot_policy": "open"}))
+    assert_that(settings[agents["listed"]], equal_to({**LISTED, "bot_policy": "allowlist"}))
+    assert_that(settings[agents["listed_without_policy"]], equal_to({**LISTED, "bot_policy": "allowlist"}))
+    assert_that(settings[agents["off"]], equal_to({"bot_policy": "off"}))
+    assert_that(settings[agents["open"]], equal_to({"bot_policy": "open", "allowed_bot_ids": ["U0BOT3"]}))
+    assert_that(settings[agents["empty_allowlist"]], equal_to({"bot_policy": "allowlist"}))
+    assert_that(settings[agents["discord"]], equal_to({}))
+
+
+def test_the_open_default_downgrades_to_off_and_keeps_allowlists(database_before_bot_access):
+    database = database_before_bot_access
+    agents = _given_every_policy(database)
+    command.upgrade(database.config, OPEN_BY_DEFAULT_REVISION)
+
+    command.downgrade(database.config, BEFORE_OPEN_REVISION)
+
+    settings = {agent_id: value for agent_id, (_, value) in _settings(database).items()}
+    assert_that(settings[agents["unlisted"]], equal_to({"group_policy": "open"}))
+    assert_that(settings[agents["off"]], equal_to({}))
+    assert_that(settings[agents["listed"]], equal_to({**LISTED, "bot_policy": "allowlist"}))

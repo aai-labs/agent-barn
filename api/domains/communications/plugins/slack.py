@@ -50,9 +50,8 @@ class SlackSettings(NativeHomeDeliverySettings, PlatformSettings):
         description="Open responds in any channel it's added to. Allowlist restricts it to Allowed channels.",
     )
     bot_policy: str = Field(
-        default="off",
+        default="open",
         pattern="^(off|open|allowlist)$",
-        exclude_if=lambda value: value == "off",
         title="Bot access",
         description=(
             "Off ignores other Slack bots. Open answers any bot that @mentions this Agent in a channel it may use, "

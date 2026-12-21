@@ -742,11 +742,17 @@ def _validated_bot_policy(settings: dict) -> dict:
     )
 
 
-@pytest.mark.parametrize(("policy", "stored"), [("open", "open"), ("allowlist", "allowlist")])
-def test_slack_bot_access_is_stored_unless_off(policy: str, stored: str) -> None:
-    assert _validated_bot_policy({"bot_policy": policy})["bot_policy"] == stored
-    assert "bot_policy" not in _validated_bot_policy({"bot_policy": "off"})
-    assert "bot_policy" not in _validated_bot_policy({})
+@pytest.mark.parametrize(
+    ("settings", "stored"),
+    [
+        ({}, "open"),
+        ({"bot_policy": "off"}, "off"),
+        ({"bot_policy": "open"}, "open"),
+        ({"bot_policy": "allowlist"}, "allowlist"),
+    ],
+)
+def test_slack_bot_access_is_open_by_default_and_always_stored(settings: dict, stored: str) -> None:
+    assert _validated_bot_policy(settings)["bot_policy"] == stored
 
 
 def test_slack_bot_access_refuses_an_unknown_policy() -> None:

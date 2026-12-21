@@ -141,6 +141,7 @@ def a_slack_agent(context) -> None:
             "dm_user_ids": ["U1", "U2", "U3", "U5", "U7"],
             "group_policy": "allowlist",
             "channel_ids": ["C1"],
+            "bot_policy": "off",
         },
     )
     context.injector.get(PostgresRepositoryDelegate).save(connection)
@@ -654,8 +655,8 @@ def test_an_old_thread_parent_does_not_count_as_a_recent_message() -> None:
 @pytest.mark.parametrize(
     "settings",
     [
-        {"dm_policy": "open", "group_policy": "allowlist", "channel_ids": ["C1"]},
-        {"dm_policy": "allowlist", "dm_user_ids": ["U1"], "group_policy": "open"},
+        {"dm_policy": "open", "group_policy": "allowlist", "channel_ids": ["C1"], "bot_policy": "off"},
+        {"dm_policy": "allowlist", "dm_user_ids": ["U1"], "group_policy": "open", "bot_policy": "off"},
     ],
     ids=["open direct messages", "open channels"],
 )
