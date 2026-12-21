@@ -6,7 +6,8 @@
 //
 // Optional: BENCH_RUNS (default 10), BENCH_CPU_THROTTLE (default 1, e.g. 4 for a slow
 // laptop), BENCH_HOVER_MS (default 150: how long the pointer rests on a link before the
-// click, as a person's does), BENCH_OUT (a JSON file for the raw samples).
+// click, as a person's does), BENCH_OUT (a JSON file for the raw samples), BENCH_RESOLVE
+// ("host=ip,host=ip": addresses for the browser to use instead of looking the hosts up).
 //
 // Each run is a fresh browser context (empty cache), signed in through the login form.
 // The hosts take turns, so drift in the API or the network lands on both.
@@ -233,7 +234,10 @@ function summarize(values) {
   return { median: at(0.5), p95: at(0.95) };
 }
 
-const browser = await chromium.launch();
+const resolve = (process.env.BENCH_RESOLVE ?? "").split(",").filter(Boolean).map((entry) => `MAP ${entry.replace("=", " ")}`);
+const browser = await chromium.launch({
+  args: resolve.length > 0 ? [`--host-resolver-rules=${resolve.join(", ")}`] : [],
+});
 const raw = Object.fromEntries(hosts.map((host) => [host.name, []]));
 for (let run = 0; run < RUNS; run += 1) {
   // Alternate who goes first.
