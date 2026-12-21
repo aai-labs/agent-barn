@@ -1,5 +1,3 @@
-"use client";
-
 import { TierCards } from "@/features/tiers/components/tier-cards";
 import type { PublicTier } from "@/features/tiers/schemas";
 

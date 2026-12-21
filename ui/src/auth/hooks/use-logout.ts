@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 

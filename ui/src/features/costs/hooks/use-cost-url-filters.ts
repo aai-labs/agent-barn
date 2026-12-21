@@ -1,7 +1,5 @@
-"use client";
-
 import { useCallback, useMemo } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "@/shared/navigation";
 
 /**
  * Filter state that lives in the query string, for the cost surfaces.

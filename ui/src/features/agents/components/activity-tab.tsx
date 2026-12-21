@@ -1,8 +1,6 @@
-"use client";
-
 import { useState, type ReactNode } from "react";
-import Link from "next/link";
-import { useParams } from "next/navigation";
+import { Link } from "@/shared/navigation";
+import { useParams } from "@/shared/navigation";
 import { AlertTriangle } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";

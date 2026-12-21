@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, type FormEvent } from "react";
 import { Link2Off, ShieldAlert } from "lucide-react";
 

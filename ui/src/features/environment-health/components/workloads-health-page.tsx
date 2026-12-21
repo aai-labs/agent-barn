@@ -1,5 +1,3 @@
-"use client";
-
 import { useWorkloadsHealth } from "../hooks/use-environment-health";
 import { EventsPanel } from "./events-panel";
 import { HealthFrame, SourcesNotice } from "./health-frame";

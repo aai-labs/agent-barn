@@ -1,5 +1,3 @@
-"use client";
-
 import { queryOptions, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";

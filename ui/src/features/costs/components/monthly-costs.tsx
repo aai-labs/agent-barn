@@ -1,5 +1,3 @@
-"use client";
-
 import { memo } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import type { SkillScopeRef } from "@/features/skills/scope";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 

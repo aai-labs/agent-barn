@@ -1,5 +1,3 @@
-"use client";
-
 import { useStorageHealth } from "../hooks/use-environment-health";
 import { HealthFrame, SourcesNotice } from "./health-frame";
 import { StorageSkeleton } from "./health-skeletons";

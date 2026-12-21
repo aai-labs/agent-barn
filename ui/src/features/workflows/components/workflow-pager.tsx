@@ -1,5 +1,3 @@
-"use client";
-
 /** Previous/Next paging for a server-paginated workflow collection. */
 export function WorkflowPager({
   page,

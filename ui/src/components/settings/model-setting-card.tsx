@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, type ReactNode } from "react";
 import { Check, ChevronsUpDown, Pencil } from "lucide-react";
 

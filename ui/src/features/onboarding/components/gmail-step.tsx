@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 
 import { FormField, TokenInput } from "@/features/agents/components/hire-dialog-primitives";

@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { Link } from "@/shared/navigation";
+import { useSearchParams } from "@/shared/navigation";
 import { ExternalLink, Plug } from "lucide-react";
 
 import { useCurrentUser } from "@/auth/providers/user-context-provider";

@@ -1,5 +1,3 @@
-"use client";
-
 const POPUP_FEATURES =
   "width=520,height=640,menubar=no,toolbar=no,location=no,status=no";
 

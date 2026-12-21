@@ -2,7 +2,8 @@
 
 ## Project-defining frontend rules
 
-- Server Components are the App Router default; add `"use client"` only for client-owned behavior.
+- The web app is a client-rendered single-page app: Vite builds it and TanStack Router routes it. There is no web server of its own behind it, so nothing in `ui/` runs on a server; a page reads data through the API. Do not add `"use client"` directives.
+- Import `Link`, `useRouter`, `usePathname`, `useSearchParams` and `useParams` from `../../ui/src/shared/navigation`, which take plain href strings. Only route files under `../../ui/src/routes/` import from `@tanstack/react-router`.
 - Use the shared branded `ConfirmationDialog` from `../../ui/src/components/confirmation-dialog.tsx` for every user confirmation, including publish, discard, destructive, and unsaved-change flows. Never use browser-native `window.confirm`, `window.alert`, or `alert()` in the UI.
 - Use the shadcn `Select` primitives from `../../ui/src/components/ui/select.tsx` for user-facing option selectors; do not add native `<select>` controls. Keep `SelectItem` elements inside a `SelectGroup`.
 
@@ -33,7 +34,7 @@ ui/src/features/<feature>/
   utils.ts
 ```
 
-Optional additions include `providers/`, `stores/`, `constants.ts`, and a small barrel export. Route composition remains under `../../ui/src/app/`.
+Optional additions include `providers/`, `stores/`, `constants.ts`, and a small barrel export. Route composition remains under `../../ui/src/routes/`.
 
 ## Schemas and API boundaries
 
@@ -59,8 +60,8 @@ Optional additions include `providers/`, `stores/`, `constants.ts`, and a small 
 
 ## Loading and errors
 
-- Use route-segment `loading.tsx` for router-owned, page-blocking waits.
-- Use route-segment `error.tsx` when the page cannot render meaningfully after an initial page-blocking failure.
+- A navigation needs no loading state of its own: a route's code loads when its link is hovered or touched, and the page's data waits belong to its components.
+- Use a route's `errorComponent` when the page cannot render meaningfully after an initial page-blocking failure.
 - Use local skeletons or loading states for component-owned initial work.
 - Keep follow-up search, pagination, and refetch loading local after the page has rendered.
 - Render inline errors with retry for component-owned failures.
@@ -96,7 +97,7 @@ For a typical UI feature:
 2. Add or update centralized query keys.
 3. Add query and mutation hooks through the shared API client.
 4. Build feature components.
-5. Compose them from `../../ui/src/app/` routes.
+5. Compose them from a route file under `../../ui/src/routes/` (a page is `<path>/index.tsx`; `$name` is a path parameter).
 6. Add or update Playwright coverage using the guidance in
    [`testing.md`](testing.md#ui-and-browser-tests).
 7. Run the applicable UI checks listed in

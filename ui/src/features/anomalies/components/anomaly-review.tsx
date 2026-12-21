@@ -1,5 +1,3 @@
-"use client";
-
 import { useId, useState } from "react";
 import { CheckCircle2, Eye } from "lucide-react";
 

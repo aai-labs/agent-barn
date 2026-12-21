@@ -1,7 +1,5 @@
-"use client";
-
 import { FileText, Loader2, Pencil, Plus } from "lucide-react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter } from "@/shared/navigation";
 
 import { AppErrorState } from "@/components/app-error-state";
 import { TierLockedNote } from "@/features/tiers/components/tier-locked-note";

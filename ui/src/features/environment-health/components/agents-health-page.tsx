@@ -1,5 +1,3 @@
-"use client";
-
 import { useAgentsHealth } from "../hooks/use-environment-health";
 import { AgentProblemsPanel } from "./agent-problems-panel";
 import { BackupsPanel } from "./backups-panel";

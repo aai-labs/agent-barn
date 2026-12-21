@@ -1,5 +1,3 @@
-"use client";
-
 import { TextMessagePartProvider } from "@assistant-ui/react";
 import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 

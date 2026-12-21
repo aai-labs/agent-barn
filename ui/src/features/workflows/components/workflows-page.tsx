@@ -1,5 +1,3 @@
-"use client";
-
 import { Archive, Copy, MoreHorizontal, PlayCircle, Plus } from "lucide-react";
 import { parseAsString, useQueryState } from "nuqs";
 import { Fragment, useState } from "react";

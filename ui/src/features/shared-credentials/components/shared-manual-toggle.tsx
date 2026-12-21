@@ -1,5 +1,3 @@
-"use client";
-
 import { SharedCredentialPicker } from "./shared-credential-picker";
 import type { SharedCredentialBrief } from "../schemas";
 

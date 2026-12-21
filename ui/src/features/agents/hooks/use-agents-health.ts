@@ -1,5 +1,3 @@
-"use client";
-
 import { skipToken, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 

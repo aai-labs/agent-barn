@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 
 import type { GoogleOAuthResult } from "../hooks/use-google-oauth";

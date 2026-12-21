@@ -1,5 +1,3 @@
-"use client";
-
 import { Check, ChevronDown, ChevronUp, Plus, Trash2, UserCheck } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 

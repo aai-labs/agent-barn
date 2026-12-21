@@ -1,7 +1,5 @@
-"use client";
-
 import { useState } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { ChevronDown, ChevronLeft } from "lucide-react";
 
 import { LogoMark } from "@/components/logo-mark";

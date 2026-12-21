@@ -1,5 +1,3 @@
-"use client";
-
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 
 import { useSseStream, type SseStreamStatus } from "./use-sse-stream";

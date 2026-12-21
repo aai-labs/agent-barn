@@ -1,5 +1,3 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
 
 import { ArtifactLinkSchema, type ArtifactLink } from "@/features/artifacts/schemas";

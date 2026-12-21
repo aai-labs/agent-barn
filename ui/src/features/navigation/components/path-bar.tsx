@@ -1,8 +1,6 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { Fragment, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "@/shared/navigation";
 import { Check, ChevronRight, ChevronsUpDown, Plus } from "lucide-react";
 
 import { ShareIcon } from "@/components/icons";

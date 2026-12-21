@@ -1,5 +1,3 @@
-"use client";
-
 import { IntegrationIsolationControl } from "@/features/agents/components/integration-isolation-control";
 import type { Agent } from "@/features/agents/schemas";
 

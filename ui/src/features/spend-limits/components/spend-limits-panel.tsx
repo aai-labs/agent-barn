@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 
 import { AgentDefaultSpendLimitSection } from "@/features/agent-settings/components/agent-default-spend-limit-section";

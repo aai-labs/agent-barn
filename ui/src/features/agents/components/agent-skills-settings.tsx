@@ -1,7 +1,5 @@
-"use client";
-
 import { useRef, useState } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 
 import { skillDetailHref } from "@/features/skills/scope";
 

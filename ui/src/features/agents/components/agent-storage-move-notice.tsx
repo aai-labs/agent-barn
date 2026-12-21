@@ -1,5 +1,3 @@
-"use client";
-
 import { HardDrive, Loader2 } from "lucide-react";
 
 import { toastError } from "@/shared/toast";

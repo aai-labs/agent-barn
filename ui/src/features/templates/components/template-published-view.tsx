@@ -1,5 +1,3 @@
-"use client";
-
 import { useRef, useState } from "react";
 import { ArrowLeft, Loader2, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { flushSync } from "react-dom";

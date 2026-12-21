@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { MessageCircleWarning, Plus } from "lucide-react";
 
 import { useCommunicationConnections } from "@/features/communication-connections/hooks/use-communication-connections";

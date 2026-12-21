@@ -1,5 +1,3 @@
-"use client";
-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { type Subscription, SubscriptionSchema } from "@/features/billing/schemas";

@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { useState } from "react";
 import { parseAsBoolean, parseAsStringEnum, useQueryState } from "nuqs";
 import { CircleAlert } from "lucide-react";

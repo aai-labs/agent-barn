@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 
 import { SettingsSection } from "@/components/settings/settings-section";

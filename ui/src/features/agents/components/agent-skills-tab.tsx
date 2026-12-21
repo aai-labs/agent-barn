@@ -1,8 +1,6 @@
-"use client";
-
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
 

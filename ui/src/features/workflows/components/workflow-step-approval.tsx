@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { UserCheck, XCircle } from "lucide-react";
 import { AppErrorState } from "@/components/app-error-state";

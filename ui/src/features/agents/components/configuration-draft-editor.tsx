@@ -1,5 +1,3 @@
-"use client";
-
 import { Loader2, Pencil } from "lucide-react";
 
 import { Input } from "@/components/ui/input";

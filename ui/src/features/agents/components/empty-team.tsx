@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { ArrowRight, FileText, GitPullRequest, ListChecks } from "lucide-react";
 
 const EXAMPLES = [

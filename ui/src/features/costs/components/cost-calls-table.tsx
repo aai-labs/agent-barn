@@ -1,5 +1,3 @@
-"use client";
-
 import { Receipt, SearchX } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";

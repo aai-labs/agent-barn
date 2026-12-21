@@ -1,5 +1,3 @@
-"use client";
-
 import { Archive, Copy, ExternalLink, MoreHorizontal, Pencil, Play, Workflow } from "lucide-react";
 
 import {

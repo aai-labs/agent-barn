@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import { Building2, Check, ChevronsUpDown, Plus, Shield } from "lucide-react";
 

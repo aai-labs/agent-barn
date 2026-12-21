@@ -1,5 +1,3 @@
-"use client";
-
 import { XIcon } from "@/components/icons";
 import { AgentSizeSelect } from "@/features/agent-sizes/components/agent-size-select";
 import { AgentStorageSizeSelect } from "@/features/agent-storage-sizes/components/agent-storage-size-select";

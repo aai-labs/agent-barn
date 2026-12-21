@@ -1,5 +1,3 @@
-"use client";
-
 import { Loader2 } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";

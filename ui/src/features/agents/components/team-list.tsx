@@ -1,7 +1,5 @@
-"use client";
-
 import { ArrowUpRight, ChevronRight } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 
 import { Skeleton } from "@/components/ui/skeleton";
 

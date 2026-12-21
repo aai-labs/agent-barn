@@ -1,5 +1,3 @@
-"use client";
-
 import { useStartAgent } from "./use-start-agent";
 import { useStopAgent } from "./use-stop-agent";
 

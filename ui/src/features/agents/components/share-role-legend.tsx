@@ -1,5 +1,3 @@
-"use client";
-
 import type { AgentAccessRoleRead } from "../schemas";
 import { sensitiveWarningText, summarizeRolePermissions } from "../permissions";
 import { formatRoleName } from "./share-role-select";

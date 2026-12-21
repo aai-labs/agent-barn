@@ -1,7 +1,5 @@
-"use client";
-
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/shared/navigation";
 
 import { useActiveOrgRole } from "./use-active-org-role";
 

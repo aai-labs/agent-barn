@@ -1,7 +1,5 @@
-"use client";
-
 import { type ReactNode, useEffect } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname } from "@/shared/navigation";
 
 import { PUBLIC_PATHS } from "@/auth/constants";
 import { SessionExpirationHandler } from "@/auth/providers/session-expiration-handler";

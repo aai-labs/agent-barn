@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Loader2, RotateCcw, Trash2 } from "lucide-react";
 

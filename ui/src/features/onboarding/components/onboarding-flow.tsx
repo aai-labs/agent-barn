@@ -1,7 +1,5 @@
-"use client";
-
 import { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "@/shared/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useCurrentUser } from "@/auth/providers/user-context-provider";

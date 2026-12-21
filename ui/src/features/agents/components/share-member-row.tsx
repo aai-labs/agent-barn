@@ -1,5 +1,3 @@
-"use client";
-
 import type { AgentAccessRoleRead } from "../schemas";
 import { ShareRoleSelect } from "./share-role-select";
 

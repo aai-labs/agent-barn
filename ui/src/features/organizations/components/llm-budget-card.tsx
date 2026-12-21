@@ -1,5 +1,3 @@
-"use client";
-
 import { useId, useState } from "react";
 import { AlertTriangle, Loader2, Wallet } from "lucide-react";
 

@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { CircleAlert, CircleCheck, CircleHelp, TriangleAlert } from "lucide-react";
 
 import { Skeleton } from "@/components/ui/skeleton";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { customApiKey } from "@/features/custom-api/hooks/use-custom-api";

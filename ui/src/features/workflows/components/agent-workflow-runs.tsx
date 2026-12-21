@@ -1,7 +1,5 @@
-"use client";
-
 import { PlayCircle } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { parseAsString, useQueryState } from "nuqs";
 
 import { workflowPageParser } from "../url-state";

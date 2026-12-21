@@ -1,7 +1,5 @@
-"use client";
-
 import { ArrowLeft } from "lucide-react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter } from "@/shared/navigation";
 
 import { AppErrorState } from "@/components/app-error-state";
 

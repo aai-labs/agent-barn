@@ -1,5 +1,3 @@
-"use client";
-
 import { parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
 
 import { AppErrorState } from "@/components/app-error-state";

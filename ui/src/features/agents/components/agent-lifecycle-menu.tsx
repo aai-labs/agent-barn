@@ -1,5 +1,3 @@
-"use client";
-
 import { RotateCcw } from "lucide-react";
 
 import { ChevronDownIcon, PauseIcon, PlayIcon } from "@/components/icons";

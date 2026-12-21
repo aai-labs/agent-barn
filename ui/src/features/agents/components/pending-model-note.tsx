@@ -1,5 +1,3 @@
-"use client";
-
 import { RefreshCw, RotateCcw } from "lucide-react";
 
 import { toastError } from "@/shared/toast";

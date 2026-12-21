@@ -1,7 +1,5 @@
-"use client";
-
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { ScrollText } from "lucide-react";
 import { AppErrorState } from "@/components/app-error-state";
 import { useWorkflowRunHistory } from "../hooks/use-workflow-runs";

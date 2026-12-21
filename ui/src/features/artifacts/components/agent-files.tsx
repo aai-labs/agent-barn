@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, type ReactNode } from "react";
 import { CircleAlert, CloudOff, HardDrive, Loader2, Trash2, type LucideIcon } from "lucide-react";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";

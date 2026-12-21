@@ -1,5 +1,3 @@
-"use client";
-
 import type { LucideIcon } from "lucide-react";
 
 export type ViewOption<View extends string> = { view: View; label: string; icon: LucideIcon };

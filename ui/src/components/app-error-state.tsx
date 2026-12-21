@@ -1,5 +1,3 @@
-"use client";
-
 import { cn } from "@/lib/utils";
 import { getErrorDisplay } from "@/shared/api/error/get-error-display";
 import { AlertCircleIcon } from "@/components/icons";

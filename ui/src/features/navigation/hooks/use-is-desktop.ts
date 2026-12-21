@@ -1,5 +1,3 @@
-"use client";
-
 import { useSyncExternalStore } from "react";
 
 // Tailwind's `lg` breakpoint, where the navigation panel and the top bar appear.

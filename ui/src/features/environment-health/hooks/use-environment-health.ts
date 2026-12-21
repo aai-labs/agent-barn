@@ -1,5 +1,3 @@
-"use client";
-
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { z } from "zod";
 

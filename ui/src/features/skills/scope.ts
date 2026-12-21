@@ -1,5 +1,3 @@
-"use client";
-
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 
 /**

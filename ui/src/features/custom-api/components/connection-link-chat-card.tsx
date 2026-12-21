@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import { useAssistantDataUI, type DataMessagePartProps } from "@assistant-ui/react";
 import { KeyRound, Lock } from "lucide-react";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useInView } from "@/hooks/use-in-view";
 
 import { Muted, PANEL_GRID_STYLE, Panel, PanelSkeleton, StatusFacts, UsageFacts } from "./agent-detail-panels";

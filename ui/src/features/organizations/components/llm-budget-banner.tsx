@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { AlertTriangle, Ban } from "lucide-react";
 
 import { useOrganizationBilling } from "@/features/billing/hooks/use-organization-billing";

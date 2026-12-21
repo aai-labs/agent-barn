@@ -1,5 +1,3 @@
-"use client";
-
 import { AppErrorState } from "@/components/app-error-state";
 
 type RouteErrorStateProps = {

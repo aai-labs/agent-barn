@@ -1,5 +1,3 @@
-"use client";
-
 import { useDeferredValue, useState } from "react";
 import { Copy, ExternalLink, Link2Off, MoreHorizontal, Pencil, RotateCcw, SearchIcon, Share2 } from "lucide-react";
 import { toast } from "sonner";

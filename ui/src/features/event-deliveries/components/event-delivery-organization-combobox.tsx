@@ -1,5 +1,3 @@
-"use client";
-
 import { OrganizationCombobox } from "@/components/organization-combobox";
 
 interface EventDeliveryOrganizationComboboxProps {

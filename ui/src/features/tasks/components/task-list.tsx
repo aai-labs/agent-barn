@@ -1,5 +1,3 @@
-"use client";
-
 import { AppErrorState } from "@/components/app-error-state";
 
 import { useTasks, type TaskScope } from "../hooks/use-agent-tasks";

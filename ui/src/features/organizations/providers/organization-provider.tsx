@@ -1,5 +1,3 @@
-"use client";
-
 import {
   createContext,
   type ReactNode,
@@ -9,7 +7,7 @@ import {
   useMemo,
   useRef,
 } from "react";
-import { useParams, usePathname, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter } from "@/shared/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { AuthLoadingFallback } from "@/auth/components/auth-loading-fallback";

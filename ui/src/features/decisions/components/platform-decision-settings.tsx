@@ -1,5 +1,3 @@
-"use client";
-
 import { CircleAlert } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";

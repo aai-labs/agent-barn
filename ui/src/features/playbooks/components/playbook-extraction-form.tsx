@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 

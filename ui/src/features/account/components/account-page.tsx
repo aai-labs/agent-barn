@@ -1,5 +1,3 @@
-"use client";
-
 import { ConnectedAppsSection } from "@/features/connected-apps/components/connected-apps-section";
 import { SlackLinksSection } from "@/features/slack-links/components/slack-links-section";
 

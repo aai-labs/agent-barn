@@ -1,5 +1,3 @@
-"use client";
-
 import { useOrganization } from "@/features/organizations/hooks/use-organization";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 

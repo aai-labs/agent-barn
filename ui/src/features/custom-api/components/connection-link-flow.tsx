@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { CircleCheck, Lock } from "lucide-react";
 

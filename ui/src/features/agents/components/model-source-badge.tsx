@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * Says where an Agent's model came from. Worth showing everywhere the model is
  * shown: "GLM 5.2" alone cannot tell you whether changing the organization default

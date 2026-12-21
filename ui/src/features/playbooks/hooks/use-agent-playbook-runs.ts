@@ -1,5 +1,3 @@
-"use client";
-
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";

@@ -1,7 +1,5 @@
-"use client";
-
 import { useMemo, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { useAssistantDataUI, type DataMessagePartProps } from "@assistant-ui/react";
 import { ListChecks, Workflow as WorkflowIcon } from "lucide-react";
 

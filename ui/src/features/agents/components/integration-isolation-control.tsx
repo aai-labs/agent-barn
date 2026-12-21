@@ -1,5 +1,3 @@
-"use client";
-
 import type { Agent, AgentSecretRead } from "../schemas";
 
 export function IntegrationIsolationControl({ agent, secret, isolated, onChange }: {

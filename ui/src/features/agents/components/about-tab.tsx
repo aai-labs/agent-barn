@@ -1,5 +1,3 @@
-"use client";
-
 import { useIsDesktop } from "@/features/navigation/hooks/use-is-desktop";
 
 import type { Agent } from "../schemas";

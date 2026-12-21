@@ -1,5 +1,3 @@
-"use client";
-
 import { TemplatesPanel } from "./templates-panel";
 
 export function PlatformTemplatesPage() {

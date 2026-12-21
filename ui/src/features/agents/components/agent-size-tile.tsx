@@ -1,5 +1,3 @@
-"use client";
-
 import { Lock, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 

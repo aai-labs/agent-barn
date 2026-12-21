@@ -1,8 +1,6 @@
-"use client";
-
 import type { ReactNode } from "react";
-import Link from "next/link";
-import { useParams } from "next/navigation";
+import { Link } from "@/shared/navigation";
+import { useParams } from "@/shared/navigation";
 import { format, formatDistanceToNow } from "date-fns";
 import { KeyRound, Plug, Sparkles } from "lucide-react";
 

@@ -1,8 +1,6 @@
-"use client";
-
 import { useEffect } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { Link } from "@/shared/navigation";
+import { useRouter } from "@/shared/navigation";
 import { Loader2 } from "lucide-react";
 import { parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
 

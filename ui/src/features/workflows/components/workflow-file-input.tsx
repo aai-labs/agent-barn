@@ -1,5 +1,3 @@
-"use client";
-
 import { useRef, useState } from "react";
 import { Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";

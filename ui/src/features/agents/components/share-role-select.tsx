@@ -1,5 +1,3 @@
-"use client";
-
 import type { AgentAccessRoleRead } from "../schemas";
 
 export function formatRoleName(name: string): string {

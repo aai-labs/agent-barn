@@ -1,5 +1,3 @@
-"use client";
-
 import { useRef, useState } from "react";
 
 import { AZURE_DEPLOYMENT_PATTERN, MAX_MODELS_PER_CONNECTION, PRICE_FIELDS } from "../constants";

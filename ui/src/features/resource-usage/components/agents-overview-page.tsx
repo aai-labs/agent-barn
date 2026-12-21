@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
-import { useParams } from "next/navigation";
+import { Link } from "@/shared/navigation";
+import { useParams } from "@/shared/navigation";
 import { parseAsStringEnum, useQueryState } from "nuqs";
 import { RefreshCw } from "lucide-react";
 

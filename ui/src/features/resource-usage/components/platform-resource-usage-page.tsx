@@ -1,5 +1,3 @@
-"use client";
-
 import { parseAsString, parseAsStringEnum, useQueryState } from "nuqs";
 import { RefreshCw } from "lucide-react";
 

@@ -1,9 +1,7 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { Link } from "@/shared/navigation";
+import { useRouter } from "@/shared/navigation";
 import { Building2, Check, Ellipsis, LogOut, Plus, Shield, User } from "lucide-react";
 
 import { useLogout } from "@/auth/hooks/use-logout";

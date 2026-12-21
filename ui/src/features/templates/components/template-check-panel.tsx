@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, type ReactNode } from "react";
 import { CircleCheck, CircleDashed, Loader2, TriangleAlert } from "lucide-react";
 

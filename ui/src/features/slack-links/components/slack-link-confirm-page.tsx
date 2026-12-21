@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { useCurrentUserContext } from "@/auth/hooks/use-current-user-context";

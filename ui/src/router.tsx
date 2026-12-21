@@ -1,0 +1,52 @@
+import { createRouter } from "@tanstack/react-router";
+
+import { routeTree } from "./routeTree.gen";
+
+/**
+ * Search params stay plain strings, as the pages and nuqs read them. The router's default
+ * JSON-parses each value, which would turn `?thread=123` into a number and rewrite ids
+ * and quoted values in the address.
+ */
+function parseSearch(searchStr: string): Record<string, string | string[]> {
+  const search: Record<string, string | string[]> = {};
+  for (const [key, value] of new URLSearchParams(searchStr)) {
+    const current = search[key];
+    if (current === undefined) search[key] = value;
+    else if (Array.isArray(current)) current.push(value);
+    else search[key] = [current, value];
+  }
+  return search;
+}
+
+function stringifySearch(search: Record<string, unknown>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(search)) {
+    if (value === undefined || value === null) continue;
+    for (const item of Array.isArray(value) ? value : [value]) {
+      params.append(key, typeof item === "string" ? item : JSON.stringify(item));
+    }
+  }
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+export const router = createRouter({
+  routeTree,
+  parseSearch,
+  stringifySearch,
+  // Hovering or touching a link loads the route's code before the click.
+  defaultPreload: "intent",
+  // Server data belongs to TanStack Query, which decides its own freshness.
+  defaultPreloadStaleTime: 0,
+  scrollRestoration: true,
+  // A page starts fresh when its address names another thing (another Agent, another
+  // skill): pages keep per-thing state in component state. Pages are the index routes;
+  // layouts above them, such as the dashboard shell, stay mounted.
+  defaultRemountDeps: ({ routeId, params }) => (routeId.endsWith("/") ? params : undefined),
+});
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}

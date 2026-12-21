@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { PauseCircle } from "lucide-react";
 
 import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-role";

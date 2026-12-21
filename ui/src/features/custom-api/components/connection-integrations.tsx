@@ -1,5 +1,3 @@
-"use client";
-
 import { XIcon } from "lucide-react";
 
 import type { Agent } from "@/features/agents/schemas";

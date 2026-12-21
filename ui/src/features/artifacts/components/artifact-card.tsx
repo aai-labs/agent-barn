@@ -1,5 +1,3 @@
-"use client";
-
 import { CircleAlert, Download, Loader2, Trash2, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {

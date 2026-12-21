@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 
 import { FrameHeading, SplitFrame } from "@/components/split-frame";
 

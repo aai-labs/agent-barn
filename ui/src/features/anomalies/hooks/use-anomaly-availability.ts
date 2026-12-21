@@ -1,5 +1,3 @@
-"use client";
-
 import { usePlatformView } from "@/features/organizations/hooks/use-platform-view";
 
 import { useAnomalyDetection } from "./use-anomaly-detection";

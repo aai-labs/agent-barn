@@ -1,5 +1,3 @@
-"use client";
-
 import { HermesIcon, OpenClawIcon } from "@/components/brand-icons";
 
 type Runtime = "hermes" | "openclaw";

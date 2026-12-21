@@ -1,5 +1,3 @@
-"use client";
-
 import { PRICE_FIELDS } from "../constants";
 import type { ModelPrices } from "../schemas";
 import { perMillion, samePrice, typedPriceValid } from "../utils";

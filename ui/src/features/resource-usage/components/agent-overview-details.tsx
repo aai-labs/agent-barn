@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 
 import { useAgent } from "@/features/agents/hooks/use-agent";

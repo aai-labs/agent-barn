@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, type ReactNode } from "react";
 import { PlusIcon, SearchIcon, XIcon } from "@/components/icons";
 import { SharedManualToggle } from "@/features/shared-credentials/components/shared-manual-toggle";

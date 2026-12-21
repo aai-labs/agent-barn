@@ -1,5 +1,3 @@
-"use client";
-
 import { useRef, useState } from "react";
 import { FileText, Loader2, Pencil, Send } from "lucide-react";
 import { flushSync } from "react-dom";

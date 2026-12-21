@@ -1,5 +1,3 @@
-"use client";
-
 import { useActiveOrgRole } from "@/features/organizations/hooks/use-active-org-role";
 
 /**

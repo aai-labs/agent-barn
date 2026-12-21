@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 
 import { AppErrorState } from "@/components/app-error-state";

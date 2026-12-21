@@ -1,7 +1,5 @@
-"use client";
-
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/features/costs/components/cost-summary-cards";

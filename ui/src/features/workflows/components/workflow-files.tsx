@@ -1,5 +1,3 @@
-"use client";
-
 import { useArtifactDownload } from "@/features/artifacts/hooks/use-artifacts";
 import { ArtifactCard } from "@/features/artifacts/components/artifact-card";
 import type { WorkflowFile } from "../run-schemas";

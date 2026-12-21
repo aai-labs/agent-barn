@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";

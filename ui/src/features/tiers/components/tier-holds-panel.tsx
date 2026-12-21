@@ -1,5 +1,3 @@
-"use client";
-
 import { AppErrorState } from "@/components/app-error-state";
 import { Badge } from "@/components/badge";
 import { useOrganization } from "@/features/organizations/hooks/use-organization";

@@ -1,5 +1,3 @@
-"use client";
-
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 

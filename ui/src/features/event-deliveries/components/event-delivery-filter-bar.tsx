@@ -1,5 +1,3 @@
-"use client";
-
 import { SearchInput } from "@/components/search-input";
 
 import { EVENT_DELIVERY_STATUS_LABELS } from "../constants";

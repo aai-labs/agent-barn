@@ -64,7 +64,6 @@ function ColorGlyph({
   label,
 }: BrandIconProps & { src: string; label: string }) {
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- small static local SVG, not a candidate for next/image optimization
     <img
       src={src}
       alt={label}

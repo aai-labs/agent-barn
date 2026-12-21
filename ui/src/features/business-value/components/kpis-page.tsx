@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useMemo } from "react";
 
 import { DateRangePicker } from "@/components/date-range-picker";

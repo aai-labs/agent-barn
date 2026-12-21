@@ -1,5 +1,3 @@
-"use client";
-
 import { memo, useMemo } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { CheckIcon, XIcon } from "@/components/icons";
 import { CredentialErrorAlert } from "@/features/agents/components/credential-error-alert";

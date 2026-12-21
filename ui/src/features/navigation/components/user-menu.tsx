@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { Link } from "@/shared/navigation";
+import { useRouter } from "@/shared/navigation";
 import { LogOut, User } from "lucide-react";
 
 import { useLogout } from "@/auth/hooks/use-logout";

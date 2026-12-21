@@ -1,6 +1,4 @@
-"use client";
-
-import { usePathname } from "next/navigation";
+import { usePathname } from "@/shared/navigation";
 
 import { parseAgentRoute } from "../nav-model";
 import { useContextPanel } from "./use-context-panel";

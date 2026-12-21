@@ -1,26 +1,22 @@
 import { defineConfig, globalIgnores } from "eslint/config";
-import nextVitals from "eslint-config-next/core-web-vitals";
-import nextTs from "eslint-config-next/typescript";
+import pluginRouter from "@tanstack/eslint-plugin-router";
+import reactHooks from "eslint-plugin-react-hooks";
+import tseslint from "typescript-eslint";
 
 const eslintConfig = defineConfig([
-  ...nextVitals,
-  ...nextTs,
+  ...tseslint.configs.recommended,
+  reactHooks.configs.flat.recommended,
+  ...pluginRouter.configs["flat/recommended"],
   {
     files: ["src/shared/api/**/*.ts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
     },
   },
-  // Override default ignores of eslint-config-next.
   globalIgnores([
-    // Default ignores of eslint-config-next:
-    ".next/**",
-    "out/**",
-    "build/**",
-    "next-env.d.ts",
-    // Local e2e-test build output (gitignored); linting it after a local
-    // test run drowns lint-ui in thousands of generated-code errors.
-    ".next-e2e/**",
+    "dist/**",
+    // Written by the router plugin from the files under src/routes.
+    "src/routeTree.gen.ts",
     // Vendored from the assistant-ui registry (`npx assistant-ui add`), not
     // hand-authored — upgrade by re-running the CLI, not by hand-editing.
     "src/components/assistant-ui/**",

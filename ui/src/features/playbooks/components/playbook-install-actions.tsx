@@ -1,7 +1,5 @@
-"use client";
-
 import { useState } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { FileCode2, UserPlus } from "lucide-react";
 
 import { Checkbox } from "@/components/ui/checkbox";

@@ -1,6 +1,4 @@
-"use client";
-
-import { usePathname } from "next/navigation";
+import { usePathname } from "@/shared/navigation";
 import {
   ArrowLeft,
   ChartColumn,

@@ -1,5 +1,3 @@
-"use client";
-
 import { HardDrive } from "lucide-react";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";

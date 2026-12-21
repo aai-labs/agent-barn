@@ -1,7 +1,5 @@
-"use client";
-
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/shared/navigation";
 import { ArrowRight, Check, WandSparkles, Wrench, X } from "lucide-react";
 
 import { useOrganization } from "@/features/organizations/hooks/use-organization";

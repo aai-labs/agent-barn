@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { Building, Check, ChevronsUpDown, Loader2 } from "lucide-react";

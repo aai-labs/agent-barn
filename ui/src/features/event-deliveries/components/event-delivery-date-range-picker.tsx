@@ -1,5 +1,3 @@
-"use client";
-
 import { DateRangePicker } from "@/components/date-range-picker";
 
 interface EventDeliveryDateRangePickerProps {

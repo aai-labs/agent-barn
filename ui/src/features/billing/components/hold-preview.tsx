@@ -1,5 +1,3 @@
-"use client";
-
 import { TIER_PLATFORMS } from "@/features/tiers/utils";
 
 import { useHoldPreview } from "../hooks/use-hold-preview";

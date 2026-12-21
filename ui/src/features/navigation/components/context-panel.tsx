@@ -1,8 +1,6 @@
-"use client";
-
 import type { MouseEvent } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link } from "@/shared/navigation";
+import { usePathname } from "@/shared/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { AgentAvatar } from "@/features/agents/components/agent-avatar";

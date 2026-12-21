@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { Pencil, PlugZap, Trash2 } from "lucide-react";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { ArrowRight, Check, Info, Wrench, Zap } from "lucide-react";
 

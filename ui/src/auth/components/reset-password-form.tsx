@@ -1,5 +1,3 @@
-"use client";
-
 import { useResetPassword } from "@/auth/hooks/use-reset-password";
 import { TokenPasswordCard } from "@/auth/components/token-password-card";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { CircleAlert, Info, PlugZap } from "lucide-react";
 

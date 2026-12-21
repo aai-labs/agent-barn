@@ -1,5 +1,3 @@
-"use client";
-
 import { useCurrentUser } from "@/auth/providers/user-context-provider";
 
 import { SkillsPanel } from "./skills-panel";

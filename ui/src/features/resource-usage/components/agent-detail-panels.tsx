@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import type { ReactNode } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";

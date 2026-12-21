@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 
 /** How long a wait lasts before the UI says it is taking longer than usual. */

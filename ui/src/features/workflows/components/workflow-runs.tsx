@@ -1,5 +1,3 @@
-"use client";
-
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
 import { FILES_GONE, WorkflowFiles } from "./workflow-files";
 import { AgentFiles } from "@/features/artifacts/components/agent-files";

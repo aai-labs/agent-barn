@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useMemo, useState } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { RefreshCw } from "lucide-react";

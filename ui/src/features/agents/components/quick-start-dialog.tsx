@@ -1,7 +1,5 @@
-"use client";
-
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/shared/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { WandSparkles } from "lucide-react";

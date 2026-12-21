@@ -1,5 +1,3 @@
-"use client";
-
 import { AppErrorState } from "@/components/app-error-state";
 
 import { useWorkflowVersions } from "../hooks/use-workflows";

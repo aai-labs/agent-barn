@@ -35,6 +35,15 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          {{- with .Values.apiBackend }}
+          {{- if .serviceName }}
+          env:
+            # Where the web server fetches /llms.txt from. A full service name: nginx
+            # looks it up itself and does not apply the pod's DNS search domains.
+            - name: BACKEND_URL
+              value: "http://{{ .serviceName }}.{{ $.Release.Namespace }}.svc.cluster.local:{{ .port }}"
+          {{- end }}
+          {{- end }}
           readinessProbe:
             httpGet:
               path: /

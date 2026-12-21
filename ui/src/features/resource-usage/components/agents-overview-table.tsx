@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { Fragment, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, ChevronUp, TriangleAlert } from "lucide-react";
 

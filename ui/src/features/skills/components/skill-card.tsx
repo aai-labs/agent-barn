@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { Plus, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 

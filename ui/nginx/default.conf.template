@@ -1,0 +1,71 @@
+# Serves the built web app: static files, with every unknown path answered by the app
+# shell so the client router can take it. The ingress sends /api and the OAuth discovery
+# paths to the API before they reach this server.
+server {
+    listen 3000;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    # Resolved per request, so the server starts even when the API is not up yet.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=30s;
+    set $backend "${BACKEND_URL}";
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml text/plain;
+    gzip_min_length 1024;
+
+    add_header X-Frame-Options "DENY" always;
+
+    # Fingerprinted by the build: safe to keep forever.
+    location /assets/ {
+        add_header X-Frame-Options "DENY" always;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    # Public developer content lives on the Product API.
+    location ~ ^/llms(-full)?\.txt$ {
+        proxy_pass $backend/api/v1$uri;
+        proxy_hide_header Content-Type;
+        add_header Content-Type "text/markdown; charset=utf-8" always;
+    }
+
+    location = /index.html {
+        internal;
+        # The shell names the current build's files, so it is never reused stale.
+        add_header Cache-Control "no-cache" always;
+        add_header X-Frame-Options "DENY" always;
+    }
+
+    location = /login {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Content-Security-Policy "frame-ancestors 'none'" always;
+        try_files /index.html =404;
+    }
+
+    location /oauth/ {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Content-Security-Policy "frame-ancestors 'none'" always;
+        try_files /index.html =404;
+    }
+
+    # A Share Link page shows text written outside the Organization on the same origin as
+    # signed-in dashboard sessions: only the app's own files load, nothing from another
+    # origin, and the page can't be framed or submit a form. The token is the whole
+    # credential, so it is never sent to a site a link points to.
+    location /s/ {
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Cache-Control "private, no-store" always;
+        try_files /index.html =404;
+    }
+
+    location / {
+        try_files $uri /index.html;
+    }
+}

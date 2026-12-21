@@ -1,5 +1,3 @@
-"use client";
-
 import { useTemplatesBasePath, type TemplateScopeRef } from "../scope";
 import {
   templateCheckKey,

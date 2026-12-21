@@ -1,5 +1,3 @@
-"use client";
-
 import { useOrgStore } from "./org-store";
 
 let hasInitializedStoreSync = false;

@@ -1,7 +1,5 @@
-"use client";
-
 import { useState } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { Building, ChevronDown, Cpu, HardDrive, Loader2, Lock, Play, RotateCcw } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";

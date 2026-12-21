@@ -45,22 +45,17 @@ export default defineConfig({
       env: { STUB_BACKEND_PORT: String(STUB_BACKEND_PORT) },
     },
     {
-      // In CI, serve a production build: `next dev` compiles routes on-demand on first
-      // hit, and under a constrained runner that first-hit latency flakes late-in-suite
-      // routes (e.g. /set-password, /forgot-password). A prebuilt server has no compile
-      // step, so route timing is deterministic. Locally we keep `next dev` for fast DX.
+      // In CI, serve a production build: the dev server transforms modules on first
+      // request, and under a constrained runner that first-hit latency flakes
+      // late-in-suite routes. Locally the dev server keeps the edit loop fast.
       command: isCI
-        ? `pnpm exec next build && pnpm exec next start -p ${PORT}`
-        : `pnpm exec next dev -p ${PORT}`,
+        ? `pnpm exec vite build && pnpm exec vite preview --port ${PORT} --host 127.0.0.1`
+        : `pnpm exec vite --port ${PORT} --host 127.0.0.1`,
       url: baseURL,
       reuseExistingServer: false,
       timeout: (isCI ? 240 : 120) * 1000,
       env: {
-        NEXT_PUBLIC_E2E: "true",
-        NEXT_PUBLIC_BACKEND_URL: `http://127.0.0.1:${STUB_BACKEND_PORT}`,
-        // Distinct distDir so this dev server's lock file doesn't collide with a
-        // manually-run `pnpm dev` in the same project directory (see next.config.ts).
-        ...(isCI ? {} : { NEXT_DIST_DIR: ".next-e2e" }),
+        BACKEND_URL: `http://127.0.0.1:${STUB_BACKEND_PORT}`,
       },
     },
   ],

@@ -1,5 +1,5 @@
 import { Children, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 
 import type { AgentRef, SourceState } from "../schemas";
 import { SOURCE_STATE_TEXT, TONE_COLOR, type Tone } from "../utils";

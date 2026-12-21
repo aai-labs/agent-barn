@@ -1,6 +1,4 @@
-"use client";
-
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "@/shared/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Scaling, Settings2 } from "lucide-react";
 

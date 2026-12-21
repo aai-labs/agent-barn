@@ -1,5 +1,3 @@
-"use client";
-
 import React, { useState } from "react";
 import { useToolCalls, type ToolCallFilters } from "../hooks/use-tool-calls";
 import { TOOL_CALLS_PAGE_SIZE } from "../utils";

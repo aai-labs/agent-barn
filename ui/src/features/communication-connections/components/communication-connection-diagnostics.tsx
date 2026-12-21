@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Activity, ChevronDown, CircleAlert, RefreshCw, RotateCcw, X } from "lucide-react";

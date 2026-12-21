@@ -2,13 +2,13 @@
 
 ## Read when
 
-Read before changing App Router structure, authentication or organization providers, API calls, query keys, loading/error behavior, or Playwright coverage.
+Read before changing route structure, authentication or organization providers, API calls, query keys, loading/error behavior, or Playwright coverage.
 
 ## Provider and routing boundaries
 
-The root layout composes `NuqsAdapter`, `QueryProvider`, `TooltipProvider`, and `AppProvider`. `AppProvider` lets public auth routes bypass protected context; other routes resolve the current user and organization before protected children render.
+The web app is a single-page app built by Vite and routed by TanStack Router (`../../ui/src/router.tsx`); production serves the built files from nginx (`../../ui/nginx/default.conf.template`), which answers every unknown path with the app shell. The root route (`../../ui/src/routes/__root.tsx`) composes `NuqsAdapter`, `QueryProvider`, `TooltipProvider`, and `AppProvider`. `AppProvider` lets public auth routes bypass protected context; other routes resolve the current user and organization before protected children render.
 
-App Router pages are composition points. Feature behavior belongs under `../../ui/src/features/`; authentication behavior belongs in `../../ui/src/auth/`; shared transport and query infrastructure belongs in `../../ui/src/shared/`.
+Route files under `../../ui/src/routes/` are composition points: a page is `<path>/index.tsx`, `$name` is a path parameter, and `route.tsx` or a `_name.tsx` file is a layout. `../../ui/src/routeTree.gen.ts` is written by the router plugin. A page remounts when its path parameters change (`defaultRemountDeps`), so per-thing component state never carries from one Agent or skill to the next; layouts stay mounted. Search parameters are plain strings, parsed and written by `router.tsx` exactly as `URLSearchParams` does. Feature code navigates through `../../ui/src/shared/navigation`, whose `Link` is a plain anchor that navigates client-side and loads the target route's code on hover, focus or touch; it never marks itself current, so the caller sets `aria-current`. Feature behavior belongs under `../../ui/src/features/`; authentication behavior belongs in `../../ui/src/auth/`; shared transport and query infrastructure belongs in `../../ui/src/shared/`.
 
 The active organization comes from `/dashboard/[orgId]`. Platform View lives under `/dashboard/platform` and has no active Organization. `OrganizationProvider` keeps remembered organization state only so `/dashboard` and the switcher can return to Organization View; org-scoped API hooks build `/api/v1/organizations/{organization_id}/...` URLs instead of mutating shared request headers. Inaccessible organization URLs redirect to an available fallback.
 
@@ -27,11 +27,11 @@ See [Trial onboarding](../features/trial-onboarding.md#flow) for the user flow.
 - Several organization-scoped keys do not include organization ID. `OrganizationProvider` removes the known organization-scoped query families on a genuine organization switch to prevent prior-organization data from remaining visible.
 - Adding an organization-scoped query family requires updating that eviction set or changing the key design so organization identity is represented safely.
 
-Streaming is an explicit exception to the normal client flow. The agent log stream uses a Next route handler and `../../ui/src/features/agents/hooks/use-agent-log-stream.ts`; Dashboard Web Chat connects to its authenticated organization-scoped SSE route through `../../ui/src/features/agents/hooks/use-web-chat.ts`. Each hook owns abort and bounded reconnection behavior. The shared API auth interceptor supplies and refreshes the bearer token before each raw streaming fetch and is forced after a 401, so the streaming exception does not bypass session recovery. Web Chat history is capped at the newest 500 messages and returned chronologically; the live stream advances by message ID and uses delivery-scoped reads for status signals, while frames upsert by message ID so delivery-status, `cancel_requested_at`, approval, or `error_message` changes update an existing message rather than creating duplicates. A command-approval prompt is converted to an assistant-ui `data` part named `approval`; `web-chat-approval.tsx` registers its renderer only for users whose Agent `allowed_actions` include `agent.update`, so a viewer sees the prompt text without buttons, and a click sends the choice with its `approval_id` and disables that approval's buttons unless the send fails. The additive `error_message` field carries the already-redacted terminal delivery summary; the UI tolerates its absence while an older API replica is still serving history. A processing message with `cancel_requested_at` is no longer treated as awaiting a reply while the runtime finishes its soft cancellation.
+Streaming is an explicit exception to the normal client flow. The agent log stream is read straight from the API by `../../ui/src/features/agents/hooks/use-agent-log-stream.ts`; Dashboard Web Chat connects to its authenticated organization-scoped SSE route through `../../ui/src/features/agents/hooks/use-web-chat.ts`. Each hook owns abort and bounded reconnection behavior. The shared API auth interceptor supplies and refreshes the bearer token before each raw streaming fetch and is forced after a 401, so the streaming exception does not bypass session recovery. Web Chat history is capped at the newest 500 messages and returned chronologically; the live stream advances by message ID and uses delivery-scoped reads for status signals, while frames upsert by message ID so delivery-status, `cancel_requested_at`, approval, or `error_message` changes update an existing message rather than creating duplicates. A command-approval prompt is converted to an assistant-ui `data` part named `approval`; `web-chat-approval.tsx` registers its renderer only for users whose Agent `allowed_actions` include `agent.update`, so a viewer sees the prompt text without buttons, and a click sends the choice with its `approval_id` and disables that approval's buttons unless the send fails. The additive `error_message` field carries the already-redacted terminal delivery summary; the UI tolerates its absence while an older API replica is still serving history. A processing message with `cancel_requested_at` is no longer treated as awaiting a reply while the runtime finishes its soft cancellation.
 
 ## Dashboard navigation
 
-`../../ui/src/app/dashboard/layout.tsx` wraps every dashboard page in `AppShell` from `../../ui/src/features/navigation/`.
+`../../ui/src/routes/dashboard/route.tsx` wraps every dashboard page in `AppShell` from `../../ui/src/features/navigation/`.
 
 - **Rail** (`nav-rail.tsx`): a dark column on the left listing the Organization's pages (Team, Usage, Workflows, Costs, KPIs, Members, Settings; Workflows with a badge counting approvals the viewer may decide; Costs, KPIs and Members only for those who manage the Organization). In Platform View it turns indigo and lists Platform's own areas (Overview, Users, Organizations, Agents, Spend, Catalog, Settings).
 - **Path bar** (`path-bar.tsx`): along the top. Its first step switches Organization or enters Platform View (the only way in); inside an Agent the next step is the Agent, with a switcher that keeps the section you are on; on every Agent the step after it switches between the Parent Agent (shown as Main) and its Bots, and adds a Bot; then the way to the page, each step a link but the last: the rail destination and the panel's selected entries ("Settings / Agents", "Spend / Costs", "Settings / Agent Memory"), or inside an Agent its section ("Chat", "Agent settings / Profile"). Pages therefore carry no title that repeats the path; a settings section's own name is its page heading. Inside an Agent it also carries a chip with the Agent's status, runtime and model, the update notice, the lifecycle menu and Share. The account menu ends it.
@@ -51,9 +51,9 @@ Section lists that navigation and its page both show come from one helper (`visi
 
 ## Loading and errors
 
-Dashboard navigation has route-level `../../ui/src/app/dashboard/loading.tsx` and `../../ui/src/app/dashboard/error.tsx` boundaries. Client-owned query loading and follow-up failures remain inside feature components with inline retry UI. A hook error does not automatically reach an App Router error boundary.
+The root route and the dashboard route each carry an `errorComponent`. Client-owned query loading and follow-up failures remain inside feature components with inline retry UI. A hook error does not automatically reach a route error boundary.
 
-Every route segment under `../../ui/src/app/dashboard/` that has child routes carries its own `loading.tsx` (re-exporting `DashboardRouteLoading`). A client navigation only re-renders below the deepest segment the two routes share, and a `loading.tsx` only covers navigations inside its own folder. Without a boundary at or below that shared segment, a click on a link to a dynamic route (any `[param]` route) waits for the server to render the page before anything changes on screen. With one, Next.js prefetches the route's shell and the click switches immediately to the skeleton. A new folder that gets child routes needs its own `loading.tsx`; a leaf page does not.
+A navigation never waits on a server: the route's code is already loaded by the time a link is clicked (it loads on hover, focus or touch), so routes carry no loading boundary of their own.
 
 ## Testing
 
@@ -66,13 +66,15 @@ Use `make lint-ui`, `make check-ui`, and relevant Playwright tests for changed b
 | Concern                                    | Source                                                                                                            |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | Dashboard navigation shell                 | `../../ui/src/features/navigation/`                                                                                     |
-| Root providers                             | `../../ui/src/app/layout.tsx`, `../../ui/src/shared/providers/app-provider.tsx`                                               |
+| Root providers                             | `../../ui/src/routes/__root.tsx`, `../../ui/src/shared/providers/app-provider.tsx`                                               |
 | Current-user gate                          | `../../ui/src/auth/providers/user-context-provider.tsx`                                                                 |
 | Organization selection and cache isolation | `../../ui/src/features/organizations/providers/organization-provider.tsx`                                               |
 | API client and interceptors                | `../../ui/src/shared/api/`                                                                                              |
 | Query-key factory                          | `../../ui/src/shared/query-keys.ts`                                                                                     |
-| Route boundaries                           | `../../ui/src/app/error.tsx`, `../../ui/src/app/dashboard/loading.tsx` and the per-segment `loading.tsx` files below it, `../../ui/src/app/dashboard/error.tsx` |
-| SSE proxy and client                       | `../../ui/src/app/api/v1/organizations/[organizationId]/agents/[agentId]/logs/stream/route.ts`, `../../ui/src/features/agents/hooks/use-agent-log-stream.ts` |
+| Route boundaries                           | `../../ui/src/routes/__root.tsx`, `../../ui/src/routes/dashboard/route.tsx` |
+| Router, navigation helpers                 | `../../ui/src/router.tsx`, `../../ui/src/shared/navigation/index.tsx` |
+| Production web server                      | `../../ui/nginx/default.conf.template`, `../../ui/Dockerfile` |
+| SSE clients                                | `../../ui/src/features/agents/hooks/use-agent-log-stream.ts`, `../../ui/src/features/agents/hooks/use-web-chat.ts` |
 | Playwright configuration and support       | `../../ui/playwright.config.ts`, `../../ui/tests/`                                                                            |
 
 ## Change impact
@@ -81,4 +83,4 @@ When adding a feature query, define its schema and centralized key, decide wheth
 
 ## Personal API Key settings
 
-The account feature manages User-owned keys through the shared API client. The complete key appears only in local component state after creation; list responses return safe metadata. Key-list queries are account-scoped and refresh after creation or revocation. The root `llms.txt` routes forward public developer content from the Product API.
+The account feature manages User-owned keys through the shared API client. The complete key appears only in local component state after creation; list responses return safe metadata. Key-list queries are account-scoped and refresh after creation or revocation. The web server forwards `/llms.txt` and `/llms-full.txt` to the Product API (the Vite dev server does the same).

@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { useState, type FormEvent } from "react";
 
 import { AppErrorState } from "@/components/app-error-state";

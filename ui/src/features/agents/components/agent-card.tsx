@@ -1,7 +1,5 @@
-"use client";
-
 import { ArrowUpRight } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 
 import type { AgentSummary } from "../schemas";
 import { canAgent, currentModelOf, formatModelName } from "../utils";

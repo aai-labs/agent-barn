@@ -1,5 +1,3 @@
-"use client";
-
 import { parseAsStringEnum, useQueryState } from "nuqs";
 import { TriangleAlert } from "lucide-react";
 

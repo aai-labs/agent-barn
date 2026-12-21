@@ -1,7 +1,5 @@
-"use client";
-
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/shared/navigation";
 
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { useSyncProvidersQuery } from "@/features/sync-provider/hooks/use-sync-providers-query";

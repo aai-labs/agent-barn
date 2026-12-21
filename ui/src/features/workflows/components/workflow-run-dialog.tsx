@@ -1,5 +1,3 @@
-"use client";
-
 import { ChevronRight, Hourglass } from "lucide-react";
 import { useState } from "react";
 

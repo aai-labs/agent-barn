@@ -1,37 +1,24 @@
 FROM node:24-alpine AS base
 
+# Local Compose runs the dev server from this stage.
 FROM base AS deps
-RUN apk add --no-cache libc6-compat
 RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
-RUN pnpm add sharp
 
-FROM base AS builder
-RUN corepack enable
-WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
+FROM deps AS builder
 COPY . .
-ARG NEXT_PUBLIC_BACKEND_URL
-ENV NEXT_PUBLIC_BACKEND_URL=${NEXT_PUBLIC_BACKEND_URL}
-
 RUN pnpm run build
 
-FROM base AS runner
-WORKDIR /app
-ENV NODE_ENV=production
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nextjs
-RUN mkdir .next
-RUN chown nextjs:nodejs .next
-
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
-COPY --from=builder --chown=nextjs:nodejs /app/public ./public
-
-USER nextjs
+# The web app is static files: nginx serves them and answers every other path with the
+# app shell, so the client router takes it.
+FROM nginxinc/nginx-unprivileged:1.29-alpine AS runner
+# Where /llms.txt is fetched from. The server looks the name up itself, so it must be one
+# the cluster DNS answers as given (a full service name).
+ENV BACKEND_URL=http://agentbarn-api:8000
+# Fills the config's `resolver` from the container's own resolv.conf.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=builder /app/dist /usr/share/nginx/html
 EXPOSE 3000
-ENV PORT=3000
-ENV HOSTNAME="0.0.0.0"
-CMD ["node", "server.js"]

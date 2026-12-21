@@ -1,5 +1,3 @@
-"use client";
-
 import { useSharedCredentialBriefs } from "../hooks/use-shared-credential-briefs";
 import type { SharedCredentialBrief } from "../schemas";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { AppErrorState } from "@/components/app-error-state";
 import { ModelSettingCard } from "@/components/settings/model-setting-card";
 

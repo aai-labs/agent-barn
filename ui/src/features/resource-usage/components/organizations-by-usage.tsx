@@ -1,5 +1,3 @@
-"use client";
-
 import { Fragment } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";

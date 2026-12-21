@@ -1,5 +1,3 @@
-"use client";
-
 import { FileOutput, Info, ListFilter } from "lucide-react";
 import { type ReactNode } from "react";
 

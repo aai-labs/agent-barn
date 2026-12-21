@@ -1,8 +1,6 @@
-"use client";
-
 import { useState } from "react";
-import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Link } from "@/shared/navigation";
+import { useParams, useRouter, useSearchParams } from "@/shared/navigation";
 import { ArrowLeft, GitFork, Loader2, Pencil, Save, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 

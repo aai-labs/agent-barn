@@ -1,5 +1,3 @@
-"use client";
-
 import { formatSpend } from "@/features/costs/format";
 
 import { formatCount, formatHours, missingFigure } from "../format";

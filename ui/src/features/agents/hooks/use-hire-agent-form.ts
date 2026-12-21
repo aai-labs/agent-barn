@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 
 import { useOrganizationAgentSizes } from "@/features/agent-sizes/hooks/use-organization-agent-sizes";

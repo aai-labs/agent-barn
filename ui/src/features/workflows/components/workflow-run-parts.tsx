@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { AgentAvatar } from "@/features/agents/components/agent-avatar";
 import { Hourglass, Pause, UserCheck } from "lucide-react";
 import type { WorkflowApproval, WorkflowRun } from "../run-schemas";

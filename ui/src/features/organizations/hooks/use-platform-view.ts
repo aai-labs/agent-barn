@@ -1,7 +1,5 @@
-"use client";
-
 import { useEffect } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname } from "@/shared/navigation";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 

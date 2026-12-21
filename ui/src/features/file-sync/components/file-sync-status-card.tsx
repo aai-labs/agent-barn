@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { ExternalLink } from "lucide-react";
 
 import type { Agent } from "@/features/agents/schemas";

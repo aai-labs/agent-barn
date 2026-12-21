@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { ChevronRight, Loader2 } from "lucide-react";
 
 import { AppErrorState } from "@/components/app-error-state";

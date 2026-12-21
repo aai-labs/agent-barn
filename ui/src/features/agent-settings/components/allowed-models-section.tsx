@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import { CircleAlert, Loader2, Search } from "lucide-react";
 
@@ -74,7 +72,6 @@ function groupByConnection(models: ModelOption[]): { connection: string; models:
 function ProviderIcon({ provider }: { provider: string }) {
   return <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xs font-bold uppercase" style={{ background: "var(--bg-soft)", border: "1px solid var(--line)", color: "var(--ink-2)" }}>
     {providerIcons[provider] ? (
-      // eslint-disable-next-line @next/next/no-img-element
       <img src={`/brand/models/${providerIcons[provider]}.svg`} alt="" className="h-5 w-5 dark:invert" />
     ) : provider.slice(0, 2)}
   </span>;

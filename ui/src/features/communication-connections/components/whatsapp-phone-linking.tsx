@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { Loader2, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -16,8 +14,7 @@ function PairingBody({ state, restartAfterLink }: { state: WhatsAppPairingState;
         <div className="mt-4 flex flex-col items-center gap-3">
           <div className="rounded-xl bg-white p-3">
             {"image" in state.qr ? (
-              // A data URL from the Agent's own gateway; next/image adds nothing here.
-              // eslint-disable-next-line @next/next/no-img-element
+              // A data URL from the Agent's own gateway.
               <img src={state.qr.image} width={208} height={208} alt="QR code that links the phone" />
             ) : (
               <QRCodeSVG value={state.qr.text} size={208} fgColor="#1a1815" aria-label="QR code that links the phone" />

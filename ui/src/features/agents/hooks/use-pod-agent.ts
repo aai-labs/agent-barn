@@ -1,5 +1,3 @@
-"use client";
-
 import type { Agent } from "../schemas";
 import { canAgent } from "../utils";
 import { useAgent } from "./use-agent";

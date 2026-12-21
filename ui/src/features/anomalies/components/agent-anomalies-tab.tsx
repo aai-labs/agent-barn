@@ -1,7 +1,5 @@
-"use client";
-
 import { useId, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { Loader2 } from "lucide-react";
 import { parseAsStringEnum, useQueryState } from "nuqs";
 

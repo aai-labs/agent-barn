@@ -1,5 +1,3 @@
-"use client";
-
 import { AppErrorState } from "@/components/app-error-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Agent } from "@/features/agents/schemas";

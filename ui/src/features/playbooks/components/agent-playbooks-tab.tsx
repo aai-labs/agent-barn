@@ -1,5 +1,3 @@
-"use client";
-
 import type { Agent } from "@/features/agents/schemas";
 
 import { useAgentPlaybookRuns } from "../hooks/use-agent-playbook-runs";

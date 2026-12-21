@@ -1,5 +1,3 @@
-"use client";
-
 import { Hourglass } from "lucide-react";
 
 import { AgentAvatar } from "@/features/agents/components/agent-avatar";

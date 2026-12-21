@@ -1,5 +1,3 @@
-"use client";
-
 import { useId, useMemo, useState } from "react";
 import { Check, ChevronsUpDown } from "lucide-react";
 

@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { HardDrive } from "lucide-react";
 
 import { formatFileSize, storageUsage } from "@/features/agent-storage-sizes/utils";

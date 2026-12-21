@@ -1,5 +1,3 @@
-"use client";
-
 import { Component, lazy, Suspense, useSyncExternalStore, type ReactNode } from "react";
 
 import { markdownIsCheap } from "../markdown-cost";

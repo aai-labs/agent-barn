@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
 import { Hourglass, Pause } from "lucide-react";
 import { AppErrorState } from "@/components/app-error-state";

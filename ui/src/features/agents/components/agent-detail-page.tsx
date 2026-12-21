@@ -1,7 +1,5 @@
-"use client";
-
 import { useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams } from "@/shared/navigation";
 import { useQueryState, parseAsStringEnum, parseAsString } from "nuqs";
 import { canAgent, currentModelOf, formatModelName } from "../utils";
 import { ModelSourceBadge } from "./model-source-badge";

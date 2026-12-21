@@ -1,5 +1,3 @@
-"use client";
-
 import { parseAsString, parseAsStringEnum, useQueryState, useQueryStates } from "nuqs";
 
 import { DateRangePicker } from "@/components/date-range-picker";

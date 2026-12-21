@@ -1,5 +1,3 @@
-"use client";
-
 import type { Agent } from "@/features/agents/schemas";
 import { canAgent } from "@/features/agents/utils";
 

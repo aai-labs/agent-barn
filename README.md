@@ -783,7 +783,7 @@ How connecting works, and its limits:
 | What                                                                                           | Where                                                                                     |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [`api/`](api/)                                                                                 | FastAPI control plane, ingest and communications apps, Dramatiq worker, migrations, tests |
-| [`ui/`](ui/)                                                                                   | Next.js App Router frontend                                                               |
+| [`ui/`](ui/)                                                                                   | Vite + TanStack Router frontend (single-page app)                                                               |
 | [`helm/`](helm/)                                                                               | Helm charts for every deployed service                                                    |
 | [`k8s/`](k8s/)                                                                                 | Cluster prerequisites the charts don't own                                                |
 | [`hermes-base/`](hermes-base/), [`openclaw-base/`](openclaw-base/)                             | Agent runtime base images                                                                 |

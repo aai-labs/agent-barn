@@ -13,10 +13,8 @@
 # testing
 /coverage
 
-# next.js
-/.next/
-/.next-e2e/
-/out/
+# build output
+/dist/
 
 # production
 /build
@@ -39,4 +37,3 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts

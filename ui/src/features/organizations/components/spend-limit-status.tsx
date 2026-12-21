@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "@/shared/navigation";
 import { ArrowRight, Wallet } from "lucide-react";
 
 import { useOrganizationLlmBudget } from "../hooks/use-organization-llm-budget";
