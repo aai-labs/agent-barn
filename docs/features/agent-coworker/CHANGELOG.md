@@ -22,7 +22,8 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   Web Chat saying when the Agent stopped before answering, and a Task whose run died
   failed with the reason.
 - In transition: S3b, progress and failure replies in chat apps. Delivered so far: a tool that
-  posts progress in the requester's thread, with its limits, and reminders to use it.
+  posts progress in the requester's thread, with its limits, reminders to use it, and a
+  General Purpose Template that matches.
 - Next: S2 follow-ups (OpenClaw approvals, approval tuning).
 - Later: the rest of S3b; S4 see schedules; S5 control schedules.
 - Blockers: none.
@@ -41,6 +42,15 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-21 — AF-570 — S3b, General Purpose Template
+
+- Changed: a new General Purpose version replaces "update within about three minutes" with one
+  start message for work over about a minute, then updates only for real news and at most every
+  10 minutes ([migration](../templates-and-skills.md#general-purpose-working-agreement)). Agents
+  pinned to an older version keep the old line.
+- Scenario 7 now has a pass rule. Not run yet.
+- Follow-up: failed model calls in Tasks, and plain failure replies in chat apps.
 
 ### 2026-12-21 — AF-570 — S3b, progress reminders
 
