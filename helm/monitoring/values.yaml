@@ -724,15 +724,17 @@ prometheus:
         group_interval: 5m
         repeat_interval: 4h
         routes:
-          # Warnings for a standing state that only a person clears (an Agent
-          # left in ERROR, a volume past 75%) repeat daily, not every 4h: the
-          # first message and the resolve still go out at once, and a volume
-          # that keeps filling escalates to the critical rule, which keeps
-          # the 4h repeat.
+          # The 75% volume warning stays firing until someone frees space or
+          # grows the volume, so it repeats every 12h, not 4h. Each Agent has
+          # its own alert, so a second volume filling still notifies at once,
+          # and one that keeps filling escalates to the critical rule, which
+          # keeps the 4h repeat. AgentsInErrorState stays at 4h: it is one
+          # count with no agent label, so a newly failed Agent only shows up
+          # at the next repeat.
           - matchers:
-              - alertname=~"AgentsInErrorState|AgentVolumeNearlyFull"
+              - alertname="AgentVolumeNearlyFull"
               - severity="warning"
-            repeat_interval: 24h
+            repeat_interval: 12h
       receivers:
         - name: slack-alerts
           slack_configs:
