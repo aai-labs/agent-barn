@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 import yaml
-from hamcrest import assert_that, contains_string, equal_to, has_entries, has_key, has_length
+from hamcrest import assert_that, contains_string, ends_with, equal_to, has_entries, has_key, has_length
 
 _PLUGIN = (
     Path(__file__).parents[2]
@@ -224,6 +224,82 @@ def test_an_empty_message_is_not_posted(plugin) -> None:
     assert_that(_post(plugin), has_entries(success=True))
 
 
+def _result(plugin, session_id=_SESSION, tool_name="terminal"):
+    return plugin._on_transform_tool_result(tool_name=tool_name, result="output", session_id=session_id)
+
+
+def _reminded(plugin, count=1, **kwargs):
+    return [_result(plugin, **kwargs) is not None for _ in range(count)]
+
+
+def test_after_a_minute_two_results_remind_the_agent_to_post_a_start_message(plugin) -> None:
+    plugin.now += _MINUTE - 1
+    assert_that(_reminded(plugin), equal_to([False]))
+
+    plugin.now += 1
+    assert_that(_result(plugin), equal_to(f"output\n\n{plugin._START_REMINDER}"))
+    assert_that(_reminded(plugin, 2), equal_to([True, False]))
+
+
+def test_ten_minutes_after_a_post_the_agent_is_reminded_to_post_an_update(plugin) -> None:
+    plugin.now += _MINUTE
+    _result(plugin)
+    _post(plugin)
+    plugin.now += 10 * _MINUTE - 1
+    assert_that(_reminded(plugin), equal_to([False]))
+
+    plugin.now += 1
+    assert_that(_result(plugin), ends_with(plugin._UPDATE_REMINDER))
+    _post(plugin)
+    assert_that(_reminded(plugin), equal_to([False]))
+
+
+def test_no_reminder_follows_the_last_update(plugin) -> None:
+    for _ in range(6):
+        _post(plugin)
+        plugin.now += 10 * _MINUTE
+
+    assert_that(_reminded(plugin), equal_to([False]))
+
+
+def test_a_new_turn_is_not_reminded_for_the_last_one(plugin) -> None:
+    plugin.now += _MINUTE
+    plugin._on_pre_llm_call(session_id=_SESSION, turn_id="t2", platform="slack")
+
+    assert_that(_reminded(plugin), equal_to([False]))
+
+
+def test_the_progress_tools_own_result_carries_no_reminder(plugin) -> None:
+    plugin.now += _MINUTE
+
+    assert_that(_reminded(plugin, tool_name="agentbarn_progress"), equal_to([False]))
+
+
+@pytest.mark.parametrize("where", ["web_chat", "schedule", "subagent", "verbose", "unreachable", "listening"])
+def test_no_reminder_where_the_tool_cannot_post(plugin, monkeypatch, tmp_path, where) -> None:
+    session_id = _SESSION
+    if where == "web_chat":
+        plugin.test_env["HERMES_SESSION_PLATFORM"] = "api_server"
+    elif where == "schedule":
+        session_id = "cron_0123456789ab_20261221_100000"
+    elif where == "subagent":
+        session_id = "child"
+        plugin._on_pre_llm_call(session_id=session_id, turn_id="c1", platform="subagent")
+    elif where == "verbose":
+        config = {"display": {"platforms": {"slack": {"tool_progress": "all"}}}}
+        (tmp_path / "config.yaml").write_text(yaml.safe_dump(config))
+    elif where == "unreachable":
+        monkeypatch.setattr(plugin, "_own_profile", lambda: "another-bot")
+    else:
+        guard: Any = ModuleType("listen_in")
+        guard.__file__ = str(_PLUGIN.parents[1] / "agentbarn-listen-in" / "__init__.py")
+        guard._listening_now = lambda: True
+        monkeypatch.setitem(sys.modules, "listen_in", guard)
+    plugin.now += _MINUTE
+
+    assert_that(_reminded(plugin, session_id=session_id), equal_to([False]))
+
+
 def test_the_plugin_registers_the_tool(plugin) -> None:
     ctx = MagicMock()
 
@@ -231,5 +307,6 @@ def test_the_plugin_registers_the_tool(plugin) -> None:
 
     assert_that(ctx.register_tool.call_args.args[0], equal_to("agentbarn_progress"))
     assert_that(
-        {call.args[0] for call in ctx.register_hook.call_args_list}, equal_to({"on_session_end", "pre_llm_call"})
+        {call.args[0] for call in ctx.register_hook.call_args_list},
+        equal_to({"on_session_end", "pre_llm_call", "transform_tool_result"}),
     )

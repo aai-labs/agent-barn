@@ -22,7 +22,7 @@ measured with the fixed scenarios in [`SCENARIOS.md`](SCENARIOS.md).
   Web Chat saying when the Agent stopped before answering, and a Task whose run died
   failed with the reason.
 - In transition: S3b, progress and failure replies in chat apps. Delivered so far: a tool that
-  posts progress in the requester's thread, with its limits.
+  posts progress in the requester's thread, with its limits, and reminders to use it.
 - Next: S2 follow-ups (OpenClaw approvals, approval tuning).
 - Later: the rest of S3b; S4 see schedules; S5 control schedules.
 - Blockers: none.
@@ -41,6 +41,15 @@ Scenarios passed per runtime (a scenario passes when 2 of its 3 runs meet its ru
 | Before "platform rules win" | OpenClaw | 1 of 2, 9 not run | 2 | 2 | 5 of 6 run |
 
 ## Changes
+
+### 2026-12-21 — AF-570 — S3b, progress reminders
+
+- Delivered: during long work an Agent is reminded to post a start message after a minute, and
+  an update when 10 minutes have passed since its last post. Only where the progress tool can
+  post ([progress messages](../../architecture/runtime-and-deployment.md#progress-messages)).
+- Changed: Hermes' own "Working" line is off in every connected chat app. OpenClaw's temporary
+  "Working" card stays.
+- Follow-up: matching the General Purpose Template to these rules.
 
 ### 2026-12-21 — AF-570 — S3b, progress tool
 

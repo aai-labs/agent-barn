@@ -3,7 +3,7 @@
   "name": "Agent Barn notices",
   "description": "Let the Agent post progress in chat apps, and end OpenClaw's own resume of an interrupted Connection turn",
   "activation": { "onStartup": true },
-  "contracts": { "tools": ["agentbarn_progress"] },
+  "contracts": { "tools": ["agentbarn_progress"], "agentToolResultMiddleware": ["openclaw"] },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,

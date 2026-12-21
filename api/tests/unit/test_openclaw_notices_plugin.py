@@ -10,14 +10,19 @@ _PLUGIN = Path(__file__).parents[2] / "domains" / "agents" / "scripts" / "opencl
 _DRIVE = """
 const { default: plugin } = await import(process.argv[1]);
 let hook;
-plugin.register({ on: (name, handler) => { if (name === "before_agent_reply") hook = handler; }, registerTool() {} });
+plugin.register({ on: (name, handler) => { if (name === "before_agent_reply") hook = handler; }, registerTool() {}, registerAgentToolResultMiddleware() {} });
 console.log(JSON.stringify(hook(...JSON.parse(process.argv[2])) ?? null));
 """
 _DRIVE_PROGRESS = """
 const { default: plugin } = await import(process.argv[1]);
 const hooks = {};
 let factory;
-plugin.register({ on: (name, handler) => { hooks[name] = handler; }, registerTool: (made) => { factory = made; } });
+let middleware;
+plugin.register({
+  on: (name, handler) => { hooks[name] = handler; },
+  registerTool: (made) => { factory = made; },
+  registerAgentToolResultMiddleware: (handler) => { middleware = handler; },
+});
 const realNow = Date.now;
 let offset = 0;
 Date.now = () => realNow() + offset;
@@ -25,7 +30,15 @@ const sent = [];
 const results = [];
 for (const step of JSON.parse(process.argv[2])) {
   offset += step.advanceMs ?? 0;
-  if (step.run) hooks.before_agent_run({}, step.run);
+  const { messages, ...run } = step.run ?? {};
+  if (step.run) hooks.before_agent_run({ messages }, run);
+  if (step.result) {
+    const result = { content: [{ type: "text", text: "output" }], details: { status: "completed" } };
+    const event = { toolName: "exec", result, ...step.result };
+    const changed = middleware(event, { sessionKey: step.sessionKey });
+    results.push((changed?.result.content ?? []).map((part) => part.text));
+  }
+  if (step.open) factory({ messageChannel: "slack", delivery: { send() {} }, ...step.open });
   if (!step.post) continue;
   const send = async ({ text }) => {
     if (step.fails) throw new Error("down");
@@ -42,6 +55,8 @@ _SLACK = "agent:main:slack:channel:c1:thread:17.1"
 _BOT_SLACK = "agent:bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee:slack:channel:c1:thread:17.1"
 _RUN = {"run": {"sessionKey": _SLACK, "runId": "r1"}}
 _POST = {"post": {"sessionKey": _SLACK}}
+_OPEN = {"open": {"sessionKey": _SLACK}}
+_RESULT = {"result": {}, "sessionKey": _SLACK}
 _RESUME = (
     "[System] Your previous turn was interrupted by a gateway restart while OpenClaw was waiting on tool/model work."
 )
@@ -151,4 +166,56 @@ def test_progress_is_refused_where_nobody_needs_it(ctx, answer):
 def test_the_manifest_declares_the_tool():
     manifest = json.loads((_PLUGIN / "openclaw.plugin.json").read_text())
 
-    assert_that(manifest["contracts"], equal_to({"tools": ["agentbarn_progress"]}))
+    assert_that(
+        manifest["contracts"], equal_to({"tools": ["agentbarn_progress"], "agentToolResultMiddleware": ["openclaw"]})
+    )
+
+
+def _reminders(output: dict) -> list[bool]:
+    return [len(result) == 2 for result in output["results"] if isinstance(result, list)]
+
+
+def test_after_a_minute_one_result_reminds_the_agent_to_post_a_start_message():
+    before = {**_RESULT, "advanceMs": _MINUTE_MS - 1000}
+    output = _progress(_OPEN, _RUN, before, {**_RESULT, "advanceMs": 1000}, _RESULT)
+
+    assert_that(_reminders(output), equal_to([False, True, False]))
+    assert_that(output["results"][1][0], equal_to("output"))
+    assert_that(output["results"][1][1], contains_string("start message"))
+
+
+def test_ten_minutes_after_a_post_the_agent_is_reminded_to_post_an_update():
+    later = {**_RESULT, "advanceMs": 10 * _MINUTE_MS}
+    output = _progress(_RUN, _POST, _RESULT, later, _POST, _RESULT)
+
+    assert_that(_reminders(output), equal_to([False, True, False]))
+    assert_that(output["results"][2][1], contains_string("post one update"))
+
+
+def test_no_reminder_follows_the_last_update():
+    later = {**_POST, "advanceMs": 10 * _MINUTE_MS}
+
+    assert_that(
+        _reminders(_progress(_RUN, _POST, *[later] * 5, {**_RESULT, "advanceMs": 10 * _MINUTE_MS})), equal_to([False])
+    )
+
+
+@pytest.mark.parametrize(
+    ("opened", "run", "result"),
+    [
+        ({"messageChannel": "webchat"}, {}, {}),
+        ({"delivery": None}, {}, {}),
+        ({}, {"messages": [{"role": "custom", "content": "[OpenClaw room event]"}]}, {}),
+        ({}, {}, {"toolName": "agentbarn_progress"}),
+        ({"sessionKey": "agent:main:cron:j1:run:1"}, {}, {}),
+    ],
+)
+def test_no_reminder_where_the_tool_cannot_post(opened, run, result):
+    session = opened.get("sessionKey", _SLACK)
+    output = _progress(
+        {"open": {"sessionKey": session, **opened}},
+        {"run": {"sessionKey": session, "runId": "r1", **run}},
+        {"result": result, "sessionKey": session, "advanceMs": _MINUTE_MS},
+    )
+
+    assert_that(_reminders(output), equal_to([False]))

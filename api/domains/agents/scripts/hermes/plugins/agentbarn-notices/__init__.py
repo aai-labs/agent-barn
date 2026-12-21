@@ -3,11 +3,12 @@ import hashlib
 import json
 import logging
 import os
+import sys
 import threading
 import time
 import uuid
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -24,6 +25,17 @@ _MAX_TRACKED = 1_000
 _MAX_UPDATES = 5
 _UPDATE_INTERVAL_SECONDS = 600
 _SEND_TIMEOUT_SECONDS = 30
+_START_REMINDER_SECONDS = 60
+_REMINDERS_GIVEN = 2
+_LISTEN_IN_PLUGIN = "agentbarn-listen-in"
+_START_REMINDER = (
+    "[Agent Barn] This work has taken over a minute and you have not told the chat about it. Unless you are about to "
+    f"finish, post one start message with {_TOOL} now, saying what you are doing. Then carry on."
+)
+_UPDATE_REMINDER = (
+    "[Agent Barn] It is over 10 minutes since your last message in the chat. If there is real news, post one update "
+    f"with {_TOOL}. Then carry on."
+)
 _CARRY_ON = "Carry on with the work and give the result in your final reply."
 _NOT_NEEDED = f"Not needed here. {_CARRY_ON}"
 _ALREADY_SHOWN = f"Progress is already shown in this chat. {_CARRY_ON}"
@@ -55,6 +67,8 @@ class _Turn:
     turn_id: str = ""
     posts: int = 0
     last_post: float = 0.0
+    started: float = field(default_factory=lambda: time.monotonic())
+    reminders: int = 0
 
 
 _turns: OrderedDict[str, _Turn] = OrderedDict()
@@ -138,13 +152,53 @@ def _error(message: str) -> str:
     return json.dumps({"error": message})
 
 
-def _post_progress(args, session_id="", **_) -> str:
-    platform = _session_env("HERMES_SESSION_PLATFORM")
+def _refusal(platform: str, session_id: str) -> str | None:
     scheduled = str(session_id or "").startswith(_CRON_SESSION_PREFIX)
     if platform in ("", _API_PLATFORM) or scheduled or session_id in _subagents:
-        return _error(_NOT_NEEDED)
-    if _verbose(platform):
-        return _error(_ALREADY_SHOWN)
+        return _NOT_NEEDED
+    return _ALREADY_SHOWN if _verbose(platform) else None
+
+
+def _listening() -> bool:
+    guard_path = Path(__file__).resolve().parents[1] / _LISTEN_IN_PLUGIN / "__init__.py"
+    for module in list(sys.modules.values()):
+        path = getattr(module, "__file__", None)
+        if path and Path(path) == guard_path:
+            return module._listening_now()
+    return False
+
+
+def _reachable(platform: str) -> bool:
+    runner = _runner()
+    return runner is not None and _adapter(runner, platform) is not None
+
+
+def _due_reminder(turn: _Turn, now: float) -> str | None:
+    if turn.reminders >= _REMINDERS_GIVEN or turn.posts > _MAX_UPDATES:
+        return None
+    if not turn.posts:
+        return _START_REMINDER if now - turn.started >= _START_REMINDER_SECONDS else None
+    return _UPDATE_REMINDER if now - turn.last_post >= _UPDATE_INTERVAL_SECONDS else None
+
+
+def _on_transform_tool_result(tool_name="", result=None, session_id="", **_):
+    with _lock:
+        turn = _turns.get(_session_env("HERMES_SESSION_KEY"))
+        reminder = _due_reminder(turn, time.monotonic()) if turn and tool_name != _TOOL else None
+    if turn is None or reminder is None:
+        return None
+    platform = _session_env("HERMES_SESSION_PLATFORM")
+    if _refusal(platform, session_id) or not _reachable(platform) or _listening():
+        return None
+    with _lock:
+        turn.reminders += 1
+    return f"{result if isinstance(result, str) else json.dumps(result)}\n\n{reminder}"
+
+
+def _post_progress(args, session_id="", **_) -> str:
+    platform = _session_env("HERMES_SESSION_PLATFORM")
+    if refusal := _refusal(platform, session_id):
+        return _error(refusal)
     message = _sanitize(platform, str(args.get("message") or "").strip())
     if not message:
         return _error(_NOTHING_TO_POST)
@@ -179,6 +233,8 @@ def _post_progress(args, session_id="", **_) -> str:
             turn.posts -= 1
             turn.last_post = previous
         return _error(_NOT_POSTED)
+    with _lock:
+        turn.reminders = 0
     try:
         _record_post(platform, chat_id, thread_id, message)
     except Exception:
@@ -213,4 +269,5 @@ def _on_session_end(task_id="", interrupted=False, **_):
 def register(ctx):
     ctx.register_tool(_TOOL, "agentbarn_notices", _SCHEMA, _post_progress)
     ctx.register_hook("pre_llm_call", _on_pre_llm_call)
+    ctx.register_hook("transform_tool_result", _on_transform_tool_result)
     ctx.register_hook("on_session_end", _on_session_end)

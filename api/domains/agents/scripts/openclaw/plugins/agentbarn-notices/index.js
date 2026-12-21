@@ -7,6 +7,14 @@ const SIDE_SESSION = /(?:^|:)(?:cron|subagent):|:boot$/;
 const MAX_TRACKED = 1000;
 const MAX_UPDATES = 5;
 const UPDATE_INTERVAL_MS = 600_000;
+const START_REMINDER_MS = 60_000;
+const ROOM_EVENT_MARKER = "[OpenClaw room event]";
+const START_REMINDER =
+  "[Agent Barn] This work has taken over a minute and you have not told the chat about it. Unless you are about to " +
+  `finish, post one start message with ${TOOL} now, saying what you are doing. Then carry on.`;
+const UPDATE_REMINDER =
+  "[Agent Barn] It is over 10 minutes since your last message in the chat. If there is real news, post one update " +
+  `with ${TOOL}. Then carry on.`;
 const CARRY_ON = "Carry on with the work and give the result in your final reply.";
 const NOT_NEEDED = `Not needed here. ${CARRY_ON}`;
 const UNREACHABLE = `Updates can't be posted in this chat. ${CARRY_ON}`;
@@ -27,6 +35,7 @@ const PARAMETERS = {
 };
 
 const turns = new Map();
+const reachable = new Map();
 
 const resumesConnectionTurn = (event, ctx) =>
   CONNECTION_SESSION.test(ctx?.sessionKey ?? "") &&
@@ -34,18 +43,51 @@ const resumesConnectionTurn = (event, ctx) =>
   !ctx.runId.startsWith(CHAT_REQUEST_RUN) &&
   (event?.cleanedBody ?? "").includes(RESUME_MESSAGE);
 
-function startTurn(sessionKey, runId) {
-  const turn = { runId, posts: 0, lastPost: 0 };
-  turns.delete(sessionKey);
-  turns.set(sessionKey, turn);
-  if (turns.size > MAX_TRACKED) turns.delete(turns.keys().next().value);
+function remember(map, key, value) {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > MAX_TRACKED) map.delete(map.keys().next().value);
+}
+
+function startTurn(sessionKey, runId, listening = false) {
+  const turn = { runId, listening, posts: 0, lastPost: 0, started: Date.now(), reminded: false };
+  remember(turns, sessionKey, turn);
   return turn;
+}
+
+const refusal = (ctx) => {
+  if (ctx.messageChannel === WEB_CHANNEL || SIDE_SESSION.test(ctx.sessionKey ?? "")) return NOT_NEEDED;
+  return ctx.delivery ? undefined : UNREACHABLE;
+};
+
+function messageText(message) {
+  const content = message?.content;
+  if (typeof content === "string") return content;
+  return Array.isArray(content) ? content.map((part) => part?.text ?? "").join("\n") : "";
+}
+
+function dueReminder(turn) {
+  if (!turn || turn.listening || turn.reminded || turn.posts > MAX_UPDATES) return undefined;
+  const now = Date.now();
+  if (!turn.posts) return now - turn.started >= START_REMINDER_MS ? START_REMINDER : undefined;
+  return now - turn.lastPost >= UPDATE_INTERVAL_MS ? UPDATE_REMINDER : undefined;
+}
+
+function remind(event, ctx) {
+  const sessionKey = ctx.sessionKey ?? "";
+  if (event.toolName === TOOL || !reachable.get(sessionKey)) return undefined;
+  const turn = turns.get(sessionKey);
+  const reminder = dueReminder(turn);
+  if (!reminder) return undefined;
+  turn.reminded = true;
+  const content = [...(event.result?.content ?? []), { type: "text", text: reminder }];
+  return { result: { ...event.result, content } };
 }
 
 async function postProgress(ctx, text, logger) {
   const sessionKey = ctx.sessionKey ?? "";
-  if (ctx.messageChannel === WEB_CHANNEL || SIDE_SESSION.test(sessionKey)) return { error: NOT_NEEDED };
-  if (!ctx.delivery) return { error: UNREACHABLE };
+  const refused = refusal(ctx);
+  if (refused) return { error: refused };
   if (!text) return { error: NOTHING_TO_POST };
   const turn = turns.get(sessionKey) ?? startTurn(sessionKey);
   if (turn.posts > MAX_UPDATES) return { error: NO_UPDATES_LEFT };
@@ -62,6 +104,7 @@ async function postProgress(ctx, text, logger) {
     logger?.warn?.(`agentbarn-notices could not post a progress message: ${error}`);
     return { error: NOT_POSTED };
   }
+  turn.reminded = false;
   return { success: true, note: `Posted. ${CARRY_ON}` };
 }
 
@@ -71,22 +114,27 @@ export default {
   description: "Let the Agent post progress in chat apps, and end OpenClaw's own resume of an interrupted Connection turn",
   register(api) {
     api.registerTool(
-      (ctx) => ({
-        name: TOOL,
-        label: "Agent Barn progress",
-        description: DESCRIPTION,
-        parameters: PARAMETERS,
-        async execute(_toolCallId, params) {
-          const result = await postProgress(ctx, String(params?.message ?? "").trim(), api.logger);
-          return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
-        },
-      }),
+      (ctx) => {
+        remember(reachable, ctx.sessionKey ?? "", !refusal(ctx));
+        return {
+          name: TOOL,
+          label: "Agent Barn progress",
+          description: DESCRIPTION,
+          parameters: PARAMETERS,
+          async execute(_toolCallId, params) {
+            const result = await postProgress(ctx, String(params?.message ?? "").trim(), api.logger);
+            return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+          },
+        };
+      },
       { name: TOOL },
     );
-    api.on("before_agent_run", (_event, ctx) => {
-      if (ctx?.sessionKey && ctx.runId && turns.get(ctx.sessionKey)?.runId !== ctx.runId) startTurn(ctx.sessionKey, ctx.runId);
+    api.on("before_agent_run", (event, ctx) => {
+      if (!ctx?.sessionKey || !ctx.runId || turns.get(ctx.sessionKey)?.runId === ctx.runId) return undefined;
+      startTurn(ctx.sessionKey, ctx.runId, messageText(event?.messages?.at(-1)).includes(ROOM_EVENT_MARKER));
       return undefined;
     });
+    api.registerAgentToolResultMiddleware(remind, { runtimes: ["openclaw"] });
     api.on("before_agent_reply", (event, ctx) => (resumesConnectionTurn(event, ctx) ? { handled: true } : undefined));
   },
 };

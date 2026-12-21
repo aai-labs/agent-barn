@@ -408,6 +408,7 @@ def test_runtime_teams_config_enables_observer_and_verbose_progress() -> None:
         "tool_progress": "all",
         "tool_progress_grouping": "accumulate",
         "interim_assistant_messages": True,
+        "long_running_notifications": False,
     }
 
 
@@ -1158,6 +1159,22 @@ def test_no_listen_in_rooms_leave_the_config_unchanged() -> None:
     assert "free_response_channels" not in plain["slack"]
     assert "free_response_channels" not in plain["discord"]
     assert "free_response_chats" not in plain["telegram"]
+
+
+def test_hermes_own_working_line_is_off_in_every_connected_chat_app() -> None:
+    config = build_hermes_gateway_config(
+        "litellm/gpt-5",
+        "http://litellm:4000",
+        native_slack=True,
+        native_discord=True,
+        runtime_teams=True,
+        telegram_settings={},
+        whatsapp_settings={},
+    )
+
+    platforms = config["display"]["platforms"]
+    assert set(platforms) == {"slack", "discord", "teams", "telegram", "whatsapp"}
+    assert all(display["long_running_notifications"] is False for display in platforms.values())
 
 
 def test_verbose_mode_is_off_only_where_the_agent_listens() -> None:
