@@ -14,16 +14,15 @@ import { canAgent, volumeHeld } from "../utils";
  * The Agent's Browser setting in the Profile's "Runtime & deployment" block.
  *
  * Owners and Admins turn it on or off here; it is saved at once and never restarts the Agent.
- * At its next start an OpenClaw Agent with at least 2 GiB of memory and 2 GiB of storage
- * installs agent-browser and Chrome onto its volume and is told how to use them. The API
- * refuses less of either, and says which size or storage size to choose.
+ * It needs 2 GiB of memory. An OpenClaw Agent also needs 2 GiB of storage, because it installs
+ * Chrome onto its volume at start; a Hermes Agent's image carries Chrome. The API refuses less
+ * of either, and says which size or storage size to choose.
  */
 export function AgentBrowserTile({ agent }: { agent: Agent }) {
   const setBrowser = useSetAgentBrowser();
   const restartAgent = useRestartAgent();
   const canRestart = canAgent(agent, "agent.lifecycle.manage");
-  const supported = agent.agentType !== "hermes";
-  const canManage = supported && canAgent(agent, "agent.browser.manage");
+  const canManage = canAgent(agent, "agent.browser.manage");
   const enabled = agent.browserEnabled;
 
   const toggle = () =>
@@ -72,18 +71,13 @@ export function AgentBrowserTile({ agent }: { agent: Agent }) {
         )}
       </div>
       <div className="mt-1 text-[0.9rem]" style={{ color: "var(--ink-2)" }}>
-        {supported ? (enabled ? "On" : "Off") : "OpenClaw agents only"}
+        {enabled ? "On" : "Off"}
       </div>
-      {supported && (
-        <p
-          className="mb-0 mt-1 text-[0.72rem]"
-          style={{ color: "var(--ink-4)" }}
-        >
-          A headless Chrome the agent drives with agent-browser, installed onto
-          its storage at start. Needs at least 2 GiB of memory and 2 GiB of
-          storage.
-        </p>
-      )}
+      <p className="mb-0 mt-1 text-[0.72rem]" style={{ color: "var(--ink-4)" }}>
+        {agent.agentType === "hermes"
+          ? "A headless Chrome the agent drives with its browser tools. Needs at least 2 GiB of memory."
+          : "A headless Chrome the agent drives with agent-browser, installed onto its storage at start. Needs at least 2 GiB of memory and 2 GiB of storage."}
+      </p>
       {agent.browserSizeTooSmall && (
         <p
           className="mb-0 mt-1 text-[0.72rem]"
