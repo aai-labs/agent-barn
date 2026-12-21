@@ -48,6 +48,21 @@ releases:
           user: hindsight
           name: hindsight
           password: {{ env "HINDSIGHT_DB_PASSWORD" | required "HINDSIGHT_DB_PASSWORD is required" | quote }}
+        # The chart's 512Mi left ~380Mi past shared_buffers (128MB). A recall
+        # joins memory_links (2.4M rows for one Organization on public), and an
+        # Agent's crons firing together on the hour ran four at once, each with
+        # two parallel workers: the kernel killed postgres 76 times in the 7
+        # days to 2026-12-21, every hour or two. Without parallel workers each
+        # recall is one backend, which bounds memory by the number of recalls;
+        # recalls are capped at 10s by hindsight anyway.
+        resources:
+          requests:
+            memory: 512Mi
+          limits:
+            memory: 1Gi
+        args:
+          - "-c"
+          - "max_parallel_workers_per_gather=0"
   - name: hindsight
     namespace: {{ env "NAMESPACE" | default "agent-farm" }}
     chart: ./helm/hindsight
@@ -75,7 +90,8 @@ releases:
         # 512Mi left no room past shared_buffers (128MB) and ~40 connections: the
         # kernel killed a backend four times (2026-11-09 to 12-08 on prod), and each
         # kill restarted every connection through crash recovery. The other
-        # databases except postgres-litellm keep the chart's 256Mi / 512Mi.
+        # databases except postgres-litellm and postgres-hindsight keep the
+        # chart's 256Mi / 512Mi.
         resources:
           requests:
             memory: 512Mi
