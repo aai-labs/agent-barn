@@ -723,6 +723,16 @@ prometheus:
         group_wait: 30s
         group_interval: 5m
         repeat_interval: 4h
+        routes:
+          # Warnings for a standing state that only a person clears (an Agent
+          # left in ERROR, a volume past 75%) repeat daily, not every 4h: the
+          # first message and the resolve still go out at once, and a volume
+          # that keeps filling escalates to the critical rule, which keeps
+          # the 4h repeat.
+          - matchers:
+              - alertname=~"AgentsInErrorState|AgentVolumeNearlyFull"
+              - severity="warning"
+            repeat_interval: 24h
       receivers:
         - name: slack-alerts
           slack_configs:
