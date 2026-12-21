@@ -77,22 +77,35 @@ function instrument() {
   }
 }
 
-/** Resolves with the time of the page's last activity once it has been quiet for QUIET_MS. */
-function waitForQuiet(page) {
+/**
+ * Resolves with the time of the page's last activity once it has been quiet for QUIET_MS.
+ *
+ * Quiet is counted in checks that ran on time. A check that ran late means the page was
+ * busy in between, and one that sees no activity since `after` means the work being timed
+ * has not started: neither counts, so a slow machine cannot end the wait early.
+ */
+function waitForQuiet(page, after = 0) {
   return page.evaluate(
-    ({ quietMs, timeoutMs }) =>
+    ({ quietMs, timeoutMs, after, tickMs }) =>
       new Promise((resolve) => {
         const started = performance.now();
+        let previous = started;
+        let quietSince = null;
         const check = () => {
           const { inFlight, lastActivity } = window.__bench;
           const now = performance.now();
-          if (inFlight <= 0 && now - lastActivity >= quietMs) resolve(lastActivity);
+          const onTime = now - previous < tickMs * 3;
+          previous = now;
+          const idle = inFlight <= 0 && lastActivity > after && now - lastActivity >= tickMs;
+          if (!idle || !onTime) quietSince = null;
+          else if (quietSince === null) quietSince = now;
+          if (quietSince !== null && now - quietSince >= quietMs) resolve(lastActivity);
           else if (now - started > timeoutMs) resolve(null);
-          else setTimeout(check, 25);
+          else setTimeout(check, tickMs);
         };
         check();
       }),
-    { quietMs: QUIET_MS, timeoutMs: STEP_TIMEOUT_MS },
+    { quietMs: QUIET_MS, timeoutMs: STEP_TIMEOUT_MS, after, tickMs: 25 },
   );
 }
 
@@ -124,11 +137,11 @@ async function clickAndMeasure(page, locator, traffic) {
   );
   await locator.click();
   const { start, urlChanged } = await clicked;
-  const quietAt = await waitForQuiet(page);
+  const quietAt = await waitForQuiet(page, start);
   const longTaskMs = await page.evaluate(() => window.__bench.longTaskMs);
   return {
     urlMs: urlChanged === null ? null : urlChanged - start,
-    quietMs: quietAt === null ? null : Math.max(quietAt - start, 0),
+    quietMs: quietAt === null ? null : quietAt - start,
     longTaskMs: longTaskMs - before.longTaskMs,
     requests: traffic.requests,
     kiloBytes: traffic.bytes / 1024,
@@ -198,8 +211,8 @@ async function runOnce(browser, host) {
     ["settings → team", () => rail("")],
     ["team → agent", () => page.locator(`a[href^="${home}/agents/"]`).first()],
     ["agent → chat", () => page.locator('a[href*="tab=chat"]').first()],
-    ["chat → agent settings", () => page.locator('a[href*="/configuration"]').first()],
-    ["agent settings → team", () => rail("")],
+    ["chat → agent overview", () => page.locator(`a[href^="${home}/agents/"]:not([href*="?"])`).first()],
+    ["agent → team", () => rail("")],
   ];
   for (const [name, find] of steps) {
     const locator = find();
