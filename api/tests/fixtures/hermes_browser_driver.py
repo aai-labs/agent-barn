@@ -101,6 +101,10 @@ browser_tool.cleanup_browser("ci")
 """
 
 
+def docker(*args: str, **options) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["docker", *args], check=True, timeout=300, text=True, **options)
+
+
 def main(image: str) -> None:
     config = build_hermes_gateway_config("litellm/openrouter/test-model", "http://127.0.0.1:9")
     # As service.py adds it when Firecrawl is configured, which is what offers web_search.
@@ -112,18 +116,22 @@ def main(image: str) -> None:
             "FIRECRAWL_API_KEY": "ci",
             "FIRECRAWL_API_URL": "http://127.0.0.1:9",
         }
-        subprocess.run(
-            [
-                *("docker", "run", "--rm", "--network", "none"),
-                # As in our pods, which set no seccomp profile: Docker's default one blocks the
-                # user namespaces Chrome's sandbox is made of.
-                *("--security-opt", "seccomp=unconfined"),
-                *(part for name, value in env.items() for part in ("-e", f"{name}={value}")),
-                *("--entrypoint", "python3", image, "-c", IN_CONTAINER, browser, yaml.safe_dump(config)),
-            ],
-            check=True,
-            timeout=300,
-        )
+        container = docker(
+            *("run", "--detach", "--rm", "--network", "none"),
+            # As in our pods, which set no seccomp profile: Docker's default one blocks the
+            # user namespaces Chrome's sandbox is made of.
+            *("--security-opt", "seccomp=unconfined"),
+            *(part for name, value in env.items() for part in ("-e", f"{name}={value}")),
+            *("--entrypoint", "sleep", image, "600"),
+            stdout=subprocess.PIPE,
+        ).stdout.strip()
+        try:
+            # agent-browser adds --no-sandbox when it sees this file. Our pods run on
+            # containerd, which does not create it.
+            docker("exec", "--user", "0", container, "rm", "-f", "/.dockerenv")
+            docker("exec", container, "python3", "-c", IN_CONTAINER, browser, yaml.safe_dump(config))
+        finally:
+            docker("rm", "--force", container, stdout=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":
