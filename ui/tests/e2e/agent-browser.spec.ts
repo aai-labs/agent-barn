@@ -146,14 +146,17 @@ test.describe("Agent Browser setting", () => {
     await expect(tile.getByRole("switch")).toHaveCount(0);
   });
 
-  test("a Hermes agent is offered no switch", async ({ page }) => {
+  test("a Hermes agent is offered the switch and needs only memory", async ({
+    page,
+  }) => {
     const tile = await openProfile(page, {
       ...mockAgent,
       agent_type: "hermes",
       allowed_actions: OWNER_ACTIONS,
     });
 
-    await expect(tile).toContainText("OpenClaw agents only");
-    await expect(tile.getByRole("switch")).toHaveCount(0);
+    await expect(tile.getByRole("switch", { name: "Browser" })).toBeVisible();
+    await expect(tile).toContainText("at least 2 GiB of memory");
+    await expect(tile).not.toContainText("storage");
   });
 });

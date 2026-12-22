@@ -148,15 +148,39 @@ if compulsory & set(scheduler._resolve_cron_disabled_toolsets({})):
     raise SystemExit('cron policy disables a compulsory toolset')
 "
 
-# Chromium is deliberately absent -- browser.cloud_provider=firecrawl routes the
-# browser tool to the shared service. Assert both the absence and that firecrawl
-# is genuinely registered in this runtime: a Hermes upgrade that drops the
-# provider must fail here, on the version bump, not on a live agent.
-check no-chromium sh -c '! command -v chromium >/dev/null 2>&1 && [ ! -d /opt/playwright ]'
-check firecrawl-browser-provider python3 -c "
-from tools.browser_tool import _PROVIDER_REGISTRY
-if 'firecrawl' not in _PROVIDER_REGISTRY:
-    raise SystemExit('firecrawl is no longer a registered browser cloud provider')
+# Browser (docs/features/agent-browser.md): Hermes's built-in browser_* tools, run through
+# the agent-browser CLI on the headless shell linked at /opt/agentbarn. The API relies on the
+# behaviour below; a Hermes upgrade that changes any of it must fail here, on the version
+# bump, not on a live Agent. hermes_browser_driver.py (test-image.sh) drives a real page.
+check agent-browser agent-browser --version
+check chrome-headless-shell /opt/agentbarn/chrome-headless-shell --version
+check chrome-hidden-by-default sh -c '[ -z "$PLAYWRIGHT_BROWSERS_PATH" ] && ! command -v chrome-headless-shell'
+check browser-contract python3 -c "
+import os
+import subprocess
+
+from tools import browser_tool as bt
+
+
+def fail(message):
+    raise SystemExit('browser contract broken: ' + message)
+
+
+# The image's agent-browser is the version Hermes's tool is written against.
+spec = bt.AGENT_BROWSER_NPX_SPEC
+if not spec.startswith('agent-browser@^0.'):
+    fail(f'unexpected agent-browser spec {spec!r}')
+minor = spec.removeprefix('agent-browser@^').split('.')[:2]
+installed = subprocess.run(['agent-browser', '--version'], capture_output=True, text=True, check=True).stdout.split()[-1]
+if installed.split('.')[:2] != minor:
+    fail(f'agent-browser {installed} is outside Hermes range {spec}')
+# A browser is found only through AGENT_BROWSER_EXECUTABLE_PATH.
+if bt._chromium_installed():
+    fail('a browser is visible without AGENT_BROWSER_EXECUTABLE_PATH')
+bt._cached_chromium_installed = None
+os.environ['AGENT_BROWSER_EXECUTABLE_PATH'] = '/opt/agentbarn/chrome-headless-shell'
+if not bt._chromium_installed():
+    fail('AGENT_BROWSER_EXECUTABLE_PATH is no longer honoured')
 "
 
 # Runtime-owned Teams keeps Azure pointed at Agent Barn, which relays the authenticated

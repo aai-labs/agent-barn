@@ -48,6 +48,7 @@ from api.domains.agents.browser import (
     storage_holds_browser,
 )
 from api.domains.agents.builders import (
+    HERMES_BROWSER_ENV,
     HERMES_DEFAULT_MAX_TURNS,
     HERMES_WORKSPACE_DIR,
     OPENCLAW_BOOTSTRAP_MAX_CHARS,
@@ -419,7 +420,8 @@ def _browser_fields(agent: Agent, size: AgentSize, storage_size: AgentStorageSiz
             browser_applies(agent.agent_type, agent.browser_enabled, size, storage_size),
         ),
         "browser_size_too_small": agent.browser_enabled and not size_holds_browser(size),
-        "browser_storage_too_small": agent.browser_enabled and not storage_holds_browser(storage_size),
+        "browser_storage_too_small": agent.browser_enabled
+        and not storage_holds_browser(agent.agent_type, storage_size),
     }
 
 
@@ -576,13 +578,6 @@ def _storage_too_small_for_browser(storage_size_name: str) -> HTTPException:
             f"This agent has Browser on, which needs a storage size of at least {_BROWSER_STORAGE_GIB} GiB, "
             f"and {storage_size_name} has less. Turn Browser off first."
         ),
-    )
-
-
-def _browser_unsupported() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        detail="Browser is available on OpenClaw agents only.",
     )
 
 
@@ -843,7 +838,11 @@ class AgentService:
     def _smallest_storage_size_for_browser(self, org_id: UUID) -> AgentStorageSize | None:
         """The storage size with the least room the Organization can choose that holds a browser."""
         fits = sorted(
-            (size for size in self.agent_storage_sizes.choosable(org_id) if storage_holds_browser(size)),
+            (
+                size
+                for size in self.agent_storage_sizes.choosable(org_id)
+                if size.storage_bytes >= BROWSER_MIN_STORAGE_BYTES
+            ),
             key=lambda size: (size.storage_bytes, size.sort_order),
         )
         return fits[0] if fits else None
@@ -1821,8 +1820,6 @@ class AgentService:
         self._require_browser_manage(context, agent.organization_id)
         if enabled == agent.browser_enabled:
             return self._get_agent_read(agent, context)
-        if enabled and agent.agent_type != AgentType.OPENCLAW:
-            raise _browser_unsupported()
         if enabled:
             size = self.agent_sizes.resolve(agent.agent_size_id)
             if not size_holds_browser(size):
@@ -1832,7 +1829,7 @@ class AgentService:
                     set_by_platform=agent.agent_size_set_by_platform,
                 )
             storage_size = self.agent_storage_sizes.resolve(agent.agent_storage_size_id)
-            if not storage_holds_browser(storage_size):
+            if not storage_holds_browser(agent.agent_type, storage_size):
                 raise _browser_needs_storage(
                     storage_size.name,
                     self._smallest_storage_size_for_browser(agent.organization_id),
@@ -1942,7 +1939,7 @@ class AgentService:
         to_store = self._storage_size_to_store(agent_storage_size_id, agent.organization_id)
         if agent.browser_enabled:
             chosen = self.agent_storage_sizes.resolve(to_store)
-            if not storage_holds_browser(chosen):
+            if not storage_holds_browser(agent.agent_type, chosen):
                 raise _storage_too_small_for_browser(chosen.name)
         with self.repository.lifecycle_lock(agent.id) as acquired:
             if not acquired:
@@ -3780,6 +3777,8 @@ class AgentService:
                 verbose_mode=agent.verbose_mode,
                 approval_mode=CommandApprovalMode(agent.approval_mode).value,
             )
+            if browser:
+                secret.string_data.update(HERMES_BROWSER_ENV)
             if native_slack is not None:
                 secret.string_data.update(native_slack_env(*native_slack))
             if native_discord is not None:
@@ -4052,9 +4051,7 @@ class AgentService:
             secret.string_data["FIRECRAWL_API_KEY"] = fc_api_key
             if hermes_cfg is not None:
                 hermes_cfg["web"] = {"backend": "firecrawl"}
-                hermes_cfg["browser"] = {"cloud_provider": "firecrawl"}
                 secret.string_data["FIRECRAWL_API_URL"] = fc_base_url
-                secret.string_data["FIRECRAWL_BROWSER_TTL"] = "600"
             if overlay is not None:
                 overlay["plugins"]["allow"].append("firecrawl")
                 overlay["plugins"]["entries"]["firecrawl"] = {

@@ -37,10 +37,13 @@ def _storage(storage_bytes: int) -> AgentStorageSize:
         (AgentType.OPENCLAW, True, 2 * GIB - 1, 2 * GIB, False),
         (AgentType.OPENCLAW, True, 2 * GIB, 2 * GIB - 1, False),
         (AgentType.OPENCLAW, False, 4 * GIB, 5 * GIB, False),
-        (AgentType.HERMES, True, 4 * GIB, 5 * GIB, False),
+        # The Hermes image carries the browser, so only memory counts.
+        (AgentType.HERMES, True, 2 * GIB, 1 * GIB, True),
+        (AgentType.HERMES, True, 2 * GIB - 1, 5 * GIB, False),
+        (AgentType.HERMES, False, 4 * GIB, 5 * GIB, False),
     ],
 )
-def test_a_start_gives_a_browser_only_to_an_openclaw_agent_with_it_on_and_enough_memory_and_storage(
+def test_a_start_gives_a_browser_only_with_it_on_and_enough_memory_and_storage(
     agent_type, enabled, memory_limit_bytes, storage_bytes, expected
 ):
     assert_that(
