@@ -3,7 +3,7 @@
 Background-work exception (``docs/features/rbac/IMPLEMENTATION-BRIEF.md``): no router
 reaches these methods. ``ensure`` and ``credentials`` take an Agent and Organization
 that the restore point service has already authorized; ``due`` and ``operation``
-serve the reconciliation CronJob and read their targets from persisted rows only.
+serve the reconciliation pass on the jobs worker and read their targets from persisted rows only.
 """
 
 import logging
@@ -128,8 +128,11 @@ class RestorePointBucketRepository:
             )
 
     @contextmanager
-    def operation(self, bucket_id: UUID) -> Iterator[BucketWork | None]:
-        """Hold one bucket's row while its Garage work runs; record the outcome and any retry."""
+    def operation(self, bucket_id: UUID, *, ignore_retry_delay: bool = False) -> Iterator[BucketWork | None]:
+        """Hold one bucket's row while its Garage work runs; record the outcome and any retry.
+
+        A row still waiting out its retry delay is skipped, unless `ignore_retry_delay`.
+        """
         with Session(self.delegate.engine) as session:
             row = session.exec(
                 select(RestorePointBucket)
@@ -137,7 +140,7 @@ class RestorePointBucketRepository:
                 .with_for_update(skip_locked=True)
             ).one_or_none()
             now = datetime.now(UTC)
-            if row is None or row.state == "DELETED" or row.retry_at > now:
+            if row is None or row.state == "DELETED" or (row.retry_at > now and not ignore_retry_delay):
                 yield None
                 return
             row.attempts += 1

@@ -9,6 +9,7 @@ Garage bootstrap and Helmfile, so the two never disagree about the volume templa
 """
 
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +40,7 @@ DEPLOY_WORKFLOWS = {
 }
 
 
-def render() -> list[dict[str, Any]]:
+def render(*extra: str) -> list[dict[str, Any]]:
     result = subprocess.run(
         [
             "helm",
@@ -83,6 +84,7 @@ def render() -> list[dict[str, Any]]:
             "artifacts.purgeEnabled=true",
             "--set",
             "artifacts.existingSecret=test",
+            *extra,
         ],
         check=False,
         capture_output=True,
@@ -126,8 +128,21 @@ def check_agent_storage_class() -> None:
     )
 
 
+def check_byte_counts() -> None:
+    """A byte count in a values file reaches the API as a whole number, and a reserve of 0 as 0."""
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml") as values:
+        values.write("restorePoints:\n  maxBytesPerAgent: 214748364800\n  garageMinFreeBytes: 0\n")
+        values.flush()
+        documents = render("--values", values.name)
+    api = next(d for d in documents if d["kind"] == "Deployment" and d["metadata"]["name"] == "restore-points-test")
+    env = {entry["name"]: entry.get("value") for entry in api["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert env["RESTORE_POINT_MAX_BYTES_PER_AGENT"] == "214748364800", env["RESTORE_POINT_MAX_BYTES_PER_AGENT"]
+    assert env["RESTORE_POINT_GARAGE_MIN_FREE_BYTES"] == "0", "a Garage reserve of 0 is dropped"
+
+
 def main() -> None:
     check_deploy_passthrough()
+    check_byte_counts()
     check_agent_storage_class()
     documents = render()
     assert not [d["metadata"]["name"] for d in documents if d["kind"] == "CronJob"], "the chart renders a CronJob"
@@ -145,6 +160,8 @@ def main() -> None:
         "RESTORE_POINT_SCHEDULE_MAX_CONCURRENT",
     ):
         assert name in env, f"the jobs worker has no {name}"
+    for name in ("RESTORE_POINT_MAX_BYTES_PER_AGENT", "RESTORE_POINT_GARAGE_MIN_FREE_BYTES"):
+        assert name not in env, f"{name} is set although the chart's value is empty"
     print("API jobs worker chart checks passed")
     check_event_worker_environment(documents)
     print("API event worker chart checks passed")

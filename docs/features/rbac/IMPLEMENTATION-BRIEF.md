@@ -245,7 +245,7 @@ human/runtime checks. See
 The restore-point bucket journal, `RestorePointBucketRepository`, is reachable from no
 router. `ensure` and `credentials` take an Agent and Organization the restore point
 service has already authorized, never IDs from a request. `due` and `operation` use the
-background exception for the reconciliation CronJob and read their targets from
+background exception for the reconciliation pass on the jobs worker and read their targets from
 persisted rows only. The journal has no foreign keys, so a deleted Agent's bucket can
 still be emptied and removed; reclamation refuses a bucket that any key other than the
 journal's own and restore point Job keys can reach. A restore point Job's Garage key is

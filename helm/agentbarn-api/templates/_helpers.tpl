@@ -51,13 +51,15 @@ always rendered, since 0 (schedule off) is a value an `if` would drop.
 - name: RESTORE_POINT_SCHEDULE_MAX_CONCURRENT
   value: "{{ .Values.restorePoints.schedule.maxConcurrent }}"
 {{- end }}
+{{- /* int64: Helm reads an unquoted byte count in a values file as a float and would render
+       2.147483648e+11. Compared as text, so a reserve of 0 is passed on instead of read as unset. */}}
 {{- if .Values.restorePoints.maxBytesPerAgent }}
 - name: RESTORE_POINT_MAX_BYTES_PER_AGENT
-  value: "{{ .Values.restorePoints.maxBytesPerAgent }}"
+  value: {{ .Values.restorePoints.maxBytesPerAgent | int64 | quote }}
 {{- end }}
-{{- if .Values.restorePoints.garageMinFreeBytes }}
+{{- if not (has (toString .Values.restorePoints.garageMinFreeBytes) (list "" "<nil>")) }}
 - name: RESTORE_POINT_GARAGE_MIN_FREE_BYTES
-  value: "{{ .Values.restorePoints.garageMinFreeBytes }}"
+  value: {{ .Values.restorePoints.garageMinFreeBytes | int64 | quote }}
 {{- end }}
 {{- if .Values.restorePoints.s3JobEndpointUrl }}
 - name: RESTORE_POINT_S3_JOB_ENDPOINT_URL

@@ -33,12 +33,36 @@ def test_an_agent_with_no_archive_yet_is_estimated_at_nothing():
     assert_that(estimate_archive_bytes(10 * GIB), equal_to(12 * GIB))
 
 
-def test_a_capture_may_use_what_is_free_beyond_the_reserve():
+def test_a_capture_may_use_half_of_what_is_free_beyond_the_reserve():
     guard, _ = capacity(100 * GIB)
 
     allowance = guard.allowance(estimate=10 * GIB, in_flight=0, agent_stored_bytes=0)
 
-    assert_that(allowance, equal_to(CaptureAllowance(True, 80 * GIB, 100 * GIB)))
+    assert_that(allowance, equal_to(CaptureAllowance(True, 40 * GIB, 100 * GIB)))
+
+
+@pytest.mark.parametrize(
+    ("estimate", "storage_bytes", "granted"),
+    [(60 * GIB, 0, 60 * GIB), (0, 70 * GIB, 70 * GIB), (10 * GIB, 500 * GIB, 80 * GIB)],
+)
+def test_a_large_agent_may_use_more_than_half_up_to_all_that_is_free(estimate, storage_bytes, granted):
+    guard, _ = capacity(100 * GIB)
+
+    allowance = guard.allowance(estimate=estimate, in_flight=0, agent_stored_bytes=0, storage_bytes=storage_bytes)
+
+    assert_that(allowance, equal_to(CaptureAllowance(True, granted, 100 * GIB)))
+
+
+def test_first_captures_running_together_are_never_granted_more_than_is_free():
+    guard, _ = capacity(100 * GIB)
+    granted = []
+
+    for _ in range(4):
+        granted.append(
+            guard.allowance(estimate=0, in_flight=sum(granted), agent_stored_bytes=0).max_archive_bytes,
+        )
+
+    assert_that(granted, equal_to([40 * GIB, 20 * GIB, 10 * GIB, 5 * GIB]))
 
 
 def test_captures_already_running_count_against_free_space():
@@ -46,8 +70,7 @@ def test_captures_already_running_count_against_free_space():
 
     allowance = guard.allowance(estimate=10 * GIB, in_flight=75 * GIB, agent_stored_bytes=0)
 
-    assert_that(allowance.allowed, equal_to(False))
-    assert_that(allowance.max_archive_bytes, equal_to(0))
+    assert_that(allowance, equal_to(CaptureAllowance(False, 0, 100 * GIB, limited_by_agent=False)))
 
 
 def test_the_agent_limit_caps_what_one_capture_may_write():
@@ -55,14 +78,16 @@ def test_the_agent_limit_caps_what_one_capture_may_write():
 
     allowance = guard.allowance(estimate=5 * GIB, in_flight=0, agent_stored_bytes=190 * GIB)
 
-    assert_that(allowance, equal_to(CaptureAllowance(True, 10 * GIB, 1000 * GIB)))
+    assert_that(allowance, equal_to(CaptureAllowance(True, 10 * GIB, 1000 * GIB, limited_by_agent=True)))
 
 
 @pytest.mark.parametrize("stored", [200 * GIB, 250 * GIB])
 def test_an_agent_at_its_limit_gets_no_capture(stored):
     guard, _ = capacity(1000 * GIB)
 
-    assert_that(guard.allowance(estimate=0, in_flight=0, agent_stored_bytes=stored).allowed, equal_to(False))
+    allowance = guard.allowance(estimate=0, in_flight=0, agent_stored_bytes=stored)
+
+    assert_that(allowance, equal_to(CaptureAllowance(False, 0, 1000 * GIB, limited_by_agent=True)))
 
 
 def test_garage_is_asked_for_its_free_space_at_most_once_per_window():

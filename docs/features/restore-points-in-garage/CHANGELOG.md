@@ -24,6 +24,10 @@ Related context: [`../../adr/2026-12-02-restore-points-stored-in-garage.md`](../
 - Changed: per-Agent restore point buckets with a quota and an abort-incomplete-uploads rule,
   reclaimed once the Agent is gone; short-lived per-Job keys limited to that bucket; a streaming
   multipart writer with a byte budget and SHA-256; the capacity guard reading Garage's free space.
+  A capture is granted at most half of what is free unless the Agent needs more, and the whole
+  grant is set aside while it runs (`archive_reserved_bytes`), so captures running together can't
+  fill Garage. A changed `RESTORE_POINT_MAX_BYTES_PER_AGENT` reaches an existing bucket the next
+  time it is used.
 - Changed: `RESTORE_POINT_MAX_BYTES_PER_AGENT`, `RESTORE_POINT_GARAGE_MIN_FREE_BYTES`,
   `RESTORE_POINT_S3_JOB_ENDPOINT_URL` and `GARAGE_DATA_SIZE` through every config and deploy layer.
   Garage's NetworkPolicy admits restore point Jobs on S3 and the jobs worker, which runs the

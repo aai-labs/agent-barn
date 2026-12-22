@@ -63,16 +63,34 @@ class RestorePointBuckets:
         )
 
     def ready(self, agent_id: UUID, organization_id: UUID) -> RestorePointBucket:
-        """The Agent's bucket, created now if this is its first restore point in Garage."""
+        """The Agent's bucket, created now if this is its first restore point in Garage.
+
+        Someone wants to use it, so an earlier failure's retry delay is not waited out: Garage
+        may be back already. Its quota is brought to the current setting if that has changed.
+        """
         if not self.config.artifact_s3_endpoint_url:
             raise RestorePointStorageUnavailable("Garage is not configured")
         row = self.buckets.ensure(agent_id, organization_id)
         if row.state != "READY":
-            self.process(row.id)
+            self.process(row.id, ignore_retry_delay=True)
             row = self.buckets.get(agent_id, organization_id)
         if row is None or row.state != "READY":
             raise RestorePointStorageUnavailable("The Agent's restore point storage could not be prepared")
+        self._apply_quota(row)
         return row
+
+    def _apply_quota(self, row: RestorePointBucket) -> None:
+        """Give an existing bucket the current RESTORE_POINT_MAX_BYTES_PER_AGENT.
+
+        Garage refuses an upload over the quota only once every byte is stored, so a bucket
+        left on an old, smaller one would waste a whole capture that the setting allows.
+        """
+        info = self.provider.bucket(row.provider_id) if row.provider_id else None
+        if info is None:
+            raise RestorePointStorageUnavailable("The Agent's restore point bucket is missing from Garage")
+        limit = self.config.restore_point_max_bytes_per_agent
+        if (info.get("quotas") or {}).get("maxSize") != limit:
+            self.provider.set_bucket_quota(info["id"], limit)
 
     def issue_job_key(self, row: RestorePointBucket, restore_point_id: UUID, lifetime: timedelta) -> JobKey:
         """A key for one Job, allowed only on this Agent's bucket. Revoke it when the Job is done."""
@@ -163,10 +181,10 @@ class RestorePointBuckets:
         row.state = "DELETED"
         row.secret_key_encrypted = ""
 
-    def process(self, bucket_id: UUID) -> bool:
+    def process(self, bucket_id: UUID, *, ignore_retry_delay: bool = False) -> bool:
         """Provision or reclaim one bucket. False when it is not READY afterwards."""
         try:
-            with self.buckets.operation(bucket_id) as work:
+            with self.buckets.operation(bucket_id, ignore_retry_delay=ignore_retry_delay) as work:
                 if work is None:
                     return False
                 row = work.bucket

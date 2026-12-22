@@ -1,7 +1,7 @@
 """Let restore point archives be stored in Garage
 
 Revision ID: 14f9f177f487
-Revises: b5d1f7c3e092
+Revises: b7d2e4f9a136
 Create Date: 2026-12-02
 
 Adds where each restore point's archive is stored, so PVC and Garage rows can live
@@ -16,7 +16,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "14f9f177f487"
-down_revision: str | Sequence[str] | None = "b5d1f7c3e092"
+down_revision: str | Sequence[str] | None = "b7d2e4f9a136"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -33,6 +33,7 @@ def upgrade() -> None:
     op.add_column("agent_restore_point", sa.Column("object_key", sa.String(length=255), nullable=True))
     op.add_column("agent_restore_point", sa.Column("archive_format", format_enum, nullable=True))
     op.add_column("agent_restore_point", sa.Column("archive_sha256", sa.String(length=64), nullable=True))
+    op.add_column("agent_restore_point", sa.Column("archive_reserved_bytes", sa.BigInteger(), nullable=True))
     op.add_column("agent_restore_point", sa.Column("verified_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("agent_restore_point", sa.Column("transfer_job_name", sa.String(length=253), nullable=True))
     op.add_column(
@@ -81,6 +82,7 @@ def downgrade() -> None:
         "transfer_attempts",
         "transfer_job_name",
         "verified_at",
+        "archive_reserved_bytes",
         "archive_sha256",
         "archive_format",
         "object_key",

@@ -107,7 +107,10 @@ class MultipartWriter:
         self._digest.update(data)
         self._buffer += data
         while len(self._buffer) >= self.part_size:
-            part = bytes(self._buffer[: self.part_size])
+            # Before the copy, or it would be one more part in memory than promised.
+            self._wait_for_room()
+            with memoryview(self._buffer) as buffered:
+                part = bytes(buffered[: self.part_size])
             del self._buffer[: self.part_size]
             self._submit(part)
         return length
@@ -162,11 +165,14 @@ class MultipartWriter:
             raise ByteBudgetExceeded(f"The object needs more than {MAX_PARTS} parts of {self.part_size} bytes")
         if self._executor is None:
             raise ValueError("The upload is not open")
-        # Wait for the oldest part before sending another, so memory stays bounded.
-        while len(self._pending) >= self.in_flight:
-            self._parts.append(self._pending.popleft().result())
+        self._wait_for_room()
         self._pending.append(self._executor.submit(self._upload_part, self._next_part, part))
         self._next_part += 1
+
+    def _wait_for_room(self) -> None:
+        """Wait for the oldest part before another is sent, so memory stays bounded."""
+        while len(self._pending) >= self.in_flight:
+            self._parts.append(self._pending.popleft().result())
 
     def _upload_part(self, number: int, body: bytes) -> dict[str, Any]:
         response = self.client.upload_part(

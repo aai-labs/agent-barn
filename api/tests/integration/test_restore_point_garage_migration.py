@@ -12,7 +12,7 @@ from hamcrest import assert_that, equal_to
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-BEFORE = "b5d1f7c3e092"
+BEFORE = "b7d2e4f9a136"
 GARAGE_STORAGE = "14f9f177f487"
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -120,11 +120,41 @@ def test_downgrade_refuses_while_any_archive_is_in_garage(database_before_garage
         command.downgrade(database.config, BEFORE)
 
 
+def _insert_bucket(connection, state: str) -> None:
+    connection.execute(
+        text(
+            "INSERT INTO restore_point_bucket (id, created_at, updated_at, organization_id, agent_id, name,"
+            " access_key, secret_key_encrypted, state, attempts, retry_at)"
+            " VALUES (:id, now(), now(), :organization_id, :agent_id, :name, :name, '', :state, 0, now())"
+        ),
+        {
+            "id": uuid7(),
+            "organization_id": uuid7(),
+            "agent_id": uuid7(),
+            "name": f"bucket-{uuid7().hex}",
+            "state": state,
+        },
+    )
+
+
+@pytest.mark.parametrize("state", ["PENDING", "READY", "DELETING"])
+def test_downgrade_refuses_while_a_bucket_is_not_reclaimed(database_before_garage_storage, state):
+    database = database_before_garage_storage
+    command.upgrade(database.config, GARAGE_STORAGE)
+    with database.engine.begin() as connection:
+        _insert_bucket(connection, state)
+
+    with pytest.raises(RuntimeError, match="Reclaim the restore-point buckets"):
+        command.downgrade(database.config, BEFORE)
+
+
 def test_downgrade_restores_the_pvc_only_schema(database_before_garage_storage):
     database = database_before_garage_storage
     with database.engine.begin() as connection:
         _insert_restore_point(connection, "READY")
     command.upgrade(database.config, GARAGE_STORAGE)
+    with database.engine.begin() as connection:
+        _insert_bucket(connection, "DELETED")
 
     command.downgrade(database.config, BEFORE)
 

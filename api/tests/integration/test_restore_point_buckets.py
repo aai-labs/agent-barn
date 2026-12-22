@@ -1,6 +1,7 @@
 """Restore-point buckets and Job keys against a real Garage."""
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 from uuid import uuid7
 
 import pytest
@@ -10,7 +11,7 @@ from sqlmodel import Session, select
 
 from api.core.config import Config
 from api.domains.agents.models import Agent
-from api.domains.restore_points.buckets import RestorePointBucketRepository, bucket_name
+from api.domains.restore_points.buckets import RestorePointBucketRepository, RestorePointStorageUnavailable, bucket_name
 from api.domains.restore_points.garage import JOB_KEY_PREFIX, RestorePointBuckets
 from api.domains.restore_points.models import RestorePointBucket
 from api.infrastructure.s3.connection import garage_s3_client
@@ -83,6 +84,40 @@ def test_the_first_restore_point_creates_an_isolated_bucket_with_quota_and_uploa
         # Asking again reuses the same bucket.
         again = buckets.ready(context.agent.id, context.agent.organization_id)
         assert_that((again.id, again.provider_id), equal_to((row.id, row.provider_id)))
+
+
+@pytest.mark.parametrize("limit_gib", [2, 8])
+def test_a_changed_storage_limit_reaches_an_existing_bucket(storage, limit_gib):
+    env, provider = storage
+    with given([set_env_variable(env), *_GIVEN]) as context:
+        buckets = restore_point_buckets(context, provider)
+        buckets.config = buckets.config.model_copy(update={"restore_point_max_bytes_per_agent": 4 * 1024**3})
+        row = buckets.ready(context.agent.id, context.agent.organization_id)
+        assert_that(provider.bucket(row.provider_id)["quotas"]["maxSize"], equal_to(4 * 1024**3))
+
+        buckets.config = buckets.config.model_copy(update={"restore_point_max_bytes_per_agent": limit_gib * 1024**3})
+        buckets.ready(context.agent.id, context.agent.organization_id)
+
+        assert_that(provider.bucket(row.provider_id)["quotas"]["maxSize"], equal_to(limit_gib * 1024**3))
+
+
+def test_a_bucket_that_failed_is_tried_again_at_once_for_a_capture_but_not_by_the_pass(storage, monkeypatch):
+    env, provider = storage
+    with given([set_env_variable(env), *_GIVEN]) as context:
+        buckets = restore_point_buckets(context, provider)
+        with monkeypatch.context() as garage_down:
+            garage_down.setattr(provider, "import_key", Mock(side_effect=OSError("Garage is down")))
+            with pytest.raises(RestorePointStorageUnavailable):
+                buckets.ready(context.agent.id, context.agent.organization_id)
+        with Session(context.postgres_delegate.engine) as session:
+            row = session.exec(select(RestorePointBucket)).one()
+            row.retry_at = datetime.now(UTC) + timedelta(hours=1)
+            session.add(row)
+            session.commit()
+            bucket_id = row.id
+
+        assert_that(buckets.process(bucket_id), equal_to(False))
+        assert_that(buckets.ready(context.agent.id, context.agent.organization_id).state, equal_to("READY"))
 
 
 def test_a_job_key_reaches_its_own_agents_bucket_and_nothing_else(storage):

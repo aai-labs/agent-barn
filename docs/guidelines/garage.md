@@ -270,10 +270,10 @@ not for the app download path. A network plugin must enforce NetworkPolicy.
 DNS is allowed in `kube-system`;
 NodeLocal DNS needs an installation-specific additional egress rule.
 No Garage port is publicly exposed. RPC is restricted to Garage peers; S3 accepts
-only API, artifact-purge and the two restore point CronJob pods when ingress is
+only API, artifact-purge and jobs worker pods when ingress is
 disabled, plus restore point Job pods (`agentbarn.io/component=restore-point`), each
 of which holds a short-lived key to one Agent's restore-point bucket. Admin port 3903
-accepts only API, artifact-purge and the restore point CronJob pods, never restore
+accepts only API, artifact-purge and jobs worker pods, never restore
 point Jobs; it has no ingress or cluster host-published port. ServiceAccount tokens and privilege escalation are disabled.
 The default chart and Helmfile values deploy one replica with replication factor one.
 Always create the RPC Secret before syncing. For a three-node installation, explicitly

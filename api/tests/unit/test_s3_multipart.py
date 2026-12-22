@@ -3,6 +3,7 @@
 import hashlib
 import threading
 import time
+import tracemalloc
 
 import pytest
 from hamcrest import assert_that, equal_to, has_length, less_than_or_equal_to
@@ -50,6 +51,13 @@ class FakeS3:
         self.aborted = True
 
 
+class DiscardedParts(dict):
+    """Keeps no part's bytes, as Garage's client doesn't once a part is sent."""
+
+    def __setitem__(self, number, body):
+        super().__setitem__(number, b"")
+
+
 def test_a_stream_is_uploaded_in_fixed_parts_with_a_short_last_one():
     client = FakeS3()
     data = bytes(range(256)) * ((2 * PART + 1000) // 256 + 1)
@@ -86,6 +94,25 @@ def test_no_more_parts_are_in_flight_than_allowed():
 
     assert_that(client.max_active, less_than_or_equal_to(2))
     assert_that(client.completed or [], has_length(6))
+
+
+def test_memory_holds_only_the_parts_in_flight_and_the_one_being_filled():
+    part = 8 * PART
+    client = FakeS3(part_delay=0.05)
+    client.parts = DiscardedParts()
+    chunk = b"x" * (1024 * 1024)
+
+    tracemalloc.start()
+    try:
+        with MultipartWriter(client, "bucket", "key", part_size=part, in_flight=2) as writer:
+            for _ in range(6 * part // len(chunk)):
+                writer.write(chunk)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    # Two parts on their way and one being filled, plus what a growing buffer over-allocates.
+    assert_that(peak, less_than_or_equal_to(int(3.5 * part)))
 
 
 def test_writing_past_the_byte_budget_aborts_the_upload():

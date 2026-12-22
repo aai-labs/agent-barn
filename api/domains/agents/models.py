@@ -1276,6 +1276,9 @@ class AgentRestorePoint(BaseModel, table=True):
     )
     # Hex SHA-256 of the archive bytes, checked before a restore wipes the volume.
     archive_sha256: str | None = SqlField(default=None, nullable=True, max_length=64)
+    # The most a capture into Garage was allowed to write. Set aside from Garage's free space
+    # while it runs, which can't show those bytes yet.
+    archive_reserved_bytes: int | None = SqlField(default=None, sa_column=Column(sa.BigInteger(), nullable=True))
     # When reconciliation last found the archive still in Garage.
     verified_at: datetime | None = SqlField(
         default=None,

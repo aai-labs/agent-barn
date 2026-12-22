@@ -1163,7 +1163,8 @@ That editorial process does not change tag, image, or deployment rules.
   deploy (`deploy-public.yml`). Unset leaves the Helmfile default from `.env.deploy.spec`.
   `make check-restore-points` fails if a deploy workflow stops passing one through.
 - **Restore-point buckets in Garage.** `RESTORE_POINT_MAX_BYTES_PER_AGENT` (200 GiB) is each
-  Agent's restore-point bucket quota and the most one capture may upload;
+  Agent's restore-point bucket quota and the most one capture may upload, and a change reaches
+  an existing bucket at the Agent's next capture or restore;
   `RESTORE_POINT_GARAGE_MIN_FREE_BYTES` (20 GiB) is the free space Garage must keep after a
   capture, because artifacts share it; `RESTORE_POINT_S3_JOB_ENDPOINT_URL` (empty: the artifact
   endpoint) is Garage's S3 address as restore point Job pods reach it. `GARAGE_DATA_SIZE`
