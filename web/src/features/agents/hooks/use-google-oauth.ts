@@ -49,7 +49,7 @@ export type GoogleOAuthResult = {
  * The popup is opened synchronously on click (before any await) so browsers don't block
  * it; we then fetch the authorize URL (authenticated) and point the popup at Google.
  * Google redirects the popup to our backend callback — served on this same origin via the
- * Next.js /api proxy — which postMessages the raw authorization code back here and closes.
+ * /api proxy — which postMessages the raw authorization code back here and closes.
  * We then exchange that code for a refresh token via /token (the client secret, if any,
  * travels only in that authenticated request body — never through Google or a URL).
  */

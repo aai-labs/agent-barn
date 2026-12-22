@@ -225,7 +225,7 @@ export function PanelLink({
   const Icon = item.icon;
   const danger = item.tone === "danger";
   const pathname = usePathname() ?? "";
-  // Opened in place (below), so there is nothing for Next.js to prefetch from the server.
+  // Opened in place (below), so there is nothing to preload.
   const samePage = item.href.split("?")[0] === pathname;
 
   function navigate(event: MouseEvent<HTMLAnchorElement>) {
@@ -278,9 +278,9 @@ export function PanelLink({
 }
 
 // A section of the page you are on differs only in its query (?tab=, ?section=), and
-// every such page reads it on the client. Changing it in place, as the tab rows did,
-// skips the server round trip a link makes, which flashed the route's loading screen.
-// Next.js syncs pushState with useSearchParams. A modified click still opens normally.
+// every such page reads it itself. Changing it in place, as the tab rows did, keeps
+// the page mounted instead of navigating to it again.
+// The router picks up pushState, so useSearchParams follows. A modified click still opens normally.
 function navigateInPlace(event: MouseEvent<HTMLAnchorElement>, href: string) {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
     return;

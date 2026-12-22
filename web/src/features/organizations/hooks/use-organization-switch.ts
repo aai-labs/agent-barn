@@ -39,10 +39,9 @@ const PLATFORM_HOME = "/dashboard/platform";
 /**
  * Moving between Organizations and Platform View, for every switcher that offers it.
  *
- * A switcher is a menu, not a link, so Next.js never prefetches its targets on its own and
- * a switch would wait on the server before anything changed on screen. Call
+ * A switcher is a menu, not a link, so nothing preloads its targets on hover. Call
  * `prefetchSwitchTargets` when the switcher shows (and again when it opens) so the new
- * page's loading state appears the moment a target is picked. `isSwitching` covers a pick
+ * page's code is already loaded when a target is picked. `isSwitching` covers a pick
  * that lands before that prefetch finishes.
  */
 export function useOrganizationSwitch() {

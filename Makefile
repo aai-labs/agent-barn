@@ -27,9 +27,8 @@ stop:
 stop-clean:
 	@./stop.sh --clean
 
-# Next's Docker bind-mount watcher reliably refreshes changed files but may
-# miss a newly created App Router directory. This refreshes its route manifest
-# without rebuilding the UI image or restarting the rest of the local stack.
+# Restarts the UI dev server without rebuilding its image or restarting the
+# rest of the local stack.
 restart-ui:
 	$(COMPOSE) restart ui
 

@@ -177,7 +177,7 @@ receipt links. Credit is in US dollars only.
 | Granting credit | `../../api/domains/organizations/llm_budget_service.py` (`grant_credit`), `../../api/domains/organizations/repository.py` (`grant_credit_with_event`) |
 | Trial Credit at signup | `../../api/domains/auth/google_sign_in.py` |
 | Buying credit | `../../api/domains/billing/`, `../../api/infrastructure/stripe/client.py` |
-| Billing UI | `../../web/src/features/billing/`, `../../web/src/app/dashboard/[orgId]/billing/page.tsx` |
+| Billing UI | `../../web/src/features/billing/`, `../../web/src/routes/dashboard/$orgId/billing.tsx` |
 | Migration and opening balances | `../../api/migrations/versions/c5e2a7d91f04_credit_ledger.py` |
 | Tests | `../../api/tests/integration/test_billing.py`, `../../api/tests/integration/test_healed_credit_spend.py`, `../../api/tests/integration/test_credit_ledger.py`, `../../api/tests/integration/test_credit_ledger_migration.py`, `../../api/tests/integration/test_credit_spend_limits.py` |
 

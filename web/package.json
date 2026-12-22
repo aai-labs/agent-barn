@@ -55,13 +55,11 @@
   "pnpm": {
     "ignoredBuiltDependencies": [
       "msw",
-      "sharp",
       "unrs-resolver"
     ]
   },
   "devDependencies": {
     "@playwright/test": "^1.62.0",
-    "@tailwindcss/postcss": "^4.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/eslint-plugin-router": "^1.163.0",
     "@tanstack/router-plugin": "^1.170.1",

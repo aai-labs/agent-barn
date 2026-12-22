@@ -219,7 +219,7 @@ own address, and a per-address limit would throttle everyone together.
 | --- | --- |
 | Onboarding status and Agent setup | `../../api/domains/onboarding/service.py`, `../../api/domains/onboarding/routes.py` |
 | Trial settings | `../../api/domains/onboarding/settings_service.py`, `../../api/domains/onboarding/repository.py` |
-| Onboarding UI | `../../web/src/features/onboarding/`, `../../web/src/app/onboarding/page.tsx`, `../../web/src/app/(auth)/signup/page.tsx` |
+| Onboarding UI | `../../web/src/features/onboarding/`, `../../web/src/routes/onboarding.tsx`, `../../web/src/routes/_auth/signup.tsx` |
 | Tests | `../../api/tests/integration/test_onboarding.py`, `../../api/tests/integration/test_trial_organizations.py`, `../../api/tests/integration/test_platform_trial_settings.py`, `../../web/tests/e2e/trial-onboarding.spec.ts`, `../../web/tests/e2e/platform-trials.spec.ts` |
 
 ## Change impact

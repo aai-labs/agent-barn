@@ -11,7 +11,7 @@ Agent Barn is a monorepo with four operational areas:
 | Area           | Responsibility                                                                                         | Authoritative sources                                                        |
 | -------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
 | API            | Product, telemetry, communications, and Agent Memory HTTP contracts; authorization; orchestration; persistence; runtime control | `../../api/api_app.py`, `../../api/ingest_app.py`, `../../api/communications_app.py`, `../../api/memory_app.py`, `../../api/domains/`, `../../api/infrastructure/` |
-| UI             | Authenticated organization-scoped product interface                                                    | `../../web/src/app/`, `../../web/src/features/`, `../../web/src/shared/`                          |
+| UI             | Authenticated organization-scoped product interface                                                    | `../../web/src/routes/`, `../../web/src/features/`, `../../web/src/shared/`                          |
 | Agent runtimes | Execute rendered agent configuration, own native chat transport, and report activity                                               | `../../api/domains/agents/builders/`, `../../hermes-base/`, `../../openclaw-base/`             |
 | Deployment     | Build and deploy databases, LiteLLM, API, UI, Hindsight, and runtime images                                       | `../../helm/`, `../../helmfile.yaml.gotmpl`, `../../.github/workflows/`                        |
 

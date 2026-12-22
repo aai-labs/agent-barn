@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "@/shared/navigation";
  *
  * This exists because `nuqs`' `useQueryStates` wedges client navigation on
  * these pages: with five or more keys registered, leaving the page stops
- * working entirely — the Link fires and Next starts the transition, but the URL
+ * working entirely — the Link fires and the router (Next.js at the time) starts the transition, but the URL
  * never changes, so a reader is stuck on Costs until they reload. One key is
  * fine, which is why the rest of the app (a single `useQueryState` per page) is
  * unaffected. Upgrading nuqs 2.9.3 -> 2.10.1 did not help.

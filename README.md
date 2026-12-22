@@ -272,7 +272,7 @@ Communication Connection; the UI walks through each platform's setup.
 | `./run.sh --detach` | same, without following logs                                            |
 | `./stop.sh`         | stop containers; DB/redis data and the k3d cluster survive              |
 | `./stop.sh --clean` | also delete the k3d cluster (images reload next run); volumes untouched |
-| `make restart-ui`   | refresh the running Docker UI after adding an App Router directory      |
+| `make restart-ui`   | restart only the Docker UI dev server                                   |
 
 `make run`, `make stop`, and `make stop-clean` are thin wrappers around the same
 scripts. Volumes are never deleted by either script.

@@ -133,17 +133,16 @@ def test_real_runtimes_persistent_garage_and_authenticated_files_ui(tmp_path):
                 context.injector.get(Config).web_app_url = f"http://127.0.0.1:{ui_port}"
                 environment = {
                     **os.environ,
-                    "NEXT_PUBLIC_BACKEND_URL": api_url,
-                    "NEXT_DIST_DIR": ".next-e2e",
+                    "BACKEND_URL": api_url,
                     "ARTIFACT_LIVE_UI": f"http://127.0.0.1:{ui_port}",
                     "ARTIFACT_LIVE_ORG": str(context.organization.id),
                     "ARTIFACT_LIVE_AGENT": str(context.agent.id),
                     "ARTIFACT_LIVE_CONTENT": base64.b64encode(CONTENT).decode(),
                     "ARTIFACT_LIVE_SCREENSHOT": str(tmp_path / "files.png"),
                 }
-                with open(tmp_path / "next.log", "w") as log:
+                with open(tmp_path / "ui.log", "w") as log:
                     ui = subprocess.Popen(
-                        ["pnpm", "exec", "next", "dev", "-p", str(ui_port)],
+                        ["pnpm", "exec", "vite", "--host", "127.0.0.1", "--port", str(ui_port), "--strictPort"],
                         cwd=ROOT / "web",
                         env=environment,
                         stdout=log,

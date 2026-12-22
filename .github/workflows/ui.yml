@@ -130,10 +130,8 @@ jobs:
         run: |
           if [ "${{ github.ref_name }}" = "staging" ]; then
             echo "value=latest-staging" >> "$GITHUB_OUTPUT"
-            echo "api_host=$(echo '${{ vars.STAGING_API_HOST }}' | cut -d',' -f1 | tr -d ' ')" >> "$GITHUB_OUTPUT"
           else
             echo "value=latest" >> "$GITHUB_OUTPUT"
-            echo "api_host=$(echo '${{ vars.API_HOST }}' | cut -d',' -f1 | tr -d ' ')" >> "$GITHUB_OUTPUT"
           fi
       - name: Build and push
         uses: docker/build-push-action@v7
@@ -142,7 +140,5 @@ jobs:
           file: web/Dockerfile
           push: true
           tags: ${{ vars.REGISTRY_URL }}/agentbarn-ui:${{ steps.tag.outputs.value }}
-          build-args: |
-            NEXT_PUBLIC_BACKEND_URL=https://${{ steps.tag.outputs.api_host }}
           cache-from: type=gha
 

@@ -85,7 +85,7 @@ The platform default model is the third fallback behind `resolve_default_model`,
 | Allowlist side of the invariant           | `../../api/domains/organizations/service.py`                |
 | Event name, payload, and audit support    | `../../api/domains/events/catalog.py`, `../../api/domains/events/security_audit.py` |
 | UI contracts and hooks                    | `../../web/src/features/agent-settings/schemas.ts`, `../../web/src/features/agent-settings/hooks/` |
-| Owner-facing surface                      | `../../web/src/features/agent-settings/components/`, `../../web/src/app/dashboard/[orgId]/settings/page.tsx` |
+| Owner-facing surface                      | `../../web/src/features/agent-settings/components/`, `../../web/src/routes/dashboard/$orgId/settings/index.tsx` |
 | Shared settings shell                     | `../../web/src/components/settings/`                          |
 | Agent-side inherit/override controls      | `../../web/src/features/agents/components/model-choice.tsx`, `../../web/src/features/agents/components/model-source-badge.tsx` |
 | Integration coverage                      | `../../api/tests/integration/test_agent_settings.py`, `../../web/tests/e2e/settings-agent-defaults.spec.ts` |
