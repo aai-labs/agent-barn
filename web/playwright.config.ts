@@ -49,8 +49,8 @@ export default defineConfig({
       // request, and under a constrained runner that first-hit latency flakes
       // late-in-suite routes. Locally the dev server keeps the edit loop fast.
       command: isCI
-        ? `pnpm exec vite build && pnpm exec vite preview --port ${PORT} --host 127.0.0.1`
-        : `pnpm exec vite --port ${PORT} --host 127.0.0.1`,
+        ? `bun --bun vite build && bun --bun vite preview --port ${PORT} --host 127.0.0.1`
+        : `bun --bun vite --port ${PORT} --host 127.0.0.1`,
       url: baseURL,
       reuseExistingServer: false,
       timeout: (isCI ? 240 : 120) * 1000,

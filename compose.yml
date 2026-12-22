@@ -448,15 +448,12 @@ services:
       target: deps
     container_name: aai_ui
     restart: unless-stopped
-    command: sh -c "pnpm install && pnpm exec vite --host 0.0.0.0 --port 3000"
+    command: sh -c "bun install && bun --bun vite --host 0.0.0.0 --port 3000"
     depends_on:
       api:
         condition: service_started
     environment:
       BACKEND_URL: http://api:8000
-      # Non-interactive: without this, pnpm prompts before pruning node_modules
-      # when the lockfile changes, which hangs forever with no TTY in the container.
-      CI: "true"
     volumes:
       - ./web:/app
       - aai_ui_node_modules:/app/node_modules

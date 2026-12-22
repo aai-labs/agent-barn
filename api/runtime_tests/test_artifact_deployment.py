@@ -142,7 +142,7 @@ def test_real_runtimes_persistent_garage_and_authenticated_files_ui(tmp_path):
                 }
                 with open(tmp_path / "ui.log", "w") as log:
                     ui = subprocess.Popen(
-                        ["pnpm", "exec", "vite", "--host", "127.0.0.1", "--port", str(ui_port), "--strictPort"],
+                        ["bun", "--bun", "vite", "--host", "127.0.0.1", "--port", str(ui_port), "--strictPort"],
                         cwd=ROOT / "web",
                         env=environment,
                         stdout=log,

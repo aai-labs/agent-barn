@@ -1,6 +1,5 @@
 .git
 .DS_Store
-.pnpm-store
 web/node_modules
 web/dist
 api/.venv

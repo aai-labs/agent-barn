@@ -67,7 +67,7 @@ Three things begin before the page that needs them renders. They only move work 
 
 Playwright specs live in `../../web/tests/e2e/`. Selectors and interactions belong in page objects under `../../web/tests/pages/`; domain request interception and fixtures belong in shared data-support helpers. Assertions stay in specs.
 
-Use `make lint-ui`, `make check-ui`, and relevant Playwright tests for changed behavior.
+Use `make lint-ui`, `make fmt-check-ui`, `make check-ui`, and relevant Playwright tests for changed behavior. Bun is the package manager and runs all three; Playwright runs on Node.js.
 
 ## Source map
 

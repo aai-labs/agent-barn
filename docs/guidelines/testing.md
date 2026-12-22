@@ -100,20 +100,21 @@ deployment limits cannot change their expected budget contracts.
 | `make check-hatchet` | Render the job engine chart with and without `ingress.host`: without one, no Ingress and the engine on localhost; with one, the engine's URL, secure cookie, Ingress, extra annotations and no password changes from the dashboard; and Helmfile builds the API's dashboard link as the engine's own URL | Helm 3.19.0 |
 | `make check-agent-models` | Render the chart with and without `agentDefaultModel` and check that `AGENT_DEFAULT_MODEL` is set only in the shared Secret, which the API, the event worker and the LLM budget reconciler load, so they list the same default on Agent keys | Helm 3.19.0 |
 | `make coverage` | All API tests with terminal and XML coverage, including the Kubernetes client test | Docker, Node.js, and the Kubernetes prerequisites above |
-| `make lint-ui` | ESLint | None |
-| `make check-ui` | TypeScript type check | None |
-| `make test-ui` | Playwright end-to-end suite with two workers per run. CI splits it into eight shards. To override locally, run `pnpm exec playwright test --workers=N` from `web/`. Tracing is off locally. To keep traces for failures as CI does, run `pnpm exec playwright test --trace=retain-on-failure` from `web/` | Installed Chromium browser |
+| `make lint-ui` | `bun lint` with the rules in `web/bunfig.toml`, TanStack Router's and Query's included | Bun |
+| `make fmt-check-ui` | `bun fmt --check`; `make fmt-ui` rewrites the files | Bun |
+| `make check-ui` | `bun check`, the TypeScript type check | Bun |
+| `make test-ui` | Playwright end-to-end suite with two workers per run. CI splits it into eight shards. To override locally, run `bunx playwright test --workers=N` from `web/`. Tracing is off locally. To keep traces for failures as CI does, run `bunx playwright test --trace=retain-on-failure` from `web/` | Installed Chromium browser |
 | `(cd workers/email-inbound && pnpm test)` | Email inbound Worker: the payload `buildPayload` makes of the contract message, that every part outside the body is forwarded as a file, the bounce-or-retry answer for each API response, and an 8 MiB attachment inside a 128 MB heap. Plain `node --test`; the Worker workflow runs it before bundling. `UPDATE_CONTRACT=1 pnpm test` regenerates `contract/inbound-payload.json` | Node.js 24 and `pnpm install` in `workers/email-inbound` |
 | `make check-monitoring` | Prometheus rule tests and dashboard PromQL parsing | uv, Helm, Docker, and built chart dependencies |
 
 Install the Playwright browser once after dependency setup:
 
 ```bash
-(cd web && pnpm exec playwright install chromium)
+(cd web && bunx playwright install chromium)
 ```
 
 On Linux, use
-`(cd web && pnpm exec playwright install --with-deps chromium)` when the host
+`(cd web && bunx playwright install --with-deps chromium)` when the host
 also needs Playwright's system packages.
 
 Before `make check-monitoring`, prepare the pinned chart dependencies:
@@ -129,8 +130,8 @@ disposable local cluster and namespace; never point this test at production.
 From `../../web/` when debugging Playwright:
 
 ```bash
-pnpm test:watch
-pnpm test:debug
+bun run test:watch
+bun run test:debug
 ```
 
 Choose commands for the touched area. Full Kubernetes or browser suites are required when the changed contract depends on those environments, not for unrelated documentation-only changes.
@@ -544,7 +545,7 @@ the chart-owned common Secret. It creates no Kubernetes resources.
 Persistent storage checks add two explicit opt-in contracts:
 
 - `make test-artifact-deployment` requires Docker, both runtime image variables,
-  pnpm/Node and installed Chromium. Both native CLIs publish through the real API
+  Bun, Node.js and installed Chromium. Both native CLIs publish through the real API
   to the shipped persistent Compose Garage. After container replacement, Chromium
   signs into the real local API, opens Agent Artifacts and verifies actual downloads;
   there is no API-route or download interception. PostgreSQL/identity are disposable

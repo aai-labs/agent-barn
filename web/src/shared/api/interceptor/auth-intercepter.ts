@@ -43,6 +43,7 @@ export class AuthInterceptor {
       baseURL: this.axiosInstance.defaults.baseURL,
       timeout: this.axiosInstance.defaults.timeout,
       withCredentials: this.axiosInstance.defaults.withCredentials,
+      withXSRFToken: false,
     });
 
     this.setupInterceptors();

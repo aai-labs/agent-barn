@@ -158,12 +158,13 @@ export function useWebChat(
     },
   });
 
+  const sendAsync = sendMutation.mutateAsync;
   const sendMessage = useCallback(
     async (text: string, approvalId?: string, attachmentIds?: string[]) => {
-      const message = await sendMutation.mutateAsync({ text, approvalId, attachmentIds });
+      const message = await sendAsync({ text, approvalId, attachmentIds });
       appendMessage({ ...message, sentOnly: true });
     },
-    [appendMessage, sendMutation],
+    [appendMessage, sendAsync],
   );
 
   const stopMutation = useMutation({
@@ -177,9 +178,10 @@ export function useWebChat(
     },
   });
 
+  const stopAsync = stopMutation.mutateAsync;
   const stopGeneration = useCallback(async () => {
-    await stopMutation.mutateAsync();
-  }, [stopMutation]);
+    await stopAsync();
+  }, [stopAsync]);
 
   const [isLoadingEarlierMessages, setLoadingEarlierMessages] = useState(false);
   const loadEarlierMessages = useCallback(async () => {

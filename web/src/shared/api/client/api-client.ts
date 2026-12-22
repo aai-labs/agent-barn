@@ -32,6 +32,9 @@ export class ApiClient {
       baseURL: this.config.baseURL,
       timeout: this.config.timeout,
       withCredentials: true,
+      // The API takes no XSRF header. Left on, axios waits on a cookie lookup before it
+      // sends each request.
+      withXSRFToken: false,
       headers: {
         "Content-Type": "application/json",
         ...this.config.headers,

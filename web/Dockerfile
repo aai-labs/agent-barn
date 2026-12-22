@@ -1,15 +1,14 @@
-FROM node:24-alpine AS base
+FROM oven/bun:1.5.0-alpine AS base
 
 # Local Compose runs the dev server from this stage.
 FROM base AS deps
-RUN corepack enable
 WORKDIR /app
-COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+COPY package.json bun.lock bunfig.toml ./
+RUN bun install --frozen-lockfile
 
 FROM deps AS builder
 COPY . .
-RUN pnpm run build
+RUN bun run build
 # Compressed once here, as small as gzip goes, instead of lightly on every request.
 RUN find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.html' \) -size +1k -exec gzip -9 -k {} +
 
