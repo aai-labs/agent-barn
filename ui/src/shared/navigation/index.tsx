@@ -144,8 +144,10 @@ export function useRouter(): AppRouter {
       forward: () => router.history.forward(),
       prefetch: (href) => {
         if (EXTERNAL.test(href)) return;
-        const { to, search, hash } = splitHref(href);
-        void router.preloadRoute({ to, search: search as never, hash }).catch(() => undefined);
+        // Code only. A link's hover also starts the page's reads; a prefetch names a page
+        // the person may never open, so it asks the API nothing.
+        const [matchedRoutes] = router.getMatchedRoutes(splitHref(href).to);
+        for (const route of matchedRoutes) void router.loadRouteChunk(route)?.catch(() => undefined);
       },
       refresh: () => void router.invalidate(),
     };

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/shared/api";
+import { WARM_STALE_MS } from "@/shared/query-client";
 import { mcpServersKey } from "@/features/mcp-servers/utils";
 import { useOrganizationApiBase } from "@/features/organizations/hooks/use-organization-api-base";
 
@@ -25,17 +26,24 @@ const UPDATE_POLL_INTERVAL_MS = 5_000;
  */
 const STATUS_POLL_INTERVAL_MS = 10_000;
 
-export function useAgent(agentId: string) {
-  const orgApiBase = useOrganizationApiBase();
-  const queryClient = useQueryClient();
-  const query = useQuery({
+export function agentQuery(orgApiBase: string, agentId: string) {
+  return queryOptions({
     queryKey: agentsKey.detail(agentId),
+    staleTime: WARM_STALE_MS,
     queryFn: async () => {
       const response = await api.get<Agent>(`${orgApiBase}/agents/${agentId}`, {
         schema: AgentSchema,
       });
       return response.data;
     },
+  });
+}
+
+export function useAgent(agentId: string) {
+  const orgApiBase = useOrganizationApiBase();
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    ...agentQuery(orgApiBase, agentId),
     enabled: !!agentId,
     refetchInterval: (query) => {
       if (query.state.status === "error") return false;

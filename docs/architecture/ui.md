@@ -55,6 +55,14 @@ The root route and the dashboard route each carry an `errorComponent`. Client-ow
 
 A navigation never waits on a server: the route's code is already loaded by the time a link is clicked (it loads on hover, focus or touch), so routes carry no loading boundary of their own.
 
+## Starting work early
+
+Three things begin before the page that needs them renders. They only move work earlier; the page's own hooks still own each read and report its result.
+
+- `../../ui/index.html` starts the session refresh before the app's code loads, on every page that uses a session (not the signed-out pages, which end it, nor a Share Link page). `../../ui/src/shared/api/early-refresh.ts` hands the result to the API client's first refresh, once. A refresh that did not succeed is ignored and the client refreshes itself, so only the client's own request can end a session.
+- A route `loader` may call `warm(...)` from `../../ui/src/shared/query-client.ts` with the same query definition the page's hook uses (`organizationQuery`, `allAgentsQuery`, `agentQuery`). It runs on a link's hover and alongside the page's code on a navigation or reload, is never awaited, and never fails the route. A warmed definition sets `staleTime: WARM_STALE_MS` so the page mounting moments later does not ask again. Warm only reads every viewer of the page may make: a read gated by role stays in its hook.
+- `useRouter().prefetch(href)` loads code only and asks the API nothing, because it names a page the person may never open. `../../ui/src/main.tsx` fetches the code of the most-visited pages once the first page has loaded and the browser is idle.
+
 ## Testing
 
 Playwright specs live in `../../ui/tests/e2e/`. Selectors and interactions belong in page objects under `../../ui/tests/pages/`; domain request interception and fixtures belong in shared data-support helpers. Assertions stay in specs.

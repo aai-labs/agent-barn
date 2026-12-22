@@ -13,7 +13,8 @@ import { useCurrentUser } from "@/auth/providers/user-context-provider";
 import { useOrganizationContext } from "@/features/organizations/providers/organization-provider";
 import { TierHoldsNotice } from "@/features/tiers/components/tier-holds-notice";
 import { useTierEntitlements } from "@/features/tiers/hooks/use-tier-entitlements";
-import { useAllAgents } from "@/features/agents/hooks/use-all-agents";
+import { allAgentsQuery, useAllAgents } from "@/features/agents/hooks/use-all-agents";
+import { warm } from "@/shared/query-client";
 import { useAgentsHealth, useListedAgentsHealth } from "@/features/agents/hooks/use-agents-health";
 import { AgentCard } from "@/features/agents/components/agent-card";
 import { EmptyTeam } from "@/features/agents/components/empty-team";
@@ -212,5 +213,6 @@ function DashboardPage() {
 }
 
 export const Route = createFileRoute("/dashboard/$orgId/")({
+  loader: ({ params }) => warm(allAgentsQuery(`/api/v1/organizations/${params.orgId}`, true)),
   component: DashboardPage,
 });

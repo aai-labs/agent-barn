@@ -4,6 +4,7 @@ import { ApiError } from "../error/errors";
 import { handleError } from "../error/error-handler";
 import { isServerUnavailable } from "../error/server-unavailable";
 import { AxiosInstance, InternalAxiosRequestConfig } from "axios";
+import { takeEarlyRefresh } from "../early-refresh";
 import { AuthConfig, AuthTokens } from "../types";
 
 type AuthAwareRequestConfig = InternalAxiosRequestConfig & {
@@ -151,9 +152,10 @@ export class AuthInterceptor {
       // Refresh with the cookie only. Each refresh rotates the token and the cookie, shared
       // by every tab, always holds the newest one. A token this tab kept in memory is
       // revoked as soon as another tab refreshes, and sending it would end the session.
-      const response = await this.refreshAxios.post(this.config.refreshUrl);
+      const early = await takeEarlyRefresh();
+      const body = early ?? (await this.refreshAxios.post(this.config.refreshUrl)).data;
 
-      const data = camelizeKeys(response.data);
+      const data = camelizeKeys(body) as AuthTokens;
       const newTokens: AuthTokens = {
         accessToken: data.accessToken,
         refreshToken: data.refreshToken,

@@ -6,6 +6,17 @@
     <meta name="description" content="Manage your AI agent workforce." />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <script>
+      // Renews the session while the app's code is still loading, so the first API read
+      // does not wait for both. Signed-out pages are skipped: they end the session, and a
+      // Share Link page never uses one. src/shared/api/early-refresh.ts takes the result.
+      (function () {
+        if (/^\/(login|signup|set-password|reset-password|forgot-password|s)(\/|$)/.test(location.pathname)) return;
+        window.__earlyRefresh = fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" })
+          .then(function (response) { return response.ok ? response.json() : null; })
+          .catch(function () { return null; });
+      })();
+    </script>
   </head>
   <body class="min-h-full flex flex-col">
     <div id="root" class="contents"></div>
