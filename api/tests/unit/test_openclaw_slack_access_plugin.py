@@ -589,6 +589,7 @@ def test_a_file_download_names_each_kind_of_slack_conversation(session: str, con
         ({"action": "download-file", "channel": "telegram", "target": "1", "fileId": "F1"}, _ROOM, "message"),
         ({"action": "download-file", "target": "1", "fileId": "F1"}, "agent:main:telegram:direct:1", "message"),
         ({"action": "download-file", "target": "1"}, _ROOM, "another_tool"),
+        ({"action": "download-file", "fileId": "F1"}, "agent:main:slack:channel:team:t0org:channel:c0room", "message"),
     ],
 )
 def test_other_calls_keep_the_conversation_they_name(params: dict, session: str, tool: str, tmp_path: Path) -> None:

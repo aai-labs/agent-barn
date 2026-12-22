@@ -29,7 +29,8 @@ const MISSED_HEADER =
 const MISSED_FOOTER = "[End of messages from other bots]";
 const SLACK_SESSION_AGENT = /^agent:([^:]+):slack:/;
 const THREAD_PART = ":thread:";
-const SLACK_CONVERSATION = /^agent:[^:]+:slack:(channel|group|direct):([^:]+)/;
+// Ends at the ID, so an org install's "channel:team:<team>:channel:<id>" doesn't match.
+const SLACK_CONVERSATION = /^agent:[^:]+:slack:(channel|group|direct):([^:]+)(?=:thread:|$)/;
 // OpenClaw merges a hook's params over the call's, so a param left out would stay.
 const NO_CONVERSATION = {
   target: undefined,
